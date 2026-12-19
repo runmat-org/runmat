@@ -1089,6 +1089,41 @@ fn load_save_real_sparse_roundtrip() {
     )]))
     .unwrap();
 
+    // Level 5 writers may store all allocated row indices but only
+    // the used values. A short value buffer must still fail.
+    use level5_reference as mat;
+    let ints = |data: &[i32]| {
+        mat::element(
+            mat::MI_INT32,
+            &data
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>(),
+            false,
+        )
+    };
+    for count in [2, 3, 4] {
+        let mut body = ints(&[1, 0, 2, 0]);
+        body.extend(ints(&[0, 1, 1, 3]));
+        let data = [4.0f64, 5.0, 6.0, 0.0]
+            .into_iter()
+            .take(count)
+            .flat_map(f64::to_le_bytes)
+            .collect::<Vec<_>>();
+        body.extend(mat::element(mat::MI_DOUBLE, &data, false));
+        let mut matrix = mat::matrix(5, &[3, 3], "S", &body, false);
+        // Matrix tag, flags tag and first flags word precede nzmax.
+        matrix[20..24].copy_from_slice(&4u32.to_le_bytes());
+        let mut file = mat::header();
+        file.extend(matrix);
+        let result = read_mat_reader(&mut Cursor::new(file));
+        if count == 2 {
+            assert!(result.is_err());
+        } else {
+            assert_eq!(result.unwrap()[0].1, Value::SparseTensor(sparse.clone()));
+        }
+    }
+
     let entries = load_entries_from_bytes(bytes);
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].0, "S");

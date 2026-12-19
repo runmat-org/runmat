@@ -101,7 +101,14 @@ pub(super) fn parse_matrix(buffer: &[u8], endian: Endian) -> BuiltinResult<Parse
         MatClass::Cell => parse_cell_array(&mut cursor, dims, endian)?,
         MatClass::Struct => parse_struct(&mut cursor, dims, endian)?,
         MatClass::Object => parse_object(&mut cursor, dims, endian)?,
-        MatClass::Sparse => parse_sparse_array(&mut cursor, dims, has_imag, is_logical, endian)?,
+        MatClass::Sparse => parse_sparse_array(
+            &mut cursor,
+            dims,
+            has_imag,
+            is_logical,
+            endian,
+            endian.read_u32(&flags.data[4..8]) as usize,
+        )?,
     };
 
     Ok(ParsedMatrix { name, array })
@@ -503,6 +510,7 @@ fn parse_sparse_array(
     has_imag: bool,
     logical: bool,
     endian: Endian,
+    capacity: usize,
 ) -> BuiltinResult<MatArray> {
     if has_imag {
         return Err(load_error(
@@ -514,7 +522,7 @@ fn parse_sparse_array(
 
     let ir_elem = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: sparse array missing row indices"))?;
-    let row_indices = decode_index_values(&ir_elem, endian, "sparse row indices")?;
+    let mut row_indices = decode_index_values(&ir_elem, endian, "sparse row indices")?;
 
     let jc_elem = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: sparse array missing column pointers"))?;
@@ -522,7 +530,7 @@ fn parse_sparse_array(
 
     let real_elem = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: sparse array missing values"))?;
-    let values = match decode_sparse_integer_storage(&real_elem, endian)? {
+    let mut values = match decode_sparse_integer_storage(&real_elem, endian)? {
         Some(storage) => NumericStorage::from(storage),
         None if real_elem.data_type == MI_SINGLE => NumericStorage::F32(
             decode_numeric_values(&real_elem, endian)?
@@ -532,6 +540,26 @@ fn parse_sparse_array(
         ),
         None => NumericStorage::F64(decode_numeric_values(&real_elem, endian)?),
     };
+
+    // The final CSC pointer counts stored entries. Either buffer can
+    // contain unused slots up to nzmax, independently of the other.
+    if col_ptrs.len() != cols.saturating_add(1)
+        || col_ptrs.first() != Some(&0)
+        || col_ptrs.windows(2).any(|pair| pair[0] > pair[1])
+    {
+        return Err(load_error("load: invalid sparse column pointers"));
+    }
+    let used = col_ptrs[cols];
+    if [row_indices.len(), values.len()]
+        .into_iter()
+        .any(|len| len < used || (len > used && len > capacity))
+    {
+        return Err(load_error(
+            "load: sparse storage does not match column pointers and capacity",
+        ));
+    }
+    row_indices.truncate(used);
+    values.resize_zeroed(used);
 
     Ok(MatArray {
         class: MatClass::Sparse,
