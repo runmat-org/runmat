@@ -74,6 +74,10 @@ For more information, visit: https://github.com/runmat-org/runmat
 )]
 #[command(propagate_version = true)]
 pub struct Cli {
+    /// Disable product telemetry for this invocation
+    #[arg(long, global = true)]
+    pub no_telemetry: bool,
+
     /// Control ANSI styling for human-readable output
     #[arg(long, value_enum, default_value = "auto", global = true)]
     pub color: ColorMode,

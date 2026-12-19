@@ -99,18 +99,22 @@ fn telemetry_http_events_fire_for_script_execution() {
 
 #[test]
 fn telemetry_respects_each_opt_out_before_creating_an_identifier() {
-    for flag in [
-        None,
-        Some(("DO_NOT_TRACK", "1")),
-        Some(("RUNMAT_TELEMETRY", "0")),
-        Some(("RUNMAT_RUNTIME__TELEMETRY__ENABLED", "false")),
+    for (disable_cli, flag) in [
+        (true, None),
+        (false, None),
+        (false, Some(("DO_NOT_TRACK", "1"))),
+        (false, Some(("RUNMAT_TELEMETRY", "0"))),
+        (false, Some(("RUNMAT_RUNTIME__TELEMETRY__ENABLED", "false"))),
     ] {
         let (dir, script) = write_script();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}/ingest", listener.local_addr().unwrap());
-        let config = write_config(&dir, &endpoint, flag.is_some());
+        let config = write_config(&dir, &endpoint, disable_cli || flag.is_some());
         let mut command = Command::new(get_binary_path());
+        if disable_cli {
+            command.arg("--no-telemetry");
+        }
         command
             .arg(script)
             .env("RUNMAT_CONFIG", &config)
