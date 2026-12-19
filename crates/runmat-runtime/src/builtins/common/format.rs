@@ -415,6 +415,21 @@ fn apply_format_spec(
             let value = cursor.next()?;
             consumed += 1;
             match value {
+                // MATLAB signed decimal conversion has a signed 64-bit limit
+                // for integer inputs. Native formatting keeps the exact digits.
+                Value::Int(IntValue::U64(n))
+                    if n > i64::MAX as u64
+                        && !crate::compatibility::runmat_extensions_enabled() =>
+                {
+                    format_float(
+                        n as f64,
+                        FloatStyle::ExponentLower,
+                        flags,
+                        width,
+                        precision,
+                        flags.alternate,
+                    )
+                }
                 // An incompatible finite floating value cannot use an integer
                 // conversion without losing information; preserve formatting
                 // flags and use the documented conversion-override path.
@@ -1396,6 +1411,24 @@ mod tests {
         assert_eq!(
             format_variadic("%d", &[Value::Int(IntValue::I64(i64::MAX))]).unwrap(),
             i64::MAX.to_string()
+        );
+        let large = Value::Int(IntValue::U64(u64::MAX));
+        assert_eq!(
+            format_variadic("%d", std::slice::from_ref(&large)).unwrap(),
+            u64::MAX.to_string()
+        );
+        let _mode = crate::compatibility::push_runmat_extensions_enabled(false);
+        assert_eq!(
+            format_variadic(
+                "%d %d %u",
+                &[
+                    Value::Int(IntValue::U64(i64::MAX as u64)),
+                    large.clone(),
+                    large
+                ]
+            )
+            .unwrap(),
+            "9223372036854775807 1.844674e+19 18446744073709551615"
         );
         assert_eq!(
             format_variadic("%+012.1d", &[Value::Num(2.5)]).unwrap(),
