@@ -7,8 +7,8 @@ mod variables;
 mod joins;
 mod apply;
 mod custom;
+pub use apply::{TableMapOption, TableMapOptions};
 pub(crate) use custom::infer_custom_properties;
-pub use apply::{TableMapOption,TableMapOptions};
 mod reshape;
 mod resample;
 pub use resample::TimeGridOptions;
@@ -41,8 +41,9 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
 ];
 
 pub use groupsummary::{
-    GROUPSUMMARY_DESCRIPTOR, GROUPSUMMARY_EXTENSIONS, GROUPSUMMARY_INTEGER_CAPABILITIES,
-    GROUPSUMMARY_INTEGER_CONTROL_EXTENSION, GROUPSUMMARY_RESIDENT_INPUT_EXTENSION,
+    GroupComputation, NumericSummaryMethod, GROUPSUMMARY_DESCRIPTOR, GROUPSUMMARY_EXTENSIONS,
+    GROUPSUMMARY_INTEGER_CAPABILITIES, GROUPSUMMARY_INTEGER_CONTROL_EXTENSION,
+    GROUPSUMMARY_RESIDENT_INPUT_EXTENSION,
 };
 pub use grpstats::{
     GRPSTATS_DESCRIPTOR, GRPSTATS_EXTENSIONS, GRPSTATS_INTEGER_ALPHA_EXTENSION,

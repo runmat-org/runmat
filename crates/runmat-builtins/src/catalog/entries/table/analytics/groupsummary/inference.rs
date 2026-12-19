@@ -19,6 +19,24 @@ fn table_fact() -> ValueFact {
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
+    // A third argument can also select bins. Only decide the method slot
+    // here when no additional bin or method argument follows.
+    if request.arguments.len() == 3 {
+        if let Some(
+            LiteralValue::Character(text)
+            | LiteralValue::String(text)
+            | LiteralValue::Keyword(text),
+        ) = request.literals.literal_args.get(2)
+        {
+            if super::GroupComputation::parse(text).is_none() {
+                diagnostics.push(argument_error(
+                    "RM-GROUPSUMMARY-METHOD",
+                    "expected a supported groupsummary computation",
+                    2,
+                ));
+            }
+        }
+    }
     if request.arguments.len() < 3 {
         diagnostics.push(argument_error(
             "RM-GROUPSUMMARY-ARITY",
