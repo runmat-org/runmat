@@ -11,6 +11,7 @@ mod calendar_duration_display;
 mod capabilities;
 mod char_conversion;
 mod component_builtins;
+mod parts;
 mod construction;
 mod constructor_builtin;
 mod conversion;
@@ -23,7 +24,6 @@ mod metadata;
 mod model;
 mod nweekdate;
 mod operators;
-pub(crate) use self::operators::zoned_datetime_arithmetic;
 mod prelude;
 mod second_builtin;
 mod text_parsing;
@@ -89,7 +89,7 @@ use self::construction::*;
 pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_datetime_builtin;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_nat_builtin;
-pub(crate) use self::constructor_builtin::zoned::{
+pub(crate) use self::constructor_builtin::{
     datetime_clock_in_zone, datetime_object_from_zoned_instants,
     datetime_object_from_zoned_instants_shaped,
 };
@@ -124,6 +124,7 @@ pub(crate) use self::model::{
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::nweekdate::__runmat_wasm_register_builtin_nweekdate_builtin;
+pub(crate) use self::operators::zoned_datetime_arithmetic;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::operators::{
     __runmat_wasm_register_builtin_calendar_duration_eq,
@@ -137,6 +138,14 @@ pub(crate) use self::operators::{
     __runmat_wasm_register_builtin_datetime_minus, __runmat_wasm_register_builtin_datetime_ne,
     __runmat_wasm_register_builtin_datetime_plus, __runmat_wasm_register_builtin_datetime_subsasgn,
     __runmat_wasm_register_builtin_datetime_subsref,
+};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use self::parts::{
+    __runmat_wasm_register_builtin_hms_builtin, __runmat_wasm_register_builtin_isweekend_builtin,
+    __runmat_wasm_register_builtin_posixtime_builtin,
+    __runmat_wasm_register_builtin_quarter_builtin,
+    __runmat_wasm_register_builtin_timeofday_builtin, __runmat_wasm_register_builtin_week_builtin,
+    __runmat_wasm_register_builtin_ymd_builtin,
 };
 use self::prelude::*;
 #[cfg(target_arch = "wasm32")]

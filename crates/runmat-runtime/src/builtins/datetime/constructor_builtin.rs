@@ -12,6 +12,10 @@ mod not_a_time;
 pub(crate) use not_a_time::__runmat_wasm_register_builtin_nat_builtin;
 #[path = "constructor_builtin/zoned.rs"]
 pub(super) mod zoned;
+pub(crate) use zoned::{
+    datetime_clock_in_zone, datetime_object_from_zoned_instants,
+    datetime_object_from_zoned_instants_shaped,
+};
 
 #[derive(Default)]
 struct DatetimeOptions<'a> {

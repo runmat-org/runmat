@@ -1697,6 +1697,85 @@ fn dateshift_capability_separates_public_form_from_typed_coverage_evidence() {
 
 #[test]
 fn datetime_date_vectors_normalize_and_day_supports_modern_and_legacy_forms() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use futures::executor::block_on;
+    let leap = run_datetime(vec![
+        Value::Num(2024.),
+        Value::Num(2.),
+        Value::Num(29.),
+        Value::Num(3.),
+        Value::Num(4.),
+        Value::Num(5.),
+    ]);
+    assert_eq!(
+        block_on(parts::posixtime_builtin(None, leap.clone())).unwrap(),
+        Value::Num(1709175845.)
+    );
+    assert_eq!(
+        block_on(parts::quarter_builtin(None, leap.clone())).unwrap(),
+        Value::Num(1.)
+    );
+    assert_eq!(
+        block_on(parts::isweekend_builtin(None, leap.clone())).unwrap(),
+        Value::Bool(false)
+    );
+    {
+        let _outputs = crate::output_count::push_output_count(Some(3)).unwrap();
+        assert_eq!(
+            block_on(parts::ymd_builtin(None, leap.clone())).unwrap(),
+            Value::output_list(vec![Value::Num(2024.), Value::Num(2.), Value::Num(29.)])
+        );
+        assert_eq!(
+            block_on(parts::hms_builtin(None, leap)).unwrap(),
+            Value::output_list(vec![Value::Num(3.), Value::Num(4.), Value::Num(5.)])
+        );
+    }
+    let sunday = run_datetime(vec![Value::Num(2021.), Value::Num(1.), Value::Num(3.)]);
+    assert_eq!(
+        block_on(parts::isweekend_builtin(None, sunday.clone())).unwrap(),
+        Value::Bool(true)
+    );
+    for (kind, number) in [
+        ("weekofyear", 2.),
+        ("iso-weekofyear", 53.),
+        ("iso-weekofmonth", 5.),
+    ] {
+        assert_eq!(
+            block_on(parts::week_builtin(
+                None,
+                sunday.clone(),
+                builtin_arguments(vec![Value::from(kind)])
+            ))
+            .unwrap(),
+            Value::Num(number)
+        );
+    }
+    assert!(block_on(parts::week_builtin(
+        None,
+        sunday,
+        builtin_arguments(vec![Value::from("invalid")])
+    ))
+    .is_err());
+    for (month, day, hour, elapsed) in [(3., 10., 3., 2.5), (11., 3., 2., 3.5)] {
+        let t = run_datetime(vec![
+            Value::Num(2024.),
+            Value::Num(month),
+            Value::Num(day),
+            Value::Num(hour),
+            Value::Num(30.),
+            Value::Num(0.),
+            Value::from("TimeZone"),
+            Value::from("America/New_York"),
+        ]);
+        let duration = block_on(parts::timeofday_builtin(None, t)).unwrap();
+        let days = crate::builtins::duration::duration_host_component(&duration).unwrap();
+        let d = match days {
+            Value::Num(n) => *n,
+            Value::Tensor(t) => t.as_f64_slice().unwrap()[0],
+            _ => panic!("expected duration days"),
+        };
+        assert!((d * 24. - elapsed).abs() < 1e-9);
+    }
     let datetime = run_datetime(vec![integer_tensor(
         runmat_value::IntegerStorage::I64(vec![2024, 13, 1]),
         vec![1, 3],

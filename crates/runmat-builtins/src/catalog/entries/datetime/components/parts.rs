@@ -1,0 +1,296 @@
+use crate::catalog::inference::{argument_error, finish_fixed_outputs};
+use crate::*;
+use runmat_types::{
+    standard, CallInference, CallRequest, EffectKind, NumericClass, NumericDomain, NumericFact,
+    ObjectFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+};
+
+#[derive(Clone, Copy)]
+pub enum CalendarWeek {
+    Year,
+    Month,
+    IsoYear,
+    IsoMonth,
+}
+impl CalendarWeek {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "weekofyear" => Some(Self::Year),
+            "weekofmonth" => Some(Self::Month),
+            "iso-weekofyear" => Some(Self::IsoYear),
+            "iso-weekofmonth" => Some(Self::IsoMonth),
+            _ => None,
+        }
+    }
+}
+fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
+    let name = e.identity.name;
+    let sig = &e.descriptor.signatures[0];
+    let mut errors = Vec::new();
+    if r.arguments.is_empty() || r.arguments.len() > sig.inputs.len() {
+        errors.push(argument_error(
+            "RM-CALENDAR-ARITY",
+            "unexpected number of calendar inputs",
+            0,
+        ));
+    }
+    if name == "week"
+        && r.literals
+            .literal_string_at(1)
+            .is_some_and(|s| CalendarWeek::parse(&s).is_none())
+    {
+        errors.push(argument_error("RM-CALENDAR-WEEK", "unknown week type", 1));
+    }
+    let shape = if let Some(v) = r.arguments.first() {
+        let valid = match &v.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::Object(o) => o.runtime_class.as_ref().is_none_or(|c| {
+                c == &standard::DATETIME.owned()
+                    || (name == "hms" && c == &standard::DURATION.owned())
+            }),
+            _ => false,
+        };
+        if !valid {
+            errors.push(argument_error(
+                "RM-CALENDAR-CLASS",
+                if name == "hms" {
+                    "expected datetime or duration"
+                } else {
+                    "expected datetime"
+                },
+                0,
+            ))
+        }
+        v.shape.clone()
+    } else {
+        ShapeFact::Unknown
+    };
+    let storage = match shape.element_count() {
+        Some(1) => StorageFact::Scalar,
+        Some(_) => StorageFact::Dense,
+        None => StorageFact::Unknown,
+    };
+    let outputs = (0..sig.outputs.len())
+        .map(|i| {
+            if name == "timeofday" {
+                ValueFact::proven(
+                    ValueKindFact::Object(ObjectFact {
+                        class: None,
+                        runtime_class: Some(if i == 0 {
+                            standard::DURATION.owned()
+                        } else {
+                            standard::DATETIME.owned()
+                        }),
+                        properties: Default::default(),
+                        properties_complete: false,
+                        handle_semantics: Some(false),
+                    }),
+                    shape.clone(),
+                    StorageFact::Opaque,
+                )
+            } else {
+                ValueFact::proven(
+                    if name == "isweekend" {
+                        ValueKindFact::Logical
+                    } else {
+                        ValueKindFact::Numeric(NumericFact {
+                            class: NumericClass::Double,
+                            domain: NumericDomain::Real,
+                        })
+                    },
+                    shape.clone(),
+                    storage.clone(),
+                )
+            }
+        })
+        .collect();
+    finish_fixed_outputs(e, r, outputs, errors)
+}
+const fn param(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        description,
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+    }
+}
+const fn entry(
+    name: &'static str,
+    summary: &'static str,
+    descriptor: &'static BuiltinDescriptor,
+    examples: &'static [BuiltinExample],
+) -> BuiltinCatalogEntry {
+    let mut e = super::super::second::SECOND_CATALOG_ENTRY;
+    e.identity = BuiltinCatalogIdentity { name };
+    e.provenance = BuiltinCatalogProvenance::new(file!(), module_path!());
+    e.descriptor = descriptor;
+    e.integer_audit = None;
+    e.contract.inference_rule = BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer));
+    e.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    e.documentation = BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some(name),
+        slug: Some(name),
+        summary,
+        description: summary,
+        keywords: &["datetime", "calendar"],
+        related: &["datetime"],
+        sections: &[],
+        examples,
+        example_exemption: None,
+        faqs: &[],
+        links: &[],
+        media: &[],
+        evidence: BuiltinDocumentationEvidence {
+            implementation:&[BuiltinDocumentationLink{label:"Calendar components",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/datetime/parts.rs")}],
+            verification: &[BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Calendar components",
+                location: "crates/runmat-runtime/src/builtins/datetime/tests.rs",
+            }],
+            notes: &[],
+        },
+        introduced: None,
+        status: Some(BuiltinDocumentationStatus::Partial),
+    };
+    e
+}
+macro_rules! calendar {
+    ($id:ident,$name:literal,$summary:literal,$label:literal,$input:expr,$outputs:expr,$mode:ident,$code:literal,$check:literal) => {
+        pub const $id: BuiltinCatalogEntry = entry(
+            $name,
+            $summary,
+            &BuiltinDescriptor {
+                signatures: &[BuiltinSignatureDescriptor {
+                    label: $label,
+                    inputs: $input,
+                    outputs: $outputs,
+                }],
+                output_mode: BuiltinOutputMode::$mode,
+                completion_policy: BuiltinCompletionPolicy::Public,
+                errors: &DATETIME_ERRORS,
+            },
+            &[BuiltinExample {
+                id: "leap-day",
+                title: "Read a leap day",
+                program: concat!("t = datetime(2024,2,29,3,4,5);\n", $code),
+                display_output: None,
+                compatibility: BuiltinExampleCompatibility::Matlab,
+                harness: BuiltinExampleHarness::Portable,
+                fixture: BuiltinExampleFixture::None,
+                requirements: BuiltinExampleRequirements::NONE,
+                verification: BuiltinExampleVerification::Assertions {
+                    source: concat!("assert(", $check, ");"),
+                },
+            }],
+        );
+    };
+}
+const DATE: &[BuiltinParamDescriptor] = &[param("t", "Datetime array.")];
+calendar!(
+    YMD_CATALOG_ENTRY,
+    "ymd",
+    "Extract the year, month and day in local civil time.",
+    "[Y,M,D] = ymd(t)",
+    DATE,
+    &[
+        param("Y", "Year."),
+        param("M", "Month."),
+        param("D", "Day.")
+    ],
+    ByRequestedOutputCount,
+    "[y,m,d] = ymd(t);",
+    "y == 2024 && m == 2 && d == 29"
+);
+calendar!(
+    HMS_CATALOG_ENTRY,
+    "hms",
+    "Split a datetime or duration into hours, minutes and seconds.",
+    "[H,M,S] = hms(t)",
+    &[param("t", "Datetime or duration array.")],
+    &[
+        param("H", "Hours."),
+        param("M", "Minutes."),
+        param("S", "Seconds.")
+    ],
+    ByRequestedOutputCount,
+    "[h,m,s] = hms(t);",
+    "h == 3 && m == 4 && s == 5"
+);
+calendar!(
+    QUARTER_CATALOG_ENTRY,
+    "quarter",
+    "Return the calendar quarter containing each date.",
+    "q = quarter(t)",
+    DATE,
+    &[param(
+        "q",
+        "Return the calendar quarter containing each date."
+    )],
+    Fixed,
+    "q = quarter(t);",
+    "q == 1"
+);
+calendar!(
+    WEEK_CATALOG_ENTRY,
+    "week",
+    "Return the week number in the year or month using Sunday or ISO week boundaries.",
+    "w = week(t, weekType)",
+    &[
+        DATE[0],
+        BuiltinParamDescriptor {
+            arity: BuiltinParamArity::Optional,
+            ..param(
+                "weekType",
+                "weekofyear, weekofmonth, iso-weekofyear or iso-weekofmonth."
+            )
+        }
+    ],
+    &[param(
+        "w",
+        "Return the week number in the year or month using Sunday or ISO week boundaries."
+    )],
+    Fixed,
+    "w = week(t,'iso-weekofyear');",
+    "w == 9"
+);
+calendar!(
+    ISWEEKEND_CATALOG_ENTRY,
+    "isweekend",
+    "Identify Saturdays and Sundays in local civil time.",
+    "[tf] = isweekend(t)",
+    DATE,
+    &[param(
+        "tf",
+        "Identify Saturdays and Sundays in local civil time."
+    )],
+    ByRequestedOutputCount,
+    "tf = isweekend(t);",
+    "~tf"
+);
+calendar!(
+    POSIXTIME_CATALOG_ENTRY,
+    "posixtime",
+    "Return elapsed seconds since 1 January 1970 UTC. Unzoned dates use UTC.",
+    "p = posixtime(t)",
+    DATE,
+    &[param(
+        "p",
+        "Return elapsed seconds since 1 January 1970 UTC. Unzoned dates use UTC."
+    )],
+    Fixed,
+    "p = posixtime(t);",
+    "p == 1709175845"
+);
+calendar!(
+    TIMEOFDAY_CATALOG_ENTRY,
+    "timeofday",
+    "Return elapsed time since local midnight and the start of the local day.",
+    "[T,D] = timeofday(t)",
+    DATE,
+    &[param("T", "Elapsed duration."), param("D", "Start of day.")],
+    ByRequestedOutputCount,
+    "[elapsed,dayStart] = timeofday(t);",
+    "seconds(elapsed) == 11045 && hour(dayStart) == 0"
+);

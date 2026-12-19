@@ -166,6 +166,9 @@ entry!(
     &[]
 );
 
+#[path = "parts.rs"]
+mod parts;
+pub use parts::*;
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &YEAR_CATALOG_ENTRY,
     &MONTH_CATALOG_ENTRY,
@@ -176,4 +179,11 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &DATE_CATALOG_ENTRY,
     &TODAY_CATALOG_ENTRY,
     &CLOCK_CATALOG_ENTRY,
+    &YMD_CATALOG_ENTRY,
+    &HMS_CATALOG_ENTRY,
+    &QUARTER_CATALOG_ENTRY,
+    &WEEK_CATALOG_ENTRY,
+    &ISWEEKEND_CATALOG_ENTRY,
+    &POSIXTIME_CATALOG_ENTRY,
+    &TIMEOFDAY_CATALOG_ENTRY,
 ];
