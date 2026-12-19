@@ -177,9 +177,17 @@ fn plus(
 ) -> crate::BuiltinResult<Value> {
     let lhs_serials = serials_from_datetime_value(lhs)?;
     if is_calendar_duration_object(rhs) {
-        let (months, days) = calendar_duration_tensors_from_value(rhs)?;
-        let (serials, shape) =
-            apply_calendar_duration_to_serials(&lhs_serials, &months, &days, 1.0, "plus")?;
+        let interval = Interval::read(rhs)?;
+        let days = interval.serial_days()?;
+        let months = interval.months;
+        let (serials, shape) = apply_calendar_duration_to_serials(
+            &lhs_serials,
+            &months,
+            &days,
+            interval.method,
+            1.0,
+            "plus",
+        )?;
         return datetime_object_from_serials(
             runtime,
             serials,
@@ -209,9 +217,17 @@ fn minus(
     let lhs_serials = serials_from_datetime_value(lhs)?;
     match rhs {
         _ if is_calendar_duration_object(rhs) => {
-            let (months, days) = calendar_duration_tensors_from_value(rhs)?;
-            let (serials, shape) =
-                apply_calendar_duration_to_serials(&lhs_serials, &months, &days, -1.0, "minus")?;
+            let interval = Interval::read(rhs)?;
+            let days = interval.serial_days()?;
+            let months = interval.months;
+            let (serials, shape) = apply_calendar_duration_to_serials(
+                &lhs_serials,
+                &months,
+                &days,
+                interval.method,
+                -1.0,
+                "minus",
+            )?;
             datetime_object_from_serials(runtime, serials, shape, datetime_format_from_value(lhs)?)
         }
         _ if crate::builtins::duration::is_duration_object(rhs) => {

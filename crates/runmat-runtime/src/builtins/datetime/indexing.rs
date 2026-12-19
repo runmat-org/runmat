@@ -85,9 +85,15 @@ pub(super) async fn calendar_duration_indexing(
     obj: Value,
     step: crate::object::indexing::ObjectSubscript,
 ) -> BuiltinResult<RootedValue> {
-    let (months, days) = calendar_duration_tensors_from_value(&obj).map_err(|_| {
+    let interval = Interval::read(&obj).map_err(|_| {
         datetime_error("calendarDuration.subsref: receiver must be a calendarDuration object")
     })?;
+    let Interval {
+        months,
+        days,
+        seconds,
+        method,
+    } = interval;
     let crate::object::indexing::ObjectIndexSelector::IndexValues { components } = step.selector()
     else {
         return Err(datetime_error(
@@ -115,8 +121,14 @@ pub(super) async fn calendar_duration_indexing(
     };
     let months = read(months)?;
     let days = read(days)?;
-    RootedValue::new(calendar_duration_object_from_tensors(
-        runtime, months, days,
-    )?)
+    RootedValue::new(
+        Interval {
+            months,
+            days,
+            seconds: seconds.map(read).transpose()?,
+            method,
+        }
+        .publish(runtime)?,
+    )
     .map_err(|error| error.into_runtime_error())
 }

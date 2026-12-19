@@ -78,6 +78,11 @@ fn infer(name: &'static str, r: &CallRequest, e: &BuiltinCatalogEntry) -> CallIn
     let shape = if let Some(v) = r.arguments.first() {
         let valid = match &v.kind {
             ValueKindFact::Unknown => true,
+            ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Cell(_)
+                if name == "between" =>
+            {
+                true
+            }
             ValueKindFact::Object(o) => o.runtime_class.as_ref().is_none_or(|c| {
                 c == &standard::DATETIME.owned()
                     || (name == "hms" && c == &standard::DURATION.owned())
@@ -99,6 +104,54 @@ fn infer(name: &'static str, r: &CallRequest, e: &BuiltinCatalogEntry) -> CallIn
     } else {
         ShapeFact::Unknown
     };
+    if matches!(name, "between" | "caldiff") {
+        let mut result_shape = ShapeFact::Unknown;
+        if name == "between" {
+            if let Some(end) = r.arguments.get(1) {
+                if !match &end.kind {
+                    ValueKindFact::Unknown => true,
+                    ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Cell(_) => {
+                        !matches!(
+                            r.arguments[0].kind,
+                            ValueKindFact::String
+                                | ValueKindFact::Character
+                                | ValueKindFact::Cell(_)
+                        )
+                    }
+                    ValueKindFact::Object(o) => o
+                        .runtime_class
+                        .as_ref()
+                        .is_none_or(|c| c == &standard::DATETIME.owned()),
+                    _ => false,
+                } {
+                    errors.push(argument_error("RM-CALENDAR-CLASS", "expected datetime", 1));
+                }
+                if shape.element_count() == Some(1) {
+                    result_shape = end.shape.clone();
+                } else if end.shape.element_count() == Some(1) || end.shape == shape {
+                    result_shape = shape;
+                }
+            } else if !r.arguments.is_empty() {
+                errors.push(argument_error(
+                    "RM-CALENDAR-ARITY",
+                    "between requires two datetime inputs",
+                    1,
+                ));
+            }
+        }
+        let output = ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(standard::CALENDAR_DURATION.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            result_shape,
+            StorageFact::Opaque,
+        );
+        return finish_fixed_outputs(e, r, vec![output], errors);
+    }
     let storage = match shape.element_count() {
         Some(1) => StorageFact::Scalar,
         Some(_) => StorageFact::Dense,
@@ -392,4 +445,69 @@ calendar!(
  ByRequestedOutputCount,
  "[T,vers] = timezones('Australia');",
  "height(T) > 0 && ~isempty(vers)"
+);
+
+const COMPONENTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    ..param(
+        "components",
+        "Select years, quarters, months, weeks, days or elapsed time.",
+    )
+};
+const METHOD_KEY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    ty: BuiltinParamType::StringScalar,
+    ..param(
+        "ArithmeticMethod",
+        "Name of the calendar arithmetic option.",
+    )
+};
+const METHOD_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Optional,
+    ty: BuiltinParamType::StringScalar,
+    ..param(
+        "method",
+        "Use default, endofmonth for months or endofquarter for quarters.",
+    )
+};
+const DIFFERENCE: &[BuiltinParamDescriptor] = &[param(
+    "dt",
+    "Calendar duration containing the requested components.",
+)];
+calendar!(
+    BETWEEN_CATALOG_ENTRY,
+    "between",
+    "Measure the calendar interval between two datetime arrays.",
+    "dt = between(t1,t2,components,ArithmeticMethod=method)",
+    &[
+        param("t1", "Starting datetimes."),
+        param("t2", "Ending datetimes."),
+        COMPONENTS,
+        METHOD_KEY,
+        METHOD_VALUE
+    ],
+    DIFFERENCE,
+    Fixed,
+    "d = between(t,t+caldays(3));",
+    "caldays(d) == 3"
+);
+calendar!(
+    CALDIFF_CATALOG_ENTRY,
+    "caldiff",
+    "Measure successive calendar intervals along one dimension.",
+    "dt = caldiff(t,components,dim,ArithmeticMethod=method)",
+    &[
+        param("t", "Datetime array."),
+        COMPONENTS,
+        BuiltinParamDescriptor {
+            arity: BuiltinParamArity::Optional,
+            ..param("dim", "Positive dimension to difference.")
+        },
+        METHOD_KEY,
+        METHOD_VALUE
+    ],
+    DIFFERENCE,
+    Fixed,
+    "d = caldiff([t t+caldays(1)]);",
+    "caldays(d) == 1"
 );

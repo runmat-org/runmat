@@ -11,6 +11,7 @@ use std::fmt::Write;
 pub(crate) struct CalendarDurationTextView {
     months: Tensor,
     days: Tensor,
+    seconds: Option<Tensor>,
 }
 
 impl CalendarDurationTextView {
@@ -25,7 +26,11 @@ impl CalendarDurationTextView {
                 "calendarDuration: month and day storage differ in size",
             ));
         }
-        Ok(Some(Self { months, days }))
+        Ok(Some(Self {
+            months,
+            days,
+            seconds: Interval::read(value)?.seconds,
+        }))
     }
 
     fn grid(&self) -> TextGrid {
@@ -43,7 +48,13 @@ impl CalendarDurationTextView {
             .map(|scalar| scalar.materialize_f64());
         match (months, days) {
             (Some(months), Some(days)) => out
-                .write_str(&calendar_duration_text(months, days))
+                .write_str(&calendar_duration_text(
+                    months,
+                    days,
+                    self.seconds
+                        .as_ref()
+                        .map_or(0., |s| tensor::tensor_value_f64(s, index)),
+                ))
                 .map_err(|_| display_error()),
             _ => Err(display_error()),
         }

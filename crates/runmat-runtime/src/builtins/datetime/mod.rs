@@ -48,7 +48,7 @@ use self::calendar_duration::*;
 pub(crate) use self::calendar_duration::{
     calendar_duration_object_from_tensors, calendar_duration_tensors_from_value,
     datetime_format_from_value, datetime_row_times_from_calendar_step, datetime_string_array_in,
-    serials_from_datetime_value, utc_instant_label, DatetimeTextView,
+    serials_from_datetime_value, utc_instant_label, Arithmetic, DatetimeTextView, Interval,
 };
 pub use self::calendar_duration::{
     calendar_duration_string_array, datetime_display_text, datetime_string_array,
@@ -141,6 +141,7 @@ pub(crate) use self::operators::{
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::parts::{
+    __runmat_wasm_register_builtin_between_builtin, __runmat_wasm_register_builtin_caldiff_builtin,
     __runmat_wasm_register_builtin_hms_builtin, __runmat_wasm_register_builtin_isdst_builtin,
     __runmat_wasm_register_builtin_isweekend_builtin,
     __runmat_wasm_register_builtin_posixtime_builtin,

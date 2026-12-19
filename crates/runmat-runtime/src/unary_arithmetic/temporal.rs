@@ -31,7 +31,15 @@ pub(crate) async fn evaluate(
     if crate::output_count::current_output_count_in(runtime).is_some_and(|count| count > 1) {
         return Err(invalid("expected at most one output"));
     }
-    let fields = if calendar {
+    let fields = if calendar
+        && matches!(&value,Value::Object(o) if o.property(runmat_builtins::CALENDAR_SECONDS_PROPERTY).is_some())
+    {
+        &[
+            runmat_builtins::CALENDAR_MONTHS_PROPERTY,
+            runmat_builtins::CALENDAR_DAYS_PROPERTY,
+            runmat_builtins::CALENDAR_SECONDS_PROPERTY,
+        ][..]
+    } else if calendar {
         &[
             runmat_builtins::CALENDAR_MONTHS_PROPERTY,
             runmat_builtins::CALENDAR_DAYS_PROPERTY,
@@ -91,28 +99,30 @@ pub(crate) async fn evaluate(
                 .expect("validated first component"),
         )
         .await?;
-    let second = if calendar {
+    let second = if let Some(key) = fields.get(1) {
         Some(
-            work.negate(
-                object
-                    .property(fields[1])
-                    .expect("validated second component"),
-            )
-            .await?,
+            work.negate(object.property(key).expect("validated calendar days"))
+                .await?,
+        )
+    } else {
+        None
+    };
+    let third = if let Some(key) = fields.get(2) {
+        Some(
+            work.negate(object.property(key).expect("validated elapsed seconds"))
+                .await?,
         )
     } else {
         None
     };
     let mut destination = object.clone();
-    let second_value = second
-        .as_ref()
-        .map(RootedValue::value)
-        .unwrap_or(first.value());
-    let updates = [
-        (fields[0], first.value()),
-        (fields.get(1).copied().unwrap_or(fields[0]), second_value),
-    ];
-    let updates = updates[..fields.len()].iter().copied();
+    let retained = [Some(first), second, third];
+    let updates = fields.iter().zip(retained.iter()).map(|(&field, v)| {
+        (
+            field,
+            v.as_ref().expect("retained temporal component").value(),
+        )
+    });
     let allocation = |message: &'static str, cause| work.allocation_error(message, cause);
     use crate::execution::object::replacement::{replace_properties, replace_properties_captured};
     match work.authority() {

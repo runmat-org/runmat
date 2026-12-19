@@ -322,21 +322,24 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
             if crate::builtins::datetime::is_calendar_duration_object(a)
                 && crate::builtins::datetime::is_calendar_duration_object(b) =>
         {
-            use crate::builtins::datetime::calendar_duration_tensors_from_value;
-            match (
-                calendar_duration_tensors_from_value(a),
-                calendar_duration_tensors_from_value(b),
-            ) {
-                (Ok((a_months, a_days)), Ok((b_months, b_days))) => {
-                    real_numeric_views_equal(
-                        &RealNumericView::Tensor(&a_months),
-                        &RealNumericView::Tensor(&b_months),
-                        nan_equal,
-                    ) && real_numeric_views_equal(
-                        &RealNumericView::Tensor(&a_days),
-                        &RealNumericView::Tensor(&b_days),
-                        nan_equal,
-                    )
+            use crate::builtins::datetime::Interval;
+            match (Interval::read(a), Interval::read(b)) {
+                (Ok(a), Ok(b)) => {
+                    a.method == b.method
+                        && real_numeric_views_equal(
+                            &RealNumericView::Tensor(&a.months),
+                            &RealNumericView::Tensor(&b.months),
+                            nan_equal,
+                        )
+                        && real_numeric_views_equal(
+                            &RealNumericView::Tensor(&a.days),
+                            &RealNumericView::Tensor(&b.days),
+                            nan_equal,
+                        )
+                        && (0..a.days.len()).all(|i| {
+                            a.elapsed(i) == b.elapsed(i)
+                                || (nan_equal && a.elapsed(i).is_nan() && b.elapsed(i).is_nan())
+                        })
                 }
                 _ => false,
             }

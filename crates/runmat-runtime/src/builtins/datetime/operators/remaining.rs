@@ -80,10 +80,18 @@ pub(super) fn calendar(
         let rhs = &args[1];
         let output = match op {
             Op::Plus if is_datetime_object(rhs) => {
-                let (months, days) = calendar_duration_tensors_from_value(lhs)?;
+                let interval = Interval::read(lhs)?;
+                let days = interval.serial_days()?;
+                let months = interval.months;
                 let serials = serials_from_datetime_value(rhs)?;
-                let (serials, shape) =
-                    apply_calendar_duration_to_serials(&serials, &months, &days, 1., "plus")?;
+                let (serials, shape) = apply_calendar_duration_to_serials(
+                    &serials,
+                    &months,
+                    &days,
+                    interval.method,
+                    1.,
+                    "plus",
+                )?;
                 datetime_object_from_serials(
                     runtime,
                     serials,
@@ -101,8 +109,10 @@ pub(super) fn calendar(
     work.finish(result).map_err(|error| terminal(error, op))
 }
 fn compare(lhs: &Value, rhs: &Value, invert: bool) -> BuiltinResult<Value> {
-    let (lhs_months, lhs_days) = calendar_duration_tensors_from_value(lhs)?;
-    let (rhs_months, rhs_days) = calendar_duration_tensors_from_value(rhs)?;
+    let a = Interval::read(lhs)?;
+    let b = Interval::read(rhs)?;
+    let (lhs_months, lhs_days) = (&a.months, &a.days);
+    let (rhs_months, rhs_days) = (&b.months, &b.days);
     let (left_months, right_months, shape) = tensor::binary_numeric_tensors(
         &lhs_months,
         &rhs_months,
@@ -124,8 +134,14 @@ fn compare(lhs: &Value, rhs: &Value, invert: bool) -> BuiltinResult<Value> {
         .iter()
         .zip(right_months.iter())
         .zip(left_days.iter().zip(right_days.iter()))
-        .map(|((lm, rm), (ld, rd))| {
-            let equal = super::calendar_component_equal(*lm, *rm)
+        .enumerate()
+        .map(|(i, ((lm, rm), (ld, rd)))| {
+            let equal = a.method == b.method
+                && super::calendar_component_equal(
+                    a.elapsed(if a.months.len() == 1 { 0 } else { i }),
+                    b.elapsed(if b.months.len() == 1 { 0 } else { i }),
+                )
+                && super::calendar_component_equal(*lm, *rm)
                 && super::calendar_component_equal(*ld, *rd);
             equal != invert
         })

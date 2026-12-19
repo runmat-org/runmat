@@ -350,6 +350,16 @@ pub(in crate::builtins::table) fn temporal_row_fields(
     } else if object.is_class(standard::DURATION) {
         Some(&[runmat_builtins::DURATION_DAYS_PROPERTY])
     } else if object.is_class(standard::CALENDAR_DURATION) {
+        if object
+            .property(runmat_builtins::CALENDAR_SECONDS_PROPERTY)
+            .is_some()
+        {
+            return Some(&[
+                runmat_builtins::CALENDAR_MONTHS_PROPERTY,
+                runmat_builtins::CALENDAR_DAYS_PROPERTY,
+                runmat_builtins::CALENDAR_SECONDS_PROPERTY,
+            ]);
+        }
         Some(&[
             runmat_builtins::CALENDAR_MONTHS_PROPERTY,
             runmat_builtins::CALENDAR_DAYS_PROPERTY,
