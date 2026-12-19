@@ -92,41 +92,28 @@ impl DeclaredArity {
 
 impl BuiltinDescriptor {
     pub fn declared_inputs(&self) -> Option<DeclaredArity> {
-        self.signatures
-            .iter()
-            .map(|signature| {
-                let params = signature.inputs;
-                match params {
-                    // A prototype controls output representation. Count the
-                    // original declaration when the base form exists.
-                    [base @ .., key, prototype]
-                        if key.ty == BuiltinParamType::StringScalar
-                            && prototype.ty == BuiltinParamType::LikePrototype
-                            && self.signatures.iter().any(|s| {
-                                s.inputs.len() == base.len()
-                                    && s.inputs.iter().zip(base).all(|(a, b)| {
-                                        a.name == b.name && a.arity == b.arity && a.ty == b.ty
-                                    })
-                            }) =>
-                    {
-                        DeclaredArity::from_params(base)
-                    }
-                    // Two repeated slots describe a name/value pair. Its width
-                    // contributes to the declaration just once.
-                    [base @ .., name, value]
-                        if name.arity == BuiltinParamArity::Variadic
-                            && value.arity == BuiltinParamArity::Variadic
-                            && name.ty == BuiltinParamType::StringScalar
-                            && value.ty == BuiltinParamType::Any =>
-                    {
-                        let mut arity = DeclaredArity::from_params(base);
-                        arity.fixed += 2;
-                        arity
-                    }
-                    _ => DeclaredArity::from_params(params),
-                }
-            })
-            .max()
+        // Omit an option-only extension only when its declared form
+        // exists. A variadic name/value tail alone can be genuine varargin.
+        let same_prefix = |params: &[BuiltinParamDescriptor], base: &[BuiltinParamDescriptor]| {
+            params.len() == base.len()
+                && params
+                    .iter()
+                    .zip(base)
+                    .all(|(a, b)| a.name == b.name && a.arity == b.arity && a.ty == b.ty)
+        };
+        self.signatures.iter().filter_map(|s|{
+            let extension=match s.inputs{
+                [base @ ..,key,prototype] if key.ty==BuiltinParamType::StringScalar && prototype.ty==BuiltinParamType::LikePrototype =>
+                    self.signatures.iter().any(|other|same_prefix(other.inputs,base)),
+                [base @ ..,key,value] if key.arity==BuiltinParamArity::Variadic && value.arity==BuiltinParamArity::Variadic && key.ty==BuiltinParamType::StringScalar && value.ty==BuiltinParamType::Any =>
+                    self.signatures.iter().any(|other|matches!(other.inputs,
+                        [prefix @ ..,fixed_key,option] if same_prefix(prefix,base) &&
+                        fixed_key.ty==key.ty && fixed_key.name==key.name &&
+                        fixed_key.arity==BuiltinParamArity::Optional && option.arity==BuiltinParamArity::Optional)),
+                _=>false,
+            };
+            (!extension).then(||DeclaredArity::from_params(s.inputs))
+        }).max()
     }
 
     pub fn declared_outputs(&self) -> Option<DeclaredArity> {
