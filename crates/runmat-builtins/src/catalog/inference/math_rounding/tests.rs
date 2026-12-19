@@ -128,6 +128,20 @@ fn round_unknown_digits_and_padded_mode_do_not_invent_errors() {
         ShapeFact::Scalar,
         StorageFact::Scalar,
     );
+    for (direction, valid) in [("even", true), ("tozero", true), ("invalid", false)] {
+        let result = infer_catalog_call(
+            builtin_catalog_entry_by_name("round").unwrap(),
+            &request(
+                vec![input.clone(), text.clone(), text.clone()],
+                vec![
+                    LiteralValue::Number(2.5),
+                    LiteralValue::String("TieBreaker".into()),
+                    LiteralValue::String(direction.into()),
+                ],
+            ),
+        );
+        assert_eq!(result.diagnostics.is_empty(), valid);
+    }
     let result = infer_catalog_call(
         builtin_catalog_entry_by_name("round").unwrap(),
         &request(

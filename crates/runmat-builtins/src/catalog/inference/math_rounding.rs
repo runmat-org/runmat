@@ -1,6 +1,6 @@
 use super::support::facts::preserve_shape_as_dynamic;
 use super::{argument_error, finish_fixed};
-use crate::{BuiltinCatalogEntry, RoundingFunction};
+use crate::{BuiltinCatalogEntry, RoundTie, RoundingFunction};
 use runmat_types::{
     AliasFact, CallInference, CallRequest, DynamicReason, LiteralValue, MutationFact, NumericClass,
     NumericDomain, StorageFact, ValueFact, ValueKindFact,
@@ -14,12 +14,51 @@ mod tests;
 use mode::validate_round_mode;
 use result::materialize_rounding_result;
 
+fn duration_result(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    input: &ValueFact,
+) -> Option<CallInference> {
+    let ValueKindFact::Object(object) = &input.kind else {
+        return None;
+    };
+    if object.runtime_class.as_ref()? != &runmat_types::standard::DURATION.owned() {
+        return None;
+    }
+    let mut diagnostics = vec![];
+    if request.arguments.len() > 2
+        || request.arguments.get(1).is_some_and(|a| {
+            !matches!(
+                a.kind,
+                ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
+            ) || request
+                .literals
+                .literal_string_at(1)
+                .is_some_and(|s| crate::duration_round_days(&s).is_none())
+        })
+    {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-DURATION-ROUND-UNIT",
+            "expected a duration and an optional time unit",
+            1,
+        ));
+    }
+    let mut result = input.clone();
+    if let ValueKindFact::Object(o) = &mut result.kind {
+        o.properties.clear();
+        o.properties_complete = false;
+    }
+    result.alias = AliasFact::Unique;
+    result.mutation = MutationFact::ValueSemantics;
+    Some(finish_fixed(entry, request, result, diagnostics))
+}
+
 pub(super) fn infer_round(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let Some(input) = request.arguments.first() else {
         diagnostics.push(argument_error(
             "RM-CATALOG-ROUND-ARITY",
-            "round requires one to three inputs",
+            "round requires an input",
             0,
         ));
         return finish_fixed(
@@ -29,10 +68,62 @@ pub(super) fn infer_round(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             diagnostics,
         );
     };
-    if request.arguments.len() > 3 {
+    if let Some(result) = duration_result(request, entry, input) {
+        return result;
+    }
+    let count = request.arguments.len();
+    if count == 2
+        && matches!(
+            &input.kind,
+            ValueKindFact::Unknown | ValueKindFact::Object(_)
+        )
+        && matches!(
+            request.arguments[1].kind,
+            ValueKindFact::String | ValueKindFact::Character
+        )
+    {
+        return finish_fixed(
+            entry,
+            request,
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+            diagnostics,
+        );
+    }
+    let literal = |i| request.literals.literal_string_at(i);
+    let text = |i: usize| {
+        matches!(
+            request.arguments[i].kind,
+            ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
+        )
+    };
+    let directed = (4..=5).contains(&count)
+        || (count == 3
+            && (literal(1).is_some_and(|key| RoundTie::option(&key))
+                || (text(1)
+                    && literal(1).is_none()
+                    && literal(2).is_some_and(|s| RoundTie::parse(&s).is_some()))));
+    if directed {
+        let key = count - 2;
+        if !text(key) || literal(key).is_some_and(|s| !RoundTie::option(&s)) {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-ROUND-OPTION",
+                "expected TieBreaker",
+                key,
+            ));
+        }
+        if !text(key + 1) || literal(key + 1).is_some_and(|s| RoundTie::parse(&s).is_none()) {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-ROUND-DIRECTION",
+                "invalid TieBreaker direction",
+                key + 1,
+            ));
+        }
+    }
+    let positional = if directed { count - 2 } else { count };
+    if positional > 3 {
         diagnostics.push(argument_error(
             "RM-CATALOG-ROUND-ARITY",
-            "round accepts at most three inputs",
+            "round accepts at most three positional inputs and a TieBreaker pair",
             3,
         ));
     }
@@ -51,7 +142,7 @@ pub(super) fn infer_round(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
         );
     }
 
-    if let Some(digits) = request.arguments.get(1) {
+    if let Some(digits) = request.arguments[..positional].get(1) {
         let scalar_control = digits.shape.element_count().is_none_or(|count| count == 1)
             && matches!(
                 digits.kind,
@@ -79,7 +170,9 @@ pub(super) fn infer_round(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
         }
     }
 
-    validate_round_mode(request, &mut diagnostics);
+    if positional >= 3 {
+        validate_round_mode(request, &mut diagnostics);
+    }
 
     let mut output = input.clone();
     match &mut output.kind {
@@ -151,7 +244,23 @@ pub(super) fn infer_rounding(
             diagnostics,
         );
     };
-    if request.arguments.len() > 1 {
+    if !matches!(function, RoundingFunction::Fix) {
+        if let Some(result) = duration_result(request, entry, input) {
+            return result;
+        }
+    }
+    if request.arguments.len() > 1
+        && !(request.arguments.len() == 2
+            && !matches!(function, RoundingFunction::Fix)
+            && matches!(
+                &input.kind,
+                ValueKindFact::Unknown | ValueKindFact::Object(_)
+            )
+            && matches!(
+                request.arguments[1].kind,
+                ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
+            ))
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-ROUNDING-ARITY",
             format!("{name} accepts exactly one input"),

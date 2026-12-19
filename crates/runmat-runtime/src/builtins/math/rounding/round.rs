@@ -2,7 +2,7 @@
 
 use runmat_accelerate_api::GpuTensorHandle;
 use runmat_builtins::{
-    BuiltinErrorDescriptor, ROUND_DECIMAL_MODE_ALIAS_EXTENSION, ROUND_ERROR_INTERNAL,
+    BuiltinErrorDescriptor, RoundTie, ROUND_DECIMAL_MODE_ALIAS_EXTENSION, ROUND_ERROR_INTERNAL,
     ROUND_ERROR_INVALID_ARGUMENT, ROUND_ERROR_INVALID_DIGITS, ROUND_ERROR_INVALID_INPUT,
     ROUND_ERROR_INVALID_MODE, ROUND_ERROR_TOO_MANY_OUTPUTS, ROUND_TYPED_INTEGER_DIGITS_EXTENSION,
 };
@@ -95,12 +95,13 @@ enum RoundStrategy {
     Integer,
     Decimals(i32),
     Significant(i32),
+    Directed(i32, bool, RoundTie),
 }
 
 impl RoundStrategy {
     fn provider_digits(self) -> Option<(i32, bool)> {
         match self {
-            RoundStrategy::Integer => None,
+            RoundStrategy::Integer | RoundStrategy::Directed(..) => None,
             RoundStrategy::Decimals(digits) => Some((digits, false)),
             RoundStrategy::Significant(digits) => Some((digits, true)),
         }
@@ -121,6 +122,16 @@ async fn round_builtin(
     let _inputs = RootedValueLease::for_values(std::iter::once(&value).chain(rest.iter()))
         .map_err(|error| error.into_runtime_error())?;
     super::unary::reject_excess_outputs(BUILTIN_NAME, &ROUND_ERROR_TOO_MANY_OUTPUTS)?;
+    if crate::builtins::duration::is_duration_object(&value) {
+        return super::unary::round_duration(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            &ROUND_ERROR_INVALID_ARGUMENT,
+            &value,
+            rest.view(),
+            f64::round,
+        );
+    }
     if rest
         .first()
         .is_some_and(crate::builtins::common::validation::value_has_native_integer_class)
@@ -138,6 +149,9 @@ async fn round_builtin(
         ));
     }
     crate::builtins::common::validation::reject_typed_complex_integer(&value, BUILTIN_NAME)?;
+    if matches!(strategy, RoundStrategy::Directed(..)) {
+        return round_value(value, strategy).await;
+    }
     if strategy == RoundStrategy::Integer {
         return super::preparation::unary(
             runtime.as_ref(),
@@ -202,7 +216,9 @@ async fn round_gpu(handle: GpuTensorHandle, strategy: RoundStrategy) -> BuiltinR
     {
         return Ok(Value::GpuTensor(handle));
     }
-    if !runmat_accelerate_api::handle_is_logical(&handle) {
+    if !matches!(strategy, RoundStrategy::Directed(..))
+        && !runmat_accelerate_api::handle_is_logical(&handle)
+    {
         let storage = runmat_accelerate_api::handle_storage(&handle);
         let provider_result = {
             let _metadata = gpu_helpers::ResidencyRestoreGuard::new(&handle);
@@ -350,6 +366,7 @@ fn round_scalar(value: f64, strategy: RoundStrategy) -> f64 {
         return value;
     }
     match strategy {
+        RoundStrategy::Directed(d, s, tie) => super::digits::directed_f64(value, d, s, tie),
         RoundStrategy::Integer => value.round(),
         RoundStrategy::Decimals(n) => round_with_decimals(value, n),
         RoundStrategy::Significant(n) => round_with_significant(value, n),
@@ -361,6 +378,7 @@ fn round_scalar_f32(value: f32, strategy: RoundStrategy) -> f32 {
         return value;
     }
     match strategy {
+        RoundStrategy::Directed(d, s, tie) => super::digits::directed_f32(value, d, s, tie),
         RoundStrategy::Integer => value.round(),
         RoundStrategy::Decimals(digits) => round_with_decimals_f32(value, digits),
         RoundStrategy::Significant(digits) => round_with_significant_f32(value, digits),
@@ -368,6 +386,22 @@ fn round_scalar_f32(value: f32, strategy: RoundStrategy) -> f32 {
 }
 
 fn parse_arguments(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<RoundStrategy> {
+    if (2..=4).contains(&args.len())
+        && tensor::value_to_string(&args[args.len() - 2]).is_some_and(|s| RoundTie::option(&s))
+    {
+        let direction = tensor::value_to_string(&args[args.len() - 1])
+            .and_then(|s| RoundTie::parse(&s))
+            .ok_or_else(|| {
+                builtin_error_with_detail(&ROUND_ERROR_INVALID_MODE, "unknown TieBreaker direction")
+            })?;
+        let base = parse_positional(args.range(..args.len() - 2)?)?;
+        let (digits, significant) = base.provider_digits().unwrap_or((0, false));
+        return Ok(RoundStrategy::Directed(digits, significant, direction));
+    }
+    parse_positional(args)
+}
+
+fn parse_positional(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<RoundStrategy> {
     match args.len() {
         0 => Ok(RoundStrategy::Integer),
         1 => {
@@ -705,6 +739,35 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn round_tensor_decimals() {
+        use crate::builtins::duration::{
+            duration_format_from_value, duration_object_from_days_tensor,
+            duration_tensor_from_duration_value,
+        };
+        let d = duration_object_from_days_tensor(
+            None,
+            Tensor::new(
+                vec![0.5 / 86400., -90. / 86400., f64::NAN, f64::INFINITY],
+                vec![2, 2],
+            )
+            .unwrap(),
+            "hh:mm",
+        )
+        .unwrap();
+        for (args, expected) in [
+            (vec![], [1., -90.]),
+            (vec![Value::from("minutes")], [0., -120.]),
+        ] {
+            let result = round_builtin(d.clone(), args).unwrap();
+            assert_eq!(duration_format_from_value(&result).unwrap(), "hh:mm");
+            let days = duration_tensor_from_duration_value(&result).unwrap();
+            assert_eq!(days.shape(), &[2, 2]);
+            let raw = days.materialize_f64();
+            assert!(raw[2].is_nan() && raw[3] == f64::INFINITY);
+            for (day, second) in raw.iter().zip(expected) {
+                assert!((day * 86400. - second).abs() < 1e-12);
+            }
+        }
+        assert!(round_builtin(d, vec![Value::from("months")]).is_err());
         let tensor = Tensor::new(vec![1.2345, 2.499, 3.5001], vec![3, 1]).unwrap();
         let result = round_builtin(Value::Tensor(tensor), vec![Value::Num(2.0)]).expect("round");
         match result {
@@ -735,6 +798,42 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn round_scalar_significant() {
+        for (direction, positive, negative) in [
+            ("even", 2., -2.),
+            ("odd", 3., -3.),
+            ("fromzero", 3., -3.),
+            ("tozero", 2., -2.),
+            ("minusinf", 2., -3.),
+            ("plusinf", 3., -2.),
+        ] {
+            for (x, y) in [(2.5, positive), (-2.5, negative)] {
+                assert_eq!(
+                    round_builtin(
+                        Value::Num(x),
+                        vec![Value::from("TieBreaker"), Value::from(direction)]
+                    )
+                    .unwrap(),
+                    Value::Num(y)
+                );
+            }
+        }
+        assert_eq!(
+            round_builtin(
+                Value::Num(2.015),
+                vec![
+                    Value::Num(2.),
+                    Value::from("TieBreaker"),
+                    Value::from("even")
+                ]
+            )
+            .unwrap(),
+            Value::Num(2.02)
+        );
+        assert!(round_builtin(
+            Value::Num(1.),
+            vec![Value::from("TieBreaker"), Value::from("invalid")]
+        )
+        .is_err());
         let result = round_builtin(
             Value::Num(0.0012345),
             vec![Value::Num(3.0), Value::from("significant")],
