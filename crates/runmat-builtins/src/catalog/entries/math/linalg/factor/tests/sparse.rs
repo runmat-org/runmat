@@ -67,6 +67,11 @@ fn sparse_lu_native_four_facts_have_rectangular_factors_and_real_scaling() {
             }
         }
     }
+    let mut dynamic = request(3, 2, 5);
+    dynamic.arguments[0].storage = StorageFact::Unknown;
+    let sparse = infer_catalog_call(&LU_CATALOG_ENTRY, &dynamic);
+    assert!(sparse.diagnostics.is_empty());
+    assert_eq!(sparse.outputs[0].storage, StorageFact::Sparse);
     let dense = factor_request_with_options(3, 2, NumericClass::Double, 4, &[]);
     assert!(infer_catalog_call(&LU_CATALOG_ENTRY, &dense)
         .diagnostics
@@ -76,6 +81,15 @@ fn sparse_lu_native_four_facts_have_rectangular_factors_and_real_scaling() {
 
 #[test]
 fn sparse_qr_facts_preserve_native_complex_and_transformed_empty_rhs() {
+    let mut call = request(3, 2, 2);
+    call.arguments = vec![ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue); 4];
+    assert!(infer_catalog_call(&QR_CATALOG_ENTRY, &call)
+        .diagnostics
+        .is_empty());
+    call.arguments[0].storage = StorageFact::Dense;
+    assert!(!infer_catalog_call(&QR_CATALOG_ENTRY, &call)
+        .diagnostics
+        .is_empty());
     for class in [NumericClass::Single, NumericClass::Double] {
         for domain in [NumericDomain::Real, NumericDomain::Complex] {
             let mut call = factor_request_with_options(3, 2, class, 3, &["econ", "vector"]);

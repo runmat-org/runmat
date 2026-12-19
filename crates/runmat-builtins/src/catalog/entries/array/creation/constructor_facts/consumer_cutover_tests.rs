@@ -143,6 +143,18 @@ fn sequences_keep_row_geometry_and_known_counts() {
 
 #[test]
 fn meshgrid_uses_axis_values_geometry_and_normalizes_trailing_singletons() {
+    let unknown = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    let output = infer(
+        &MESHGRID_CATALOG_ENTRY,
+        vec![
+            double(ShapeFact::Scalar),
+            unknown.clone(),
+            unknown,
+            double(ShapeFact::Scalar),
+        ],
+        vec![],
+    );
+    assert_eq!(output.shape.known_dims(), Some(vec![None, Some(1)]));
     for count in [2, 3] {
         let output = infer(
             &MESHGRID_CATALOG_ENTRY,

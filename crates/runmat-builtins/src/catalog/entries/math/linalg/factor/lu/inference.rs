@@ -11,11 +11,16 @@ use runmat_types::{
 };
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    if request
-        .arguments
-        .first()
-        .is_some_and(|a| a.storage == StorageFact::Sparse)
-    {
+    if request.arguments.first().is_some_and(|a| {
+        a.storage == StorageFact::Sparse
+            || (a.storage == StorageFact::Unknown
+                && (request.arguments.len() == 3
+                    || request
+                        .outputs
+                        .requested
+                        .known_count()
+                        .is_some_and(|n| n > 3)))
+    }) {
         return sparse(request, entry);
     }
     let mut diagnostics = matrix_input(

@@ -34,11 +34,10 @@ fn exact_zero_literal(literal: &LiteralValue) -> bool {
 }
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    if request
-        .arguments
-        .first()
-        .is_some_and(|a| a.storage == StorageFact::Sparse)
-    {
+    if request.arguments.first().is_some_and(|a| {
+        a.storage == StorageFact::Sparse
+            || (a.storage == StorageFact::Unknown && request.arguments.len() == 4)
+    }) {
         return sparse(request, entry);
     }
     let mut diagnostics = matrix_input(
@@ -170,7 +169,8 @@ fn sparse(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         .is_some_and(exact_zero_literal);
     let rhs = second.filter(|b| {
         !zero
-            && (b.storage == StorageFact::Sparse
+            && (request.arguments.len() == 4
+                || b.storage == StorageFact::Sparse
                 || request.literals.literal_args.get(1).is_some_and(|literal| {
                     matches!(
                         literal,
