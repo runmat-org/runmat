@@ -57,6 +57,16 @@ fn containers_map_descriptor_includes_constructor_and_method_signatures() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn constructor_with_cells_lookup() {
+    let one = containers_map_builtin(vec![Value::from("Apple"), Value::Num(1.0)]).unwrap();
+    assert_eq!(
+        containers_map_subsref(
+            one,
+            "()".to_string(),
+            crate::make_cell(vec![Value::from("Apple")], 1, 1).unwrap()
+        )
+        .unwrap(),
+        Value::Num(1.0)
+    );
     let keys = crate::make_cell(vec![Value::from("apple"), Value::from("pear")], 1, 2).unwrap();
     let values = crate::make_cell(vec![Value::Num(5.0), Value::Num(7.0)], 1, 2).unwrap();
     let map = containers_map_builtin(vec![keys, values]).expect("map");

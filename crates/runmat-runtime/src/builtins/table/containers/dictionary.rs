@@ -367,6 +367,24 @@ mod tests {
 
     #[test]
     fn dictionary_array_pairs_expand_and_convert_to_first_integer_class() {
+        let mixed = dictionary_from_args(crate::call::FunctionArgumentView::from_slice(&[
+            Value::String("one".into()),
+            Value::Bool(true),
+            Value::Num(2.0),
+            Value::Num(5.0),
+        ]))
+        .unwrap();
+        let Value::Object(mixed) = mixed else {
+            panic!("expected dictionary")
+        };
+        assert_eq!(
+            dictionary_cells(&mixed, "Keys").unwrap().data(),
+            &[Value::String("one".into()), Value::String("2".into())]
+        );
+        assert_eq!(
+            dictionary_cells(&mixed, "Values").unwrap().data(),
+            &[Value::Bool(true), Value::Bool(true)]
+        );
         let dictionary = dictionary_from_args(crate::call::FunctionArgumentView::from_slice(&[
             Value::Tensor(
                 Tensor::new_integer(IntegerStorage::I16(vec![1, 2]), vec![1, 2]).unwrap(),

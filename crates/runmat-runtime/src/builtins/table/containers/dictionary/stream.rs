@@ -7,10 +7,21 @@ use runmat_value::{NumericDType, StringElement, Utf16CodeUnit};
 pub(super) enum Element<'a> {
     Borrowed(&'a Value),
     Numeric(NumericScalar),
+    NumericText(NumericScalar),
     Logical(bool),
     Text(&'a StringElement),
     Chars(&'a [Utf16CodeUnit]),
     Literal(&'static str),
+}
+
+pub(super) fn numeric_text(value: NumericScalar) -> Option<String> {
+    use crate::builtins::common::format::scalar_text::{numeric_is_missing, write_numeric_text};
+    if numeric_is_missing(value) {
+        return None;
+    }
+    let mut text = String::new();
+    write_numeric_text(&mut text, value).expect("writing numeric text to String");
+    Some(text)
 }
 
 impl<'a> Element<'a> {
@@ -60,6 +71,9 @@ impl<'a> Element<'a> {
             return Ok(Self::Numeric(value));
         }
         if prototype.text()?.is_some() {
+            if let Some(value) = self.numeric() {
+                return Ok(Self::NumericText(value));
+            }
             return match self {
                 Self::Borrowed(Value::CharArray(array)) if array.rows == 1 => {
                     Ok(Self::Chars(array.data()))
@@ -69,6 +83,17 @@ impl<'a> Element<'a> {
                     "dictionary: entry is not convertible to string",
                 )),
             };
+        }
+        if matches!(prototype, Self::Logical(_) | Self::Borrowed(Value::Bool(_))) {
+            if let Some(value) = self.numeric() {
+                let number = value.materialize_f64();
+                if number.is_nan() {
+                    return Err(invalid_argument(
+                        "dictionary: NaN cannot convert to logical",
+                    ));
+                }
+                return Ok(Self::Logical(number != 0.0));
+            }
         }
         match (prototype, self) {
             (
@@ -100,6 +125,11 @@ impl<'a> Element<'a> {
                 })?,
             )),
             Self::Literal(value) => Some(Text::Utf8(value)),
+            Self::NumericText(value) => Some(
+                numeric_text(value)
+                    .map(Text::Owned)
+                    .unwrap_or(Text::Missing),
+            ),
             _ => None,
         })
     }

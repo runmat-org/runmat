@@ -592,8 +592,8 @@ pub async fn perform_indexing(base: &Value, indices: &[f64]) -> Result<Value, Ru
                 )))
             }
         }
-        Value::Num(_) | Value::Int(_) => {
-            if indices.len() == 1 && indices[0] == 1.0 {
+        Value::Num(_) | Value::Int(_) | Value::Complex(_, _) => {
+            if !indices.is_empty() && indices.iter().all(|&idx| idx == 1.0) {
                 // Scalar indexing with A(1) returns the scalar itself
                 Ok(base.clone())
             } else {
@@ -731,6 +731,14 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn low_rank_two_subscript_indexing_preserves_scalar_normalization_and_exact_values() {
+        let scalar = Value::Complex(3.0, 4.0);
+        for indices in [&[1.0][..], &[1.0, 1.0]] {
+            assert_eq!(
+                block_on(perform_indexing(&scalar, indices)).unwrap(),
+                scalar
+            );
+        }
+        assert!(block_on(perform_indexing(&scalar, &[2.0])).is_err());
         for (shape, values, row) in [
             (vec![], vec![u64::MAX], 1.0),
             (vec![2], vec![9_007_199_254_740_993, u64::MAX], 2.0),
