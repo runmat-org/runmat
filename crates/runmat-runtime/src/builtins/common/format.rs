@@ -156,7 +156,7 @@ pub fn format_variadic_arguments(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<String> {
     let mut cursor = ArgCursor::from_arguments(args);
-    let step = format_once(fmt, &mut cursor, false)?;
+    let step = format_once(fmt, &mut cursor, false, None)?;
     Ok(step.output)
 }
 
@@ -166,7 +166,17 @@ pub fn format_variadic_with_cursor(
     fmt: &str,
     cursor: &mut ArgCursor<'_>,
 ) -> BuiltinResult<FormatStepResult> {
-    format_once(fmt, cursor, true)
+    format_once(fmt, cursor, true, None)
+}
+
+/// The diagnostic output captures grammar failures only. Data conversion,
+/// provider and argument failures still propagate to the caller.
+pub(crate) fn format_with_diagnostic(
+    fmt: &str,
+    cursor: &mut ArgCursor<'_>,
+    diagnostic: &mut String,
+) -> BuiltinResult<FormatStepResult> {
+    format_once(fmt, cursor, true, Some(diagnostic))
 }
 
 /// Validate only the format grammar, without consuming or materializing values.
@@ -237,6 +247,7 @@ fn format_once(
     fmt: &str,
     cursor: &mut ArgCursor<'_>,
     allow_partial: bool,
+    diagnostic: Option<&mut String>,
 ) -> BuiltinResult<FormatStepResult> {
     let mut chars = fmt.chars().peekable();
     let mut out = String::with_capacity(fmt.len());
@@ -254,7 +265,16 @@ fn format_once(
             continue;
         }
 
-        let spec = parse_format_spec(&mut chars)?;
+        let spec = match parse_format_spec(&mut chars) {
+            Ok(spec) => spec,
+            Err(error) => {
+                let Some(message) = diagnostic else {
+                    return Err(error);
+                };
+                message.push_str(error.message());
+                break;
+            }
+        };
         // Repeated printing retains literal text up to the first unsatisfied conversion.
         // A partially supplied star width or precision still needs a value.
         if allow_partial && cursor.remaining() == 0 {

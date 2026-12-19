@@ -9,7 +9,7 @@ use runmat_value::{CharArray, Value};
 
 use crate::builtins::common::format::{
     decode_escape_sequences, extract_format_string, flatten_argument_elements,
-    format_variadic_with_cursor, ArgCursor,
+    format_variadic_with_cursor, format_with_diagnostic, ArgCursor,
 };
 use crate::builtins::common::map_control_flow_with_builtin;
 use crate::builtins::common::spec::{
@@ -76,7 +76,7 @@ async fn sprintf_builtin(
     format_spec: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    crate::output_count::validate_fixed_outputs(
+    crate::output_count::validate_bounded_outputs(
         &SPRINTF_DESCRIPTOR,
         &SPRINTF_ERROR_TOO_MANY_OUTPUTS,
         "sprintf",
@@ -97,11 +97,19 @@ async fn sprintf_builtin(
     let mut cursor = ArgCursor::new(&flattened_args);
     let mut output = String::new();
 
+    let capture = crate::output_count::current_output_count() == Some(2);
+    let mut diagnostic = String::new();
     loop {
-        let step =
-            format_variadic_with_cursor(&format_string, &mut cursor).map_err(remap_sprintf_flow)?;
+        let step = if capture {
+            format_with_diagnostic(&format_string, &mut cursor, &mut diagnostic)
+        } else {
+            format_variadic_with_cursor(&format_string, &mut cursor)
+        }
+        .map_err(remap_sprintf_flow)?;
         output.push_str(&step.output);
-
+        if !diagnostic.is_empty() {
+            break;
+        }
         if step.consumed == 0 {
             if cursor.remaining() > 0 {
                 return Err(sprintf_error_with_message(
@@ -117,11 +125,15 @@ async fn sprintf_builtin(
         }
     }
 
-    if matches!(gathered_spec, Value::String(_) | Value::StringArray(_)) {
-        Ok(Value::String(output.into()))
+    let text = if matches!(gathered_spec, Value::String(_) | Value::StringArray(_)) {
+        Value::String(output.into())
     } else {
-        char_row_value(&output)
+        char_row_value(&output)?
+    };
+    if capture {
+        return Ok(Value::output_list(vec![text, char_row_value(&diagnostic)?]));
     }
+    Ok(text)
 }
 
 fn char_row_value(text: &str) -> BuiltinResult<Value> {
@@ -315,6 +327,25 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sprintf_unsupported_specifier_reports_stable_identifier() {
+        {
+            let _scope = crate::output_count::push_output_count(Some(2)).unwrap();
+            for (spec, expected, success) in [
+                ("%d", "7", true),
+                ("%d%%:%q", "7%:", false),
+                ("%d %", "7 ", false),
+            ] {
+                let Value::OutputList(values) =
+                    sprintf_builtin(Value::String(spec.into()), vec![Value::Num(7.0)]).unwrap()
+                else {
+                    panic!("expected text and diagnostic")
+                };
+                let outputs = values.try_into_owned().unwrap();
+                assert_eq!(outputs[0], Value::String(expected.into()));
+                assert!(
+                    matches!(&outputs[1],Value::CharArray(chars) if chars.data().is_empty() == success)
+                );
+            }
+        }
         let err = sprintf_builtin(
             Value::String("%q".to_string().into()),
             vec![Value::Num(1.0)],
@@ -455,5 +486,13 @@ pub(crate) mod tests {
             ShapeFact::from(vec![Some(1), None])
         );
         assert_eq!(inferred.outputs[0].storage, StorageFact::Dense);
+        request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(2));
+        let pair = infer_catalog_call(&SPRINTF_CATALOG_ENTRY, &request);
+        assert!(pair.diagnostics.is_empty());
+        assert_eq!(pair.outputs[1].kind, ValueKindFact::Character);
+        request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(3));
+        assert!(!infer_catalog_call(&SPRINTF_CATALOG_ENTRY, &request)
+            .diagnostics
+            .is_empty());
     }
 }
