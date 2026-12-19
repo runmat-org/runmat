@@ -22,7 +22,7 @@ fn readtimetable_selects_first_time_typed_variable_not_first_column() {
         Value::from(path.to_string_lossy().to_string()),
         vec![Value::from("VariableTypes"), types],
     ));
-    let _ = fs::remove_file(&path);
+
     let timetable = object(result.expect("later datetime column must supply row times"));
     assert_eq!(
         table_variable_names_from_object(&timetable).unwrap(),
@@ -41,4 +41,30 @@ fn readtimetable_selects_first_time_typed_variable_not_first_column() {
         }
         other => panic!("expected exact integer variable, got {other:?}"),
     }
+
+    // The default writer uses abbreviated month names. Infer those row
+    // times without a VariableTypes override, including a time of day.
+    for (first, second, offset) in [
+        ("01-Jan-2020", "02-Jan-2020", 0.0),
+        ("01-Jan-2020 12:00:00", "02-Jan-2020 12:00:00", 0.5),
+    ] {
+        fs::write(&path, format!("Count,When\n10,{first}\n20,{second}\n")).unwrap();
+        let loaded = block_on(readtimetable_builtin(
+            Value::from(path.to_string_lossy().to_string()),
+            vec![],
+        ))
+        .unwrap();
+        let inferred = object(loaded);
+        let times = timetable_row_times(&inferred).unwrap().unwrap();
+        let serials = crate::builtins::datetime::serials_from_datetime_value(&times).unwrap();
+        assert_eq!(
+            serials.materialize_f64(),
+            [737_791.0 + offset, 737_792.0 + offset]
+        );
+        assert_eq!(
+            table_variable_names_from_object(&inferred).unwrap(),
+            ["Count"]
+        );
+    }
+    let _ = fs::remove_file(&path);
 }
