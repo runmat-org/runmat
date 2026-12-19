@@ -104,21 +104,37 @@ pub(super) fn infer(
     let mut diagnostics = Vec::new();
     count(request, 1, &mut diagnostics);
     let input = argument(request, 0);
-    accepted_data(
-        &input,
-        form == SortForm::Predicate,
-        false,
-        &mut diagnostics,
-        0,
-    );
+    let mut index_shape = input.shape.clone();
+    let object_values = form == SortForm::Values
+        && matches!(&input.kind,ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|c|c.is(standard::DATETIME)||c.is(standard::DURATION)||c.is(standard::CATEGORICAL)));
+    if object_values {
+        if let ValueKindFact::Object(obj) = &input.kind {
+            if obj
+                .runtime_class
+                .as_ref()
+                .is_some_and(|c| c.is(standard::CATEGORICAL))
+            {
+                index_shape = obj
+                    .properties
+                    .get("Codes")
+                    .map(|v| v.shape.clone())
+                    .unwrap_or(ShapeFact::Unknown);
+            }
+        }
+    } else {
+        accepted_data(
+            &input,
+            form == SortForm::Predicate,
+            false,
+            &mut diagnostics,
+            0,
+        );
+    }
     options(request, form == SortForm::Predicate, &mut diagnostics);
     let outputs = match form {
         SortForm::Predicate => vec![logical(ShapeFact::Scalar, ResidencyFact::Host)],
-        SortForm::Indices => vec![index(input.shape.clone(), input.residency.clone())],
-        SortForm::Values => vec![
-            input.clone(),
-            index(input.shape.clone(), input.residency.clone()),
-        ],
+        SortForm::Indices => vec![index(index_shape, input.residency.clone())],
+        SortForm::Values => vec![input.clone(), index(index_shape, input.residency.clone())],
     };
     finish_fixed_outputs(entry, request, outputs, diagnostics)
 }

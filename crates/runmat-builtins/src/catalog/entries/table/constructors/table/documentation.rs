@@ -2,7 +2,7 @@ use crate::*;
 pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  authority: BuiltinDocumentationAuthority::Catalog,
  title: Some("table"), slug: Some("table"),
- summary: "Create a table from column variables or preallocate numeric table variables.", description: "`table(var1, ..., varN)` stores arrays with the same row count as named table variables. `table(Size=sz, VariableTypes=types)` preallocates numeric variables from a two-element size vector.",
+ summary: "Create a table from column variables or preallocate typed table variables.", description: "`table(var1, ..., varN)` stores arrays with the same row count as named table variables. `table(Size=sz, VariableTypes=types)` preallocates typed columns from a two-element size vector.",
  keywords: &["table", "VariableNames", "RowNames", "Size", "VariableTypes"], related: &[],
  sections: &[
 BuiltinDocumentationSection {

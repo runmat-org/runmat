@@ -94,40 +94,45 @@ fn preallocate_column(type_name: &str, rows: usize, context: &str) -> BuiltinRes
     let numbers = |fill| Tensor::new(repeat(fill, rows)?, vec![rows, 1]).map_err(invalid_variable);
     let nat =
         || datetime::datetime_object_from_serial_tensor(None, numbers(f64::NAN)?, "dd-MMM-yyyy");
-    let kind = type_name.trim().to_ascii_lowercase();
-    if let Some(dtype) = table_preallocation_numeric_dtype(&kind) {
-        return crate::builtins::common::tensor::zeros_with_dtype(&shape, dtype)
-            .map(Value::Tensor)
-            .map_err(invalid_variable);
-    }
-    match kind.as_str() {
-        "doublenan" => numbers(f64::NAN).map(Value::Tensor),
-        "singlenan" => {
+    use runmat_builtins::PreallocatedColumn as C;
+    let kind = C::parse(type_name).ok_or_else(|| {
+        invalid_argument(format!(
+            "{context}: unsupported variable type '{type_name}'"
+        ))
+    })?;
+    match kind {
+        C::Numeric(class) => {
+            crate::builtins::common::tensor::zeros_with_dtype(&shape, NumericDType::from(class))
+                .map(Value::Tensor)
+                .map_err(invalid_variable)
+        }
+        C::DoubleNaN => numbers(f64::NAN).map(Value::Tensor),
+        C::SingleNaN => {
             Tensor::from_numeric_storage(NumericStorage::F32(repeat(f32::NAN, rows)?), shape)
                 .map(Value::Tensor)
                 .map_err(invalid_variable)
         }
-        "logical" => LogicalArray::new(repeat(0, rows)?, shape)
+        C::Logical => LogicalArray::new(repeat(0, rows)?, shape)
             .map(Value::LogicalArray)
             .map_err(invalid_variable),
-        "string" | "categorical" => {
+        C::Text | C::Categorical => {
             let missing = Value::StringArray(
                 StringArray::from_elements_unbounded(repeat(StringElement::Missing, rows)?, shape)
                     .map_err(invalid_variable)?,
             );
-            if kind == "categorical" {
+            if kind == C::Categorical {
                 categorical_from_args(crate::call::FunctionArgumentView::from_slice(&[missing]))
             } else {
                 Ok(missing)
             }
         }
-        "datetime" => nat(),
-        "duration" => duration::duration_object_from_days_tensor(None, numbers(0.)?, "hh:mm:ss"),
-        "calendarduration" => {
+        C::DateTime => nat(),
+        C::Duration => duration::duration_object_from_days_tensor(None, numbers(0.)?, "hh:mm:ss"),
+        C::CalendarDuration => {
             datetime::calendar_duration_object_from_tensors(None, numbers(0.)?, numbers(0.)?)
         }
-        "cellstr" | "char" | "cell" => {
-            let empty = if kind == "cell" {
+        C::CellStr | C::Cell => {
+            let empty = if kind == C::Cell {
                 Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid_variable)?)
             } else {
                 crate::builtins::table::object::empty_character_vector(None)?
@@ -136,7 +141,7 @@ fn preallocate_column(type_name: &str, rows: usize, context: &str) -> BuiltinRes
                 .map(Value::Cell)
                 .map_err(invalid_variable)
         }
-        "struct" => StructArray::normalize(
+        C::Struct => StructArray::normalize(
             vec![],
             repeat(
                 runmat_value::UnboundedStructValueBuilder::with_capacity(0).finish(),
@@ -145,8 +150,8 @@ fn preallocate_column(type_name: &str, rows: usize, context: &str) -> BuiltinRes
             shape,
         )
         .map_err(invalid_variable),
-        "table" => empty_table_with_rows(rows),
-        "timetable" => {
+        C::Table => empty_table_with_rows(rows),
+        C::Timetable => {
             let mut value = table_from_columns_with_class_and_height(
                 TIMETABLE_CLASS,
                 vec![],
@@ -159,9 +164,6 @@ fn preallocate_column(type_name: &str, rows: usize, context: &str) -> BuiltinRes
             }
             Ok(value)
         }
-        _ => Err(invalid_argument(format!(
-            "{context}: unsupported variable type '{type_name}'"
-        ))),
     }
 }
 
@@ -202,10 +204,6 @@ fn table_size_float(value: f64) -> BuiltinResult<usize> {
         ));
     }
     Ok(value as usize)
-}
-
-fn table_preallocation_numeric_dtype(type_name: &str) -> Option<NumericDType> {
-    runmat_types::NumericClass::from_class_name(type_name.trim()).map(NumericDType::from)
 }
 
 #[runtime_builtin(

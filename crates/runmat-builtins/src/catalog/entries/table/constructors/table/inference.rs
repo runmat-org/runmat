@@ -92,15 +92,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     ));
                 }
                 for name in names {
-                    if let Some(class) = NumericClass::from_class_name(name.trim()) {
-                        columns.push(ValueFact::proven(
-                            ValueKindFact::Numeric(NumericFact {
-                                class,
-                                domain: NumericDomain::Real,
-                            }),
-                            ShapeFact::from(vec![Some(n), Some(1)]),
-                            StorageFact::Dense,
-                        ));
+                    if let Some(kind) = crate::PreallocatedColumn::parse(&name) {
+                        columns.push(preallocated(kind, n));
                     } else {
                         diagnostics.push(argument_error(
                             crate::TABLE_ERROR_INVALID_ARGUMENT.code,
@@ -172,4 +165,49 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ),
         diagnostics,
     )
+}
+
+fn preallocated(kind: crate::PreallocatedColumn, n: usize) -> ValueFact {
+    use crate::PreallocatedColumn as C;
+    let shape = ShapeFact::from(vec![Some(n), Some(1)]);
+    let dense = |k| ValueFact::proven(k, shape.clone(), StorageFact::Dense);
+    let number = |class| {
+        dense(ValueKindFact::Numeric(NumericFact {
+            class,
+            domain: NumericDomain::Real,
+        }))
+    };
+    match kind {
+        C::Numeric(class) => number(class),
+        C::DoubleNaN => number(NumericClass::Double),
+        C::SingleNaN => number(NumericClass::Single),
+        C::Logical => dense(ValueKindFact::Logical),
+        C::Text => dense(ValueKindFact::String),
+        C::Categorical => facts::categorical(shape),
+        C::DateTime | C::Duration | C::CalendarDuration => {
+            let class = match kind {
+                C::DateTime => standard::DATETIME,
+                C::Duration => standard::DURATION,
+                _ => standard::CALENDAR_DURATION,
+            };
+            let mut column = facts::object(class, BTreeMap::new(), false);
+            column.shape = shape;
+            column
+        }
+        C::Table | C::Timetable => facts::object(
+            if kind == C::Table {
+                standard::TABLE
+            } else {
+                standard::TIMETABLE
+            },
+            BTreeMap::new(),
+            false,
+        ),
+        C::Cell | C::CellStr => {
+            let mut column = facts::cells(ValueFact::unknown(DynamicReason::RuntimeValue), Some(n));
+            column.shape = shape;
+            column
+        }
+        C::Struct => ValueFact::unknown(DynamicReason::RuntimeValue),
+    }
 }
