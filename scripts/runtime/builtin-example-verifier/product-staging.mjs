@@ -15,7 +15,7 @@ export function stageNativeProduct(fields) {
     ensureEmptyDirectory(destination);
     const executableName = fields.executableName ?? basename(source);
     validateLeafName(executableName, "native executable name");
-    if ([NOTICE_FILE_NAME, ...LICENSE_FILE_NAMES].some(name => executableName.toLowerCase() === name.toLowerCase())) throw new Error("Native executable name is reserved for distribution assets");
+    if (["toolbox", NOTICE_FILE_NAME, ...LICENSE_FILE_NAMES].some(name => executableName.toLowerCase() === name.toLowerCase())) throw new Error("Native executable name is reserved for distribution assets");
     stageThirdPartyNotices(destination, join(dirname(source), NOTICE_FILE_NAME));
     const stagedExecutable = join(destination, executableName);
     copyFileSync(source, stagedExecutable);
@@ -66,6 +66,16 @@ export function stageNativeProduct(fields) {
             if (!prior) copyFileSync(source, join(noticeRoot, entry.name));
             staged.set(key, identity);
         }
+    }
+    // Ship only inert examples. A live hook here would run for every local job.
+    const hooks = "toolbox/parallel/user";
+    mkdirSync(join(destination, hooks), { recursive: true });
+    for (const name of ["taskStartup.m.example", "taskFinish.m.example"]) {
+        const relative = `${hooks}/${name}`;
+        const template = new URL(`../../../${relative}`, import.meta.url);
+        if (!lstatSync(template).isFile()) throw new Error(`Task hook template must be a regular file: ${relative}`);
+        copyFileSync(template, join(destination, relative));
+        staged.set(relative.toLowerCase(), sha256(readFileSync(template)));
     }
     stageRuntimeLicenses(destination);
     return { destination, executableName, fileCount: staged.size + 1 + LICENSE_FILE_NAMES.length };

@@ -429,7 +429,7 @@ jobs:
 
           Push-Location $outDir
           try {
-            $members = @("${{ matrix.platform.bin }}", "THIRD_PARTY_NOTICES.txt", "LICENSE.md", "FREE-USE.md") + @(Get-ChildItem -File -Filter *.dll | ForEach-Object { $_.Name })
+            $members = @("${{ matrix.platform.bin }}", "THIRD_PARTY_NOTICES.txt", "LICENSE.md", "FREE-USE.md", "toolbox") + @(Get-ChildItem -File -Filter *.dll | ForEach-Object { $_.Name })
             if (Test-Path -LiteralPath 'THIRD_PARTY_NOTICES.d') { $members += 'THIRD_PARTY_NOTICES.d' }
             & 7z a $archivePath @members
             if ($LASTEXITCODE -ne 0) { throw "Release archive creation failed" }
@@ -454,7 +454,7 @@ jobs:
           cd artifacts/release-product/${{ matrix.platform.release_for }}/product
           ARTIFACT_NAME="runmat-${{ env.VERSION }}-${{ matrix.platform.release_for }}"
           archive="../../../../${ARTIFACT_NAME}.tar.gz"
-          tar czvf "$archive" ${{ matrix.platform.bin }} THIRD_PARTY_NOTICES.txt LICENSE.md FREE-USE.md
+          tar czvf "$archive" ${{ matrix.platform.bin }} THIRD_PARTY_NOTICES.txt LICENSE.md FREE-USE.md toolbox
           tar -xOf "$archive" THIRD_PARTY_NOTICES.txt | cmp THIRD_PARTY_NOTICES.txt -
           tar -xOf "$archive" LICENSE.md | cmp LICENSE.md -
           tar -xOf "$archive" FREE-USE.md | cmp FREE-USE.md -

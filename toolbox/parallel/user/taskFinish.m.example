@@ -1,0 +1,6 @@
+function taskFinish(task)
+% Copy this example to taskFinish.m on the job's AdditionalPaths to enable it
+% for that job. A copy in toolbox/parallel/user applies to local jobs that
+% supply no matching hook in AttachedFiles or AdditionalPaths.
+fprintf('Finishing task %s\n', task.ID);
+end

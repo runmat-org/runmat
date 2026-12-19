@@ -1,7 +1,7 @@
 // @ts-check
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -366,7 +366,12 @@ test("native product staging preserves the executable and closes Windows depende
         writeFileSync(join(first, "runtime.dll"), "same");
         writeFileSync(join(second, "RUNTIME.DLL"), "different");
         const staged = stageNativeProduct({ binary, destination: join(directory, "product"), dependencyDirectories: [first], dependencyNoticeDirectories: [notices, notices] });
-        assert.equal(staged.fileCount, 6);
+        assert.equal(staged.fileCount, 8);
+        const hooks = join(staged.destination, "toolbox", "parallel", "user");
+        assert.deepEqual(readdirSync(hooks).sort(), ["taskFinish.m.example", "taskStartup.m.example"]);
+        for (const name of ["taskStartup", "taskFinish"]) {
+            assert.ok(readFileSync(join(hooks, `${name}.m.example`), "utf8").startsWith(`function ${name}(task)`));
+        }
         assert.equal(readFileSync(join(staged.destination, "runtime.dll"), "utf8"), "same");
         assert.deepEqual(readFileSync(join(staged.destination, NOTICE_FILE_NAME)), thirdPartyNoticeBytes());
         assert.equal(readFileSync(join(staged.destination, "THIRD_PARTY_NOTICES.d", "component-LICENSE.txt"), "utf8"), "publisher license bytes\n");
