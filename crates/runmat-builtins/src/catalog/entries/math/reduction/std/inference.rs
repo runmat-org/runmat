@@ -17,7 +17,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
         Some(input) => infer_output(input, request, &mut diagnostics),
     };
-    let mut contract = CallContract::fixed(vec![output]);
+    let mut contract = CallContract::fixed(vec![output.clone(), output]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

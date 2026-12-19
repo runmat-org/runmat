@@ -45,17 +45,17 @@ fn descriptor_preserves_public_forms_defaults_errors_and_integer_policy() {
         .map(|signature| signature.label)
         .collect();
     for form in [
-        "V = var(A)",
-        "V = var(A, w)",
-        "V = var(A, w, dim)",
-        "V = var(A, w, vecdim)",
-        "V = var(A, w, \"all\")",
-        "V = var(A, nanflag)",
-        "V = var(A, w, nanflag)",
-        "V = var(A, w, dim, nanflag)",
-        "V = var(A, w, nanflag, dim)",
-        "V = var(A, w, [], nanflag)",
-        "V = var(A, w, nanflag, \"all\")",
+        "[V, M] = var(A)",
+        "[V, M] = var(A, w)",
+        "[V, M] = var(A, w, dim)",
+        "[V, M] = var(A, w, vecdim)",
+        "[V, M] = var(A, w, \"all\")",
+        "[V, M] = var(A, nanflag)",
+        "[V, M] = var(A, w, nanflag)",
+        "[V, M] = var(A, w, dim, nanflag)",
+        "[V, M] = var(A, w, nanflag, dim)",
+        "[V, M] = var(A, w, [], nanflag)",
+        "[V, M] = var(A, w, nanflag, \"all\")",
     ] {
         assert!(labels.contains(&form), "missing {form}");
     }
@@ -189,13 +189,17 @@ fn single_output_class_is_proven_without_claiming_residency() {
 
     let mut resident = numeric(NumericClass::Single, shape);
     resident.residency = ResidencyFact::Device { provider: None };
-    let result = call(resident, vec![], 2);
+    let result = call(resident.clone(), vec![], 2);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert_eq!(result.outputs[1].shape, result.outputs[0].shape);
+    assert_eq!(result.outputs[1].numeric(), result.outputs[0].numeric());
     assert_eq!(result.outputs[0].residency, ResidencyFact::Unknown);
     assert_eq!(result.outputs[0].storage, StorageFact::Unknown);
     assert_eq!(
         result.outputs[0].numeric().unwrap().class,
         NumericClass::Single
     );
+    let result = call(resident, vec![], 3);
     assert!(result
         .diagnostics
         .iter()

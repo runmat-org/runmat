@@ -11,13 +11,23 @@ pub const VAR_TYPED_INTEGER_CONTROL_EXTENSION: BuiltinExtensionDescriptor =
 
 pub const VAR_EXTENSIONS: [BuiltinExtensionDescriptor; 1] = [VAR_TYPED_INTEGER_CONTROL_EXTENSION];
 
-const VAR_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "V",
-    ty: BuiltinParamType::NumericArray,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Variance reduction result.",
-}];
+const VAR_OUTPUT: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "V",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Variance reduction result.",
+    },
+    BuiltinParamDescriptor {
+        name: "M",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description:
+            "Mean of the same observations, with the same weights and missing-value policy.",
+    },
+];
 
 const VAR_PARAM_A: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "A",
@@ -32,7 +42,7 @@ const VAR_PARAM_W: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Optional,
     default: Some("0"),
-    description: "Normalization flag (0 sample, 1 population) or [] placeholder.",
+    description: "Sample (0 or []), population (1), or a vector of nonnegative weights.",
 };
 
 const VAR_PARAM_AXES: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -65,57 +75,57 @@ const VAR_INPUTS_A_W_NANFLAG_AXES: [BuiltinParamDescriptor; 4] =
 
 const VAR_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
     BuiltinSignatureDescriptor {
-        label: "V = var(A)",
+        label: "[V, M] = var(A)",
         inputs: &VAR_INPUTS_A,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w)",
+        label: "[V, M] = var(A, w)",
         inputs: &VAR_INPUTS_A_W,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, dim)",
+        label: "[V, M] = var(A, w, dim)",
         inputs: &VAR_INPUTS_A_W_AXES,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, vecdim)",
+        label: "[V, M] = var(A, w, vecdim)",
         inputs: &VAR_INPUTS_A_W_AXES,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, \"all\")",
+        label: "[V, M] = var(A, w, \"all\")",
         inputs: &VAR_INPUTS_A_W_AXES,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, nanflag)",
+        label: "[V, M] = var(A, nanflag)",
         inputs: &VAR_INPUTS_A_NANFLAG,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, nanflag)",
+        label: "[V, M] = var(A, w, nanflag)",
         inputs: &VAR_INPUTS_A_W_NANFLAG,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, dim, nanflag)",
+        label: "[V, M] = var(A, w, dim, nanflag)",
         inputs: &VAR_INPUTS_A_W_AXES_NANFLAG,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, nanflag, dim)",
+        label: "[V, M] = var(A, w, nanflag, dim)",
         inputs: &VAR_INPUTS_A_W_NANFLAG_AXES,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, [], nanflag)",
+        label: "[V, M] = var(A, w, [], nanflag)",
         inputs: &VAR_INPUTS_A_W_AXES_NANFLAG,
         outputs: &VAR_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "V = var(A, w, nanflag, \"all\")",
+        label: "[V, M] = var(A, w, nanflag, \"all\")",
         inputs: &VAR_INPUTS_A_W_NANFLAG_AXES,
         outputs: &VAR_OUTPUT,
     },
@@ -158,7 +168,7 @@ const VAR_ERRORS: [BuiltinErrorDescriptor; 4] = [
 
 pub const VAR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &VAR_SIGNATURES,
-    output_mode: BuiltinOutputMode::Fixed,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &VAR_ERRORS,
 };
