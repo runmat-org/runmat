@@ -75,6 +75,20 @@ impl XlsTable {
         }
     }
 
+    pub(super) fn from_table_cells(
+        rows: usize,
+        cols: usize,
+        cells: Vec<CellValue>,
+    ) -> BuiltinResult<Self> {
+        if checked_cell_count(rows, cols, "table")? != cells.len() {
+            return Err(xlswrite_error_with(
+                &XLSWRITE_ERROR_DATA,
+                "Invalid table cell count",
+            ));
+        }
+        Ok(Self { rows, cols, cells })
+    }
+
     fn single(value: CellValue) -> Self {
         Self {
             rows: 1,

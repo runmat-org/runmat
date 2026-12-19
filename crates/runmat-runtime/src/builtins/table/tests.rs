@@ -5944,9 +5944,48 @@ fn writetable_and_readcell_cover_delimited_interop() {
     }
     std::fs::remove_file(text).unwrap();
     write(&sheet, &[]).unwrap();
+    let replacement = table_from_columns(
+        vec!["Label".into()],
+        vec![Value::StringArray(
+            StringArray::new(vec!["new & updated".into()], vec![1, 1]).unwrap(),
+        )],
+    )
+    .unwrap();
+    let count = block_on(writetable_builtin(
+        None,
+        replacement,
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            Value::from(sheet.to_string_lossy().into_owned()),
+            Value::from("FileType"),
+            Value::from("spreadsheet"),
+            Value::from("writeVariableNames"),
+            Value::Bool(false),
+        ]),
+    ))
+    .unwrap();
+    assert_eq!(
+        count,
+        Value::Num(std::fs::metadata(&sheet).unwrap().len() as f64)
+    );
+    let updated = open_workbook_auto(&sheet)
+        .unwrap()
+        .worksheet_range("Sheet1")
+        .unwrap();
+    assert_eq!(
+        updated.get((0, 0)),
+        Some(&Data::String("new & updated".into()))
+    );
+    assert_eq!(updated.get((0, 1)), Some(&Data::String("Name".into())));
+    assert_eq!(updated.get((2, 0)), Some(&Data::Float(2.)));
+    assert_eq!(updated.get((2, 1)), Some(&Data::String("item-b".into())));
+    write(&sheet, &["FileType", "spreadsheet"]).unwrap();
+    write_minimal_xlsx(&sheet);
     let original = std::fs::read(&sheet).unwrap();
     write(&sheet, &["FileType", "spreadsheet"]).unwrap_err();
     assert_eq!(std::fs::read(&sheet).unwrap(), original);
+    std::fs::write(&sheet, b"invalid workbook").unwrap();
+    write(&sheet, &[]).unwrap_err();
+    assert_eq!(std::fs::read(&sheet).unwrap(), b"invalid workbook");
     std::fs::remove_file(&sheet).unwrap();
     write(&sheet, &["Delimiter", "tab"]).unwrap_err();
     assert!(!sheet.exists());

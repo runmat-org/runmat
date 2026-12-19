@@ -196,7 +196,7 @@ async fn write(
     let Value::Object(object) = gathered.value() else {
         return Err(invalid(kind, "gathered input is not tabular"));
     };
-    let bytes = table_file_bytes(
+    let output = table_file_output(
         object,
         options.delimiter.as_deref().unwrap_or(","),
         options.write_variable_names,
@@ -204,19 +204,12 @@ async fn write(
         spreadsheet,
     )
     .map_err(|e| semantic(kind, e))?;
-    // The numeric extension must be exact before any filesystem publication.
-    if bytes.len() as u128 > (1u128 << 53) {
-        return Err(invalid(
-            kind,
-            "bytes-written output exceeds exact double range",
-        ));
-    }
     work.check()?;
     let publish =
-        crate::builtins::io::tabular::table_write::publish(runtime, kind, &selected, &bytes);
-    match runtime {
+        crate::builtins::io::tabular::table_write::publish_table(runtime, kind, &selected, output);
+    let count = match runtime {
         Some(runtime) => runtime.scope(publish).await,
         None => publish.await,
     }?;
-    work.finish(Ok(Value::Num(bytes.len() as f64)))
+    work.finish(Ok(Value::Num(count as f64)))
 }

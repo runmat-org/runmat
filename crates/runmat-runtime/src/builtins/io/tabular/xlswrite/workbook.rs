@@ -285,6 +285,48 @@ pub(super) async fn load_workbook_or_new(
     }
 }
 
+/// Called under the selected path lock. Table files have no xlswrite marker.
+/// Require a lossless round trip of the entire package before replacing any
+/// cells. This also rejects extra sheets, formulas, styles and rounded integers.
+pub(in crate::builtins::io::tabular) async fn overlay_table(
+    selected: &TabularFsPath,
+    cooperation: &mut TabularCooperation<'_>,
+    rows: usize,
+    cols: usize,
+    cells: Vec<CellValue>,
+) -> BuiltinResult<Vec<u8>> {
+    let existing = read_existing_workbook_bytes(selected, cooperation).await?;
+    let Some(bytes) = existing.filter(|bytes| !bytes.is_empty()) else {
+        return super::super::table_write::workbook(rows, cols, cells);
+    };
+    preflight_existing_workbook(&bytes, cooperation, selected).await?;
+    let mut book = calamine::Xlsx::new(Cursor::new(bytes.as_slice())).map_err(|err| {
+        xlswrite_error_with(&XLSWRITE_ERROR_IO, format!("Invalid XLSX workbook: {err}"))
+    })?;
+    let range = book.worksheet_range("Sheet1").map_err(|err| {
+        xlswrite_error_with(&XLSWRITE_ERROR_IO, format!("Cannot read Sheet1: {err}"))
+    })?;
+    drop(book);
+    let previous = XlsTable::from_calamine_range_cooperative(&range, cooperation, selected)
+        .await?
+        .into_cell_table()?;
+    drop(range);
+    let start = RangeStart::default();
+    if writecell::build_xlsx_workbook(&previous, "Sheet1", start)? != bytes {
+        return Err(xlswrite_error_with(
+            &XLSWRITE_ERROR_IO,
+            "Cannot safely update this workbook without losing content. Choose a new file.",
+        ));
+    }
+    drop(bytes);
+    let previous = XlsTable::from_table_cells(previous.rows, previous.cols, previous.into_cells())?;
+    let incoming = XlsTable::from_table_cells(rows, cols, cells)?;
+    let updated = previous
+        .overlay(start, incoming, cooperation, selected)
+        .await?;
+    writecell::build_xlsx_workbook(&updated.into_cell_table()?, "Sheet1", start)
+}
+
 async fn read_existing_workbook_bytes(
     selected: &TabularFsPath,
     cooperation: &mut TabularCooperation<'_>,

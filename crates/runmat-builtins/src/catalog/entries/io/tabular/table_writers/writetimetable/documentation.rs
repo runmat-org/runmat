@@ -8,7 +8,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 BuiltinDocumentationSection {
  heading: "Behavior",
  paragraphs: &[
-"Use FileType text for delimited data or FileType spreadsheet for a new XLSX workbook. With an explicit FileType and no filename extension, RunMat adds .txt or .xlsx. Delimiter applies only to text files.",
+"Use FileType text for delimited data or FileType spreadsheet for XLSX. RunMat writes from A1 and preserves cells outside the table. Updates require a single Sheet1 workbook that RunMat can reproduce exactly. For other workbooks, choose a new filename. With an explicit FileType and no filename extension, RunMat adds .txt or .xlsx. Delimiter applies only to text files.",
 "Row times are emitted as a leading `Time` field.",
 "`\"Delimiter\"` and `\"WriteVariableNames\"` are supported.",
 "Variables from all eight native integer classes are serialized with their exact decimal values.",

@@ -18,6 +18,10 @@ pub(in crate::builtins::io::tabular) struct CellTable {
 }
 
 impl CellTable {
+    pub(in crate::builtins::io::tabular) fn into_cells(self) -> Vec<CellValue> {
+        self.data
+    }
+
     pub(in crate::builtins::io::tabular) fn from_cells(
         rows: usize,
         cols: usize,

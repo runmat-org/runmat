@@ -8,7 +8,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 BuiltinDocumentationSection {
  heading: "Behavior",
  paragraphs: &[
-"Use FileType text for delimited data or FileType spreadsheet for a new XLSX workbook. With an explicit FileType and no filename extension, RunMat adds .txt or .xlsx. Delimiter applies only to text files.",
+"Use FileType text for delimited data or FileType spreadsheet for XLSX. RunMat writes from A1 and preserves cells outside the table. Updates require a single Sheet1 workbook that RunMat can reproduce exactly. For other workbooks, choose a new filename. With an explicit FileType and no filename extension, RunMat adds .txt or .xlsx. Delimiter applies only to text files.",
 "`\"Delimiter\"` controls the field separator and defaults to comma.",
 "`\"WriteVariableNames\"` controls header emission and defaults to true.",
 "Fields containing delimiters, quotes, or newlines are CSV-quoted.",
