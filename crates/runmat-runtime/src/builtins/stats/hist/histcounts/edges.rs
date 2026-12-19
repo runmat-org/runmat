@@ -116,6 +116,14 @@ fn compute_edges_standard(
         upper = lower + 1.0;
     }
 
+    if !original_range_zero && options.bin_limits.is_none() && options.num_bins.is_some() {
+        if let (Some(min), Some(max)) = (min_val, max_val) {
+            if let Some(edges) = crate::builtins::array::binning::rounded_edges(min, max, num_bins)
+            {
+                return finalize_generated_edges(edges, true);
+            }
+        }
+    }
     let capacity = num_bins.checked_add(1).ok_or_else(edge_resource_error)?;
     finalize_generated_edges(
         linspace(lower, upper, capacity)?,

@@ -192,6 +192,14 @@ fn histcounts_basic_numbins() {
     let (counts_val, edges_val) = eval.into_pair();
     assert_eq!(values_from_tensor(counts_val), vec![3.0, 1.0, 2.0]);
     assert_eq!(values_from_tensor(edges_val), vec![1.0, 3.0, 5.0, 7.0]);
+    let input = Tensor::new(vec![0.000001, 0.02, 0.5, 0.999999], vec![4, 1]).unwrap();
+    let (counts, edges) = block_on(evaluate(Value::Tensor(input), &[Value::Num(50.0)]))
+        .unwrap()
+        .into_pair();
+    let counts = values_from_tensor(counts);
+    assert_eq!([counts[0], counts[1], counts[25], counts[49]], [1.0; 4]);
+    let edges = values_from_tensor(edges);
+    assert_eq!([edges[0], edges[1], edges[50]], [0.0, 0.02, 1.0]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

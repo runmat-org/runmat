@@ -125,7 +125,8 @@ pub(crate) async fn timetable_builtin(
             crate::compatibility::ensure_builtin_extension_enabled(
                 &TIMETABLE_NUMERIC_ROW_TIMES_EXTENSION,
                 "timetable",
-            )?;
+            )
+            .map_err(|err| crate::runtime_error::matlab_error(err, "timetable:NoTimeVector"))?;
             if !matches!(row_times, Value::Num(_) | Value::Int(_) | Value::Tensor(_)) {
                 return Err(invalid_argument(
                     "timetable: RowTimes must contain datetime or duration values",
