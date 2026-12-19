@@ -42,6 +42,18 @@ fn log2_contract_distinguishes_logarithm_and_dissection_outputs() {
         })
     );
 
+    let dynamic = infer_catalog_call(
+        entry,
+        &CallRequest {
+            arguments: vec![ValueFact::unknown(
+                runmat_types::DynamicReason::RuntimeValue,
+            )],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(2)),
+        },
+    );
+    assert!(dynamic.diagnostics.is_empty());
+    assert_eq!(dynamic.outputs.len(), 2);
     let two = infer_catalog_call(
         entry,
         &CallRequest {
