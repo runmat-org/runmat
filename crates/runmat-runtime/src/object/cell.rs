@@ -1777,7 +1777,7 @@ mod tests {
     }
 
     #[test]
-    fn expand_cell_indices_rejects_nonscalar_tensor_subscripts_for_2d_cells() {
+    fn expand_cell_indices_preserves_axis_order_and_checks_vector_bounds() {
         let cell = CellArray::new(
             vec![
                 Value::Num(11.0),
@@ -1789,10 +1789,24 @@ mod tests {
             2,
         )
         .expect("2d cell");
-        let row = Tensor::new(vec![1.0, 2.0], vec![1, 2]).expect("non-scalar row tensor");
-        let err = expand_cell_indices(&cell, &[Value::Tensor(row), Value::Num(1.0)])
-            .expect_err("non-scalar tensor row selector should fail");
-        assert_eq!(err.identifier(), Some("RunMat:CellIndexType"));
+        let rows = Tensor::new(vec![2.0, 1.0], vec![1, 2]).unwrap();
+        let cols = Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap();
+        let values = expand_cell_indices(&cell, &[Value::Tensor(rows), Value::Tensor(cols)])
+            .expect("expand the first selector fastest");
+        assert_eq!(
+            values,
+            vec![
+                Value::Num(21.0),
+                Value::Num(11.0),
+                Value::Num(22.0),
+                Value::Num(12.0)
+            ]
+        );
+
+        let invalid = Tensor::new(vec![1.0, 3.0], vec![1, 2]).unwrap();
+        let err = expand_cell_indices(&cell, &[Value::Tensor(invalid), Value::Num(1.0)])
+            .expect_err("the second row index is out of bounds");
+        assert_eq!(err.identifier(), Some("RunMat:IndexOutOfBounds"));
     }
 
     #[test]
