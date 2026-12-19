@@ -142,7 +142,10 @@ const fn descriptor(signatures: &'static [BuiltinSignatureDescriptor]) -> Builti
 }
 const TRANSFORM: Transformation = Transformation {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    behavior: &[BEHAVIOR],
+    sections: &[BuiltinDocumentationSection {
+        heading: "Behavior",
+        paragraphs: &[BEHAVIOR],
+    }],
     implementation: &[BuiltinDocumentationLink {
         label: "Table joins",
         target: BuiltinDocumentationLinkTarget::Source(SOURCE),

@@ -167,7 +167,10 @@ const BEHAVIOR: &str = "The output keeps the original rows, row labels or times,
 
 const TRANSFORM: Transformation = Transformation {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    behavior: &[BEHAVIOR],
+    sections: &[BuiltinDocumentationSection {
+        heading: "Behavior",
+        paragraphs: &[BEHAVIOR],
+    }],
     implementation: &[BuiltinDocumentationLink {
         label: "Variable editing",
         target: BuiltinDocumentationLinkTarget::Source(SOURCE),

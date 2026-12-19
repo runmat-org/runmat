@@ -26,6 +26,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &reshape::MERGE,
     &reshape::SPLIT,
     &reshape::CONVERT,
+    &reshape::ROWS,
 ];
 
 pub use groupsummary::{

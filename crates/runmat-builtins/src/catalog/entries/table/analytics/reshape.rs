@@ -8,6 +8,8 @@ use runmat_types::{
 
 #[derive(Debug, Default)]
 pub struct ReshapeOptions {
+    pub data: Option<usize>,
+    pub source: Option<usize>,
     pub nested: Option<usize>,
     pub constants: Option<usize>,
     pub groups: Option<usize>,
@@ -42,7 +44,11 @@ impl ReshapeOptions {
                 "newdatavariablenames" if unstack => &mut options.names,
                 "groupingvariables" if unstack => &mut options.groups,
                 "aggregationfunction" if unstack => &mut options.aggregation,
-                "variablenamingrule" if unstack => &mut options.naming_rule,
+                "datavariables" if operation == "rows2vars" => &mut options.data,
+                "variablenamessource" if operation == "rows2vars" => &mut options.source,
+                "variablenamingrule" if unstack || operation == "rows2vars" => {
+                    &mut options.naming_rule
+                }
                 _ => return Err("unknown table reshape option"),
             };
             if slot.replace(index + 1).is_some() {
@@ -57,6 +63,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = vec![];
     let op = entry.identity.name;
     let required = match op {
+        "rows2vars" => 1,
         "unstack" | "convertvars" => 3,
         "splitvars" if request.arguments.len() < 2 => 1,
         _ => 2,
@@ -93,7 +100,11 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let table = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
-            runtime_class: class,
+            runtime_class: if op == "rows2vars" {
+                Some(standard::TABLE.owned())
+            } else {
+                class
+            },
             properties: Default::default(),
             properties_complete: false,
             handle_semantics: Some(false),
@@ -136,8 +147,18 @@ const fn descriptor(signatures: &'static [BuiltinSignatureDescriptor]) -> Builti
         errors: &super::super::shared::TABLE_ERRORS,
     }
 }
-const fn transform(behavior: &'static [&'static str]) -> Transformation {
-    Transformation{provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),behavior,implementation:&[BuiltinDocumentationLink{label:"Table reshape",target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/reshape.rs")}],infer}
+macro_rules! transform {
+    ($paragraphs:expr) => {
+        Transformation {
+            provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+            sections: &[BuiltinDocumentationSection { heading:"Behavior", paragraphs:$paragraphs }],
+            implementation: &[BuiltinDocumentationLink{
+                label:"Table reshape",
+                target:BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/table/builtins/reshape.rs"),
+            }],
+            infer,
+        }
+    };
 }
 const fn example(program: &'static str, source: &'static str) -> BuiltinExample {
     BuiltinExample {
@@ -152,13 +173,13 @@ const fn example(program: &'static str, source: &'static str) -> BuiltinExample 
         verification: BuiltinExampleVerification::Assertions { source },
     }
 }
-pub(super) const STACK:BuiltinCatalogEntry=transform(&["Stack selected variables in each row in selector order. ConstantVariables chooses repeated columns. IndexVariableName names the categorical indicator and NewDataVariableName names the stacked data."]).entry("stack",&descriptor(&[BuiltinSignatureDescriptor{label:"[S,iu] = stack(T,vars,options)",inputs:&[TABLE,VARS,OPTIONS],outputs:OUTPUTS}]),"Turn columns into rows and record their source variables.",&[example("T=table([1;2],[3;4],'VariableNames',{'X','Y'}); [S,i]=stack(T,{'X','Y'},'NewDataVariableName','V');","assert(isequal(S.V,[1;3;2;4]) && isequal(i,[1;1;2;2]));")]);
-pub(super) const UNSTACK:BuiltinCatalogEntry=transform(&["GroupingVariables chooses row keys and ConstantVariables selects columns to retain. Repeated numeric values use sum by default. AggregationFunction supplies an alternative reduction. NewDataVariableNames and VariableNamingRule control the output names."]).entry("unstack",&descriptor(&[BuiltinSignatureDescriptor{label:"[U,is] = unstack(T,vars,ivar,options)",inputs:&[TABLE,VARS,param("ivar","Indicator variable."),OPTIONS],outputs:OUTPUTS}]),"Turn indicator values into separate columns.",&[example("T=table([1;1;2;2],{'X';'Y';'X';'Y'},[1;3;2;4],'VariableNames',{'K','Kind','V'}); [U,i]=unstack(T,'V','Kind');","assert(isequal(U.X,[1;2]) && isequal(U.Y,[3;4]) && isequal(i,[1;3]));")]);
+pub(super) const STACK:BuiltinCatalogEntry=transform!(&["Stack selected variables in each row in selector order. ConstantVariables chooses repeated columns. IndexVariableName names the categorical indicator and NewDataVariableName names the stacked data."]).entry("stack",&descriptor(&[BuiltinSignatureDescriptor{label:"[S,iu] = stack(T,vars,options)",inputs:&[TABLE,VARS,OPTIONS],outputs:OUTPUTS}]),"Turn columns into rows and record their source variables.",&[example("T=table([1;2],[3;4],'VariableNames',{'X','Y'}); [S,i]=stack(T,{'X','Y'},'NewDataVariableName','V');","assert(isequal(S.V,[1;3;2;4]) && isequal(i,[1;1;2;2]));")]);
+pub(super) const UNSTACK:BuiltinCatalogEntry=transform!(&["GroupingVariables chooses row keys and ConstantVariables selects columns to retain. Repeated numeric values use sum by default. AggregationFunction supplies an alternative reduction. NewDataVariableNames and VariableNamingRule control the output names."]).entry("unstack",&descriptor(&[BuiltinSignatureDescriptor{label:"[U,is] = unstack(T,vars,ivar,options)",inputs:&[TABLE,VARS,param("ivar","Indicator variable."),OPTIONS],outputs:OUTPUTS}]),"Turn indicator values into separate columns.",&[example("T=table([1;1;2;2],{'X';'Y';'X';'Y'},[1;3;2;4],'VariableNames',{'K','Kind','V'}); [U,i]=unstack(T,'V','Kind');","assert(isequal(U.X,[1;2]) && isequal(U.Y,[3;4]) && isequal(i,[1;3]));")]);
 
 const RESULT: &[BuiltinParamDescriptor] =
     &[param("U", "Table or timetable with updated variables.")];
 
-pub(super) const MERGE: BuiltinCatalogEntry = transform(&[
+pub(super) const MERGE: BuiltinCatalogEntry = transform!(&[
     "Merge variables in selector order. NewVariableName sets the output name. MergeAsTable retains distinct variable types in a nested table.",
 ]).entry(
     "mergevars", &descriptor(&[BuiltinSignatureDescriptor {
@@ -167,7 +188,7 @@ pub(super) const MERGE: BuiltinCatalogEntry = transform(&[
     &[example("T=table([1;2],[3;4],'VariableNames',{'X','Y'}); U=mergevars(T,{'X','Y'},'NewVariableName','XY');","assert(isequal(U.XY,[1 3;2 4]));")]
 );
 
-pub(super) const SPLIT: BuiltinCatalogEntry = transform(&[
+pub(super) const SPLIT: BuiltinCatalogEntry = transform!(&[
     "Omit the selector to split every multicolumn variable. NewVariableNames supplies names for the resulting columns.",
 ]).entry(
     "splitvars", &descriptor(&[BuiltinSignatureDescriptor {
@@ -178,7 +199,7 @@ pub(super) const SPLIT: BuiltinCatalogEntry = transform(&[
     &[example("T=table([1 3;2 4],'VariableNames',{'XY'}); U=splitvars(T);","assert(isequal(U.XY_2,[3;4]));")]
 );
 
-pub(super) const CONVERT: BuiltinCatalogEntry = transform(&[
+pub(super) const CONVERT: BuiltinCatalogEntry = transform!(&[
     "Use a type name or function handle. Each converted variable must keep the table height.",
 ])
 .entry(
@@ -197,4 +218,13 @@ pub(super) const CONVERT: BuiltinCatalogEntry = transform(&[
         "T=table([1;2],'VariableNames',{'X'}); U=convertvars(T,'X','single');",
         "assert(isa(U.X,'single'));",
     )],
+);
+
+pub(super) const ROWS: BuiltinCatalogEntry = transform!(&[
+    "DataVariables selects the variables to transpose. VariableNamesSource selects a column of output names. VariableNamingRule accepts modify or preserve.",
+]).entry(
+    "rows2vars", &descriptor(&[BuiltinSignatureDescriptor {
+        label:"U = rows2vars(T,options)",inputs:&[TABLE,OPTIONS],outputs:RESULT
+    }]), "Turn rows into variables and keep the original variable names in the first column.",
+    &[example("T=table([1;2],[3;4],'VariableNames',{'X','Y'}); U=rows2vars(T);","assert(isequal(U.Var1,[1;3]) && isequal(U.Var2,[2;4]));")]
 );

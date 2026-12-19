@@ -28,7 +28,7 @@ const INDEX: &[BuiltinIntegerCapabilityDescriptor] = &[BuiltinIntegerCapabilityD
 
 pub(super) struct Transformation {
     pub provenance: BuiltinCatalogProvenance,
-    pub behavior: &'static [&'static str],
+    pub sections: &'static [BuiltinDocumentationSection],
     pub implementation: &'static [BuiltinDocumentationLink],
     pub infer: fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
 }
@@ -53,10 +53,7 @@ impl Transformation {
                 description: summary,
                 keywords: &["table", "timetable", "variables"],
                 related: &["table"],
-                sections: &[BuiltinDocumentationSection {
-                    heading: "Behavior",
-                    paragraphs: self.behavior,
-                }],
+                sections: self.sections,
                 examples,
                 example_exemption: None,
                 faqs: &[],

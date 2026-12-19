@@ -64,6 +64,21 @@ impl<'a> Input<'a> {
     fn arg(&self, index: Option<usize>) -> Option<&Value> {
         index.and_then(|i| self.args.get(i))
     }
+    fn preserve_names(&self) -> BuiltinResult<bool> {
+        let Some(rule) = self.arg(self.options.naming_rule) else {
+            return Ok(false);
+        };
+        match scalar_text(rule, "VariableNamingRule")?
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "modify" => Ok(false),
+            "preserve" => Ok(true),
+            _ => Err(invalid_argument(
+                "VariableNamingRule must be modify or preserve",
+            )),
+        }
+    }
     fn select(&self, selector: &Value) -> BuiltinResult<Vec<String>> {
         let names = parse_variable_selector_for_object(Some(selector), self.table, &self.names)?;
         validate_unique_names(&names)?;
@@ -473,17 +488,7 @@ pub(crate) async fn unstack_builtin(
             "unstack: expected one name per output data variable",
         ));
     }
-    let preserve = match input.arg(input.options.naming_rule) {
-        None => false,
-        Some(rule) => match scalar_text(rule, "VariableNamingRule")?
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "preserve" => true,
-            "modify" => false,
-            _ => return Err(invalid_argument("unstack: invalid VariableNamingRule")),
-        },
-    };
+    let preserve = input.preserve_names()?;
     let reducer = input
         .arg(input.options.aggregation)
         .map(|v| {
@@ -802,5 +807,110 @@ pub(crate) async fn convertvars_builtin(
         table,
         order,
         columns.iter().map(|(v, i)| (v, *i)).collect(),
+    )
+}
+
+#[runtime_builtin(
+    name = "rows2vars",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn rows2vars_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+    rest: BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    let table = into_table_object(value, "rows2vars")?;
+    let input = Input::new(runtime, &table, &rest, "rows2vars")?;
+    let source = match input.arg(input.options.source) {
+        Some(selector) => {
+            let mut names = input.select(selector)?;
+            if names.len() != 1 {
+                return Err(invalid_argument(
+                    "rows2vars: select one variable for output names",
+                ));
+            }
+            names.pop()
+        }
+        None => None,
+    };
+    let names = match input.arg(input.options.data) {
+        Some(selector) => input.select(selector)?,
+        None => input
+            .names
+            .iter()
+            .filter(|name| Some(*name) != source.as_ref())
+            .cloned()
+            .collect(),
+    };
+    if source.as_ref().is_some_and(|s| names.contains(s)) {
+        return Err(invalid_argument(
+            "rows2vars: the name source cannot be a data variable",
+        ));
+    }
+    let labels = if let Some(column) = match source.as_ref() {
+        Some(name) => Some(input.column(name)?),
+        None => timetable_row_times_ref(&table)?,
+    } {
+        let strings = apply(
+            runtime,
+            &MappedCallable::Builtin {
+                identity: runmat_builtins::BuiltinCatalogIdentity { name: "string" },
+            },
+            column.clone(),
+        )
+        .await?;
+        string_list(&strings)?
+    } else {
+        selected_row_names(&table, &(0..input.height).collect::<Vec<_>>())?
+            .unwrap_or_else(|| generated_variable_names(input.height))
+    };
+    if labels.len() != input.height {
+        return Err(invalid_argument(
+            "rows2vars: expected one variable name per row",
+        ));
+    }
+    let preserve = input.preserve_names()?;
+    let mut fields = vec![String::from("OriginalVariableNames")];
+    fields.extend(labels.into_iter().enumerate().map(|(i, name)| {
+        if preserve {
+            name
+        } else {
+            make_valid_variable_name(&name, i + 1)
+        }
+    }));
+    let fields = make_unique_names(fields);
+    let original = text_list_from_names(runtime, [names.len(), 1], &names)?;
+    let mut columns = vec![original.value().clone()];
+    let data = names
+        .iter()
+        .map(|name| input.column(name))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    for row in 0..input.height {
+        let values = data
+            .iter()
+            .map(|column| select_rows_in_context(runtime, column, &[row]))
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        let compatible = values.first().is_some_and(|first| {
+            values
+                .iter()
+                .all(|v| std::mem::discriminant(v) == std::mem::discriminant(first))
+        });
+        let column = if compatible {
+            stack_columns(runtime, &values).await?
+        } else {
+            Value::Cell(CellArray::new(values, names.len(), 1).map_err(invalid_variable)?)
+        };
+        columns.push(column);
+    }
+    table_from_retained_columns_with_class_and_height(
+        runtime,
+        TABLE_CLASS,
+        fields,
+        columns.iter(),
+        None,
+        Some(names.len()),
     )
 }
