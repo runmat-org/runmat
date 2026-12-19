@@ -27,7 +27,7 @@ impl<'a> Input<'a> {
         runtime: Option<&RuntimeContext>,
         table: &'a ObjectInstance,
         args: &'a BuiltinArguments,
-        name: &str,
+        name: &'static str,
     ) -> BuiltinResult<Self> {
         crate::context::host_allocation::require_unbounded_workspace(
             runtime,
