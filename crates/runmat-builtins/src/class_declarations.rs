@@ -513,19 +513,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             is_sealed: false,
             is_abstract: false,
             properties: Vec::new(),
-            methods: vec![ExternalMethodDeclaration {
-                name: StaticMethodName::new("empty").owned(),
-                attributes: MethodAttributes {
-                    access: MemberAccess::Public,
-                    ..MethodAttributes::default()
-                },
-                is_static: true,
-                callable: CallableIdentity::Builtin(BuiltinId(format!(
-                    "{}.empty",
-                    identity.display_name()
-                ))),
-                implicit_class_argument: None,
-            }],
+            methods: vec![static_empty_method(identity)],
             array_shape: None,
         });
     }
@@ -746,6 +734,22 @@ pub fn standard_class_is_subclass(
 
 fn qualified_static(name: StaticClassIdentity) -> QualifiedName {
     name.owned().qualified_name()
+}
+
+fn static_empty_method(identity: &ClassIdentity) -> ExternalMethodDeclaration {
+    ExternalMethodDeclaration {
+        name: StaticMethodName::new("empty").owned(),
+        attributes: MethodAttributes {
+            access: MemberAccess::Public,
+            ..MethodAttributes::default()
+        },
+        is_static: true,
+        callable: CallableIdentity::Builtin(BuiltinId(format!(
+            "{}.empty",
+            identity.display_name()
+        ))),
+        implicit_class_argument: None,
+    }
 }
 
 fn public_instance_method(

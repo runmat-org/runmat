@@ -300,10 +300,12 @@ fn dotted_integer_static_dispatch_preserves_wide_shape_and_class() {
 }
 
 #[test]
-fn double_single_logical_static_empties_are_typed() {
+fn static_empties_are_typed() {
     for (name, class) in [
         ("double.empty", "double"),
         ("single.empty", "single"),
+        ("datetime.empty", "datetime"),
+        ("duration.empty", "duration"),
         ("logical.empty", "logical"),
     ] {
         let builtin = runmat_builtins::builtin_catalog_entry_by_name(name)
@@ -318,6 +320,18 @@ fn double_single_logical_static_empties_are_typed() {
         .unwrap_or_else(|error| panic!("{name}(0,3): {error}"));
         for (value, shape) in [(empty.value(), vec![0, 0]), (shaped.value(), vec![0, 3])] {
             match (class, value) {
+                ("datetime", value) => assert_eq!(
+                    crate::builtins::datetime::serials_from_datetime_value(value)
+                        .unwrap()
+                        .shape(),
+                    shape
+                ),
+                ("duration", value) => assert_eq!(
+                    crate::builtins::duration::duration_tensor_from_duration_value(value)
+                        .unwrap()
+                        .shape(),
+                    shape
+                ),
                 ("logical", Value::LogicalArray(array)) => assert_eq!(array.shape, shape),
                 ("double", Value::Tensor(tensor)) | ("single", Value::Tensor(tensor)) => {
                     assert_eq!(tensor.shape(), shape);

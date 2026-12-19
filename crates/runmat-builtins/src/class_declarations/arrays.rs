@@ -127,6 +127,13 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
     } else {
         return None;
     };
+    let mut methods: Vec<_> = methods
+        .into_iter()
+        .map(|name| public_instance_method(class, StaticMethodName::new(name)))
+        .collect();
+    if identity.is(standard::DATETIME) || identity.is(standard::DURATION) {
+        methods.push(super::static_empty_method(identity));
+    }
     Some(ExternalClassDeclaration {
         name: identity.qualified_name(),
         parent: None,
@@ -147,10 +154,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 },
             })
             .collect(),
-        methods: methods
-            .into_iter()
-            .map(|name| public_instance_method(class, StaticMethodName::new(name)))
-            .collect(),
+        methods,
         array_shape: Some(shape),
     })
 }

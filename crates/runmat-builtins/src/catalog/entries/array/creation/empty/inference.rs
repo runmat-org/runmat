@@ -42,6 +42,39 @@ fn infer_kind(
     finish_fixed(entry, request, output, diagnostics)
 }
 
+fn infer_temporal(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    class: StaticClassIdentity,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    let shape = checked_shape(
+        &request.literals.literal_args,
+        request.arguments.len(),
+        &mut diagnostics,
+    );
+    let output = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(class.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        shape,
+        StorageFact::Opaque,
+    );
+    finish_fixed(entry, request, output, diagnostics)
+}
+
+pub(super) fn infer_datetime(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer_temporal(request, entry, standard::DATETIME)
+}
+
+pub(super) fn infer_duration(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer_temporal(request, entry, standard::DURATION)
+}
+
 pub(super) fn infer_half(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let shape = checked_shape(
