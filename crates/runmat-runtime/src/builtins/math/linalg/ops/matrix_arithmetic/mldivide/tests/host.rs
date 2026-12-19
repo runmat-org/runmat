@@ -178,7 +178,22 @@ fn supports_complex_inputs() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn reports_dimension_mismatch() {
+fn checks_solve_dimensions() {
+    let _accel_guard = test_support::accel_test_lock();
+    clear_accel_provider_state();
+    let a = ComplexTensor::new(vec![], vec![2, 0]).unwrap();
+    let b = ComplexTensor::new(vec![(1.0, 2.0); 2], vec![2, 1]).unwrap();
+    let Value::ComplexTensor(out) =
+        mldivide_builtin(Value::ComplexTensor(a), Value::ComplexTensor(b)).unwrap()
+    else {
+        panic!("expected an empty complex solution")
+    };
+    assert_eq!(out.shape(), [0, 1]);
+
+    let a = Tensor::new(vec![], vec![2, 0]).unwrap();
+    let b = Tensor::new(vec![], vec![3, 0]).unwrap();
+    assert!(mldivide_builtin(Value::Tensor(a), Value::Tensor(b)).is_err());
+
     let a = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap();
     let b = Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap();
     let err = unwrap_error(mldivide_builtin(Value::Tensor(a), Value::Tensor(b)).unwrap_err());

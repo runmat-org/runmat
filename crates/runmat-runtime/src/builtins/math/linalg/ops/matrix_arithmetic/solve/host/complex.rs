@@ -28,11 +28,17 @@ pub(super) fn evaluate(
     }
 
     validation::ensure_matching_complex_dimension(orientation, lhs, rhs)?;
-    if validation::has_empty_complex_solve_dimension(orientation, lhs, rhs) {
+    if lhs.is_empty() || rhs.is_empty() {
         let (rows, cols) = validation::complex_output_dimensions(orientation, lhs, rhs);
-        return ComplexTensor::new(vec![(0.0, 0.0); rows * cols], vec![rows, cols]).map_err(
-            |error| errors::internal(orientation, format!("{}: {error}", orientation.name())),
-        );
+        let data = validation::zero_solution(orientation, rows, cols)?;
+        return ComplexTensor::from_f64_values_with_dtype(
+            data,
+            vec![rows, cols],
+            result_dtype(lhs, rhs),
+        )
+        .map_err(|error| {
+            errors::internal(orientation, format!("{}: {error}", orientation.name()))
+        });
     }
 
     let lhs_data = conversion::complex_values(lhs);

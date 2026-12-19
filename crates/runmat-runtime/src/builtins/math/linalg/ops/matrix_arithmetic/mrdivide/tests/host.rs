@@ -89,7 +89,25 @@ fn supports_complex_inputs() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn reports_dimension_mismatch() {
+fn checks_solve_dimensions() {
+    let _accel_guard = test_support::accel_test_lock();
+    clear_accel_provider_state();
+    let a = Tensor::from_f32(vec![1.0, 2.0], vec![1, 2]).unwrap();
+    let b = Tensor::new(vec![], vec![0, 2]).unwrap();
+    let Value::Tensor(out) = mrdivide_builtin(Value::Tensor(a), Value::Tensor(b)).unwrap() else {
+        panic!("expected a single row with no columns")
+    };
+    assert_eq!(out.shape(), [1, 0]);
+    assert_eq!(out.numeric_dtype(), runmat_value::NumericDType::F32);
+
+    let a = Tensor::new(vec![], vec![2, 0]).unwrap();
+    let b = Tensor::new(vec![], vec![3, 0]).unwrap();
+    let Value::Tensor(out) = mrdivide_builtin(Value::Tensor(a), Value::Tensor(b)).unwrap() else {
+        panic!("expected a minimum-norm solution")
+    };
+    assert_eq!(out.shape(), [2, 3]);
+    assert_eq!(out.materialize_f64(), vec![0.0; 6]);
+
     let a = Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap();
     let b = Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap();
     let err = unwrap_error(mrdivide_builtin(Value::Tensor(a), Value::Tensor(b)).unwrap_err());
