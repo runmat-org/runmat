@@ -201,7 +201,7 @@ pub(in crate::builtins::table) fn dictionary_lookup_selector_in_context(
     object: &ObjectInstance,
     selector: &crate::object::indexing::ObjectIndexSelector,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    lookup::lookup(runtime, object, Query::Typed(selector))
+    lookup::lookup(runtime, object, Query::Typed(selector), None)
 }
 
 pub(in crate::builtins::table) fn dictionary_assign_selector_in_context(
@@ -210,7 +210,7 @@ pub(in crate::builtins::table) fn dictionary_assign_selector_in_context(
     selector: &crate::object::indexing::ObjectIndexSelector,
     rhs: Value,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    owned::assign(runtime, object, Query::Typed(selector), rhs)
+    owned::assign(runtime, object, Query::Typed(selector), rhs, true)
 }
 
 pub(in crate::builtins::table) fn dictionary_contains_in_context(
@@ -221,12 +221,31 @@ pub(in crate::builtins::table) fn dictionary_contains_in_context(
     lookup::contains(runtime, object, Query::Payload(keys))
 }
 
-pub(in crate::builtins::table) fn dictionary_keys_in_context(
+pub(in crate::builtins::table) fn dictionary_column_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     object: &ObjectInstance,
+    field: &str,
     as_cell: bool,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    lookup::key_column(runtime, object, as_cell)
+    lookup::column(runtime, object, field, as_cell)
+}
+
+pub(in crate::builtins::table) fn dictionary_find(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    keys: &Value,
+    fallback: Option<&Value>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    lookup::lookup(runtime, object, Query::Payload(keys), fallback)
+}
+pub(in crate::builtins::table) fn dictionary_edit(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: ObjectInstance,
+    keys: &Value,
+    rhs: Value,
+    overwrite: bool,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    owned::assign(runtime, object, Query::Payload(keys), rhs, overwrite)
 }
 
 pub(in crate::builtins::table) fn dictionary_entry_count(
@@ -240,7 +259,7 @@ pub(in crate::builtins::table) fn dictionary_lookup(
     object: &ObjectInstance,
     payload: &Value,
 ) -> BuiltinResult<Value> {
-    lookup::lookup(None, object, Query::Payload(payload)).map(|rooted| rooted.value().clone())
+    lookup::lookup(None, object, Query::Payload(payload), None).map(|rooted| rooted.value().clone())
 }
 #[cfg(test)]
 pub(in crate::builtins::table) fn dictionary_assign(
@@ -248,7 +267,8 @@ pub(in crate::builtins::table) fn dictionary_assign(
     payload: &Value,
     rhs: Value,
 ) -> BuiltinResult<Value> {
-    owned::assign(None, object, Query::Payload(payload), rhs).map(|rooted| rooted.value().clone())
+    owned::assign(None, object, Query::Payload(payload), rhs, true)
+        .map(|rooted| rooted.value().clone())
 }
 #[cfg(test)]
 pub(in crate::builtins::table) fn dictionary_keys_equal(left: &Value, right: &Value) -> bool {

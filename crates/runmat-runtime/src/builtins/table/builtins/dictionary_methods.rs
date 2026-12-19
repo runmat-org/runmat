@@ -1,11 +1,8 @@
-//! Dictionary queries called as functions: `keys(d)`, `keys(d, "cell")`,
-//! `isKey(d, k)` and `numEntries(d)`
-//! (www.mathworks.com/help/matlab/ref/dictionary.keys.html,
-//! .../ref/dictionary.iskey.html, .../ref/dictionary.numentries.html).
+//! Dictionary queries and value-returning edits in insertion order.
 use super::*;
 use crate::builtins::table::containers::{
-    dictionary_contains_in_context, dictionary_entry_count, dictionary_keys_in_context,
-    into_dictionary_object,
+    dictionary_cells, dictionary_column_in_context, dictionary_contains_in_context,
+    dictionary_edit, dictionary_entry_count, dictionary_find, into_dictionary_object,
 };
 use crate::execution::RootedValue;
 use runmat_macros::runtime_builtin;
@@ -31,22 +28,31 @@ pub(crate) async fn dictionary_keys(
     dictionary: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
-    let object = into_dictionary_object(dictionary, "keys")?;
-    let supplied: Vec<Value> = rest.iter().cloned().collect();
-    let as_cell = match supplied.as_slice() {
-        [] => false,
-        [option] => {
-            let text = crate::builtins::table::parsing::scalar_text(option, "keys")?;
-            if !text.eq_ignore_ascii_case("cell") {
-                return Err(invalid_argument(format!(
-                    "keys: the second argument must be \"cell\", got \"{text}\""
-                )));
-            }
+    dictionary_column(runtime.as_ref(), dictionary, rest, "keys", "Keys")
+}
+
+fn dictionary_column(
+    runtime: Option<&crate::context::RuntimeContext>,
+    dictionary: Value,
+    rest: crate::call::BuiltinArguments,
+    name: &str,
+    field: &str,
+) -> BuiltinResult<RootedValue> {
+    let object = into_dictionary_object(dictionary, name)?;
+    let as_cell = match rest.len() {
+        0 => false,
+        1 if crate::builtins::table::parsing::scalar_text(&rest[0], name)?
+            .eq_ignore_ascii_case("cell") =>
+        {
             true
         }
-        _ => return Err(invalid_argument("keys: too many input arguments")),
+        _ => {
+            return Err(invalid_argument(format!(
+                "{name}: expected an optional cell format"
+            )))
+        }
     };
-    dictionary_keys_in_context(runtime.as_ref(), &object, as_cell)
+    dictionary_column_in_context(runtime, &object, field, as_cell)
 }
 
 #[runtime_builtin(
@@ -79,4 +85,164 @@ pub(crate) async fn dictionary_num_entries(
         runtime.as_ref(),
         Value::Num(dictionary_entry_count(&object)? as f64),
     )
+}
+
+fn dictionary_option<'a>(
+    rest: &'a crate::call::BuiltinArguments,
+    name: &str,
+    key: &str,
+) -> BuiltinResult<Option<&'a Value>> {
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    if rest.len() != 2
+        || !crate::builtins::table::parsing::scalar_text(&rest[0], name)?.eq_ignore_ascii_case(key)
+    {
+        return Err(invalid_argument(format!(
+            "{name}: expected {key} and a value"
+        )));
+    }
+    Ok(rest.get(1))
+}
+
+#[runtime_builtin(
+    name = "dictionary.values",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn dictionary_values(
+    runtime: Option<crate::context::RuntimeContext>,
+    dictionary: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref();
+    dictionary_column(runtime, dictionary, rest, "values", "Values")
+}
+
+#[runtime_builtin(
+    name = "dictionary.lookup",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn dictionary_lookup_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    dictionary: Value,
+    keys: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref();
+    let object = into_dictionary_object(dictionary, "lookup")?;
+    let fallback = dictionary_option(&rest, "lookup", "FallbackValue")?;
+    dictionary_find(runtime, &object, &keys, fallback)
+}
+
+#[runtime_builtin(
+    name = "dictionary.remove",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn dictionary_remove(
+    runtime: Option<crate::context::RuntimeContext>,
+    dictionary: Value,
+    keys: Value,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref();
+    let object = into_dictionary_object(dictionary, "remove")?;
+    let empty = runmat_value::Tensor::new(Vec::new(), vec![0, 0]).map_err(invalid_variable)?;
+    dictionary_edit(runtime, object, &keys, Value::Tensor(empty), true)
+}
+
+#[runtime_builtin(
+    name = "dictionary.insert",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn dictionary_insert(
+    runtime: Option<crate::context::RuntimeContext>,
+    dictionary: Value,
+    keys: Value,
+    values: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref();
+    let object = into_dictionary_object(dictionary, "insert")?;
+    let overwrite = dictionary_option(&rest, "insert", "Overwrite")?
+        .map(|v| crate::builtins::table::parsing::zero_one_bool_scalar(v, "insert"))
+        .transpose()?
+        .unwrap_or(true);
+    if crate::builtins::table::parsing::option_value_is_empty(&values) {
+        return Err(invalid_argument("insert: a value is required for each key"));
+    }
+    dictionary_edit(runtime, object, &keys, values, overwrite)
+}
+
+#[runtime_builtin(
+    name = "dictionary.entries",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn dictionary_entries(
+    runtime: Option<crate::context::RuntimeContext>,
+    dictionary: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref();
+    let object = into_dictionary_object(dictionary, "entries")?;
+    let format = match rest.len() {
+        0 => "table".to_owned(),
+        1 => {
+            crate::builtins::table::parsing::scalar_text(&rest[0], "entries")?.to_ascii_lowercase()
+        }
+        _ => return Err(invalid_argument("entries: expected one optional format")),
+    };
+    let keys = dictionary_cells(&object, "Keys")?.data();
+    let values = dictionary_cells(&object, "Values")?.data();
+    let n = keys.len();
+    if values.len() != n {
+        return Err(invalid_variable("entries: inconsistent dictionary columns"));
+    }
+    let result = match format.as_str() {
+        "table" => {
+            let keys = dictionary_column_in_context(runtime, &object, "Keys", false)?;
+            let values = dictionary_column_in_context(runtime, &object, "Values", false)?;
+            crate::builtins::table::table_from_columns(
+                vec!["Key".into(), "Value".into()],
+                vec![keys.value().clone(), values.value().clone()],
+            )?
+        }
+        "cell" => Value::Cell(
+            runmat_value::CellArray::new(keys.iter().chain(values.iter()).cloned().collect(), n, 2)
+                .map_err(invalid_variable)?,
+        ),
+        "struct" => {
+            let rows = keys.iter().zip(values.iter()).map(|(k, v)| {
+                let mut row = runmat_value::UnboundedStructValueBuilder::new();
+                row.insert("Key", k.clone());
+                row.insert("Value", v.clone());
+                row.finish()
+            });
+            if n == 1 {
+                Value::Struct(rows.into_iter().next().unwrap())
+            } else {
+                Value::StructArray(
+                    if n == 0 {
+                        runmat_value::StructArray::empty(
+                            vec!["Key".into(), "Value".into()],
+                            vec![0, 1],
+                        )
+                    } else {
+                        runmat_value::StructArray::new(rows.collect(), vec![n, 1])
+                    }
+                    .map_err(invalid_variable)?,
+                )
+            }
+        }
+        _ => return Err(invalid_argument("entries: expected table, struct or cell")),
+    };
+    rooted(runtime, result)
 }

@@ -33,6 +33,7 @@ pub(super) fn lookup(
     runtime: Option<&RuntimeContext>,
     object: &ObjectInstance,
     query: Query<'_>,
+    fallback: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
     let _query_roots = query.roots(runtime)?;
     let _source_root = rooted(runtime, Value::Object(object.clone()))?;
@@ -56,15 +57,42 @@ pub(super) fn lookup(
                 break;
             }
         }
-        let found = found.ok_or_else(|| {
-            crate::runtime_error::matlab_error(
-                invalid_index("dictionary: key not found"),
-                "dictionary:ScalarKeyNotFound",
-            )
-        })?;
-        indices.as_mut_slice()[index] = found;
+        indices.as_mut_slice()[index] = match found {
+            Some(slot) => slot,
+            None if fallback.is_some() => values.data().len(),
+            None => {
+                return Err(crate::runtime_error::matlab_error(
+                    invalid_index("dictionary: key not found"),
+                    "dictionary:ScalarKeyNotFound",
+                ))
+            }
+        };
     }
-    let at = |index| &values.data()[indices.as_slice()[index]];
+    // A fallback must be convertible only when at least one key was absent.
+    let replacement = if indices.as_slice().contains(&values.data().len()) {
+        let value = fallback.ok_or_else(|| invalid_index("dictionary: missing fallback"))?;
+        if element_count(value) != 1 {
+            return Err(invalid_argument("lookup: FallbackValue must be scalar"));
+        }
+        let normalized =
+            element_at(value, 0)?.normalize(values.data().first().map(Element::Borrowed))?;
+        let work = Work::new(runtime, 0, normalized.retained_bytes(runtime)?)?;
+        let value = work.construct(|permit| normalized.materialize(runtime, permit))?;
+        Some(rooted(runtime, value)?)
+    } else {
+        None
+    };
+    let at = |index| {
+        values
+            .data()
+            .get(indices.as_slice()[index])
+            .unwrap_or_else(|| {
+                replacement
+                    .as_ref()
+                    .expect("missing slots have a validated fallback")
+                    .value()
+            })
+    };
     if count == 1 {
         let output = rooted(runtime, at(0).clone())?;
         indices.check()?;
@@ -111,12 +139,13 @@ pub(super) fn contains(
 
 /// `keys(d)` as a column of the key type, or `keys(d, "cell")` as a column
 /// cell array.
-pub(super) fn key_column(
+pub(super) fn column(
     runtime: Option<&RuntimeContext>,
     object: &ObjectInstance,
+    field: &str,
     as_cell: bool,
 ) -> BuiltinResult<RootedValue> {
-    let keys = dictionary_cells(object, "Keys")?;
+    let keys = dictionary_cells(object, field)?;
     let count = keys.data().len();
     let value = if as_cell || count == 0 {
         Value::Cell(CellArray::new(keys.data().to_vec(), count, 1).map_err(invalid_variable)?)

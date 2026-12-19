@@ -191,6 +191,11 @@ fn register_dictionary_class() {
         runmat_types::StaticMethodName::new("keys"),
         runmat_types::StaticMethodName::new("isKey"),
         runmat_types::StaticMethodName::new("numEntries"),
+        runmat_types::StaticMethodName::new("values"),
+        runmat_types::StaticMethodName::new("lookup"),
+        runmat_types::StaticMethodName::new("insert"),
+        runmat_types::StaticMethodName::new("remove"),
+        runmat_types::StaticMethodName::new("entries"),
     ] {
         methods.insert(
             method_name.into(),
