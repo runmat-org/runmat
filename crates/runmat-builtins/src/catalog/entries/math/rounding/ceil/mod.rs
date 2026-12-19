@@ -18,7 +18,7 @@ use documentation::CEIL_DOCUMENTATION;
 
 const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "Y",
-    ty: BuiltinParamType::NumericArray,
+    ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Values rounded toward positive infinity.",
@@ -30,11 +30,18 @@ const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Numeric, logical, character, table, or timetable input.",
 }];
-const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "Y = ceil(X)",
-    inputs: &INPUTS,
-    outputs: &OUTPUTS,
-}];
+const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "Y = ceil(X)",
+        inputs: &INPUTS,
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "Y = ceil(t, unit)",
+        inputs: &super::round::DURATION_ROUND_INPUTS,
+        outputs: &OUTPUTS,
+    },
+];
 
 pub const CEIL_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.CEIL.INVALID_INPUT",

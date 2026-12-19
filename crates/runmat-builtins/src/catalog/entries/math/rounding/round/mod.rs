@@ -70,7 +70,79 @@ const INPUT_X_N_MODE: [BuiltinParamDescriptor; 3] = [
         description: "Rounding interpretation: \"decimals\" or \"significant\".",
     },
 ];
-const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundTie {
+    FromZero,
+    ToZero,
+    Even,
+    Odd,
+    PlusInf,
+    MinusInf,
+}
+
+impl RoundTie {
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text.trim().to_ascii_lowercase().as_str() {
+            "fromzero" => Self::FromZero,
+            "tozero" => Self::ToZero,
+            "even" => Self::Even,
+            "odd" => Self::Odd,
+            "plusinf" => Self::PlusInf,
+            "minusinf" => Self::MinusInf,
+            _ => return None,
+        })
+    }
+
+    pub fn option(text: &str) -> bool {
+        let key = text.trim();
+        !key.is_empty() && "tiebreaker".starts_with(&key.to_ascii_lowercase())
+    }
+}
+
+const TIE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "TieBreaker",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "TieBreaker option name.",
+};
+const DIRECTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "direction",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "fromzero, tozero, even, odd, plusinf, or minusinf.",
+};
+/// Number of elapsed days in one rounding interval.
+pub fn duration_round_days(unit: &str) -> Option<f64> {
+    match unit.trim().to_ascii_lowercase().as_str() {
+        "seconds" => Some(1.0 / 86400.0),
+        "minutes" => Some(1.0 / 1440.0),
+        "hours" => Some(1.0 / 24.0),
+        "days" => Some(1.0),
+        "years" => Some(365.2425),
+        _ => None,
+    }
+}
+
+pub(super) const DURATION_ROUND_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "t",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Elapsed duration array.",
+    },
+    BuiltinParamDescriptor {
+        name: "unit",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "seconds (default), minutes, hours, days, or years.",
+    },
+];
+
+const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     BuiltinSignatureDescriptor {
         label: "Y = round(X)",
         inputs: &INPUT_X,
@@ -84,6 +156,32 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "Y = round(X, N, mode)",
         inputs: &INPUT_X_N_MODE,
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "Y = round(X, TieBreaker, direction)",
+        inputs: &[INPUT_X_N_MODE[0], TIE, DIRECTION],
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "Y = round(X, N, TieBreaker, direction)",
+        inputs: &[INPUT_X_N_MODE[0], INPUT_X_N_MODE[1], TIE, DIRECTION],
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "Y = round(X, N, mode, TieBreaker, direction)",
+        inputs: &[
+            INPUT_X_N_MODE[0],
+            INPUT_X_N_MODE[1],
+            INPUT_X_N_MODE[2],
+            TIE,
+            DIRECTION,
+        ],
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "Y = round(t, unit)",
+        inputs: &DURATION_ROUND_INPUTS,
         outputs: &OUTPUTS,
     },
 ];

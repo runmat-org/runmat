@@ -118,6 +118,60 @@ pub(super) fn input_provider(
 }
 
 /// Root a rounding result at its numerical or synchronous object publication.
+pub(super) fn round_duration(
+    runtime: Option<&crate::context::RuntimeContext>,
+    name: &str,
+    error: &'static BuiltinErrorDescriptor,
+    input: &Value,
+    args: crate::call::FunctionArgumentView<'_>,
+    operation: fn(f64) -> f64,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    use crate::builtins::duration::{
+        duration_format_from_value, duration_object_from_days_tensor,
+        duration_tensor_from_duration_value,
+    };
+    let unit = match args.len() {
+        0 => Some(1.0 / 86400.0),
+        1 => crate::builtins::common::tensor::value_to_string(&args[0])
+            .and_then(|s| runmat_builtins::duration_round_days(&s)),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        error_with_detail(
+            name,
+            error,
+            "expected one duration and an optional time unit",
+        )
+    })?;
+    let source = duration_tensor_from_duration_value(input)?;
+    let values = source
+        .materialize_f64()
+        .iter()
+        .map(|&days| {
+            let x = days / unit;
+            // Division can move an exact minute or half-second by one ULP.
+            let half = (x * 2.).round() / 2.;
+            let normalized = if half.is_finite() && (x.next_up() == half || x.next_down() == half) {
+                half
+            } else {
+                x
+            };
+            if !normalized.is_finite() || normalized.abs() >= 2.0_f64.powi(52) {
+                days
+            } else {
+                operation(normalized) * unit
+            }
+        })
+        .collect();
+    let result = runmat_value::Tensor::new(values, source.shape().to_vec())
+        .map_err(|e| error_with_detail(name, error, e))?;
+    root_output(duration_object_from_days_tensor(
+        runtime,
+        result,
+        duration_format_from_value(input)?,
+    )?)
+}
+
 pub(super) fn root_output(
     value: runmat_value::Value,
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {

@@ -77,6 +77,16 @@ async fn floor_builtin(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     super::unary::reject_excess_outputs(BUILTIN_NAME, &FLOOR_ERROR_TOO_MANY_OUTPUTS)?;
+    if crate::builtins::duration::is_duration_object(&value) {
+        return super::unary::round_duration(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            &FLOOR_ERROR_INVALID_ARGUMENT,
+            &value,
+            rest.view(),
+            f64::floor,
+        );
+    }
     if !rest.is_empty() {
         return Err(builtin_error_with_detail(
             &FLOOR_ERROR_INVALID_ARGUMENT,
@@ -321,7 +331,7 @@ pub(crate) mod tests {
             .iter()
             .map(|sig| sig.label)
             .collect();
-        assert_eq!(labels, vec!["Y = floor(X)"]);
+        assert_eq!(labels, vec!["Y = floor(X)", "Y = floor(t, unit)"]);
         assert_eq!(FLOOR_INTEGER_CAPABILITIES.len(), 1);
         let capability = &FLOOR_INTEGER_CAPABILITIES[0];
         assert_eq!(capability.inputs[0].classes.len(), 8);
