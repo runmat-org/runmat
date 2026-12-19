@@ -17,7 +17,7 @@ use crate::builtins::common::spec::{
 use crate::builtins::common::tensor;
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult, RuntimeError};
 
-const CLASS_IDENTITY: runmat_types::StaticClassIdentity =
+pub(crate) const CLASS_IDENTITY: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("containers.Map");
 const BUILTIN_CONSTRUCTOR: &str = "containers.Map";
 const BUILTIN_KEYS: &str = "containers.Map.keys";

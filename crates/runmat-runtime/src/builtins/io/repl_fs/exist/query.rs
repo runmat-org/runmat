@@ -102,13 +102,14 @@ fn parse_extension_type(raw: &str) -> BuiltinResult<ExistQuery> {
 pub(super) async fn exist_for_query(
     name: &str,
     query: ExistQuery,
+    context: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<ExistResultKind> {
     if contains_wildcards(name) {
         return Ok(ExistResultKind::NotFound);
     }
 
     match query {
-        ExistQuery::Any => evaluate_default(name).await,
+        ExistQuery::Any => evaluate_default(name, context).await,
         ExistQuery::Var => Ok(if variable_exists(name)? {
             ExistResultKind::Variable
         } else {
@@ -119,7 +120,7 @@ pub(super) async fn exist_for_query(
         } else {
             ExistResultKind::NotFound
         }),
-        ExistQuery::Class => Ok(if class_exists(name).await? {
+        ExistQuery::Class => Ok(if class_exists(name, context).await? {
             ExistResultKind::Class
         } else {
             ExistResultKind::NotFound
@@ -198,14 +199,26 @@ pub(super) async fn exist_for_query(
                 ExistResultKind::NotFound
             },
         ),
-        ExistQuery::Java => Ok(ExistResultKind::NotFound),
+        ExistQuery::Java => Ok(
+            if crate::builtins::interop::java::class_exists(context, name).await? {
+                ExistResultKind::Class
+            } else {
+                ExistResultKind::NotFound
+            },
+        ),
         ExistQuery::Handle => unreachable!("handle queries handled separately"),
     }
 }
 
-async fn evaluate_default(name: &str) -> BuiltinResult<ExistResultKind> {
+async fn evaluate_default(
+    name: &str,
+    context: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<ExistResultKind> {
     if variable_exists(name)? {
         return Ok(ExistResultKind::Variable);
+    }
+    if constructor(name) {
+        return Ok(ExistResultKind::Class);
     }
     if builtin_exists(name) {
         return Ok(ExistResultKind::Builtin);
@@ -213,11 +226,11 @@ async fn evaluate_default(name: &str) -> BuiltinResult<ExistResultKind> {
     if directory_exists(name).await? {
         return Ok(ExistResultKind::Directory);
     }
-    if class_exists(name).await? {
-        return Ok(ExistResultKind::Class);
-    }
     if let Some(kind) = detect_file_kind(name).await? {
         return Ok(kind);
+    }
+    if class_exists(name, context).await? {
+        return Ok(ExistResultKind::Class);
     }
     Ok(ExistResultKind::NotFound)
 }
@@ -253,11 +266,35 @@ fn exist_workspace_flow(mut error: crate::RuntimeError) -> crate::RuntimeError {
     error
 }
 
-fn builtin_exists(name: &str) -> bool {
-    builtin_name_is_known(name)
+// Constructors are visible before the first instance registers its methods.
+fn constructor(name: &str) -> bool {
+    use runmat_types::standard;
+    [
+        crate::builtins::containers::map::containers_map::CLASS_IDENTITY,
+        standard::DATETIME,
+        standard::DURATION,
+        standard::CALENDAR_DURATION,
+        standard::CATEGORICAL,
+        standard::DICTIONARY,
+        standard::TIMETABLE,
+        standard::TABLE,
+    ]
+    .iter()
+    .any(|id| id.display_name() == name)
+        && builtin_name_is_known(name)
 }
 
-async fn class_exists(name: &str) -> BuiltinResult<bool> {
+fn builtin_exists(name: &str) -> bool {
+    !constructor(name) && builtin_name_is_known(name)
+}
+
+async fn class_exists(
+    name: &str,
+    context: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<bool> {
+    if constructor(name) {
+        return Ok(true);
+    }
     if runmat_types::ClassIdentity::new(name)
         .ok()
         .and_then(|identity| crate::class_registry::get_class(&identity))
@@ -271,7 +308,7 @@ async fn class_exists(name: &str) -> BuiltinResult<bool> {
     if class_file_exists(name).await? {
         return Ok(true);
     }
-    Ok(false)
+    crate::builtins::interop::java::class_exists(context, name).await
 }
 
 async fn class_folder_exists(name: &str) -> BuiltinResult<bool> {
