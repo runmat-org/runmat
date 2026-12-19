@@ -94,3 +94,39 @@ fn qp_facts_preserve_conditional_outputs_and_distinct_controls() {
     );
     assert!(!OptimSolver::Quadprog.accepts_algorithm(OptimAlgorithm::TrustRegionReflective));
 }
+
+#[test]
+fn positional_solver_signatures_require_complete_argument_pairs() {
+    for (entry, counts) in [
+        (&QUADPROG_CATALOG_ENTRY, &[1, 2, 4, 6, 8, 9, 10][..]),
+        (&LSQLIN_CATALOG_ENTRY, &[1, 4, 6, 8, 9, 10][..]),
+        (&INTLINPROG_CATALOG_ENTRY, &[1, 4, 6, 8, 9, 10][..]),
+        (&LSQNONLIN_CATALOG_ENTRY, &[1, 2, 4, 5, 8, 9, 10][..]),
+    ] {
+        for count in 0..=11 {
+            let valid = counts.contains(&count);
+            assert_eq!(
+                entry.descriptor.accepts_input_count(count),
+                valid,
+                "{}({count})",
+                entry.identity.name
+            );
+            let call = CallRequest {
+                arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); count],
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::new(RequestedOutputCount::One),
+            };
+            let result = infer_catalog_call(entry, &call);
+            assert_eq!(
+                result
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code.ends_with("-ARITY")),
+                !valid,
+                "{}({count}): {:?}",
+                entry.identity.name,
+                result.diagnostics
+            );
+        }
+    }
+}

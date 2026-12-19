@@ -52,7 +52,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 arguments.clear();
             }
         }
-    } else if !matches!(arguments.len(), 4 | 6 | 8 | 9 | 10) {
+    } else if !crate::INTLINPROG_DESCRIPTOR.accepts_input_count(arguments.len()) {
         diagnostics.push(argument_error(
             "RM-CATALOG-MIP-ARITY",
             "expected complete positional pairs, optional x0/options, or a problem struct",

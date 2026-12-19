@@ -8,7 +8,7 @@ use runmat_builtins::{
     VAR_ERROR_INVALID_INPUT, VAR_TYPED_INTEGER_CONTROL_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{Tensor, Value};
+use runmat_value::Value;
 
 use crate::builtins::common::random_args::{extract_dims, keyword_of};
 use crate::builtins::common::spec::{

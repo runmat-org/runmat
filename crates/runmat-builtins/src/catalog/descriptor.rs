@@ -90,7 +90,30 @@ impl DeclaredArity {
     }
 }
 
+impl BuiltinSignatureDescriptor {
+    /// Positional envelope only. Selected forms still validate classes, option
+    /// names, value domains and paired variadic tails.
+    pub fn accepts_input_count(&self, count: usize) -> bool {
+        let mut required = 0;
+        let mut variadic = false;
+        for input in self.inputs {
+            match input.arity {
+                BuiltinParamArity::Required => required += 1,
+                BuiltinParamArity::Optional => (),
+                BuiltinParamArity::Variadic => variadic = true,
+            }
+        }
+        count >= required && (variadic || count <= self.inputs.len())
+    }
+}
+
 impl BuiltinDescriptor {
+    pub fn accepts_input_count(&self, count: usize) -> bool {
+        self.signatures
+            .iter()
+            .any(|form| form.accepts_input_count(count))
+    }
+
     pub fn declared_inputs(&self) -> Option<DeclaredArity> {
         // Omit an option-only extension only when its declared form
         // exists. A variadic name/value tail alone can be genuine varargin.
