@@ -1124,6 +1124,31 @@ async fn try_call_registered_instance_method_sequence(
     try_call_retained_instance_method_sequence(method_name, &args, output_count, context).await
 }
 
+/// A class can implement the full package name. Never use just the
+/// last component, which would intercept unrelated package functions.
+pub(crate) async fn try_package_overload(
+    name: &str,
+    args: &crate::call::RootedFunctionArguments,
+    outputs: usize,
+    runtime: Option<&crate::context::RuntimeContext>,
+    site: Option<crate::callsite::CallsiteInfo>,
+) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
+    if !name.contains('.')
+        || !matches!(
+            args.view().first(),
+            Some(Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_))
+        )
+    {
+        return Ok(None);
+    }
+    let retained = crate::call::BuiltinArguments::new(args.fork());
+    crate::callsite::with_callsite(
+        site,
+        try_call_retained_instance_method_sequence(name, &retained, Some(outputs), runtime),
+    )
+    .await?
+}
+
 pub(crate) async fn try_call_retained_instance_method_sequence(
     method_name: &str,
     args: &crate::call::BuiltinArguments,

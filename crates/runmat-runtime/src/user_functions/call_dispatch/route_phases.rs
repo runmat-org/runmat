@@ -228,6 +228,24 @@ pub(super) async fn try_named_fallback(
                 std::ops::ControlFlow::Continue(args) => args,
             };
         }
+        if matches!(
+            identity,
+            CallableIdentity::ExternalName(_) | CallableIdentity::Imported(_)
+        ) {
+            match crate::dispatcher::try_package_overload(
+                &name,
+                &args,
+                requested_outputs,
+                selected_runtime,
+                function_input_callsite.clone(),
+            )
+            .await
+            {
+                Ok(Some(result)) => return std::ops::ControlFlow::Break(Ok(result)),
+                Err(error) => return std::ops::ControlFlow::Break(Err(error)),
+                Ok(None) => {}
+            }
+        }
         args = match try_load_and_call_dynamic_function(
             name.clone(),
             args,

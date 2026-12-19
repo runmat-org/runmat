@@ -9177,7 +9177,12 @@ roots = ["."]
         "function y = foo(); y = 42; end",
     )
     .expect("write package function");
-    std::fs::write(tmp.path().join("main.m"), "r = pkg.foo();").expect("write main source");
+    std::fs::write(tmp.path().join("Qualified.m"), "classdef Qualified\nmethods\nfunction y = pkg.foo(varargin)\ny = varargin{2}+1;\nend\nend\nend\n").expect("write qualified method");
+    std::fs::write(
+        tmp.path().join("main.m"),
+        "r = pkg.foo(); obj = Qualified(); assert(pkg.foo(obj,7) == 8);",
+    )
+    .expect("write main source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let _cwd = push_cwd(tmp.path());
