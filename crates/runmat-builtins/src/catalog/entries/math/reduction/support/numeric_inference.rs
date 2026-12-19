@@ -5,6 +5,7 @@ use runmat_types::LiteralValue;
 /// Semantic control categories shared by numerical reduction inference. Each
 /// owner maps its own public option identity here after decoding the literal.
 pub(super) enum LiteralReductionControl {
+    LinearIndex,
     All,
     Missing,
     Output(LiteralReductionOutput),
@@ -131,7 +132,7 @@ pub(super) fn admitted_literal_controls_with_axis_policy(
                     axes = KnownAxes::All;
                     axes_set = true;
                 }
-                LiteralReductionControl::Missing => {}
+                LiteralReductionControl::Missing | LiteralReductionControl::LinearIndex => {}
                 LiteralReductionControl::Output(class) => {
                     if output_set {
                         return None;

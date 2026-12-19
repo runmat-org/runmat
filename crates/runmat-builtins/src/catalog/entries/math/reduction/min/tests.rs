@@ -162,7 +162,10 @@ fn known_empty_placeholder_selects_reduction_and_unknown_rhs_does_not() {
         vec![LiteralValue::Empty, LiteralValue::String("linear".into())],
         2,
     );
-    assert_eq!(linear.outputs[0].shape, ShapeFact::Scalar);
+    assert_eq!(
+        linear.outputs[0].shape,
+        ShapeFact::from(vec![Some(1), Some(4)])
+    );
 
     let unresolved = call(
         numeric(NumericClass::Single, shape),

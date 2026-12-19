@@ -357,14 +357,7 @@ async fn parse_reduction_options(
                     continue;
                 }
                 Some(MinControl::Linear) => {
-                    if selection_set {
-                        return Err(min_invalid_argument(
-                            "min: 'linear' cannot be combined with an explicit dimension",
-                        ));
-                    }
-                    args.selection = DimSelection::All;
                     args.linear_index = true;
-                    selection_set = true;
                     idx += 1;
                     continue;
                 }
@@ -2169,6 +2162,21 @@ pub(crate) mod tests {
         let (values, indices) = eval.into_pair();
         assert_eq!(values, Value::Num(2.0));
         assert_eq!(indices, Value::Num(1.0));
+        for spec in [
+            vec![placeholder(), Value::from("linear")],
+            vec![placeholder(), Value::Num(1.0), Value::from("linear")],
+        ] {
+            let input = Tensor::new(vec![1.0, 3.0, 4.0, 2.0], vec![2, 2]).unwrap();
+            let (values, indices) = evaluate(Value::Tensor(input), &spec).unwrap().into_pair();
+            assert_eq!(
+                values,
+                Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap())
+            );
+            assert_eq!(
+                indices,
+                Value::Tensor(Tensor::new(vec![1.0, 4.0], vec![1, 2]).unwrap())
+            );
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

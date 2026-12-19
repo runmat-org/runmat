@@ -9,7 +9,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["max", "sum", "mean", "gpuArray", "gather", "all", "any", "cummax", "cummin", "cumprod", "cumsum", "diff", "median", "nnz", "prod", "std", "var"],
     sections: &[
         BuiltinDocumentationSection { heading: "Reduction and pairwise forms", paragraphs: &[
-            "`min(A)` finds each column's minimum in a matrix, with one-based indices available as a second output. `min(A,[],dim)` chooses an axis; `min(A,[],vecdim)` chooses several. `all` and `linear` select a minimum over every element and a linear index when requested.",
+            "`min(A)` finds each column's minimum in a matrix, with one-based indices available as a second output. `min(A,[],dim)` chooses an axis; `min(A,[],vecdim)` chooses several. `all` reduces every element. The `linear` flag returns column-major indices into the input and preserves the selected dimensions.",
             "`min(A,B)` compares compatible operands elementwise using implicit expansion. This pairwise form has exactly one output; it does not return an origin index. An empty second argument switches to the reduction form.",
             "By default, `includenan` propagates the first NaN in a slice. `omitnan` skips NaNs; an all-NaN slice yields NaN value and index. Missing-value flags are reduction-only, not pairwise controls.",
         ]},
@@ -32,7 +32,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     ],
     example_exemption: None,
     faqs: &[
-        BuiltinDocumentationFaq { question: "How can I request a global minimum's linear index?", answer: "Use `[m,idx] = min(A,[],'all')` or `min(A,[],'linear')`. The index is one-based in column-major order." },
+        BuiltinDocumentationFaq { question: "How can I request a global minimum's linear index?", answer: "Use `[m,idx] = min(A,[],'all')`. The index is one-based in column-major order." },
         BuiltinDocumentationFaq { question: "Does pairwise min return an origin index?", answer: "No. `min(A,B)` has one output. A second output belongs to reduction forms such as `min(A,[],dim)`." },
         BuiltinDocumentationFaq { question: "How are complex values compared?", answer: "The default orders by magnitude with phase tie-breaking; `ComparisonMethod` can select `real`, `abs`, or `magnitude`." },
         BuiltinDocumentationFaq { question: "What if all values are NaN in omitnan mode?", answer: "The reduction returns NaN for both value and index in that slice." },

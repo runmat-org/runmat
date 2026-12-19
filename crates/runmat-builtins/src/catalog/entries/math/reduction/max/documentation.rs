@@ -10,7 +10,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["min", "sum", "mean", "gpuArray", "gather", "all", "any", "cummax", "cummin", "cumprod", "cumsum", "diff", "median", "nnz", "prod", "std", "var"],
     sections: &[
         BuiltinDocumentationSection { heading: "Reduction and pairwise forms", paragraphs: &[
-            "`max(A)` finds each column's maximum in a matrix; a second output gives one-based indices. `max(A,[],dim)` chooses an axis, `max(A,[],vecdim)` chooses several, and `all` or `linear` selects a maximum over every element with a linear index when requested.",
+            "`max(A)` finds each column's maximum in a matrix; a second output gives one-based indices. `max(A,[],dim)` chooses an axis, `max(A,[],vecdim)` chooses several, and `all` reduces every element. The `linear` flag returns column-major indices into the input and preserves the selected dimensions.",
             "`max(A,B)` compares compatible operands elementwise using implicit expansion and has exactly one output. `max(A,B,'omitnan')` chooses the non-NaN side when only one operand is NaN. An empty second argument switches to reduction grammar; pairwise comparison never returns an origin index.",
             "Reduction defaults to `includenan`: a slice containing NaN yields the first NaN and its index. `omitnan` ignores NaNs; an all-NaN slice yields NaN for both value and index.",
         ]},
@@ -35,7 +35,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     ],
     example_exemption: None,
     faqs: &[
-        BuiltinDocumentationFaq { question: "How can I request a global maximum's linear index?", answer: "Use `[m,idx] = max(A,[],'all')` or `max(A,[],'linear')`. The index is one-based in column-major order." },
+        BuiltinDocumentationFaq { question: "How can I request a global maximum's linear index?", answer: "Use `[m,idx] = max(A,[],'all')`. The index is one-based in column-major order." },
         BuiltinDocumentationFaq { question: "Does pairwise max return an origin index?", answer: "No. `max(A,B)` has one output; use a reduction form for indices." },
         BuiltinDocumentationFaq { question: "How are complex values compared?", answer: "The default orders by magnitude with phase tie-breaking; `ComparisonMethod` can select `real`, `abs`, or `magnitude`." },
         BuiltinDocumentationFaq { question: "What if all values are NaN in omitnan mode?", answer: "The reduction returns NaN for both value and index in that slice." },
