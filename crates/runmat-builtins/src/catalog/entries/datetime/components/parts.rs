@@ -284,7 +284,8 @@ macro_rules! calendar {
         );
     };
 }
-const DATE: &[BuiltinParamDescriptor] = &[param("t", "Datetime array.")];
+const DATE_PARAM: BuiltinParamDescriptor = param("t", "Datetime array.");
+const DATE: &[BuiltinParamDescriptor] = &[DATE_PARAM];
 calendar!(
     YMD_CATALOG_ENTRY,
     "ymd",
@@ -335,7 +336,7 @@ calendar!(
     "Return the week number in the year or month using Sunday or ISO week boundaries.",
     "w = week(t, weekType)",
     &[
-        DATE[0],
+        DATE_PARAM,
         BuiltinParamDescriptor {
             arity: BuiltinParamArity::Optional,
             ..param(
