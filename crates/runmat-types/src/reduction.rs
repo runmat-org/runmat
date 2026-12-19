@@ -51,14 +51,27 @@ impl SumOutputClass {
 
 impl ReductionNaN {
     pub fn from_public_option(option: &str) -> Option<Self> {
-        if option.eq_ignore_ascii_case("omitnan") || option.eq_ignore_ascii_case("omitmissing") {
-            Some(Self::Omit)
-        } else if option.eq_ignore_ascii_case("includenan")
-            || option.eq_ignore_ascii_case("includemissing")
+        Self::from_public_units(option.bytes().map(u32::from))
+    }
+
+    /// Prefixes are unambiguous by policy. Both omit spellings refer to
+    /// the same setting, as do both include spellings.
+    pub fn from_public_units(option: impl Iterator<Item = u32> + Clone) -> Option<Self> {
+        let prefix = |word: &str| {
+            let mut chars = word.bytes();
+            option.clone().all(|unit| {
+                chars.next().is_some_and(|c| {
+                    u32::from(c) == unit || u32::from(c.to_ascii_uppercase()) == unit
+                })
+            })
+        };
+        match u8::try_from(option.clone().next()?)
+            .ok()?
+            .to_ascii_lowercase()
         {
-            Some(Self::Include)
-        } else {
-            None
+            b'o' if prefix("omitnan") || prefix("omitmissing") => Some(Self::Omit),
+            b'i' if prefix("includenan") || prefix("includemissing") => Some(Self::Include),
+            _ => None,
         }
     }
 }

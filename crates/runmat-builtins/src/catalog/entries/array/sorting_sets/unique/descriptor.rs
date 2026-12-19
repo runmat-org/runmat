@@ -210,3 +210,20 @@ pub const UNIQUE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &UNIQUE_ERRORS,
 };
+
+/// Resolve a public flag before checking combinations and argument values.
+pub fn unique_option(name: &str) -> Result<&'static str, crate::OptionNameError> {
+    crate::resolve_option_name(
+        name,
+        &[
+            ("rows", "rows"),
+            ("sorted", "sorted"),
+            ("stable", "stable"),
+            ("first", "first"),
+            ("last", "last"),
+            ("legacy", "legacy"),
+            ("r2012a", "r2012a"),
+            ("TreatMissingAsDistinct", "treatmissingasdistinct"),
+        ],
+    )
+}

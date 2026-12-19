@@ -259,13 +259,15 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn contains_ignore_case_option() {
-        let result = run_contains(
-            Value::String("RunMat".into()),
-            Value::String("run".into()),
-            vec![Value::String("IgnoreCase".into()), Value::Bool(true)],
-        )
-        .expect("contains");
-        assert_eq!(result, Value::Bool(true));
+        for name in ["IgnoreCase", "i", "IGN"] {
+            let result = run_contains(
+                Value::String("RunMat".into()),
+                Value::String("run".into()),
+                vec![Value::String(name.into()), Value::Bool(true)],
+            )
+            .expect("contains");
+            assert_eq!(result, Value::Bool(true));
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -358,7 +358,7 @@ pub(crate) async fn timetable2table_builtin(
 ) -> BuiltinResult<Value> {
     if rest.chunks_exact(2).any(|pair| {
         scalar_text(&pair[0], "timetable2table option").is_ok_and(|name| {
-            name.eq_ignore_ascii_case("ConvertRowTimes")
+            runmat_builtins::resolve_option_name(&name, &[("ConvertRowTimes", ())]).is_ok()
                 && crate::builtins::common::validation::value_contains_native_integer_class(
                     &pair[1],
                 )
@@ -432,7 +432,7 @@ fn parse_timetable2table_convert_row_times(
         ));
     }
     let name = scalar_text(&args[0], "timetable2table option")?;
-    if !name.eq_ignore_ascii_case("ConvertRowTimes") {
+    if runmat_builtins::resolve_option_name(&name, &[("ConvertRowTimes", ())]).is_err() {
         return Err(invalid_argument(format!(
             "timetable2table: unsupported option '{name}'"
         )));

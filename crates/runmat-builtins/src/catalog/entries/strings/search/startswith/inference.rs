@@ -27,7 +27,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         && request
             .literals
             .literal_string_at(2)
-            .is_some_and(|name| name != "ignorecase")
+            .is_some_and(|name| crate::resolve_option_name(&name, &[("IgnoreCase", ())]).is_err())
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-STARTSWITH-OPTION",
