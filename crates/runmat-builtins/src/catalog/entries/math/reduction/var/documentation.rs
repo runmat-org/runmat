@@ -11,7 +11,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Normalization and axes", paragraphs: &[
             "`var(A)` uses the sample normalization: it divides the squared-deviation sum by n-1 when a slice has more than one observation. `var(A,1)` uses the population denominator n; `var(A,0)` and `var(A,[])` select the sample form. A scalar observation returns zero.",
             "`var(A,flag,dim)` chooses one axis; `var(A,flag,vecdim)` reduces several, and `var(A,flag,'all')` reduces all elements. For a non-scalar array, a selected dimension beyond the stored rank keeps the shape and produces zeros in the input class. Empty selected slices return NaN with the selected shape. An empty dimension argument after the normalization placeholder is rejected, unlike `std`.",
-            "`includenan` is the default and propagates NaNs. `omitnan` ignores them, returning NaN when no observations remain. A vector in the normalization-flag position is not a supported weighted variance and receives an error.",
+            "`includenan` is the default and propagates NaNs. `omitnan` ignores them, returning NaN when no observations remain. Pass a nonnegative weight vector with one entry per observation along the selected dimension. The second output of `[V,M] = var(A,w)` gives the mean using the same weights and missing-value policy.",
         ]},
         BuiltinDocumentationSection { heading: "Supported classes", paragraphs: &[
             "Real double and single inputs are admitted. Logical input is converted to numeric observations; integer and complex data are not currently admitted. Typed-integer normalization or dimension controls are a RunMat-only compatibility-mode extension, not integer data support.",
@@ -32,7 +32,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     ],
     example_exemption: None,
     faqs: &[
-        BuiltinDocumentationFaq { question: "Which normalization flag should I use?", answer: "Use 0 or [] for sample variance, and 1 for population variance. Weighted-vector flags are not implemented." },
+        BuiltinDocumentationFaq { question: "Which normalization flag should I use?", answer: "Use 0 or [] for sample variance, and 1 for population variance. A weight vector normalizes by the sum of the included weights." },
         BuiltinDocumentationFaq { question: "How can I collapse multiple dimensions?", answer: "Pass a dimension vector such as `var(A,[],[1 3])`, or pass `all` after the normalization flag." },
         BuiltinDocumentationFaq { question: "How are NaNs handled?", answer: "The default includenan mode propagates NaNs. Omitnan excludes them and returns NaN when no observations remain." },
         BuiltinDocumentationFaq { question: "What happens beyond ndims(A)?", answer: "For a non-scalar array, `var` keeps the shape and returns zeros in the input class when the selected dimension is beyond the stored rank. Scalars return zero." },
