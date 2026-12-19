@@ -1,9 +1,11 @@
 //! MATLAB-compatible `interp1` builtin for dense real numeric data.
 
+use crate::builtins::common::random_args::keyword_of;
 use runmat_accelerate_api::{
     GpuTensorHandle, GpuTensorStorage, HostTensorView, ProviderInterp1Extrapolation,
     ProviderInterp1Method, ProviderInterp1Request,
 };
+use runmat_builtins::Interp1Method;
 #[cfg(test)]
 use runmat_builtins::INTERP1_DESCRIPTOR;
 use runmat_builtins::{
@@ -21,10 +23,10 @@ use crate::builtins::common::spec::{
 };
 
 use super::pp::{
-    build_makima_pp, build_pchip_pp, build_spline_pp, evaluate_linear_or_nearest, evaluate_pp,
+    build_makima_pp, build_pchip_pp, build_spline_pp, evaluate_direct_interp1, evaluate_pp,
     implicit_series_from_values, interp1_series_from_plan, is_spline_execution_failure,
-    is_vector_shape, parse_extrapolation, parse_method, prepare_interp1_samples, query_points,
-    Extrapolation, Interp1SamplePlan, InterpMethod, PpOutputLayout,
+    is_vector_shape, parse_extrapolation, prepare_interp1_samples, query_points, Extrapolation,
+    Interp1SamplePlan, PpOutputLayout,
 };
 use crate::builtins::common::{gpu_helpers, tensor};
 use crate::{build_runtime_error, RuntimeError};
@@ -132,7 +134,10 @@ async fn interp1_builtin_registered(
         .await
         .map_err(|err| interp1_map_error(err, &INTERP1_ERROR_INVALID_INPUT))?;
     match parsed.method {
-        InterpMethod::Linear | InterpMethod::Nearest => evaluate_linear_or_nearest(
+        Interp1Method::Linear
+        | Interp1Method::Nearest
+        | Interp1Method::Previous
+        | Interp1Method::Next => evaluate_direct_interp1(
             &parsed.series,
             &parsed.query,
             parsed.method,
@@ -140,7 +145,7 @@ async fn interp1_builtin_registered(
             NAME,
         )
         .map_err(|err| interp1_map_error(err, &INTERP1_ERROR_INTERNAL)),
-        InterpMethod::Spline => {
+        Interp1Method::Spline => {
             let mut work = runtime
                 .as_ref()
                 .map(crate::context::RuntimeContext::cpu_cooperation);
@@ -162,7 +167,7 @@ async fn interp1_builtin_registered(
             )
             .map_err(|err| interp1_map_error(err, &INTERP1_ERROR_INTERNAL))
         }
-        InterpMethod::Pchip | InterpMethod::Cubic => {
+        Interp1Method::Pchip | Interp1Method::Cubic => {
             let pp = build_pchip_pp(&parsed.series, NAME)
                 .map_err(|err| interp1_map_error(err, &INTERP1_ERROR_INTERNAL))?;
             evaluate_pp(
@@ -174,7 +179,7 @@ async fn interp1_builtin_registered(
             )
             .map_err(|err| interp1_map_error(err, &INTERP1_ERROR_INTERNAL))
         }
-        InterpMethod::Makima => {
+        Interp1Method::Makima => {
             let pp = build_makima_pp(&parsed.series, NAME)
                 .map_err(|err| interp1_map_error(err, &INTERP1_ERROR_INTERNAL))?;
             evaluate_pp(
@@ -325,7 +330,7 @@ async fn try_interp1_gpu(
         return Ok(None);
     }
 
-    let mut method = InterpMethod::Linear;
+    let mut method = Interp1Method::Linear;
     let mut extrap = Extrapolation::Nan;
     let (series, query_value, options) = if args.len() == 2 || third_arg_is_option(args)? {
         let Some(series) = implicit_gpu_series(&args[0])? else {
@@ -356,13 +361,16 @@ async fn try_interp1_gpu(
             extrap = parsed;
             continue;
         }
-        if let Some(parsed) = parse_method(option, NAME)? {
+        if let Some(parsed) = keyword_of(option)?
+            .as_deref()
+            .and_then(Interp1Method::parse)
+        {
             method = parsed;
             continue;
         }
         return Ok(None);
     }
-    if !matches!(method, InterpMethod::Linear | InterpMethod::Nearest) {
+    if !matches!(method, Interp1Method::Linear | Interp1Method::Nearest) {
         return Ok(None);
     }
 
@@ -724,10 +732,10 @@ async fn gpu_query_points(
     }
 }
 
-fn provider_interp1_method(method: InterpMethod) -> ProviderInterp1Method {
+fn provider_interp1_method(method: Interp1Method) -> ProviderInterp1Method {
     match method {
-        InterpMethod::Linear => ProviderInterp1Method::Linear,
-        InterpMethod::Nearest => ProviderInterp1Method::Nearest,
+        Interp1Method::Linear => ProviderInterp1Method::Linear,
+        Interp1Method::Nearest => ProviderInterp1Method::Nearest,
         _ => unreachable!("provider fast path is limited to direct methods"),
     }
 }
@@ -743,7 +751,7 @@ fn provider_interp1_extrapolation(extrap: &Extrapolation) -> ProviderInterp1Extr
 struct ParsedInterp1 {
     series: super::pp::NumericSeries,
     query: super::pp::QueryPoints,
-    method: InterpMethod,
+    method: Interp1Method,
     extrap: Extrapolation,
 }
 
@@ -758,7 +766,7 @@ impl ParsedInterp1 {
             ));
         }
 
-        let mut method = InterpMethod::Linear;
+        let mut method = Interp1Method::Linear;
         let mut extrap = Extrapolation::Nan;
         let mut explicit_extrapolation = false;
         let (series, query) = if args.len() == 2 || third_arg_is_option(args.view())? {
@@ -783,7 +791,10 @@ impl ParsedInterp1 {
                 explicit_extrapolation = true;
                 continue;
             }
-            if let Some(parsed) = parse_method(option, NAME)? {
+            if let Some(parsed) = keyword_of(option)?
+                .as_deref()
+                .and_then(Interp1Method::parse)
+            {
                 method = parsed;
                 continue;
             }
@@ -796,7 +807,7 @@ impl ParsedInterp1 {
         if !explicit_extrapolation
             && matches!(
                 method,
-                InterpMethod::Spline | InterpMethod::Pchip | InterpMethod::Makima
+                Interp1Method::Spline | Interp1Method::Pchip | Interp1Method::Makima
             )
         {
             extrap = Extrapolation::Extrapolate;
@@ -1002,6 +1013,34 @@ mod tests {
             panic!("expected tensor");
         };
         assert_eq!(tensor.materialize_f64(), vec![10.0, 40.0]);
+        for (method, expected) in [
+            ("previous", [10., 10., 20., 20., 40., 40.]),
+            ("next", [10., 20., 20., 40., 40., 40.]),
+        ] {
+            let value = run(vec![
+                row(&[4., 1., 2.]),
+                row(&[40., 10., 20.]),
+                row(&[0., 1.8, 2., 2.1, 4., 6.]),
+                Value::from(method),
+                Value::from("extrap"),
+            ])
+            .unwrap();
+            let Value::Tensor(t) = value else {
+                panic!("expected tensor")
+            };
+            assert_eq!(t.materialize_f64(), expected);
+            let value = run(vec![
+                row(&[10., 20., 40.]),
+                row(&[0., 2., 4.]),
+                Value::from(method),
+                Value::Num(-1.),
+            ])
+            .unwrap();
+            let Value::Tensor(t) = value else {
+                panic!("expected tensor")
+            };
+            assert_eq!(t.materialize_f64(), [-1., 20., -1.]);
+        }
     }
 
     #[test]

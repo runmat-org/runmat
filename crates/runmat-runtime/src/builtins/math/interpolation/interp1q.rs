@@ -17,9 +17,7 @@ use crate::builtins::common::tensor as tensor_utils;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_value::Tensor;
 
-use super::pp::{
-    evaluate_linear_or_nearest, query_points, series_from_values, Extrapolation, InterpMethod,
-};
+use super::pp::{evaluate_direct_interp1, query_points, series_from_values, Extrapolation};
 
 const NAME: &str = "interp1q";
 
@@ -97,10 +95,10 @@ async fn interp1q_builtin(x: Value, v: Value, xq: Value) -> BuiltinResult<Value>
     let query = query_points(xq, NAME)
         .await
         .map_err(|err| wrap_error(err, &ERROR_INVALID_INPUT))?;
-    let result = evaluate_linear_or_nearest(
+    let result = evaluate_direct_interp1(
         &series,
         &query,
-        InterpMethod::Linear,
+        runmat_builtins::Interp1Method::Linear,
         &Extrapolation::Nan,
         NAME,
     )

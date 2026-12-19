@@ -60,6 +60,24 @@ fn static_method_disambiguates_but_unknown_third_argument_does_not() {
         &INTERP1_CATALOG_ENTRY,
     );
     assert_eq!(known_method.outputs[0].shape, query.shape);
+    for method in ["previous", "NEXT", "notAMethod"] {
+        let call = request(
+            vec![y.clone(), query.clone(), option.clone()],
+            vec![
+                LiteralValue::Unknown,
+                LiteralValue::Unknown,
+                LiteralValue::Character(method.into()),
+            ],
+        );
+        let result = inference::infer(&call, &INTERP1_CATALOG_ENTRY);
+        assert_eq!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "RM-CATALOG-INTERP1-METHOD"),
+            method == "notAMethod"
+        );
+    }
     let dynamic = inference::infer(
         &request(vec![y, query, option], vec![]),
         &INTERP1_CATALOG_ENTRY,
