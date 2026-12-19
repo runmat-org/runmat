@@ -127,8 +127,8 @@ const UNION_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
 pub const UNION_ERROR_LEGACY_OPTION_UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.UNION.LEGACY_OPTION_UNSUPPORTED",
     identifier: Some("RunMat:union:LegacyOptionUnsupported"),
-    when: "Legacy compatibility options are requested.",
-    message: "union: the 'legacy' behaviour is not supported",
+    when: "An incompatible legacy option was requested.",
+    message: "union: unsupported legacy option combination",
 };
 
 pub const UNION_ERROR_CONFLICTING_ORDER_OPTIONS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

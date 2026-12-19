@@ -2,7 +2,7 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Behavior",
-        paragraphs: &["The first output `tf` has the same shape as `A` (or `size(A,1) × 1` when using `'rows'`).", "The optional second output `loc` contains one-based indices into `B`, with `0` for values that are not found.", "Duplicate values in `A` return the index of the first occurrence in `B` every time they match.", "NaN values do not match any value, including NaNs in B; their mask is false and location is zero.", "Character arrays follow column-major linear indexing, mirroring MATLAB.", "The `'rows'` option compares complete rows; inputs must agree on the number of columns.", "Legacy flags (`'legacy'`, `'R2012a'`) are deliberately unsupported in RunMat."],
+        paragraphs: &["The first output `tf` has the same shape as `A` (or `size(A,1) × 1` when using `'rows'`).", "The optional second output `loc` contains one-based indices into `B`, with `0` for values that are not found.", "By default, duplicate values in `A` return the index of the first occurrence in `B` every time they match.", "NaN values do not match any value, including NaNs in B; their mask is false and location is zero.", "Character arrays follow column-major linear indexing, mirroring MATLAB.", "The `'rows'` option compares complete rows; inputs must agree on the number of columns.", "Use `'legacy'` to return the last matching position in `B`."],
     },
     BuiltinDocumentationSection {
         heading: "Types, placement and limitations",
@@ -138,7 +138,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[
     },
     BuiltinDocumentationFaq {
         question: "Are the legacy flags supported?",
-        answer: "No. RunMat does not implement legacy flag semantics. Passing `'legacy'` or `'R2012a'` raises an error, just like other set builtins in RunMat.",
+        answer: "Use `ismember(A,B,'legacy')` for the last matching position, or omit the flag for the first match.",
     },
     BuiltinDocumentationFaq {
         question: "Will `ismember` run on the GPU automatically?",

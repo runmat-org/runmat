@@ -100,8 +100,8 @@ const SETXOR_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
 pub const SETXOR_ERROR_LEGACY_OPTION_UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.SETXOR.LEGACY_OPTION_UNSUPPORTED",
     identifier: Some("RunMat:setxor:LegacyOptionUnsupported"),
-    when: "Legacy compatibility options are requested.",
-    message: "setxor: the 'legacy' behaviour is not supported",
+    when: "An incompatible legacy option was requested.",
+    message: "setxor: unsupported legacy option combination",
 };
 
 pub const SETXOR_ERROR_CONFLICTING_ORDER_OPTIONS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

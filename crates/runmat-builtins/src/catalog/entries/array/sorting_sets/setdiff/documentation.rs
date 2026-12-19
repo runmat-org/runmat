@@ -2,7 +2,7 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Behavior",
-        paragraphs: &["`setdiff(A, B)` flattens inputs column-major, removes duplicates, subtracts the values of `B` from `A`, and returns the remaining elements **sorted** ascending by default.", "`[C, IA] = setdiff(A, B)` also returns indices so that `C = A(IA)`.", "`setdiff(A, B, 'stable')` preserves the first appearance order from `A` instead of sorting.", "`setdiff(A, B, 'rows')` treats each row as an element. Inputs must share the same number of columns.", "Character arrays, string arrays, logical arrays, numeric types, and complex values are all supported.", "Legacy flags (`'legacy'`, `'R2012a'`) are not supported; RunMat does not implement legacy flag semantics."],
+        paragraphs: &["`setdiff(A, B)` flattens inputs column-major, removes duplicates, subtracts the values of `B` from `A`, and returns the remaining elements **sorted** ascending by default.", "`[C, IA] = setdiff(A, B)` also returns indices so that `C = A(IA)`.", "`setdiff(A, B, 'stable')` preserves the first appearance order from `A` instead of sorting.", "`setdiff(A, B, 'rows')` treats each row as an element. Inputs must share the same number of columns.", "Character arrays, string arrays, logical arrays, numeric types, and complex values are all supported.", "The `'legacy'` flag selects the last matching indices and cannot be combined with an ordering flag."],
     },
     BuiltinDocumentationSection {
         heading: "Types, placement and limitations",
@@ -158,7 +158,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[
     },
     BuiltinDocumentationFaq {
         question: "Can I request `'legacy'` behaviour?",
-        answer: "No. RunMat does not implement legacy flag semantics. Passing `'legacy'` or `'R2012a'` results in an error.",
+        answer: "Yes. Add `'legacy'` to select last occurrences." ,
     },
 ];
 const LINKS: &[BuiltinDocumentationLink] = &[

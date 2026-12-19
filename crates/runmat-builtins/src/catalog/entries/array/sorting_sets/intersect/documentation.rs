@@ -2,7 +2,7 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Behavior",
-        paragraphs: &["`intersect(A, B)` flattens both inputs column-major, removes duplicates, and returns the sorted intersection.", "`[C, IA, IB] = intersect(A, B)` also returns index vectors so that `C = A(IA)` and `C = B(IB)`.", "`intersect(A, B, 'stable')` preserves the first appearance order from `A`.", "`intersect(A, B, 'rows')` treats each row as an element. Inputs must share the same number of columns.", "Supported character, string, logical and numeric inputs are accepted; numeric mixing and class limitations are described below.", "Legacy flags such as `'legacy'` or `'R2012a'` are not supported in RunMat."],
+        paragraphs: &["`intersect(A, B)` flattens both inputs column-major, removes duplicates, and returns the sorted intersection.", "`[C, IA, IB] = intersect(A, B)` also returns index vectors so that `C = A(IA)` and `C = B(IB)`.", "`intersect(A, B, 'stable')` preserves the first appearance order from `A`.", "`intersect(A, B, 'rows')` treats each row as an element. Inputs must share the same number of columns.", "Supported character, string, logical and numeric inputs are accepted; numeric mixing and class limitations are described below.", "The `'legacy'` flag selects the last matching indices and cannot be combined with an ordering flag."],
     },
     BuiltinDocumentationSection {
         heading: "Types, placement and limitations",
@@ -112,7 +112,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[
     },
     BuiltinDocumentationFaq {
         question: "Is the `'legacy'` flag supported?",
-        answer: "No. RunMat only implements the modern MATLAB semantics. Passing `'legacy'` or `'R2012a'` raises an error.",
+        answer: "Yes. Add `'legacy'` to select last occurrences." ,
     },
 ];
 const LINKS: &[BuiltinDocumentationLink] = &[
