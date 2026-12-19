@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::capabilities::SECONDS_PER_DAY;
 use super::*;
 
@@ -79,19 +80,21 @@ pub(super) async fn calendar_duration_builtin(
                 let values = tensor::tensor_into_values_f64(components);
                 let mut months = Vec::with_capacity(rows);
                 let mut days = Vec::with_capacity(rows);
+                let mut seconds = Vec::with_capacity(rows);
                 for row in 0..rows {
                     let part = |column: usize| values[row + column * rows];
                     for column in 0..columns {
                         validate_calendar_component(part(column), column)?;
                     }
                     let month = part(0) * 12.0 + part(1);
-                    let day = part(2)
-                        + if columns == 6 {
-                            part(3) / 24.0 + part(4) / (24.0 * 60.0) + part(5) / SECONDS_PER_DAY
-                        } else {
-                            0.0
-                        };
-                    if !month.is_finite() || !day.is_finite() {
+                    let day = part(2);
+                    let elapsed = if columns == 6 {
+                        part(3) * 3600. + part(4) * 60. + part(5)
+                    } else {
+                        0.
+                    };
+                    seconds.push(elapsed);
+                    if !month.is_finite() || !elapsed.is_finite() {
                         return Err(datetime_error(
                             "calendarDuration: resulting calendar duration is outside supported range",
                         ));
@@ -99,12 +102,14 @@ pub(super) async fn calendar_duration_builtin(
                     months.push(month);
                     days.push(day);
                 }
-                return calendar_duration_object_from_components(
-                    runtime.as_ref(),
+                return Interval::from_parts(
                     months,
                     days,
+                    seconds,
                     vec![rows, 1],
-                );
+                    Arithmetic::Default,
+                )?
+                .publish(runtime.as_ref());
             }
             crate::compatibility::ensure_builtin_extension_enabled(
                 &runmat_builtins::CALENDAR_DURATION_SHORTHAND_EXTENSION,
@@ -141,16 +146,16 @@ pub(super) async fn calendar_duration_builtin(
     let len = broadcasted[0].len();
     let mut months = Vec::with_capacity(len);
     let mut days = Vec::with_capacity(len);
+    let mut seconds = Vec::with_capacity(len);
     for idx in 0..len {
         for (component, values) in broadcasted.iter().enumerate() {
             validate_calendar_component(values[idx], component)?;
         }
         let month_value = broadcasted[0][idx] * 12.0 + broadcasted[1][idx];
-        let day_value = broadcasted[2][idx]
-            + broadcasted[3][idx] / 24.0
-            + broadcasted[4][idx] / (24.0 * 60.0)
-            + broadcasted[5][idx] / SECONDS_PER_DAY;
-        if !month_value.is_finite() || !day_value.is_finite() {
+        let day_value = broadcasted[2][idx];
+        let elapsed = broadcasted[3][idx] * 3600. + broadcasted[4][idx] * 60. + broadcasted[5][idx];
+        seconds.push(elapsed);
+        if !month_value.is_finite() || !elapsed.is_finite() {
             return Err(datetime_error(
                 "calendarDuration: resulting calendar duration is outside supported range",
             ));
@@ -158,7 +163,8 @@ pub(super) async fn calendar_duration_builtin(
         months.push(month_value);
         days.push(day_value);
     }
-    calendar_duration_object_from_components(runtime.as_ref(), months, days, shape)
+    Interval::from_parts(months, days, seconds, shape, Arithmetic::Default)?
+        .publish(runtime.as_ref())
 }
 
 fn validate_calendar_component(value: f64, component: usize) -> BuiltinResult<()> {
@@ -343,7 +349,10 @@ mod tests {
             vec![Value::Tensor(with_seconds)],
         ))
         .unwrap();
-        let (_, days) = calendar_duration_tensors_from_value(&value).unwrap();
+        let interval = Interval::read(&value).unwrap();
+        assert_eq!(interval.elapsed(0), 5400.5);
+        assert_eq!(interval.days.materialize_f64(), vec![1.0]);
+        let days = interval.serial_days().unwrap();
         let expected = 1.0 + 1.0 / 24.0 + 30.0 / 1440.0 + 0.5 / SECONDS_PER_DAY;
         assert!((days.materialize_f64()[0] - expected).abs() < 1e-12);
     }

@@ -600,3 +600,64 @@ pub(super) async fn timezones_builtin(
         Value::CharArray(CharArray::new_row(IanaTimeZone::VERSION)),
     ]))
 }
+
+mod difference;
+
+async fn endpoint(runtime: Option<RuntimeContext>, value: Value) -> BuiltinResult<Value> {
+    if is_datetime_object(&value) {
+        return Ok(value);
+    }
+    if !matches!(
+        value,
+        Value::CharArray(_) | Value::String(_) | Value::StringArray(_) | Value::Cell(_)
+    ) {
+        return Err(datetime_argument_error(
+            "between: expected datetime or date text",
+        ));
+    }
+    let args = crate::call::BuiltinArguments::from_borrowed(&[value], runtime.as_ref())?;
+    super::constructor_builtin::datetime_builtin(runtime, args).await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "between",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) async fn between_builtin(
+    runtime: Option<RuntimeContext>,
+    start: Value,
+    end: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    preflight(runtime.as_ref(), "between", 1)?;
+    if !is_datetime_object(&start) && !is_datetime_object(&end) {
+        return Err(datetime_argument_error(
+            "between: at least one endpoint must be a datetime",
+        ));
+    }
+    let start = endpoint(runtime.clone(), start).await?;
+    let end = endpoint(runtime.clone(), end).await?;
+    difference::compute(
+        runtime.as_ref(),
+        &Dates::read(&start)?,
+        Some(&Dates::read(&end)?),
+        &rest,
+    )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "caldiff",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) async fn caldiff_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    preflight(runtime.as_ref(), "caldiff", 1)?;
+    difference::compute(runtime.as_ref(), &Dates::read(&value)?, None, &rest)
+}

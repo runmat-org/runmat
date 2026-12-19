@@ -10,6 +10,8 @@ use runmat_types::{
 pub const DURATION_DAYS_PROPERTY: &str = "__days";
 pub use runmat_types::standard::DATETIME_SERIAL_PROPERTY;
 pub const CALENDAR_MONTHS_PROPERTY: &str = "__months";
+pub const CALENDAR_SECONDS_PROPERTY: &str = "__elapsedSeconds";
+pub const CALENDAR_METHOD_PROPERTY: &str = "ArithmeticMethod";
 pub const CALENDAR_DAYS_PROPERTY: &str = "__days";
 pub const DLARRAY_DATA_PROPERTY: &str = "Data";
 
@@ -81,7 +83,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 others: vec![CALENDAR_DAYS_PROPERTY.into()],
                 payload: ClassArrayPayload::RealNumeric,
             },
-            Vec::new(),
+            vec![CALENDAR_METHOD_PROPERTY],
             vec!["plus", "minus", "uplus", "uminus", "eq", "ne", "subsref"],
         )
     } else if identity.is(standard::NOMINAL) {

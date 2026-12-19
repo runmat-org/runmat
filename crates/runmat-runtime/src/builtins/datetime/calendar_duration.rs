@@ -1,3 +1,4 @@
+mod interval;
 use super::capabilities::{
     BUILTIN_NAME, CALENDAR_DAYS_FIELD, CALENDAR_DURATION_CLASS, CALENDAR_MONTHS_FIELD,
     DATETIME_CLASS, DEFAULT_DATETIME_FORMAT, SECONDS_PER_DAY,
@@ -7,6 +8,7 @@ use crate::context::host_allocation::{
     host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
     HostText, HostTextAllocation, HostTextError,
 };
+pub(crate) use interval::{Arithmetic, Interval};
 
 pub fn is_datetime_object(value: &Value) -> bool {
     matches!(value, Value::Object(obj) if obj.is_class(DATETIME_CLASS))
@@ -53,16 +55,13 @@ pub(crate) fn calendar_duration_object_from_tensors(
     months: Tensor,
     days: Tensor,
 ) -> BuiltinResult<Value> {
-    let fields = [
-        (CALENDAR_MONTHS_FIELD, Value::Tensor(months)),
-        (CALENDAR_DAYS_FIELD, Value::Tensor(days)),
-    ];
-    let object = crate::execution::object::construct_object_from_borrowed_fields(
-        runtime,
-        CALENDAR_DURATION_CLASS.display_name(),
-        fields.iter().map(|(name, value)| (*name, value)),
-    )?;
-    Ok(object.into_value_and_lease().0)
+    Interval {
+        months,
+        days,
+        seconds: None,
+        method: Arithmetic::Default,
+    }
+    .publish(runtime)
 }
 
 pub(super) fn calendar_duration_object_from_components(
@@ -174,19 +173,20 @@ pub(super) fn add_fractional_days(value: NaiveDateTime, days: f64) -> BuiltinRes
             "calendarDuration: day components must be finite",
         ));
     }
-    let nanos = (days * SECONDS_PER_DAY * 1_000_000_000.0).round();
-    if !nanos.is_finite() || nanos < i64::MIN as f64 || nanos > i64::MAX as f64 {
-        return Err(datetime_error(
-            "calendarDuration: day component is outside supported range",
-        ));
-    }
-    Ok(value + Duration::nanoseconds(nanos as i64))
+    let whole = Duration::try_days(days.trunc() as i64)
+        .ok_or_else(|| datetime_error("calendarDuration: day count outside supported range"))?;
+    let nanos = (days.fract() * SECONDS_PER_DAY * 1e9).round() as i64;
+    value
+        .checked_add_signed(whole)
+        .and_then(|d| d.checked_add_signed(Duration::nanoseconds(nanos)))
+        .ok_or_else(|| datetime_error("calendarDuration: date outside supported range"))
 }
 
 pub(super) fn apply_calendar_duration_to_serials(
     serials: &Tensor,
     months: &Tensor,
     days: &Tensor,
+    method: Arithmetic,
     sign: f64,
     context: &str,
 ) -> BuiltinResult<(Vec<f64>, Vec<usize>)> {
@@ -198,6 +198,10 @@ pub(super) fn apply_calendar_duration_to_serials(
         .zip(month_data.iter())
         .zip(day_data.iter())
     {
+        if serial.is_nan() || months.is_nan() || days.is_nan() {
+            out.push(f64::NAN);
+            continue;
+        }
         if !months.is_finite() {
             return Err(datetime_error(format!(
                 "{context}: month components must be finite"
@@ -215,7 +219,7 @@ pub(super) fn apply_calendar_duration_to_serials(
                 "{context}: calendar month component is outside supported range"
             )));
         }
-        let shifted = add_months_clamped(naive_from_datenum(*serial)?, rounded_months as i64)?;
+        let shifted = method.shift(naive_from_datenum(*serial)?, rounded_months as i64)?;
         out.push(datenum_from_naive(add_fractional_days(
             shifted,
             days * sign,
@@ -258,7 +262,9 @@ pub(crate) fn datetime_row_times_from_calendar_step(
             "array2timetable: StartTime must be a scalar",
         ));
     }
-    let (months, days) = calendar_duration_tensors_from_value(step)?;
+    let interval = Interval::read(step)?;
+    let days = interval.serial_days()?;
+    let months = interval.months;
     if months.len() != 1 || days.len() != 1 {
         return Err(datetime_error("array2timetable: TimeStep must be a scalar"));
     }
@@ -275,6 +281,7 @@ pub(crate) fn datetime_row_times_from_calendar_step(
         &start_serials,
         &one_month_step,
         &one_day_step,
+        interval.method,
         1.0,
         "array2timetable",
     )?;
@@ -292,6 +299,7 @@ pub(crate) fn datetime_row_times_from_calendar_step(
             &start_serials,
             &month_offset,
             &day_offset,
+            interval.method,
             1.0,
             "array2timetable",
         )?;
@@ -748,7 +756,7 @@ pub fn datetime_display_text(value: &Value) -> BuiltinResult<Option<String>> {
 /// (www.mathworks.com/help/matlab/ref/calendarduration.html): nonzero years,
 /// months, days, hours, minutes and seconds as `1y 2mo 3d 4h 5m 6s`; a zero
 /// value is `0d`; a missing value is NaN.
-pub(crate) fn calendar_duration_text(months: f64, days: f64) -> String {
+pub(crate) fn calendar_duration_text(months: f64, days: f64, seconds: f64) -> String {
     if months.is_nan() || days.is_nan() {
         return "NaN".to_string();
     }
@@ -766,7 +774,7 @@ pub(crate) fn calendar_duration_text(months: f64, days: f64) -> String {
         parts.push(format!("{whole_days}d"));
     }
     // Time of day to the microsecond, so 1/24 day is exactly 1h.
-    let micros = ((days - whole_days) * SECONDS_PER_DAY * 1e6).round() as i64;
+    let micros = (((days - whole_days) * SECONDS_PER_DAY + seconds) * 1e6).round() as i64;
     if micros != 0 {
         let sign = if micros < 0 { "-" } else { "" };
         let micros = micros.unsigned_abs();
@@ -795,13 +803,15 @@ pub fn calendar_duration_string_array(value: &Value) -> BuiltinResult<Option<Str
     if !is_calendar_duration_object(value) {
         return Ok(None);
     }
-    let (months, days) = calendar_duration_tensors_from_value(value)?;
+    let interval = Interval::read(value)?;
+    let (months, days) = (&interval.months, &interval.days);
     let months_values = tensor::tensor_values_f64(&months);
     let day_values = tensor::tensor_values_f64(&days);
     let texts = months_values
         .iter()
         .zip(day_values.iter())
-        .map(|(months, days)| calendar_duration_text(*months, *days))
+        .enumerate()
+        .map(|(i, (months, days))| calendar_duration_text(*months, *days, interval.elapsed(i)))
         .collect();
     StringArray::new(texts, months.shape().to_vec())
         .map(Some)

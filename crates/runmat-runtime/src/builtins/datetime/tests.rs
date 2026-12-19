@@ -2442,13 +2442,64 @@ fn calendar_duration_helpers_and_datetime_arithmetic_work() {
     ]);
     let shifted = futures::executor::block_on(datetime_plus(
         None,
-        crate::builtins::common::test_support::builtin_arguments(vec![jan31, one_month]),
+        crate::builtins::common::test_support::builtin_arguments(vec![jan31.clone(), one_month]),
     ))
     .expect("plus");
     let rendered = datetime_string_array(&shifted)
         .expect("string array")
         .expect("datetime strings");
     assert_eq!(rendered.data(), vec!["2024-02-29".to_string()]);
+
+    let end = run_datetime(vec![
+        Value::from("2024-03-31"),
+        Value::from("Format"),
+        Value::from("yyyy-MM-dd"),
+    ]);
+    let opts = crate::builtins::common::test_support::builtin_arguments;
+    let step = futures::executor::block_on(super::parts::between_builtin(
+        None,
+        shifted.clone(),
+        end,
+        opts(vec![
+            Value::from("months"),
+            Value::from("ArithmeticMethod"),
+            Value::from("endofmonth"),
+        ]),
+    ))
+    .unwrap();
+    let restored =
+        futures::executor::block_on(datetime_plus(None, opts(vec![shifted.clone(), step])))
+            .unwrap();
+    assert_eq!(
+        datetime_string_array(&restored).unwrap().unwrap().data(),
+        vec!["2024-03-31".to_string()]
+    );
+    let reversed = futures::executor::block_on(super::parts::between_builtin(
+        None,
+        shifted,
+        jan31,
+        opts(vec![]),
+    ))
+    .unwrap();
+    let parts = Interval::read(&reversed).unwrap();
+    assert_eq!(parts.months.materialize_f64(), vec![0.0]);
+    assert_eq!(parts.days.materialize_f64(), vec![-29.0]);
+    let times = datetime_object_from_serials(
+        None,
+        vec![735000., 735002., 735004., 735011.],
+        vec![2, 2],
+        "yyyy-MM-dd",
+    )
+    .unwrap();
+    let delta = futures::executor::block_on(super::parts::caldiff_builtin(
+        None,
+        times,
+        opts(vec![Value::from("days"), Value::Num(2.)]),
+    ))
+    .unwrap();
+    let delta = Interval::read(&delta).unwrap();
+    assert_eq!(delta.days.shape(), &[2, 1]);
+    assert_eq!(delta.days.materialize_f64(), vec![4., 9.]);
 
     let duration = futures::executor::block_on(calendar_duration_builtin_source(
         None,

@@ -186,7 +186,8 @@ fn calendar_shift(
     step: &Value,
     sign: f64,
 ) -> BuiltinResult<(Vec<usize>, Vec<Option<PosixInstant>>)> {
-    let (months, days) = calendar_duration_tensors_from_value(step)?;
+    let interval = Interval::read(step)?;
+    let (months, days) = (&interval.months, &interval.days);
     let month_values = tensor::tensor_values_f64_cow(&months);
     let day_values = tensor::tensor_values_f64_cow(&days);
     if month_values.len() != day_values.len() {
@@ -221,11 +222,22 @@ fn calendar_shift(
             ));
         }
         let local = calendar.at(instant).ok_or_else(out_of_range)?.naive_local();
-        let local = add_months_clamped(local, rounded_months as i64)?;
+        let local = interval.method.shift(local, rounded_months as i64)?;
         let local = add_fractional_days(local, signed_days)?;
-        instants.push(Some(
-            calendar.resolve_local(local).ok_or_else(out_of_range)?,
-        ));
+        let anchor = if rounded_months == 0. && signed_days == 0. {
+            instant
+        } else {
+            calendar.resolve_local(local).ok_or_else(out_of_range)?
+        };
+        let nanos = interval.elapsed(step_index) * sign * 1e9;
+        if !nanos.is_finite() {
+            return Err(out_of_range());
+        }
+        instants.push(Some(from_total_nanos(
+            total_nanos(anchor)
+                .checked_add(nanos.round() as i128)
+                .ok_or_else(out_of_range)?,
+        )?));
     }
     Ok((shape.to_vec(), instants))
 }
