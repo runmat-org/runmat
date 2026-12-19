@@ -38,9 +38,34 @@ fn path() -> ValueFact {
 
 #[test]
 fn methods_have_distinct_canonical_bindings_and_signatures() {
-    // 19 table, dictionary and categorical methods, plus dictionary.keys,
-    // dictionary.isKey, dictionary.numEntries and categorical.isundefined.
-    assert_eq!(ENTRIES.len(), 23);
+    let operations = [
+        CategoryOperation::Count,
+        CategoryOperation::Rename,
+        CategoryOperation::Remove,
+        CategoryOperation::Add,
+        CategoryOperation::Merge,
+        CategoryOperation::Reorder,
+    ];
+    assert_eq!(ENTRIES.len(), 23 + operations.len());
+    for op in operations {
+        let entry = op.entry();
+        assert!(ENTRIES
+            .iter()
+            .any(|candidate| candidate.identity == entry.identity));
+        for form in entry.descriptor.signatures {
+            let mut args = vec![ValueFact::unknown(DynamicReason::RuntimeValue); form.inputs.len()];
+            args[0] = receiver(standard::CATEGORICAL);
+            assert!(op
+                .infer(&call(args.clone(), 1), entry)
+                .diagnostics
+                .is_empty());
+            args[0] = receiver(standard::NOMINAL);
+            assert!(!op.infer(&call(args, 1), entry).diagnostics.is_empty());
+        }
+        assert!(!op.accepts(0, None));
+        assert!(!op.accepts(5, None));
+    }
+    assert!(!CategoryOperation::Add.accepts(4, Some("Beside")));
     for entry in ENTRIES {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -51,6 +76,9 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
             entry.descriptor.completion_policy,
             if entry.identity == nominal::ISLEVEL_ENTRY.identity
                 || entry.identity == categorical::CATEGORIES_ENTRY.identity
+                || operations
+                    .iter()
+                    .any(|op| op.entry().identity == entry.identity)
             {
                 BuiltinCompletionPolicy::Public
             } else {

@@ -22,8 +22,8 @@ pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
 };
 pub(in crate::builtins::table) use levels::{
-    nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
-    nominal_levels, nominal_merge_levels, nominal_reorder_levels, nominal_set_labels,
+    category_add_levels, category_drop_levels, nominal_is_level, category_level_counts,
+    nominal_levels, category_merge_levels, category_reorder_levels, category_set_labels,
 };
 pub(crate) use mat::restore_categorical_mat;
 pub(in crate::builtins::table) use row_append::CategoricalRowAppend;

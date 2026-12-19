@@ -199,3 +199,185 @@ pub(crate) async fn categorical_isundefined(
         .observation_mask(runtime.as_ref(), None)
         .await
 }
+
+use crate::builtins::table::containers::{
+    categorical_categories, category_add_levels, category_drop_levels, category_level_counts,
+    category_merge_levels, category_reorder_levels, category_set_labels,
+};
+use runmat_builtins::CategoryOperation;
+
+fn category_order(value: &Value, order: Option<&Value>) -> BuiltinResult<Value> {
+    let Value::Object(object) = value else {
+        return Err(invalid_argument("reordercats requires a categorical array"));
+    };
+    if !object.is_class(CATEGORICAL_CLASS) {
+        return Err(invalid_argument("reordercats requires a categorical array"));
+    }
+    let mut names = categorical_categories(object)?;
+    let count = names.len();
+    let invalid = || invalid_argument("reordercats: expected a permutation of category indices");
+    match order {
+        None => names.sort(),
+        Some(input @ (Value::Num(_) | Value::Int(_) | Value::Tensor(_))) => {
+            let indices = match input {
+                Value::Num(x) => vec![*x],
+                Value::Int(x) => vec![x.to_f64()],
+                Value::Tensor(t)
+                    if t.len() == count && t.shape().iter().filter(|&&d| d > 1).count() <= 1 =>
+                {
+                    t.materialize_f64()
+                }
+                _ => return Err(invalid()),
+            };
+            if indices.len() != count {
+                return Err(invalid());
+            }
+            let mut reordered = Vec::with_capacity(count);
+            for index in indices {
+                if index.fract() != 0.0 || index < 1.0 || index > count as f64 {
+                    return Err(invalid());
+                }
+                reordered.push(names[index as usize - 1].clone());
+            }
+            names = reordered;
+        }
+        Some(text) => return Ok(text.clone()),
+    }
+    Ok(Value::StringArray(
+        StringArray::new(names.into_iter().map(Into::into).collect(), vec![count, 1])
+            .map_err(invalid_variable)?,
+    ))
+}
+
+async fn category_operation(
+    runtime: Option<&crate::context::RuntimeContext>,
+    op: CategoryOperation,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use CategoryOperation::*;
+    let position = if op == Add && rest.len() == 3 {
+        Some(scalar_text(rest.get(1).unwrap(), "addcats")?)
+    } else {
+        None
+    };
+    if !op.accepts(rest.len() + 1, position.as_deref()) {
+        return Err(invalid_argument("invalid categorical call form"));
+    }
+    let first = || rest.first().expect("validated category arguments").clone();
+    match op {
+        Count => category_level_counts(runtime, CATEGORICAL_CLASS, value, rest.first()).await,
+        Remove => category_drop_levels(runtime, CATEGORICAL_CLASS, value, rest.first()).await,
+        Rename => {
+            category_set_labels(
+                runtime,
+                CATEGORICAL_CLASS,
+                value,
+                rest.last().unwrap().clone(),
+                if rest.len() == 2 { rest.first() } else { None },
+            )
+            .await
+        }
+        Merge => {
+            category_merge_levels(runtime, CATEGORICAL_CLASS, value, first(), rest.get(1)).await
+        }
+        Add => {
+            category_add_levels(
+                runtime,
+                CATEGORICAL_CLASS,
+                value,
+                first(),
+                position.map(|s| (s.eq_ignore_ascii_case("after"), rest.get(2).unwrap())),
+            )
+            .await
+        }
+        Reorder => {
+            let order = category_order(&value, rest.first())?;
+            category_reorder_levels(runtime, CATEGORICAL_CLASS, value, order).await
+        }
+    }
+}
+
+#[runtime_builtin(
+    name = "countcats",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn countcats_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    category_operation(runtime.as_ref(), CategoryOperation::Count, value, rest).await
+}
+
+#[runtime_builtin(
+    name = "reordercats",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn reordercats_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    category_operation(runtime.as_ref(), CategoryOperation::Reorder, value, rest).await
+}
+
+#[runtime_builtin(
+    name = "renamecats",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn renamecats_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    category_operation(runtime.as_ref(), CategoryOperation::Rename, value, rest).await
+}
+
+#[runtime_builtin(
+    name = "mergecats",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn mergecats_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    category_operation(runtime.as_ref(), CategoryOperation::Merge, value, rest).await
+}
+
+#[runtime_builtin(
+    name = "removecats",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn removecats_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    category_operation(runtime.as_ref(), CategoryOperation::Remove, value, rest).await
+}
+
+#[runtime_builtin(
+    name = "addcats",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn addcats_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    category_operation(runtime.as_ref(), CategoryOperation::Add, value, rest).await
+}

@@ -6450,6 +6450,85 @@ fn categorical_categories_and_dictionary_lookup_have_semantics() {
         other => panic!("expected categorical codes, got {other:?}"),
     }
 
+    use super::builtins::{
+        addcats_builtin, categorical_isundefined, countcats_builtin, mergecats_builtin,
+        removecats_builtin, renamecats_builtin, reordercats_builtin,
+    };
+    use crate::builtins::common::test_support::builtin_arguments as args;
+    let input = Value::Object(cat);
+    assert!(block_on(addcats_builtin(
+        None,
+        input.clone(),
+        args(vec![Value::from("mid")])
+    ))
+    .is_err());
+    let added = block_on(addcats_builtin(
+        None,
+        input.clone(),
+        args(vec![
+            Value::from("mid"),
+            Value::from("Before"),
+            Value::from("b"),
+        ]),
+    ))
+    .unwrap();
+    let counts = block_on(countcats_builtin(None, added.value().clone(), args(vec![]))).unwrap();
+    let Value::Tensor(t) = counts.value() else {
+        panic!("expected counts")
+    };
+    assert_eq!(t.shape(), &[3, 1]);
+    assert_eq!(t.materialize_f64(), vec![1.0, 0.0, 1.0]);
+    let pair = Value::Cell(CellArray::new(vec![Value::from("a"), Value::from("b")], 1, 2).unwrap());
+    assert!(block_on(mergecats_builtin(
+        None,
+        added.value().clone(),
+        args(vec![pair.clone()])
+    ))
+    .is_err());
+    let reordered = block_on(reordercats_builtin(
+        None,
+        added.value().clone(),
+        args(vec![Value::Tensor(
+            Tensor::new(vec![3., 1., 2.], vec![1, 3]).unwrap(),
+        )]),
+    ))
+    .unwrap();
+    let merged = block_on(mergecats_builtin(
+        None,
+        reordered.value().clone(),
+        args(vec![pair, Value::from("together")]),
+    ))
+    .unwrap();
+    let renamed = block_on(renamecats_builtin(
+        None,
+        merged.value().clone(),
+        args(vec![Value::from("together"), Value::from("both")]),
+    ))
+    .unwrap();
+    let removed = block_on(removecats_builtin(
+        None,
+        renamed.value().clone(),
+        args(vec![]),
+    ))
+    .unwrap();
+    let Value::Object(result) = removed.value() else {
+        panic!("expected categorical")
+    };
+    assert_eq!(
+        super::containers::categorical_categories(result).unwrap(),
+        vec!["both"]
+    );
+    assert_eq!(result.property("Ordinal"), Some(&Value::Bool(true)));
+    assert_eq!(
+        result.property("Protected"),
+        object(input).property("Protected")
+    );
+    let mask = block_on(categorical_isundefined(None, removed.value().clone())).unwrap();
+    let Value::LogicalArray(undefined) = mask.value() else {
+        panic!("expected mask")
+    };
+    assert_eq!(undefined.data, vec![0, 0, 1]);
+
     let dictionary = block_on(dictionary_builtin(
         None,
         crate::builtins::common::test_support::builtin_arguments(vec![

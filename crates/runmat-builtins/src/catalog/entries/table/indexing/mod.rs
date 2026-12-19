@@ -2,6 +2,8 @@ use crate::*;
 use runmat_types::{CallInference, CallRequest};
 
 mod categorical;
+mod categories;
+pub use categories::CategoryOperation;
 mod descriptor;
 mod dictionary_subsasgn;
 mod dictionary_subsref;
@@ -37,6 +39,13 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &categorical::CATEGORICAL_SUBSREF_ENTRY,
     &categorical::CATEGORICAL_SUBSASGN_ENTRY,
     &categorical::CATEGORIES_ENTRY,
+    &categories::COUNTCATS_ENTRY,
+    &categories::REORDERCATS_ENTRY,
+    &categories::RENAMECATS_ENTRY,
+    &categories::MERGECATS_ENTRY,
+    &categories::REMOVECATS_ENTRY,
+    &categories::ADDCATS_ENTRY,
+
     &object_functions::KEYS_ENTRY,
     &object_functions::ISKEY_ENTRY,
     &object_functions::NUMENTRIES_ENTRY,
