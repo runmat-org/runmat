@@ -31,17 +31,12 @@ pub const LSQLIN_INTEGER_CAPABILITIES:&[BuiltinIntegerCapabilityDescriptor]=&[
 const fn input(
     name: &'static str,
     ty: BuiltinParamType,
-    optional: bool,
     description: &'static str,
 ) -> BuiltinParamDescriptor {
     BuiltinParamDescriptor {
         name,
         ty,
-        arity: if optional {
-            BuiltinParamArity::Optional
-        } else {
-            BuiltinParamArity::Required
-        },
+        arity: BuiltinParamArity::Required,
         default: None,
         description,
     }
@@ -50,88 +45,77 @@ const INPUTS: [BuiltinParamDescriptor; 10] = [
     input(
         "C",
         BuiltinParamType::NumericArray,
-        false,
         "Real nonempty residual coefficient matrix, dense or sparse.",
     ),
     input(
         "d",
         BuiltinParamType::NumericArray,
-        false,
         "Finite real observation vector with one element per C row.",
     ),
     input(
         "A",
         BuiltinParamType::NumericArray,
-        false,
         "Linear inequality coefficients.",
     ),
     input(
         "b",
         BuiltinParamType::NumericArray,
-        false,
         "Linear inequality right-hand sides.",
     ),
     input(
         "Aeq",
         BuiltinParamType::NumericArray,
-        true,
         "Linear equality coefficients.",
     ),
     input(
         "beq",
         BuiltinParamType::NumericArray,
-        true,
         "Linear equality right-hand sides.",
     ),
     input(
         "lb",
         BuiltinParamType::NumericArray,
-        true,
         "Lower bounds; omitted trailing elements are unbounded.",
     ),
     input(
         "ub",
         BuiltinParamType::NumericArray,
-        true,
         "Upper bounds; omitted trailing elements are unbounded.",
     ),
     input(
         "x0",
         BuiltinParamType::NumericArray,
-        true,
         "Initial array in original column order; reflective execution uses it and interior-point ignores it.",
     ),
     input(
         "options",
         BuiltinParamType::Any,
-        true,
         "Consumed lsqlin options or [].",
     ),
 ];
 const OUTPUTS:[BuiltinParamDescriptor;6]=[
-    input("x",BuiltinParamType::Any,false,"Decision column, or a new immutable LsqlinWarmStart for the warm-start calling form; empty numeric decision on terminal failure."),
-    input("resnorm",BuiltinParamType::NumericArray,false,"Full sum of squared original residuals, or [] when unavailable."),
-    input("residual",BuiltinParamType::NumericArray,false,"Original residual column C*x-d, or [] when unavailable."),
-    input("exitflag",BuiltinParamType::NumericScalar,false,"Verified optimization status."),
-    input("output",BuiltinParamType::Any,false,"Actual iteration, algorithm and numerical diagnostic information."),
-    input("lambda",BuiltinParamType::Any,false,"Recovered original-row eqlin/ineqlin/lower/upper multipliers at a verified optimum; [] otherwise."),
+    input("x",BuiltinParamType::Any,"Decision column, or a new immutable LsqlinWarmStart for the warm-start calling form; empty numeric decision on terminal failure."),
+    input("resnorm",BuiltinParamType::NumericArray,"Full sum of squared original residuals, or [] when unavailable."),
+    input("residual",BuiltinParamType::NumericArray,"Original residual column C*x-d, or [] when unavailable."),
+    input("exitflag",BuiltinParamType::NumericScalar,"Verified optimization status."),
+    input("output",BuiltinParamType::Any,"Actual iteration, algorithm and numerical diagnostic information."),
+    input("lambda",BuiltinParamType::Any,"Recovered original-row eqlin/ineqlin/lower/upper multipliers at a verified optimum; [] otherwise."),
 ];
 const PROBLEM: [BuiltinParamDescriptor; 1] = [input(
     "problem",
     BuiltinParamType::Any,
-    false,
     "Scalar problem struct with C, d, solver, options and optional constraint fields.",
 )];
 const WARM: [BuiltinParamDescriptor; 9] = [
-    input("C", BuiltinParamType::NumericArray, false, "Residual coefficient matrix."),
-    input("d", BuiltinParamType::NumericArray, false, "Observation column."),
-    input("A", BuiltinParamType::NumericArray, false, "Inequality coefficients or []."),
-    input("b", BuiltinParamType::NumericArray, false, "Inequality right-hand sides or []."),
-    input("Aeq", BuiltinParamType::NumericArray, false, "Equality coefficients or []."),
-    input("beq", BuiltinParamType::NumericArray, false, "Equality right-hand sides or []."),
-    input("lb", BuiltinParamType::NumericArray, false, "Lower bounds or []."),
-    input("ub", BuiltinParamType::NumericArray, false, "Upper bounds or []."),
-    input("ws", BuiltinParamType::Any, false, "Immutable LsqlinWarmStart containing active-set options, initial point and saved working set."),
+    input("C", BuiltinParamType::NumericArray, "Residual coefficient matrix."),
+    input("d", BuiltinParamType::NumericArray, "Observation column."),
+    input("A", BuiltinParamType::NumericArray, "Inequality coefficients or []."),
+    input("b", BuiltinParamType::NumericArray, "Inequality right-hand sides or []."),
+    input("Aeq", BuiltinParamType::NumericArray, "Equality coefficients or []."),
+    input("beq", BuiltinParamType::NumericArray, "Equality right-hand sides or []."),
+    input("lb", BuiltinParamType::NumericArray, "Lower bounds or []."),
+    input("ub", BuiltinParamType::NumericArray, "Upper bounds or []."),
+    input("ws", BuiltinParamType::Any, "Immutable LsqlinWarmStart containing active-set options, initial point and saved working set."),
 ];
 pub const LSQLIN_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.LSQLIN.INVALID_ARGUMENT",
@@ -155,6 +139,26 @@ pub const LSQLIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "[x,resnorm,residual,exitflag,output,lambda] = lsqlin(C,d,A,b,Aeq,beq,lb,ub,x0,options)",
             inputs: &INPUTS,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,resnorm,residual,exitflag,output,lambda] = lsqlin(C,d,A,b)",
+            inputs: INPUTS.split_at(4).0,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,resnorm,residual,exitflag,output,lambda] = lsqlin(C,d,A,b,Aeq,beq)",
+            inputs: INPUTS.split_at(6).0,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,resnorm,residual,exitflag,output,lambda] = lsqlin(C,d,A,b,Aeq,beq,lb,ub)",
+            inputs: INPUTS.split_at(8).0,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,resnorm,residual,exitflag,output,lambda] = lsqlin(C,d,A,b,Aeq,beq,lb,ub,x0)",
+            inputs: INPUTS.split_at(9).0,
             outputs: &OUTPUTS,
         },
         BuiltinSignatureDescriptor {

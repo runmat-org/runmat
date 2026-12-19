@@ -35,7 +35,7 @@ pub(super) async fn problem(
         .map(|name| value.fields.get(name).cloned().unwrap_or_else(empty))
         .collect::<Vec<_>>()
     } else {
-        if !matches!(count, 2 | 4 | 6 | 8 | 9 | 10) {
+        if !runmat_builtins::QUADPROG_DESCRIPTOR.accepts_input_count(count) {
             return Err(argument(
                 "expected H,f, complete A/b, Aeq/beq, lb/ub pairs, then optional x0 and options",
             ));

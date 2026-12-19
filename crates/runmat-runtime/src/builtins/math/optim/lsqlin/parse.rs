@@ -45,7 +45,7 @@ fn arguments(args: crate::call::BuiltinArguments) -> BuiltinResult<Vec<Value>> {
         .map(|name| value.fields.get(name).cloned().unwrap_or_else(empty))
         .collect::<Vec<_>>()
     } else {
-        if !matches!(count, 4 | 6 | 8 | 9 | 10) {
+        if !runmat_builtins::LSQLIN_DESCRIPTOR.accepts_input_count(count) {
             return Err(argument(
                 "expected C,d, complete A/b, Aeq/beq, lb/ub pairs, then optional x0 and options",
             ));

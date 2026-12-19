@@ -49,7 +49,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
         }
     } else {
-        if ![2, 4, 5, 8, 9, 10].contains(&request.arguments.len()) {
+        if !crate::LSQNONLIN_DESCRIPTOR.accepts_input_count(request.arguments.len()) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-LSQNONLIN-ARITY",
                 "expected fun,x0, paired bounds/options, or empty constraint placeholders",

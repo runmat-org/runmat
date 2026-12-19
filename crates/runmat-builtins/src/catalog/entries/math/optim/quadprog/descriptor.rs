@@ -31,17 +31,12 @@ pub const QUADPROG_INTEGER_CAPABILITIES:&[BuiltinIntegerCapabilityDescriptor]=&[
 const fn input(
     name: &'static str,
     ty: BuiltinParamType,
-    optional: bool,
     description: &'static str,
 ) -> BuiltinParamDescriptor {
     BuiltinParamDescriptor {
         name,
         ty,
-        arity: if optional {
-            BuiltinParamArity::Optional
-        } else {
-            BuiltinParamArity::Required
-        },
+        arity: BuiltinParamArity::Required,
         default: None,
         description,
     }
@@ -50,130 +45,102 @@ const INPUTS: [BuiltinParamDescriptor; 10] = [
     input(
         "H",
         BuiltinParamType::NumericArray,
-        false,
         "Real symmetric positive semidefinite quadratic coefficient matrix, dense or sparse.",
     ),
     input(
         "f",
         BuiltinParamType::NumericArray,
-        false,
         "Linear objective coefficients; [] is the zero vector.",
     ),
     input(
         "A",
         BuiltinParamType::NumericArray,
-        true,
         "Linear inequality coefficients.",
     ),
     input(
         "b",
         BuiltinParamType::NumericArray,
-        true,
         "Linear inequality right-hand sides.",
     ),
     input(
         "Aeq",
         BuiltinParamType::NumericArray,
-        true,
         "Linear equality coefficients.",
     ),
     input(
         "beq",
         BuiltinParamType::NumericArray,
-        true,
         "Linear equality right-hand sides.",
     ),
     input(
         "lb",
         BuiltinParamType::NumericArray,
-        true,
         "Lower bounds; omitted trailing elements are unbounded.",
     ),
     input(
         "ub",
         BuiltinParamType::NumericArray,
-        true,
         "Upper bounds; omitted trailing elements are unbounded.",
     ),
     input(
         "x0",
         BuiltinParamType::NumericArray,
-        true,
         "Validated initial point; ignored by interior-point-convex.",
     ),
     input(
         "options",
         BuiltinParamType::Any,
-        true,
         "Consumed quadprog options or [].",
     ),
 ];
 const OUTPUTS:[BuiltinParamDescriptor;5]=[
-    input("x",BuiltinParamType::Any,false,"Decision column, or a new immutable QuadprogWarmStart in the ws form; evaluated current iterate on an active-set stop, empty on terminal failure."),
-    input("fval",BuiltinParamType::NumericArray,false,"0.5*x'*H*x + f'*x, or [] when unavailable."),
-    input("exitflag",BuiltinParamType::NumericScalar,false,"Verified optimization status."),
-    input("output",BuiltinParamType::Any,false,"Actual iteration, algorithm and numerical diagnostic information."),
-    input("lambda",BuiltinParamType::Any,false,"Recovered original-row eqlin/ineqlin/lower/upper multipliers at a verified optimum; [] otherwise."),
+    input("x",BuiltinParamType::Any,"Decision column, or a new immutable QuadprogWarmStart in the ws form; evaluated current iterate on an active-set stop, empty on terminal failure."),
+    input("fval",BuiltinParamType::NumericArray,"0.5*x'*H*x + f'*x, or [] when unavailable."),
+    input("exitflag",BuiltinParamType::NumericScalar,"Verified optimization status."),
+    input("output",BuiltinParamType::Any,"Actual iteration, algorithm and numerical diagnostic information."),
+    input("lambda",BuiltinParamType::Any,"Recovered original-row eqlin/ineqlin/lower/upper multipliers at a verified optimum; [] otherwise."),
 ];
 const PROBLEM: [BuiltinParamDescriptor; 1] = [input(
     "problem",
     BuiltinParamType::Any,
-    false,
     "Scalar problem struct with H, f, solver, options and optional constraint fields.",
 )];
 const WARM_INPUTS: [BuiltinParamDescriptor; 9] = [
     input(
         "H",
         BuiltinParamType::NumericArray,
-        false,
         "Original quadratic matrix.",
     ),
     input(
         "f",
         BuiltinParamType::NumericArray,
-        false,
         "Original linear coefficients, or [].",
     ),
     input(
         "A",
         BuiltinParamType::NumericArray,
-        false,
         "Inequality matrix, or [].",
     ),
     input(
         "b",
         BuiltinParamType::NumericArray,
-        false,
         "Inequality right-hand sides, or [].",
     ),
     input(
         "Aeq",
         BuiltinParamType::NumericArray,
-        false,
         "Equality matrix, or [].",
     ),
     input(
         "beq",
         BuiltinParamType::NumericArray,
-        false,
         "Equality right-hand sides, or [].",
     ),
-    input(
-        "lb",
-        BuiltinParamType::NumericArray,
-        false,
-        "Lower bounds, or [].",
-    ),
-    input(
-        "ub",
-        BuiltinParamType::NumericArray,
-        false,
-        "Upper bounds, or [].",
-    ),
+    input("lb", BuiltinParamType::NumericArray, "Lower bounds, or []."),
+    input("ub", BuiltinParamType::NumericArray, "Upper bounds, or []."),
     input(
         "ws",
         BuiltinParamType::Any,
-        false,
         "Immutable QuadprogWarmStart supplying X and active-set Options.",
     ),
 ];
@@ -194,6 +161,31 @@ pub const QUADPROG_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "[x,fval,exitflag,output,lambda] = quadprog(H,f,A,b,Aeq,beq,lb,ub,x0,options)",
             inputs: &INPUTS,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,fval,exitflag,output,lambda] = quadprog(H,f)",
+            inputs: INPUTS.split_at(2).0,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,fval,exitflag,output,lambda] = quadprog(H,f,A,b)",
+            inputs: INPUTS.split_at(4).0,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,fval,exitflag,output,lambda] = quadprog(H,f,A,b,Aeq,beq)",
+            inputs: INPUTS.split_at(6).0,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,fval,exitflag,output,lambda] = quadprog(H,f,A,b,Aeq,beq,lb,ub)",
+            inputs: INPUTS.split_at(8).0,
+            outputs: &OUTPUTS,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[x,fval,exitflag,output,lambda] = quadprog(H,f,A,b,Aeq,beq,lb,ub,x0)",
+            inputs: INPUTS.split_at(9).0,
             outputs: &OUTPUTS,
         },
         BuiltinSignatureDescriptor {

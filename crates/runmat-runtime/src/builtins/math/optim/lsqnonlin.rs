@@ -229,57 +229,35 @@ impl ParsedProblem {
                 "lsqnonlin: expected initial guess x0",
             ));
         }
-        let remaining = rest.len() - 1;
+        let form = LSQNONLIN_DESCRIPTOR
+            .signatures
+            .iter()
+            .find(|form| form.accepts_input_count(1 + rest.len()))
+            .ok_or_else(|| {
+                lsq_error_with_detail(
+                    &LSQNONLIN_ERROR_INVALID_ARGUMENT,
+                    "lsqnonlin: expected fun,x0, paired bounds, optional constraints and options",
+                )
+            })?;
         let mut values = rest.into_iter();
         let x0 = values.next().expect("initial guess was checked above");
-        match remaining {
-            0 => Ok(Self {
-                function,
-                x0,
-                lb: None,
-                ub: None,
-                options: None,
-            }),
-            2 | 3 => {
-                let lb = values.next();
-                let ub = values.next();
-                let options = parse_options(values.next())?;
-                Ok(Self {
-                    function,
-                    x0,
-                    lb,
-                    ub,
-                    options,
-                })
+        let lb = values.next();
+        let ub = values.next();
+        let mut options = None;
+        for (parameter, value) in form.inputs.iter().skip(4).zip(values) {
+            if parameter.name == "options" {
+                options = parse_options(Some(value))?;
+            } else {
+                ensure_empty_constraint(parameter.name, Some(&value)).await?;
             }
-            6..=8 => {
-                let lb = values.next();
-                let ub = values.next();
-                let a = values.next();
-                let b = values.next();
-                let aeq = values.next();
-                let beq = values.next();
-                ensure_empty_constraint("A", a.as_ref()).await?;
-                ensure_empty_constraint("b", b.as_ref()).await?;
-                ensure_empty_constraint("Aeq", aeq.as_ref()).await?;
-                ensure_empty_constraint("beq", beq.as_ref()).await?;
-                if let Some(nonlcon) = values.next() {
-                    ensure_empty_constraint("nonlcon", Some(&nonlcon)).await?;
-                }
-                let options = parse_options(values.next())?;
-                Ok(Self {
-                    function,
-                    x0,
-                    lb,
-                    ub,
-                    options,
-                })
-            }
-            _ => Err(lsq_error_with_detail(
-                &LSQNONLIN_ERROR_INVALID_ARGUMENT,
-                "lsqnonlin: expected fun,x0 or fun,x0,lb,ub[,options]",
-            )),
         }
+        Ok(Self {
+            function,
+            x0,
+            lb,
+            ub,
+            options,
+        })
     }
 
     fn from_problem_struct(problem: StructValue) -> BuiltinResult<Self> {
