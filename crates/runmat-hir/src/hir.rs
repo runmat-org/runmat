@@ -809,6 +809,9 @@ pub struct ReferenceResolution {
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 pub struct CallResolution {
+    /// Only calls with arguments can select an instance method by function syntax.
+    #[serde(default)]
+    pub has_arguments: bool,
     /// Class named literally by a resolved metadata query. Dynamic names
     /// and calls to user functions with the same spelling carry no edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]

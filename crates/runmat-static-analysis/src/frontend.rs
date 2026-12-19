@@ -683,6 +683,20 @@ fn call_resolution_diagnostics(
                 )
                 .with_category("call-resolution"),
             );
+        } else if matches!(call.syntax, CallSyntax::Plain)
+            && call.has_arguments
+            && runmat_builtins::standard_array_method_candidate(&name)
+        {
+            runtime_dependent = true;
+            evidence.push(ResolutionEvidence {
+                source_id: call.source,
+                name,
+                span: call.span,
+                state: ResolutionState::RuntimeDependent,
+                reason: "a declared array method may be selected by the runtime argument class"
+                    .into(),
+                definition: None,
+            });
         } else {
             evidence.push(ResolutionEvidence {
                 source_id: call.source,
@@ -1175,7 +1189,16 @@ mod tests {
 
     #[test]
     fn builtins_do_not_produce_missing_function_diagnostics() {
-        let analysis = analyze("value = sin(1);");
+        let analysis = analyze("value = sin(1); mask = isundefined(categorical({'a'}));");
+        assert!(analysis
+            .resolution
+            .iter()
+            .any(|entry| entry.name == "isundefined"
+                && entry.state == ResolutionState::RuntimeDependent));
+        assert!(analyze("mask = isundefined();")
+            .diagnostics
+            .iter()
+            .any(|d| d.code == DIAGNOSTIC_UNRESOLVED_FUNCTION));
         assert!(!analysis
             .diagnostics
             .iter()

@@ -80,6 +80,7 @@ impl LoweringCtx {
                     // A scoped function is only its semantic fallback, not proof
                     // that the runtime receiver will select that function.
                     self.hir_index.calls.push(CallResolution {
+                        has_arguments: !indices.is_empty(),
                         queried_class: None,
                         name: name.clone(),
                         callee: HirCallableRef::Unresolved(name),
