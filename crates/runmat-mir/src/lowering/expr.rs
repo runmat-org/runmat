@@ -1384,7 +1384,11 @@ fn lower_command_call(call: &HirCommandCall) -> Result<MirRvalue, HirError> {
             .collect(),
         arg_spans: Vec::new(),
         syntax: runmat_hir::CallSyntax::Command,
-        requested_outputs: RequestedOutputCount::Zero,
+        requested_outputs: if call.emits_statement_output() {
+            RequestedOutputCount::One
+        } else {
+            RequestedOutputCount::Zero
+        },
         fallback_policy,
         workspace_first_name: None,
         statement_echo: false,

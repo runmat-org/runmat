@@ -2268,7 +2268,7 @@ fn execute_request_supports_command_syntax_rewrites_through_semantic_pipeline() 
     let outcome = block_on(session.execute_request(abi::ExecutionRequest {
         source: abi::SourceInput::Text {
             name: "command-syntax-semantic.m".into(),
-            text: "hold on; h = true; axis off;".to_string(),
+            text: "mean rev\nassert(ans == 111); hold on; h = true; axis off;".to_string(),
         },
         compatibility: CompatMode::Matlab,
         host_policy: abi::HostExecutionPolicy::default(),

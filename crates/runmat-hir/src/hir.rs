@@ -378,7 +378,7 @@ impl HirExpr {
                     && !matches!(&call.callee, HirCallableRef::Builtin(builtin)
                         if runmat_builtins::suppresses_auto_output(builtin.0.as_str()))
             }
-            HirExprKind::CommandCall(_) => false,
+            HirExprKind::CommandCall(call) => call.emits_statement_output(),
             _ => true,
         }
     }
@@ -541,6 +541,18 @@ impl HirCallableRef {
 pub struct HirCommandCall {
     pub command: HirCallableRef,
     pub args: Vec<CommandArgument>,
+}
+
+impl HirCommandCall {
+    pub fn emits_statement_output(&self) -> bool {
+        match &self.command {
+            HirCallableRef::Builtin(builtin) => {
+                !runmat_builtins::builtin_declares_zero_outputs(&builtin.0)
+                    && !runmat_builtins::suppresses_auto_output(&builtin.0)
+            }
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]

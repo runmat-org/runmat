@@ -139,7 +139,7 @@ impl MirCall {
             | CallableIdentity::AnonymousFunction(_) => false,
         };
         named
-            && self.syntax == CallSyntax::Plain
+            && matches!(self.syntax, CallSyntax::Plain | CallSyntax::Command)
             && (self.workspace_first_name.is_none()
                 || matches!(callee, CallableIdentity::DynamicName(name)
                     if self.workspace_first_name.as_ref() == Some(name)))
