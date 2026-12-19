@@ -85,6 +85,7 @@ pub enum LogarithmKind {
 pub enum RootKind {
     Principal,
     RealOnly,
+    Nth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

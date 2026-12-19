@@ -1,4 +1,5 @@
 mod input;
+mod nth;
 mod literal;
 mod principal;
 mod real;
@@ -18,6 +19,7 @@ pub(in crate::catalog::inference) fn infer(
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
     match kind {
+        RootKind::Nth => nth::infer(request, entry),
         RootKind::Principal => principal::infer(request, entry),
         RootKind::RealOnly => real::infer(request, entry),
     }
