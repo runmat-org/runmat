@@ -6573,3 +6573,51 @@ fn uitable_data_property_preserves_wide_integer_class_and_values() {
     );
     assert_eq!(stored.shape(), &[1, 2]);
 }
+
+#[test]
+fn reshape_keeps_indicator_order_and_reduces_duplicate_groups() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let col = |values: &[f64]| {
+        Value::Tensor(Tensor::new(values.to_vec(), vec![values.len(), 1]).unwrap())
+    };
+    let source = table_from_columns(
+        vec!["ID".into(), "Z".into(), "A".into()],
+        vec![col(&[2., 1., 2.]), col(&[1., 2., 3.]), col(&[4., 5., 6.])],
+    )
+    .unwrap();
+    let stack = |names: &[&str]| {
+        block_on(super::builtins::stack_builtin(
+            None,
+            source.clone(),
+            cellstr_value(names, [1, names.len()]),
+            builtin_arguments(vec![
+                "NewDataVariableName".into(),
+                "Measure".into(),
+                "IndexVariableName".into(),
+                "Which".into(),
+            ]),
+        ))
+    };
+    assert!(stack(&["Z", "Z"]).is_err());
+    let long = object(stack(&["Z", "A"]).unwrap());
+    let field =
+        |table: &ObjectInstance, name: &str| table_member_get(table, &Value::from(name)).unwrap();
+    assert_eq!(field(&long, "Measure"), col(&[1., 4., 2., 5., 3., 6.]));
+    let wide = object(
+        block_on(super::builtins::unstack_builtin(
+            None,
+            Value::Object(long),
+            "Measure".into(),
+            "Which".into(),
+            builtin_arguments(vec![]),
+        ))
+        .unwrap(),
+    );
+    assert_eq!(
+        table_variable_names_from_object(&wide).unwrap(),
+        vec!["ID", "Z", "A"]
+    );
+    assert_eq!(field(&wide, "ID"), col(&[1., 2.]));
+    assert_eq!(field(&wide, "Z"), col(&[2., 4.]));
+    assert_eq!(field(&wide, "A"), col(&[5., 10.]));
+}

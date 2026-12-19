@@ -1,7 +1,7 @@
 use super::*;
 
 mod analytics;
-pub(in crate::builtins::table) use analytics::{GroupAtom, cell_group_atom, group_atom_is_missing};
+pub(in crate::builtins::table) use analytics::{GroupAtom, cell_group_atom, group_atom_is_missing, group_atom_label};
 mod clip;
 mod indexing;
 mod properties;

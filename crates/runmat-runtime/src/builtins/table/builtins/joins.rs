@@ -91,7 +91,7 @@ impl Matches {
     }
 }
 
-async fn gather(
+pub(super) async fn gather(
     runtime: Option<&RuntimeContext>,
     column: &Value,
     rows: &[usize],
@@ -147,7 +147,7 @@ async fn merge(
     select_rows_in_context(runtime, &combined, &indices)
 }
 
-fn indices(rows: &[usize], height: usize) -> BuiltinResult<Value> {
+pub(super) fn indices(rows: &[usize], height: usize) -> BuiltinResult<Value> {
     Tensor::new(
         rows.iter()
             .map(|&i| if i == height { 0. } else { (i + 1) as f64 })

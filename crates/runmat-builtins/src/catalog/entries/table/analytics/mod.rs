@@ -5,6 +5,8 @@ mod groupsummary;
 mod pivot;
 mod variables;
 mod joins;
+mod reshape;
+pub use reshape::ReshapeOptions;
 mod transformation;
 pub use joins::JoinOptions;
 pub use variables::{VariableEdit, VariableLayout, VariableOption};
@@ -19,6 +21,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &variables::ADD,
     &joins::INNER,
     &joins::OUTER,
+    &reshape::STACK,
+    &reshape::UNSTACK,
 ];
 
 pub use groupsummary::{
