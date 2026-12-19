@@ -64,7 +64,19 @@ fn no_builtin_returns_an_object_without_a_class() {
         let name = entry.identity.name;
         // Variable edits preserve the input class. Check both possible
         // inputs instead of requiring a single class for an unknown input.
-        if matches!(name, "addvars" | "movevars" | "renamevars" | "removevars") {
+        if matches!(
+            name,
+            "addvars"
+                | "movevars"
+                | "renamevars"
+                | "removevars"
+                | "stack"
+                | "unstack"
+                | "splitvars"
+                | "mergevars"
+                | "convertvars"
+                | "rmprop"
+        ) {
             for signature in entry.descriptor.signatures {
                 for mut request in requests(signature.inputs, 1) {
                     for class in [

@@ -2077,20 +2077,78 @@ fn table_properties_variable_names_rename_columns() {
             crate::call::FunctionArgumentView::from_slice(arguments),
         )
     };
-    let mut props = table_public_properties(&nonlexical).unwrap();
-    crate::builtins::common::test_support::replace_struct_field_unbounded(
+    use crate::builtins::common::test_support::replace_struct_field_unbounded as replace;
+    let custom = |obj: &ObjectInstance| {
+        let props = table_public_properties(obj).unwrap();
+        let Some(Value::Struct(v)) = props.fields.get("CustomProperties") else {
+            panic!("custom properties")
+        };
+        v.clone()
+    };
+    let scopes = cellstr_value(&["variable", "table"], [1, 2]);
+    let keys = cellstr_value(&["Precision", "Source"], [1, 2]);
+    let update = |obj: &ObjectInstance, types: Option<&Value>| {
+        super::builtins::edit_custom_properties(
+            None,
+            Value::Object(obj.clone()),
+            keys.clone(),
+            types,
+        )
+    };
+    let mut annotated = object(update(&nonlexical, Some(&scopes)).unwrap());
+    assert!(!table_public_properties(&nonlexical)
+        .unwrap()
+        .fields
+        .contains_key("CustomProperties"));
+    assert!(update(&annotated, Some(&scopes)).is_err());
+    let mut props = table_public_properties(&annotated).unwrap();
+    let mut fields = custom(&annotated);
+    replace(&mut fields, "Source", "sensor".into());
+    replace(&mut fields, "Precision", Value::Num(2.));
+    replace(
+        &mut props,
+        "CustomProperties",
+        Value::Struct(fields.clone()),
+    );
+    assert!(table_member_set(
+        None,
+        &mut annotated,
+        PROPERTIES_MEMBER,
+        Value::Struct(props.clone())
+    )
+    .is_err());
+    replace(
+        &mut fields,
+        "Precision",
+        Value::Tensor(Tensor::new(vec![2., 5.], vec![1, 2]).unwrap()),
+    );
+    replace(&mut props, "CustomProperties", Value::Struct(fields));
+    replace(
         &mut props,
         VARIABLE_UNITS,
         cellstr_value(&["kg", "m"], [1, 2]),
     );
     table_member_set(
         None,
-        &mut nonlexical,
+        &mut annotated,
         PROPERTIES_MEMBER,
         Value::Struct(props),
     )
     .unwrap();
-    let moved = object(edit(&nonlexical, Move, &[Value::from("First")]).unwrap());
+    let moved = object(edit(&annotated, Move, &[Value::from("First")]).unwrap());
+    assert_eq!(
+        custom(&moved).fields.get("Precision"),
+        Some(&Value::Tensor(
+            Tensor::new(vec![5., 2.], vec![1, 2]).unwrap()
+        ))
+    );
+    assert_eq!(
+        custom(&moved).fields.get("Source"),
+        Some(&Value::from("sensor"))
+    );
+    assert!(custom(&object(update(&moved, None).unwrap()))
+        .fields
+        .is_empty());
     assert_eq!(
         table_variable_names_from_object(&moved).unwrap(),
         ["Second", "First"]

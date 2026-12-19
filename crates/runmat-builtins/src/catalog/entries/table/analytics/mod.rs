@@ -6,6 +6,8 @@ mod pivot;
 mod variables;
 mod joins;
 mod apply;
+mod custom;
+pub(crate) use custom::infer_custom_properties;
 pub use apply::{TableMapOption,TableMapOptions};
 mod reshape;
 pub use reshape::ReshapeOptions;
@@ -31,6 +33,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &reshape::ROWS,
     &apply::VARFUN,
     &apply::ROWFUN,
+    &custom::REMOVE,
 ];
 
 pub use groupsummary::{

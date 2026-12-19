@@ -254,8 +254,10 @@ pub(super) fn publish(
         updates.push((TABLE_EMPTY_HEIGHT_FIELD, empty_height(height)?));
     }
     // The replacement validates the entire object before publication.
+    let original = table.clone();
     remove_obsolete_height(runtime, &mut table, output.len(), height)?;
     replace_table_properties(runtime, &mut table, updates.iter().map(|(k, v)| (*k, v)))?;
+    crate::builtins::table::object::custom::project(runtime, &original, &mut table, &sources)?;
     validate_tabular_geometry(&table)?;
     Ok(Value::Object(table))
 }

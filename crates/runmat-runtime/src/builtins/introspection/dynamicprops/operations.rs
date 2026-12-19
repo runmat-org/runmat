@@ -62,6 +62,32 @@ pub(crate) fn copy_builtin(
     context = true,
     builtin_path = "crate::builtins::introspection::dynamicprops::operations"
 )]
+pub(crate) async fn addprop_dispatch(
+    runtime: Option<crate::context::RuntimeContext>,
+    target: Value,
+    names: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    if rest.len() == 1 {
+        let table = crate::builtins::table::builtins::edit_custom_properties(
+            runtime.as_ref(),
+            target,
+            names,
+            rest.get(0),
+        )?;
+        return crate::execution::RootedValue::in_optional_context(table, runtime.as_ref());
+    }
+    if !rest.is_empty() {
+        return Err(dynamic_error(
+            "addprop",
+            &DYNAMIC_ERROR_INVALID_TARGET,
+            "addprop: expected a handle and name or a table, names and scopes",
+        ));
+    }
+    let name = crate::call::argument_text::convert(&names, runtime.as_ref())?;
+    addprop_builtin(runtime, target, name).await
+}
+
 pub(crate) async fn addprop_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     target: Value,

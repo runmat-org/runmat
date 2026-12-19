@@ -3,6 +3,9 @@ use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
+    if request.arguments.len() == 3 {
+        return crate::infer_custom_properties(request, entry, 3);
+    }
     if request.arguments.len() != 2 {
         diagnostics.push(argument_error(
             "RM-ADDPROP-ARITY",

@@ -206,6 +206,7 @@ pub(in crate::builtins::table) fn apply_properties(
     object: &mut ObjectInstance,
     props: StructValue,
 ) -> BuiltinResult<()> {
+    custom::validate(object,&props)?;
     let (props, _list_roots) = normalized_text_lists(runtime, object, props)?;
     let renamed = if let Some(value) = props.fields.get(VARIABLE_NAMES) {
         let names = variable_name_list(value)?;

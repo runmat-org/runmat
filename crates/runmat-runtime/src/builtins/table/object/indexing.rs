@@ -77,6 +77,16 @@ pub(in crate::builtins::table) fn table_member_set(
         updates.iter().map(|(name, value)| (*name, value)),
     )?;
     validate_tabular_geometry(&destination)?;
+    if custom::has_properties(object) {
+        let width = table_width(object)?;
+        if table_width(&destination)? > width {
+            let order = (0..width)
+                .map(Some)
+                .chain(std::iter::once(None))
+                .collect::<Vec<_>>();
+            custom::project(runtime, object, &mut destination, &order)?;
+        }
+    }
     *object = destination;
     Ok(())
 }
