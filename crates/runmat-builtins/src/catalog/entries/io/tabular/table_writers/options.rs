@@ -51,17 +51,57 @@ impl TabularWriteKind {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TabularWriteOption {
+    FileType,
     Delimiter,
     VariableNames,
 }
 impl TabularWriteOption {
     pub fn parse(value: &str) -> Option<Self> {
-        if value.eq_ignore_ascii_case("Delimiter") {
+        if value.eq_ignore_ascii_case("FileType") {
+            Some(Self::FileType)
+        } else if value.eq_ignore_ascii_case("Delimiter") {
             Some(Self::Delimiter)
         } else if value.eq_ignore_ascii_case("WriteVariableNames") {
             Some(Self::VariableNames)
         } else {
             None
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TabularWriteFormat {
+    Text,
+    Spreadsheet,
+}
+
+impl TabularWriteFormat {
+    pub fn parse(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("text") || value.eq_ignore_ascii_case("delimitedtext") {
+            Some(Self::Text)
+        } else if value.eq_ignore_ascii_case("spreadsheet") {
+            Some(Self::Spreadsheet)
+        } else {
+            None
+        }
+    }
+
+    pub fn validate(
+        format: Option<Self>,
+        path: Option<&std::path::Path>,
+        delimiter: bool,
+    ) -> Result<(), &'static str> {
+        let extension = path.and_then(std::path::Path::extension);
+        let xlsx = extension.is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"));
+        if format == Some(Self::Text) && xlsx {
+            return Err("FileType text cannot write an XLSX workbook");
+        }
+        if format == Some(Self::Spreadsheet) && extension.is_some() && !xlsx {
+            return Err("FileType spreadsheet requires an XLSX filename");
+        }
+        if delimiter && (xlsx || format == Some(Self::Spreadsheet)) {
+            return Err("Delimiter applies only to text output");
+        }
+        Ok(())
     }
 }

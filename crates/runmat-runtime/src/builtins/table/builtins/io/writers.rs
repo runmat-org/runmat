@@ -8,7 +8,7 @@ use crate::{
     context::RuntimeContext,
     execution::RootedValue,
 };
-use runmat_builtins::{TabularWriteKind, TabularWriteOption};
+use runmat_builtins::{TabularWriteFormat, TabularWriteKind, TabularWriteOption};
 
 #[runtime_builtin(
     name = "writetable",
@@ -71,7 +71,8 @@ fn semantic(kind: TabularWriteKind, error: crate::RuntimeError) -> crate::Runtim
         .build()
 }
 pub(in crate::builtins::table) struct WriteOptions {
-    pub delimiter: String,
+    format: Option<TabularWriteFormat>,
+    delimiter: Option<String>,
     pub write_variable_names: bool,
 }
 impl WriteOptions {
@@ -80,15 +81,33 @@ impl WriteOptions {
             return Err(invalid(kind, "name-value options must be paired"));
         }
         let mut options = Self {
-            delimiter: ",".into(),
+            format: None,
+            delimiter: None,
             write_variable_names: true,
         };
         for index in (0..args.len()).step_by(2) {
             let name = scalar_text(&args[index], "writer option").map_err(|e| semantic(kind, e))?;
             match TabularWriteOption::parse(&name) {
+                Some(TabularWriteOption::FileType) => {
+                    let value =
+                        scalar_text(&args[index + 1], "FileType").map_err(|e| semantic(kind, e))?;
+                    options.format =
+                        Some(TabularWriteFormat::parse(&value).ok_or_else(|| {
+                            invalid(kind, "FileType must be text or spreadsheet")
+                        })?);
+                }
                 Some(TabularWriteOption::Delimiter) => {
-                    options.delimiter =
-                        scalar_text(&args[index + 1], "Delimiter").map_err(|e| semantic(kind, e))?
+                    let value = scalar_text(&args[index + 1], "Delimiter")
+                        .map_err(|e| semantic(kind, e))?;
+                    options.delimiter = Some(match value.to_ascii_lowercase().as_str() {
+                        "" => return Err(invalid(kind, "Delimiter must be nonempty scalar text")),
+                        "tab" | "\\t" => "\t".into(),
+                        "space" => " ".into(),
+                        "comma" => ",".into(),
+                        "semicolon" => ";".into(),
+                        "pipe" => "|".into(),
+                        _ => value,
+                    });
                 }
                 Some(TabularWriteOption::VariableNames) => {
                     options.write_variable_names = match &args[index + 1] {
@@ -158,9 +177,19 @@ async fn write(
     let rest = gather_retained_values(&rest, runtime).await?;
     work.check()?;
     let options = WriteOptions::parse(kind, rest.view().range(1..)?)?;
-    let path = resolve_path(&rest[0]).map_err(|e| semantic(kind, e))?;
+    let mut path = resolve_path(&rest[0]).map_err(|e| semantic(kind, e))?;
     if path.as_os_str().is_empty() {
         return Err(invalid(kind, "filename must be nonempty scalar text"));
+    }
+    TabularWriteFormat::validate(options.format, Some(&path), options.delimiter.is_some())
+        .map_err(|message| invalid(kind, message))?;
+    if path.extension().is_none() {
+        if let Some(format) = options.format {
+            path.set_extension(match format {
+                TabularWriteFormat::Spreadsheet => "xlsx",
+                TabularWriteFormat::Text => "txt",
+            });
+        }
     }
     let spreadsheet = crate::builtins::io::tabular::table_write::is_xlsx(&path);
     let selected = crate::builtins::io::tabular::table_write::resolve(kind, owner, path)?;
@@ -169,7 +198,7 @@ async fn write(
     };
     let bytes = table_file_bytes(
         object,
-        &options.delimiter,
+        options.delimiter.as_deref().unwrap_or(","),
         options.write_variable_names,
         kind == TabularWriteKind::Timetable,
         spreadsheet,

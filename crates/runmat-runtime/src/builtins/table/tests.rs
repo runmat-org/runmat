@@ -5914,14 +5914,44 @@ fn writetable_and_readcell_cover_delimited_interop() {
     .unwrap();
     use calamine::{open_workbook_auto, Data, Reader};
     let sheet = path.with_extension("xlsx");
-    block_on(writetable_builtin(
-        None,
-        table.clone(),
-        crate::builtins::common::test_support::builtin_arguments(vec![Value::from(
-            sheet.to_string_lossy().into_owned(),
-        )]),
-    ))
-    .unwrap();
+    let write = |file: &std::path::Path, options: &[&str]| {
+        let mut args = vec![Value::from(file.to_string_lossy().into_owned())];
+        args.extend(options.iter().map(|arg| Value::from(*arg)));
+        block_on(writetable_builtin(
+            None,
+            table.clone(),
+            crate::builtins::common::test_support::builtin_arguments(args),
+        ))
+    };
+    let text = path.with_extension("tsv");
+    for delimiter in ["tab", "\\t", "\t"] {
+        write(&text, &["Delimiter", delimiter, "FileType", "text"]).unwrap();
+        assert_eq!(
+            std::fs::read(&text).unwrap(),
+            b"A\tName\n1\titem-a\n2\titem-b\n"
+        );
+    }
+    for options in [
+        &["FileType", "unknown"],
+        &["FileType", "spreadsheet"],
+        &["Delimiter", ""],
+    ] {
+        write(&text, options).unwrap_err();
+        assert_eq!(
+            std::fs::read(&text).unwrap(),
+            b"A\tName\n1\titem-a\n2\titem-b\n"
+        );
+    }
+    std::fs::remove_file(text).unwrap();
+    write(&sheet, &[]).unwrap();
+    let original = std::fs::read(&sheet).unwrap();
+    write(&sheet, &["FileType", "spreadsheet"]).unwrap_err();
+    assert_eq!(std::fs::read(&sheet).unwrap(), original);
+    std::fs::remove_file(&sheet).unwrap();
+    write(&sheet, &["Delimiter", "tab"]).unwrap_err();
+    assert!(!sheet.exists());
+    write(&path.with_extension(""), &["FileType", "spreadsheet"]).unwrap();
+    write(&sheet, &["FileType", "text"]).unwrap_err();
     let range = open_workbook_auto(&sheet)
         .unwrap()
         .worksheet_range("Sheet1")

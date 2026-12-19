@@ -19,7 +19,7 @@ const INPUTS: [BuiltinParamDescriptor; 3] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Delimiter and WriteVariableNames name-value pairs.",
+        description: "FileType, Delimiter and WriteVariableNames name-value pairs.",
     },
 ];
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

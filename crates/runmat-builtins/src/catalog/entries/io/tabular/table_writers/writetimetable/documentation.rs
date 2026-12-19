@@ -2,12 +2,13 @@ use crate::*;
 pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  authority: BuiltinDocumentationAuthority::Catalog,
  title: Some("writetimetable"), slug: Some("writetimetable"),
- summary: "Write a timetable to a delimited text file.", description: "`writetimetable(TT, filename)` writes timetable row times and variables to a delimited text file.",
+ summary: "Write a timetable to delimited text or XLSX.", description: "`writetimetable(TT, filename)` writes timetable row times and variables to delimited text or XLSX.",
  keywords: &["writetimetable", "timetable", "csv", "RowTimes"], related: &[],
  sections: &[
 BuiltinDocumentationSection {
  heading: "Behavior",
  paragraphs: &[
+"Use FileType text for delimited data or FileType spreadsheet for a new XLSX workbook. With an explicit FileType and no filename extension, RunMat adds .txt or .xlsx. Delimiter applies only to text files.",
 "Row times are emitted as a leading `Time` field.",
 "`\"Delimiter\"` and `\"WriteVariableNames\"` are supported.",
 "Variables from all eight native integer classes are serialized with their exact decimal values.",
