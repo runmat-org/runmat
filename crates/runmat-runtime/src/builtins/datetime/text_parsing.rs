@@ -75,6 +75,52 @@ async fn validate_cell_text_elements(
     Ok(())
 }
 
+// Gregorian calendar and weekday patterns repeat every 400 years. For
+// display only, preserve the original day fraction and move distant dates
+// into a cycle chrono can represent. Never coerce the stored datetime.
+fn display_clock(serial: f64) -> BuiltinResult<(NaiveDateTime, i64)> {
+    const CYCLE_DAYS: i64 = 146097;
+    const START_2000: i64 = 730486;
+    if serial.abs() < 90_000_000.0 {
+        return Ok((clock_from_serial(serial)?, 0));
+    }
+    if !serial.is_finite() || serial.abs() >= (1_u64 << 53) as f64 {
+        return Err(datetime_error(
+            "datetime: serial date number is outside the supported range",
+        ));
+    }
+    let cycles = (serial.floor() as i64 - START_2000).div_euclid(CYCLE_DAYS);
+    let reduced = serial - (cycles * CYCLE_DAYS) as f64;
+    Ok((clock_from_serial(reduced)?, cycles * 400))
+}
+
+fn write_civil_clock(
+    out: &mut dyn std::fmt::Write,
+    clock: NaiveDateTime,
+    offset: i64,
+    format: &str,
+) -> std::fmt::Result {
+    use chrono::format::{Item, Numeric, Pad, StrftimeItems};
+    let year = i64::from(clock.year()) + offset;
+    if (1..=9999).contains(&year) && !format.contains("%_Y") {
+        return clock.format(format).write_to(out);
+    }
+    let era_year = if year <= 0 { 1 - year } else { year };
+    for item in StrftimeItems::new(format) {
+        match item {
+            Item::Numeric(Numeric::Year, Pad::None) => write!(out, "{year}")?,
+            Item::Numeric(Numeric::Year, Pad::Space) if year < 0 => write!(out, "-{:04}", -year)?,
+            Item::Numeric(Numeric::Year, Pad::Space) => write!(out, "{year:04}")?,
+            Item::Numeric(Numeric::Year, _) => write!(out, "{era_year:04}")?,
+            Item::Numeric(Numeric::YearMod100, _) => write!(out, "{:02}", era_year % 100)?,
+            other => clock
+                .format_with_items(std::iter::once(other))
+                .write_to(out)?,
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn write_serial_display(
     out: &mut dyn std::fmt::Write,
     serial: f64,
@@ -92,7 +138,7 @@ pub(super) fn write_serial_display(
         // A present-day serial resolves about 10 microseconds, so the clock
         // snaps to the whole second it lies within 50 microseconds of;
         // otherwise 14:05:09 stored as 14:05:08.99999 would show second 8.
-        let mut clock = clock_from_serial(serial)?;
+        let (mut clock, offset) = display_clock(serial)?;
         if chrono_format.contains("%3f") {
             // Snap only within one representable day-number step of a
             // millisecond. Preserve genuine sub-millisecond fractions.
@@ -107,7 +153,7 @@ pub(super) fn write_serial_display(
                     })?;
             }
         }
-        clock.format(chrono_format).write_to(out)
+        write_civil_clock(out, clock, offset, chrono_format)
     };
     written.map_err(|_| datetime_error("datetime: unable to write display text"))
 }

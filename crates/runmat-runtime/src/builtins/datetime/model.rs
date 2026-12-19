@@ -440,7 +440,10 @@ pub(super) fn datetime_object_from_serials_with_format_value(
 }
 
 pub(super) fn format_token_to_strftime(format: &str) -> String {
-    crate::builtins::common::validation::datetime_format_to_strftime(format)
+    let mut result = String::new();
+    crate::builtins::common::validation::write_datetime_format_to_strftime(&mut result, format)
+        .expect("writing to a String");
+    result
 }
 
 pub(crate) fn datenum_from_naive(datetime: NaiveDateTime) -> f64 {
