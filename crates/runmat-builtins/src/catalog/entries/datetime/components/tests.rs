@@ -56,7 +56,37 @@ fn shape(rows: usize, cols: usize) -> ShapeFact {
 fn calendar_entries_keep_their_bindings_and_argument_dependent_clock_effects() {
     let mut registered = Vec::new();
     extend_entries(&mut registered);
-    assert_eq!(registered.len(), 22);
+    let mut names: Vec<_> = registered.iter().map(|entry| entry.identity.name).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "between",
+            "caldiff",
+            "calendar",
+            "clock",
+            "date",
+            "day",
+            "hms",
+            "hour",
+            "isdst",
+            "isweekend",
+            "minute",
+            "month",
+            "now",
+            "nweekdate",
+            "posixtime",
+            "quarter",
+            "second",
+            "timeofday",
+            "timezones",
+            "today",
+            "tzoffset",
+            "week",
+            "year",
+            "ymd"
+        ]
+    );
     for entry in declarations::ENTRIES.iter().copied() {
         assert_eq!(entry.bindings, REQUIRED_DEFAULT_BINDING.as_slice());
         let clock = matches!(
