@@ -251,7 +251,7 @@ pub(super) async fn isweekend_builtin(
     value: Value,
 ) -> BuiltinResult<Value> {
     let ctx = runtime.as_ref();
-    let count = preflight(ctx, "isweekend", 1)?;
+    preflight(ctx, "isweekend", 1)?;
     let dates = Dates::read(&value)?;
     logical(
         dates
