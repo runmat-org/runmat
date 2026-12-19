@@ -218,13 +218,17 @@ async fn validate_input(
     }
     for validator in spec.validators {
         if !validator_passes(value, validator).await? {
-            return Err(semantic_error(
+            let error = semantic_error(
                 "ArgumentValidationFunction",
                 format!(
                     "Function '{function_name}' argument #{} failed {} validation",
                     input_index + 1,
                     validator_name(validator)
                 ),
+            );
+            return Err(crate::runtime_error::matlab_error(
+                error,
+                &format!("validators:{}", validator_name(validator)),
             ));
         }
     }

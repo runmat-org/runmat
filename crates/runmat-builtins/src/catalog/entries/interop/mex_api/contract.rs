@@ -65,5 +65,6 @@ pub(super) const EXTENSION_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor =
     BuiltinIntegerAuditDescriptor {
         kind: BuiltinIntegerAuditKind::NotApplicable,
         canonical_builtin: None,
-        notes: "mexext accepts no inputs and returns a platform extension string.",
+        notes:
+            "mexext accepts no inputs and returns a platform extension as a character row vector.",
     };

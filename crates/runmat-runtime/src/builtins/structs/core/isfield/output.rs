@@ -27,7 +27,7 @@ pub(super) fn evaluate(
         Query::Collection { names, shape } => {
             let values = names
                 .iter()
-                .map(|name| u8::from(fields.contains(name)))
+                .map(|name| u8::from(fields.contains(name.as_str())))
                 .collect();
             LogicalArray::new(values, shape)
                 .map(Value::LogicalArray)

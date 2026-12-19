@@ -3,7 +3,7 @@ use crate::*;
 
 const OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "extension",
-    ty: BuiltinParamType::StringScalar,
+    ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Platform-specific MEX filename extension without a leading dot.",

@@ -146,16 +146,18 @@ fn mex_build_error_with_source<E: crate::runtime_error::RuntimeErrorSourceBound>
 )]
 fn mexext_builtin() -> BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(&MEXEXT_DESCRIPTOR, &MEX_ERROR_OUTPUTS, "mexext")?;
-    runmat_mex::mex_suffix().map(Value::from).ok_or_else(|| {
-        build_runtime_error(MEX_ERROR_UNAVAILABLE.message)
-            .with_builtin("mexext")
-            .with_identifier(
-                MEX_ERROR_UNAVAILABLE
-                    .identifier
-                    .expect("MEX unavailable error has an identifier"),
-            )
-            .build()
-    })
+    runmat_mex::mex_suffix()
+        .map(|suffix| Value::CharArray(runmat_value::CharArray::new_row(suffix)))
+        .ok_or_else(|| {
+            build_runtime_error(MEX_ERROR_UNAVAILABLE.message)
+                .with_builtin("mexext")
+                .with_identifier(
+                    MEX_ERROR_UNAVAILABLE
+                        .identifier
+                        .expect("MEX unavailable error has an identifier"),
+                )
+                .build()
+        })
 }
 
 #[cfg(test)]
@@ -165,7 +167,10 @@ mod tests {
     #[test]
     fn mexext_matches_the_adapter_target_suffix() {
         match runmat_mex::mex_suffix() {
-            Some(expected) => assert_eq!(mexext_builtin().unwrap(), Value::from(expected)),
+            Some(expected) => assert_eq!(
+                mexext_builtin().unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row(expected))
+            ),
             None => assert_eq!(
                 mexext_builtin()
                     .unwrap_err()

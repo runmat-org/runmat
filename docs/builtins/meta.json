@@ -186626,7 +186626,7 @@
           "outputs": [
             {
               "name": "extension",
-              "ty": "StringScalar",
+              "ty": "Any",
               "arity": "Required",
               "default": null,
               "description": "Platform-specific MEX filename extension without a leading dot."
@@ -186650,7 +186650,7 @@
       ],
       "integer_audit": {
         "kind": "NotApplicable",
-        "notes": "mexext accepts no inputs and returns a platform extension string."
+        "notes": "mexext accepts no inputs and returns a platform extension as a character row vector."
       }
     },
     {

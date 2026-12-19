@@ -446,8 +446,29 @@ fn apply_format_spec(
         FormatConversion::UnsignedDecimal => {
             let value = cursor.next()?;
             consumed += 1;
-            let uint_value = value_to_u128(&value)?;
-            format_unsigned(uint_value, 10, flags, width, precision, false, false)
+            match value {
+                Value::Num(n)
+                    if n.is_finite() && (n < 0.0 || n.fract() != 0.0 || n >= u128::MAX as f64) =>
+                {
+                    format_float(
+                        n,
+                        FloatStyle::ExponentLower,
+                        flags,
+                        width,
+                        precision,
+                        flags.alternate,
+                    )
+                }
+                value => format_unsigned(
+                    value_to_u128(&value)?,
+                    10,
+                    flags,
+                    width,
+                    precision,
+                    false,
+                    false,
+                ),
+            }
         }
         FormatConversion::Octal => {
             let value = cursor.next()?;
@@ -1346,7 +1367,15 @@ mod tests {
     }
 
     #[test]
-    fn signed_decimal_does_not_truncate_or_clamp_incompatible_floating_values() {
+    fn decimal_does_not_truncate_or_clamp_incompatible_floating_values() {
+        assert_eq!(
+            format_variadic("%u", &[Value::Num(-1.0)]).unwrap(),
+            "-1.000000e+00"
+        );
+        assert_eq!(
+            format_variadic("%u", &[Value::Num(2.5)]).unwrap(),
+            "2.500000e+00"
+        );
         assert_eq!(
             format_variadic("%d", &[Value::Num(2.5)]).unwrap(),
             "2.500000e+00"
