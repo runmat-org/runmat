@@ -59,7 +59,7 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
     let mut bytes = Vec::new();
     reserve(&mut bytes, plan.total_bytes, owner)?;
     bytes.resize(MAT_HEADER_LEN, 0);
-    let desc = b"MATLAB 5.0 MAT-file, RunMat save";
+    let desc = super::super::format::TEXT_HEADER;
     bytes[..desc.len()].copy_from_slice(desc);
     bytes[124] = 0x00;
     bytes[125] = 0x01;
@@ -216,6 +216,17 @@ fn append_matrix<'a, 'b>(
             }
             MatData::Logical { data } => {
                 append_tagged_bytes(bytes, MI_UINT8, data, owner, cooperation).await?;
+            }
+            MatData::StringRow { data } => {
+                append_scalars(
+                    bytes,
+                    super::super::format::MI_UTF16,
+                    data,
+                    u16::to_le_bytes,
+                    owner,
+                    cooperation,
+                )
+                .await?;
             }
             MatData::Char { data } => {
                 append_scalars(bytes, MI_UINT16, data, u16::to_le_bytes, owner, cooperation)

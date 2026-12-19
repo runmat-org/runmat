@@ -6,7 +6,7 @@ use runmat_runtime::context::host_allocation::{
     HostAllocationReceipt,
 };
 use runmat_runtime::context::RuntimeContext;
-use runmat_runtime::workspace::WorkspaceSlotReadLease;
+use runmat_runtime::workspace::{WorkspaceCompletionValue, WorkspaceSlotReadLease};
 use runmat_value::{ExactHostAllocationClaim, Value};
 use std::alloc::Layout;
 use std::cell::{Ref, RefCell};
@@ -145,6 +145,12 @@ impl InterpreterVarsRead<'_> {
             InterpreterVarsReadInner::Direct(storage) => storage.value(slot),
             InterpreterVarsReadInner::Shared(storage) => storage.value(slot),
         }
+    }
+
+    pub(crate) fn completion_value(&self, slot: usize) -> Option<WorkspaceCompletionValue<'_>> {
+        self.retained_lease(slot)
+            .map(WorkspaceCompletionValue::Retained)
+            .or_else(|| self.value(slot).map(WorkspaceCompletionValue::Borrowed))
     }
 
     pub(crate) fn retained_lease(&self, slot: usize) -> Option<WorkspaceSlotReadLease> {

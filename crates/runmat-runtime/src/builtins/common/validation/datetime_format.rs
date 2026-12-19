@@ -6,7 +6,7 @@ use std::fmt::{self, Write};
 
 pub(crate) fn datetime_format_to_strftime(format: &str) -> String {
     let mut out = String::new();
-    write_datetime_format_to_strftime(&mut out, format).expect("writing to a String");
+    translate(&mut out, format, false).expect("writing to a String");
     out
 }
 
@@ -19,6 +19,10 @@ pub(crate) fn datetime_format_to_strftime(format: &str) -> String {
 /// fractional seconds, `a` day period. Text in single quotes is literal
 /// (`''` is a quote); other characters are literal.
 pub(crate) fn write_datetime_format_to_strftime(out: &mut dyn Write, format: &str) -> fmt::Result {
+    translate(out, format, true)
+}
+
+fn translate(out: &mut dyn Write, format: &str, display: bool) -> fmt::Result {
     let chars: Vec<char> = format.chars().collect();
     let mut index = 0;
     while index < chars.len() {
@@ -52,6 +56,9 @@ pub(crate) fn write_datetime_format_to_strftime(out: &mut dyn Write, format: &st
         index += run;
         let field = match (ch, run) {
             ('u', 1) => Some("%-Y"),
+            // Preserve the distinction between a signed year and a year of era
+            // for the civil display writer. Input parsing uses chrono's year.
+            ('u', _) if display => Some("%_Y"),
             ('u', _) => Some("%Y"),
             ('y', 2) => Some("%y"),
             ('y', _) => Some("%Y"),

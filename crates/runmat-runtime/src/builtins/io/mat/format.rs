@@ -17,6 +17,9 @@ pub const MI_MATRIX: u32 = 14;
 pub const MI_COMPRESSED: u32 = 15;
 pub const MI_UTF8: u32 = 16;
 pub const MI_UTF16: u32 = 17;
+/// Level-5 stores both string arrays and character cells as mxCELL.
+/// Only this producer explicitly assigns miUTF16 rows to string data.
+pub const TEXT_HEADER: &[u8] = b"MATLAB 5.0 MAT-file, RunMat save; string rows=miUTF16";
 pub const MI_UTF32: u32 = 18;
 
 /// Number of bytes in the MAT-file header.
@@ -111,6 +114,9 @@ pub enum MatData {
     },
     Logical {
         data: Vec<u8>,
+    },
+    StringRow {
+        data: Vec<u16>,
     },
     Char {
         data: Vec<u16>,

@@ -12,7 +12,7 @@ pub(in crate::catalog) fn infer(
     finish_fixed(
         entry,
         request,
-        output::fact(request.arguments.get(1)),
+        output::fact(request.arguments.first(), request.arguments.get(1)),
         validation::diagnostics(request),
     )
 }

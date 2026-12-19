@@ -1,6 +1,6 @@
 use runmat_types::{DynamicReason, ShapeFact, StorageFact, ValueFact, ValueKindFact};
 
-pub(super) fn fact(names: Option<&ValueFact>) -> ValueFact {
+pub(super) fn fact(target: Option<&ValueFact>, names: Option<&ValueFact>) -> ValueFact {
     let Some(names) = names else {
         return ValueFact::unknown(DynamicReason::RuntimeValue);
     };
@@ -12,5 +12,13 @@ pub(super) fn fact(names: Option<&ValueFact>) -> ValueFact {
         ValueKindFact::String | ValueKindFact::Cell(_) => (names.shape.clone(), StorageFact::Dense),
         _ => return ValueFact::unknown(DynamicReason::RuntimeValue),
     };
-    ValueFact::proven(ValueKindFact::Logical, shape, storage)
+    match target.map(|v| &v.kind) {
+        Some(ValueKindFact::Struct(_)) => ValueFact::proven(ValueKindFact::Logical, shape, storage),
+        Some(ValueKindFact::Unknown) | None if shape != ShapeFact::Scalar => ValueFact::proven(
+            ValueKindFact::Logical,
+            ShapeFact::Unknown,
+            StorageFact::Unknown,
+        ),
+        _ => ValueFact::scalar(ValueKindFact::Logical),
+    }
 }

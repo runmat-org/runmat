@@ -1,4 +1,4 @@
-//! `ClassName.empty` for the double, single and logical receivers.
+//! `ClassName.empty` for numeric, logical and temporal receivers.
 //! MATLAB reference: the double.empty, single.empty and logical.empty pages
 //! ("Create empty array of class ...") in the MATLAB documentation.
 use super::contract::{EMPTY_DESCRIPTOR, EMPTY_INTEGER_SIZE_INPUT, EMPTY_STATIC_EXTENSIONS};
@@ -107,4 +107,22 @@ class_empty_entry!(
     "Use `logical.empty` for a 0-by-0 logical array. Pass separate dimensions or a size vector to set the shape. At least one dimension must be zero.",
     "A = logical.empty(0, 1);",
     "assert(isempty(A)); assert(isequal(size(A), [0 1])); assert(islogical(A));"
+);
+class_empty_entry!(
+    DATETIME_EMPTY_CATALOG_ENTRY,
+    "datetime.empty",
+    super::inference::infer_datetime,
+    "Create an empty datetime array.",
+    "Use `datetime.empty` for a 0-by-0 array. Pass dimensions or a size vector with at least one zero to set the shape.",
+    "A = datetime.empty(0, 3);",
+    "assert(isempty(A)); assert(isequal(size(A), [0 3])); assert(isa(A, 'datetime'));"
+);
+class_empty_entry!(
+    DURATION_EMPTY_CATALOG_ENTRY,
+    "duration.empty",
+    super::inference::infer_duration,
+    "Create an empty duration array.",
+    "Use `duration.empty` for a 0-by-0 array. Pass dimensions or a size vector with at least one zero to set the shape.",
+    "A = duration.empty(0, 3);",
+    "assert(isempty(A)); assert(isequal(size(A), [0 3])); assert(isa(A, 'duration'));"
 );

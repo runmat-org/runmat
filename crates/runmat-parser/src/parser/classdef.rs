@@ -327,7 +327,7 @@ impl Parser {
         (end > start).then(|| self.input[start..end].trim().to_owned())
     }
 
-    fn parse_qualified_name(&mut self) -> Result<String, SyntaxError> {
+    pub(super) fn parse_qualified_name(&mut self) -> Result<String, SyntaxError> {
         let mut parts = Vec::new();
         parts.push(self.expect_ident()?);
         while self.consume(&Token::Dot) {

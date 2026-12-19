@@ -753,12 +753,13 @@ pub(in crate::builtins::table) fn parse_iso_datetime_to_datenum(token: &str) -> 
         "%Y-%m-%d %H:%M:%S%.f",
         "%Y/%m/%d %H:%M:%S%.f",
         "%m/%d/%Y %H:%M:%S%.f",
+        "%d-%b-%Y %H:%M:%S%.f",
     ] {
         if let Ok(value) = NaiveDateTime::parse_from_str(trimmed, format) {
             return Some(crate::builtins::datetime::datenum_from_naive(value));
         }
     }
-    for format in ["%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y"] {
+    for format in ["%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d-%b-%Y"] {
         if let Ok(date) = NaiveDate::parse_from_str(trimmed, format) {
             return Some(crate::builtins::datetime::datenum_from_naive(
                 date.and_time(NaiveTime::MIN),

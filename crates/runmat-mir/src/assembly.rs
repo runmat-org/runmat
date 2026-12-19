@@ -182,13 +182,17 @@ pub enum MirClassDefaultLiteral {
         cols: usize,
         elements: Vec<MirClassDefaultLiteral>,
     },
+    EmptyDatetime,
+    EmptyDuration,
 }
 
 impl PartialEq for MirClassDefaultLiteral {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Struct(a), Self::Struct(b)) => a == b,
-            (Self::EmptyMap, Self::EmptyMap) => true,
+            (Self::EmptyMap, Self::EmptyMap)
+            | (Self::EmptyDatetime, Self::EmptyDatetime)
+            | (Self::EmptyDuration, Self::EmptyDuration) => true,
             (Self::Num(left), Self::Num(right)) => left.to_bits() == right.to_bits(),
             (Self::Int(left), Self::Int(right)) => left == right,
             (Self::Bool(left), Self::Bool(right)) => left == right,

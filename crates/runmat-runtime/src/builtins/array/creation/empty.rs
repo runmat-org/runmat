@@ -198,6 +198,44 @@ async fn logical_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinRe
 }
 
 #[runtime_builtin(
+    name = "datetime.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty",
+    context = true
+)]
+async fn datetime_empty_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let data = Tensor::new(Vec::new(), parse_shape(&args).await?).map_err(internal_error)?;
+    crate::builtins::datetime::datetime_object_from_serial_tensor(
+        runtime.as_ref(),
+        data,
+        runmat_types::standard::DATETIME_DEFAULT_FORMAT,
+    )
+}
+
+#[runtime_builtin(
+    name = "duration.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty",
+    context = true
+)]
+async fn duration_empty_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let data = Tensor::new(Vec::new(), parse_shape(&args).await?).map_err(internal_error)?;
+    crate::builtins::duration::duration_object_from_days_tensor(
+        runtime.as_ref(),
+        data,
+        crate::builtins::duration::DEFAULT_DURATION_FORMAT,
+    )
+}
+
+#[runtime_builtin(
     name = "half.empty",
     binding_variant = "default",
     builtin_path = "crate::builtins::array::creation::empty",

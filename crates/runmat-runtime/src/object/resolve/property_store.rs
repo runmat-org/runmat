@@ -42,6 +42,14 @@ fn admit(
         return Err(crate::object::protocol::deferred_tall_member_error());
     }
     let selected = crate::class_registry::checked_receiver_projection(obj)?;
+    if selected.is_none()
+        && crate::builtins::introspection::input_parser::is_read_only_property(obj, field)
+    {
+        return Err(mex(
+            IDENT_PROPERTY_READ_ONLY,
+            &format!("{field} is read-only"),
+        ));
+    }
     // Solver options are value objects. Only slots supplied by the
     // constructor can be changed, and Solver identifies their fixed class.
     if selected.is_none()

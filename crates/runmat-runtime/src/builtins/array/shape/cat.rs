@@ -2063,6 +2063,7 @@ pub(crate) mod tests {
         )
         .unwrap_err();
         assert!(err.message().contains("dimension 1"));
+        assert_eq!(err.identifier(), Some("RunMat:catenate:dimensionMismatch"));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

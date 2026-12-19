@@ -28,11 +28,12 @@ pub(super) fn evaluate(
     }
 
     validation::ensure_matching_real_dimension(orientation, lhs, rhs)?;
-    if validation::has_empty_solve_dimension(orientation, lhs, rhs) {
+    if lhs.is_empty() || rhs.is_empty() {
         let (rows, cols) = validation::real_output_dimensions(orientation, lhs, rhs);
-        return Tensor::new(vec![0.0; rows * cols], vec![rows, cols]).map_err(|error| {
-            errors::internal(orientation, format!("{}: {error}", orientation.name()))
-        });
+        let data = validation::zero_solution(orientation, rows, cols)?;
+        return Tensor::new_with_dtype(data, vec![rows, cols], result_dtype(lhs, rhs)).map_err(
+            |error| errors::internal(orientation, format!("{}: {error}", orientation.name())),
+        );
     }
 
     let lhs_values = tensor::tensor_values_f64_cow(lhs);

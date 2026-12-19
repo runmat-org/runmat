@@ -295,7 +295,7 @@ mod tests {
     fn utf16_char_geometry_and_typed_missing_admission_are_explicit() {
         let array = block_on(convert_value(Value::String("A😀".into()))).expect("encode text");
         assert_eq!(array.dims, vec![1, 3]);
-        let MatData::Char { data } = array.data else {
+        let MatData::StringRow { data } = array.data else {
             panic!("text must become MAT char data");
         };
         assert_eq!(data, vec![0x0041, 0xd83d, 0xde00]);

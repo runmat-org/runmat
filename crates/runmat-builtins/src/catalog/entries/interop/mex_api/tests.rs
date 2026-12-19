@@ -138,7 +138,7 @@ fn build_inference_rejects_only_definitely_unconvertible_facts() {
 }
 
 #[test]
-fn mexext_is_a_one_string_result_without_compiler_capability() {
+fn mexext_is_a_one_character_row_without_compiler_capability() {
     let extension = infer(request(vec![], 1), &MEXEXT_CATALOG_ENTRY);
     assert!(
         extension.diagnostics.is_empty(),
@@ -146,7 +146,7 @@ fn mexext_is_a_one_string_result_without_compiler_capability() {
         extension.diagnostics
     );
     assert_eq!(extension.outputs.len(), 1);
-    assert_eq!(extension.outputs[0].kind, ValueKindFact::String);
+    assert_eq!(extension.outputs[0].kind, ValueKindFact::Character);
     assert!(!extension
         .capabilities
         .0

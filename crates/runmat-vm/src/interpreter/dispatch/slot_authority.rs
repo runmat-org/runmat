@@ -91,14 +91,9 @@ impl AssignmentSlotAuthority<'_> {
         } else if !lexical_assigned {
             true
         } else {
-            matches!(
-                (
-                crate::runtime::workspace::workspace_slot_assigned(slot),
-                crate::runtime::workspace::workspace_slot_name(slot),
-                self.var_names.get(&slot),
-                ),
-                (Some(false), Some(slot_name), Some(var_name)) if slot_name == *var_name
-            )
+            self.var_names.get(&slot).is_some_and(|name| {
+                crate::runtime::workspace::assignment_root_is_absent(slot, name)
+            })
         };
         if absent {
             if vars.get(slot).is_some() {

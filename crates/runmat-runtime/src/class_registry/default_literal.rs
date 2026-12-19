@@ -6,6 +6,27 @@
 
 use runmat_value::{CellArray, LogicalArray, StringArray, Tensor, Value};
 
+pub fn empty_datetime() -> crate::BuiltinResult<Value> {
+    crate::builtins::datetime::datetime_object_from_serial_tensor(
+        None,
+        empty_tensor()?,
+        runmat_types::standard::DATETIME_DEFAULT_FORMAT,
+    )
+}
+
+pub fn empty_duration() -> crate::BuiltinResult<Value> {
+    crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        empty_tensor()?,
+        crate::builtins::duration::DEFAULT_DURATION_FORMAT,
+    )
+}
+
+fn empty_tensor() -> crate::BuiltinResult<Tensor> {
+    Tensor::new(Vec::new(), vec![0, 0])
+        .map_err(|message| crate::build_runtime_error(message).build())
+}
+
 fn column_major<T: Clone>(rows: usize, cols: usize, row_major: &[T]) -> Vec<T> {
     let mut data = Vec::with_capacity(row_major.len());
     for col in 0..cols {

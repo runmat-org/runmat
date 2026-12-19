@@ -35,7 +35,24 @@ fn string_and_cell_collections_preserve_query_shape() {
         dims: vec![DimensionFact::Known(2), DimensionFact::Known(3)],
     };
     let strings = ValueFact::proven(ValueKindFact::String, shape.clone(), StorageFact::Dense);
-    assert_eq!(infer(vec![unknown(), strings]).outputs[0].shape, shape);
+    let target = ValueFact::scalar(ValueKindFact::Struct(runmat_types::StructFact::scalar(
+        Default::default(),
+        true,
+    )));
+    assert_eq!(
+        infer(vec![unknown(), strings.clone()]).outputs[0].shape,
+        ShapeFact::Unknown
+    );
+    assert_eq!(
+        infer(vec![
+            ValueFact::scalar(ValueKindFact::Logical),
+            strings.clone()
+        ])
+        .outputs[0]
+            .shape,
+        ShapeFact::Scalar
+    );
+    assert_eq!(infer(vec![target.clone(), strings]).outputs[0].shape, shape);
 
     let cells = ValueFact::proven(
         ValueKindFact::Cell(CellFact {
@@ -47,7 +64,7 @@ fn string_and_cell_collections_preserve_query_shape() {
         StorageFact::Dense,
     );
     assert_eq!(
-        infer(vec![unknown(), cells]).outputs[0].shape,
+        infer(vec![target, cells]).outputs[0].shape,
         ShapeFact::from(vec![Some(1), Some(4)])
     );
 }

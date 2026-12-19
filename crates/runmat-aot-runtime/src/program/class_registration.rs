@@ -53,6 +53,12 @@ fn native_default_value(
             .collect::<Result<Vec<_>, _>>()
     };
     Ok(match literal {
+        Literal::EmptyDatetime => {
+            runmat_runtime::class_registry::default_literal::empty_datetime()?
+        }
+        Literal::EmptyDuration => {
+            runmat_runtime::class_registry::default_literal::empty_duration()?
+        }
         Literal::EmptyMap => runmat_runtime::builtins::containers::map::empty_map_default()?,
         Literal::Struct(fields) => {
             let fields = fields

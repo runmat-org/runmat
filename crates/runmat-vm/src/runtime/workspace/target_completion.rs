@@ -16,9 +16,7 @@ use runmat_runtime::context::host_allocation::{
 };
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::workspace::WorkspaceName;
-use runmat_runtime::workspace::{
-    WorkspaceCompletionAction, WorkspaceCompletionSource, WorkspaceCompletionValue,
-};
+use runmat_runtime::workspace::{WorkspaceCompletionAction, WorkspaceCompletionSource};
 use runmat_runtime::RuntimeError;
 
 mod changes;
@@ -450,7 +448,27 @@ impl runmat_runtime::workspace::WorkspaceCompletionParticipant for PreparedTarge
     }
 }
 
-impl WorkspaceCompletionSource for PreparedTargetCompletion {
+struct TargetSource<'a> {
+    changes: &'a [changes::CompletionChange],
+    snapshot: &'a WorkspaceValueSnapshot,
+    values: crate::interpreter::vars::InterpreterVarsRead<'a>,
+}
+
+impl PreparedTargetCompletion {
+    pub(super) fn source(&self) -> impl WorkspaceCompletionSource + '_ {
+        let snapshot = self
+            .snapshot
+            .as_ref()
+            .expect("prepared completion snapshot");
+        TargetSource {
+            changes: &self.changes,
+            snapshot,
+            values: snapshot.vars.read(),
+        }
+    }
+}
+
+impl WorkspaceCompletionSource for TargetSource<'_> {
     fn len(&self) -> usize {
         self.changes.len()
     }
@@ -458,14 +476,14 @@ impl WorkspaceCompletionSource for PreparedTargetCompletion {
     fn action(&self, index: usize) -> Option<WorkspaceCompletionAction<'_>> {
         let change = self.changes.get(index)?;
         let name = change.name.as_str();
-        let snapshot = self.snapshot.as_ref()?;
+        let snapshot = self.snapshot;
         let slot = snapshot.names.get(name).copied();
         if let Some(target) = change.target.as_ref() {
             Some(WorkspaceCompletionAction::BindGlobal { name, target })
         } else if snapshot.assigned.contains(name) {
             Some(WorkspaceCompletionAction::AssignLocal {
                 name,
-                value: WorkspaceCompletionValue::Retained(snapshot.vars.retained_lease(slot?)?),
+                value: self.values.completion_value(slot?)?,
             })
         } else if change.previous_global {
             Some(WorkspaceCompletionAction::UnbindGlobal { name })

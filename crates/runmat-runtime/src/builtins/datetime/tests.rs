@@ -1100,6 +1100,23 @@ fn wide_integer_serials_are_rejected_before_lossy_conversion() {
         assert!(legacy_day.message().contains("supported serial-date range"));
     }
 
+    let mut bce = String::new();
+    text_parsing::write_serial_display(
+        &mut bce,
+        serial_for_date(-1, 1, 1),
+        &format_token_to_strftime("yyyy uuuu"),
+    )
+    .unwrap();
+    assert_eq!(bce, "0002 -0001");
+    // Shifting by whole Gregorian cycles preserves leap dates and weekdays.
+    for cycles in [-1_000_000_i64, 1_000_000] {
+        let serial = serial_for_date(2000, 2, 29) + (146097 * cycles) as f64 + 0.5;
+        let year = 2000 + 400 * cycles;
+        let mut rendered = String::new();
+        text_parsing::write_serial_display(&mut rendered, serial, "%Y-%m-%d %a %H:%M").unwrap();
+        let display_year = if year <= 0 { 1 - year } else { year };
+        assert_eq!(rendered, format!("{display_year}-02-29 Tue 12:00"));
+    }
     let extreme =
         naive_from_datenum(f64::MAX).expect_err("extreme finite serial must not wrap or panic");
     assert!(extreme.message().contains("outside the supported range"));
@@ -1107,6 +1124,18 @@ fn wide_integer_serials_are_rejected_before_lossy_conversion() {
 
 #[test]
 fn datetime_parses_text_and_converts_to_strings() {
+    let mixed = run_datetime(vec![Value::StringArray(
+        runmat_value::StringArray::new(
+            vec!["unknown".to_string(), "2000-01-01".to_string()],
+            vec![1, 2],
+        )
+        .unwrap(),
+    )]);
+    let serials = serials_from_datetime_value(&mixed).unwrap();
+    assert_eq!(serials.shape(), &[1, 2]);
+    let values = serials.materialize_f64();
+    assert!(values[0].is_nan());
+    assert_eq!(values[1], 730486.0);
     let value = run_datetime(vec![Value::String(
         "2024-03-14 09:26:53".to_string().into(),
     )]);

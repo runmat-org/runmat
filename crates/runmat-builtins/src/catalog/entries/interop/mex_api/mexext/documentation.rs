@@ -10,12 +10,12 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["mex", "mexcuda"],
     sections: &[
         BuiltinDocumentationSection { heading: "Result", paragraphs: &[
-            "The result is a host string scalar such as a supported native target's MEX suffix, with no leading period. It accepts no arguments. The exact suffix is selected by the shared MEX target table rather than guessed from the OS name.",
+            "The result is a character row vector such as a supported native target's MEX suffix, with no leading period. It accepts no arguments. The exact suffix is selected by the shared MEX target table rather than guessed from the OS name.",
             "Unsupported targets, including browser/Worker builds, report RunMat:MEX:UnsupportedTarget. The suffix alone does not imply that a compiler or a particular compiled module is available.",
         ] },
     ],
     examples: &[
-        BuiltinExample { id: "extension", title: "Inspect the native suffix", program: "extension = mexext();\nassert(isstring(extension));\nassert(strlength(extension) > 0);", display_output: None, compatibility: BuiltinExampleCompatibility::RunMat, harness: BuiltinExampleHarness::Native, fixture: BuiltinExampleFixture::None, requirements: NATIVE_TARGET, verification: BuiltinExampleVerification::Assertions { source: "assert(isstring(extension)); assert(strlength(extension) > 0);" } },
+        BuiltinExample { id: "extension", title: "Inspect the native suffix", program: "extension = mexext();\nassert(ischar(extension));\nassert(strlength(extension) > 0);", display_output: None, compatibility: BuiltinExampleCompatibility::RunMat, harness: BuiltinExampleHarness::Native, fixture: BuiltinExampleFixture::None, requirements: NATIVE_TARGET, verification: BuiltinExampleVerification::Assertions { source: "assert(isstring(extension)); assert(strlength(extension) > 0);" } },
     ],
     example_exemption: None,
     faqs: &[

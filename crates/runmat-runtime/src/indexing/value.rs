@@ -39,6 +39,7 @@ pub fn shape_borrowed(
         | Value::Cell(_)
         | Value::StructArray(_)
         | Value::ObjectArray(_)
+        | Value::ClassRef(_)
         | Value::Struct(_)
         | Value::Object(_)
         | Value::HandleObject(_)
@@ -104,6 +105,10 @@ pub fn read_with_plan_in_context(
         Value::LogicalArray(value) => logical::read(context, &value.data, plan),
         Value::CharArray(value) => character::read(context, &value, plan),
         Value::Cell(value) => read_cell(context, value, plan),
+        value @ Value::ClassRef(_) => match plan.indices.as_slice() {
+            [0] => Ok(value),
+            _ => Err(scalar::index_out_of_bounds()),
+        },
         Value::Struct(value) => read_scalar_struct(context, value, plan),
         Value::StructArray(value) => {
             super::structure::read_with_plan_in_context(context, &value, plan)

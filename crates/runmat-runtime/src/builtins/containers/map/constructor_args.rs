@@ -25,7 +25,16 @@ pub(super) async fn parse_constructor_args(
     let mut keys_input: Option<Value> = None;
     let mut values_input: Option<Value> = None;
 
-    if index < args.len() && keyword_of(&args[index])?.is_none() {
+    // Name=value syntax reaches this boundary as a text key and its value.
+    // Reserve only the documented constructor options in the first position.
+    let option_first = match args.first() {
+        Some(key) => matches!(
+            keyword_of(key)?.as_deref(),
+            Some("keytype" | "valuetype" | "uniformvalues")
+        ),
+        None => false,
+    };
+    if !args.is_empty() && !option_first {
         if args.len() < 2 {
             return Err(map_error(
                 "containers.Map: constructor requires both keys and values when either is provided.",

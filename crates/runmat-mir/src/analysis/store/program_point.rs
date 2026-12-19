@@ -70,7 +70,19 @@ pub(crate) mod wire {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::collections::HashMap;
 
-    type WireLocal = (ProgramFunctionId, u32, AssignmentFact, Option<u32>);
+    // Schema 10 shortens the assignment repeated for each local at each
+    // program point. Accept schema 9 names so admission can report stale data.
+    #[derive(Serialize, Deserialize)]
+    enum WireAssignment {
+        #[serde(rename = "u", alias = "unassigned")]
+        Unassigned,
+        #[serde(rename = "m", alias = "maybe_assigned")]
+        Maybe,
+        #[serde(rename = "d", alias = "definitely_assigned")]
+        Definite,
+    }
+
+    type WireLocal = (ProgramFunctionId, u32, WireAssignment, Option<u32>);
 
     #[derive(Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -128,7 +140,11 @@ pub(crate) mod wire {
                 locals.push((
                     local.value.function,
                     local.value.local,
-                    local.assignment,
+                    match local.assignment {
+                        AssignmentFact::Unassigned => WireAssignment::Unassigned,
+                        AssignmentFact::MaybeAssigned => WireAssignment::Maybe,
+                        AssignmentFact::DefinitelyAssigned => WireAssignment::Definite,
+                    },
                     fact,
                 ));
             }
@@ -183,7 +199,11 @@ pub(crate) mod wire {
                         };
                         Ok(ProgramLocalFact {
                             value: RegionValueId { function, local },
-                            assignment,
+                            assignment: match assignment {
+                                WireAssignment::Unassigned => AssignmentFact::Unassigned,
+                                WireAssignment::Maybe => AssignmentFact::MaybeAssigned,
+                                WireAssignment::Definite => AssignmentFact::DefinitelyAssigned,
+                            },
                             fact,
                         })
                     })

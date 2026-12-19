@@ -2268,7 +2268,7 @@ fn execute_request_supports_command_syntax_rewrites_through_semantic_pipeline() 
     let outcome = block_on(session.execute_request(abi::ExecutionRequest {
         source: abi::SourceInput::Text {
             name: "command-syntax-semantic.m".into(),
-            text: "hold on; h = true; axis off;".to_string(),
+            text: "mean rev\nassert(ans == 111); hold on; h = true; axis off;".to_string(),
         },
         compatibility: CompatMode::Matlab,
         host_policy: abi::HostExecutionPolicy::default(),
@@ -4755,6 +4755,9 @@ fn execute_path_request_applies_property_default_initializers() {
 classdef Sum
   properties
     x = 4
+    start datetime
+    finish datetime
+    elapsed duration
   end
   properties(Static)
     y = 6
@@ -4773,6 +4776,9 @@ end
     std::fs::write(
         tmp.path().join("main.m"),
         "s = Sum([1 2]); a = s.x; b = Sum.y; c = Sum.k;
+         assert(isdatetime(s.start) && isdatetime(s.finish) && isduration(s.elapsed));
+         assert(isempty(s.start) && isempty(s.finish) && isempty(s.elapsed));
+         assert(any(strcmp(fieldnames(s),'start')));
          assert(isa(s,'Sum') && sum([1 2]) == 3 && isa(feval('Sum',[1 2]),'Sum'));",
     )
     .expect("write script source");
@@ -9160,7 +9166,7 @@ roots = ["."]
 fn execute_outcome_qualified_package_function_call_resolves_from_source_roots() {
     let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    std::fs::create_dir_all(tmp.path().join("+pkg")).expect("create package dir");
+    std::fs::create_dir_all(tmp.path().join("+pkg/+sub/+ops")).expect("create package dir");
     std::fs::write(
         tmp.path().join("runmat.toml"),
         r#"
@@ -9173,11 +9179,16 @@ roots = ["."]
     )
     .expect("write manifest");
     std::fs::write(
-        tmp.path().join("+pkg/foo.m"),
+        tmp.path().join("+pkg/+sub/+ops/foo.m"),
         "function y = foo(); y = 42; end",
     )
     .expect("write package function");
-    std::fs::write(tmp.path().join("main.m"), "r = pkg.foo();").expect("write main source");
+    std::fs::write(tmp.path().join("Qualified.m"), "classdef Qualified\nmethods\nfunction y = pkg.sub.ops.foo(varargin)\ny = varargin{2}+1;\nend\nend\nend\n").expect("write qualified method");
+    std::fs::write(
+        tmp.path().join("main.m"),
+        "r = pkg.sub.ops.foo(); obj = Qualified(); assert(pkg.sub.ops.foo(obj,7) == 8);",
+    )
+    .expect("write main source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let _cwd = push_cwd(tmp.path());
@@ -10004,7 +10015,16 @@ fn indexed_deletion_uses_semantic_vm() {
 #[test]
 fn cell_brace_empty_assignment_is_not_deletion_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "C = {1, 2}; C{1} = []; y = C{2};";
+    let source = r#"
+        C = {1, 2}; C{1} = []; y = C{2};
+        box.rows = cell(0,1);
+        box.rows{1,1} = 3;
+        saved = box;
+        key = 'rows';
+        box.(key){2,1} = [];
+        box.rows{1,2} = 4;
+        assert(isequal(box.rows, {3,4;[],[]}) && isequal(saved.rows,{3}));
+    "#;
     let prepared = session
         .compile_input(source)
         .expect("compile cell brace empty assignment");
@@ -12521,6 +12541,13 @@ fn run_executes_script_file_in_current_workspace() {
         temp.path().join("worker.m"),
         r#"
         generated = local_double(seed);
+        fresh.value = generated;
+        fresh.other = seed;
+        captured = evalc('disp(fresh.other)');
+        assert(~isempty(captured));
+        prior.added = fresh.value;
+        items{1} = fresh.other;
+        assert(prior.original == seed && prior.added == generated && items{1} == seed);
 
         function out = local_double(x)
             out = x * 2;
@@ -12535,8 +12562,16 @@ fn run_executes_script_file_in_current_workspace() {
         &mut session,
         r#"
         seed = 21;
+        prior = struct('original', seed);
         run('worker');
         after_run = generated + 1;
+        check_child();
+        function check_child()
+            seed = 8;
+            prior = struct('original', seed);
+            run('worker');
+            assert(prior.original == 8 && prior.added == 16);
+        end
     "#,
     )
     .expect("run script succeeds");
@@ -13964,7 +13999,7 @@ end
             "m = mc.MethodList; mk = class(m);\n",
             "hasArea = any(strcmp({m.Name}, 'computeArea'));\n",
             "e = mc.EventList; ek = class(e); en = e(1).Name;\n",
-            "sup = mc.SuperclassList; sn = sup.Name;\n",
+            "sup = mc.SuperclassList; sn = sup.Name; assert(strcmp(mc.SuperclassList(1).Name,sn));\n",
             "em = mc.EnumerationMemberList; ee = isempty(em);\n",
         ),
     )

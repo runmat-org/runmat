@@ -12,9 +12,9 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         "`fieldnames(S)` returns an N-by-1 cell array of character rows. A scalar structure retains insertion order and comparisons remain case-sensitive.",
         "Structure arrays retain one ordered field schema across every element. Empty scalar structures return a 0-by-1 cell array; empty structure arrays retain and report their declared field schema.",
     ] },
-    BuiltinDocumentationSection { heading: "Object-family extension", paragraphs: &[
+    BuiltinDocumentationSection { heading: "Object properties", paragraphs: &[
         "In RunMat compatibility mode, value objects, handle objects, and listeners expose the property metadata currently represented by the runtime. Class-declared nonstatic properties, inherited properties, dynamic instance properties, and valid handle-target metadata are merged into a deterministic result.",
-        "Object-family introspection is a RunMat extension rather than a claim of complete MATLAB object-property policy. MATLAB compatibility mode rejects these object inputs before inspecting them.",
+        "In MATLAB compatibility mode, fieldnames lists public, visible properties of value and handle objects using the same rules as properties.",
     ] },
     BuiltinDocumentationSection { heading: "Residency and execution", paragraphs: &[
         "`fieldnames` reads host-side metadata only. Values nested in a structure or object are not evaluated or gathered, so resident tensor handles remain owned by their provider. The operation launches no accelerator kernel and is a fusion boundary.",
@@ -25,7 +25,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[
     BuiltinDocumentationFaq { question: "What does fieldnames return?", answer: "An N-by-1 cell array whose elements are character-row field names." },
     BuiltinDocumentationFaq { question: "Are field names sorted?", answer: "Scalar structures and structure arrays retain field insertion order. Supported object families use deterministic property ordering." },
     BuiltinDocumentationFaq { question: "Can fieldnames inspect structure arrays?", answer: "Yes. It returns the array's ordered field schema, including the retained schema of an empty structure array. Ordinary cell arrays remain cells even when their elements are structures." },
-    BuiltinDocumentationFaq { question: "Can fieldnames inspect objects?", answer: "RunMat compatibility mode supports the currently represented value, handle, and listener properties as an explicit extension. MATLAB compatibility mode rejects that extension." },
+    BuiltinDocumentationFaq { question: "Can fieldnames inspect objects?", answer: "Both modes support value and handle objects. RunMat mode also exposes dynamic storage and listener metadata." },
     BuiltinDocumentationFaq { question: "Does fieldnames gather GPU data?", answer: "No. It inspects metadata and leaves nested provider-resident values untouched." },
     BuiltinDocumentationFaq { question: "Are unsupported inputs converted?", answer: "No. Numeric, logical, text, and resident array inputs reject without conversion." },
 ];

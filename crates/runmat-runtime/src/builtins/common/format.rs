@@ -435,6 +435,21 @@ fn apply_format_spec(
             let value = cursor.next()?;
             consumed += 1;
             match value {
+                // MATLAB signed decimal conversion has a signed 64-bit limit
+                // for integer inputs. Native formatting keeps the exact digits.
+                Value::Int(IntValue::U64(n))
+                    if n > i64::MAX as u64
+                        && !crate::compatibility::runmat_extensions_enabled() =>
+                {
+                    format_float(
+                        n as f64,
+                        FloatStyle::ExponentLower,
+                        flags,
+                        width,
+                        precision,
+                        flags.alternate,
+                    )
+                }
                 // An incompatible finite floating value cannot use an integer
                 // conversion without losing information; preserve formatting
                 // flags and use the documented conversion-override path.
@@ -466,8 +481,29 @@ fn apply_format_spec(
         FormatConversion::UnsignedDecimal => {
             let value = cursor.next()?;
             consumed += 1;
-            let uint_value = value_to_u128(&value)?;
-            format_unsigned(uint_value, 10, flags, width, precision, false, false)
+            match value {
+                Value::Num(n)
+                    if n.is_finite() && (n < 0.0 || n.fract() != 0.0 || n >= u128::MAX as f64) =>
+                {
+                    format_float(
+                        n,
+                        FloatStyle::ExponentLower,
+                        flags,
+                        width,
+                        precision,
+                        flags.alternate,
+                    )
+                }
+                value => format_unsigned(
+                    value_to_u128(&value)?,
+                    10,
+                    flags,
+                    width,
+                    precision,
+                    false,
+                    false,
+                ),
+            }
         }
         FormatConversion::Octal => {
             let value = cursor.next()?;
@@ -1366,7 +1402,15 @@ mod tests {
     }
 
     #[test]
-    fn signed_decimal_does_not_truncate_or_clamp_incompatible_floating_values() {
+    fn decimal_does_not_truncate_or_clamp_incompatible_floating_values() {
+        assert_eq!(
+            format_variadic("%u", &[Value::Num(-1.0)]).unwrap(),
+            "-1.000000e+00"
+        );
+        assert_eq!(
+            format_variadic("%u", &[Value::Num(2.5)]).unwrap(),
+            "2.500000e+00"
+        );
         assert_eq!(
             format_variadic("%d", &[Value::Num(2.5)]).unwrap(),
             "2.500000e+00"
@@ -1387,6 +1431,27 @@ mod tests {
         assert_eq!(
             format_variadic("%d", &[Value::Int(IntValue::I64(i64::MAX))]).unwrap(),
             i64::MAX.to_string()
+        );
+        let large = Value::Int(IntValue::U64(u64::MAX));
+        {
+            let _native = crate::compatibility::push_runmat_extensions_enabled(true);
+            assert_eq!(
+                format_variadic("%d", std::slice::from_ref(&large)).unwrap(),
+                u64::MAX.to_string()
+            );
+        }
+        let _mode = crate::compatibility::push_runmat_extensions_enabled(false);
+        assert_eq!(
+            format_variadic(
+                "%d %d %u",
+                &[
+                    Value::Int(IntValue::U64(i64::MAX as u64)),
+                    large.clone(),
+                    large
+                ]
+            )
+            .unwrap(),
+            "9223372036854775807 1.844674e+19 18446744073709551615"
         );
         assert_eq!(
             format_variadic("%+012.1d", &[Value::Num(2.5)]).unwrap(),

@@ -5,6 +5,7 @@ use super::super::super::format::{
     MI_INT64, MI_INT8, MI_MATRIX, MI_SINGLE, MI_UINT16, MI_UINT32, MI_UINT64, MI_UINT8, MI_UTF16,
 };
 use super::super::load_error;
+use super::TextEncoding;
 use super::{
     bytes_to_string, decode_char_codes, decode_index_values, decode_numeric_values,
     ensure_data_width, read_tagged, Endian, TaggedData,
@@ -18,7 +19,11 @@ pub(super) struct ParsedMatrix {
     pub(super) array: MatArray,
 }
 
-pub(super) fn parse_matrix(buffer: &[u8], endian: Endian) -> BuiltinResult<ParsedMatrix> {
+pub(super) fn parse_matrix(
+    buffer: &[u8],
+    endian: Endian,
+    text: TextEncoding,
+) -> BuiltinResult<ParsedMatrix> {
     let mut cursor = Cursor::new(buffer);
 
     let flags = read_tagged(&mut cursor, false, endian)?
@@ -97,11 +102,18 @@ pub(super) fn parse_matrix(buffer: &[u8], endian: Endian) -> BuiltinResult<Parse
         | MatClass::Int64
         | MatClass::UInt64 => parse_numeric_array(&mut cursor, class, dims, has_imag, endian)?,
         MatClass::Logical => parse_logical_array(&mut cursor, dims, endian)?,
-        MatClass::Char => parse_char_array(&mut cursor, dims, endian)?,
-        MatClass::Cell => parse_cell_array(&mut cursor, dims, endian)?,
-        MatClass::Struct => parse_struct(&mut cursor, dims, endian)?,
-        MatClass::Object => parse_object(&mut cursor, dims, endian)?,
-        MatClass::Sparse => parse_sparse_array(&mut cursor, dims, has_imag, is_logical, endian)?,
+        MatClass::Char => parse_char_array(&mut cursor, dims, endian, text)?,
+        MatClass::Cell => parse_cell_array(&mut cursor, dims, endian, text)?,
+        MatClass::Struct => parse_struct(&mut cursor, dims, endian, text)?,
+        MatClass::Object => parse_object(&mut cursor, dims, endian, text)?,
+        MatClass::Sparse => parse_sparse_array(
+            &mut cursor,
+            dims,
+            has_imag,
+            is_logical,
+            endian,
+            endian.read_u32(&flags.data[4..8]) as usize,
+        )?,
     };
 
     Ok(ParsedMatrix { name, array })
@@ -290,6 +302,7 @@ fn parse_char_array(
     cursor: &mut Cursor<&[u8]>,
     dims: Vec<usize>,
     endian: Endian,
+    text: TextEncoding,
 ) -> BuiltinResult<MatArray> {
     let elem = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: character array missing data block"))?;
@@ -297,7 +310,13 @@ fn parse_char_array(
     Ok(MatArray {
         class: MatClass::Char,
         dims,
-        data: MatData::Char { data },
+        data: if matches!(text, TextEncoding::Legacy)
+            || (matches!(text, TextEncoding::Tagged) && elem.data_type == MI_UTF16)
+        {
+            MatData::StringRow { data }
+        } else {
+            MatData::Char { data }
+        },
     })
 }
 
@@ -305,6 +324,7 @@ fn parse_cell_array(
     cursor: &mut Cursor<&[u8]>,
     dims: Vec<usize>,
     endian: Endian,
+    text: TextEncoding,
 ) -> BuiltinResult<MatArray> {
     let total = shape_elements(&dims)?;
     ensure_remaining_element_headers(cursor, total)?;
@@ -322,7 +342,7 @@ fn parse_cell_array(
         if elem.data_type != MI_MATRIX {
             return Err(load_error("load: cell elements must be matrices"));
         }
-        let parsed = parse_matrix(&elem.data, endian)?;
+        let parsed = parse_matrix(&elem.data, endian, text)?;
         elements.push(parsed.array);
     }
     Ok(MatArray {
@@ -336,8 +356,9 @@ fn parse_struct(
     cursor: &mut Cursor<&[u8]>,
     dims: Vec<usize>,
     endian: Endian,
+    text: TextEncoding,
 ) -> BuiltinResult<MatArray> {
-    let (field_names, field_values) = parse_fields(cursor, &dims, endian)?;
+    let (field_names, field_values) = parse_fields(cursor, &dims, endian, text)?;
     Ok(MatArray {
         class: MatClass::Struct,
         dims,
@@ -352,6 +373,7 @@ fn parse_object(
     cursor: &mut Cursor<&[u8]>,
     dims: Vec<usize>,
     endian: Endian,
+    text: TextEncoding,
 ) -> BuiltinResult<MatArray> {
     let class = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: object missing class name"))?;
@@ -364,7 +386,7 @@ fn parse_object(
     if class_name.is_empty() {
         return Err(load_error("load: object class name is empty"));
     }
-    let (field_names, field_values) = parse_fields(cursor, &dims, endian)?;
+    let (field_names, field_values) = parse_fields(cursor, &dims, endian, text)?;
     Ok(MatArray {
         class: MatClass::Object,
         dims,
@@ -380,6 +402,7 @@ fn parse_fields(
     cursor: &mut Cursor<&[u8]>,
     dims: &[usize],
     endian: Endian,
+    text: TextEncoding,
 ) -> BuiltinResult<(Vec<String>, Vec<MatArray>)> {
     let element_count = shape_elements(dims)?;
     let len_elem = read_tagged(cursor, false, endian)?
@@ -434,7 +457,7 @@ fn parse_fields(
         if elem.data_type != MI_MATRIX {
             return Err(load_error("load: struct fields must be matrices"));
         }
-        let parsed = parse_matrix(&elem.data, endian)?;
+        let parsed = parse_matrix(&elem.data, endian, text)?;
         field_values.push(Some(parsed.array));
     }
     let mut field_major = Vec::new();
@@ -503,6 +526,7 @@ fn parse_sparse_array(
     has_imag: bool,
     logical: bool,
     endian: Endian,
+    capacity: usize,
 ) -> BuiltinResult<MatArray> {
     if has_imag {
         return Err(load_error(
@@ -514,7 +538,7 @@ fn parse_sparse_array(
 
     let ir_elem = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: sparse array missing row indices"))?;
-    let row_indices = decode_index_values(&ir_elem, endian, "sparse row indices")?;
+    let mut row_indices = decode_index_values(&ir_elem, endian, "sparse row indices")?;
 
     let jc_elem = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: sparse array missing column pointers"))?;
@@ -522,7 +546,7 @@ fn parse_sparse_array(
 
     let real_elem = read_tagged(cursor, false, endian)?
         .ok_or_else(|| load_error("load: sparse array missing values"))?;
-    let values = match decode_sparse_integer_storage(&real_elem, endian)? {
+    let mut values = match decode_sparse_integer_storage(&real_elem, endian)? {
         Some(storage) => NumericStorage::from(storage),
         None if real_elem.data_type == MI_SINGLE => NumericStorage::F32(
             decode_numeric_values(&real_elem, endian)?
@@ -532,6 +556,26 @@ fn parse_sparse_array(
         ),
         None => NumericStorage::F64(decode_numeric_values(&real_elem, endian)?),
     };
+
+    // The final CSC pointer counts stored entries. Either buffer can
+    // contain unused slots up to nzmax, independently of the other.
+    if col_ptrs.len() != cols.saturating_add(1)
+        || col_ptrs.first() != Some(&0)
+        || col_ptrs.windows(2).any(|pair| pair[0] > pair[1])
+    {
+        return Err(load_error("load: invalid sparse column pointers"));
+    }
+    let used = col_ptrs[cols];
+    if [row_indices.len(), values.len()]
+        .into_iter()
+        .any(|len| len < used || (len > used && len > capacity))
+    {
+        return Err(load_error(
+            "load: sparse storage does not match column pointers and capacity",
+        ));
+    }
+    row_indices.truncate(used);
+    values.resize_zeroed(used);
 
     Ok(MatArray {
         class: MatClass::Sparse,

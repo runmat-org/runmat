@@ -979,6 +979,12 @@ fn property_default_value(
             .collect::<Result<Vec<_>, _>>()
     };
     Ok(match literal {
+        PropertyDefaultLiteral::EmptyDatetime => {
+            runmat_runtime::class_registry::default_literal::empty_datetime()?
+        }
+        PropertyDefaultLiteral::EmptyDuration => {
+            runmat_runtime::class_registry::default_literal::empty_duration()?
+        }
         PropertyDefaultLiteral::EmptyMap => {
             runmat_runtime::builtins::containers::map::empty_map_default()?
         }

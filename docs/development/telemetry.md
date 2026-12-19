@@ -157,7 +157,9 @@ HTTP requests include the ingestion key in the `x-telemetry-key` header when one
 
 ## Opt Out
 
-Use the persisted runtime configuration to disable CLI telemetry:
+Pass `--no-telemetry` to disable product telemetry for one CLI invocation. To disable it for processes launched from your shell, set `DO_NOT_TRACK=1`, `RUNMAT_TELEMETRY=0` or `RUNMAT_RUNTIME__TELEMETRY__ENABLED=false`. These settings prevent creation of a new telemetry ID and leave any existing ID in place.
+
+To disable telemetry across sessions, add this setting to your configuration file.
 
 ```toml
 [runtime.telemetry]

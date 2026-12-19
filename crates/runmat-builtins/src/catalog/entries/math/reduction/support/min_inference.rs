@@ -52,7 +52,8 @@ pub(crate) fn admitted_min_pairwise_options(
 
 fn min_literal_control(literal: &LiteralValue) -> Option<LiteralReductionControl> {
     Some(match MinControl::from_literal(literal)? {
-        MinControl::All | MinControl::Linear => LiteralReductionControl::All,
+        MinControl::All => LiteralReductionControl::All,
+        MinControl::Linear => LiteralReductionControl::LinearIndex,
         MinControl::Missing(_) => LiteralReductionControl::Missing,
         MinControl::ComparisonMethod => LiteralReductionControl::RequiresRuntimeValue,
     })

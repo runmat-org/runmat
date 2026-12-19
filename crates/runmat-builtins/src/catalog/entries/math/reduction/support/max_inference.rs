@@ -71,7 +71,8 @@ pub(crate) fn admitted_max_pairwise_options(
 
 fn max_literal_control(literal: &LiteralValue) -> Option<LiteralReductionControl> {
     Some(match MaxControl::from_literal(literal)? {
-        MaxControl::All | MaxControl::Linear => LiteralReductionControl::All,
+        MaxControl::All => LiteralReductionControl::All,
+        MaxControl::Linear => LiteralReductionControl::LinearIndex,
         MaxControl::Missing(_) => LiteralReductionControl::Missing,
         MaxControl::ComparisonMethod => LiteralReductionControl::RequiresRuntimeValue,
     })

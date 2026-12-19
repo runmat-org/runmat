@@ -64,7 +64,7 @@ pub struct PreparedSequenceEndpoint {
     spec: SequenceEndpointSpec,
     cardinality: usize,
     fixed_plan: Option<crate::indexing::plan::IndexPlan>,
-    fixed_cell_positions: Option<runmat_value::ExactArrayStorage<usize>>,
+    fixed_cell_destination: Option<crate::object::cell::CellDestination>,
     _retained_roots: RootedValueLease,
     _source_roots: RootedValueLease,
 }
@@ -129,7 +129,7 @@ impl PreparedSequenceEndpoint {
                 .map_err(|error| error.into_runtime_error())?,
         };
         let mut fixed_plan = None;
-        let mut fixed_cell_positions = None;
+        let mut fixed_cell_destination = None;
         let cardinality = match &spec {
             SequenceEndpointSpec::Member(member) => {
                 if let Some(prepared) = &prepared {
@@ -184,11 +184,9 @@ impl PreparedSequenceEndpoint {
                             "Brace assignment requires a cell array",
                         ));
                     };
-                    fixed_cell_positions = Some(
-                        crate::object::cell::resolve_cell_assignment_components_in_context(
-                            context, cell, indices,
-                        )?,
-                    );
+                    fixed_cell_destination = Some(crate::object::cell::CellDestination::prepare(
+                        context, cell, indices,
+                    )?);
                 }
                 1
             }
@@ -198,7 +196,7 @@ impl PreparedSequenceEndpoint {
             spec,
             cardinality,
             fixed_plan,
-            fixed_cell_positions,
+            fixed_cell_destination,
             _retained_roots: retained_roots,
             _source_roots: _base,
         })
@@ -265,7 +263,7 @@ impl PreparedSequenceEndpoint {
             spec,
             cardinality,
             fixed_plan,
-            fixed_cell_positions,
+            fixed_cell_destination,
             _retained_roots,
             _source_roots,
         } = self;
@@ -331,39 +329,19 @@ impl PreparedSequenceEndpoint {
                                 "Brace assignment requires a cell array",
                             ));
                         };
-                        let positions = fixed_cell_positions.ok_or_else(|| {
+                        let destination = fixed_cell_destination.ok_or_else(|| {
                             semantic_error(
                                 "PreparedDestinationState",
                                 "fixed cell assignment lost its validated positions",
                             )
                         })?;
                         let sequence = crate::call::arguments::adapt_legacy_builtin_result(rhs)?;
-                        let value = match sequence.kind() {
-                            runmat_value::ValueSequenceKind::Single => {
-                                let value = sequence.as_slice().first().ok_or_else(|| {
-                                    semantic_error(
-                                        "CellAssignmentArityMismatch",
-                                        "single cell assignment value is missing",
-                                    )
-                                })?;
-                                crate::object::cell::assign_cell_value_scalar_in_context(
-                                    context,
-                                    cell,
-                                    &positions,
-                                    value,
-                                    runmat_gc::gc_record_write,
-                                )?
-                            }
-                            runmat_value::ValueSequenceKind::CommaSeparated => {
-                                crate::object::cell::assign_cell_value_multi_in_context(
-                                    context,
-                                    cell,
-                                    &positions,
-                                    sequence.as_slice(),
-                                    runmat_gc::gc_record_write,
-                                )?
-                            }
-                        };
+                        let value = destination.assign(
+                            context,
+                            cell,
+                            sequence.as_slice(),
+                            sequence.kind() == runmat_value::ValueSequenceKind::Single,
+                        )?;
                         RootedValue::in_optional_context(value, context)
                     }
                 }

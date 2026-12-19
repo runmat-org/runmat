@@ -193,7 +193,7 @@ impl LegacyDatestrFormat {
         let mut has_time = false;
         for &serial in serials {
             if serial.is_finite() {
-                let time = clock_from_serial(serial)?.time();
+                let time = display_clock(serial)?.0.time();
                 has_time = time.hour() != 0
                     || time.minute() != 0
                     || time.second() != 0
@@ -222,7 +222,8 @@ impl LegacyDatestrFormat {
             }
             .to_string());
         }
-        let naive = clock_from_serial(serial)?;
+        let (naive, offset) = display_clock(serial)?;
+        let year = i64::from(naive.year()) + offset;
         let Self::Explicit {
             tokens,
             twelve_hour,
@@ -233,8 +234,8 @@ impl LegacyDatestrFormat {
         let mut out = String::with_capacity(tokens.len().saturating_mul(4));
         for token in tokens {
             match token {
-                Token::Year4 => out.push_str(&naive.format("%Y").to_string()),
-                Token::Year2 => out.push_str(&naive.format("%y").to_string()),
+                Token::Year4 => out.push_str(&format!("{:04}", year.rem_euclid(10000))),
+                Token::Year2 => out.push_str(&format!("{:02}", year.rem_euclid(100))),
                 Token::MonthFull => out.push_str(&naive.format("%B").to_string()),
                 Token::MonthShort => out.push_str(&naive.format("%b").to_string()),
                 Token::MonthNumber => out.push_str(&naive.format("%m").to_string()),

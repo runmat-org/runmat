@@ -238,6 +238,15 @@ Each declaration can specify, in order:
 - a brace-enclosed list of **validators** like `{mustBePositive}`,
 - and a **default value** with `= value`, which also makes the argument optional.
 
+For a name-value argument, declare a field such as `options.Scale = 1` in the
+`arguments` block of a function named `scale(x, options)`. Calling `scale(x)`
+uses the default. Calling `scale(x, Scale=2)` sets `options.Scale` to 2.
+
+A default can call a function. RunMat evaluates `x = nextValue()` each time
+the caller omits `x`. To enforce a custom rule, declare `x {mustBeSmall}` and
+define `mustBeSmall(x)` as a local function or a separate function on the path.
+Raise an error in the validator if the value fails the rule.
+
 Validation failures raise specific identifiers you can catch — for example a size
 mismatch raises `RunMat:ArgumentValidationSize`:
 
@@ -273,7 +282,7 @@ checked(1)    % error: RunMat:NotEnoughInputs
 ## Command syntax
 
 When you call a function with bare words instead of parentheses, RunMat parses each word
-as a string argument. These two calls are equivalent:
+as a character vector. These two calls are equivalent:
 
 ```matlab
 disp hello       % command syntax
@@ -289,8 +298,6 @@ need to pass computed values rather than literal words.
   call the function by name to run it.
 - Variables created dynamically by `eval` are not statically visible to code compiled
   later in the same scope. Prefer ordinary assignment when you can.
-- `arguments` blocks support size, class, default, and the common `mustBe*` validators;
-  more elaborate MATLAB validation forms may not all be available yet.
 
 For how functions fit into RunMat's broader MATLAB compatibility, see
 [MATLAB Language Compatability](/docs/runtime/matlab-compatibility). For how calls

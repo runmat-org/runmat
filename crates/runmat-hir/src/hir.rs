@@ -378,7 +378,7 @@ impl HirExpr {
                     && !matches!(&call.callee, HirCallableRef::Builtin(builtin)
                         if runmat_builtins::suppresses_auto_output(builtin.0.as_str()))
             }
-            HirExprKind::CommandCall(_) => false,
+            HirExprKind::CommandCall(call) => call.emits_statement_output(),
             _ => true,
         }
     }
@@ -541,6 +541,26 @@ impl HirCallableRef {
 pub struct HirCommandCall {
     pub command: HirCallableRef,
     pub args: Vec<CommandArgument>,
+}
+
+/// The build tool command name; its bare statement form takes no words.
+pub(crate) const BUILD_TOOL_NAME: &str = "buildtool";
+
+impl HirCommandCall {
+    pub fn emits_statement_output(&self) -> bool {
+        match &self.command {
+            // Only the unbound foreground command has no result. A local
+            // function with the same name retains its own output contract.
+            HirCallableRef::Unresolved(name) if matches!(name.0.as_slice(), [word] if word.0 == BUILD_TOOL_NAME) => {
+                false
+            }
+            HirCallableRef::Builtin(builtin) => {
+                !runmat_builtins::builtin_declares_zero_outputs(&builtin.0)
+                    && !runmat_builtins::suppresses_auto_output(&builtin.0)
+            }
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]

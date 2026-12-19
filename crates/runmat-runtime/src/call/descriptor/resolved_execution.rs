@@ -303,6 +303,17 @@ async fn invoke_external(
     requested_outputs: usize,
     input_callsite: Option<crate::callsite::CallsiteInfo>,
 ) -> Result<Option<RootedValueSequence>, RuntimeError> {
+    if let Some(output) = crate::dispatcher::try_package_overload(
+        &display_name,
+        &args,
+        requested_outputs,
+        runtime,
+        input_callsite.clone(),
+    )
+    .await?
+    {
+        return Ok(Some(output));
+    }
     let call = crate::user_functions::ExternalFunctionCall {
         function: function.0,
         display_name,

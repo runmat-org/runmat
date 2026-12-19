@@ -5226,6 +5226,24 @@ fn analysis_store_wire_form_interns_program_point_facts() {
         serde_json::from_slice(&bytes).expect("decode analysis store");
     assert_eq!(decoded, store);
     let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let mut legacy = wire.clone();
+    for point in legacy["program_points"]["points"].as_array_mut().unwrap() {
+        for local in point["locals"].as_array_mut().unwrap() {
+            local[2] = match local[2].as_str().unwrap() {
+                "u" => "unassigned",
+                "m" => "maybe_assigned",
+                "d" => "definitely_assigned",
+                other => panic!("unexpected assignment tag {other}"),
+            }
+            .into();
+        }
+    }
+    assert!(serde_json::to_vec(&legacy).unwrap().len() > bytes.len());
+    legacy["revision"]["schema_version"] = 9.into();
+    let mut previous: runmat_mir::analysis::AnalysisStore = serde_json::from_value(legacy).unwrap();
+    assert!(previous.revision.validate_current().is_err());
+    previous.revision.schema_version = store.revision.schema_version;
+    assert_eq!(previous, store);
     let facts = wire["program_points"]["facts"].as_array().unwrap();
     let locals: usize = store.program_points.iter().map(|p| p.locals.len()).sum();
     assert!(

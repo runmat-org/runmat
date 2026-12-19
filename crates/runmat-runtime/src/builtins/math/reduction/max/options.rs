@@ -136,14 +136,18 @@ async fn parse_reduction_options(
                     idx += 1;
                     continue;
                 }
-                Some(control @ (MaxControl::All | MaxControl::Linear)) => {
+                Some(MaxControl::Linear) => {
+                    args.linear_index = true;
+                    idx += 1;
+                    continue;
+                }
+                Some(MaxControl::All) => {
                     if selection_set {
                         return Err(max_invalid_argument(format!(
                             "max: '{keyword}' cannot be combined with an explicit dimension"
                         )));
                     }
                     args.selection = DimSelection::All;
-                    args.linear_index = matches!(control, MaxControl::Linear);
                     selection_set = true;
                     idx += 1;
                     continue;

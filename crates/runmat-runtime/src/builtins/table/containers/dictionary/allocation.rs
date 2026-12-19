@@ -185,6 +185,14 @@ impl stream::Element<'_> {
                 .map_err(|cause| utf16_error(runtime, cause))?;
                 exact_bytes(raw, usize::from(!chars.is_empty()), runtime)
             }
+            Self::NumericText(value) => {
+                let Some(text) = stream::numeric_text(value) else {
+                    return Ok(0);
+                };
+                let raw = Utf8Text::requested_bytes_for_capacity(text.len())
+                    .map_err(|cause| allocation(runtime, cause.into()))?;
+                exact_bytes(raw, usize::from(!text.is_empty()), runtime)
+            }
             Self::Literal(text) => {
                 let raw = Utf8Text::requested_bytes_for_capacity(text.len())
                     .map_err(|cause| allocation(runtime, cause.into()))?;
@@ -238,6 +246,17 @@ impl stream::Element<'_> {
                 })
                 .into(),
             ),
+            Self::NumericText(value) => match stream::numeric_text(value) {
+                None => Value::String(runmat_value::StringElement::Missing),
+                Some(text) => Value::String(match permit {
+                    Some(permit) => Utf8Text::try_copy_str_exact_with(&text, permit, |_| {
+                        Ok::<(), crate::RuntimeError>(())
+                    })
+                    .map_err(|cause| exact_error(runtime, cause))?
+                    .into(),
+                    None => text.into(),
+                }),
+            },
             Self::Literal(text) => Value::String(
                 (match permit {
                     Some(permit) => Utf8Text::try_copy_str_exact_with(text, permit, |_| {

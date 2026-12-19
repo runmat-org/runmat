@@ -278,6 +278,9 @@ fn mark_cli_sources(resolved: &mut ResolvedRuntimeConfig, cli: &Cli, sources: &C
 
 /// Apply CLI argument overrides to configuration
 fn apply_cli_overrides(config: &mut RunMatRuntimeConfig, cli: &Cli, sources: &CliOverrideSources) {
+    if cli.no_telemetry {
+        config.telemetry.enabled = false;
+    }
     if cli.no_jit {
         config.jit.enabled = false;
     }

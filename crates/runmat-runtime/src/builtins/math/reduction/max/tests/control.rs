@@ -20,6 +20,21 @@ fn max_all_linear_index() {
     let (values, indices) = eval.into_pair();
     assert_eq!(values, Value::Num(3.0));
     assert_eq!(indices, Value::Num(2.0));
+    for spec in [
+        vec![placeholder(), Value::from("linear")],
+        vec![placeholder(), Value::Num(1.0), Value::from("linear")],
+    ] {
+        let input = Tensor::new(vec![1.0, 3.0, 4.0, 2.0], vec![2, 2]).unwrap();
+        let (values, indices) = evaluate(Value::Tensor(input), &spec).unwrap().into_pair();
+        assert_eq!(
+            values,
+            Value::Tensor(Tensor::new(vec![3.0, 4.0], vec![1, 2]).unwrap())
+        );
+        assert_eq!(
+            indices,
+            Value::Tensor(Tensor::new(vec![2.0, 3.0], vec![1, 2]).unwrap())
+        );
+    }
 }
 
 #[test]

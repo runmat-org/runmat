@@ -127,9 +127,7 @@ pub(super) fn chars_to_string(chars: &CharArray) -> Result<String, RuntimeError>
 }
 
 pub fn isvarname_value(value: &Value) -> bool {
-    value_texts(value)
-        .map(|names| names.iter().all(|name| is_valid_varname(name)))
-        .unwrap_or(false)
+    value_text_scalar_string(value).is_some_and(|name| is_valid_varname(&name))
 }
 
 pub fn namedargs2cell_value(value: Value) -> BuiltinResult<Value> {

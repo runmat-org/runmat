@@ -84,11 +84,18 @@ pub(super) fn read_mat_reader<R: Read>(reader: &mut R) -> BuiltinResult<Vec<(Str
 }
 
 pub(super) fn read_mat_arrays<R: Read>(reader: &mut R) -> BuiltinResult<Vec<(String, MatArray)>> {
-    let endian = read_mat_header(reader)?;
-    read_variables_from_elements(reader, endian)
+    let (endian, text) = read_mat_header(reader)?;
+    read_variables_from_elements(reader, endian, text)
 }
 
-fn read_mat_header<R: Read>(reader: &mut R) -> BuiltinResult<Endian> {
+#[derive(Clone, Copy)]
+enum TextEncoding {
+    External,
+    Legacy,
+    Tagged,
+}
+
+fn read_mat_header<R: Read>(reader: &mut R) -> BuiltinResult<(Endian, TextEncoding)> {
     let mut header = [0u8; MAT_HEADER_LEN];
     reader.read_exact(&mut header).map_err(|err| {
         load_error_with_source(
@@ -110,18 +117,26 @@ fn read_mat_header<R: Read>(reader: &mut R) -> BuiltinResult<Endian> {
         (b'M', b'I') => Endian::Big,
         _ => return Err(load_error("load: file is not a MATLAB Level-5 MAT-file")),
     };
-    Ok(endian)
+    let text = if header.starts_with(super::super::format::TEXT_HEADER) {
+        TextEncoding::Tagged
+    } else if header.starts_with(b"MATLAB 5.0 MAT-file, RunMat save\0") {
+        TextEncoding::Legacy
+    } else {
+        TextEncoding::External
+    };
+    Ok((endian, text))
 }
 
 fn read_variables_from_elements<R: Read>(
     reader: &mut R,
     endian: Endian,
+    text: TextEncoding,
 ) -> BuiltinResult<Vec<(String, MatArray)>> {
     let mut variables = Vec::new();
     while let Some(tagged) = read_tagged(reader, true, endian)? {
         match tagged.data_type {
             MI_MATRIX => {
-                let parsed = parse_matrix(&tagged.data, endian)?;
+                let parsed = parse_matrix(&tagged.data, endian, text)?;
                 variables.push((parsed.name, parsed.array));
             }
             MI_COMPRESSED => {
@@ -135,7 +150,7 @@ fn read_variables_from_elements<R: Read>(
                     )
                 })?;
                 let mut cursor = Cursor::new(inflated);
-                variables.extend(read_variables_from_elements(&mut cursor, endian)?);
+                variables.extend(read_variables_from_elements(&mut cursor, endian, text)?);
             }
             _ => continue,
         }
@@ -163,7 +178,7 @@ pub(in crate::builtins::io::mat) async fn read_mat_arrays_cooperative<R: Read>(
     cooperation: &mut MatCodecCooperation<'_>,
 ) -> BuiltinResult<Vec<(String, MatArray)>> {
     cooperation.completed(0).await?;
-    let endian = read_mat_header(reader)?;
+    let (endian, text) = read_mat_header(reader)?;
     cooperation.completed(MAT_HEADER_LEN).await?;
     let mut streams: Vec<Box<dyn Read + '_>> = vec![Box::new(reader)];
     let mut variables = Vec::new();
@@ -176,7 +191,7 @@ pub(in crate::builtins::io::mat) async fn read_mat_arrays_cooperative<R: Read>(
         };
         match tagged.data_type {
             MI_MATRIX => {
-                let parsed = parse_matrix(&tagged.data, endian)?;
+                let parsed = parse_matrix(&tagged.data, endian, text)?;
                 variables.push((parsed.name, parsed.array));
                 cooperation.completed(tagged.data.len()).await?;
             }
