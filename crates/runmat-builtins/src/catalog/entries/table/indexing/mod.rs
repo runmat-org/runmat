@@ -45,8 +45,12 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &categories::MERGECATS_ENTRY,
     &categories::REMOVECATS_ENTRY,
     &categories::ADDCATS_ENTRY,
-
     &object_functions::KEYS_ENTRY,
+    &object_functions::VALUES_ENTRY,
+    &object_functions::LOOKUP_ENTRY,
+    &object_functions::INSERT_ENTRY,
+    &object_functions::REMOVE_ENTRY,
+    &object_functions::ENTRIES_ENTRY,
     &object_functions::ISKEY_ENTRY,
     &object_functions::NUMENTRIES_ENTRY,
     &object_functions::ISUNDEFINED_ENTRY,

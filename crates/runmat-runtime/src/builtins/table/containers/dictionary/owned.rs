@@ -15,6 +15,7 @@ pub(super) fn assign(
     mut object: ObjectInstance,
     query: Query<'_>,
     rhs: Value,
+    overwrite: bool,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let _source_root = lookup::rooted(runtime, Value::Object(object.clone()))?;
     let _rhs_root = lookup::rooted(runtime, rhs.clone())?;
@@ -86,6 +87,7 @@ pub(super) fn assign(
         match (target, remove) {
             (Some(slot), true) => plan.as_mut_slice()[capacity + slot] = REMOVED,
             (None, true) => {}
+            (Some(_), false) if !overwrite => {}
             (Some(slot), false) => plan.as_mut_slice()[capacity + slot] = index,
             (None, false) => {
                 plan.as_mut_slice()[slots] = old + index;

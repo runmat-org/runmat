@@ -46,7 +46,7 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
         CategoryOperation::Merge,
         CategoryOperation::Reorder,
     ];
-    assert_eq!(ENTRIES.len(), 23 + operations.len());
+    assert_eq!(ENTRIES.len(), 28 + operations.len());
     for op in operations {
         let entry = op.entry();
         assert!(ENTRIES
@@ -89,6 +89,11 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
         // MATLAB function form, e.g. `k = keys(d)`.
         let function_form = [
             object_functions::KEYS_ENTRY.identity,
+            object_functions::VALUES_ENTRY.identity,
+            object_functions::LOOKUP_ENTRY.identity,
+            object_functions::INSERT_ENTRY.identity,
+            object_functions::REMOVE_ENTRY.identity,
+            object_functions::ENTRIES_ENTRY.identity,
             object_functions::ISKEY_ENTRY.identity,
             object_functions::NUMENTRIES_ENTRY.identity,
             object_functions::ISUNDEFINED_ENTRY.identity,

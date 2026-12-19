@@ -1547,6 +1547,17 @@ d("Car") = 4; d("Unicycle") = [];
 if numEntries(d) ~= 3 || ~isequal(keys(d), ["Bicycle"; "Tricycle"; "Car"]), f{end+1} = 'keys after add and remove'; end
 n = dictionary([10 20], ["a" "b"]);
 if ~isequal(keys(n), [10; 20]) || ~isequal(isKey(n, [20 30]), [true false]), f{end+1} = 'numeric keys'; end
+m = insert(n,[20 30],["changed" "c"],"Overwrite",false);
+if ~isequal(values(m), ["a";"b";"c"]) || numEntries(n) ~= 2, f{end+1} = 'insert preserves original and existing keys'; end
+if ~isequal(lookup(m,[30 40 10],"FallbackValue","none"), ["c" "none" "a"]), f{end+1} = 'lookup fallback'; end
+m = remove(insert(m,20,"updated"),10);
+pairs = entries(m); rows = entries(m,"struct");
+if ~isequal(pairs.Key,[20;30]) || ~isequal(pairs.Value,["updated";"c"]) || rows(2).Key ~= 30, f{end+1} = 'entries after replace and remove'; end
+if ~isequal(entries(m,"cell"),{20 "updated";30 "c"}), f{end+1} = 'entries cell'; end
+try
+    lookup(m,40); f{end+1} = 'missing key accepted';
+catch
+end
 e = dictionary(string.empty, double.empty);
 if numEntries(e) ~= 0 || ~isempty(keys(e)), f{end+1} = 'empty dictionary'; end
 s0 = string.empty; s1 = string.empty(0, 1); z0 = double.empty; z1 = double.empty(0, 3);
