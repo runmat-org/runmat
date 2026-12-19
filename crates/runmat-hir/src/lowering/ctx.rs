@@ -1,4 +1,4 @@
-use crate::hir::FunctionArgumentValidation;
+use crate::hir::{FunctionArgumentValidation, BUILD_TOOL_NAME};
 use crate::{
     AssignmentCreationPolicy, AssignmentShapePolicy, BindingId, BindingName, BindingOwner,
     BindingResolution, BindingRole, BindingStorage, BuiltinId, CallKind, CallResolution,
@@ -79,9 +79,6 @@ struct ScopeFrame {
     workspace_visibility: WorkspaceVisibility,
     external_bindings_visible: bool,
 }
-
-/// The build tool command name; its bare statement form takes no words.
-const BUILD_TOOL_NAME: &str = "buildtool";
 
 struct LoweringCtx {
     assembly: HirAssembly,
