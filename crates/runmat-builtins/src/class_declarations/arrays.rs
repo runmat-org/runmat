@@ -24,29 +24,43 @@ pub(super) fn shape(identity: &ClassIdentity) -> Option<&'static ClassArrayShape
 }
 
 fn find(identity: &ClassIdentity) -> Option<&'static ExternalClassDeclaration> {
+    declarations().get(identity)
+}
+
+/// A plain function invocation can select a public instance method at runtime.
+/// This is a candidate lookup only. It does not create a global function alias.
+pub fn standard_array_method_candidate(name: &str) -> bool {
+    declarations().values().any(|class| {
+        class.methods.iter().any(|method| {
+            !method.is_static
+                && method.attributes.access == MemberAccess::Public
+                && method.name.0 == name
+        })
+    })
+}
+
+fn declarations() -> &'static std::collections::BTreeMap<ClassIdentity, ExternalClassDeclaration> {
     static DECLARATIONS: std::sync::OnceLock<
         std::collections::BTreeMap<ClassIdentity, ExternalClassDeclaration>,
     > = std::sync::OnceLock::new();
-    DECLARATIONS
-        .get_or_init(|| {
-            [
-                standard::DURATION,
-                standard::DATETIME,
-                standard::CALENDAR_DURATION,
-                standard::DL_ARRAY,
-                standard::NOMINAL,
-                standard::CATEGORICAL,
-            ]
-            .into_iter()
-            .map(|class| {
-                (
-                    class.owned(),
-                    build_declaration(&class.owned()).expect("declared standard array class"),
-                )
-            })
-            .collect()
+    DECLARATIONS.get_or_init(|| {
+        [
+            standard::DURATION,
+            standard::DATETIME,
+            standard::CALENDAR_DURATION,
+            standard::DL_ARRAY,
+            standard::NOMINAL,
+            standard::CATEGORICAL,
+        ]
+        .into_iter()
+        .map(|class| {
+            (
+                class.owned(),
+                build_declaration(&class.owned()).expect("declared standard array class"),
+            )
         })
-        .get(identity)
+        .collect()
+    })
 }
 
 fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
