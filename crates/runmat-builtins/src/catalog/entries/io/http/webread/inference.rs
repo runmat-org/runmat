@@ -44,7 +44,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let mut output = match literal_response_mode(request, 1, HttpResponseDialect::WebRead) {
+    let trailing_options = request.arguments.len() >= 4
+        && request.arguments.len().is_multiple_of(2)
+        && request
+            .arguments
+            .last()
+            .is_some_and(|a| matches!(a.kind, ValueKindFact::Struct(_) | ValueKindFact::Unknown));
+    let mode = if trailing_options {
+        None
+    } else {
+        literal_response_mode(request, 1, HttpResponseDialect::WebRead)
+    };
+    let mut output = match mode {
         Some(HttpResponseMode::Text) => ValueFact::proven(
             ValueKindFact::Character,
             ShapeFact::from(vec![Some(1), None]),

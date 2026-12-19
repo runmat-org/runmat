@@ -2,6 +2,13 @@
 
 use super::*;
 
+pub(super) fn trailing_options(args: crate::call::FunctionArgumentView<'_>) -> bool {
+    args.len() >= 3
+        && !args.len().is_multiple_of(2)
+        && !matches!(args.first(), Some(Value::Struct(_) | Value::Cell(_)))
+        && matches!(args.last(), Some(Value::Struct(_)))
+}
+
 pub(super) fn preflight_host_arguments(
     args: crate::call::FunctionArgumentView<'_>,
     prepared_api_key: Option<&super::super::api_key::PreparedApiKey>,
@@ -11,7 +18,12 @@ pub(super) fn preflight_host_arguments(
     let mut options = WebReadOptions::default();
     let mut query = Vec::new();
     let mut index = 0;
-    if let Some(Value::Struct(fields)) = args.first() {
+    let (fields, args) = if trailing_options(args) {
+        (args.last(), args.range(..args.len() - 1)?)
+    } else {
+        (args.first(), args)
+    };
+    if let Some(Value::Struct(fields)) = fields {
         if let Some(prepared) = prepared_api_key {
             prepared.preflight_known(fields).map_err(|err| {
                 webread_error_with_source(
@@ -33,7 +45,7 @@ pub(super) fn preflight_host_arguments(
                 process_name_value_pair(&field, value, &mut options, &mut query)?;
             }
         }
-        index = 1;
+        index = usize::from(matches!(args.first(), Some(Value::Struct(_))));
     } else if let Some(Value::Cell(cell)) = args.first() {
         if cell.cols != 2 {
             return Err(webread_error(
