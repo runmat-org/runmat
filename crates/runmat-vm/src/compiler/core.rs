@@ -357,6 +357,8 @@ fn property_default_literal(
                 .map(|(key, v)| (key.clone(), property_default_literal(v)))
                 .collect(),
         ),
+        Mir::EmptyDatetime => PropertyDefaultLiteral::EmptyDatetime,
+        Mir::EmptyDuration => PropertyDefaultLiteral::EmptyDuration,
         Mir::EmptyMap => PropertyDefaultLiteral::EmptyMap,
         Mir::Num(value) => PropertyDefaultLiteral::Num(*value),
         Mir::Int(value) => PropertyDefaultLiteral::Int(runmat_value::IntValue::from(value)),

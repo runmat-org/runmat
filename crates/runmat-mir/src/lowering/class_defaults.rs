@@ -143,6 +143,8 @@ fn project_literal(expr: &HirExpr) -> Option<MirClassDefaultLiteral> {
                         elements: vec![Literal::Num(fill); count],
                     })
                 }
+                "datetime.empty" if call.args.is_empty() => Some(Literal::EmptyDatetime),
+                "duration.empty" if call.args.is_empty() => Some(Literal::EmptyDuration),
                 "containers.Map" if call.args.is_empty() => Some(Literal::EmptyMap),
                 "struct" if call.args.len() % 2 == 0 => {
                     let mut fields = Vec::new();
@@ -336,6 +338,8 @@ fn literal_grid(literal: MirClassDefaultLiteral, any_text: bool) -> Option<Grid>
             }
         }
         MirClassDefaultLiteral::Struct(_)
+        | MirClassDefaultLiteral::EmptyDatetime
+        | MirClassDefaultLiteral::EmptyDuration
         | MirClassDefaultLiteral::EmptyMap
         | MirClassDefaultLiteral::Int(_)
         | MirClassDefaultLiteral::Cell { .. } => return None,

@@ -225,11 +225,15 @@ pub enum PropertyDefaultLiteral {
         cols: usize,
         elements: Vec<PropertyDefaultLiteral>,
     },
+    EmptyDatetime,
+    EmptyDuration,
 }
 
 impl PartialEq for PropertyDefaultLiteral {
     fn eq(&self, other: &Self) -> bool {
         match self {
+            Self::EmptyDatetime => matches!(other, Self::EmptyDatetime),
+            Self::EmptyDuration => matches!(other, Self::EmptyDuration),
             Self::EmptyMap => matches!(other, Self::EmptyMap),
             Self::Struct(a) => matches!(other, Self::Struct(b) if a == b),
             Self::Matrix {

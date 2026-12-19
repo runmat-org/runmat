@@ -1814,9 +1814,29 @@ impl LoweringCtx {
                             ))
                             .with_identifier(IDENT_CLASS_MEMBER_NAME_CONFLICT));
                         }
+                        // An unconstrained date or duration property starts with a
+                        // typed 0-by-0 array. Never run a setter to initialize it.
+                        let implicit = property_decl
+                            .validation
+                            .as_ref()
+                            .filter(|v| {
+                                v.size.is_none()
+                                    && !attributes.is_dependent
+                                    && !attributes.is_constant
+                            })
+                            .and_then(|v| v.class_name.as_deref())
+                            .filter(|name| matches!(*name, "datetime" | "duration"))
+                            .map(|name| {
+                                AstExpr::FuncCall(
+                                    format!("{name}.empty"),
+                                    vec![],
+                                    property_decl.span,
+                                )
+                            });
                         let default = property_decl
                             .default
                             .as_ref()
+                            .or(implicit.as_ref())
                             .map(|expr| self.lower_class_default(expr))
                             .transpose()?;
                         let property_name = crate::MemberName(prop_name.clone());
@@ -1830,7 +1850,7 @@ impl LoweringCtx {
                             name: property_name,
                             attributes: attributes.clone(),
                             declared_attributes: declared_attributes.clone(),
-                            has_default: property_decl.default.is_some(),
+                            has_default: property_decl.default.is_some() || implicit.is_some(),
                             span: property_decl.span,
                         });
                     }

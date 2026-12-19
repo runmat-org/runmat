@@ -4755,6 +4755,9 @@ fn execute_path_request_applies_property_default_initializers() {
 classdef Sum
   properties
     x = 4
+    start datetime
+    finish datetime
+    elapsed duration
   end
   properties(Static)
     y = 6
@@ -4773,6 +4776,8 @@ end
     std::fs::write(
         tmp.path().join("main.m"),
         "s = Sum([1 2]); a = s.x; b = Sum.y; c = Sum.k;
+         assert(isdatetime(s.start) && isdatetime(s.finish) && isduration(s.elapsed));
+         assert(isempty(s.start) && isempty(s.finish) && isempty(s.elapsed));
          assert(isa(s,'Sum') && sum([1 2]) == 3 && isa(feval('Sum',[1 2]),'Sum'));",
     )
     .expect("write script source");
