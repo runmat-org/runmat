@@ -44,3 +44,21 @@ fn dynamic_callable_selection_does_not_become_a_numeric_index_fact() {
         .iter()
         .all(|diagnostic| diagnostic.code != "RM-TYPE-BINARY-OPERAND"));
 }
+
+#[test]
+fn callback_contracts_distinguish_forwarded_outputs_and_literal_flags() {
+    let valid = diagnostics(
+        "f = @(x,y) deal(x+y,y-x); [a,b] = f(1,2); c = arrayfun(@abs,1:2,'UniformOutput',false);",
+    );
+    assert!(
+        valid.iter().all(|d| !matches!(
+            d.code.as_str(),
+            "RM-DEAL-COUNT" | "RM-CATALOG-ARRAYFUN-UNIFORM-OUTPUT"
+        )),
+        "{valid:?}"
+    );
+    let invalid = diagnostics("a = deal(1,2); c = arrayfun(@abs,1:2,'UniformOutput',2);");
+    for code in ["RM-DEAL-COUNT", "RM-CATALOG-ARRAYFUN-UNIFORM-OUTPUT"] {
+        assert!(invalid.iter().any(|d| d.code == code), "{invalid:?}");
+    }
+}

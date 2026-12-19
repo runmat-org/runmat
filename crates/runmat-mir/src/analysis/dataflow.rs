@@ -400,7 +400,16 @@ pub(crate) fn literal_value(constant: &crate::MirConstant) -> LiteralValue {
                 LiteralValue::String(value.runtime_text())
             }
         }
-        crate::MirConstant::Symbol(value) => LiteralValue::Symbolic(value.0.clone()),
+        crate::MirConstant::Symbol(value) => {
+            match runmat_builtins::builtin_constant_catalog_entry_by_name(&value.0)
+                .and_then(|entry| entry.literal)
+            {
+                Some(runmat_builtins::BuiltinConstantLiteral::Logical(flag)) => {
+                    LiteralValue::Bool(flag)
+                }
+                _ => LiteralValue::Symbolic(value.0.clone()),
+            }
+        }
         crate::MirConstant::Bool(value) => LiteralValue::Bool(*value),
         crate::MirConstant::EmptyArray => LiteralValue::Empty,
     }
