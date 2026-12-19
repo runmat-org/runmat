@@ -5,8 +5,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("interp1"),
     slug: Some("interp1"),
     summary: "Interpolate one-dimensional sampled data.",
-    description: "`interp1(X,Y,Xq)` estimates sampled values at query locations. `interp1(Y,Xq)` uses implicit sample locations `1:n`, where `n` is the length of Y's first non-singleton sample dimension. The default method is linear; nearest, spline, pchip, cubic (PCHIP coefficients), and makima are also available.",
-    keywords: &["interp1", "interpolation", "linear", "nearest", "spline", "pchip", "makima"],
+    description: "`interp1(X,Y,Xq)` estimates sampled values at query locations. `interp1(Y,Xq)` uses implicit sample locations `1:n`, where `n` is the length of Y's first non-singleton sample dimension. The default method is linear; nearest, previous, next, spline, pchip, cubic (PCHIP coefficients), and makima are also available.",
+    keywords: &["interp1", "interpolation", "linear", "nearest", "previous", "next", "spline", "pchip", "makima"],
     related: &["spline", "pchip", "interp2"],
     sections: &[
         BuiltinDocumentationSection {
@@ -14,14 +14,14 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "`Vq = interp1(Y,Xq)` uses sample points `1:n` along Y's first non-singleton dimension (`1:numel(Y)` for vector Y). `Vq = interp1(X,Y,Xq)` accepts distinct finite sample locations X in any order and pairs each location with its Y sample before interpolation. Optional method and extrapolation arguments follow Xq.",
                 "Vector Y follows X and preserves the shape of Xq. Matrix or N-D Y is interpolated along its first sample dimension; the output places the query dimensions before the remaining component dimensions. A scalar query produces a scalar for vector Y.",
-                "The supported methods are `linear`, `nearest`, `spline`, `pchip`, `cubic`, and `makima`; `linear` is the default. `cubic` uses PCHIP coefficients but retains its NaN default for out-of-range queries. Spline, pchip, and makima extrapolate by default; linear and nearest return NaN. An explicit `extrap` or scalar fill value overrides the default. Higher-order methods use the shared piecewise-polynomial implementation; makima uses modified Akima slopes, not pchip slopes.",
+                "Use `previous` for the sample at or immediately below the query location and `next` for the sample at or immediately above it. Both return the original value at an exact match. `cubic` uses PCHIP coefficients but retains its NaN default for out-of-range queries. Spline, pchip, and makima extrapolate by default; linear, nearest, previous and next return NaN. An explicit `extrap` or scalar fill value overrides the default. Higher-order methods use the shared piecewise-polynomial implementation; makima uses modified Akima slopes, not pchip slopes.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Classes and device execution",
             paragraphs: &[
                 "Host interpolation currently computes real double values. Typed integer sample locations, values, query coordinates, or scalar fills use a RunMat-only checked conversion to binary64; logical numeric inputs are also RunMat-only extensions. Values that cannot cross the exact integer boundary are rejected.",
-                "For real resident Y and resident or host Xq, linear and nearest interpolation may execute on the owning provider and return a resident output when X is implicit or host-validated as ascending. Provider precision can be single or double. The host path handles spline, pchip, and makima, nonascending X with paired sample ordering, unavailable provider hooks, and resident-X validation. A provider failure is not silently treated as an unsupported hook.",
+                "For real resident Y and resident or host Xq, linear and nearest interpolation may execute on the owning provider and return a resident output when X is implicit or host-validated as ascending. Provider precision can be single or double. The host path handles previous, next, spline, pchip, and makima, nonascending X with paired sample ordering, unavailable provider hooks, and resident-X validation. A provider failure is not silently treated as an unsupported hook.",
                 "Interpolation is a fusion boundary. Provider ownership, input/output aliasing, storage class, shape, and precision are validated around the resident call. Static class and residency facts remain dynamic when the selected device route is not known ahead of time.",
             ],
         },

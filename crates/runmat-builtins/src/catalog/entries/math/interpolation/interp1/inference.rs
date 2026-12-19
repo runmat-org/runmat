@@ -47,6 +47,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         Interp1Form::Explicit => (Some(1), Some(2)),
         Interp1Form::Dynamic => (None, None),
     };
+    if let Some(index) = query_index.map(|i| i + 1) {
+        if let Some(
+            LiteralValue::Character(text)
+            | LiteralValue::String(text)
+            | LiteralValue::Keyword(text),
+        ) = request.literals.literal_args.get(index)
+        {
+            if !text.trim().eq_ignore_ascii_case("extrap")
+                && super::Interp1Method::parse(text).is_none()
+            {
+                diagnostics.push(argument_error(
+                    "RM-CATALOG-INTERP1-METHOD",
+                    "unsupported interp1 interpolation method",
+                    index,
+                ));
+            }
+        }
+    }
     for index in [value_index, query_index].into_iter().flatten() {
         if let Some(value) = request.arguments.get(index) {
             if !matches!(
