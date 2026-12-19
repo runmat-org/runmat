@@ -876,7 +876,7 @@ impl SortArgs {
                 }
             }
             if let Some(ArgToken::String(text)) = tokens.get(i) {
-                match text.as_str() {
+                match runmat_builtins::sort_option_name(text.as_str(), false) {
                     "ascend" | "ascending" => {
                         args.direction = SortDirection::Ascend;
                         i += 1;
@@ -953,7 +953,7 @@ impl SortArgs {
             }
             if let Some(keyword) = tensor::value_to_string(&rest[i]) {
                 let lowered = keyword.trim().to_ascii_lowercase();
-                match lowered.as_str() {
+                match runmat_builtins::sort_option_name(lowered.as_str(), false) {
                     "ascend" | "ascending" => {
                         args.direction = SortDirection::Ascend;
                         i += 1;
@@ -1313,12 +1313,14 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sort_descend_direction() {
-        let tensor = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![4, 1]).unwrap();
-        let result =
-            sort_builtin(Value::Tensor(tensor), vec![Value::from("descend")]).expect("sort");
-        match result {
-            Value::Tensor(t) => assert_eq!(t.materialize_f64(), vec![4.0, 3.0, 2.0, 1.0]),
-            other => panic!("expected tensor, got {other:?}"),
+        for spelling in ["descend", "desc", "D"] {
+            let tensor = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![4, 1]).unwrap();
+            let result =
+                sort_builtin(Value::Tensor(tensor), vec![Value::from(spelling)]).expect("sort");
+            match result {
+                Value::Tensor(t) => assert_eq!(t.materialize_f64(), vec![4.0, 3.0, 2.0, 1.0]),
+                other => panic!("expected tensor, got {other:?}"),
+            }
         }
     }
 

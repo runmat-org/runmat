@@ -156,3 +156,54 @@ impl OptionForms {
         Ok(())
     }
 }
+
+/// A set of names whose documented controls accept case-insensitive prefixes.
+/// Resolve an exact name even when a longer name starts with the same text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionNameError {
+    Unknown,
+    Ambiguous,
+}
+
+pub fn resolve_option_name<K: Copy>(
+    name: &str,
+    choices: &[(&str, K)],
+) -> Result<K, OptionNameError> {
+    if name.is_empty() {
+        return Err(OptionNameError::Unknown);
+    }
+    let mut candidate = Err(OptionNameError::Unknown);
+    for &(label, key) in choices {
+        if label.eq_ignore_ascii_case(name) {
+            return Ok(key);
+        }
+        if label
+            .get(..name.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
+        {
+            candidate = match candidate {
+                Err(OptionNameError::Unknown) => Ok(key),
+                _ => Err(OptionNameError::Ambiguous),
+            };
+        }
+    }
+    candidate
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MappingOption {
+    UniformOutput,
+    ErrorHandler,
+}
+
+impl MappingOption {
+    pub fn parse(name: &str) -> Result<Self, OptionNameError> {
+        resolve_option_name(
+            name.trim(),
+            &[
+                ("UniformOutput", Self::UniformOutput),
+                ("ErrorHandler", Self::ErrorHandler),
+            ],
+        )
+    }
+}

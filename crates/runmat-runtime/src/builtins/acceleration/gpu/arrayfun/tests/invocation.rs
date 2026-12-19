@@ -22,27 +22,31 @@ fn arrayfun_additional_scalar_argument() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn arrayfun_uniform_false_returns_cell() {
-    let tensor = Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap();
-    let expected: Vec<Value> = values(&tensor)
-        .into_iter()
-        .map(|x| Value::Num(x.sin()))
-        .collect();
-    let result = call(
-        Value::FunctionHandle("sin".into()),
-        vec![
-            Value::Tensor(tensor),
-            Value::String("UniformOutput".into()),
-            Value::Bool(false),
-        ],
-    )
-    .expect("arrayfun");
-    let Value::Cell(cell) = result.value() else {
-        panic!("expected cell, got something else");
-    };
-    assert_eq!(cell.rows, 2);
-    assert_eq!(cell.cols, 1);
-    for (row, value) in expected.iter().enumerate() {
-        assert_eq!(cell.get(row, 0).unwrap(), *value);
+    for spelling in ["UniformOutput", "Un", "uNiFoRmO"] {
+        let tensor = Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap();
+        let expected: Vec<Value> = values(&tensor)
+            .into_iter()
+            .map(|x| Value::Num(x.sin()))
+            .collect();
+        let result = call(
+            Value::FunctionHandle("sin".into()),
+            vec![
+                Value::Tensor(tensor),
+                Value::String(spelling.into()),
+                Value::Bool(false),
+                Value::String("UniformOutput".into()),
+                Value::Bool(true),
+            ],
+        )
+        .expect("arrayfun");
+        let Value::Cell(cell) = result.value() else {
+            panic!("expected cell, got something else");
+        };
+        assert_eq!(cell.rows, 2);
+        assert_eq!(cell.cols, 1);
+        for (row, value) in expected.iter().enumerate() {
+            assert_eq!(cell.get(row, 0).unwrap(), *value);
+        }
     }
 }
 

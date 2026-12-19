@@ -2,21 +2,23 @@ use super::*;
 
 #[test]
 fn parses_supported_uniform_controls() {
-    for value in [
-        Value::Bool(false),
-        Value::Num(0.0),
-        Value::Int(runmat_value::IntValue::I32(0)),
-        Value::String("off".into()),
-    ] {
-        let result = call(
-            Value::FunctionHandle("class".into()),
-            numbers(),
-            vec![Value::String("UniformOutput".into()), value],
-        )
-        .unwrap();
-        let Value::Struct(_) = result.value() else {
-            panic!("expected nonuniform structure")
-        };
+    for spelling in ["UniformOutput", "Un", "uNiFoRmO"] {
+        for value in [
+            Value::Bool(false),
+            Value::Num(0.0),
+            Value::Int(runmat_value::IntValue::I32(0)),
+            Value::String("off".into()),
+        ] {
+            let result = call(
+                Value::FunctionHandle("class".into()),
+                numbers(),
+                vec![Value::String(spelling.into()), value],
+            )
+            .unwrap();
+            let Value::Struct(_) = result.value() else {
+                panic!("expected nonuniform structure")
+            };
+        }
     }
 }
 

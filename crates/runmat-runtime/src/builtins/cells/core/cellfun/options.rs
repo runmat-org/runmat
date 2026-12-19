@@ -1,4 +1,5 @@
 use crate::BuiltinResult;
+use runmat_builtins::MappingOption;
 use runmat_value::{NumericScalar, Value};
 
 use super::callback::Callable;
@@ -25,9 +26,9 @@ impl Invocation {
                 .ok_or_else(|| error::invalid("cellfun: option requires a value"))?;
             arguments.pop();
             match option {
-                OptionName::UniformOutput => uniform_output = parse_uniform_output(value)?,
-                OptionName::ErrorHandler => error_handler = Some(Callable::parse(value)?),
-                OptionName::Unknown(name) => {
+                Ok(MappingOption::UniformOutput) => uniform_output = parse_uniform_output(value)?,
+                Ok(MappingOption::ErrorHandler) => error_handler = Some(Callable::parse(value)?),
+                Err(name) => {
                     return Err(error::invalid(format!(
                         "cellfun: unknown name-value argument '{name}'"
                     )))
@@ -43,15 +44,9 @@ impl Invocation {
     }
 }
 
-enum OptionName {
-    UniformOutput,
-    ErrorHandler,
-    Unknown(String),
-}
-
 fn trailing_option(
     arguments: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<Option<OptionName>> {
+) -> BuiltinResult<Option<Result<MappingOption, String>>> {
     let Some(index) = arguments.len().checked_sub(2) else {
         return Ok(None);
     };
@@ -61,11 +56,7 @@ fn trailing_option(
     let Some(name) = extract_string(value)? else {
         return Ok(None);
     };
-    Ok(Some(match name.trim().to_ascii_lowercase().as_str() {
-        "uniformoutput" => OptionName::UniformOutput,
-        "errorhandler" => OptionName::ErrorHandler,
-        _ => OptionName::Unknown(name),
-    }))
+    Ok(Some(MappingOption::parse(&name).map_err(|_| name)))
 }
 
 pub(super) fn parse_uniform_output(value: Value) -> BuiltinResult<bool> {

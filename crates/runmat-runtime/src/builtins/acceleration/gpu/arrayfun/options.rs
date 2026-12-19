@@ -1,4 +1,5 @@
 use crate::BuiltinResult;
+use runmat_builtins::MappingOption;
 use runmat_builtins::{
     ARRAYFUN_ERROR_UNIFORM_OUTPUT_OPTION, ARRAYFUN_GPU_OPTIONS_EXTENSION,
     ARRAYFUN_TEXT_CALLABLE_EXTENSION,
@@ -33,15 +34,15 @@ impl Invocation {
             })?;
             inputs.pop();
             match option {
-                OptionName::UniformOutput => {
+                Ok(MappingOption::UniformOutput) => {
                     uniform_output = parse_uniform_output(value)?;
                     uniform_output_explicit = true;
                 }
-                OptionName::ErrorHandler => {
+                Ok(MappingOption::ErrorHandler) => {
                     ensure_text_callable_policy(&value)?;
                     error_handler = Some(Callable::from_function(value)?);
                 }
-                OptionName::Unknown(name) => {
+                Err(name) => {
                     return Err(arrayfun_flow(format!(
                         "arrayfun: unknown name-value argument '{name}'"
                     )))
@@ -69,15 +70,9 @@ impl Invocation {
     }
 }
 
-enum OptionName {
-    UniformOutput,
-    ErrorHandler,
-    Unknown(String),
-}
-
 fn trailing_option(
     values: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<Option<OptionName>> {
+) -> BuiltinResult<Option<Result<MappingOption, String>>> {
     let Some(index) = values.len().checked_sub(2) else {
         return Ok(None);
     };
@@ -87,11 +82,7 @@ fn trailing_option(
     let Some(name) = extract_string(value)? else {
         return Ok(None);
     };
-    Ok(Some(match name.trim().to_ascii_lowercase().as_str() {
-        "uniformoutput" => OptionName::UniformOutput,
-        "errorhandler" => OptionName::ErrorHandler,
-        _ => OptionName::Unknown(name),
-    }))
+    Ok(Some(MappingOption::parse(&name).map_err(|_| name)))
 }
 
 fn ensure_text_callable_policy(value: &Value) -> BuiltinResult<()> {

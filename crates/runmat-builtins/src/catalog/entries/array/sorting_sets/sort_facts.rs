@@ -19,7 +19,7 @@ pub(super) fn options(
     let mut index = 1;
     while index < request.arguments.len() {
         if let Some(option) = request.literals.literal_string_at(index) {
-            let option = option.trim();
+            let option = super::sort_option_name(option.trim(), predicate);
             let accepted_flag = matches!(option, "ascend" | "ascending" | "descend" | "descending")
                 || (predicate
                     && matches!(
