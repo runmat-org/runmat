@@ -1126,7 +1126,7 @@ async fn try_call_registered_instance_method_sequence(
 
 /// A class can implement the full package name. Never use just the
 /// last component, which would intercept unrelated package functions.
-pub(crate) async fn try_package_overload(
+pub async fn try_package_overload(
     name: &str,
     args: &crate::call::RootedFunctionArguments,
     outputs: usize,
