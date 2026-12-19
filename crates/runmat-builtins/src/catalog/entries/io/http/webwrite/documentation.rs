@@ -11,7 +11,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "The first input is an absolute URL supplied as a character vector or string scalar.",
-        "Post names are text. Post values may be text, numeric, logical, or datetime values, including supported arrays; native integer values are serialized from exact storage.",
+        "Use `webwrite(url, postName, postValue, ..., options)` to send URL-encoded form fields in order. The final options structure is optional. Repeated names retain each value. Post names are text. Post values may be text, numeric, logical, or datetime values, including supported arrays; native integer values are serialized from exact storage.",
         "A structure or supported numeric value may be used as JSON data. Nested native integer values remain exact through JSON serialization.",
         "An options structure immediately after the data controls `ContentType`, `MediaType`, `Timeout`, `HeaderFields`, `Username`, `Password`, `UserAgent`, and `RequestMethod`. The default timeout is 5 seconds, and an integer timeout is read exactly.",
         "A leading options structure also pairs `KeyName` with `KeyValue` as an HTTP header. Native integer key values retain exact decimal text; the empty default pair adds no header or query parameter. Direct name-value pairs retain their existing request-name meaning.",

@@ -141,12 +141,21 @@ async fn webwrite_builtin(
             WEBWRITE_ERROR_MISSING_DATA.message,
         ));
     }
-    let prepared_api_key = match rest.get(1) {
+    let body_len = runmat_builtins::webwrite_body_len(
+        rest.len(),
+        matches!(
+            rest.first(),
+            Some(Value::String(_) | Value::StringArray(_) | Value::CharArray(_))
+        ),
+        matches!(rest.get(1), Some(Value::Struct(_) | Value::Cell(_))),
+        matches!(rest.get(rest.len() - 1), Some(Value::Struct(_))),
+    );
+    let prepared_api_key = match rest.get(body_len) {
         Some(Value::Struct(source)) => Some(super::api_key::PreparedApiKey::parse(source)),
         _ => None,
     };
     let prepared_names =
-        preflight_host_arguments(rest.view().range(1..)?, prepared_api_key.as_ref())?;
+        preflight_host_arguments(rest.view().range(body_len..)?, prepared_api_key.as_ref())?;
     let parsed_url = parse_http_url(&url_text).map_err(|err| {
         webwrite_error_with_source(
             &WEBWRITE_ERROR_INVALID_URL,
@@ -163,16 +172,49 @@ async fn webwrite_builtin(
                 .map_err(webwrite_flow_with_context)
         })
         .await?;
-    let data_value = queue.pop_front().ok_or_else(|| {
-        webwrite_error_with(
-            &WEBWRITE_ERROR_MISSING_DATA,
-            WEBWRITE_ERROR_MISSING_DATA.message,
-        )
-    })?;
-
+    let mut take_body = || {
+        queue.pop_front().ok_or_else(|| {
+            webwrite_error_with(
+                &WEBWRITE_ERROR_MISSING_DATA,
+                WEBWRITE_ERROR_MISSING_DATA.message,
+            )
+        })
+    };
+    let data = if body_len == 1 {
+        Some(take_body()?)
+    } else {
+        None
+    };
+    let mut fields = Vec::with_capacity(body_len / 2);
+    for _ in 0..body_len / 2 {
+        let name = expect_string_scalar(
+            &take_body()?,
+            "webwrite: form field names must be text scalars",
+        )?;
+        let value = value_to_query_string(&take_body()?, &name)?;
+        fields.push((name, value));
+    }
     let (options, query_params) =
         parse_arguments(&mut queue, prepared_api_key.as_ref(), &prepared_names)?;
-    let body = prepare_request_body(data_value, &options).await?;
+    let body = if let Some(data) = data {
+        prepare_request_body(data, &options).await?
+    } else {
+        if !matches!(
+            options.request_format,
+            RequestFormat::Auto | RequestFormat::Form
+        ) {
+            return Err(webwrite_error(
+                "webwrite: form pairs require a form media type",
+            ));
+        }
+        PreparedBody {
+            bytes: encode_form_pairs(&fields).into_bytes(),
+            content_type: options
+                .media_type
+                .clone()
+                .or_else(|| default_content_type_for(RequestFormat::Form)),
+        }
+    };
     execute_request(parsed_url, options, &query_params, body, context.as_ref()).await
 }
 

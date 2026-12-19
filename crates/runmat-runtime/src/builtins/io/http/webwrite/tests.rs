@@ -310,6 +310,34 @@ fn webwrite_post_values_preserve_exact_integer_vectors() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn webwrite_posts_form_data_by_default() {
+    for with_options in [false, true] {
+        let (tx, rx) = mpsc::channel();
+        let url = spawn_server(move |mut stream| {
+            tx.send(read_request(&mut stream)).unwrap();
+            respond_with(stream, "text/plain", b"ok");
+        });
+        let mut args = vec![
+            Value::from("a"),
+            Value::from("1"),
+            Value::from("b"),
+            Value::from("2"),
+            Value::from("a"),
+            Value::from("x & y"),
+        ];
+        if with_options {
+            let mut opts = runmat_value::UnboundedStructValueBuilder::new();
+            opts.fields
+                .insert("ContentType".into(), Value::from("text"));
+            args.push(Value::Struct(opts.finish()));
+        }
+        run_webwrite(Value::from(url), args).expect("field pairs");
+        let (headers, body) = rx.recv().unwrap();
+        assert!(headers.starts_with("POST / "));
+        assert!(headers
+            .to_ascii_lowercase()
+            .contains("content-type: application/x-www-form-urlencoded"));
+        assert_eq!(body, b"a=1&b=2&a=x+%26+y");
+    }
     let payload = {
         let mut st = runmat_value::UnboundedStructValueBuilder::new();
         st.fields.insert("name".to_string(), Value::from("Ada"));
