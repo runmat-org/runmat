@@ -204,6 +204,12 @@ pub(in crate::session) async fn load_dynamic_function(
                 runmat_runtime::builtins::io::repl_fs::pcode::read_source_text_async(&path)
                     .await
                     .map_err(|error| {
+                        use runmat_runtime::builtins::io::repl_fs::pcode::{
+                            invalid_pcode_runtime_error, PcodeSourceReadError,
+                        };
+                        if let PcodeSourceReadError::InvalidPcode(detail) = &error {
+                            return invalid_pcode_runtime_error(format!("{} ({detail})", path.display()));
+                        }
                         build_runtime_error(format!(
                             "Could not read function source '{}': {error}",
                             path.display()

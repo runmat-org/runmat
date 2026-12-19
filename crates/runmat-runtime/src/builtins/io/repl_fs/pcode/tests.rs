@@ -150,6 +150,8 @@ fn pcode_rejects_live_scripts_and_unknown_options() {
 
 #[test]
 fn invalid_pcode_decode_reports_error() {
-    let err = decode_pcode_bytes(b"not matlab pcode").expect_err("invalid pcode");
-    assert!(err.contains("not a RunMat-generated"));
+    for bytes in [b"unknown format".as_slice(), &[0xff, 0, 0x80]] {
+        let err = decode_pcode_bytes(bytes).expect_err("invalid pcode");
+        assert!(err.contains("Unsupported P-code format") && err.contains("original .m"));
+    }
 }
