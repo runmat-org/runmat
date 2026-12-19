@@ -115,7 +115,9 @@ async fn stack_rows(rest: crate::call::BuiltinArguments, omit_empty: bool) -> Bu
     }
     // Each trailing dimension indexes pages of padded character rows.
     let string_shape = match rest.first() {
-        Some(Value::StringArray(sa)) if !omit_empty && rest.len() == 1 => Some(sa.shape.clone()),
+        Some(Value::StringArray(sa)) if !omit_empty && rest.len() == 1 => {
+            Some(sa.shape.as_slice().to_vec())
+        }
         _ => None,
     };
     let mut rows: Vec<Vec<Utf16CodeUnit>> = Vec::new();
