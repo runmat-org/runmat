@@ -32,6 +32,17 @@ pub(super) struct Transformation {
     pub implementation: &'static [BuiltinDocumentationLink],
     pub infer: fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
 }
+pub(super) const fn with_callback(mut entry: BuiltinCatalogEntry) -> BuiltinCatalogEntry {
+    use runmat_types::EffectKind;
+    entry.contract.purity = BuiltinPurity::Impure;
+    entry.contract.effects = &[
+        EffectKind::HostCallback,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+        EffectKind::Unknown,
+    ];
+    entry
+}
 impl Transformation {
     pub(super) const fn entry(
         &self,

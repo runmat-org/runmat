@@ -5,6 +5,8 @@ mod groupsummary;
 mod pivot;
 mod variables;
 mod joins;
+mod apply;
+pub use apply::{TableMapOption,TableMapOptions};
 mod reshape;
 pub use reshape::ReshapeOptions;
 mod transformation;
@@ -27,6 +29,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &reshape::SPLIT,
     &reshape::CONVERT,
     &reshape::ROWS,
+    &apply::VARFUN,
+    &apply::ROWFUN,
 ];
 
 pub use groupsummary::{

@@ -6647,3 +6647,58 @@ fn reshape_keeps_indicator_order_and_reduces_duplicate_groups() {
     assert_eq!(field(&wide, "Z"), col(&[2., 4.]));
     assert_eq!(field(&wide, "A"), col(&[5., 10.]));
 }
+
+#[test]
+fn table_callbacks_preserve_group_order_and_check_output_contracts() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let col = |values: &[f64]| {
+        Value::Tensor(Tensor::new(values.to_vec(), vec![values.len(), 1]).unwrap())
+    };
+    let source = table_from_columns(
+        vec!["Key".into(), "X".into()],
+        vec![col(&[2., 1., 2., f64::NAN]), col(&[10., 20., 30., 40.])],
+    )
+    .unwrap();
+    let var = |name: &str, options| {
+        block_on(super::builtins::varfun_builtin(
+            None,
+            Value::FunctionHandle(name.into()),
+            source.clone(),
+            builtin_arguments(options),
+        ))
+    };
+    let grouped = object(var("sum", vec!["GroupingVariables".into(), "Key".into()]).unwrap());
+    for (name, values) in [
+        ("Key", [1., 2.]),
+        ("GroupCount", [1., 2.]),
+        ("sum_X", [20., 40.]),
+    ] {
+        assert_eq!(
+            table_member_get(&grouped, &Value::from(name)).unwrap(),
+            col(&values)
+        );
+    }
+    assert!(var("abs", vec!["OutputFormat".into(), "uniform".into()]).is_err());
+    let row = |options| {
+        block_on(super::builtins::rowfun_builtin(
+            None,
+            Value::FunctionHandle("plus".into()),
+            source.clone(),
+            builtin_arguments(options),
+        ))
+    };
+    let result = row(vec!["OutputFormat".into(), "uniform".into()]).unwrap();
+    let Value::Tensor(t) = result else {
+        panic!("expected numeric array")
+    };
+    assert_eq!(t.shape(), &[4, 1]);
+    assert_eq!(&t.as_f64_slice().unwrap()[..3], &[12., 21., 32.]);
+    assert!(t.as_f64_slice().unwrap()[3].is_nan());
+    assert!(row(vec![
+        "NumOutputs".into(),
+        Value::Num(2.),
+        "OutputVariableNames".into(),
+        "Total".into()
+    ])
+    .is_err());
+}

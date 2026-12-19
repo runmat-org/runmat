@@ -174,7 +174,7 @@ const fn example(program: &'static str, source: &'static str) -> BuiltinExample 
     }
 }
 pub(super) const STACK:BuiltinCatalogEntry=transform!(&["Stack selected variables in each row in selector order. ConstantVariables chooses repeated columns. IndexVariableName names the categorical indicator and NewDataVariableName names the stacked data."]).entry("stack",&descriptor(&[BuiltinSignatureDescriptor{label:"[S,iu] = stack(T,vars,options)",inputs:&[TABLE,VARS,OPTIONS],outputs:OUTPUTS}]),"Turn columns into rows and record their source variables.",&[example("T=table([1;2],[3;4],'VariableNames',{'X','Y'}); [S,i]=stack(T,{'X','Y'},'NewDataVariableName','V');","assert(isequal(S.V,[1;3;2;4]) && isequal(i,[1;1;2;2]));")]);
-pub(super) const UNSTACK:BuiltinCatalogEntry=transform!(&["GroupingVariables chooses row keys and ConstantVariables selects columns to retain. Repeated numeric values use sum by default. AggregationFunction supplies an alternative reduction. NewDataVariableNames and VariableNamingRule control the output names."]).entry("unstack",&descriptor(&[BuiltinSignatureDescriptor{label:"[U,is] = unstack(T,vars,ivar,options)",inputs:&[TABLE,VARS,param("ivar","Indicator variable."),OPTIONS],outputs:OUTPUTS}]),"Turn indicator values into separate columns.",&[example("T=table([1;1;2;2],{'X';'Y';'X';'Y'},[1;3;2;4],'VariableNames',{'K','Kind','V'}); [U,i]=unstack(T,'V','Kind');","assert(isequal(U.X,[1;2]) && isequal(U.Y,[3;4]) && isequal(i,[1;3]));")]);
+pub(super) const UNSTACK:BuiltinCatalogEntry=super::transformation::with_callback(transform!(&["GroupingVariables chooses row keys and ConstantVariables selects columns to retain. Repeated numeric values use sum by default. AggregationFunction supplies an alternative reduction. NewDataVariableNames and VariableNamingRule control the output names."]).entry("unstack",&descriptor(&[BuiltinSignatureDescriptor{label:"[U,is] = unstack(T,vars,ivar,options)",inputs:&[TABLE,VARS,param("ivar","Indicator variable."),OPTIONS],outputs:OUTPUTS}]),"Turn indicator values into separate columns.",&[example("T=table([1;1;2;2],{'X';'Y';'X';'Y'},[1;3;2;4],'VariableNames',{'K','Kind','V'}); [U,i]=unstack(T,'V','Kind');","assert(isequal(U.X,[1;2]) && isequal(U.Y,[3;4]) && isequal(i,[1;3]));")]));
 
 const RESULT: &[BuiltinParamDescriptor] =
     &[param("U", "Table or timetable with updated variables.")];
@@ -199,25 +199,27 @@ pub(super) const SPLIT: BuiltinCatalogEntry = transform!(&[
     &[example("T=table([1 3;2 4],'VariableNames',{'XY'}); U=splitvars(T);","assert(isequal(U.XY_2,[3;4]));")]
 );
 
-pub(super) const CONVERT: BuiltinCatalogEntry = transform!(&[
-    "Use a type name or function handle. Each converted variable must keep the table height.",
-])
-.entry(
-    "convertvars",
-    &descriptor(&[BuiltinSignatureDescriptor {
-        label: "U = convertvars(T,vars,dataType)",
-        inputs: &[
-            TABLE,
-            VARS,
-            param("dataType", "Target class or conversion function."),
-        ],
-        outputs: RESULT,
-    }]),
-    "Convert selected table variables.",
-    &[example(
-        "T=table([1;2],'VariableNames',{'X'}); U=convertvars(T,'X','single');",
-        "assert(isa(U.X,'single'));",
-    )],
+pub(super) const CONVERT: BuiltinCatalogEntry = super::transformation::with_callback(
+    transform!(&[
+        "Use a type name or function handle. Each converted variable must keep the table height.",
+    ])
+    .entry(
+        "convertvars",
+        &descriptor(&[BuiltinSignatureDescriptor {
+            label: "U = convertvars(T,vars,dataType)",
+            inputs: &[
+                TABLE,
+                VARS,
+                param("dataType", "Target class or conversion function."),
+            ],
+            outputs: RESULT,
+        }]),
+        "Convert selected table variables.",
+        &[example(
+            "T=table([1;2],'VariableNames',{'X'}); U=convertvars(T,'X','single');",
+            "assert(isa(U.X,'single'));",
+        )],
+    ),
 );
 
 pub(super) const ROWS: BuiltinCatalogEntry = transform!(&[

@@ -1,6 +1,8 @@
 use super::*;
 use crate::builtins::array::shape::cat::stack_columns;
-use crate::builtins::common::mapped_callable::{CallableCallError, MappedCallable};
+use crate::builtins::common::mapped_callable::MappedCallable;
+use crate::builtins::common::shape::{array_shapes_equal, value_dimensions_borrowed};
+use crate::builtins::introspection::class_identity::class_name_view;
 use crate::builtins::table::containers::categorical_bin_column_with_shape;
 use crate::builtins::table::object::{
     cell_group_atom, group_atom_is_missing, group_atom_label, value_row_count,
@@ -545,20 +547,10 @@ async fn apply(
     function: &MappedCallable,
     input: Value,
 ) -> BuiltinResult<Value> {
-    let args = BuiltinArguments::from_borrowed(&[input], runtime)?;
-    let result = function
-        .invoke_retained(runtime, args, 1)
-        .await
-        .map_err(|err| match err {
-            CallableCallError::Runtime(error) => error,
-            CallableCallError::UndefinedExternal { identity } => {
-                invalid_argument(crate::call::identity::undefined_callable_message(&identity))
-            }
-            CallableCallError::SemanticUnavailable { function, .. } => {
-                invalid_argument(format!("unavailable table function {function}"))
-            }
-        })?;
-    Ok(result.value().clone())
+    super::apply::invoke(runtime, function, &[input], 1)
+        .await?
+        .pop()
+        .ok_or_else(|| invalid_argument("expected one output"))
 }
 
 #[runtime_builtin(
@@ -893,11 +885,22 @@ pub(crate) async fn rows2vars_builtin(
             .iter()
             .map(|column| select_rows_in_context(runtime, column, &[row]))
             .collect::<BuiltinResult<Vec<_>>>()?;
-        let compatible = values.first().is_some_and(|first| {
-            values
-                .iter()
-                .all(|v| std::mem::discriminant(v) == std::mem::discriminant(first))
-        });
+        let mut compatible = false;
+        if let Some(first) = values.first() {
+            let shape = value_dimensions_borrowed(first)?;
+            compatible = true;
+            for other in &values[1..] {
+                if class_name_view(first) != class_name_view(other)
+                    || !array_shapes_equal(
+                        shape.as_slice(),
+                        value_dimensions_borrowed(other)?.as_slice(),
+                    )
+                {
+                    compatible = false;
+                    break;
+                }
+            }
+        }
         let column = if compatible {
             stack_columns(runtime, &values).await?
         } else {
