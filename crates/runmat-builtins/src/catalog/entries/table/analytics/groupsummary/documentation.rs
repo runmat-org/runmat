@@ -10,7 +10,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["groupcounts", "findgroups", "splitapply"],
     sections: &[
         BuiltinDocumentationSection { heading: "Table and array forms", paragraphs: &[
-            "Table forms select grouping and data variables and implement mean, sum, median, min, max, count, and numel methods.",
+            "Table forms select grouping and data variables and implement mean, sum, median, min, max, count, numel, nummissing and numunique. The numunique method counts distinct nonmissing values without rounding integer keys.",
             "Array forms accept numeric vectors and matrices or cell arrays of numeric arrays. Matrix columns are independent variables. `[B,BG,BC]` returns summary values, original-class group values when representable, and double group counts.",
             "Integer grouping keys, integer extrema, and array/table reconstruction use typed storage. Wide integer values that cannot cross a floating-point summary boundary exactly reject instead of silently rounding.",
         ] },

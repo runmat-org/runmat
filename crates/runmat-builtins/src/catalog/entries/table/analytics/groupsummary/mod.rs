@@ -62,3 +62,65 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NumericSummaryMethod {
+    Mean,
+    Sum,
+    Min,
+    Max,
+    Median,
+    Count,
+    Numel,
+}
+
+impl NumericSummaryMethod {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "mean" => Some(Self::Mean),
+            "sum" => Some(Self::Sum),
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
+            "median" => Some(Self::Median),
+            "count" => Some(Self::Count),
+            "numel" => Some(Self::Numel),
+            _ => None,
+        }
+    }
+
+    pub fn output_prefix(self) -> &'static str {
+        match self {
+            Self::Mean => "mean",
+            Self::Sum => "sum",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::Median => "median",
+            Self::Count => "count",
+            Self::Numel => "numel",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GroupComputation {
+    Numeric(NumericSummaryMethod),
+    NumUnique,
+    NumMissing,
+}
+
+impl GroupComputation {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "numunique" => Some(Self::NumUnique),
+            "nummissing" => Some(Self::NumMissing),
+            _ => NumericSummaryMethod::parse(name).map(Self::Numeric),
+        }
+    }
+    pub fn output_prefix(self) -> &'static str {
+        match self {
+            Self::Numeric(method) => method.output_prefix(),
+            Self::NumUnique => "numunique",
+            Self::NumMissing => "nummissing",
+        }
+    }
+}

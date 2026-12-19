@@ -2551,6 +2551,31 @@ fn groupsummary_mean_counts_groups() {
     );
     let value = Value::Tensor(Tensor::new(vec![2.0, 5.0, 4.0], vec![3, 1]).unwrap());
     let table = table_from_columns(vec!["G".into(), "X".into()], vec![group, value]).unwrap();
+    let missing = table_from_columns(
+        vec!["G".into(), "X".into()],
+        vec![
+            Value::Tensor(Tensor::new(vec![1., 1., 1., 2.], vec![4, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![0., -0., f64::NAN, f64::NAN], vec![4, 1]).unwrap()),
+        ],
+    )
+    .unwrap();
+    for (method, expected) in [("numunique", [1., 0.]), ("nummissing", [1., 1.])] {
+        let counts = object(
+            groupsummary_impl(
+                missing.clone(),
+                Value::from("G"),
+                Value::from(method),
+                vec![],
+            )
+            .unwrap(),
+        );
+        let Value::Tensor(n) =
+            table_member_get(&counts, &Value::from(format!("{method}_X"))).unwrap()
+        else {
+            panic!("expected group counts")
+        };
+        assert_eq!(n.materialize_f64(), expected);
+    }
     let summary = groupsummary_impl(
         table,
         Value::from("G"),
@@ -2602,12 +2627,25 @@ fn groupsummary_preserves_exact_integer_groups_and_extrema() {
     );
     let values = Value::Tensor(
         Tensor::new_integer(
-            IntegerStorage::U64(vec![u64::MAX, large + 1, large + 2]),
+            IntegerStorage::U64(vec![u64::MAX, large + 1, u64::MAX - 1]),
             vec![3, 1],
         )
         .unwrap(),
     );
     let table = table_from_columns(vec!["G".into(), "X".into()], vec![group, values]).unwrap();
+    let counts = object(
+        groupsummary_impl(
+            table.clone(),
+            Value::from("G"),
+            Value::from("numunique"),
+            vec![],
+        )
+        .unwrap(),
+    );
+    let Value::Tensor(n) = table_member_get(&counts, &Value::from("numunique_X")).unwrap() else {
+        panic!("expected distinct counts")
+    };
+    assert_eq!(n.materialize_f64(), vec![1., 2.]);
     let summary = object(
         groupsummary_impl(
             table,
@@ -2629,7 +2667,7 @@ fn groupsummary_preserves_exact_integer_groups_and_extrema() {
     };
     assert_eq!(
         minima.integer_storage(),
-        Some(&IntegerStorage::U64(vec![large + 1, large + 2]))
+        Some(&IntegerStorage::U64(vec![large + 1, u64::MAX - 1]))
     );
 }
 

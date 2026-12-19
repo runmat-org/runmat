@@ -634,7 +634,7 @@ fn grouping_columns(group: &Value, rows: usize) -> BuiltinResult<Vec<Vec<GroupAt
     Ok(vec![grouping_atoms(group, rows)?])
 }
 
-fn grouping_vector_len(value: &Value) -> Option<usize> {
+pub(super) fn grouping_vector_len(value: &Value) -> Option<usize> {
     match value {
         Value::Tensor(tensor) => Some(tensor_utils::tensor_element_len(tensor)),
         Value::LogicalArray(array) => Some(array.data.len()),
@@ -646,7 +646,7 @@ fn grouping_vector_len(value: &Value) -> Option<usize> {
     }
 }
 
-fn grouping_atoms(value: &Value, rows: usize) -> BuiltinResult<Vec<GroupAtom>> {
+pub(super) fn grouping_atoms(value: &Value, rows: usize) -> BuiltinResult<Vec<GroupAtom>> {
     let len = grouping_vector_len(value)
         .ok_or_else(|| invalid_argument("grpstats: unsupported grouping variable"))?;
     if len != rows {
@@ -703,6 +703,7 @@ fn grouping_atoms(value: &Value, rows: usize) -> BuiltinResult<Vec<GroupAtom>> {
         Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => Ok((0..rows)
             .map(|row| {
                 categorical_label_at(obj, row)
+                    .filter(|label| label != "<undefined>")
                     .map(GroupAtom::Text)
                     .unwrap_or(GroupAtom::Missing)
             })

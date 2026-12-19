@@ -5,43 +5,7 @@ use super::{
     Ordering, Tensor, Value,
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum SummaryMethod {
-    Mean,
-    Sum,
-    Min,
-    Max,
-    Median,
-    Count,
-    Numel,
-}
-
-impl SummaryMethod {
-    pub(super) fn parse(name: &str) -> Option<Self> {
-        match name.to_ascii_lowercase().as_str() {
-            "mean" => Some(Self::Mean),
-            "sum" => Some(Self::Sum),
-            "min" => Some(Self::Min),
-            "max" => Some(Self::Max),
-            "median" => Some(Self::Median),
-            "count" => Some(Self::Count),
-            "numel" => Some(Self::Numel),
-            _ => None,
-        }
-    }
-
-    pub(super) fn output_prefix(self) -> &'static str {
-        match self {
-            Self::Mean => "mean",
-            Self::Sum => "sum",
-            Self::Min => "min",
-            Self::Max => "max",
-            Self::Median => "median",
-            Self::Count => "count",
-            Self::Numel => "numel",
-        }
-    }
-}
+pub(super) use runmat_builtins::NumericSummaryMethod as SummaryMethod;
 
 pub(super) fn summarize_groups_value(
     value: &Value,
