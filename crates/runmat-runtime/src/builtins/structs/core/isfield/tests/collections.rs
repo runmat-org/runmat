@@ -48,12 +48,11 @@ fn mixed_text_cell_preserves_shape_and_column_major_result_order() {
 }
 
 #[test]
-fn non_structure_collection_result_is_same_shaped_false() {
+fn non_structure_collection_result_is_scalar_false() {
     let names = StringArray::new(vec!["a".into(), "b".into()], vec![1, 2]).unwrap();
-    let expected = LogicalArray::new(vec![0, 0], vec![1, 2]).unwrap();
     assert_eq!(
-        run(Value::Num(1.0), Value::StringArray(names)).unwrap(),
-        Value::LogicalArray(expected)
+        run(Value::Num(5.0), Value::StringArray(names)).unwrap(),
+        Value::Bool(false)
     );
 }
 

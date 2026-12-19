@@ -10,7 +10,7 @@ const OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     ty: BuiltinParamType::LogicalArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Logical result matching the field-name query shape.",
+    description: "Logical result matching the field-name query shape for structures. Other targets return scalar false.",
 }];
 const INPUTS: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {

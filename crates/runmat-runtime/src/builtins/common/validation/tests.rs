@@ -1135,6 +1135,12 @@ fn varname_rules_reject_keywords_underscores_and_overlong_names() {
     assert!(!isvarname_value(&Value::String("_alpha".into())));
     assert!(!isvarname_value(&Value::String("1alpha".into())));
     assert!(!isvarname_value(&Value::String("for".into())));
+    for (names, expected) in [(vec![], false), (vec!["a"], true), (vec!["a", "a"], false)] {
+        let width = names.len();
+        let array =
+            StringArray::new_2d(names.into_iter().map(Into::into).collect(), 1, width).unwrap();
+        assert_eq!(isvarname_value(&Value::StringArray(array)), expected);
+    }
     assert!(!isvarname_value(&Value::String("end".into())));
     assert!(isvarname_value(&Value::String(
         "a".repeat(MATLAB_NAME_LENGTH_MAX).into()

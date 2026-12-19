@@ -9,8 +9,8 @@ use crate::{
 
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Queries and results", paragraphs: &[
-        "`isfield(S,name)` compares field names exactly and case-sensitively. A character row or scalar string produces one logical scalar. A string array or cell collection of scalar text produces a logical array with the query collection's shape.",
-        "If `S` is not a structure, the result is false with the same scalar or array form. Unsupported field-name values reject instead of converting numbers or other values to text.",
+        "`isfield(S,name)` compares field names exactly and case-sensitively. A character row or scalar string produces one logical scalar. For a structure, a string array or cell collection of scalar text produces a logical array with the query collection's shape.",
+        "If `S` is not a structure, the result is scalar false for any number of names. Unsupported field-name values reject instead of converting numbers or other values to text.",
     ] },
     BuiltinDocumentationSection { heading: "Structure arrays", paragraphs: &[
         "A structure array has one ordered field schema shared by every element, so a queried name is either present for the complete array or absent. Empty structure arrays retain this schema.",
@@ -23,7 +23,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
 
 const FAQS: &[BuiltinDocumentationFaq] = &[
     BuiltinDocumentationFaq { question: "Which field-name inputs are accepted?", answer: "Character rows, scalar strings, string arrays, and cell arrays whose elements are character rows or scalar strings." },
-    BuiltinDocumentationFaq { question: "What happens when the first input is not a structure?", answer: "The result is false, or a same-shaped logical array of false values. Use `isstruct` when the value's class must be checked separately." },
+    BuiltinDocumentationFaq { question: "What happens when the first input is not a structure?", answer: "The result is scalar false. Use `isstruct` when the value's class must be checked separately." },
     BuiltinDocumentationFaq { question: "How are structure arrays queried?", answer: "The query is checked against the array's shared field schema." },
     BuiltinDocumentationFaq { question: "What happens for an empty structure array?", answer: "The query is checked against the field schema retained by the empty array." },
     BuiltinDocumentationFaq { question: "Are comparisons case-sensitive?", answer: "Yes. Names must match exactly, including case." },
