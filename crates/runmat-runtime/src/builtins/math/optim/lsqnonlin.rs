@@ -95,7 +95,7 @@ async fn lsqnonlin_in_runtime(
     )?;
     let _option_sources = rest.fork();
     let first_source = crate::execution::RootedValue::in_optional_context(first, runtime)?;
-    let parsed = ParsedProblem::parse(first_source.value().clone(), rest)
+    let parsed = ParsedProblem::parse(first_source.value().clone(), rest, runtime)
         .await
         .map_err(|err| map_error(err, &LSQNONLIN_ERROR_INVALID_ARGUMENT))?;
     let ParsedProblem {
@@ -210,18 +210,23 @@ struct ParsedProblem {
 }
 
 impl ParsedProblem {
-    async fn parse(first: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Self> {
+    async fn parse(
+        first: Value,
+        rest: crate::call::BuiltinArguments,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> BuiltinResult<Self> {
         if rest.is_empty() {
             if let Value::Struct(problem) = first {
-                return Self::from_problem_struct(problem);
+                return Self::from_problem_struct(problem, runtime);
             }
         }
-        Self::from_function_args(first, rest).await
+        Self::from_function_args(first, rest, runtime).await
     }
 
     async fn from_function_args(
         function: Value,
         rest: crate::call::BuiltinArguments,
+        runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<Self> {
         if rest.is_empty() {
             return Err(lsq_error_with_detail(
@@ -246,7 +251,7 @@ impl ParsedProblem {
         let mut options = None;
         for (parameter, value) in form.inputs.iter().skip(4).zip(values) {
             if parameter.name == "options" {
-                options = parse_options(Some(value))?;
+                options = parse_options(Some(&value), runtime)?;
             } else {
                 ensure_empty_constraint(parameter.name, Some(&value)).await?;
             }
@@ -260,7 +265,10 @@ impl ParsedProblem {
         })
     }
 
-    fn from_problem_struct(problem: StructValue) -> BuiltinResult<Self> {
+    fn from_problem_struct(
+        problem: StructValue,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> BuiltinResult<Self> {
         if let Some(solver) = lookup_option(&problem, "solver") {
             let solver = string_scalar("problem.solver", solver)?;
             if runmat_builtins::OptimSolver::parse(&solver)
@@ -299,20 +307,7 @@ impl ParsedProblem {
         })?;
         let lb = lookup_option(&problem, "lb").cloned();
         let ub = lookup_option(&problem, "ub").cloned();
-        let options = match lookup_option(&problem, "options") {
-            None => None,
-            Some(Value::Struct(options)) => Some(options.clone()),
-            Some(other) if is_empty_value(other) => None,
-            Some(other) => {
-                return Err(lsq_error_with_detail(
-                    &LSQNONLIN_ERROR_INVALID_ARGUMENT,
-                    format!(
-                        "problem.options must be a struct, got {__vt_other}",
-                        __vt_other = crate::value_text!(other)
-                    ),
-                ))
-            }
-        };
+        let options = parse_options(lookup_option(&problem, "options"), runtime)?;
         Ok(Self {
             function,
             x0,
@@ -349,15 +344,22 @@ impl ParsedProblem {
     }
 }
 
-fn parse_options(value: Option<Value>) -> BuiltinResult<Option<StructValue>> {
-    match value {
+fn parse_options(
+    value: Option<&Value>,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<Option<StructValue>> {
+    // Problem fields and compiled calls can bypass top-level argument conversion.
+    let record = value
+        .map(|v| super::optimoptions::options_record(v, runtime))
+        .transpose()?;
+    match record {
         None => Ok(None),
         Some(Value::Struct(options)) => Ok(Some(options)),
         Some(other) if is_empty_value(&other) => Ok(None),
         Some(other) => Err(lsq_error_with_detail(
             &LSQNONLIN_ERROR_INVALID_ARGUMENT,
             format!(
-                "options must be a struct, got {__vt_other}",
+                "options must be an optimoptions object or struct, got {__vt_other}",
                 __vt_other = crate::value_text!(other)
             ),
         )),

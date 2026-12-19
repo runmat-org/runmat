@@ -31,7 +31,7 @@ pub(in crate::builtins::math::optim) async fn prepare(
         NAME,
         "nonlinear residual Jacobian and factorization workspaces require unbounded host memory",
     )?;
-    let options = parse_options(value.cloned())?;
+    let options = parse_options(value, c.runtime())?;
     let runtime = c.runtime().cloned();
     let options = crate::builtins::math::optim::common::prepare_modeled_residual_options(
         options,
