@@ -456,7 +456,7 @@ fn linear_assignment_selector_from_host(
     }
 }
 
-fn selector_from_host_value_dim(
+pub(crate) fn selector_from_host_value_dim(
     context: Option<&crate::context::RuntimeContext>,
     value: &Value,
     dim_len: usize,

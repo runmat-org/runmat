@@ -5972,6 +5972,13 @@ fn mixed_cell_colon_expansion_in_call_args() {
         [u,v] = deal(C{mask});
         assert(u == 3 && v == 2);
         assert(isempty({C{false}}));
+        rows = ismember({'red';'blue'},'blue');
+        assert(C{rows,2} == 4);
+        [p,q] = deal(C{rows,[2 1]});
+        assert(p == 4 && q == 3);
+        assert(isempty({C{false,2}}));
+        C{rows,1} = 9;
+        assert(C{2,1} == 9 && C{1,1} == 1);
         S = ["first","second"];
         assert(ischar(S{2}) && strcmp(S{2},'second'));
         [left,right] = deal(S{:});

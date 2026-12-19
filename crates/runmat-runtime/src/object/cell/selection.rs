@@ -1,4 +1,6 @@
-use runmat_value::{CellArray, Value};
+use runmat_value::{CellArray, ExactArrayStorage, Value};
+
+use crate::indexing::selectors::{selector_from_host_value_dim, SliceSelector};
 
 use super::{mex, parse_cell_index_value_for_len};
 use crate::RuntimeError;
@@ -103,13 +105,17 @@ fn is_colon(value: &Value) -> bool {
         || matches!(value, Value::CharArray(chars) if chars.rows == 1 && chars.data().len() == 1 && chars.data()[0].raw() == u16::from(b':'))
 }
 
-/// The existing Cell brace policy as a repeatable view, rather than nested
-/// selector/coordinate vectors. First selector still varies fastest.
+/// Preserve column-major expansion without materializing the Cartesian product.
+enum Selectors<'a> {
+    Linear(&'a Value),
+    Logical(ExactArrayStorage<usize>),
+    Axes(ExactArrayStorage<SliceSelector>),
+}
+
 pub(super) struct CellSelection<'a> {
     cell: &'a CellArray,
-    indices: &'a [Value],
+    selectors: Selectors<'a>,
     len: usize,
-    logical: Option<runmat_value::ExactArrayStorage<usize>>,
 }
 
 impl<'a> CellSelection<'a> {
@@ -135,56 +141,59 @@ impl<'a> CellSelection<'a> {
         if let Some(positions) = logical {
             return Ok(Self {
                 cell,
-                indices,
                 len: positions.len(),
-                logical: Some(positions),
+                selectors: Selectors::Logical(positions),
             });
         }
-        let len = match indices {
+        let (selectors, len) = match indices {
             [] => return Err(mex("CellIndexType", "Unsupported cell index type")),
-            [value] if is_colon(value) => cell.data().len(),
-            [Value::Num(_) | Value::Int(_)] => 1,
-            [Value::Tensor(tensor)] => tensor.len(),
-            [_] => return Err(mex("CellIndexType", "Unsupported cell index type")),
+            [value] => {
+                let len = match value {
+                    _ if is_colon(value) => cell.data().len(),
+                    Value::Num(_) | Value::Int(_) => 1,
+                    Value::Tensor(tensor) => tensor.len(),
+                    _ => return Err(mex("CellIndexType", "Unsupported cell index type")),
+                };
+                (Selectors::Linear(value), len)
+            }
             _ => {
-                for axis in 0..indices.len() {
-                    cell_selector_extent(cell, indices.len(), axis)?;
-                }
-                // Preserve eager scalar parsing, including selectors after an
-                // empty colon. Index bounds are checked when visiting values.
-                for (axis, value) in indices.iter().enumerate() {
-                    let extent = cell_selector_extent(cell, indices.len(), axis)?;
-                    if !is_colon(value) {
-                        parse_cell_index_value_for_len(value, extent)?;
-                    }
-                }
-                if indices.iter().enumerate().any(|(axis, value)| {
-                    is_colon(value)
-                        && cell_selector_extent(cell, indices.len(), axis)
-                            .expect("validated cell extent")
-                            == 0
-                }) {
-                    0
-                } else {
-                    indices
-                        .iter()
-                        .enumerate()
-                        .try_fold(1usize, |length, (axis, value)| {
-                            let count = if is_colon(value) {
-                                cell_selector_extent(cell, indices.len(), axis)?
-                            } else {
-                                1
-                            };
-                            length.checked_mul(count).ok_or_else(selection_size_error)
-                        })?
-                }
+                // An empty axis makes the product empty, even if an earlier
+                // partial product overflowed. Validate every axis first.
+                let mut len = Some(1usize);
+                let axes = crate::context::host_allocation::initialize_host_array(
+                    context,
+                    indices.len(),
+                    |axis| {
+                        let extent = cell_selector_extent(cell, indices.len(), axis)?;
+                        let value = &indices[axis];
+                        let selector = match value {
+                            _ if is_colon(value) => SliceSelector::Colon,
+                            Value::Bool(_) | Value::LogicalArray(_) => {
+                                selector_from_host_value_dim(context, value, extent, true)?
+                            }
+                            Value::Tensor(t) if t.len() != 1 => {
+                                selector_from_host_value_dim(context, value, extent, true)?
+                            }
+                            _ => SliceSelector::Scalar(parse_cell_index_value_for_len(
+                                value, extent,
+                            )?),
+                        };
+                        let count = selector.selection_len(extent);
+                        len = if count == 0 {
+                            Some(0)
+                        } else {
+                            len.and_then(|n| n.checked_mul(count))
+                        };
+                        Ok(selector)
+                    },
+                )?;
+                (Selectors::Axes(axes), len.ok_or_else(selection_size_error)?)
             }
         };
         Ok(Self {
             cell,
-            indices,
+            selectors,
             len,
-            logical: None,
         })
     }
 
@@ -202,32 +211,31 @@ impl<'a> CellSelection<'a> {
     }
 
     pub(super) fn linear_at(&self, ordinal: usize) -> Result<usize, RuntimeError> {
-        if let Some(positions) = &self.logical {
-            return positions.get(ordinal).copied().ok_or_else(index_size_error);
+        if ordinal >= self.len {
+            return Err(index_size_error());
         }
-        let linear = match self.indices {
-            [value] if is_colon(value) => ordinal.checked_add(1).ok_or_else(index_size_error)?,
-            [Value::Tensor(tensor)]
-                if !(super::tensor_element_len(tensor) == 1
-                    && tensor.shape().iter().product::<usize>() == 1) =>
-            {
+        let linear = match &self.selectors {
+            Selectors::Logical(positions) => positions[ordinal],
+            Selectors::Linear(value) if is_colon(value) => ordinal + 1,
+            Selectors::Linear(Value::Tensor(tensor)) if tensor.len() != 1 => {
                 super::parse_positive_cell_index(super::index_scalar_from_numeric(
                     tensor
                         .numeric_value_at(ordinal)
                         .expect("validated numeric tensor storage"),
                 )?)?
             }
-            [value] => parse_cell_index_value_for_len(value, self.cell.data().len())?,
-            _ => {
+            Selectors::Linear(value) => {
+                parse_cell_index_value_for_len(value, self.cell.data().len())?
+            }
+            Selectors::Axes(axes) => {
                 let mut remainder = ordinal;
-                linear_index_from_subscripts_by(self.cell, self.indices.len(), |axis, extent| {
-                    if is_colon(&self.indices[axis]) {
-                        let index = remainder % extent + 1;
-                        remainder /= extent;
-                        Ok(index)
-                    } else {
-                        parse_cell_index_value_for_len(&self.indices[axis], extent)
-                    }
+                linear_index_from_subscripts_by(self.cell, axes.len(), |axis, extent| {
+                    let count = axes[axis].selection_len(extent);
+                    let position = remainder % count;
+                    remainder /= count;
+                    axes[axis]
+                        .selection_value(position)
+                        .ok_or_else(index_size_error)
                 })?
             }
         };
