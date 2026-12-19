@@ -94,8 +94,8 @@ pub const SETDIFF_ERROR_LEGACY_OPTION_UNSUPPORTED: BuiltinErrorDescriptor =
     BuiltinErrorDescriptor {
         code: "RM.SETDIFF.LEGACY_OPTION_UNSUPPORTED",
         identifier: Some("RunMat:setdiff:LegacyOptionUnsupported"),
-        when: "Legacy compatibility options are requested.",
-        message: "setdiff: the 'legacy' behaviour is not supported",
+        when: "An incompatible legacy option was requested.",
+        message: "setdiff: unsupported legacy option combination",
     };
 
 pub const SETDIFF_ERROR_CONFLICTING_ORDER_OPTIONS: BuiltinErrorDescriptor =

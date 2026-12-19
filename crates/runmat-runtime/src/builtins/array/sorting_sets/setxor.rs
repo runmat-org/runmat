@@ -30,7 +30,7 @@ use super::{
     integer_order,
 };
 use crate::build_runtime_error;
-use crate::builtins::common::arg_tokens::tokens_from_values;
+
 use crate::builtins::common::gpu_helpers;
 use crate::builtins::common::integer_conversion::{IntegerClass, IntegerClassExt};
 use crate::builtins::common::random_args::complex_tensor_into_value;
@@ -214,7 +214,7 @@ pub(super) async fn evaluate_view(
 ) -> crate::BuiltinResult<SetxorEvaluation> {
     crate::builtins::common::validation::reject_typed_complex_integer(&a, "setxor")?;
     crate::builtins::common::validation::reject_typed_complex_integer(&b, "setxor")?;
-    let opts = parse_options_view(rest)?;
+    let (opts, legacy) = parse_options_view(rest)?;
     for value in [&a, &b] {
         if let Value::GpuTensor(handle) = value {
             if super::is_unsupported_set_gpu_integer(handle) {
@@ -224,6 +224,25 @@ pub(super) async fn evaluate_view(
                 ));
             }
         }
+    }
+    if legacy {
+        use super::ismember::legacy_indices;
+        use crate::builtins::common::validation::value_shape_2d;
+        let a = if matches!(a, Value::GpuTensor(_)) {
+            gpu_helpers::gather_value_async(&a).await?
+        } else {
+            a
+        };
+        let b = if matches!(b, Value::GpuTensor(_)) {
+            gpu_helpers::gather_value_async(&b).await?
+        } else {
+            b
+        };
+        let row_output = !opts.rows && value_shape_2d(&a).0 == 1 && value_shape_2d(&b).0 == 1;
+        let mut result = setxor_host(a.clone(), b.clone(), &opts)?;
+        result.ia = legacy_indices(a, result.ia, opts.rows, row_output)?;
+        result.ib = legacy_indices(b, result.ib, opts.rows, row_output)?;
+        return Ok(result);
     }
     match (a, b) {
         (Value::GpuTensor(handle_a), Value::GpuTensor(handle_b)) => {
@@ -237,67 +256,33 @@ pub(super) async fn evaluate_view(
     }
 }
 
-fn parse_options_view(rest: FunctionArgumentView<'_>) -> crate::BuiltinResult<SetxorOptions> {
-    let mut opts = SetxorOptions {
-        rows: false,
-        order: SetxorOrder::Sorted,
-    };
-    let mut seen_order: Option<SetxorOrder> = None;
-
-    let tokens = tokens_from_values(rest);
-    for (arg, token) in rest.iter().zip(tokens.iter()) {
-        let text = match token {
-            crate::builtins::common::arg_tokens::ArgToken::String(text) => text.as_str(),
-            _ => {
-                let text = tensor::value_to_string(arg)
-                    .ok_or_else(|| setxor_error(&SETXOR_ERROR_INVALID_ARGUMENT))?;
-                let lowered = text.trim().to_ascii_lowercase();
-                parse_setxor_option(&mut opts, &mut seen_order, &lowered)?;
-                continue;
-            }
-        };
-        parse_setxor_option(&mut opts, &mut seen_order, text)?;
+fn parse_options_view(
+    rest: FunctionArgumentView<'_>,
+) -> crate::BuiltinResult<(SetxorOptions, bool)> {
+    use runmat_builtins::BinarySetError;
+    let mut flags = runmat_builtins::BinarySetOptions::default();
+    for arg in rest {
+        let text = tensor::value_to_string(arg)
+            .ok_or_else(|| setxor_error(&SETXOR_ERROR_INVALID_ARGUMENT))?;
+        flags.push(&text).map_err(|e| {
+            setxor_error(match e {
+                BinarySetError::Order => &SETXOR_ERROR_CONFLICTING_ORDER_OPTIONS,
+                BinarySetError::Unknown => &SETXOR_ERROR_UNKNOWN_OPTION,
+                BinarySetError::Legacy => &SETXOR_ERROR_LEGACY_OPTION_UNSUPPORTED,
+            })
+        })?;
     }
-
-    Ok(opts)
-}
-
-fn parse_setxor_option(
-    opts: &mut SetxorOptions,
-    seen_order: &mut Option<SetxorOrder>,
-    lowered: &str,
-) -> crate::BuiltinResult<()> {
-    match lowered {
-        "rows" => opts.rows = true,
-        "sorted" => {
-            if let Some(prev) = seen_order {
-                if *prev != SetxorOrder::Sorted {
-                    return Err(setxor_error(&SETXOR_ERROR_CONFLICTING_ORDER_OPTIONS));
-                }
-            }
-            *seen_order = Some(SetxorOrder::Sorted);
-            opts.order = SetxorOrder::Sorted;
-        }
-        "stable" => {
-            if let Some(prev) = seen_order {
-                if *prev != SetxorOrder::Stable {
-                    return Err(setxor_error(&SETXOR_ERROR_CONFLICTING_ORDER_OPTIONS));
-                }
-            }
-            *seen_order = Some(SetxorOrder::Stable);
-            opts.order = SetxorOrder::Stable;
-        }
-        "legacy" | "r2012a" => {
-            return Err(setxor_error(&SETXOR_ERROR_LEGACY_OPTION_UNSUPPORTED));
-        }
-        other => {
-            return Err(setxor_error_with(
-                &SETXOR_ERROR_UNKNOWN_OPTION,
-                format!("setxor: unrecognised option '{other}'"),
-            ))
-        }
-    }
-    Ok(())
+    Ok((
+        SetxorOptions {
+            rows: flags.rows,
+            order: if flags.stable == Some(true) {
+                SetxorOrder::Stable
+            } else {
+                SetxorOrder::Sorted
+            },
+        },
+        flags.legacy,
+    ))
 }
 
 async fn setxor_gpu_pair(
@@ -2400,14 +2385,14 @@ mod tests {
     }
 
     #[test]
-    fn setxor_rejects_legacy_option() {
-        let tensor = Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap();
-        let err = evaluate_sync(
-            Value::Tensor(tensor.clone()),
-            Value::Tensor(tensor),
-            &[Value::from("legacy")],
-        )
-        .unwrap_err();
+    fn setxor_legacy_indices_and_order_conflict() {
+        let a = Value::Tensor(Tensor::new(vec![2., 2., 3., 4.], vec![1, 4]).unwrap());
+        let b = Value::Tensor(Tensor::new(vec![2., 5., 2.], vec![1, 3]).unwrap());
+        let result = evaluate_sync(a.clone(), b.clone(), &[Value::from("legacy")]).unwrap();
+        assert_eq!(result.ia.shape()[0], 1);
+        assert_eq!(result.ia.materialize_f64(), vec![3., 4.]);
+        assert_eq!(result.ib.materialize_f64(), vec![2.]);
+        let err = evaluate_sync(a, b, &[Value::from("legacy"), Value::from("stable")]).unwrap_err();
         assert_eq!(
             err.identifier(),
             SETXOR_ERROR_LEGACY_OPTION_UNSUPPORTED.identifier

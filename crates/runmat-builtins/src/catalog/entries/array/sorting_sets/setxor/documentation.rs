@@ -10,7 +10,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "Numeric outputs preserve matching input classes. A double input may be combined with one nondouble numeric class, in which case the nondouble class is preserved; two different nondouble classes are rejected.",
             "Character arrays can be compared with numeric character-code arrays. String arrays can be compared with character vectors by treating each character row as a string scalar.",
             "`NaN` values are treated as distinct, matching MATLAB `setxor` behavior.",
-            "Legacy flags (`'legacy'`, `'R2012a'`) and requests for more than three outputs are rejected; RunMat implements modern MATLAB semantics.",
+            "The `'legacy'` flag selects the last matching indices and cannot be combined with an ordering flag.",
         ],
     },
     BuiltinDocumentationSection {

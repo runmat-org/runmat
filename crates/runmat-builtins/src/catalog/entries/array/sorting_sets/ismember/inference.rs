@@ -10,19 +10,24 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let b = argument(request, 1);
     accepted_data(&a, true, false, &mut diagnostics, 0);
     accepted_data(&b, true, false, &mut diagnostics, 1);
-    let mut rows = RecordMode::Elements;
+    let mut flags = super::MembershipOptions::default();
+    let mut dynamic = false;
     for index in 2..request.arguments.len() {
-        match text_option(request, index, &mut diagnostics).as_deref() {
-            Some("rows") => rows = RecordMode::Rows,
-            Some(_) => diagnostics.push(argument_error(
-                "RM-ISMEMBER-OPTION",
-                "only the rows flag is supported",
-                index,
-            )),
-            None if rows != RecordMode::Rows => rows = RecordMode::Unknown,
-            None => {}
+        if let Some(word) = text_option(request, index, &mut diagnostics) {
+            if let Err(error) = flags.push(&word) {
+                diagnostics.push(argument_error(error.code, error.message, index));
+            }
+        } else {
+            dynamic = true;
         }
     }
+    let rows = if flags.rows {
+        RecordMode::Rows
+    } else if dynamic {
+        RecordMode::Unknown
+    } else {
+        RecordMode::Elements
+    };
     let shape = match rows {
         RecordMode::Rows => {
             row_compatibility(&a, &b, &mut diagnostics);

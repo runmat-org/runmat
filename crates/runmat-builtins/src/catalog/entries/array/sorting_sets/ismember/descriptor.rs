@@ -95,7 +95,7 @@ pub const ISMEMBER_ERROR_LEGACY_OPTION_UNSUPPORTED: BuiltinErrorDescriptor =
         code: "RM.ISMEMBER.LEGACY_OPTION_UNSUPPORTED",
         identifier: Some("RunMat:ismember:LegacyOptionUnsupported"),
         when: "Legacy compatibility options are requested.",
-        message: "ismember: the 'legacy' behaviour is not supported",
+        message: "ismember: unsupported release flag",
     };
 
 pub const ISMEMBER_ERROR_UNKNOWN_OPTION: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -168,3 +168,20 @@ pub const ISMEMBER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ISMEMBER_ERRORS,
 };
+
+#[derive(Default, Debug, Clone, Copy)]
+pub struct MembershipOptions {
+    pub rows: bool,
+    pub legacy: bool,
+}
+impl MembershipOptions {
+    pub fn push(&mut self, text: &str) -> Result<(), &'static crate::BuiltinErrorDescriptor> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "rows" => self.rows = true,
+            "legacy" => self.legacy = true,
+            "r2012a" => return Err(&ISMEMBER_ERROR_LEGACY_OPTION_UNSUPPORTED),
+            _ => return Err(&ISMEMBER_ERROR_UNKNOWN_OPTION),
+        }
+        Ok(())
+    }
+}

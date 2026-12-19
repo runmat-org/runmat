@@ -12,7 +12,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "`unique(A, 'last')` or `'first'` controls which occurrence contributes to `IA` (defaults to `'first'`).",
             "Combinations such as `unique(A, 'rows', 'stable', 'last')` follow MATLAB's precedence rules; mutually exclusive flags (e.g. `'sorted'` with `'stable'`) are rejected.",
             "Empty inputs return empty outputs with consistent dimensions.",
-            "Legacy switches such as `'legacy'` or `'R2012a'` are not supported; RunMat does not implement the legacy flag forms.",
+            "`'legacy'` selects the last occurrence by default and returns row indices for row vectors. It excludes categorical inputs, TreatMissingAsDistinct and simultaneous ordering and occurrence flags.",
         ],
     },
     BuiltinDocumentationSection {

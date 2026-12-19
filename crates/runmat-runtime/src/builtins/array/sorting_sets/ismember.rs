@@ -172,14 +172,18 @@ pub(super) async fn evaluate_view(
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct IsMemberOptions {
-    rows: bool,
-}
+use runmat_builtins::MembershipOptions as IsMemberOptions;
 
-impl IsMemberOptions {
-    fn into_provider_options(self) -> ProviderIsMemberOptions {
-        ProviderIsMemberOptions { rows: self.rows }
+fn record<K: std::hash::Hash + Eq>(
+    map: &mut std::collections::HashMap<K, usize>,
+    key: K,
+    position: usize,
+    opts: &IsMemberOptions,
+) {
+    if opts.legacy {
+        map.insert(key, position);
+    } else {
+        map.entry(key).or_insert(position);
     }
 }
 
@@ -189,23 +193,11 @@ fn parse_options(rest: &[Value]) -> crate::BuiltinResult<IsMemberOptions> {
 }
 
 fn parse_options_view(rest: FunctionArgumentView<'_>) -> crate::BuiltinResult<IsMemberOptions> {
-    let mut opts = IsMemberOptions { rows: false };
+    let mut opts = IsMemberOptions::default();
     for arg in rest {
         let text = tensor::value_to_string(arg)
             .ok_or_else(|| ismember_error(&ISMEMBER_ERROR_INVALID_ARGUMENT))?;
-        let lowered = text.trim().to_ascii_lowercase();
-        match lowered.as_str() {
-            "rows" => opts.rows = true,
-            "legacy" | "r2012a" => {
-                return Err(ismember_error(&ISMEMBER_ERROR_LEGACY_OPTION_UNSUPPORTED))
-            }
-            other => {
-                return Err(ismember_error_with(
-                    &ISMEMBER_ERROR_UNKNOWN_OPTION,
-                    format!("ismember: unrecognised option '{other}'"),
-                ))
-            }
-        }
+        opts.push(&text).map_err(ismember_error)?;
     }
     Ok(opts)
 }
@@ -215,9 +207,9 @@ async fn ismember_gpu_pair(
     handle_b: GpuTensorHandle,
     opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    if super::provider_result::real_pair(&handle_a, &handle_b) {
+    if !opts.legacy && super::provider_result::real_pair(&handle_a, &handle_b) {
         if let Some(provider) = runmat_accelerate_api::provider_for_handle(&handle_a) {
-            let provider_opts = opts.into_provider_options();
+            let provider_opts = ProviderIsMemberOptions { rows: opts.rows };
             if let Some(result) = super::provider_result::attempt(
                 provider.ismember(&handle_a, &handle_b, &provider_opts),
                 ismember_internal_error,
@@ -254,6 +246,40 @@ async fn ismember_gpu_mixed(
     }
 }
 
+/// Map first representatives to their last equivalent positions. Unmatched
+/// entries (in particular NaN) retain their own distinct index.
+pub(super) fn legacy_indices(
+    source: Value,
+    indices: Tensor,
+    rows: bool,
+    row_output: bool,
+) -> crate::BuiltinResult<Tensor> {
+    let mut selected = indices.materialize_f64();
+    if !selected.is_empty() {
+        let hits = ismember_host(
+            source.clone(),
+            source,
+            &IsMemberOptions { rows, legacy: true },
+        )?
+        .loc;
+        let positions = hits.materialize_f64();
+        for index in &mut selected {
+            let Some(&last) = positions.get((*index as usize).wrapping_sub(1)) else {
+                return Err(ismember_internal_error("invalid set index"));
+            };
+            if last != 0. {
+                *index = last;
+            }
+        }
+    }
+    let shape = if row_output {
+        vec![1, selected.len()]
+    } else {
+        vec![selected.len(), 1]
+    };
+    Tensor::new(selected, shape).map_err(ismember_internal_error)
+}
+
 fn ismember_host(
     a: Value,
     b: Value,
@@ -261,46 +287,46 @@ fn ismember_host(
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     let (a, b) = text_set_operands(a, b, opts.rows)?;
     match (a, b) {
-        (Value::ComplexTensor(at), Value::ComplexTensor(bt)) => ismember_complex(at, bt, opts.rows),
+        (Value::ComplexTensor(at), Value::ComplexTensor(bt)) => ismember_complex(at, bt, opts),
         (Value::ComplexTensor(at), Value::Complex(re, im)) => {
             let bt = ComplexTensor::new(vec![(re, im)], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
-            ismember_complex(at, bt, opts.rows)
+            ismember_complex(at, bt, opts)
         }
         (Value::Complex(a_re, a_im), Value::ComplexTensor(bt)) => {
             let at = ComplexTensor::new(vec![(a_re, a_im)], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
-            ismember_complex(at, bt, opts.rows)
+            ismember_complex(at, bt, opts)
         }
         (Value::Complex(a_re, a_im), Value::Complex(b_re, b_im)) => {
             let at = ComplexTensor::new(vec![(a_re, a_im)], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
             let bt = ComplexTensor::new(vec![(b_re, b_im)], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
-            ismember_complex(at, bt, opts.rows)
+            ismember_complex(at, bt, opts)
         }
 
-        (Value::CharArray(ac), Value::CharArray(bc)) => ismember_char(ac, bc, opts.rows),
+        (Value::CharArray(ac), Value::CharArray(bc)) => ismember_char(ac, bc, opts),
 
         (Value::StringArray(astring), Value::StringArray(bstring)) => {
-            ismember_string(astring, bstring, opts.rows)
+            ismember_string(astring, bstring, opts)
         }
         (Value::StringArray(astring), Value::String(b)) => {
             let bstring = StringArray::from_elements_unbounded(vec![b], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
-            ismember_string(astring, bstring, opts.rows)
+            ismember_string(astring, bstring, opts)
         }
         (Value::String(a), Value::StringArray(bstring)) => {
             let astring = StringArray::from_elements_unbounded(vec![a], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
-            ismember_string(astring, bstring, opts.rows)
+            ismember_string(astring, bstring, opts)
         }
         (Value::String(a), Value::String(b)) => {
             let astring = StringArray::from_elements_unbounded(vec![a], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
             let bstring = StringArray::from_elements_unbounded(vec![b], vec![1, 1])
                 .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
-            ismember_string(astring, bstring, opts.rows)
+            ismember_string(astring, bstring, opts)
         }
 
         (left, right) => {
@@ -396,9 +422,9 @@ fn ismember_numeric_tensors(
     if let (Some(a_storage), Some(b_storage)) = (a.integer_storage(), b.integer_storage()) {
         if a_storage.numeric_dtype() == b_storage.numeric_dtype() {
             return if opts.rows {
-                ismember_integer_rows(&a, &b)
+                ismember_integer_rows(&a, &b, opts)
             } else {
-                ismember_integer_elements(&a, &b)
+                ismember_integer_elements(&a, &b, opts)
             };
         }
         return Err(ismember_error(&ISMEMBER_ERROR_NUMERIC_CLASS_MISMATCH));
@@ -425,12 +451,12 @@ fn ismember_numeric_tensors(
     let b_storage = b.into_numeric_storage().map_err(ismember_internal_error)?;
     match (a_storage, b_storage) {
         (NumericStorage::F64(a), NumericStorage::F64(b)) => {
-            ismember_floating(a, a_shape, b, b_shape, opts.rows)
+            ismember_floating(a, a_shape, b, b_shape, opts)
         }
         (NumericStorage::F32(a), NumericStorage::F32(b)) => {
-            ismember_floating(a, a_shape, b, b_shape, opts.rows)
+            ismember_floating(a, a_shape, b, b_shape, opts)
         }
-        (a, b) => ismember_promoted_f64(a, a_shape, b, b_shape, opts.rows),
+        (a, b) => ismember_promoted_f64(a, a_shape, b, b_shape, opts),
     }
 }
 
@@ -439,14 +465,14 @@ fn ismember_promoted_f64(
     a_shape: Vec<usize>,
     b: NumericStorage,
     b_shape: Vec<usize>,
-    rows: bool,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     ismember_floating(
         a.materialize_f64(),
         a_shape,
         b.materialize_f64(),
         b_shape,
-        rows,
+        opts,
     )
 }
 
@@ -455,21 +481,25 @@ fn ismember_floating<T: SetFloat>(
     a_shape: Vec<usize>,
     b: Vec<T>,
     b_shape: Vec<usize>,
-    rows: bool,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    if rows {
-        ismember_floating_rows(a, a_shape, b, b_shape)
+    if opts.rows {
+        ismember_floating_rows(a, a_shape, b, b_shape, opts)
     } else {
-        ismember_floating_elements(a, a_shape, b)
+        ismember_floating_elements(a, a_shape, b, opts)
     }
 }
 
-fn ismember_integer_elements(a: &Tensor, b: &Tensor) -> crate::BuiltinResult<IsMemberEvaluation> {
+fn ismember_integer_elements(
+    a: &Tensor,
+    b: &Tensor,
+    opts: &IsMemberOptions,
+) -> crate::BuiltinResult<IsMemberEvaluation> {
     let a_values = a.integer_storage().expect("integer path").exact_values();
     let b_values = b.integer_storage().expect("integer path").exact_values();
     let mut map = HashMap::<IntValue, usize>::new();
     for (index, value) in b_values.into_iter().enumerate() {
-        map.entry(value).or_insert(index + 1);
+        record(&mut map, value, index + 1, opts);
     }
     let mut mask = Vec::with_capacity(a_values.len());
     let mut locations = Vec::with_capacity(a_values.len());
@@ -489,7 +519,11 @@ fn ismember_integer_elements(a: &Tensor, b: &Tensor) -> crate::BuiltinResult<IsM
     Ok(IsMemberEvaluation::new(logical, locations))
 }
 
-fn ismember_integer_rows(a: &Tensor, b: &Tensor) -> crate::BuiltinResult<IsMemberEvaluation> {
+fn ismember_integer_rows(
+    a: &Tensor,
+    b: &Tensor,
+    opts: &IsMemberOptions,
+) -> crate::BuiltinResult<IsMemberEvaluation> {
     let (rows_a, cols_a) = tensor_rows_cols(a, "ismember")?;
     let (rows_b, cols_b) = tensor_rows_cols(b, "ismember")?;
     if cols_a != cols_b {
@@ -502,7 +536,7 @@ fn ismember_integer_rows(a: &Tensor, b: &Tensor) -> crate::BuiltinResult<IsMembe
         let key: Vec<_> = (0..cols_b)
             .map(|col| b_values[row + col * rows_b].clone())
             .collect();
-        map.entry(key).or_insert(row + 1);
+        record(&mut map, key, row + 1, opts);
     }
     let mut mask = vec![0; rows_a];
     let mut locations = vec![0.0; rows_a];
@@ -529,24 +563,39 @@ pub fn ismember_numeric_from_tensors(
     b: Tensor,
     rows: bool,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    let opts = IsMemberOptions { rows };
+    let opts = IsMemberOptions {
+        rows,
+        legacy: false,
+    };
     ismember_numeric_tensors(a, b, &opts)
 }
 
 #[cfg(test)]
 fn ismember_numeric_elements(a: Tensor, b: Tensor) -> crate::BuiltinResult<IsMemberEvaluation> {
-    ismember_numeric_tensors(a, b, &IsMemberOptions { rows: false })
+    ismember_numeric_tensors(
+        a,
+        b,
+        &IsMemberOptions {
+            rows: false,
+            legacy: false,
+        },
+    )
 }
 
 fn ismember_floating_elements<T: SetFloat>(
     a_values: Vec<T>,
     a_shape: Vec<usize>,
     b_values: Vec<T>,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     let mut map: HashMap<ElementKey, usize> = HashMap::new();
     for (idx, &value) in b_values.iter().enumerate() {
-        map.entry(ElementKey::real(value, Operand::B, idx))
-            .or_insert(idx + 1);
+        record(
+            &mut map,
+            ElementKey::real(value, Operand::B, idx),
+            idx + 1,
+            opts,
+        );
     }
 
     let mut mask_data = Vec::<u8>::with_capacity(a_values.len());
@@ -572,7 +621,14 @@ fn ismember_floating_elements<T: SetFloat>(
 
 #[cfg(test)]
 fn ismember_numeric_rows(a: Tensor, b: Tensor) -> crate::BuiltinResult<IsMemberEvaluation> {
-    ismember_numeric_tensors(a, b, &IsMemberOptions { rows: true })
+    ismember_numeric_tensors(
+        a,
+        b,
+        &IsMemberOptions {
+            rows: true,
+            legacy: false,
+        },
+    )
 }
 
 fn ismember_floating_rows<T: SetFloat>(
@@ -580,6 +636,7 @@ fn ismember_floating_rows<T: SetFloat>(
     a_shape: Vec<usize>,
     b_values: Vec<T>,
     b_shape: Vec<usize>,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     let (rows_a, cols_a) = shape_rows_cols(&a_shape, "ismember")?;
     let (rows_b, cols_b) = shape_rows_cols(&b_shape, "ismember")?;
@@ -594,7 +651,7 @@ fn ismember_floating_rows<T: SetFloat>(
             row_values.push(b_values[idx]);
         }
         let key = FloatingRowKey::from_slice(&row_values, Operand::B, r);
-        map.entry(key).or_insert(r + 1);
+        record(&mut map, key, r + 1, opts);
     }
 
     let mut mask_data = vec![0u8; rows_a];
@@ -624,18 +681,18 @@ fn ismember_floating_rows<T: SetFloat>(
 fn ismember_complex(
     a: ComplexTensor,
     b: ComplexTensor,
-    rows: bool,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     let (a_storage, a_shape) = a.into_complex_storage_and_shape();
     let (b_storage, b_shape) = b.into_complex_storage_and_shape();
     match (a_storage, b_storage) {
         (ComplexStorage::F64(a), ComplexStorage::F64(b)) => {
-            ismember_floating_complex(a, a_shape, b, b_shape, rows)
+            ismember_floating_complex(a, a_shape, b, b_shape, opts)
         }
         (ComplexStorage::F32(a), ComplexStorage::F32(b)) => {
-            ismember_floating_complex(a, a_shape, b, b_shape, rows)
+            ismember_floating_complex(a, a_shape, b, b_shape, opts)
         }
-        (a, b) => ismember_promoted_complex_f64(a, a_shape, b, b_shape, rows),
+        (a, b) => ismember_promoted_complex_f64(a, a_shape, b, b_shape, opts),
     }
 }
 
@@ -644,14 +701,14 @@ fn ismember_promoted_complex_f64(
     a_shape: runmat_value::SharedShape,
     b: ComplexStorage,
     b_shape: runmat_value::SharedShape,
-    rows: bool,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     ismember_floating_complex(
         a.materialize_f64(),
         a_shape,
         b.materialize_f64(),
         b_shape,
-        rows,
+        opts,
     )
 }
 
@@ -660,12 +717,12 @@ fn ismember_floating_complex<T: SetFloat, A: ComplexSequence<T>, B: ComplexSeque
     a_shape: runmat_value::SharedShape,
     b: B,
     b_shape: runmat_value::SharedShape,
-    rows: bool,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    if rows {
-        ismember_floating_complex_rows(a, a_shape, b, b_shape)
+    if opts.rows {
+        ismember_floating_complex_rows(a, a_shape, b, b_shape, opts)
     } else {
-        ismember_floating_complex_elements(a, a_shape, b)
+        ismember_floating_complex_elements(a, a_shape, b, opts)
     }
 }
 
@@ -674,19 +731,24 @@ fn ismember_complex_elements(
     a: ComplexTensor,
     b: ComplexTensor,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    ismember_complex(a, b, false)
+    ismember_complex(a, b, &IsMemberOptions::default())
 }
 
 fn ismember_floating_complex_elements<T: SetFloat, A: ComplexSequence<T>, B: ComplexSequence<T>>(
     a: A,
     a_shape: runmat_value::SharedShape,
     b: B,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     let mut map: HashMap<ComplexKey, usize> = HashMap::new();
     for idx in 0..b.len() {
         let value = b.pair_at(idx);
-        map.entry(ElementKey::complex(value, Operand::B, idx))
-            .or_insert(idx + 1);
+        record(
+            &mut map,
+            ElementKey::complex(value, Operand::B, idx),
+            idx + 1,
+            opts,
+        );
     }
 
     let mut mask_data = Vec::<u8>::with_capacity(a.len());
@@ -716,7 +778,14 @@ fn ismember_complex_rows(
     a: ComplexTensor,
     b: ComplexTensor,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    ismember_complex(a, b, true)
+    ismember_complex(
+        a,
+        b,
+        &IsMemberOptions {
+            rows: true,
+            legacy: false,
+        },
+    )
 }
 
 fn ismember_floating_complex_rows<T: SetFloat, A: ComplexSequence<T>, B: ComplexSequence<T>>(
@@ -724,6 +793,7 @@ fn ismember_floating_complex_rows<T: SetFloat, A: ComplexSequence<T>, B: Complex
     a_shape: runmat_value::SharedShape,
     b: B,
     b_shape: runmat_value::SharedShape,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     let (rows_a, cols_a) = shape_rows_cols(&a_shape, "ismember")?;
     let (rows_b, cols_b) = shape_rows_cols(&b_shape, "ismember")?;
@@ -738,7 +808,7 @@ fn ismember_floating_complex_rows<T: SetFloat, A: ComplexSequence<T>, B: Complex
             let idx = r + c * rows_b;
             row_keys.push(ElementKey::complex(b.pair_at(idx), Operand::B, r));
         }
-        map.entry(row_keys).or_insert(r + 1);
+        record(&mut map, row_keys, r + 1, opts);
     }
 
     let mut mask_data = vec![0u8; rows_a];
@@ -767,16 +837,20 @@ fn ismember_floating_complex_rows<T: SetFloat, A: ComplexSequence<T>, B: Complex
 fn ismember_char(
     a: CharArray,
     b: CharArray,
-    rows: bool,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    if rows {
-        ismember_char_rows(a, b)
+    if opts.rows {
+        ismember_char_rows(a, b, opts)
     } else {
-        ismember_char_elements(a, b)
+        ismember_char_elements(a, b, opts)
     }
 }
 
-fn ismember_char_elements(a: CharArray, b: CharArray) -> crate::BuiltinResult<IsMemberEvaluation> {
+fn ismember_char_elements(
+    a: CharArray,
+    b: CharArray,
+    opts: &IsMemberOptions,
+) -> crate::BuiltinResult<IsMemberEvaluation> {
     let rows_b = b.rows;
     let cols_b = b.cols;
     let mut map: HashMap<Utf16CodeUnit, usize> = HashMap::new();
@@ -786,7 +860,7 @@ fn ismember_char_elements(a: CharArray, b: CharArray) -> crate::BuiltinResult<Is
             let data_idx = row * cols_b + col;
             let ch = b.data()[data_idx];
             let linear_idx = row + col * rows_b;
-            map.entry(ch).or_insert(linear_idx + 1);
+            record(&mut map, ch, linear_idx + 1, opts);
         }
     }
 
@@ -815,7 +889,11 @@ fn ismember_char_elements(a: CharArray, b: CharArray) -> crate::BuiltinResult<Is
     Ok(IsMemberEvaluation::new(logical, loc_tensor))
 }
 
-fn ismember_char_rows(a: CharArray, b: CharArray) -> crate::BuiltinResult<IsMemberEvaluation> {
+fn ismember_char_rows(
+    a: CharArray,
+    b: CharArray,
+    opts: &IsMemberOptions,
+) -> crate::BuiltinResult<IsMemberEvaluation> {
     if a.cols != b.cols {
         return Err(ismember_error(&ISMEMBER_ERROR_ROWS_COLUMN_MISMATCH).into());
     }
@@ -831,7 +909,7 @@ fn ismember_char_rows(a: CharArray, b: CharArray) -> crate::BuiltinResult<IsMemb
             row_values.push(b.data()[idx]);
         }
         let key = RowCharKey::from_slice(&row_values);
-        map.entry(key).or_insert(r + 1);
+        record(&mut map, key, r + 1, opts);
     }
 
     let rows_a = a.rows;
@@ -862,23 +940,24 @@ fn ismember_char_rows(a: CharArray, b: CharArray) -> crate::BuiltinResult<IsMemb
 fn ismember_string(
     a: StringArray,
     b: StringArray,
-    rows: bool,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
-    if rows {
-        ismember_string_rows(a, b)
+    if opts.rows {
+        ismember_string_rows(a, b, opts)
     } else {
-        ismember_string_elements(a, b)
+        ismember_string_elements(a, b, opts)
     }
 }
 
 fn ismember_string_elements(
     a: StringArray,
     b: StringArray,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     let mut map: HashMap<&StringElement, usize> = HashMap::new();
     for (idx, value) in b.data().iter().enumerate() {
         if !value.is_missing() {
-            map.entry(value).or_insert(idx + 1);
+            record(&mut map, value, idx + 1, opts);
         }
     }
 
@@ -905,6 +984,7 @@ fn ismember_string_elements(
 fn ismember_string_rows(
     a: StringArray,
     b: StringArray,
+    opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
     if a.shape.len() != 2 || b.shape.len() != 2 {
         return Err(ismember_internal_error(
@@ -930,7 +1010,7 @@ fn ismember_string_rows(
             continue;
         }
         let key = RowStringKey(row_values);
-        map.entry(key).or_insert(r + 1);
+        record(&mut map, key, r + 1, opts);
     }
 
     let mut mask_data = vec![0u8; rows_a];
@@ -1540,7 +1620,7 @@ pub(crate) mod tests {
     fn char_membership() {
         let a = CharArray::from_unicode_scalars(vec!['r', 'u', 'n', 'm'], 2, 2).unwrap();
         let b = CharArray::from_unicode_scalars(vec!['m', 'a', 'r', 'u'], 2, 2).unwrap();
-        let eval = ismember_char_elements(a, b).expect("ismember");
+        let eval = ismember_char_elements(a, b, &IsMemberOptions::default()).expect("ismember");
         assert_eq!(eval.mask.data, vec![1, 0, 1, 1]);
         assert_eq!(eval.loc.materialize_f64(), vec![2.0, 0.0, 4.0, 1.0]);
     }
@@ -1550,7 +1630,7 @@ pub(crate) mod tests {
     fn char_rows_membership() {
         let a = CharArray::from_unicode_scalars(vec!['m', 'a', 't', 'l'], 2, 2).unwrap();
         let b = CharArray::from_unicode_scalars(vec!['m', 'a', 'g', 'e', 't', 'l'], 3, 2).unwrap();
-        let eval = ismember_char_rows(a, b).expect("ismember");
+        let eval = ismember_char_rows(a, b, &IsMemberOptions::default()).expect("ismember");
         assert_eq!(eval.mask.data, vec![1, 1]);
         assert_eq!(eval.loc.materialize_f64(), vec![1.0, 3.0]);
     }
@@ -1666,7 +1746,7 @@ pub(crate) mod tests {
             vec![1, 3],
         )
         .unwrap();
-        let eval = ismember_string_elements(a, b).expect("ismember");
+        let eval = ismember_string_elements(a, b, &IsMemberOptions::default()).expect("ismember");
         assert_eq!(eval.mask.data, vec![1, 1, 0]);
         assert_eq!(eval.loc.materialize_f64(), vec![3.0, 1.0, 0.0]);
     }
@@ -1696,15 +1776,19 @@ pub(crate) mod tests {
             vec![3, 2],
         )
         .unwrap();
-        let eval = ismember_string_rows(a, b).expect("ismember");
+        let eval = ismember_string_rows(a, b, &IsMemberOptions::default()).expect("ismember");
         assert_eq!(eval.mask.data, vec![1, 1]);
         assert_eq!(eval.loc.materialize_f64(), vec![1.0, 3.0]);
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn options_reject_legacy() {
-        let err = parse_options(&[Value::from("legacy")]).unwrap_err();
+    fn legacy_selects_last_matching_position() {
+        let a = Value::Tensor(Tensor::new(vec![5., 3., 4., 2.], vec![1, 4]).unwrap());
+        let b = Value::Tensor(Tensor::new(vec![2., 4., 4., 4., 6., 8.], vec![1, 6]).unwrap());
+        let result = evaluate_sync(a, b, &[Value::from("legacy")]).unwrap();
+        assert_eq!(result.loc.materialize_f64(), vec![0., 0., 4., 1.]);
+        let err = parse_options(&[Value::from("r2012a")]).unwrap_err();
         assert_eq!(
             err.identifier(),
             ISMEMBER_ERROR_LEGACY_OPTION_UNSUPPORTED.identifier

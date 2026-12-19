@@ -6,6 +6,7 @@ mod facts;
 mod sort_facts;
 mod row_sort_facts;
 mod set_facts;
+pub use set_facts::{BinarySetError, BinarySetOptions};
 mod argsort;
 mod sort;
 mod sortrows;

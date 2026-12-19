@@ -2,7 +2,7 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Behavior",
-        paragraphs: &["`union(A, B)` flattens the inputs column-major, removes duplicates, and returns the sorted union of their values.", "`[C, IA, IB] = union(A, B)` also returns index vectors where `IA` points to the elements in `A` that contribute to `C` and `IB` refers to the elements in `B` that only appear in `B`.", "`union(A, B, 'stable')` preserves the first-seen order: unique values from `A` appear first, followed by new values appearing in `B`.", "`union(A, B, 'rows')` treats each row as a record. Inputs must share the same number of columns.", "Character arrays and string arrays are fully supported in both element and row modes.", "Complex values follow MATLAB's ordering rules (magnitude first, then real/imaginary parts).", "Legacy compatibility flags (`'legacy'` or `'R2012a'`) are not supported in RunMat."],
+        paragraphs: &["`union(A, B)` flattens the inputs column-major, removes duplicates, and returns the sorted union of their values.", "`[C, IA, IB] = union(A, B)` also returns index vectors where `IA` points to the elements in `A` that contribute to `C` and `IB` refers to the elements in `B` that only appear in `B`.", "`union(A, B, 'stable')` preserves the first-seen order: unique values from `A` appear first, followed by new values appearing in `B`.", "`union(A, B, 'rows')` treats each row as a record. Inputs must share the same number of columns.", "Character arrays and string arrays are fully supported in both element and row modes.", "Complex values follow MATLAB's ordering rules (magnitude first, then real/imaginary parts).", "The `'legacy'` flag selects the last matching indices and cannot be combined with an ordering flag."],
     },
     BuiltinDocumentationSection {
         heading: "Types, placement and limitations",
@@ -137,7 +137,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[
     },
     BuiltinDocumentationFaq {
         question: "Is the `'legacy'` flag supported?",
-        answer: "No. RunMat only implements the modern MATLAB semantics. Passing `'legacy'` or `'R2012a'` raises an error.",
+        answer: "Yes. Add `'legacy'` to select last occurrences." ,
     },
 ];
 const LINKS: &[BuiltinDocumentationLink] = &[

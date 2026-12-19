@@ -157,8 +157,20 @@ pub(super) async fn evaluate_view(
     rest: FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<UniqueEvaluation> {
     crate::builtins::common::validation::reject_typed_complex_integer(&value, "unique")?;
-    let opts = parse_options_view(rest)?;
-    match value {
+    let (opts, legacy) = parse_options_view(rest)?;
+    if legacy && matches!(value, Value::Object(_)) {
+        return Err(unique_error(&UNIQUE_ERROR_LEGACY_OPTION_UNSUPPORTED));
+    }
+    let row = legacy
+        && !opts.rows
+        && match &value {
+            Value::Tensor(t) => is_row_vector_shape(t.shape()),
+            Value::ComplexTensor(t) => is_row_vector_shape(t.shape()),
+            Value::GpuTensor(t) => is_row_vector_shape(t.shape()),
+            Value::LogicalArray(t) => is_row_vector_shape(&t.shape),
+            _ => crate::builtins::common::validation::value_shape_2d(&value).0 == 1,
+        };
+    let mut result = match value {
         Value::GpuTensor(handle) => unique_gpu(handle, &opts).await,
         Value::Object(object)
             if crate::builtins::table::categorical_label_view(&object).is_ok() =>
@@ -166,7 +178,16 @@ pub(super) async fn evaluate_view(
             unique_categorical(&object, &opts).await
         }
         other => unique_host(other, &opts),
+    }?;
+    if row {
+        let orient = |t: Tensor| {
+            let len = t.len();
+            t.reshape(vec![1, len]).map_err(unique_internal_error)
+        };
+        result.ia = orient(result.ia)?;
+        result.ic = orient(result.ic)?;
     }
+    Ok(result)
 }
 
 /// A categorical sorts by category order (unique.html), which is the order
@@ -195,21 +216,14 @@ async fn unique_categorical(
 
 #[cfg(test)]
 fn parse_options(rest: &[Value]) -> crate::BuiltinResult<UniqueOptions> {
-    parse_options_view(FunctionArgumentView::from_slice(rest))
+    parse_options_view(FunctionArgumentView::from_slice(rest)).map(|pair| pair.0)
 }
 
-fn parse_options_view(rest: FunctionArgumentView<'_>) -> crate::BuiltinResult<UniqueOptions> {
-    let mut opts = UniqueOptions {
-        rows: false,
-        order: UniqueOrder::Sorted,
-        occurrence: UniqueOccurrence::First,
-        treat_missing_as_distinct: true,
-        explicit_order: false,
-        explicit_occurrence: false,
-    };
-    let mut seen_order: Option<UniqueOrder> = None;
-    let mut seen_occurrence: Option<UniqueOccurrence> = None;
-
+fn parse_options_view(
+    rest: FunctionArgumentView<'_>,
+) -> crate::BuiltinResult<(UniqueOptions, bool)> {
+    let mut flags = runmat_builtins::UniqueSelection::default();
+    let mut distinct = true;
     let tokens = tokens_from_values(rest);
     let mut index = 0;
     while index < rest.len() {
@@ -225,6 +239,7 @@ fn parse_options_view(rest: FunctionArgumentView<'_>) -> crate::BuiltinResult<Un
             }
         };
         let option = runmat_builtins::unique_option(text.trim()).unwrap_or(text);
+        flags.push(option).map_err(unique_error)?;
         if option == "treatmissingasdistinct" {
             index += 1;
             let value = rest.get(index).ok_or_else(|| {
@@ -233,14 +248,29 @@ fn parse_options_view(rest: FunctionArgumentView<'_>) -> crate::BuiltinResult<Un
                     "unique: 'TreatMissingAsDistinct' requires a logical scalar value",
                 )
             })?;
-            opts.treat_missing_as_distinct = parse_logical_option(value)?;
-        } else {
-            parse_unique_option(&mut opts, &mut seen_order, &mut seen_occurrence, option)?;
+            distinct = parse_logical_option(value)?;
         }
         index += 1;
     }
-
-    Ok(opts)
+    Ok((
+        UniqueOptions {
+            rows: flags.rows,
+            order: if flags.stable == Some(true) {
+                UniqueOrder::Stable
+            } else {
+                UniqueOrder::Sorted
+            },
+            occurrence: if flags.last.unwrap_or(flags.legacy) {
+                UniqueOccurrence::Last
+            } else {
+                UniqueOccurrence::First
+            },
+            treat_missing_as_distinct: distinct,
+            explicit_order: flags.stable.is_some(),
+            explicit_occurrence: flags.last.is_some(),
+        },
+        flags.legacy,
+    ))
 }
 
 fn parse_logical_option(value: &Value) -> crate::BuiltinResult<bool> {
@@ -281,81 +311,6 @@ fn parse_logical_option(value: &Value) -> crate::BuiltinResult<bool> {
             "unique: 'TreatMissingAsDistinct' must be logical true or false",
         )),
     }
-}
-
-fn parse_unique_option(
-    opts: &mut UniqueOptions,
-    seen_order: &mut Option<UniqueOrder>,
-    seen_occurrence: &mut Option<UniqueOccurrence>,
-    lowered: &str,
-) -> crate::BuiltinResult<()> {
-    match lowered {
-        "sorted" => {
-            if let Some(prev) = seen_order {
-                if *prev != UniqueOrder::Sorted {
-                    return Err(unique_error_with(
-                        &UNIQUE_ERROR_CONFLICTING_ORDER_OPTIONS,
-                        UNIQUE_ERROR_CONFLICTING_ORDER_OPTIONS.message,
-                    ));
-                }
-            }
-            *seen_order = Some(UniqueOrder::Sorted);
-            opts.order = UniqueOrder::Sorted;
-            opts.explicit_order = true;
-        }
-        "stable" => {
-            if let Some(prev) = seen_order {
-                if *prev != UniqueOrder::Stable {
-                    return Err(unique_error_with(
-                        &UNIQUE_ERROR_CONFLICTING_ORDER_OPTIONS,
-                        UNIQUE_ERROR_CONFLICTING_ORDER_OPTIONS.message,
-                    ));
-                }
-            }
-            *seen_order = Some(UniqueOrder::Stable);
-            opts.order = UniqueOrder::Stable;
-            opts.explicit_order = true;
-        }
-        "rows" => {
-            opts.rows = true;
-        }
-        "first" => {
-            if let Some(prev) = seen_occurrence {
-                if *prev != UniqueOccurrence::First {
-                    return Err(unique_error_with(
-                        &UNIQUE_ERROR_CONFLICTING_OCCURRENCE_OPTIONS,
-                        UNIQUE_ERROR_CONFLICTING_OCCURRENCE_OPTIONS.message,
-                    ));
-                }
-            }
-            *seen_occurrence = Some(UniqueOccurrence::First);
-            opts.occurrence = UniqueOccurrence::First;
-            opts.explicit_occurrence = true;
-        }
-        "last" => {
-            if let Some(prev) = seen_occurrence {
-                if *prev != UniqueOccurrence::Last {
-                    return Err(unique_error_with(
-                        &UNIQUE_ERROR_CONFLICTING_OCCURRENCE_OPTIONS,
-                        UNIQUE_ERROR_CONFLICTING_OCCURRENCE_OPTIONS.message,
-                    ));
-                }
-            }
-            *seen_occurrence = Some(UniqueOccurrence::Last);
-            opts.occurrence = UniqueOccurrence::Last;
-            opts.explicit_occurrence = true;
-        }
-        "legacy" | "r2012a" => {
-            return Err(unique_error(&UNIQUE_ERROR_LEGACY_OPTION_UNSUPPORTED));
-        }
-        other => {
-            return Err(unique_error_with(
-                &UNIQUE_ERROR_UNKNOWN_OPTION,
-                format!("unique: unrecognised option '{other}'"),
-            ));
-        }
-    }
-    Ok(())
 }
 
 async fn unique_gpu(
@@ -2523,9 +2478,22 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn unique_rejects_legacy_option() {
-        let tensor = Tensor::new(vec![1.0, 1.0], vec![2, 1]).unwrap();
-        let err = evaluate_sync(Value::Tensor(tensor), &[Value::from("legacy")]).unwrap_err();
+    fn unique_legacy_row_selects_last_and_checks_conflicting_options() {
+        let a = Value::Tensor(Tensor::new(vec![9., 9., 1.], vec![1, 3]).unwrap());
+        let result = evaluate_sync(a.clone(), &[Value::from("legacy")]).unwrap();
+        assert_eq!(result.ia.shape(), &[1, 2]);
+        assert_eq!(result.ic.shape(), &[1, 3]);
+        assert_eq!(result.ia.materialize_f64(), vec![3., 2.]);
+        assert_eq!(result.ic.materialize_f64(), vec![2., 2., 1.]);
+        let err = evaluate_sync(
+            a,
+            &[
+                Value::from("legacy"),
+                Value::from("TreatMissingAsDistinct"),
+                Value::Bool(false),
+            ],
+        )
+        .unwrap_err();
         assert_eq!(
             err.identifier(),
             UNIQUE_ERROR_LEGACY_OPTION_UNSUPPORTED.identifier

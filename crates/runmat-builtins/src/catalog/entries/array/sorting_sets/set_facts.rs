@@ -21,38 +21,68 @@ pub(super) enum ResultClass {
     Left,
 }
 
+#[derive(Default, Clone, Copy)]
+pub struct BinarySetOptions {
+    pub rows: bool,
+    pub stable: Option<bool>,
+    pub legacy: bool,
+}
+pub enum BinarySetError {
+    Order,
+    Legacy,
+    Unknown,
+}
+impl BinarySetOptions {
+    pub fn push(&mut self, text: &str) -> Result<(), BinarySetError> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "rows" => self.rows = true,
+            "legacy" => self.legacy = true,
+            "r2012a" => return Err(BinarySetError::Legacy),
+            word @ ("stable" | "sorted") => {
+                let stable = word == "stable";
+                if self.stable.is_some_and(|prev| prev != stable) {
+                    return Err(BinarySetError::Order);
+                }
+                self.stable = Some(stable);
+            }
+            _ => return Err(BinarySetError::Unknown),
+        }
+        if self.legacy && self.stable.is_some() {
+            return Err(BinarySetError::Legacy);
+        }
+        Ok(())
+    }
+}
 pub(super) fn binary_options(
     request: &CallRequest,
     diagnostics: &mut Vec<InferenceDiagnostic>,
-) -> RecordMode {
-    let mut rows = RecordMode::Elements;
-    let mut order = None;
-    for index in 2..request.arguments.len() {
-        match text_option(request, index, diagnostics).as_deref() {
-            Some("rows") => rows = RecordMode::Rows,
-            Some(value @ ("sorted" | "stable")) => {
-                if order
-                    .as_ref()
-                    .is_some_and(|previous: &String| previous != value)
-                {
-                    diagnostics.push(argument_error(
-                        "RM-SET-ORDER",
-                        "conflicting sorted/stable options",
-                        index,
-                    ));
-                }
-                order = Some(value.to_owned());
-            }
-            Some(_) => diagnostics.push(argument_error(
-                "RM-SET-OPTION",
-                "unsupported set option",
-                index,
-            )),
-            None if rows != RecordMode::Rows => rows = RecordMode::Unknown,
-            None => {}
+) -> (RecordMode, bool) {
+    let mut flags = BinarySetOptions::default();
+    let mut dynamic = false;
+    for i in 2..request.arguments.len() {
+        let Some(word) = text_option(request, i, diagnostics) else {
+            dynamic = true;
+            continue;
+        };
+        if let Err(e) = flags.push(&word) {
+            let (code, msg) = match e {
+                BinarySetError::Order => ("RM-SET-ORDER", "conflicting sorted/stable options"),
+                BinarySetError::Legacy => ("RM-SET-OPTION", "invalid legacy option combination"),
+                BinarySetError::Unknown => ("RM-SET-OPTION", "unsupported set option"),
+            };
+            diagnostics.push(argument_error(code, msg, i));
         }
     }
-    rows
+    (
+        if flags.rows {
+            RecordMode::Rows
+        } else if dynamic {
+            RecordMode::Unknown
+        } else {
+            RecordMode::Elements
+        },
+        flags.legacy,
+    )
 }
 
 pub(super) fn output_shape(
@@ -143,7 +173,7 @@ pub(super) fn binary_kind(a: &ValueFact, b: &ValueFact) -> ValueKindFact {
 pub(super) fn finish_binary(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
-    rows: RecordMode,
+    (rows, legacy): (RecordMode, bool),
     shape: ElementShape,
     class: ResultClass,
     outputs: usize,
@@ -211,7 +241,16 @@ pub(super) fn finish_binary(
         StorageFact::Dense,
     );
     values.residency = residency.clone();
+    let index_shape = match rows {
+        RecordMode::Unknown => ShapeFact::Unknown,
+        RecordMode::Elements if legacy => match is_row(&values.shape) {
+            Some(true) => ShapeFact::from(vec![Some(1), None]),
+            Some(false) => column(None),
+            None => ShapeFact::Unknown,
+        },
+        _ => column(None),
+    };
     let mut result = vec![values];
-    result.extend((1..outputs).map(|_| index(column(None), residency.clone())));
+    result.extend((1..outputs).map(|_| index(index_shape.clone(), residency.clone())));
     finish_fixed_outputs(entry, request, result, diagnostics)
 }
