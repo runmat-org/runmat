@@ -14,6 +14,13 @@ fn scalar_and_exact_integer_values_update_the_portable_environment() {
     for (suffix, value, expected) in [
         ("TEXT", Value::String("ready".into()), "ready"),
         (
+            "EMPTY",
+            Value::CharArray(
+                runmat_value::CharArray::from_code_units_with_shape(vec![], vec![0, 0]).unwrap(),
+            ),
+            "",
+        ),
+        (
             "INTEGER",
             Value::Int(IntValue::U64(u64::MAX)),
             "18446744073709551615",

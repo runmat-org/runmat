@@ -35,14 +35,3 @@ fn rejects_numeric_and_resident_targets_without_provider_access() {
     );
     assert!(run(resident).is_err());
 }
-
-#[test]
-fn gates_object_extension_before_introspection() {
-    let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
-    let object = runmat_value::ObjectInstance::new("runmat.unittest.FieldnamesGated");
-    let error = run(Value::Object(object)).expect_err("object-family extension");
-    assert_eq!(
-        error.identifier(),
-        runmat_builtins::FIELDNAMES_OBJECT_FAMILY_EXTENSION.error_identifier
-    );
-}

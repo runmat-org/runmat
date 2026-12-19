@@ -4778,6 +4778,7 @@ end
         "s = Sum([1 2]); a = s.x; b = Sum.y; c = Sum.k;
          assert(isdatetime(s.start) && isdatetime(s.finish) && isduration(s.elapsed));
          assert(isempty(s.start) && isempty(s.finish) && isempty(s.elapsed));
+         assert(any(strcmp(fieldnames(s),'start')));
          assert(isa(s,'Sum') && sum([1 2]) == 3 && isa(feval('Sum',[1 2]),'Sum'));",
     )
     .expect("write script source");

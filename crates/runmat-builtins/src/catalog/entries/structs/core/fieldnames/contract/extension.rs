@@ -4,7 +4,7 @@ pub const FIELDNAMES_OBJECT_FAMILY_EXTENSION: BuiltinExtensionDescriptor =
     BuiltinExtensionDescriptor {
         id: "fieldnames-object-family",
         mode: BuiltinExtensionMode::RunMatOnly,
-        description: "fieldnames introspection for RunMat value, handle, and listener objects is a RunMat extension",
+        description: "RunMat extends fieldnames with dynamic storage and listener metadata",
         error_identifier: Some("RunMat:compatibility:FieldnamesObjectFamilyExtension"),
     };
 

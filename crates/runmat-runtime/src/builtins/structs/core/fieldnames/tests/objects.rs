@@ -46,6 +46,14 @@ fn listener_exposes_stable_public_metadata_names() {
         enabled: true,
         valid: true,
     };
+    {
+        let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
+        let err = run(Value::Listener(listener.clone())).expect_err("listener extension");
+        assert_eq!(
+            err.identifier(),
+            runmat_builtins::FIELDNAMES_OBJECT_FAMILY_EXTENSION.error_identifier
+        );
+    }
     let (names, _) = strings(run(Value::Listener(listener)).expect("fieldnames listener"));
     assert_eq!(
         names,

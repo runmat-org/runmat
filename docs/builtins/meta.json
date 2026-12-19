@@ -111193,7 +111193,7 @@
         {
           "id": "fieldnames-object-family",
           "mode": "RunMatOnly",
-          "description": "fieldnames introspection for RunMat value, handle, and listener objects is a RunMat extension",
+          "description": "RunMat extends fieldnames with dynamic storage and listener metadata",
           "error_identifier": "RunMat:compatibility:FieldnamesObjectFamilyExtension"
         }
       ],
