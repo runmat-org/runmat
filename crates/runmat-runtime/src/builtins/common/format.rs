@@ -1413,10 +1413,13 @@ mod tests {
             i64::MAX.to_string()
         );
         let large = Value::Int(IntValue::U64(u64::MAX));
-        assert_eq!(
-            format_variadic("%d", std::slice::from_ref(&large)).unwrap(),
-            u64::MAX.to_string()
-        );
+        {
+            let _native = crate::compatibility::push_runmat_extensions_enabled(true);
+            assert_eq!(
+                format_variadic("%d", std::slice::from_ref(&large)).unwrap(),
+                u64::MAX.to_string()
+            );
+        }
         let _mode = crate::compatibility::push_runmat_extensions_enabled(false);
         assert_eq!(
             format_variadic(
