@@ -175,12 +175,6 @@ fn parse_cell_index_value_for_len(value: &Value, len: usize) -> Result<usize, Ru
     parse_cell_index_value(value)
 }
 
-fn parse_cell_index_values_for_assignment(value: &Value) -> Result<Vec<usize>, RuntimeError> {
-    (0..cell_assignment_index_count(value))
-        .map(|index| cell_assignment_index_at(value, index))
-        .collect()
-}
-
 fn cell_assignment_index_count(value: &Value) -> usize {
     match value {
         // An empty numeric selector has zero brace-assignment destinations.
@@ -290,6 +284,15 @@ pub(crate) fn resolve_cell_assignment_components_in_context(
     components: &[crate::object::indexing::ObjectIndexComponent],
 ) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
     use crate::object::indexing::ObjectIndexComponent;
+    if let [ObjectIndexComponent::Value(value @ (Value::LogicalArray(_) | Value::Bool(_)))] =
+        components
+    {
+        return resolve_cell_assignment_positions_in_context(
+            context,
+            cell,
+            std::slice::from_ref(value),
+        );
+    }
     if components.len() > 1 {
         let values = crate::context::host_allocation::initialize_host_array(
             context,
@@ -535,7 +538,7 @@ pub fn expand_cell_indices_in_context(
 /// Structural prefix reads have the ordinary brace expansion's one-output
 /// padding/truncation contract. Validate the entire selection first, but do
 /// not construct discarded output slots or a second unrooted collection.
-pub(crate) fn read_cell_brace_single_in_context(
+pub fn read_cell_brace_single_in_context(
     context: Option<&crate::context::RuntimeContext>,
     cell: &CellArray,
     indices: &[Value],
@@ -617,6 +620,17 @@ pub(crate) fn resolve_cell_assignment_child_components_in_context(
     }
     crate::context::host_allocation::initialize_host_array(context, components.len(), |axis| {
         match &components[axis] {
+            ObjectIndexComponent::Value(value @ (Value::LogicalArray(_) | Value::Bool(_))) => {
+                let extent = cell_selector_extent(cell, components.len(), axis)?;
+                let positions = selection::logical_positions(context, value, extent)?;
+                match positions.as_slice() {
+                    [position] => Ok(*position),
+                    _ => Err(mex(
+                        "CellAssignmentArityMismatch",
+                        "nested cell assignment requires one destination",
+                    )),
+                }
+            }
             ObjectIndexComponent::Value(value) if cell_assignment_index_count(value) == 1 => {
                 cell_assignment_index_at(value, 0)
             }
@@ -891,13 +905,11 @@ pub fn resolve_cell_assignment_positions(
     ca: &CellArray,
     indices: &[Value],
 ) -> Result<Vec<usize>, RuntimeError> {
-    if indices.len() != 1 {
-        let selection = selection::CellSelection::new(ca, indices)?;
-        return (0..selection.len())
-            .map(|i| selection.linear_at(i))
-            .collect();
-    }
-    parse_cell_index_values_for_assignment(&indices[0])
+    Ok(
+        resolve_cell_assignment_positions_in_context(None, ca, indices)?
+            .as_slice()
+            .to_vec(),
+    )
 }
 
 /// Preserve the ordinary Value-selector assignment policy, but construct the
@@ -907,19 +919,20 @@ pub fn resolve_cell_assignment_positions_in_context(
     cell: &CellArray,
     indices: &[Value],
 ) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
-    let [index] = indices else {
-        let selection = selection::CellSelection::in_context(context, cell, indices)?;
-        return crate::context::host_allocation::initialize_host_array(
-            context,
-            selection.len(),
-            |i| selection.linear_at(i),
-        );
-    };
-    crate::context::host_allocation::initialize_host_array(
-        context,
-        cell_assignment_index_count(index),
-        |ordinal| cell_assignment_index_at(index, ordinal),
-    )
+    // Only numeric linear destinations may grow past the current extent.
+    if let [index] = indices {
+        if !matches!(index, Value::LogicalArray(_) | Value::Bool(_)) {
+            return crate::context::host_allocation::initialize_host_array(
+                context,
+                cell_assignment_index_count(index),
+                |ordinal| cell_assignment_index_at(index, ordinal),
+            );
+        }
+    }
+    let selection = selection::CellSelection::in_context(context, cell, indices)?;
+    crate::context::host_allocation::initialize_host_array(context, selection.len(), |i| {
+        selection.linear_at(i)
+    })
 }
 
 pub fn delete_cell_linear(ca: CellArray, idx: usize) -> Result<Value, RuntimeError> {

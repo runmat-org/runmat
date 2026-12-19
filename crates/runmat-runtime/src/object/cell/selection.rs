@@ -118,6 +118,19 @@ pub(super) struct CellSelection<'a> {
     len: usize,
 }
 
+pub(super) fn logical_positions(
+    context: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+    extent: usize,
+) -> Result<ExactArrayStorage<usize>, RuntimeError> {
+    use crate::indexing::selectors::{logical_indices_linear_in_context, truth_indices};
+    match value {
+        Value::LogicalArray(mask) => logical_indices_linear_in_context(context, mask, extent),
+        Value::Bool(selected) => truth_indices(context, *selected),
+        _ => Err(mex("CellIndexType", "Expected a logical cell index")),
+    }
+}
+
 impl<'a> CellSelection<'a> {
     pub(super) fn new(cell: &'a CellArray, indices: &'a [Value]) -> Result<Self, RuntimeError> {
         Self::in_context(None, cell, indices)
@@ -128,17 +141,8 @@ impl<'a> CellSelection<'a> {
         cell: &'a CellArray,
         indices: &'a [Value],
     ) -> Result<Self, RuntimeError> {
-        use crate::indexing::selectors::{logical_indices_linear_in_context, truth_indices};
-        let logical = match indices {
-            [Value::LogicalArray(mask)] => Some(logical_indices_linear_in_context(
-                context,
-                mask,
-                cell.data().len(),
-            )?),
-            [Value::Bool(selected)] => Some(truth_indices(context, *selected)?),
-            _ => None,
-        };
-        if let Some(positions) = logical {
+        if let [value @ (Value::LogicalArray(_) | Value::Bool(_))] = indices {
+            let positions = logical_positions(context, value, cell.data().len())?;
             return Ok(Self {
                 cell,
                 len: positions.len(),
@@ -169,7 +173,7 @@ impl<'a> CellSelection<'a> {
                         let selector = match value {
                             _ if is_colon(value) => SliceSelector::Colon,
                             Value::Bool(_) | Value::LogicalArray(_) => {
-                                selector_from_host_value_dim(context, value, extent, true)?
+                                SliceSelector::Indices(logical_positions(context, value, extent)?)
                             }
                             Value::Tensor(t) if t.len() != 1 => {
                                 selector_from_host_value_dim(context, value, extent, true)?

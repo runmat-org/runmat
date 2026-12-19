@@ -5979,6 +5979,13 @@ fn mixed_cell_colon_expansion_in_call_args() {
         assert(isempty({C{false,2}}));
         C{rows,1} = 9;
         assert(C{2,1} == 9 && C{1,1} == 1);
+        C{rows} = 7;
+        assert(C{2} == 7);
+        [C{rows,[2 1]}] = deal(8,6);
+        assert(C{2,1} == 6 && C{2,2} == 8);
+        N = {struct();struct()};
+        N{rows}.field = 5;
+        assert(N{2}.field == 5 && ~isfield(N{1},'field'));
         S = ["first","second"];
         assert(ischar(S{2}) && strcmp(S{2},'second'));
         [left,right] = deal(S{:});

@@ -390,6 +390,13 @@ async fn linear_index_values(values: &[Value]) -> Result<Vec<usize>, RuntimeErro
     Ok(out)
 }
 
+fn has_cell_selection(indices: &[Value]) -> bool {
+    indices.iter().any(|value| {
+        matches!(value, Value::Bool(_) | Value::LogicalArray(_))
+            || matches!(value, Value::Tensor(t) if t.len() != 1)
+    })
+}
+
 async fn resolve_cell_indices(values: &[Value]) -> Result<Vec<usize>, RuntimeError> {
     let selectors = build_scalar_selectors(values)
         .await
@@ -509,6 +516,13 @@ async fn execute_brace_operation(
                     )
                     .await?
                 }
+                Value::Cell(ca) if has_cell_selection(raw_indices) => {
+                    runmat_runtime::object::cell::read_cell_brace_single_in_context(
+                        Some(runtime),
+                        &ca,
+                        raw_indices,
+                    )?
+                }
                 Value::Cell(ca) => {
                     let indices = resolve_cell_indices(raw_indices).await?;
                     root_value(runmat_runtime::object::cell::index_cell_value(
@@ -615,7 +629,7 @@ async fn execute_brace_operation(
                     let rhs = runmat_runtime::call::arguments::adapt_legacy_builtin_result(rhs)?;
                     let rhs_kind = rhs.kind();
                     let mut rhs_values = runmat_runtime::sequence::into_unbounded_values(rhs)?;
-                    let updated = if raw_indices.len() > 1 {
+                    let updated = if raw_indices.len() > 1 && !has_cell_selection(raw_indices) {
                         let indices = resolve_cell_indices(raw_indices).await?;
                         match rhs_kind {
                             runmat_value::ValueSequenceKind::CommaSeparated
@@ -648,7 +662,8 @@ async fn execute_brace_operation(
                         }
                     } else {
                         let positions =
-                            runmat_runtime::object::cell::resolve_cell_assignment_positions(
+                            runmat_runtime::object::cell::resolve_cell_assignment_positions_in_context(
+                                Some(runtime),
                                 &ca,
                                 raw_indices,
                             )?;
@@ -656,7 +671,7 @@ async fn execute_brace_operation(
                             runmat_value::ValueSequenceKind::CommaSeparated => runmat_runtime::object::cell::assign_cell_value_multi_in_context(
                                 Some(runtime),
                                 ca,
-                                &positions,
+                                positions.as_slice(),
                                 &rhs_values,
                                 |oldv, newv| {
                                     runmat_gc::gc_record_write(oldv, newv);
@@ -665,7 +680,7 @@ async fn execute_brace_operation(
                             runmat_value::ValueSequenceKind::Single if positions.len() == 1 => runmat_runtime::object::cell::assign_cell_value_in_context(
                                 Some(runtime),
                                 ca,
-                                &positions,
+                                positions.as_slice(),
                                 rhs_values.pop().unwrap_or(Value::Num(0.0)),
                                 |oldv, newv| {
                                     runmat_gc::gc_record_write(oldv, newv);
