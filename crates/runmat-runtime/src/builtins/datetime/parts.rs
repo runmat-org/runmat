@@ -496,3 +496,107 @@ pub(super) async fn tzoffset_builtin(
         Value::output_list(values)
     })
 }
+
+#[runmat_macros::runtime_builtin(
+    name = "timezones",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) async fn timezones_builtin(
+    runtime: Option<RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    use crate::builtins::table;
+    use runmat_time::IanaTimeZone;
+    let ctx = runtime.as_ref();
+    let count = preflight(ctx, "timezones", 2)?;
+    let area = match args.len() {
+        0 => "All".to_owned(),
+        1 => scalar_text(&args[0], "timezones")?,
+        _ => {
+            return Err(datetime_argument_error(
+                "timezones: expected at most one area",
+            ))
+        }
+    };
+    if !runmat_builtins::is_calendar_area(&area) {
+        return Err(datetime_argument_error(
+            "timezones: unknown geographic area",
+        ));
+    }
+    let year = current_naive_local(ctx)?.year();
+    let jan = |y| {
+        NaiveDate::from_ymd_opt(y, 1, 1)
+            .and_then(|d| {
+                jiff::Timestamp::from_second(
+                    d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp(),
+                )
+                .ok()
+            })
+            .ok_or_else(|| datetime_error("timezones: year out of range"))
+    };
+    let (first, next) = (jan(year)?, jan(year + 1)?);
+    let mut names = Vec::new();
+    let mut areas = Vec::new();
+    let mut standard = Vec::new();
+    let mut dst = Vec::new();
+    for zone in IanaTimeZone::available() {
+        let region = zone
+            .name()
+            .split_once('/')
+            .map(|(r, _)| r)
+            .filter(|s| runmat_builtins::is_calendar_area(s))
+            .unwrap_or("Etc");
+        if !area.eq_ignore_ascii_case("All") && !area.eq_ignore_ascii_case(region) {
+            continue;
+        }
+        let rules = zone.rules();
+        let initial = rules.to_offset_info(first);
+        let mut regular = None;
+        let mut summer = None;
+        for (active, seconds) in
+            std::iter::once((initial.dst().is_dst(), initial.offset().seconds())).chain(
+                rules
+                    .following(first)
+                    .take_while(|t| t.timestamp() < next)
+                    .map(|t| (t.dst().is_dst(), t.offset().seconds())),
+            )
+        {
+            if active {
+                summer = Some(seconds)
+            } else {
+                regular = Some(seconds)
+            }
+        }
+        let base = regular.unwrap_or_else(|| initial.offset().seconds());
+        names.push(Value::CharArray(CharArray::new_row(zone.name())));
+        areas.push(region.to_owned());
+        standard.push(base as f64 / 3600.);
+        dst.push((summer.unwrap_or(base) - base) as f64 / 3600.);
+    }
+    let n = names.len();
+    let labels = Value::StringArray(StringArray::new_2d(areas, n, 1).map_err(datetime_error)?);
+    let region = crate::call::BuiltinArguments::from_borrowed(&[labels], ctx)?;
+    table::ensure_table_class_registered();
+    let result = table::table_from_columns_with_properties(
+        ["Name", "Area", "UTCOffset", "DSTOffset"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        vec![
+            Value::Cell(runmat_value::CellArray::new(names, n, 1).map_err(datetime_error)?),
+            table::categorical_from_args(region.view())?,
+            Value::Tensor(Tensor::new_2d(standard, n, 1).map_err(datetime_error)?),
+            Value::Tensor(Tensor::new_2d(dst, n, 1).map_err(datetime_error)?),
+        ],
+        None,
+    )?;
+    if count == 1 {
+        return Ok(result);
+    }
+    Ok(Value::output_list(vec![
+        result,
+        Value::CharArray(CharArray::new_row(IanaTimeZone::VERSION)),
+    ]))
+}

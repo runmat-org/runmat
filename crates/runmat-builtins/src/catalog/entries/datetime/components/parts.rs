@@ -27,12 +27,47 @@ fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
     let name = e.identity.name;
     let sig = &e.descriptor.signatures[0];
     let mut errors = Vec::new();
-    if r.arguments.is_empty() || r.arguments.len() > sig.inputs.len() {
+    if (name != "timezones" && r.arguments.is_empty()) || r.arguments.len() > sig.inputs.len() {
         errors.push(argument_error(
             "RM-CALENDAR-ARITY",
             "unexpected number of calendar inputs",
             0,
         ));
+    }
+    if name == "timezones" {
+        if r.arguments.first().is_some_and(|v| {
+            !matches!(
+                v.kind,
+                ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
+            )
+        }) || r
+            .literals
+            .literal_string_at(0)
+            .is_some_and(|s| !is_calendar_area(&s))
+        {
+            errors.push(argument_error(
+                "RM-CALENDAR-AREA",
+                "unknown time zone area",
+                0,
+            ));
+        }
+        let table = ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(standard::TABLE.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        );
+        let version = ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::Unknown,
+            StorageFact::Dense,
+        );
+        return finish_fixed_outputs(e, r, vec![table, version], errors);
     }
     if name == "week"
         && r.literals
@@ -128,6 +163,14 @@ const fn entry(
     e.integer_audit = None;
     e.contract.inference_rule = BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer));
     e.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    if matches!(name.as_bytes(), b"timezones") {
+        e.contract.purity = BuiltinPurity::Impure;
+        e.contract.effects = &[
+            EffectKind::Clock,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ];
+    }
     e.documentation = BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some(name),
@@ -318,4 +361,34 @@ calendar!(
     ByRequestedOutputCount,
     "[dt,dst] = tzoffset(datetime(2024,7,1,'TimeZone','America/New_York'));",
     "hours(dt) == -4 && hours(dst) == 1"
+);
+
+pub fn is_calendar_area(area: &str) -> bool {
+    [
+        "All",
+        "Africa",
+        "America",
+        "Antarctica",
+        "Arctic",
+        "Asia",
+        "Atlantic",
+        "Australia",
+        "Europe",
+        "Indian",
+        "Pacific",
+        "Etc",
+    ]
+    .iter()
+    .any(|name| name.eq_ignore_ascii_case(area))
+}
+calendar!(
+ TIMEZONES_CATALOG_ENTRY,
+ "timezones",
+ "List names, geographic areas, standard UTC offsets and daylight saving changes for the current year in the bundled time zone database.",
+ "[T,vers] = timezones(area)",
+ &[BuiltinParamDescriptor{arity:BuiltinParamArity::Optional,..param("area","Geographic area or All.")}],
+ &[param("T","Time zone table."),param("vers","Database version.")],
+ ByRequestedOutputCount,
+ "[T,vers] = timezones('Australia');",
+ "height(T) > 0 && ~isempty(vers)"
 );

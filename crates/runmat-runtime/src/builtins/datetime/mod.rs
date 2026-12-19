@@ -146,6 +146,7 @@ pub(crate) use self::parts::{
     __runmat_wasm_register_builtin_posixtime_builtin,
     __runmat_wasm_register_builtin_quarter_builtin,
     __runmat_wasm_register_builtin_timeofday_builtin,
+    __runmat_wasm_register_builtin_timezones_builtin,
     __runmat_wasm_register_builtin_tzoffset_builtin, __runmat_wasm_register_builtin_week_builtin,
     __runmat_wasm_register_builtin_ymd_builtin,
 };

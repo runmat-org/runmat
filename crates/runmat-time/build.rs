@@ -10,6 +10,11 @@ fn main() -> io::Result<()> {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let mut output = io::BufWriter::new(fs::File::create(out.join("iana_zones.rs"))?);
 
+    writeln!(
+        output,
+        "pub const TZDB_VERSION: &str = {:?};",
+        jiff_tzdb::VERSION.expect("pinned time zone version")
+    )?;
     let mut names: Vec<_> = jiff_tzdb::available().collect();
     names.sort_unstable_by_key(|name| name.to_ascii_lowercase());
     let mut rule_index = BTreeMap::new();

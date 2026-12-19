@@ -188,4 +188,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TIMEOFDAY_CATALOG_ENTRY,
     &ISDST_CATALOG_ENTRY,
     &TZOFFSET_CATALOG_ENTRY,
+    &TIMEZONES_CATALOG_ENTRY,
 ];
