@@ -12,8 +12,7 @@ on:
         type: boolean
         default: false
   # Pushes run CI only on dev and main. Any other branch (integration and lane branches) runs it by
-  # workflow_dispatch when a candidate is ready, so pushing work to share it costs no CI
-  # (nallana, 2026-12-09).
+  # workflow_dispatch when a candidate is ready, so pushing work to share it costs no CI.
   push:
     branches:
       - dev
@@ -35,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       native: ${{ steps.classify.outputs.native }}
+      test_matrix: ${{ steps.matrix.outputs.test_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +42,14 @@ jobs:
       - name: Classify native build inputs
         id: classify
         run: python3 scripts/development/ci-changes.py
+      # The macOS test suites run only for a release candidate: a Release
+      # workflow call or a workflow_dispatch run. Pushes and pull requests run
+      # the Linux and Windows suites.
+      - name: Select test lanes
+        id: matrix
+        env:
+          RELEASE_CANDIDATE: ${{ (inputs.release_validation || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+        run: python3 scripts/development/ci-test-matrix.py
 
   scientific-receipts:
     name: Verify committed scientific qualification
@@ -121,166 +129,14 @@ jobs:
     if: ${{ !cancelled() && !failure() && (inputs.release_validation || (needs.changes.outputs.native == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == true)))) }}
     strategy:
       fail-fast: false
-      # 4 macOS (WarpBuild), 5 Linux and 12 Windows entries. The self-hosted
-      # runners queue by their own slots; the cap must not hold shards back.
+      # Up to 4 macOS (WarpBuild), 5 Linux and 12 Windows entries. The
+      # self-hosted runners queue by their own slots; the cap must not hold
+      # shards back.
       max-parallel: 21
+      # The entries live in .github/ci-test-matrix.json. The changes job drops the
+      # macOS test suites unless the run is a release candidate.
       matrix:
-        include:
-          - runner: runmat-gcp-linux-x64
-            fork_runner: warp-ubuntu-latest-x64-16x
-            name: linux-quality
-            task: quality
-            needs_occt: true
-          - runner: runmat-gcp-linux-x64
-            fork_runner: warp-ubuntu-latest-x64-16x
-            name: linux-tests-language
-            task: test
-            test_group: language
-            needs_occt: false
-          - runner: runmat-gcp-linux-x64
-            fork_runner: warp-ubuntu-latest-x64-16x
-            name: linux-tests-runtime
-            task: test
-            test_group: runtime
-            needs_occt: true
-          - runner: runmat-gcp-linux-x64
-            fork_runner: warp-ubuntu-latest-x64-16x
-            name: linux-tests-geometry-analysis
-            task: test
-            test_group: geometry-analysis
-            needs_occt: true
-          - runner: runmat-gcp-linux-x64
-            fork_runner: warp-ubuntu-latest-x64-16x
-            name: linux-tests-tooling-distributed
-            task: test
-            test_group: tooling-distributed
-            needs_occt: true
-          - runner: warp-macos-26-arm64-12x
-            name: macos-tests-language
-            task: test
-            test_group: language
-            needs_occt: false
-          - runner: warp-macos-26-arm64-12x
-            name: macos-tests-runtime
-            task: test
-            test_group: runtime
-            needs_occt: false
-          - runner: warp-macos-26-arm64-12x
-            name: macos-tests-geometry-analysis
-            task: test
-            test_group: geometry-analysis
-            needs_occt: false
-          - runner: warp-macos-26-arm64-12x
-            name: macos-tests-tooling-distributed
-            task: test
-            test_group: tooling-distributed
-            needs_occt: false
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-8x
-            name: windows-quality
-            task: quality
-            needs_occt: true
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-8x
-            name: windows-tests-language
-            task: test
-            test_group: language
-            needs_occt: false
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-runtime
-            task: test
-            test_group: runtime
-            needs_occt: true
-            # Two disjoint command shards; the GPU isolation step stays on
-            # shard 0. Run 45391255047: one shard took 217 minutes.
-            shard_index: 0
-            shard_count: 2
-            cache_name: windows-tests-runtime
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-runtime-tail
-            task: test
-            test_group: runtime
-            needs_occt: true
-            shard_index: 1
-            shard_count: 2
-            cache_name: windows-tests-runtime
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-8x
-            name: windows-tests-geometry-analysis
-            task: test
-            test_group: geometry-analysis
-            needs_occt: true
-            # Run 45391255047: one shard took 267 minutes.
-            shard_index: 0
-            shard_count: 2
-            cache_name: windows-tests-geometry-analysis
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-8x
-            name: windows-tests-geometry-analysis-tail
-            task: test
-            test_group: geometry-analysis
-            needs_occt: true
-            shard_index: 1
-            shard_count: 2
-            cache_name: windows-tests-geometry-analysis
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-tooling-distributed
-            task: test
-            test_group: tooling-distributed
-            needs_occt: true
-            # Disjoint root batches bound disk use; all retain the original
-            # package/feature union and restore the same compiled libraries.
-            shard_index: 0
-            shard_count: 6
-            cache_name: windows-tests-tooling-distributed
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-tooling-distributed-tail
-            task: test
-            test_group: tooling-distributed
-            needs_occt: true
-            shard_index: 1
-            shard_count: 6
-            cache_name: windows-tests-tooling-distributed
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-tooling-distributed-third
-            task: test
-            test_group: tooling-distributed
-            needs_occt: true
-            shard_index: 2
-            shard_count: 6
-            cache_name: windows-tests-tooling-distributed
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-tooling-distributed-fourth
-            task: test
-            test_group: tooling-distributed
-            needs_occt: true
-            shard_index: 3
-            shard_count: 6
-            cache_name: windows-tests-tooling-distributed
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-tooling-distributed-fifth
-            task: test
-            test_group: tooling-distributed
-            needs_occt: true
-            shard_index: 4
-            shard_count: 6
-            cache_name: windows-tests-tooling-distributed
-          - runner: runmat-gcp-windows-x64
-            fork_runner: warp-windows-latest-x64-16x
-            name: windows-tests-tooling-distributed-sixth
-            task: test
-            test_group: tooling-distributed
-            needs_occt: true
-            shard_index: 5
-            shard_count: 6
-            cache_name: windows-tests-tooling-distributed
+        include: ${{ fromJSON(needs.changes.outputs.test_matrix) }}
     # Runner rule: runmat-gcp-* labels are self-hosted GCP VMs (infra/ci-runners).
     # They run only code from this repository: push, workflow_dispatch and
     # schedule events, and pull requests whose head branch is in this

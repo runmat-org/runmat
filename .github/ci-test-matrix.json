@@ -1,0 +1,194 @@
+[
+  {
+    "runner": "runmat-gcp-linux-x64",
+    "fork_runner": "warp-ubuntu-latest-x64-16x",
+    "name": "linux-quality",
+    "task": "quality",
+    "needs_occt": true
+  },
+  {
+    "runner": "runmat-gcp-linux-x64",
+    "fork_runner": "warp-ubuntu-latest-x64-16x",
+    "name": "linux-tests-language",
+    "task": "test",
+    "test_group": "language",
+    "needs_occt": false
+  },
+  {
+    "runner": "runmat-gcp-linux-x64",
+    "fork_runner": "warp-ubuntu-latest-x64-16x",
+    "name": "linux-tests-runtime",
+    "task": "test",
+    "test_group": "runtime",
+    "needs_occt": true
+  },
+  {
+    "runner": "runmat-gcp-linux-x64",
+    "fork_runner": "warp-ubuntu-latest-x64-16x",
+    "name": "linux-tests-geometry-analysis",
+    "task": "test",
+    "test_group": "geometry-analysis",
+    "needs_occt": true
+  },
+  {
+    "runner": "runmat-gcp-linux-x64",
+    "fork_runner": "warp-ubuntu-latest-x64-16x",
+    "name": "linux-tests-tooling-distributed",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": true
+  },
+  {
+    "runner": "warp-macos-26-arm64-12x",
+    "name": "macos-tests-language",
+    "task": "test",
+    "test_group": "language",
+    "needs_occt": false
+  },
+  {
+    "runner": "warp-macos-26-arm64-12x",
+    "name": "macos-tests-runtime",
+    "task": "test",
+    "test_group": "runtime",
+    "needs_occt": false
+  },
+  {
+    "runner": "warp-macos-26-arm64-12x",
+    "name": "macos-tests-geometry-analysis",
+    "task": "test",
+    "test_group": "geometry-analysis",
+    "needs_occt": false
+  },
+  {
+    "runner": "warp-macos-26-arm64-12x",
+    "name": "macos-tests-tooling-distributed",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": false
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-8x",
+    "name": "windows-quality",
+    "task": "quality",
+    "needs_occt": true
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-8x",
+    "name": "windows-tests-language",
+    "task": "test",
+    "test_group": "language",
+    "needs_occt": false
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-runtime",
+    "task": "test",
+    "test_group": "runtime",
+    "needs_occt": true,
+    "shard_index": 0,
+    "shard_count": 2,
+    "cache_name": "windows-tests-runtime"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-runtime-tail",
+    "task": "test",
+    "test_group": "runtime",
+    "needs_occt": true,
+    "shard_index": 1,
+    "shard_count": 2,
+    "cache_name": "windows-tests-runtime"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-8x",
+    "name": "windows-tests-geometry-analysis",
+    "task": "test",
+    "test_group": "geometry-analysis",
+    "needs_occt": true,
+    "shard_index": 0,
+    "shard_count": 2,
+    "cache_name": "windows-tests-geometry-analysis"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-8x",
+    "name": "windows-tests-geometry-analysis-tail",
+    "task": "test",
+    "test_group": "geometry-analysis",
+    "needs_occt": true,
+    "shard_index": 1,
+    "shard_count": 2,
+    "cache_name": "windows-tests-geometry-analysis"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-tooling-distributed",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": true,
+    "shard_index": 0,
+    "shard_count": 6,
+    "cache_name": "windows-tests-tooling-distributed"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-tooling-distributed-tail",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": true,
+    "shard_index": 1,
+    "shard_count": 6,
+    "cache_name": "windows-tests-tooling-distributed"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-tooling-distributed-third",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": true,
+    "shard_index": 2,
+    "shard_count": 6,
+    "cache_name": "windows-tests-tooling-distributed"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-tooling-distributed-fourth",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": true,
+    "shard_index": 3,
+    "shard_count": 6,
+    "cache_name": "windows-tests-tooling-distributed"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-tooling-distributed-fifth",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": true,
+    "shard_index": 4,
+    "shard_count": 6,
+    "cache_name": "windows-tests-tooling-distributed"
+  },
+  {
+    "runner": "runmat-gcp-windows-x64",
+    "fork_runner": "warp-windows-latest-x64-16x",
+    "name": "windows-tests-tooling-distributed-sixth",
+    "task": "test",
+    "test_group": "tooling-distributed",
+    "needs_occt": true,
+    "shard_index": 5,
+    "shard_count": 6,
+    "cache_name": "windows-tests-tooling-distributed"
+  }
+]
