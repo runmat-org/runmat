@@ -57,8 +57,6 @@ pub(super) fn discover(
             source.relative_source_identity.replace('\\', "/"),
             record.name
         );
-        let suite_id = SuiteId::derive(revision_identity, &semantic_suite);
-        let group_id = FixtureGroupId::derive(suite_id.as_str(), &record.name);
         let mut class_tags = Vec::new();
         let mut methods =
             BTreeMap::<String, (&SemanticTestSource<'_>, &MethodDeclaration, &HirFunction)>::new();
@@ -67,9 +65,7 @@ pub(super) fn discover(
         let mut fixture_methods = BTreeMap::new();
         let mut properties =
             BTreeMap::<String, (&SemanticTestSource<'_>, ClassPropertyInput)>::new();
-        let mut materialized_fixtures = Vec::new();
-        let mut next_shared_declaration = 0;
-        let pending_before = discovery.pending_materialization.len();
+        let mut ancestors = Vec::new();
         for ancestor_index in lineage {
             let ancestor_record = &records[ancestor_index];
             let ancestor_source = &input.sources[ancestor_record.source_index];
@@ -87,18 +83,7 @@ pub(super) fn discover(
                     ),
                 );
             }
-            let (ancestor_fixtures, pending) = fixtures::materialization(
-                input,
-                ancestor_source,
-                ancestor,
-                &ancestor_record.name,
-                suite_id.as_str(),
-                &group_id,
-                &mut next_shared_declaration,
-                materialized,
-            );
-            materialized_fixtures.extend(ancestor_fixtures);
-            discovery.pending_materialization.extend(pending);
+            ancestors.push((ancestor_source, ancestor, ancestor_record.name.as_str()));
             for method in &ancestor.declaration.methods {
                 let Some(function) = function_by_id(ancestor_source, method.function) else {
                     continue;
@@ -123,23 +108,21 @@ pub(super) fn discover(
         class_tags.sort();
         class_tags.dedup();
 
+        let pending_before = discovery.pending_materialization.len();
         let mut parameter_cache = BTreeMap::new();
-        let mut fixtures = fixture_methods
-            .into_values()
-            .filter_map(|(method_source, declaring_class, method, function)| {
-                fixtures::descriptor(
-                    method_source,
-                    suite_id.as_str(),
-                    group_id.clone(),
-                    declaring_class,
-                    method,
-                    function,
+        // Each class setup parameter combination owns one receiver, setup
+        // and teardown. Method and test parameters vary within that lifetime.
+        let class_parameters = properties
+            .values()
+            .filter(|(_, property)| {
+                attributes::has(
+                    &property.declaration.declared_attributes,
+                    "ClassSetupParameter",
                 )
             })
-            .collect::<Vec<_>>();
-        fixtures.extend(materialized_fixtures);
-        fixtures.sort_by(|left, right| left.id.cmp(&right.id));
-        let mut tests = Vec::new();
+            .map(|(_, property)| property.declaration.name.0.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut activations = BTreeMap::new();
         for (_, (method_source, method, function)) in methods {
             if !attributes::has(&method.declared_attributes, "Test") {
                 continue;
@@ -200,6 +183,23 @@ pub(super) fn discover(
             tags.sort();
             tags.dedup();
             for parameters in &parameter_sets {
+                let identity = parameters
+                    .iter()
+                    .filter(|p| class_parameters.contains(p.name.as_str()))
+                    .map(|p| p.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let (suite_id, group_id, tests) =
+                    activations.entry(identity).or_insert_with_key(|key| {
+                        let path = if key.is_empty() {
+                            semantic_suite.clone()
+                        } else {
+                            format!("{semantic_suite}/class-setup:{key}")
+                        };
+                        let suite_id = SuiteId::derive(revision_identity, &path);
+                        let group_id = FixtureGroupId::derive(suite_id.as_str(), &record.name);
+                        (suite_id, group_id, Vec::new())
+                    });
                 let parameter_suffix = if parameters.is_empty() {
                     String::new()
                 } else {
@@ -236,23 +236,61 @@ pub(super) fn discover(
                 ));
             }
         }
-        tests.sort_by(|a, b| {
-            let a = &a.procedure.source;
-            let b = &b.procedure.source;
-            (&a.relative_path, a.span.start_byte).cmp(&(&b.relative_path, b.span.start_byte))
-        });
-        let has_pending = discovery.pending_materialization.len() > pending_before;
-        if tests.is_empty() && !has_pending {
-            continue;
+        // A fixture declaration can require materialization even when
+        // its declaring base has no local test methods.
+        if activations.is_empty() {
+            let suite_id = SuiteId::derive(revision_identity, &semantic_suite);
+            let group_id = FixtureGroupId::derive(suite_id.as_str(), &record.name);
+            activations.insert(String::new(), (suite_id, group_id, Vec::new()));
         }
-        discovery.suites.push(DiscoveredSuite {
-            id: suite_id,
-            fixture_group_id: group_id,
-            display_name: record.name.clone(),
-            source: source_descriptor(source, record.name.clone(), class.declaration.span),
-            fixtures,
-            tests,
-        });
+        for (suite_id, group_id, mut tests) in activations.into_values() {
+            let mut fixtures = fixture_methods
+                .values()
+                .copied()
+                .filter_map(|(method_source, declaring_class, method, function)| {
+                    fixtures::descriptor(
+                        method_source,
+                        suite_id.as_str(),
+                        group_id.clone(),
+                        declaring_class,
+                        method,
+                        function,
+                    )
+                })
+                .collect::<Vec<_>>();
+            let mut next_shared_declaration = 0;
+            for &(ancestor_source, ancestor, declaring_class) in &ancestors {
+                let (ancestor_fixtures, pending) = fixtures::materialization(
+                    input,
+                    ancestor_source,
+                    ancestor,
+                    declaring_class,
+                    suite_id.as_str(),
+                    &group_id,
+                    &mut next_shared_declaration,
+                    materialized,
+                );
+                fixtures.extend(ancestor_fixtures);
+                discovery.pending_materialization.extend(pending);
+            }
+            if tests.is_empty() && discovery.pending_materialization.len() == pending_before {
+                continue;
+            }
+            fixtures.sort_by(|left, right| left.id.cmp(&right.id));
+            tests.sort_by(|a, b| {
+                let a = &a.procedure.source;
+                let b = &b.procedure.source;
+                (&a.relative_path, a.span.start_byte).cmp(&(&b.relative_path, b.span.start_byte))
+            });
+            discovery.suites.push(DiscoveredSuite {
+                id: suite_id,
+                fixture_group_id: group_id,
+                display_name: record.name.clone(),
+                source: source_descriptor(source, record.name.clone(), class.declaration.span),
+                fixtures,
+                tests,
+            });
+        }
     }
 }
 

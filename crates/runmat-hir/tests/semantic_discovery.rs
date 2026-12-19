@@ -90,7 +90,7 @@ fn discovers_script_sections_and_function_tests_without_scanning_lines() {
 #[test]
 fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
     let base_text = "classdef BaseTest < matlab.unittest.TestCase\n  properties(TestParameter)\n    Mode = {'base-a','base-b'}\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(Test)\n    function testInherited(obj)\n    end\n  end\nend";
-    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n%% Documentation only\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(~,Mode)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
+    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n%% Documentation only\n  properties(ClassSetupParameter)\n    Seed = {1,2}\n  end\n  methods(TestClassSetup)\n    function setup(obj,Seed)\n    end\n  end\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(~,Mode)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
     let base_assembly = lower_source(base_text);
     let derived_assembly = lower_source(derived_text);
     let sources = [
@@ -111,34 +111,50 @@ fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
         program_revision: revision(),
         sources: &sources,
     });
-    let derived = discovery
+    let groups = discovery
         .suites
         .iter()
-        .find(|suite| suite.display_name == "DerivedTest")
-        .unwrap();
-
-    assert!(discovery
-        .suites
-        .iter()
-        .flat_map(|suite| &suite.tests)
-        .all(|test| !test.display_name.contains("Documentation only")));
-    assert_eq!(derived.tests.len(), 3);
-    assert_eq!(derived.fixtures.len(), 2);
-    assert!(derived.tests.iter().all(|test| test.tags == ["fast"]
-        && test.parameters.len() == usize::from(test.display_name.contains("testLocal"))));
-    assert_eq!(
-        derived
+        .filter(|suite| suite.display_name == "DerivedTest")
+        .collect::<Vec<_>>();
+    assert_eq!(groups.len(), 2);
+    assert_ne!(groups[0].fixture_group_id, groups[1].fixture_group_id);
+    discovery.clone().into_plan("setup").unwrap();
+    for derived in groups {
+        let seed = |test: &runmat_test::descriptor::TestDescriptor| {
+            test.parameters
+                .iter()
+                .find(|p| p.name == "Seed")
+                .unwrap()
+                .id
+                .clone()
+        };
+        assert!(derived
+            .tests
+            .iter()
+            .all(|test| seed(test) == seed(&derived.tests[0])));
+        assert!(discovery
+            .suites
+            .iter()
+            .flat_map(|suite| &suite.tests)
+            .all(|test| !test.display_name.contains("Documentation only")));
+        assert_eq!(derived.tests.len(), 3);
+        assert_eq!(derived.fixtures.len(), 3);
+        assert!(derived.tests.iter().all(|test| test.tags == ["fast"]
+            && test.parameters.len() == 1 + usize::from(test.display_name.contains("testLocal"))));
+        assert_eq!(
+            derived
+                .tests
+                .iter()
+                .filter(|test| test.display_name.contains("testInherited"))
+                .count(),
+            1
+        );
+        assert!(derived
             .tests
             .iter()
             .filter(|test| test.display_name.contains("testInherited"))
-            .count(),
-        1
-    );
-    assert!(derived
-        .tests
-        .iter()
-        .filter(|test| test.display_name.contains("testInherited"))
-        .all(|test| test.procedure.source.relative_path == "tests/BaseTest.m"));
+            .all(|test| test.procedure.source.relative_path == "tests/BaseTest.m"));
+    }
     assert!(discovery.pending_materialization.is_empty());
     let selected = discovery
         .clone()
@@ -148,13 +164,11 @@ fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
             source_prefixes: vec!["tests/".into()],
             excluded_tags: Vec::new(),
         });
-    assert_eq!(selected.suites.len(), 1);
-    let selected_derived = selected
+    assert_eq!(selected.suites.len(), 2);
+    assert!(selected
         .suites
         .iter()
-        .find(|suite| suite.display_name == "DerivedTest")
-        .unwrap();
-    assert_eq!(selected_derived.tests.len(), 2);
+        .all(|s| s.tests.len() == 2 && s.display_name == "DerivedTest"));
 
     let encoded = serde_json::to_vec(&discovery).unwrap();
     let reversed_sources = [
