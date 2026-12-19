@@ -45,11 +45,13 @@ pub fn encode_pcode_source(source: &str, source_name: &str, algorithm: PcodeAlgo
 }
 
 pub fn decode_pcode_bytes(bytes: &[u8]) -> Result<String, String> {
-    let text = std::str::from_utf8(bytes).map_err(|_| "P-code file is not UTF-8".to_string())?;
-    let mut lines = text.lines();
-    if lines.next() != Some(RUNMAT_PCODE_MAGIC) {
-        return Err("not a RunMat-generated P-code file".to_string());
+    let header = bytes.split(|&b| b == b'\n').next().unwrap_or_default();
+    if header.strip_suffix(b"\r").unwrap_or(header) != RUNMAT_PCODE_MAGIC.as_bytes() {
+        return Err("Unsupported P-code format. RunMat cannot execute MATLAB P-code. Use the original .m file in a folder without a same-name .p file, or generate the .p file with RunMat.".into());
     }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| "Invalid text in the RunMat P-code container".to_string())?;
+    let lines = text.lines().skip(1);
 
     let mut algorithm = None;
     let mut expected_hash = None;
