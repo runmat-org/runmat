@@ -113,6 +113,10 @@ fn qualified_identifier(namespace: &str, suffix: &str, builtin: Option<&str>) ->
 pub(crate) fn matlab_error(mut error: RuntimeError, suffix: &str) -> RuntimeError {
     if crate::context::legacy::error_namespace().as_deref() == Some("MATLAB") {
         error.identifier = Some(format!("MATLAB:{suffix}"));
+    } else if error.identifier.is_none() {
+        // Give both catch and the CLI a stable code before either falls
+        // back to interpreting the message or using a generic diagnostic.
+        error.identifier = Some(format!("RunMat:{suffix}"));
     }
     error
 }
