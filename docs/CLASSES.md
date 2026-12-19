@@ -176,7 +176,8 @@ Supported property attributes include:
 | `Constant` | Read-only class constant accessed as `ClassName.Prop`. Assigning to it raises `RunMat:PropertyReadOnly`. |
 | `Dependent` | Value is produced by a `get.Prop` method (and optionally written through `set.Prop`) rather than stored. |
 | `Static` | Class-level storage accessed as `ClassName.Prop`. Accessing it through an instance raises `RunMat:PropertyStaticAccess`. |
-| Access (`Access`, `GetAccess`, `SetAccess` = `public` / `private` / `protected`) | Controls who may read or write the property. |
+| `Access`, `GetAccess`, `SetAccess` | Control who can read or write the property. Use `public`, `private`, `protected`, a class such as `?Reader`, or a list such as `{?Reader ?Writer}`. |
+| `SetAccess=immutable` | The defining class can set the property in its constructor. Later assignments fail, including assignments from other methods of the same class. |
 
 ```matlab
 classdef C
@@ -505,8 +506,10 @@ See [Module Composition](/docs/runtime/compiler/modules) for package resolution 
 - Each class must be defined in its own `.m` file named after the class.
 - Object display is currently compact (for example `disp(p)` shows a summary line rather
   than MATLAB's `ClassName with properties:` block).
-- The metaclass operator `?ClassName` is accepted but does not yet return a full
-  `meta.class` object.
+- Use `?ClassName` or `meta.class.fromName('ClassName')` to look up a class by name.
+  For an existing object, use `mc = metaclass(obj)`. Inspect `mc.Name`,
+  `mc.PropertyList`, `mc.MethodList`, `mc.EventList` and `mc.SuperclassList`.
+  For example, `{mc.PropertyList.Name}` collects the property names.
 
 For how `classdef` fits into RunMat's broader MATLAB compatibility, see
 [MATLAB Language Compatability](/docs/runtime/matlab-compatibility). For the
