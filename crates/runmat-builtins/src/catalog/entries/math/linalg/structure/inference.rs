@@ -6,6 +6,7 @@ use runmat_types::*;
 pub(super) enum StructureOperation {
     Bandwidth,
     Symrcm,
+    Symamd,
     Isdiag,
     Istril,
     Istriu,
@@ -16,14 +17,14 @@ pub(super) enum StructureOperation {
 impl StructureOperation {
     const fn maximum_inputs(self) -> usize {
         match self {
-            Self::Bandwidth => 2,
+            Self::Bandwidth | Self::Symamd => 2,
             Self::Issymmetric | Self::Ishermitian => 3,
             Self::Symrcm | Self::Isdiag | Self::Istril | Self::Istriu => 1,
         }
     }
 
     const fn requires_square(self) -> bool {
-        matches!(self, Self::Symrcm)
+        matches!(self, Self::Symrcm | Self::Symamd)
     }
 
     const fn rejects_higher_rank(self) -> bool {
@@ -67,7 +68,7 @@ fn matrix_admission(
         {
             diagnostics.push(argument_error(
                 "RM-CATALOG-LINALG-STRUCTURE-SQUARE",
-                "symmetric reverse Cuthill-McKee requires a square matrix",
+                "symmetric ordering requires a square matrix",
                 0,
             ));
         }
@@ -159,6 +160,36 @@ pub(super) fn infer(
         return result;
     }
     let output = match operation {
+        StructureOperation::Symamd => {
+            if let Some(control) = request.arguments.get(1) {
+                if control.shape.is_definitely_nonscalar()
+                    || !matches!(
+                        &control.kind,
+                        ValueKindFact::Unknown
+                            | ValueKindFact::Numeric(NumericFact {
+                                domain: NumericDomain::Real,
+                                ..
+                            })
+                    )
+                    || matches!(request.literals.literal_args.get(1), Some(LiteralValue::Number(n)) if !n.is_finite() || *n < 0.)
+                {
+                    diagnostics.push(argument_error(
+                        "RM-SYMAMD-KNOBS",
+                        "symamd requires a finite nonnegative scalar threshold",
+                        1,
+                    ));
+                }
+            }
+            let mut stats = scalar_double();
+            stats.shape = ShapeFact::from(vec![Some(1), Some(20)]);
+            stats.storage = StorageFact::Dense;
+            let mut contract = CallContract::fixed(vec![permutation(input), stats]);
+            contract.effects = entry.contract.effect_set();
+            contract.capabilities = entry.contract.capability_set();
+            let mut result = infer_call(&contract, request);
+            result.diagnostics.extend(diagnostics);
+            return result;
+        }
         StructureOperation::Symrcm => permutation(input),
         StructureOperation::Isdiag
         | StructureOperation::Istril
@@ -281,10 +312,31 @@ mod tests {
             ShapeFact::from(vec![Some(1), Some(4)])
         );
         assert_eq!(permutation.outputs[0].storage, StorageFact::Dense);
+        let order = |req: &CallRequest| {
+            infer(
+                req,
+                &super::super::symamd::SYMAMD_CATALOG_ENTRY,
+                StructureOperation::Symamd,
+            )
+        };
+        let mut req = request(matrix(4, 4, None), 2);
+        req.arguments[0].storage = StorageFact::Sparse;
+        let result = order(&req);
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.outputs[0].shape, permutation.outputs[0].shape);
+        assert_eq!(
+            result.outputs[1].shape,
+            ShapeFact::from(vec![Some(1), Some(20)])
+        );
+        req.arguments.push(matrix(2, 1, None));
+        assert!(!order(&req).diagnostics.is_empty());
+        assert!(!order(&request(matrix(2, 3, None), 1))
+            .diagnostics
+            .is_empty());
     }
 
     #[test]
-    fn seven_structure_entries_have_distinct_catalog_contracts_and_original_example_counts() {
+    fn structure_entries_have_distinct_catalog_contracts_and_original_example_counts() {
         for (entry, examples) in [
             (&super::super::bandwidth::BANDWIDTH_CATALOG_ENTRY, 7),
             (&super::super::ishermitian::ISHERMITIAN_CATALOG_ENTRY, 6),
@@ -292,6 +344,7 @@ mod tests {
             (&super::super::isdiag::ISDIAG_CATALOG_ENTRY, 4),
             (&super::super::istril::ISTRIL_CATALOG_ENTRY, 4),
             (&super::super::istriu::ISTRIU_CATALOG_ENTRY, 4),
+            (&super::super::symamd::SYMAMD_CATALOG_ENTRY, 1),
             (&super::super::symrcm::SYMRCM_CATALOG_ENTRY, 4),
         ] {
             assert_eq!(
