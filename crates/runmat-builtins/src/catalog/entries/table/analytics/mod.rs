@@ -10,6 +10,8 @@ mod custom;
 pub(crate) use custom::infer_custom_properties;
 pub use apply::{TableMapOption,TableMapOptions};
 mod reshape;
+mod resample;
+pub use resample::TimeGridOptions;
 pub use reshape::ReshapeOptions;
 mod transformation;
 pub use joins::JoinOptions;
@@ -34,6 +36,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &apply::VARFUN,
     &apply::ROWFUN,
     &custom::REMOVE,
+    &resample::RETIME,
+    &resample::SYNCHRONIZE,
 ];
 
 pub use groupsummary::{

@@ -11,6 +11,7 @@ pub(crate) mod conversions;
 mod indexing;
 mod joins;
 mod reshape;
+mod resample;
 mod io;
 mod predicates;
 pub(crate) mod row_filter;
@@ -25,6 +26,6 @@ pub(crate) use tall::{count_tall, extract_tall, gather_tall, unary_tall};
 #[allow(unused_imports)]
 pub(crate) use {
     analytics::*, apply::*, custom::*, categorical_indexing::*, constructors::*, conversions::*,
-    dictionary_methods::*, indexing::*, io::*, joins::*, predicates::*, reshape::*, selectors::*,
+    dictionary_methods::*, indexing::*, io::*, joins::*, predicates::*, reshape::*, resample::*, selectors::*,
     timetable::*, variables::*,
 };

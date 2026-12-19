@@ -6760,3 +6760,57 @@ fn table_callbacks_preserve_group_order_and_check_output_contracts() {
     ])
     .is_err());
 }
+
+#[test]
+fn time_alignment_preserves_union_gaps_and_duplicate_neighbor_order() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let axis = array2timetable_duration_row_times;
+    let input = |name: &str, times: Vec<f64>, values: Vec<f64>| {
+        let n = values.len();
+        block_on(timetable_builtin(vec![
+            Value::Tensor(Tensor::new(values, vec![n, 1]).unwrap()),
+            "RowTimes".into(),
+            axis(times),
+            "VariableNames".into(),
+            cellstr_value(&[name], [1, 1]),
+        ]))
+        .unwrap()
+    };
+    let left = input("X", vec![0., 0., 2.], vec![2., 4., 8.]);
+    let right = input("Y", vec![1., 2.], vec![5., 9.]);
+    let union = object(
+        block_on(super::builtins::synchronize_builtin(
+            None,
+            left.clone(),
+            right,
+            builtin_arguments(vec![]),
+        ))
+        .unwrap(),
+    );
+    let numbers = |t: &ObjectInstance, key: &str| {
+        let Value::Tensor(v) = table_member_get(t, &Value::from(key)).unwrap() else {
+            panic!("expected tensor")
+        };
+        v.as_f64_slice().unwrap().to_vec()
+    };
+    assert_eq!(table_height(&union).unwrap(), 3);
+    let y = numbers(&union, "Y");
+    assert!(y[0].is_nan());
+    assert_eq!(y[1..], [5., 9.]);
+    let retime = |method: &str, times: Vec<f64>| {
+        block_on(super::builtins::retime_builtin(
+            None,
+            left.clone(),
+            axis(times),
+            builtin_arguments(vec![method.into()]),
+        ))
+    };
+    for (method, expected) in [("previous", [4., 4., 8.]), ("next", [2., 8., 8.])] {
+        let table = object(retime(method, vec![0., 1., 2.]).unwrap());
+        assert_eq!(numbers(&table, "X"), expected);
+    }
+    assert!(retime("linear", vec![0., 1.]).is_err());
+    assert!(retime("sum", vec![2., 1.]).is_err());
+    let counts = object(retime("count", vec![0., 1., 2.]).unwrap());
+    assert_eq!(numbers(&counts, "X"), [2., 0., 1.]);
+}
