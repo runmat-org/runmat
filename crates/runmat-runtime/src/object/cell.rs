@@ -204,6 +204,84 @@ fn cell_assignment_index_at(value: &Value, index: usize) -> Result<usize, Runtim
     }
 }
 
+/// Preserve scalar row and column coordinates until the write. Flattening
+/// against the old shape would either reject growth or lose the new stride.
+#[derive(Debug, Clone)]
+pub(crate) enum CellDestination {
+    Subscripts([usize; 2]),
+    Linear(runmat_value::ExactArrayStorage<usize>),
+}
+
+impl CellDestination {
+    pub(crate) fn prepare(
+        context: Option<&crate::context::RuntimeContext>,
+        cell: &CellArray,
+        components: &[crate::object::indexing::ObjectIndexComponent],
+    ) -> Result<Self, RuntimeError> {
+        use crate::object::indexing::ObjectIndexComponent;
+        if components.len() == 2 && cell.shape.len() == 2 {
+            let mut subscripts = [0; 2];
+            for (axis, component) in components.iter().enumerate() {
+                let extent = cell.shape[axis];
+                subscripts[axis] = match component {
+                    ObjectIndexComponent::End if extent > 0 => extent,
+                    ObjectIndexComponent::Value(value)
+                        if matches!(value, Value::Num(_) | Value::Int(_))
+                            || matches!(value, Value::Tensor(t) if t.len() == 1) =>
+                    {
+                        parse_cell_index_value_for_len(value, extent)?
+                    }
+                    _ => break,
+                };
+            }
+            if !subscripts.contains(&0) {
+                rectangular_cell_growth_shape(cell, subscripts[0], subscripts[1])?;
+                return Ok(Self::Subscripts(subscripts));
+            }
+        }
+        resolve_cell_assignment_components_in_context(context, cell, components).map(Self::Linear)
+    }
+
+    pub(crate) fn assign(
+        self,
+        context: Option<&crate::context::RuntimeContext>,
+        cell: CellArray,
+        values: &[Value],
+        broadcast: bool,
+    ) -> Result<Value, RuntimeError> {
+        let single = || match values {
+            [value] => Ok(value),
+            _ => Err(mex(
+                "CellAssignmentArityMismatch",
+                "expected one cell assignment value",
+            )),
+        };
+        match self {
+            Self::Subscripts(indices) => assign_cell_value_in_context(
+                context,
+                cell,
+                &indices,
+                single()?.clone(),
+                runmat_gc::gc_record_write,
+            ),
+            Self::Linear(positions) if broadcast => assign_cell_value_scalar_in_context(
+                context,
+                cell,
+                &positions,
+                single()?,
+                runmat_gc::gc_record_write,
+            ),
+            Self::Linear(positions) => assign_cell_value_multi_in_context(
+                context,
+                cell,
+                &positions,
+                values,
+                runmat_gc::gc_record_write,
+            ),
+        }
+    }
+}
+
 /// Use the same brace-selector order as reads and the ordinary Value adapter,
 /// retaining the final position table's exact admission through mutation.
 pub(crate) fn resolve_cell_assignment_components_in_context(

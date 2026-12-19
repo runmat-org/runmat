@@ -31,17 +31,9 @@ pub(crate) async fn assign_cell_contents_with_access(
     };
     match base {
         Value::Cell(cell) => {
-            let positions = crate::object::cell::resolve_cell_assignment_components_in_context(
-                context, &cell, &indices,
-            )?;
-            crate::object::cell::assign_cell_value_multi_in_context(
-                context,
-                cell,
-                &positions,
-                values.as_slice(),
-                runmat_gc::gc_record_write,
-            )
-            .and_then(|value| RootedValue::in_optional_context(value, context))
+            crate::object::cell::CellDestination::prepare(context, &cell, &indices)?
+                .assign(context, cell, values.as_slice(), false)
+                .and_then(|value| RootedValue::in_optional_context(value, context))
         }
         base @ (Value::Object(_) | Value::ObjectArray(_) | Value::HandleObject(_)) => {
             let resolution = crate::object::dispatch::resolve_object_index_protocol_with_access(

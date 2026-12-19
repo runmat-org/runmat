@@ -10015,7 +10015,16 @@ fn indexed_deletion_uses_semantic_vm() {
 #[test]
 fn cell_brace_empty_assignment_is_not_deletion_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "C = {1, 2}; C{1} = []; y = C{2};";
+    let source = r#"
+        C = {1, 2}; C{1} = []; y = C{2};
+        box.rows = cell(0,1);
+        box.rows{1,1} = 3;
+        saved = box;
+        key = 'rows';
+        box.(key){2,1} = [];
+        box.rows{1,2} = 4;
+        assert(isequal(box.rows, {3,4;[],[]}) && isequal(saved.rows,{3}));
+    "#;
     let prepared = session
         .compile_input(source)
         .expect("compile cell brace empty assignment");
