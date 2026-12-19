@@ -12532,6 +12532,11 @@ fn run_executes_script_file_in_current_workspace() {
         temp.path().join("worker.m"),
         r#"
         generated = local_double(seed);
+        fresh.value = generated;
+        fresh.other = seed;
+        prior.added = fresh.value;
+        items{1} = fresh.other;
+        assert(prior.original == seed && prior.added == generated && items{1} == seed);
 
         function out = local_double(x)
             out = x * 2;
@@ -12546,8 +12551,16 @@ fn run_executes_script_file_in_current_workspace() {
         &mut session,
         r#"
         seed = 21;
+        prior = struct('original', seed);
         run('worker');
         after_run = generated + 1;
+        check_child();
+        function check_child()
+            seed = 8;
+            prior = struct('original', seed);
+            run('worker');
+            assert(prior.original == 8 && prior.added == 16);
+        end
     "#,
     )
     .expect("run script succeeds");

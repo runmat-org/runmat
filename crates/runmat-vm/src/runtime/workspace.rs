@@ -844,6 +844,21 @@ pub fn workspace_lookup(name: &str) -> Option<Value> {
     })
 }
 
+/// A script can introduce a named destination beyond the caller's bindings.
+/// Its storage has been reserved, but the first store creates its lifecycle.
+/// Never infer presence from the numeric placeholder in the backing array.
+pub(crate) fn assignment_root_is_absent(index: usize, name: &str) -> bool {
+    with_stack(current_owner(), |stack| {
+        let frame = stack.last()?;
+        Some(match frame.state.slot_lifecycle.get(&index) {
+            Some(SlotLifecycle::Unassigned(slot_name)) => slot_name.as_str() == name,
+            Some(SlotLifecycle::Assigned(_)) => false,
+            None => frame.policy == WorkspaceFramePolicy::Transactional,
+        })
+    })
+    .unwrap_or(false)
+}
+
 pub fn workspace_slot_assigned(index: usize) -> Option<bool> {
     with_stack(current_owner(), |stack| {
         let frame = stack.last()?;
