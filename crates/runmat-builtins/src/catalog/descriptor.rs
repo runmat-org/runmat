@@ -69,6 +69,74 @@ pub struct BuiltinDescriptor {
     pub errors: &'static [BuiltinErrorDescriptor],
 }
 
+/// Positional declaration used by nargin and nargout. The input binding can
+/// accept additional control arguments without declaring a varargin slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DeclaredArity {
+    pub variadic: bool,
+    pub fixed: usize,
+}
+
+impl DeclaredArity {
+    fn from_params(params: &[BuiltinParamDescriptor]) -> Self {
+        let fixed = params
+            .iter()
+            .filter(|p| p.arity != BuiltinParamArity::Variadic)
+            .count();
+        Self {
+            variadic: fixed != params.len(),
+            fixed,
+        }
+    }
+}
+
+impl BuiltinDescriptor {
+    pub fn declared_inputs(&self) -> Option<DeclaredArity> {
+        self.signatures
+            .iter()
+            .map(|signature| {
+                let params = signature.inputs;
+                match params {
+                    // A prototype controls output representation. Count the
+                    // original declaration when the base form exists.
+                    [base @ .., key, prototype]
+                        if key.ty == BuiltinParamType::StringScalar
+                            && prototype.ty == BuiltinParamType::LikePrototype
+                            && self.signatures.iter().any(|s| {
+                                s.inputs.len() == base.len()
+                                    && s.inputs.iter().zip(base).all(|(a, b)| {
+                                        a.name == b.name && a.arity == b.arity && a.ty == b.ty
+                                    })
+                            }) =>
+                    {
+                        DeclaredArity::from_params(base)
+                    }
+                    // Two repeated slots describe a name/value pair. Its width
+                    // contributes to the declaration just once.
+                    [base @ .., name, value]
+                        if name.arity == BuiltinParamArity::Variadic
+                            && value.arity == BuiltinParamArity::Variadic
+                            && name.ty == BuiltinParamType::StringScalar
+                            && value.ty == BuiltinParamType::Any =>
+                    {
+                        let mut arity = DeclaredArity::from_params(base);
+                        arity.fixed += 2;
+                        arity
+                    }
+                    _ => DeclaredArity::from_params(params),
+                }
+            })
+            .max()
+    }
+
+    pub fn declared_outputs(&self) -> Option<DeclaredArity> {
+        self.signatures
+            .iter()
+            .map(|s| DeclaredArity::from_params(s.outputs))
+            .max()
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum OptionSlot<K> {
     Positional,
