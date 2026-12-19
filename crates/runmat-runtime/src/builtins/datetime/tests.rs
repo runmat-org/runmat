@@ -1767,14 +1767,20 @@ fn datetime_date_vectors_normalize_and_day_supports_modern_and_legacy_forms() {
             Value::from("TimeZone"),
             Value::from("America/New_York"),
         ]);
+        assert_eq!(
+            block_on(parts::isdst_builtin(None, t.clone())).unwrap(),
+            Value::Bool(month == 3.)
+        );
+        let delta = block_on(parts::tzoffset_builtin(None, t.clone())).unwrap();
         let duration = block_on(parts::timeofday_builtin(None, t)).unwrap();
-        let days = crate::builtins::duration::duration_host_component(&duration).unwrap();
-        let d = match days {
-            Value::Num(n) => *n,
-            Value::Tensor(t) => t.as_f64_slice().unwrap()[0],
-            _ => panic!("expected duration days"),
-        };
-        assert!((d * 24. - elapsed).abs() < 1e-9);
+        let in_hours =
+            |v: &Value| match crate::builtins::duration::duration_host_component(v).unwrap() {
+                Value::Num(n) => *n * 24.,
+                Value::Tensor(t) => t.as_f64_slice().unwrap()[0] * 24.,
+                _ => panic!("expected duration days"),
+            };
+        assert_eq!(in_hours(&delta), if month == 3. { -4. } else { -5. });
+        assert!((in_hours(&duration) - elapsed).abs() < 1e-9);
     }
     let datetime = run_datetime(vec![integer_tensor(
         runmat_value::IntegerStorage::I64(vec![2024, 13, 1]),

@@ -378,3 +378,121 @@ pub(super) async fn timeofday_builtin(
     results.insert(0, duration);
     Ok(Value::output_list(results))
 }
+
+// Read the offset at the stored instant. A local clock alone cannot
+// distinguish the two occurrences of a repeated hour in autumn.
+fn zone_info(
+    zone: runmat_value::zoned_datetime::DatetimeZone<'_>,
+    instant: PosixInstant,
+    need_shift: bool,
+) -> BuiltinResult<(i32, bool, i32)> {
+    if let Some(offset) = zone.fixed_offset() {
+        return Ok((offset, false, 0));
+    }
+    let rules = zone
+        .iana()
+        .ok_or_else(|| datetime_error("unknown time zone"))?
+        .rules();
+    let (s, n) = instant.parts();
+    let ts = jiff::Timestamp::new(s, n as i32).map_err(|e| datetime_error(e.to_string()))?;
+    let info = rules.to_offset_info(ts);
+    let offset = info.offset().seconds();
+    let active = info.dst().is_dst();
+    if !need_shift || !active {
+        return Ok((offset, active, 0));
+    }
+    // TZif identifies daylight time but omits the base offset. Consult the
+    // adjacent standard period, including half-hour and negative changes.
+    let previous = rules.preceding(ts).find_map(|t| {
+        let before = jiff::Timestamp::new(t.timestamp().as_second().checked_sub(1)?, 0).ok()?;
+        let prior = rules.to_offset_info(before);
+        (!prior.dst().is_dst()).then(|| prior.offset().seconds())
+    });
+    let base = previous
+        .or_else(|| {
+            rules
+                .following(ts)
+                .find(|t| !t.dst().is_dst())
+                .map(|t| t.offset().seconds())
+        })
+        .ok_or_else(|| datetime_error("tzoffset: no standard time period available"))?;
+    Ok((offset, true, offset - base))
+}
+
+fn zoned_input(value: &Value) -> BuiltinResult<(Option<ZonedArray<'_>>, Vec<usize>, usize)> {
+    if let Value::Object(o) = value {
+        if is_datetime_object(value) {
+            if let Some(z) = ZonedArray::from_object(o).map_err(datetime_error)? {
+                return Ok((Some(z), z.shape().to_vec(), z.len()));
+            }
+            let t = serial_tensor_for_object(o)?;
+            return Ok((None, t.shape().to_vec(), t.shape().iter().product()));
+        }
+    }
+    Err(datetime_argument_error("expected a datetime array"))
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "isdst",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) async fn isdst_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<Value> {
+    preflight(runtime.as_ref(), "isdst", 1)?;
+    let (zone, shape, len) = zoned_input(&value)?;
+    let mut flags = vec![0; len];
+    if let Some(z) = zone {
+        for (i, flag) in flags.iter_mut().enumerate() {
+            if let Some(t) = z.at(i).map_err(datetime_error)? {
+                *flag = zone_info(z.time_zone(), t, false)?.1 as u8
+            }
+        }
+    }
+    logical(flags, shape)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "tzoffset",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) async fn tzoffset_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<Value> {
+    let ctx = runtime.as_ref();
+    let count = preflight(ctx, "tzoffset", 2)?;
+    let (zone, shape, len) = zoned_input(&value)?;
+    let mut out = vec![vec![f64::NAN; len]; count];
+    if let Some(z) = zone {
+        for i in 0..len {
+            if let Some(t) = z.at(i).map_err(datetime_error)? {
+                let (offset, _, shift) = zone_info(z.time_zone(), t, count == 2)?;
+                out[0][i] = offset as f64 / 86400.;
+                if count == 2 {
+                    out[1][i] = shift as f64 / 86400.
+                }
+            }
+        }
+    }
+    let mut values = out
+        .into_iter()
+        .map(|v| {
+            duration_object_from_days_tensor(
+                ctx,
+                Tensor::new(v, shape.clone()).map_err(datetime_error)?,
+                "hh:mm:ss",
+            )
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    Ok(if count == 1 {
+        values.remove(0)
+    } else {
+        Value::output_list(values)
+    })
+}

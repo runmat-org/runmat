@@ -141,10 +141,12 @@ pub(crate) use self::operators::{
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::parts::{
-    __runmat_wasm_register_builtin_hms_builtin, __runmat_wasm_register_builtin_isweekend_builtin,
+    __runmat_wasm_register_builtin_hms_builtin, __runmat_wasm_register_builtin_isdst_builtin,
+    __runmat_wasm_register_builtin_isweekend_builtin,
     __runmat_wasm_register_builtin_posixtime_builtin,
     __runmat_wasm_register_builtin_quarter_builtin,
-    __runmat_wasm_register_builtin_timeofday_builtin, __runmat_wasm_register_builtin_week_builtin,
+    __runmat_wasm_register_builtin_timeofday_builtin,
+    __runmat_wasm_register_builtin_tzoffset_builtin, __runmat_wasm_register_builtin_week_builtin,
     __runmat_wasm_register_builtin_ymd_builtin,
 };
 use self::prelude::*;

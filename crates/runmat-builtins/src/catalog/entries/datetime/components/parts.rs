@@ -72,11 +72,11 @@ fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
     };
     let outputs = (0..sig.outputs.len())
         .map(|i| {
-            if name == "timeofday" {
+            if matches!(name, "timeofday" | "tzoffset") {
                 ValueFact::proven(
                     ValueKindFact::Object(ObjectFact {
                         class: None,
-                        runtime_class: Some(if i == 0 {
+                        runtime_class: Some(if i == 0 || name == "tzoffset" {
                             standard::DURATION.owned()
                         } else {
                             standard::DATETIME.owned()
@@ -90,7 +90,7 @@ fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
                 )
             } else {
                 ValueFact::proven(
-                    if name == "isweekend" {
+                    if matches!(name, "isweekend" | "isdst") {
                         ValueKindFact::Logical
                     } else {
                         ValueKindFact::Numeric(NumericFact {
@@ -293,4 +293,29 @@ calendar!(
     ByRequestedOutputCount,
     "[elapsed,dayStart] = timeofday(t);",
     "seconds(elapsed) == 11045 && hour(dayStart) == 0"
+);
+calendar!(
+    ISDST_CATALOG_ENTRY,
+    "isdst",
+    "Identify instants in daylight saving time. Unzoned and missing dates return false.",
+    "tf = isdst(t)",
+    DATE,
+    &[param("tf", "Daylight saving indicator.")],
+    Fixed,
+    "tf = isdst(t);",
+    "~tf"
+);
+calendar!(
+    TZOFFSET_CATALOG_ENTRY,
+    "tzoffset",
+    "Return the offset from UTC and the daylight saving shift as durations.",
+    "[dt,dst] = tzoffset(t)",
+    DATE,
+    &[
+        param("dt", "Offset from UTC."),
+        param("dst", "Daylight saving shift.")
+    ],
+    ByRequestedOutputCount,
+    "[dt,dst] = tzoffset(datetime(2024,7,1,'TimeZone','America/New_York'));",
+    "hours(dt) == -4 && hours(dst) == 1"
 );
