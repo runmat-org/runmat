@@ -265,6 +265,7 @@ mod controls;
 use controls::*;
 #[path = "xlswrite/workbook.rs"]
 mod workbook;
+pub(super) use workbook::overlay_table;
 use workbook::*;
 #[path = "xlswrite/table.rs"]
 mod table;
