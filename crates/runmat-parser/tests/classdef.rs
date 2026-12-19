@@ -126,7 +126,7 @@ fn classdef_parses_class_level_attributes() {
 }
 
 #[test]
-fn classdef_parses_dependent_accessor_method_names() {
+fn classdef_parses_accessors_and_qualified_method_names() {
     let src = r#"
 classdef D
   properties(Dependent)
@@ -138,6 +138,9 @@ classdef D
     end
     function obj = set.p(obj, val)
       obj = obj;
+    end
+    function y = pkg.sub.ops.apply(varargin)
+      y = varargin{1};
     end
   end
 end
@@ -160,7 +163,7 @@ end
             _ => None,
         })
         .collect();
-    assert_eq!(names, vec!["get.p".to_string(), "set.p".to_string()]);
+    assert_eq!(names, ["get.p", "set.p", "pkg.sub.ops.apply"]);
 }
 
 #[test]

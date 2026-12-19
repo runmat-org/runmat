@@ -9166,7 +9166,7 @@ roots = ["."]
 fn execute_outcome_qualified_package_function_call_resolves_from_source_roots() {
     let _guard = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    std::fs::create_dir_all(tmp.path().join("+pkg")).expect("create package dir");
+    std::fs::create_dir_all(tmp.path().join("+pkg/+sub/+ops")).expect("create package dir");
     std::fs::write(
         tmp.path().join("runmat.toml"),
         r#"
@@ -9179,14 +9179,14 @@ roots = ["."]
     )
     .expect("write manifest");
     std::fs::write(
-        tmp.path().join("+pkg/foo.m"),
+        tmp.path().join("+pkg/+sub/+ops/foo.m"),
         "function y = foo(); y = 42; end",
     )
     .expect("write package function");
-    std::fs::write(tmp.path().join("Qualified.m"), "classdef Qualified\nmethods\nfunction y = pkg.foo(varargin)\ny = varargin{2}+1;\nend\nend\nend\n").expect("write qualified method");
+    std::fs::write(tmp.path().join("Qualified.m"), "classdef Qualified\nmethods\nfunction y = pkg.sub.ops.foo(varargin)\ny = varargin{2}+1;\nend\nend\nend\n").expect("write qualified method");
     std::fs::write(
         tmp.path().join("main.m"),
-        "r = pkg.foo(); obj = Qualified(); assert(pkg.foo(obj,7) == 8);",
+        "r = pkg.sub.ops.foo(); obj = Qualified(); assert(pkg.sub.ops.foo(obj,7) == 8);",
     )
     .expect("write main source");
 

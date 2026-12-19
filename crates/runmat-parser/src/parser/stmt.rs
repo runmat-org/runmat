@@ -444,11 +444,11 @@ impl Parser {
             outputs.push(self.next().unwrap().lexeme);
             self.consume(&Token::Assign);
         }
-        let mut name = self.expect_ident()?;
-        if self.current_classdef_name.is_some() && self.consume(&Token::Dot) {
-            let member = self.expect_ident()?;
-            name = format!("{name}.{member}");
-        }
+        let name = if self.current_classdef_name.is_some() {
+            self.parse_qualified_name()?
+        } else {
+            self.expect_ident()?
+        };
         let signature = self.parse_function_inputs()?;
         if let Some(idx) = outputs.iter().position(|o| o == "varargout") {
             if idx != outputs.len() - 1 {
