@@ -29,6 +29,8 @@ pub(super) enum JavaOperation {
     Configure,
     #[cfg(not(target_arch = "wasm32"))]
     UseJava,
+    #[cfg(not(target_arch = "wasm32"))]
+    ClassExists,
 }
 
 impl JavaOperation {
@@ -49,6 +51,7 @@ impl JavaOperation {
             Self::Status => "status",
             Self::Configure => "configure",
             Self::UseJava => "usejava",
+            Self::ClassExists => "class_exists",
         }
     }
 

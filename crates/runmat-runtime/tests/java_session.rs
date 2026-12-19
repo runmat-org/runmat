@@ -126,6 +126,15 @@ fn java_objects_round_trip_through_runtime_owned_foreign_handles() {
         return;
     };
 
+    for (name, expected) in [
+        ("java.lang.String", true),
+        ("java.lang.NoSuchRuntimeClass", false),
+    ] {
+        assert_eq!(
+            invoke(&context, "class_exists", vec![Value::from(name)]).unwrap(),
+            Value::Bool(expected)
+        );
+    }
     let object = invoke(
         &context,
         "construct",
