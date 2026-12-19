@@ -27,14 +27,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    if input.storage == StorageFact::Sparse {
-        // The present runtime does not implement sparse diag as a structural CSC operation.
-        diagnostics.push(argument_error(
-            "RM-DIAG-SPARSE",
-            "sparse diag input is unsupported",
-            0,
-        ));
-    }
     if matches!(input.residency, ResidencyFact::Remote { .. }) {
         diagnostics.push(argument_error(
             "RM-DIAG-REMOTE",
@@ -48,6 +40,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut vector_option = false;
     let mut output_kind = input.kind.clone();
     let mut like = false;
+    let mut template = false;
     let mut like_prototype = None;
     let mut unknown_control = false;
     for (index, control) in request.arguments.iter().enumerate().skip(1) {
@@ -68,6 +61,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
         match request.literals.literal_args.get(index) {
             Some(literal) if keyword(literal).is_some() => {
+                template |= keyword(literal).as_deref() != Some("vector");
                 match keyword(literal).as_deref().unwrap() {
                     "vector" => vector_option = true,
                     "like" => {
@@ -165,6 +159,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             )),
         }
     }
+    if input.storage == StorageFact::Sparse && template {
+        diagnostics.push(argument_error(
+            "RM-DIAG-SPARSE",
+            "sparse diag requires native output storage",
+            0,
+        ));
+    }
     if like_prototype.is_some_and(|index| index >= request.arguments.len()) {
         diagnostics.push(argument_error(
             "RM-DIAG-LIKE",
@@ -252,6 +253,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     output.storage = if like || unknown_control || input.residency != ResidencyFact::Host {
         StorageFact::Unknown
+    } else if input.storage == StorageFact::Sparse {
+        StorageFact::Sparse
     } else {
         StorageFact::Dense
     };

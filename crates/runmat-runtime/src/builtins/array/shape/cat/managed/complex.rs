@@ -39,7 +39,10 @@ impl ComplexOutput {
     }
 }
 
-fn source_pair(value: &Value, index: usize) -> BuiltinResult<(NumericScalar, NumericScalar)> {
+pub(super) fn source_pair(
+    value: &Value,
+    index: usize,
+) -> BuiltinResult<(NumericScalar, NumericScalar)> {
     let zero = NumericScalar::F64(0.0);
     match value {
         Value::ComplexTensor(tensor) => tensor

@@ -2,7 +2,7 @@
 use super::*;
 use crate::context::RuntimeContext;
 use crate::indexing::plan::admission::{Owner, Scratch};
-pub(in crate::indexing) mod output;
+pub(crate) mod output;
 
 /// Physical stored-zero policy, independent of selector evaluation or class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
