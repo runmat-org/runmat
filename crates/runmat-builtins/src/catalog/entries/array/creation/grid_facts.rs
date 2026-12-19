@@ -1,8 +1,8 @@
 use crate::catalog::inference::{argument_error, finish_fixed_outputs, literal_text};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    infer_call, CallContract, CallInference, CallRequest, DynamicReason, ResidencyFact, ShapeFact,
-    StorageFact, ValueFact,
+    infer_call, CallContract, CallInference, CallRequest, DynamicReason, LiteralValue,
+    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 
 #[derive(Clone, Copy)]
@@ -17,13 +17,44 @@ pub(super) fn infer(
     grid: GridKind,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
-    let like = if matches!(grid, GridKind::Mesh) {
-        request.literals.literal_args.iter().position(|literal| {
-            literal_text(literal).is_some_and(|text| text.eq_ignore_ascii_case("like"))
-        })
+    let mut like = if matches!(grid, GridKind::Mesh) {
+        request
+            .literals
+            .literal_args
+            .iter()
+            .take(request.arguments.len())
+            .position(|literal| {
+                literal_text(literal).is_some_and(|text| text.eq_ignore_ascii_case("like"))
+            })
     } else {
         None
     };
+    // With four or five arguments, only the prototype form can succeed.
+    // An unknown option is still viable until execution supplies its value.
+    let count = request.arguments.len();
+    if matches!(grid, GridKind::Mesh)
+        && like.is_none()
+        && (4..=5).contains(&count)
+        && matches!(
+            request.arguments[count - 2].kind,
+            ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
+        )
+        && matches!(
+            request.literals.literal_args.get(count - 2),
+            None | Some(LiteralValue::Unknown)
+        )
+    {
+        like = Some(count - 2);
+    }
+    if let Some(i) = like {
+        if count != i + 2 {
+            diagnostics.push(argument_error(
+                "RM-MESHGRID-LIKE",
+                "like requires exactly one trailing prototype",
+                i,
+            ));
+        }
+    }
     let axes = &request.arguments[..like.unwrap_or(request.arguments.len())];
     if axes.is_empty() {
         diagnostics.push(argument_error(
@@ -42,7 +73,7 @@ pub(super) fn infer(
     let shape = match grid {
         GridKind::Mesh => {
             let x = axes.first().and_then(axis_len);
-            let y = axes.get(1).and_then(axis_len).or(x);
+            let y = axes.get(1).map_or(x, axis_len);
             let z = axes.get(2).and_then(axis_len);
             match (axes.len() > 2, z) {
                 (false, _) | (true, Some(1)) => ShapeFact::from(vec![y, x]),
