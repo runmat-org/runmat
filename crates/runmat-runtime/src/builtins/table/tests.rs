@@ -5722,54 +5722,38 @@ fn ordinal_min_max_preserve_categorical_results_for_missing_dims_and_indices() {
         ]),
     ))
     .unwrap();
-    let default_max = block_on(crate::call_builtin_async(
-        "max",
-        std::slice::from_ref(&ordinal_with_missing),
-    ))
-    .unwrap();
-    let Value::Object(default_max) = default_max.value() else {
-        panic!("expected categorical max with missing");
-    };
-    match default_max.properties().get("Codes").unwrap() {
-        Value::Tensor(tensor) => assert!(tensor.materialize_f64()[0].is_nan()),
-        other => panic!("expected missing max code, got {other:?}"),
-    }
-
-    let omitnan_max = block_on(crate::call_builtin_async(
-        "max",
-        &[
-            ordinal_with_missing.clone(),
-            Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
-            Value::from("omitnan"),
-        ],
-    ))
-    .unwrap();
-    let Value::Object(omitnan_max) = omitnan_max.value() else {
-        panic!("expected omitnan categorical max");
-    };
-    match omitnan_max.properties().get("Codes").unwrap() {
-        Value::Tensor(tensor) => assert_eq!(tensor.materialize_f64(), vec![1.0]),
-        other => panic!("expected omitnan max code, got {other:?}"),
-    }
-
-    let two_outputs = block_on(crate::call_builtin_async_with_outputs(
-        "max",
-        std::slice::from_ref(&ordinal_with_missing),
-        2,
-    ))
-    .unwrap();
-    match two_outputs.value() {
-        Value::OutputList(values) => {
-            assert_eq!(values.len(), 2);
-            assert!(matches!(&values[0], Value::Object(_)));
-            match &values[1] {
-                Value::Num(index) => assert_eq!(*index, 2.0),
-                other => panic!("expected numeric index, got {other:?}"),
+    let empty = Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap());
+    for op in ["min", "max"] {
+        for (option, include) in [
+            (None, false),
+            (Some("omitmissing"), false),
+            (Some("omitnan"), false),
+            (Some("includemissing"), true),
+        ] {
+            let mut args = vec![ordinal_with_missing.clone()];
+            if let Some(flag) = option {
+                args.extend([empty.clone(), Value::from(flag)]);
             }
+            let result = block_on(crate::call_builtin_async_with_outputs(op, &args, 2)).unwrap();
+            let Value::OutputList(values) = result.value() else {
+                panic!("expected value and index")
+            };
+            assert_eq!(values.len(), 2);
+            let Value::Object(value) = &values[0] else {
+                panic!("expected ordinal result")
+            };
+            let Value::Tensor(codes) = value.properties().get("Codes").unwrap() else {
+                panic!("expected categorical codes")
+            };
+            let code = codes.materialize_f64()[0];
+            if include {
+                assert!(code.is_nan());
+            } else {
+                assert_eq!(code, 1.);
+            }
+            assert_eq!(values[1], Value::Num(if include { 2. } else { 1. }));
         }
-        other => panic!("expected two-output list, got {other:?}"),
     }
-
     let matrix = block_on(ordinal_builtin(
         None,
         crate::builtins::common::test_support::builtin_arguments(vec![

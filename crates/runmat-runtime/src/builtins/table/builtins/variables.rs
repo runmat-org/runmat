@@ -253,8 +253,9 @@ pub(super) fn publish(
     if output.is_empty() && height > 0 {
         updates.push((TABLE_EMPTY_HEIGHT_FIELD, empty_height(height)?));
     }
-    replace_table_properties(runtime, &mut table, updates.iter().map(|(k, v)| (*k, v)))?;
+    // The replacement validates the entire object before publication.
     remove_obsolete_height(runtime, &mut table, output.len(), height)?;
+    replace_table_properties(runtime, &mut table, updates.iter().map(|(k, v)| (*k, v)))?;
     validate_tabular_geometry(&table)?;
     Ok(Value::Object(table))
 }
