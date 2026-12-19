@@ -406,6 +406,39 @@ async fn invoke_semantic_function_with_rooted_captures(
     ),
     RuntimeError,
 > {
+    // Static linking replaces the qualified call with a numeric binding.
+    // Consult only the primary function on the selected definition. Method
+    // bodies must never redispatch to themselves.
+    if matches!(
+        arguments.view().first(),
+        Some(
+            runmat_value::Value::Object(_)
+                | runmat_value::Value::HandleObject(_)
+                | runmat_value::Value::ObjectArray(_)
+        )
+    ) {
+        if let Some(body) = function_registry
+            .get(runmat_hir::FunctionId(function))
+            .filter(|body| {
+                body.class_method_owner.is_none()
+                    && body.source_role == runmat_types::FunctionSourceRole::Primary
+            })
+        {
+            if let Some(result) = runmat_runtime::dispatcher::try_package_overload(
+                &body.display_name,
+                &arguments,
+                requested_outputs,
+                Some(&runtime),
+                runmat_runtime::callsite::current_function_input_callsite(),
+            )
+            .await?
+            {
+                let captures = runmat_runtime::execution::RootedValues::new(Vec::new())
+                    .map_err(|error| error.into_runtime_error())?;
+                return Ok((result, captures));
+            }
+        }
+    }
     let FunctionExecutionOptions {
         lexical_environment,
         statement_stop,

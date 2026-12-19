@@ -68,33 +68,6 @@ async fn invoke_semantic_bound(
         driver,
         lexical_environment,
     } = invocation;
-    // Static linking replaces the qualified call with a numeric binding.
-    // Consult only the primary function on the selected definition. Method
-    // bodies must never redispatch to themselves.
-    if matches!(
-        args.view().first(),
-        Some(runmat_value::Value::Object(_) | runmat_value::Value::HandleObject(_))
-    ) {
-        if let Some(body) = registry
-            .get(runmat_hir::FunctionId(binding.function))
-            .filter(|body| {
-                body.class_method_owner.is_none()
-                    && body.source_role == runmat_types::FunctionSourceRole::Primary
-            })
-        {
-            if let Some(result) = runmat_runtime::dispatcher::try_package_overload(
-                &body.display_name,
-                &args,
-                requested_outputs,
-                Some(&runtime),
-                runmat_runtime::callsite::current_function_input_callsite(),
-            )
-            .await?
-            {
-                return Ok(result);
-            }
-        }
-    }
     let result = super::invoke_semantic_function_with_rooted_captures(
         binding.function,
         args,
