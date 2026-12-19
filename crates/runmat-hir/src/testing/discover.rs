@@ -80,9 +80,11 @@ fn discover<'a>(
     };
     scripts::discover(input, &revision_identity, &mut discovery);
     classes::discover(input, &revision_identity, materialized, &mut discovery);
-    discovery
-        .suites
-        .sort_by(|left, right| left.id.cmp(&right.id));
+    // Stable ties retain the declared order of class setup combinations.
+    discovery.suites.sort_by(|left, right| {
+        (&left.source.relative_path, &left.display_name)
+            .cmp(&(&right.source.relative_path, &right.display_name))
+    });
     discovery
         .pending_materialization
         .sort_by(|left, right| left.id.cmp(&right.id));

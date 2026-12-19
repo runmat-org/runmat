@@ -34,7 +34,10 @@ impl TestPlanBuilder {
         mut self,
         retained_shared: &BTreeSet<FixtureId>,
     ) -> Result<TestPlan, TestDomainError> {
-        self.suites.sort_by(|a, b| a.id.cmp(&b.id));
+        // Class setup combinations share the suite name. Preserve their
+        // discovery order instead of ordering them by a hash of the values.
+        self.suites
+            .sort_by(|a, b| a.display_name.cmp(&b.display_name));
         for suite in &mut self.suites {
             suite.fixture_groups.sort_by(|a, b| a.id.cmp(&b.id));
             for group in &mut suite.fixture_groups {

@@ -90,7 +90,7 @@ fn discovers_script_sections_and_function_tests_without_scanning_lines() {
 #[test]
 fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
     let base_text = "classdef BaseTest < matlab.unittest.TestCase\n  properties(TestParameter)\n    Mode = {'base-a','base-b'}\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(Test)\n    function testInherited(obj)\n    end\n  end\nend";
-    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n%% Documentation only\n  properties(ClassSetupParameter)\n    Seed = {1,2}\n  end\n  methods(TestClassSetup)\n    function setup(obj,Seed)\n    end\n  end\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(~,Mode)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
+    let derived_text = "classdef (TestTags={'fast'}) DerivedTest < BaseTest\n%% Documentation only\n  properties(ClassSetupParameter)\n    Seed = {7,3}\n  end\n  methods(TestClassSetup)\n    function setup(obj,Seed)\n    end\n  end\n  properties(TestParameter)\n    Mode = {'a','b'}\n  end\n  methods(Test)\n    function testLocal(~,Mode)\n    end\n  end\n  methods(TestMethodSetup)\n    function prepare(obj)\n    end\n  end\n  methods(TestMethodTeardown)\n    function cleanup(obj)\n    end\n  end\nend";
     let base_assembly = lower_source(base_text);
     let derived_assembly = lower_source(derived_text);
     let sources = [
@@ -118,7 +118,17 @@ fn discovers_inherited_class_tests_fixtures_tags_and_static_parameters() {
         .collect::<Vec<_>>();
     assert_eq!(groups.len(), 2);
     assert_ne!(groups[0].fixture_group_id, groups[1].fixture_group_id);
-    discovery.clone().into_plan("setup").unwrap();
+    let plan = discovery.clone().into_plan("setup").unwrap();
+    let seeds = plan
+        .tests()
+        .filter_map(|test| {
+            test.parameters
+                .iter()
+                .find(|p| p.name == "Seed")
+                .map(|p| p.value.as_f64().unwrap())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(seeds, [7., 7., 7., 3., 3., 3.]);
     for derived in groups {
         let seed = |test: &runmat_test::descriptor::TestDescriptor| {
             test.parameters

@@ -122,7 +122,8 @@ pub(super) fn discover(
             })
             .map(|(_, property)| property.declaration.name.0.as_str())
             .collect::<std::collections::BTreeSet<_>>();
-        let mut activations = BTreeMap::new();
+        let mut activation_indices = BTreeMap::new();
+        let mut activations = Vec::new();
         for (_, (method_source, method, function)) in methods {
             if !attributes::has(&method.declared_attributes, "Test") {
                 continue;
@@ -189,8 +190,9 @@ pub(super) fn discover(
                     .map(|p| p.id.as_str())
                     .collect::<Vec<_>>()
                     .join(",");
-                let (suite_id, group_id, tests) =
-                    activations.entry(identity).or_insert_with_key(|key| {
+                let index = activation_indices
+                    .entry(identity)
+                    .or_insert_with_key(|key| {
                         let path = if key.is_empty() {
                             semantic_suite.clone()
                         } else {
@@ -198,8 +200,10 @@ pub(super) fn discover(
                         };
                         let suite_id = SuiteId::derive(revision_identity, &path);
                         let group_id = FixtureGroupId::derive(suite_id.as_str(), &record.name);
-                        (suite_id, group_id, Vec::new())
+                        activations.push((suite_id, group_id, Vec::new()));
+                        activations.len() - 1
                     });
+                let (suite_id, group_id, tests) = &mut activations[*index];
                 let parameter_suffix = if parameters.is_empty() {
                     String::new()
                 } else {
@@ -241,9 +245,9 @@ pub(super) fn discover(
         if activations.is_empty() {
             let suite_id = SuiteId::derive(revision_identity, &semantic_suite);
             let group_id = FixtureGroupId::derive(suite_id.as_str(), &record.name);
-            activations.insert(String::new(), (suite_id, group_id, Vec::new()));
+            activations.push((suite_id, group_id, Vec::new()));
         }
-        for (suite_id, group_id, mut tests) in activations.into_values() {
+        for (suite_id, group_id, mut tests) in activations {
             let mut fixtures = fixture_methods
                 .values()
                 .copied()
