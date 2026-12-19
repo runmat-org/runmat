@@ -8,7 +8,7 @@ use runmat_runtime::context::host_allocation::{
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::workspace::{
     DynamicWorkspaceTargetCapture, GlobalBindingTarget, WorkspaceCompletionAction,
-    WorkspaceCompletionSource, WorkspaceCompletionValue,
+    WorkspaceCompletionSource,
 };
 use runmat_runtime::RuntimeError;
 
@@ -21,6 +21,7 @@ struct CompletionEntry<'a> {
 
 pub(super) struct NativeCompletionSource<'a> {
     names: FrameVec<CompletionEntry<'a>>,
+    values: crate::interpreter::vars::InterpreterVarsRead<'a>,
     snapshot: &'a WorkspaceValueSnapshot,
     captured: &'a DynamicWorkspaceTargetCapture,
 }
@@ -120,6 +121,7 @@ impl<'a> NativeCompletionSource<'a> {
         drop(installed);
         Ok(Self {
             names,
+            values: snapshot.vars.read(),
             snapshot,
             captured,
         })
@@ -140,11 +142,9 @@ impl WorkspaceCompletionSource for NativeCompletionSource<'_> {
         if self.snapshot.assigned.contains(name) {
             Some(WorkspaceCompletionAction::AssignLocal {
                 name,
-                value: WorkspaceCompletionValue::Retained(
-                    self.snapshot
-                        .vars
-                        .retained_lease(*self.snapshot.names.get(name)?)?,
-                ),
+                value: self
+                    .values
+                    .completion_value(*self.snapshot.names.get(name)?)?,
             })
         } else if self.captured.global_target(name).is_some() {
             Some(WorkspaceCompletionAction::UnbindGlobal { name })

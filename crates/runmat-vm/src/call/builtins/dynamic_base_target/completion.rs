@@ -11,7 +11,6 @@ use runmat_runtime::context::host_allocation::{
 };
 use runmat_runtime::workspace::{
     GlobalBindingTarget, WorkspaceCompletionAction, WorkspaceCompletionSource,
-    WorkspaceCompletionValue,
 };
 use std::alloc::Layout;
 
@@ -145,15 +144,7 @@ impl WorkspaceCompletionSource for BaseCompletionSource<'_> {
         }
         if self.snapshot.assigned.contains(name) {
             let slot = *self.snapshot.names.get(name)?;
-            let value = self
-                .values
-                .retained_lease(slot)
-                .map(WorkspaceCompletionValue::Retained)
-                .or_else(|| {
-                    self.values
-                        .value(slot)
-                        .map(WorkspaceCompletionValue::Borrowed)
-                })?;
+            let value = self.values.completion_value(slot)?;
             Some(WorkspaceCompletionAction::AssignLocal { name, value })
         } else if self.previous_globals.contains_key(name) {
             Some(WorkspaceCompletionAction::UnbindGlobal { name })

@@ -1344,8 +1344,11 @@ fn replace_workspace_target_with_identity(
         let publication = publication.ok_or_else(|| {
             workspace_target_error("workspace delegate does not support atomic completion")
         })?;
-        let base =
-            delegate.prepare_workspace_completion_with_context(context, publication, &prepared)?;
+        let base = delegate.prepare_workspace_completion_with_context(
+            context,
+            publication,
+            &prepared.source(),
+        )?;
         return prepared.commit_with_base(context, base);
     }
     if let Some(context) = context {

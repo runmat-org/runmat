@@ -12543,6 +12543,8 @@ fn run_executes_script_file_in_current_workspace() {
         generated = local_double(seed);
         fresh.value = generated;
         fresh.other = seed;
+        captured = evalc('disp(fresh.other)');
+        assert(~isempty(captured));
         prior.added = fresh.value;
         items{1} = fresh.other;
         assert(prior.original == seed && prior.added == generated && items{1} == seed);
