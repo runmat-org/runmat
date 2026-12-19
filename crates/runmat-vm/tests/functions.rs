@@ -300,11 +300,20 @@ fn input_parser_parses_varargin_name_value_pair() {
         y = f('label', {42}, 'scale', 4);
         function y = f(varargin)
             p = inputParser;
+            assert(iscell(p.Parameters) && isempty(p.Parameters));
             p.addRequired('title', @ischar);
             addRequired(p, 'data', @iscell);
             p.addOptional('width', 10, @isnumeric);
             p.addParamValue('scale', 2, @(x) isnumeric(x) && x > 0);
             p.addParameter('names', {}, @iscell);
+            assert(isequal(p.Parameters, {'title','data','width','scale','names'}));
+            rejected = false;
+            try
+                p.Parameters = {};
+            catch
+                rejected = true;
+            end
+            assert(rejected && numel(p.Parameters) == 5);
             p.parse(varargin{:});
             rejected = false;
             try
@@ -319,6 +328,7 @@ fn input_parser_parses_varargin_name_value_pair() {
             parse(p, 'label', {42}, 7, 'end', 'scale', 4);
             assert(p.Results.width == 7 && strcmp(p.Results.suffix, 'end'));
             assert(isequal(p.UsingDefaults, {'names'}));
+            assert(isequal(p.Parameters, {'title','data','width','scale','names','suffix'}));
             rejected = false;
             try
                 p.parse('label', {42}, {7});

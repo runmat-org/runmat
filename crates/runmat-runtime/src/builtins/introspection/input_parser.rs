@@ -11,6 +11,7 @@ const CLASS_IDENTITY: runmat_types::StaticClassIdentity =
 const INPUT_PARSER_NAME: &str = "inputParser";
 const ADD_PARAMETER_NAME: &str = "addParameter";
 const PARSE_NAME: &str = "parse";
+const ARGUMENT_NAMES: &str = "Parameters";
 const USING_DEFAULTS: &str = "UsingDefaults";
 const RESULTS_PROPERTY: &str = "Results";
 const VALIDATORS_PROPERTY: &str = "__runmat_inputParser_validators";
@@ -193,6 +194,12 @@ fn parameters(
     }
 }
 
+pub(crate) fn is_read_only_property(obj: &runmat_value::ObjectInstance, field: &str) -> bool {
+    obj.class_name().is(CLASS_IDENTITY)
+        && obj.property(PARAMETERS_PROPERTY).is_some()
+        && matches!(field, ARGUMENT_NAMES | RESULTS_PROPERTY | USING_DEFAULTS)
+}
+
 fn default_names(names: Vec<Value>) -> BuiltinResult<Value> {
     let count = names.len();
     CellArray::new(names, usize::from(count != 0), count)
@@ -216,6 +223,7 @@ async fn input_parser_builtin(
     let fields = [
         (RESULTS_PROPERTY, Value::Struct(StructValue::new())),
         (USING_DEFAULTS, default_names(Vec::new())?),
+        (ARGUMENT_NAMES, default_names(Vec::new())?),
         (REQUIRED_PROPERTY, default_names(Vec::new())?),
         (OPTIONAL_PROPERTY, default_names(Vec::new())?),
         (PARAMETERS_PROPERTY, Value::Struct(StructValue::new())),
@@ -358,6 +366,10 @@ fn register(
                 format!("'{name}'"),
             ));
         }
+        let argument = Value::CharArray(CharArray::new_row(name.as_ref()));
+        let mut names = positional_names(obj, ARGUMENT_NAMES)?.data().to_vec();
+        names.push(argument.clone());
+        let argument_names = default_names(names)?;
         let position = match builtin {
             "addOptional" => Some(OPTIONAL_PROPERTY),
             "addRequired" => Some(REQUIRED_PROPERTY),
@@ -365,7 +377,7 @@ fn register(
         };
         let positional = if let Some(property) = position {
             let mut names = positional_names(obj, property)?.data().to_vec();
-            names.push(Value::CharArray(CharArray::new_row(name.as_ref())));
+            names.push(argument);
             Some((property, default_names(names)?))
         } else {
             None
@@ -400,6 +412,7 @@ fn register(
         };
         let fields = [
             (PARAMETERS_PROPERTY, prepared.value()),
+            (ARGUMENT_NAMES, &argument_names),
             (RESULTS_PROPERTY, prepared.value()),
         ];
         publish_parser_fields(
@@ -713,7 +726,15 @@ mod tests {
             .expect("addParameter");
         assert_eq!(result_number(&parser, "scale"), 2.0);
 
-        let err = run_add_parameter(parser, Value::from("scale"), Value::Num(3.0)).unwrap_err();
+        let err =
+            run_add_parameter(parser.clone(), Value::from("scale"), Value::Num(3.0)).unwrap_err();
+        let Value::Cell(names) = property(&parser, ARGUMENT_NAMES) else {
+            panic!("expected argument names")
+        };
+        assert_eq!(
+            names.data(),
+            &[Value::CharArray(CharArray::new_row("scale"))]
+        );
         assert_eq!(
             err.identifier(),
             Some("RunMat:inputParser:DuplicateParameter")
