@@ -113,11 +113,10 @@ async fn stack_rows(rest: crate::call::BuiltinArguments, omit_empty: bool) -> Bu
             return Ok(Value::CharArray(array));
         }
     }
-    // Preserve each string column as a page. Rows within each page
-    // use the existing padded UTF-16 row layout.
-    let pages = match rest.first() {
-        Some(Value::StringArray(sa)) if !omit_empty && rest.len() == 1 => sa.cols(),
-        _ => 1,
+    // Each trailing dimension indexes pages of padded character rows.
+    let string_shape = match rest.first() {
+        Some(Value::StringArray(sa)) if !omit_empty && rest.len() == 1 => Some(sa.shape.clone()),
+        _ => None,
     };
     let mut rows: Vec<Vec<Utf16CodeUnit>> = Vec::new();
     let mut max_width = 0usize;
@@ -169,8 +168,12 @@ async fn stack_rows(rest: crate::call::BuiltinArguments, omit_empty: bool) -> Bu
         }
     }
 
-    let shape = if pages > 1 {
-        vec![total_rows / pages, cols, pages]
+    let shape = if let Some(mut shape) = string_shape {
+        shape.insert(1, cols);
+        while shape.len() > 2 && shape.last() == Some(&1) {
+            shape.pop();
+        }
+        shape
     } else {
         vec![total_rows, cols]
     };
@@ -301,26 +304,18 @@ fn char_array_rows(ca: &CharArray) -> Vec<Vec<Utf16CodeUnit>> {
 }
 
 fn string_array_rows(sa: &StringArray) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
-    ensure_two_dimensional(&sa.shape, "char")?;
-    if sa.data().is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut rows = Vec::with_capacity(sa.data().len());
-    let rows_count = sa.rows();
-    let cols_count = sa.cols();
-    if rows_count == 0 || cols_count == 0 {
-        return Ok(Vec::new());
-    }
-    for c in 0..cols_count {
-        for r in 0..rows_count {
-            let idx = r + c * rows_count;
-            rows.push(match sa.data()[idx].as_str() {
-                Some(text) => text.encode_utf16().map(Utf16CodeUnit::from_raw).collect(),
-                None => Vec::new(),
-            });
-        }
-    }
-    Ok(rows)
+    Ok(sa
+        .data()
+        .iter()
+        .map(|element| {
+            element
+                .as_str()
+                .unwrap_or_default()
+                .encode_utf16()
+                .map(Utf16CodeUnit::from_raw)
+                .collect()
+        })
+        .collect())
 }
 
 fn symbolic_array_rows(array: &SymbolicArray) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
@@ -1004,13 +999,13 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn char_rejects_high_dimension_string_array() {
-        let sa = StringArray::new(vec!["a".to_string(), "b".to_string()], vec![1, 1, 2])
-            .expect("string array");
-        let err = error_message(
-            char_builtin(vec![Value::StringArray(sa)]).expect_err("should reject >2D string array"),
-        );
-        assert!(err.contains("2-D"), "expected dimension error, got {err}");
+    fn char_preserves_string_pages() {
+        let sa = StringArray::new(vec!["a".to_string(), "bc".to_string()], vec![1, 1, 2]).unwrap();
+        let Value::CharArray(chars) = char_builtin(vec![Value::StringArray(sa)]).unwrap() else {
+            panic!("expected characters")
+        };
+        assert_eq!(chars.shape(), &[1, 2, 1, 2]);
+        assert_eq!(chars.data(), runmat_value::encode_utf16_code_units("a bc"));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

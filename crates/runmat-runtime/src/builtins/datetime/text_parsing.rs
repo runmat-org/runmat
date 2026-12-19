@@ -404,6 +404,13 @@ pub(super) fn parse_text_input_with_runtime(
     parse_text_input(value, input_format, runtime, false)
 }
 
+fn unrecognized_date(text: &str) -> crate::RuntimeError {
+    crate::runtime_error::matlab_error(
+        datetime_error(format!("datetime: unable to parse date/time text '{text}'")),
+        "datetime:UnrecognizedDateStringSuggestLocale",
+    )
+}
+
 fn parse_text_input(
     value: &Value,
     input_format: Option<&str>,
@@ -451,16 +458,26 @@ fn parse_text_input(
         Value::StringArray(array) => {
             let mut serials = Vec::with_capacity(array.data().len());
             let mut has_time = false;
+            let mut unrecognized = None;
             for text in array.data() {
                 let text = nonmissing_text(text, "date/time input")?;
                 let parsed = relative_datetime(text.trim(), runtime)?
                     .map(|value| (value, text.trim().eq_ignore_ascii_case("now")))
                     .or(parse(text)?);
-                let (naive, parsed_has_time) = parsed.ok_or_else(|| {
-                    crate::runtime_error::matlab_error(datetime_error(format!("datetime: unable to parse date/time text '{text}'")), "datetime:UnrecognizedDateStringSuggestLocale")
-                })?;
-                serials.push(datenum_from_naive(naive));
-                has_time |= parsed_has_time;
+                if let Some((naive, parsed_has_time)) = parsed {
+                    serials.push(datenum_from_naive(naive));
+                    has_time |= parsed_has_time;
+                } else {
+                    unrecognized.get_or_insert(text);
+                    serials.push(f64::NAN);
+                }
+            }
+            // In a mixed array, a recognized date supplies the format for the
+            // array. Keep unparseable elements in their original positions.
+            if let Some(text) = unrecognized {
+                if legacy || serials.iter().all(|value| value.is_nan()) {
+                    return Err(unrecognized_date(text));
+                }
             }
             Ok((
                 serials,
@@ -508,6 +525,7 @@ pub(super) async fn parse_cell_text_input(
     let mut budget = budget;
     let mut serials = Vec::with_capacity(cells.data().len());
     let mut has_time = false;
+    let mut unrecognized = None;
     for (index, element) in cells.data().iter().enumerate() {
         let Value::CharArray(chars) = element else {
             return Err(datetime_argument_error(format!(
@@ -580,14 +598,18 @@ pub(super) async fn parse_cell_text_input(
         let parsed = relative_datetime(trimmed, runtime)?
             .map(|value| (value, trimmed.eq_ignore_ascii_case("now")))
             .or(parse_calendar_text(trimmed, input_format, runtime)?);
-        let (naive, parsed_has_time) = parsed.ok_or_else(|| {
-            crate::runtime_error::matlab_error(
-                datetime_error(format!("datetime: unable to parse date/time text '{text}'")),
-                "datetime:UnrecognizedDateStringSuggestLocale",
-            )
-        })?;
-        serials.push(datenum_from_naive(naive));
-        has_time |= parsed_has_time;
+        if let Some((naive, parsed_has_time)) = parsed {
+            serials.push(datenum_from_naive(naive));
+            has_time |= parsed_has_time;
+        } else {
+            unrecognized.get_or_insert_with(|| unrecognized_date(&text));
+            serials.push(f64::NAN);
+        }
+    }
+    if let Some(error) = unrecognized {
+        if serials.iter().all(|value| value.is_nan()) {
+            return Err(error);
+        }
     }
     Ok((
         serials,

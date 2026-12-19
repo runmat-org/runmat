@@ -1021,6 +1021,18 @@ fn wide_integer_serials_are_rejected_before_lossy_conversion() {
 
 #[test]
 fn datetime_parses_text_and_converts_to_strings() {
+    let mixed = run_datetime(vec![Value::StringArray(
+        runmat_value::StringArray::new(
+            vec!["unknown".to_string(), "2000-01-01".to_string()],
+            vec![1, 2],
+        )
+        .unwrap(),
+    )]);
+    let serials = serials_from_datetime_value(&mixed).unwrap();
+    assert_eq!(serials.shape(), &[1, 2]);
+    let values = serials.materialize_f64();
+    assert!(values[0].is_nan());
+    assert_eq!(values[1], 730486.0);
     let value = run_datetime(vec![Value::String(
         "2024-03-14 09:26:53".to_string().into(),
     )]);
