@@ -72,7 +72,7 @@ pub(in crate::builtins::table) fn edit_variables(
     value: Value,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let mut table = into_table_object(value, edit.name())?;
+    let table = into_table_object(value, edit.name())?;
     let layout = edit
         .bind(args.len(), |i| scalar_text(args.get(i)?, edit.name()).ok())
         .map_err(|msg| invalid_argument(format!("{}: {msg}", edit.name())))?;
@@ -82,8 +82,7 @@ pub(in crate::builtins::table) fn edit_variables(
     };
     let names = table_variable_names_from_object(&table)?;
     let height = table_height(&table)?;
-    let props = table_public_properties(&table)?;
-    let variables = table_variables_ref(&table)?;
+
     let select =
         |selector: &Value| parse_variable_selector_for_object(Some(selector), &table, &names);
     let selected = if edit == VariableEdit::Add {
@@ -163,6 +162,26 @@ pub(in crate::builtins::table) fn edit_variables(
             }
         }
     }
+    publish(
+        runtime,
+        table,
+        order,
+        (0..layout.data)
+            .map(|i| arg(i).map(|v| (v, None)))
+            .collect::<BuiltinResult<Vec<_>>>()?,
+    )
+}
+
+pub(super) fn publish(
+    runtime: Option<&RuntimeContext>,
+    mut table: ObjectInstance,
+    order: Vec<(String, Option<usize>)>,
+    additions: Vec<(&Value, Option<usize>)>,
+) -> BuiltinResult<Value> {
+    let names = table_variable_names_from_object(&table)?;
+    let props = table_public_properties(&table)?;
+    let variables = table_variables_ref(&table)?;
+    let height = table_height(&table)?;
     let output = order.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>();
     if !output.is_empty() {
         validate_variable_names(&output)?;
@@ -186,7 +205,9 @@ pub(in crate::builtins::table) fn edit_variables(
                 .get(&names[*i])
                 .ok_or_else(|| invalid_variable("missing variable storage"))?
         } else {
-            let v = arg(added)?;
+            let (v, _) = *additions
+                .get(added)
+                .ok_or_else(|| invalid_variable("missing replacement variable"))?;
             added += 1;
             v
         };
@@ -196,11 +217,16 @@ pub(in crate::builtins::table) fn edit_variables(
         runtime,
         fields.iter().copied(),
     )?;
+    let mut origins = additions.iter();
+    let sources = order
+        .iter()
+        .map(|(_, i)| i.or_else(|| origins.next().and_then(|(_, src)| *src)))
+        .collect::<Vec<_>>();
     let metadata = |field| -> BuiltinResult<_> {
         let original = props.fields.get(field).and_then(TextList::read);
-        let texts = order
+        let texts = sources
             .iter()
-            .map(|(_, i)| match (&original, i) {
+            .map(|i| match (&original, i) {
                 (Some(list), Some(index)) if *index < list.len() => list.text(*index),
                 _ => Ok(String::new()),
             })

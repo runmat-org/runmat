@@ -6585,6 +6585,48 @@ fn reshape_keeps_indicator_order_and_reduces_duplicate_groups() {
         vec![col(&[2., 1., 2.]), col(&[1., 2., 3.]), col(&[4., 5., 6.])],
     )
     .unwrap();
+    for nested in [false, true] {
+        let merged = block_on(super::builtins::mergevars_builtin(
+            None,
+            source.clone(),
+            cellstr_value(&["Z", "A"], [1, 2]),
+            builtin_arguments(vec![
+                "MergeAsTable".into(),
+                Value::Bool(nested),
+                "NewVariableName".into(),
+                "Pair".into(),
+            ]),
+        ))
+        .unwrap();
+        let options = if nested {
+            vec![]
+        } else {
+            vec![
+                "Pair".into(),
+                "NewVariableNames".into(),
+                cellstr_value(&["Z", "A"], [1, 2]),
+            ]
+        };
+        let restored = object(
+            block_on(super::builtins::splitvars_builtin(
+                None,
+                merged,
+                builtin_arguments(options),
+            ))
+            .unwrap(),
+        );
+        assert_eq!(
+            table_variable_names_from_object(&restored).unwrap(),
+            vec!["ID", "Z", "A"]
+        );
+        for name in ["ID", "Z", "A"] {
+            let key = Value::from(name);
+            assert_eq!(
+                table_member_get(&restored, &key).unwrap(),
+                table_member_get(&object(source.clone()), &key).unwrap()
+            );
+        }
+    }
     let stack = |names: &[&str]| {
         block_on(super::builtins::stack_builtin(
             None,

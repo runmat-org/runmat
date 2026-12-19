@@ -352,12 +352,20 @@ pub(crate) async fn stack_columns(
     runtime: Option<&crate::context::RuntimeContext>,
     values: &[Value],
 ) -> BuiltinResult<Value> {
+    concatenate_columns(runtime, values, 0).await
+}
+
+pub(crate) async fn concatenate_columns(
+    runtime: Option<&crate::context::RuntimeContext>,
+    values: &[Value],
+    axis: usize,
+) -> BuiltinResult<Value> {
     let inputs = BuiltinArguments::from_borrowed(values, runtime)?;
     let like = LikeSpec::default();
     if values.iter().any(temporal::is_temporal_operand) {
-        return temporal::concatenate(0, inputs, &like, runtime).await;
+        return temporal::concatenate(axis, inputs, &like, runtime).await;
     }
-    cat_host_values(0, inputs, &like, runtime)
+    cat_host_values(axis, inputs, &like, runtime)
 }
 
 /// The one synchronous host assembly tail shared by `cat` and matrix literals.

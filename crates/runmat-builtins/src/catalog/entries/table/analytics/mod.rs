@@ -23,6 +23,9 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &joins::OUTER,
     &reshape::STACK,
     &reshape::UNSTACK,
+    &reshape::MERGE,
+    &reshape::SPLIT,
+    &reshape::CONVERT,
 ];
 
 pub use groupsummary::{

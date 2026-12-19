@@ -25,19 +25,24 @@ impl<'a> Input<'a> {
         runtime: Option<&RuntimeContext>,
         table: &'a ObjectInstance,
         args: &'a BuiltinArguments,
-        unstack: bool,
+        name: &str,
     ) -> BuiltinResult<Self> {
-        let name = if unstack { "unstack" } else { "stack" };
         crate::context::host_allocation::require_unbounded_workspace(
             runtime,
             name,
             "table reshape requires an unrestricted workspace",
         )?;
-        if crate::output_count::current_output_count().unwrap_or(1) > 2 {
-            return Err(invalid_argument("expected at most two reshape outputs"));
+        if crate::output_count::current_output_count().unwrap_or(1)
+            > if matches!(name, "stack" | "unstack") {
+                2
+            } else {
+                1
+            }
+        {
+            return Err(invalid_argument("too many table reshape outputs"));
         }
         let mut invalid = false;
-        let options = ReshapeOptions::bind(unstack, args.len(), |i| {
+        let options = ReshapeOptions::bind(name, args.len(), |i| {
             let key = scalar_text(args.get(i)?, name).ok();
             invalid |= key.is_none();
             key
@@ -194,7 +199,7 @@ pub(crate) async fn stack_builtin(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.as_ref();
     let table = into_table_object(value, "stack")?;
-    let input = Input::new(runtime, &table, &rest, false)?;
+    let input = Input::new(runtime, &table, &rest, "stack")?;
     let groups = match &vars {
         Value::Cell(cell)
             if cell
@@ -330,27 +335,12 @@ async fn reduce_column(
         }
         if let Some(function) = aggregate {
             let subset = select_rows_in_context(runtime, column, indices)?;
-            let args = BuiltinArguments::from_borrowed(&[subset], runtime)?;
-            let result =
-                function
-                    .invoke_retained(runtime, args, 1)
-                    .await
-                    .map_err(|err| match err {
-                        CallableCallError::Runtime(error) => error,
-                        CallableCallError::UndefinedExternal { identity } => invalid_argument(
-                            crate::call::identity::undefined_callable_message(&identity),
-                        ),
-                        CallableCallError::SemanticUnavailable { function, .. } => {
-                            invalid_argument(format!(
-                                "unstack: unavailable aggregation function {function}"
-                            ))
-                        }
-                    })?;
-            match value_row_count(result.value())? {
+            let result = apply(runtime, function, subset).await?;
+            match value_row_count(&result)? {
                 0 if indices.is_empty() => positions.push(None),
                 1 => {
                     positions.push(Some(reduced.len()));
-                    reduced.push(result.value().clone());
+                    reduced.push(result);
                 }
                 _ => return Err(invalid_variable("unstack: aggregation must return one row")),
             }
@@ -396,7 +386,7 @@ pub(crate) async fn unstack_builtin(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.as_ref();
     let table = into_table_object(value, "unstack")?;
-    let input = Input::new(runtime, &table, &rest, true)?;
+    let input = Input::new(runtime, &table, &rest, "unstack")?;
     let columns = input.select(&vars)?;
     let indicators = input.select(&indicator)?;
     if columns.is_empty() || indicators.len() != 1 {
@@ -544,4 +534,273 @@ pub(crate) async fn unstack_builtin(
         output.names = make_unique_names(output.names);
     }
     input.finish(runtime, output, &rows, include_times)
+}
+async fn apply(
+    runtime: Option<&RuntimeContext>,
+    function: &MappedCallable,
+    input: Value,
+) -> BuiltinResult<Value> {
+    let args = BuiltinArguments::from_borrowed(&[input], runtime)?;
+    let result = function
+        .invoke_retained(runtime, args, 1)
+        .await
+        .map_err(|err| match err {
+            CallableCallError::Runtime(error) => error,
+            CallableCallError::UndefinedExternal { identity } => {
+                invalid_argument(crate::call::identity::undefined_callable_message(&identity))
+            }
+            CallableCallError::SemanticUnavailable { function, .. } => {
+                invalid_argument(format!("unavailable table function {function}"))
+            }
+        })?;
+    Ok(result.value().clone())
+}
+
+#[runtime_builtin(
+    name = "mergevars",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn mergevars_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+    vars: Value,
+    rest: BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    let table = into_table_object(value, "mergevars")?;
+    let input = Input::new(runtime, &table, &rest, "mergevars")?;
+    let selected = input.select(&vars)?;
+    let first = input
+        .names
+        .iter()
+        .position(|n| selected.contains(n))
+        .ok_or_else(|| invalid_variable("mergevars: select at least one variable"))?;
+    let mut order = input
+        .names
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| !selected.contains(n))
+        .map(|(i, n)| (n.clone(), Some(i)))
+        .collect::<Vec<_>>();
+    let name = match input.arg(input.options.names) {
+        Some(v) => scalar_text(v, "NewVariableName")?,
+        None => unique(
+            format!("Var{}", first + 1),
+            &mut order.iter().map(|x| x.0.clone()).collect(),
+        ),
+    };
+    order.insert(first, (name, None));
+    let columns = selected
+        .iter()
+        .map(|n| input.column(n).cloned())
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let nested = input
+        .arg(input.options.nested)
+        .map(|v| zero_one_bool_scalar(v, "MergeAsTable"))
+        .transpose()?
+        .unwrap_or(false);
+    let combined = if nested {
+        table_from_retained_columns_with_class_and_height(
+            runtime,
+            TABLE_CLASS,
+            selected,
+            columns.iter(),
+            None,
+            Some(input.height),
+        )?
+    } else {
+        crate::builtins::array::shape::cat::concatenate_columns(runtime, &columns, 1).await?
+    };
+    super::variables::publish(runtime, table, order, vec![(&combined, None)])
+}
+
+fn unique(base: String, used: &mut HashSet<String>) -> String {
+    let mut name = base.clone();
+    let mut i = 1;
+    while !used.insert(name.clone()) {
+        name = format!("{base}_{i}");
+        i += 1;
+    }
+    name
+}
+
+fn split_columns(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    name: &str,
+) -> BuiltinResult<Vec<(String, Value)>> {
+    use crate::indexing::{plan, selectors::SliceSelector, value as indexing};
+    if let Value::Object(inner) = value {
+        if crate::builtins::table::object::is_tabular_object(inner) {
+            let vars = table_variables_ref(inner)?
+                .ok_or_else(|| invalid_variable("splitvars: missing nested variables"))?;
+            return table_variable_names_from_object(inner)?
+                .into_iter()
+                .map(|n| {
+                    let v = vars
+                        .fields
+                        .get(&n)
+                        .ok_or_else(|| invalid_variable("splitvars: missing nested variable"))?;
+                    Ok((n, v.clone()))
+                })
+                .collect();
+        }
+    }
+    let shape = crate::builtins::common::shape::stored_dimensions_borrowed(value);
+    let dims = shape.as_slice();
+    let width = dims.get(1).copied().unwrap_or(1);
+    if width == 1 {
+        return Ok(vec![(name.to_owned(), value.clone())]);
+    }
+    let mut selectors = (0..dims.len())
+        .map(|_| SliceSelector::Colon)
+        .collect::<Vec<_>>();
+    (1..=width)
+        .map(|i| {
+            selectors[1] = SliceSelector::Scalar(i);
+            let p = match runtime {
+                Some(ctx) => plan::build_index_plan_in_context(ctx, &selectors, dims.len(), dims),
+                None => plan::build_index_plan(&selectors, dims.len(), dims),
+            }?;
+            let column = indexing::read_with_plan_in_context(runtime, value.clone(), &p)?;
+            Ok((format!("{name}_{i}"), column))
+        })
+        .collect()
+}
+
+#[runtime_builtin(
+    name = "splitvars",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn splitvars_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+    rest: BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    let table = into_table_object(value, "splitvars")?;
+    let args = rest
+        .range(rest.len().min(1)..)
+        .map_err(|_| invalid_argument("splitvars: invalid arguments"))?;
+    let input = Input::new(runtime, &table, &args, "splitvars")?;
+    let selected = match rest.get(0) {
+        Some(vars) => input.select(vars)?,
+        None => input.names.clone(),
+    };
+    let mut used = input
+        .names
+        .iter()
+        .filter(|n| !selected.contains(n))
+        .cloned()
+        .collect::<HashSet<_>>();
+    let supplied = match input.arg(input.options.names) {
+        None => None,
+        Some(Value::Cell(cell)) if selected.len() > 1 => Some(
+            cell.to_column_major()
+                .iter()
+                .map(string_list)
+                .collect::<BuiltinResult<Vec<_>>>()?,
+        ),
+        Some(value) => Some(vec![string_list(value)?]),
+    };
+    if supplied
+        .as_ref()
+        .is_some_and(|groups| groups.len() != selected.len())
+    {
+        return Err(invalid_argument(
+            "splitvars: expected one group of names per selected variable",
+        ));
+    }
+    let mut order = vec![];
+    let mut columns = vec![];
+    for (i, name) in input.names.iter().enumerate() {
+        let Some(pos) = selected.iter().position(|n| n == name) else {
+            order.push((name.clone(), Some(i)));
+            continue;
+        };
+        let parts = split_columns(runtime, input.column(name)?, name)?;
+        let names = supplied.as_ref().map(|groups| &groups[pos]);
+        if names.is_some_and(|names| names.len() != parts.len()) {
+            return Err(invalid_argument("splitvars: supply a name for each column"));
+        }
+        for (j, (base, column)) in parts.into_iter().enumerate() {
+            let out = match names {
+                Some(names) => names[j].clone(),
+                None => unique(base, &mut used),
+            };
+            order.push((out, None));
+            columns.push((column, Some(i)));
+        }
+    }
+    super::variables::publish(
+        runtime,
+        table,
+        order,
+        columns.iter().map(|(v, i)| (v, *i)).collect(),
+    )
+}
+
+#[runtime_builtin(
+    name = "convertvars",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn convertvars_builtin(
+    runtime: Option<RuntimeContext>,
+    value: Value,
+    vars: Value,
+    target: Value,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    let table = into_table_object(value, "convertvars")?;
+    let args = BuiltinArguments::from_borrowed(&[], runtime)?;
+    let input = Input::new(runtime, &table, &args, "convertvars")?;
+    let selected = if vars.is_function_handle() {
+        let predicate = MappedCallable::parse(vars)
+            .map_err(|_| invalid_argument("convertvars: invalid predicate"))?;
+        let mut matching = vec![];
+        for name in &input.names {
+            let result = apply(runtime, &predicate, input.column(name)?.clone()).await?;
+            if !matches!(result, Value::Bool(_) | Value::LogicalArray(_)) {
+                return Err(invalid_argument(
+                    "convertvars: predicate must return a logical scalar",
+                ));
+            }
+            if zero_one_bool_scalar(&result, "convertvars")? {
+                matching.push(name.clone());
+            }
+        }
+        matching
+    } else {
+        input.select(&vars)?
+    };
+    let convert = MappedCallable::parse(target)
+        .map_err(|_| invalid_argument("convertvars: expected a class or conversion function"))?;
+    let mut order = vec![];
+    let mut columns = vec![];
+    for (i, name) in input.names.iter().enumerate() {
+        if selected.contains(name) {
+            let column = apply(runtime, &convert, input.column(name)?.clone()).await?;
+            if value_row_count(&column)? != input.height {
+                return Err(invalid_variable(
+                    "convertvars: conversion changed the number of rows",
+                ));
+            }
+            columns.push((column, Some(i)));
+            order.push((name.clone(), None));
+        } else {
+            order.push((name.clone(), Some(i)));
+        }
+    }
+    super::variables::publish(
+        runtime,
+        table,
+        order,
+        columns.iter().map(|(v, i)| (v, *i)).collect(),
+    )
 }
