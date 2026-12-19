@@ -44,7 +44,29 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let mut output = match literal_response_mode(request, 2, HttpResponseDialect::WebWrite) {
+    let args = request.arguments.get(1..).unwrap_or_default();
+    let body_len = super::webwrite_body_len(
+        args.len(),
+        args.first().is_some_and(possible_text),
+        args.get(1)
+            .is_some_and(|v| matches!(v.kind, ValueKindFact::Struct(_) | ValueKindFact::Cell(_))),
+        args.last()
+            .is_some_and(|v| matches!(v.kind, ValueKindFact::Struct(_))),
+    );
+    // A dynamic last argument might be an options structure following form pairs.
+    let ambiguous = args.len() >= 3
+        && args.len() % 2 == 1
+        && args.first().is_some_and(possible_text)
+        && args
+            .last()
+            .is_some_and(|v| matches!(v.kind, ValueKindFact::Unknown))
+        && request.literals.literal_string_at(args.len()).is_none();
+    let mode = if ambiguous {
+        None
+    } else {
+        literal_response_mode(request, 1 + body_len, HttpResponseDialect::WebWrite)
+    };
+    let mut output = match mode {
         Some(HttpResponseMode::Text) => ValueFact::proven(
             ValueKindFact::Character,
             ShapeFact::from(vec![Some(1), None]),
