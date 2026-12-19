@@ -771,6 +771,67 @@ fn datetime_typed_integer_components_and_serials_cross_double_boundary_exactly()
             vec![start - 0.5, start, start + 1.0]
         );
     }
+    for (kind, number, expected) in [
+        ("excel", 59.0, serial_for_date(1900, 2, 28)),
+        ("excel", 61.5, serial_for_date(1900, 3, 1) + 0.5),
+        ("excel1904", 24107.0, serial_for_date(1970, 1, 1)),
+        ("yyyymmdd", 20240229.0, serial_for_date(2024, 2, 29)),
+        ("juliandate", 2440587.5, serial_for_date(1970, 1, 1)),
+        ("modifiedjuliandate", 40587.0, serial_for_date(1970, 1, 1)),
+    ] {
+        let value = run_datetime(vec![
+            Value::Num(number),
+            Value::from("ConvertFrom"),
+            Value::from(kind),
+        ]);
+        assert_eq!(
+            serials_from_datetime_value(&value)
+                .unwrap()
+                .materialize_f64(),
+            vec![expected],
+            "{kind}"
+        );
+    }
+    let Value::Object(object) = run_datetime(vec![
+        integer_tensor(
+            runmat_value::IntegerStorage::U64(vec![116444735999999999, 116444736000000001]),
+            vec![2, 1],
+        ),
+        Value::from("ConvertFrom"),
+        Value::from("ntfs"),
+        Value::from("TimeZone"),
+        Value::from("UTC"),
+    ]) else {
+        panic!("expected datetime")
+    };
+    let instants = runmat_value::zoned_datetime::ZonedArray::from_object(&object)
+        .unwrap()
+        .unwrap();
+    assert_eq!(instants.at(0).unwrap().unwrap().parts(), (-1, 999999900));
+    assert_eq!(instants.at(1).unwrap().unwrap().parts(), (0, 100));
+    for arguments in [
+        vec![
+            Value::Num(20230229.0),
+            Value::from("ConvertFrom"),
+            Value::from("yyyymmdd"),
+        ],
+        vec![
+            Value::Num(0.0),
+            Value::from("ConvertFrom"),
+            Value::from("epochtime"),
+            Value::from("TicksPerSecond"),
+            Value::Num(1.5),
+        ],
+        vec![
+            Value::Num(0.0),
+            Value::from("ConvertFrom"),
+            Value::from("posixtime"),
+            Value::from("Epoch"),
+            Value::from("2000-01-01"),
+        ],
+    ] {
+        assert!(futures::executor::block_on(datetime_builtin(arguments)).is_err());
+    }
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use super::declarations::DatetimeEncoding;
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
@@ -150,9 +151,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut diagnostics = Vec::new();
     let mut positional_end = request.arguments.len();
     let mut explicit_conversion = false;
-    let mut serial_conversion = false;
-    let mut posix_conversion = false;
-    let mut epoch_conversion = false;
+    let mut encoding = None;
     let mut epoch_seen = false;
     let mut ticks_seen = false;
     let mut timezone_seen = false;
@@ -239,13 +238,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             explicit_conversion = true;
             if let Some(value) = request.literals.literal_string_at(value_index) {
-                serial_conversion = value == "datenum";
-                posix_conversion = value == "posixtime";
-                epoch_conversion = value == "epochtime";
-                if !matches!(value.as_str(), "datenum" | "posixtime" | "epochtime") {
+                encoding = DatetimeEncoding::parse(&value);
+                if encoding.is_none() {
                     diagnostics.push(argument_error(
                         "RM-DATETIME-CONVERSION",
-                        "ConvertFrom supports 'datenum', 'posixtime' and 'epochtime'",
+                        "unsupported datetime conversion",
                         value_index,
                     ));
                 }
@@ -319,7 +316,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         .numeric()
                         .is_some_and(|number| number.domain == runmat_types::NumericDomain::Real))
         });
-    if (epoch_seen || ticks_seen) && (!explicit_conversion || serial_conversion || posix_conversion)
+    let instant = encoding.is_some_and(DatetimeEncoding::uses_instant);
+    if (epoch_seen || ticks_seen)
+        && (!explicit_conversion || encoding.is_some_and(|enc| enc != DatetimeEncoding::Epoch))
     {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION",
@@ -327,17 +326,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    if epoch_conversion && timezone_literal.is_some_and(|zone| !zone.is_empty()) {
+    if instant && timezone_literal != Some("") && supported_zone == Some(false) {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
-            "epochtime requires an unzoned output",
-            0,
-        ));
-    }
-    if posix_conversion && timezone_literal != Some("") && supported_zone == Some(false) {
-        diagnostics.push(argument_error(
-            "RM-DATETIME-CONVERSION-TIMEZONE",
-            "POSIX time requires UTC, a fixed offset, or a bundled IANA TimeZone name",
+            "unsupported time zone for this instant",
             0,
         ));
     } else if !explicit_conversion
@@ -388,7 +380,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         } else {
             let admitted = match &positional[0].kind {
                 ValueKindFact::Unknown => true,
-                ValueKindFact::Logical => !posix_conversion && !epoch_conversion,
+                ValueKindFact::Logical => {
+                    encoding.is_none_or(|enc| enc == DatetimeEncoding::Datenum)
+                }
                 ValueKindFact::Numeric(number) => {
                     number.domain == runmat_types::NumericDomain::Real
                 }
@@ -401,7 +395,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     0,
                 ));
             }
-            if posix_conversion && positional[0].shape.rank() == Some(0) {
+            if instant && positional[0].shape.rank() == Some(0) {
                 ShapeFact::Scalar
             } else {
                 positional[0].shape.clone()
@@ -488,7 +482,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                             && matches!(input.storage, StorageFact::Dense | StorageFact::Scalar)
                             && matches!(input.numeric(), Some(number) if number.domain == NumericDomain::Real)
                             && input.shape.element_count() == Some(1)))
-                || (posix_conversion
+                || (instant
                     && matches!(positional, [input]
                         if input.residency == ResidencyFact::Host
                             && input.certainty == runmat_types::CertaintyFact::Proven
@@ -506,9 +500,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     NumericClass::UInt32,
                 ),
             ]
-        } else if serial_conversion
-            || ((!explicit_conversion || posix_conversion || epoch_conversion)
-                && (!timezone_seen || timezone_literal == Some("")))
+        } else if (!explicit_conversion || encoding.is_some())
+            && (!timezone_seen || timezone_literal == Some(""))
         {
             &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
         } else {

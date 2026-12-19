@@ -8,6 +8,45 @@ pub use super::contracts::{
     NAT_ERROR_INVALID_INPUT,
 };
 
+/// Numeric date encodings recognized by both call inference and evaluation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DatetimeEncoding {
+    Datenum,
+    Posix,
+    Epoch,
+    Excel,
+    Excel1904,
+    Ymd,
+    Julian,
+    ModifiedJulian,
+    Ntfs,
+}
+
+impl DatetimeEncoding {
+    pub fn parse(label: &str) -> Option<Self> {
+        [
+            ("datenum", Self::Datenum),
+            ("posixtime", Self::Posix),
+            ("epochtime", Self::Epoch),
+            ("excel", Self::Excel),
+            ("excel1904", Self::Excel1904),
+            ("yyyymmdd", Self::Ymd),
+            ("juliandate", Self::Julian),
+            ("modifiedjuliandate", Self::ModifiedJulian),
+            ("ntfs", Self::Ntfs),
+        ]
+        .into_iter()
+        .find_map(|(name, encoding)| label.eq_ignore_ascii_case(name).then_some(encoding))
+    }
+
+    pub fn uses_instant(self) -> bool {
+        matches!(
+            self,
+            Self::Posix | Self::Epoch | Self::Julian | Self::ModifiedJulian | Self::Ntfs
+        )
+    }
+}
+
 pub const DATETIME_RAW_DATENUM_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
     id: "datetime-implicit-datenum",
     mode: BuiltinExtensionMode::RunMatOnly,
