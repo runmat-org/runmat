@@ -108,7 +108,11 @@ pub(super) fn validate_wire(array: &MatArray) -> BuiltinResult<()> {
         })
     };
     let character = |value: &MatArray| {
-        value.class == MatClass::Char && matches!(&value.data, MatData::Char { .. })
+        value.class == MatClass::Char
+            && matches!(
+                &value.data,
+                MatData::Char { .. } | MatData::StringRow { .. }
+            )
     };
     if get(SECONDS).is_some() || get(NANOS).is_some() {
         if field_names.len() != 4
@@ -135,7 +139,7 @@ pub(super) fn validate_wire(array: &MatArray) -> BuiltinResult<()> {
 }
 
 fn validate_wire_zone(array: &MatArray) -> bool {
-    let MatData::Char { data } = &array.data else {
+    let (MatData::Char { data } | MatData::StringRow { data }) = &array.data else {
         return false;
     };
     if array.class != MatClass::Char

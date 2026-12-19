@@ -206,7 +206,7 @@ pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
                 Ok(MatArray {
                     class: MatClass::Char,
                     dims: vec![1, data.len()],
-                    data: MatData::Char { data },
+                    data: MatData::StringRow { data },
                 })
             }
             Value::StringArray(sa) => {
@@ -227,7 +227,7 @@ pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
                     elements.push(MatArray {
                         class: MatClass::Char,
                         dims: vec![1, data.len()],
-                        data: MatData::Char { data },
+                        data: MatData::StringRow { data },
                     });
                 }
                 Ok(MatArray {

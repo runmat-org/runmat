@@ -726,12 +726,30 @@ fn mat_string_cell_roundtrip_decodes_utf16_surrogate_pairs() {
     let _state = crate::builtins::io::mat::tests::state_guard();
     let source =
         StringArray::new(vec!["A😀".into(), "plain".into()], vec![1, 2]).expect("two strings");
-    let bytes = block_on(encode_workspace_to_mat_bytes(&[(
-        "labels".into(),
-        Value::StringArray(source.clone()),
-    )]))
-    .expect("encode UTF-16 MAT cell");
+    let chars = Value::Cell(
+        runmat_value::CellArray::new(
+            vec![
+                Value::CharArray(CharArray::new_row("A😀")),
+                Value::CharArray(CharArray::new_row("plain")),
+            ],
+            2,
+            1,
+        )
+        .unwrap(),
+    );
+    let bytes = block_on(encode_workspace_to_mat_bytes(&[
+        ("labels".into(), Value::StringArray(source.clone())),
+        ("names".into(), chars.clone()),
+    ]))
+    .expect("encode UTF-16 MAT cells");
+    // An unrelated writer can also use miUTF16 for ordinary character data.
+    let mut external = bytes.clone();
+    external[..116].fill(b' ');
+    external[..19].copy_from_slice(b"MATLAB 5.0 MAT-file");
+    let imported = load_entries_from_bytes(external);
+    assert!(matches!(imported[0].1, Value::Cell(_)));
     let entries = load_entries_from_bytes(bytes);
+    assert_eq!(entries[1].1, chars);
     let Value::StringArray(actual) = &entries[0].1 else {
         panic!("expected string array from char cells");
     };

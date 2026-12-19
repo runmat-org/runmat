@@ -8,8 +8,13 @@ fn oversized_or_unbacked_cell_geometry_rejects_before_allocation() {
         0
     );
     let mut payload = Cursor::new(&[][..]);
-    let error = parse_cell_array(&mut payload, vec![1_000_000], Endian::Little)
-        .expect_err("missing million element headers");
+    let error = parse_cell_array(
+        &mut payload,
+        vec![1_000_000],
+        Endian::Little,
+        TextEncoding::External,
+    )
+    .expect_err("missing million element headers");
     assert!(error.message().contains("more elements"));
 }
 
@@ -40,7 +45,12 @@ fn sparse_struct_field_table_cannot_imply_unbacked_values() {
     payload.extend_from_slice(b"a\0");
     payload.extend_from_slice(&[0; 6]);
     let mut cursor = Cursor::new(payload.as_slice());
-    let error = parse_struct(&mut cursor, vec![2, 1], Endian::Little)
-        .expect_err("two values cannot fit absent headers");
+    let error = parse_struct(
+        &mut cursor,
+        vec![2, 1],
+        Endian::Little,
+        TextEncoding::External,
+    )
+    .expect_err("two values cannot fit absent headers");
     assert!(error.message().contains("more elements"));
 }

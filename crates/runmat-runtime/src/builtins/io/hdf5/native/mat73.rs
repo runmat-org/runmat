@@ -251,7 +251,7 @@ impl Writer {
                 write_class(&dataset, "logical")?;
                 write_scalar_attr(&dataset, "MATLAB_int_decode", 1i32)
             }
-            MatData::Char { data } => {
+            MatData::Char { data } | MatData::StringRow { data } => {
                 let dataset = if count == 0 {
                     self.empty(parent, name, &array.dims, "char")?
                 } else {
@@ -259,6 +259,9 @@ impl Writer {
                     write_class(&dataset, "char")?;
                     dataset
                 };
+                if matches!(array.data, MatData::StringRow { .. }) {
+                    write_scalar_attr(&dataset, "RunMat_string_row", 1u8)?;
+                }
                 write_scalar_attr(&dataset, "MATLAB_int_decode", 2i32)
             }
             MatData::Cell { elements } => {
@@ -632,12 +635,19 @@ impl Reader<'_> {
             while dims.len() < 2 {
                 dims.push(0);
             }
-            return empty_array(class, dims, read_fields(dataset)?);
+            let mut empty = empty_array(class, dims, read_fields(dataset)?)?;
+            if class == MatClass::Char && has_attr(dataset, "RunMat_string_row")? {
+                empty.data = MatData::StringRow { data: Vec::new() };
+            }
+            return Ok(empty);
         }
         let dims = matlab_dims(&dataset.shape());
         let data = match class {
             MatClass::Logical => MatData::Logical {
                 data: dataset.read_raw::<u8>().map_err(h5("logical data"))?,
+            },
+            MatClass::Char if has_attr(dataset, "RunMat_string_row")? => MatData::StringRow {
+                data: dataset.read_raw::<u16>().map_err(h5("string data"))?,
             },
             MatClass::Char => MatData::Char {
                 data: dataset.read_raw::<u16>().map_err(h5("char data"))?,

@@ -133,7 +133,7 @@ fn plan_matrix<'a, 'b>(
                 }
             }
             MatData::Logical { data } => payload.add(tagged_length(data.len(), owner)?, owner)?,
-            MatData::Char { data } => {
+            MatData::Char { data } | MatData::StringRow { data } => {
                 payload.add(
                     tagged_length(
                         data.len().checked_mul(2).ok_or_else(|| overflow(owner))?,

@@ -98,7 +98,7 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
                 Ok(Value::LogicalArray(logical))
             }
         }
-        MatData::Char { data } => {
+        MatData::Char { data } | MatData::StringRow { data } => {
             let unit_count = if array.dims.contains(&0) {
                 0
             } else {
@@ -230,6 +230,9 @@ fn integer_storage_scalar(storage: &IntegerStorage, index: usize) -> IntValue {
 }
 
 fn cell_elements_to_strings(elements: &[MatArray]) -> Option<Vec<String>> {
+    if elements.is_empty() {
+        return None;
+    }
     let mut strings = Vec::with_capacity(elements.len());
     for element in elements {
         if element.class != MatClass::Char {
@@ -240,19 +243,13 @@ fn cell_elements_to_strings(elements: &[MatArray]) -> Option<Vec<String>> {
             return None;
         }
         match &element.data {
-            MatData::Char { data } => strings.push(utf16_codes_to_string(data)),
+            MatData::StringRow { data } if element.dims.as_slice() == [1, data.len()] => {
+                strings.push(String::from_utf16(data).ok()?)
+            }
             _ => return None,
         }
     }
     Some(strings)
-}
-
-fn utf16_codes_to_string(data: &[u16]) -> String {
-    let end = data
-        .iter()
-        .rposition(|&code| code != 0)
-        .map_or(0, |index| index + 1);
-    String::from_utf16_lossy(&data[..end])
 }
 
 #[cfg(test)]

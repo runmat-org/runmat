@@ -82,7 +82,7 @@ pub(super) async fn validate_matrix(
             u32::try_from(data.len())
                 .map_err(|_| invalid(owner, "MAT logical payload exceeds uint32 length"))?;
         }
-        MatData::Char { data } => {
+        MatData::Char { data } | MatData::StringRow { data } => {
             if array.class != MatClass::Char || data.len() != count {
                 return Err(invalid(
                     owner,
