@@ -285,3 +285,21 @@ pub const SORT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &SORT_ERRORS,
 };
+
+/// Resolve a lowercased name in a control position. Paired values have
+/// separate domains. The predicate flags share prefixes with pair names.
+pub fn sort_option_name(name: &str, predicate: bool) -> &str {
+    const NAMES: &[(&str, &str)] = &[
+        ("ascend", "ascend"),
+        ("descend", "descend"),
+        ("comparisonmethod", "comparisonmethod"),
+        ("missingplacement", "missingplacement"),
+        ("rows", "rows"),
+        ("monotonic", "monotonic"),
+        ("strictascend", "strictascend"),
+        ("strictdescend", "strictdescend"),
+        ("strictmonotonic", "strictmonotonic"),
+    ];
+    let choices = if predicate { NAMES } else { &NAMES[..4] };
+    crate::resolve_option_name(name, choices).unwrap_or(name)
+}

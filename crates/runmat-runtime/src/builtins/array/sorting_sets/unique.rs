@@ -215,34 +215,17 @@ fn parse_options_view(rest: FunctionArgumentView<'_>) -> crate::BuiltinResult<Un
     while index < rest.len() {
         let arg = &rest[index];
         let token = &tokens[index];
+        let owned;
         let text = match token {
             crate::builtins::common::arg_tokens::ArgToken::String(text) => text.as_str(),
             _ => {
-                let text = tensor::value_to_string(arg)
+                owned = tensor::value_to_string(arg)
                     .ok_or_else(|| unique_error(&UNIQUE_ERROR_INVALID_ARGUMENT))?;
-                let lowered = text.trim().to_ascii_lowercase();
-                if lowered == "treatmissingasdistinct" {
-                    index += 1;
-                    let value = rest.get(index).ok_or_else(|| {
-                        unique_error_with(
-                            &UNIQUE_ERROR_INVALID_ARGUMENT,
-                            "unique: 'TreatMissingAsDistinct' requires a logical scalar value",
-                        )
-                    })?;
-                    opts.treat_missing_as_distinct = parse_logical_option(value)?;
-                } else {
-                    parse_unique_option(
-                        &mut opts,
-                        &mut seen_order,
-                        &mut seen_occurrence,
-                        &lowered,
-                    )?;
-                }
-                index += 1;
-                continue;
+                owned.as_str()
             }
         };
-        if text.eq_ignore_ascii_case("TreatMissingAsDistinct") {
+        let option = runmat_builtins::unique_option(text.trim()).unwrap_or(text);
+        if option == "treatmissingasdistinct" {
             index += 1;
             let value = rest.get(index).ok_or_else(|| {
                 unique_error_with(
@@ -252,8 +235,7 @@ fn parse_options_view(rest: FunctionArgumentView<'_>) -> crate::BuiltinResult<Un
             })?;
             opts.treat_missing_as_distinct = parse_logical_option(value)?;
         } else {
-            let lowered = text.trim().to_ascii_lowercase();
-            parse_unique_option(&mut opts, &mut seen_order, &mut seen_occurrence, &lowered)?;
+            parse_unique_option(&mut opts, &mut seen_order, &mut seen_occurrence, option)?;
         }
         index += 1;
     }
@@ -2199,6 +2181,12 @@ pub(crate) mod tests {
     #[test]
     fn unique_rows_stable_last() {
         let tensor = Tensor::new(vec![1.0, 1.0, 2.0, 1.0, 1.0, 2.0], vec![3, 2]).unwrap();
+        assert!(parse_options(&[Value::from("s")]).is_err());
+        let short = evaluate_sync(
+            Value::Tensor(tensor.clone()),
+            &[Value::from("row"), Value::from("sta"), Value::from("la")],
+        )
+        .unwrap();
         let eval = evaluate_sync(
             Value::Tensor(tensor),
             &[
@@ -2209,6 +2197,10 @@ pub(crate) mod tests {
         )
         .expect("unique");
         let (values, ia, ic) = eval.into_triple();
+        assert_eq!(
+            (values.clone(), ia.clone(), ic.clone()),
+            short.into_triple()
+        );
         match values {
             Value::Tensor(t) => {
                 assert_eq!(t.shape(), &[2, 2]);

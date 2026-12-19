@@ -25,7 +25,7 @@ pub(super) fn infer(
     let mut index = 1;
     while index < request.arguments.len() {
         if let Some(text) = request.literals.literal_string_at(index) {
-            let text = text.trim();
+            let text = super::sort_option_name(text.trim(), predicate);
             if matches!(text, "comparisonmethod" | "missingplacement") {
                 let choices: &[&str] = if text == "comparisonmethod" {
                     &["auto", "real", "abs", "magnitude"]

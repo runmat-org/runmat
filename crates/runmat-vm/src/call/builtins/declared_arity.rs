@@ -61,34 +61,11 @@ fn body_count(body: &FunctionBytecode, side: DeclaredSide) -> f64 {
 
 fn builtin_count(name: &str, side: DeclaredSide) -> Option<f64> {
     let descriptor = runmat_builtins::builtin_descriptor_by_name(name)?;
-    let mut best: Option<(usize, bool)> = None;
-    for signature in descriptor.signatures {
-        let params = match side {
-            DeclaredSide::Inputs => signature.inputs,
-            DeclaredSide::Outputs => signature.outputs,
-        };
-        let variadic = params
-            .iter()
-            .any(|param| param.arity == runmat_builtins::BuiltinParamArity::Variadic);
-        let fixed = params
-            .iter()
-            .filter(|param| param.arity != runmat_builtins::BuiltinParamArity::Variadic)
-            .count();
-        best = Some(match best {
-            None => (fixed, variadic),
-            Some((other_fixed, other_variadic)) => (
-                if variadic == other_variadic {
-                    fixed.max(other_fixed)
-                } else if variadic {
-                    fixed
-                } else {
-                    other_fixed
-                },
-                variadic || other_variadic,
-            ),
-        });
-    }
-    best.map(|(fixed, variadic)| signed(fixed, variadic))
+    let arity = match side {
+        DeclaredSide::Inputs => descriptor.declared_inputs(),
+        DeclaredSide::Outputs => descriptor.declared_outputs(),
+    }?;
+    Some(signed(arity.fixed, arity.variadic))
 }
 
 fn text_name(value: &Value) -> Option<String> {

@@ -227,7 +227,7 @@ impl IssortedArgs {
         while idx < args.len() {
             let arg = &args[idx];
             if let Some(token) = value_to_string_lower(arg) {
-                match token.as_str() {
+                match runmat_builtins::sort_option_name(token.as_str(), true) {
                     "rows" => {
                         if saw_rows {
                             return Err(issorted_invalid_argument(

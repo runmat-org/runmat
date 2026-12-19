@@ -76,7 +76,11 @@ pub(super) fn infer(
             output.mutation = MutationFact::ValueSemantics;
             output
         }
-        ValueKindFact::Object(_) | ValueKindFact::Unknown if !diagnose_invalid => {
+        ValueKindFact::Unknown => {
+            preserve_shape_as_dynamic(&mut output);
+            output
+        }
+        ValueKindFact::Object(object) if !diagnose_invalid || object.runtime_class.is_none() => {
             preserve_shape_as_dynamic(&mut output);
             output
         }

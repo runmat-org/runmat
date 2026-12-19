@@ -3410,7 +3410,7 @@ fn empty_width_timetables_keep_explicit_axes_and_recover_legacy_height() {
     assert_array2timetable_duration_row_times(&timetable, &[0., 1., 2.]);
     let converted = block_on(timetable2table_builtin(
         timetable.clone(),
-        vec![Value::from("ConvertRowTimes"), Value::Bool(false)],
+        vec![Value::from("c"), Value::Bool(false)],
     ))
     .unwrap();
     assert_eq!(table_height(&object(converted)).unwrap(), 3);

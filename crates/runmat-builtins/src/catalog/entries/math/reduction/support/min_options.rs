@@ -20,13 +20,8 @@ pub enum MinComparisonMethod {
 
 impl MinControl {
     pub fn from_public_option(option: &str) -> Option<Self> {
-        if option.eq_ignore_ascii_case("omitnan") || option.eq_ignore_ascii_case("omitmissing") {
-            return Some(Self::Missing(ReductionNaN::Omit));
-        }
-        if option.eq_ignore_ascii_case("includenan")
-            || option.eq_ignore_ascii_case("includemissing")
-        {
-            return Some(Self::Missing(ReductionNaN::Include));
+        if let Some(policy) = ReductionNaN::from_public_option(option) {
+            return Some(Self::Missing(policy));
         }
         if option.eq_ignore_ascii_case("all") {
             return Some(Self::All);

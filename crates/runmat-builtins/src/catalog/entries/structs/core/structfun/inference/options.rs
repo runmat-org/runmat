@@ -1,4 +1,5 @@
 use crate::catalog::inference::{argument_error, literal_text};
+use crate::MappingOption;
 use runmat_types::{CallRequest, InferenceDiagnostic, LiteralValue, ValueKindFact};
 
 pub(super) struct Options {
@@ -34,14 +35,13 @@ impl Options {
                 .literal_args
                 .get(index)
                 .and_then(literal_text);
-            match literal
-                .as_deref()
-                .map(str::trim)
-                .map(str::to_ascii_lowercase)
-                .as_deref()
-            {
-                Some("uniformoutput") => uniform = literal_bool(request, index + 1),
-                Some("errorhandler") => validate_handler(request, index + 1, &mut diagnostics),
+            match literal.as_deref().map(str::trim) {
+                Some(name) if MappingOption::parse(name) == Ok(MappingOption::UniformOutput) => {
+                    uniform = literal_bool(request, index + 1)
+                }
+                Some(name) if MappingOption::parse(name) == Ok(MappingOption::ErrorHandler) => {
+                    validate_handler(request, index + 1, &mut diagnostics)
+                }
                 Some(name) => diagnostics.push(argument_error(
                     "RM-CATALOG-STRUCTFUN-OPTION",
                     format!("unknown structfun option '{name}'"),

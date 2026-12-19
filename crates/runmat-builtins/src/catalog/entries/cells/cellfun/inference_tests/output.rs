@@ -54,23 +54,25 @@ fn callback_result_and_cell_shape_are_preserved() {
 
 #[test]
 fn nonuniform_output_is_a_cell_of_callback_results() {
-    let literals = LiteralContext::new(vec![
-        LiteralValue::Unknown,
-        LiteralValue::Unknown,
-        LiteralValue::String("UniformOutput".into()),
-        LiteralValue::Bool(false),
-    ]);
-    let result = infer(
-        vec![
-            builtin("length"),
-            cell(ValueFact::scalar(ValueKindFact::Character), &[1, 2]),
-            ValueFact::scalar(ValueKindFact::String),
-            ValueFact::scalar(ValueKindFact::Logical),
-        ],
-        literals,
-    );
-    assert!(matches!(result.outputs[0].kind, ValueKindFact::Cell(_)));
-    assert_eq!(result.outputs[0].shape.element_count(), Some(2));
+    for spelling in ["UniformOutput", "Un", "uNiFoRmO"] {
+        let literals = LiteralContext::new(vec![
+            LiteralValue::Unknown,
+            LiteralValue::Unknown,
+            LiteralValue::String(spelling.into()),
+            LiteralValue::Bool(false),
+        ]);
+        let result = infer(
+            vec![
+                builtin("length"),
+                cell(ValueFact::scalar(ValueKindFact::Character), &[1, 2]),
+                ValueFact::scalar(ValueKindFact::String),
+                ValueFact::scalar(ValueKindFact::Logical),
+            ],
+            literals,
+        );
+        assert!(matches!(result.outputs[0].kind, ValueKindFact::Cell(_)));
+        assert_eq!(result.outputs[0].shape.element_count(), Some(2));
+    }
 }
 
 #[test]

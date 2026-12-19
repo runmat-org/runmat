@@ -32,31 +32,33 @@ fn uniform_output_joins_field_results_into_a_host_column() {
 
 #[test]
 fn nonuniform_output_preserves_field_facts() {
-    let result = infer(
-        vec![
-            callable("abs"),
-            structure(&[("a", numeric(NumericClass::UInt64))]),
-            ValueFact::scalar(ValueKindFact::String),
-            ValueFact::scalar(ValueKindFact::Logical),
-        ],
-        LiteralContext::new(vec![
-            LiteralValue::Unknown,
-            LiteralValue::Unknown,
-            LiteralValue::String("UniformOutput".into()),
-            LiteralValue::Bool(false),
-        ]),
-        RequestedOutputCount::One,
-    );
-    let ValueKindFact::Struct(output) = &result.outputs[0].kind else {
-        panic!("expected structure")
-    };
-    assert_eq!(
-        output.fields.get("a").map(|fact| &fact.kind),
-        Some(&ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::UInt64,
-            domain: NumericDomain::Real,
-        }))
-    );
+    for spelling in ["UniformOutput", "Un", "uNiFoRmO"] {
+        let result = infer(
+            vec![
+                callable("abs"),
+                structure(&[("a", numeric(NumericClass::UInt64))]),
+                ValueFact::scalar(ValueKindFact::String),
+                ValueFact::scalar(ValueKindFact::Logical),
+            ],
+            LiteralContext::new(vec![
+                LiteralValue::Unknown,
+                LiteralValue::Unknown,
+                LiteralValue::String(spelling.into()),
+                LiteralValue::Bool(false),
+            ]),
+            RequestedOutputCount::One,
+        );
+        let ValueKindFact::Struct(output) = &result.outputs[0].kind else {
+            panic!("expected structure")
+        };
+        assert_eq!(
+            output.fields.get("a").map(|fact| &fact.kind),
+            Some(&ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::UInt64,
+                domain: NumericDomain::Real,
+            }))
+        );
+    }
 }
 
 #[test]

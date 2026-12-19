@@ -49,6 +49,14 @@ pub(super) fn infer(
                     ));
                 }
             }
+            None | Some(LiteralValue::Unknown)
+                if matches!(arguments[last].kind, ValueKindFact::Unknown)
+                    && !kind.accepts_numeric_count(numeric_end)
+                    && kind.accepts_numeric_count(last) =>
+            {
+                // Only the tail form can match. Its value is checked at execution.
+                numeric_end = last;
+            }
             _ => {}
         }
     }

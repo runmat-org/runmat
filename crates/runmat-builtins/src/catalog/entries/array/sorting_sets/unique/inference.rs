@@ -16,7 +16,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut occurrence = None;
     let mut index = 1;
     while index < request.arguments.len() {
-        match text_option(request, index, &mut diagnostics).as_deref() {
+        let option = text_option(request, index, &mut diagnostics);
+        match option
+            .as_deref()
+            .map(|word| super::unique_option(word.trim()).unwrap_or(word))
+        {
             Some("rows") => rows = RecordMode::Rows,
             Some(option @ ("sorted" | "stable")) => {
                 if order
@@ -29,7 +33,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         index,
                     ));
                 }
-                order = request.literals.literal_string_at(index);
+                order = Some(option.to_owned());
             }
             Some(option @ ("first" | "last")) => {
                 if occurrence

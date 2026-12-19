@@ -116,4 +116,15 @@ fn dynamic_dimension_does_not_assume_the_default() {
 
     let inference = infer_catalog_call(&CELL2STRUCT_CATALOG_ENTRY, &request);
     assert_eq!(inference.outputs[0].shape, ShapeFact::Unknown);
+    request.arguments[2] = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    assert!(infer_catalog_call(&CELL2STRUCT_CATALOG_ENTRY, &request)
+        .diagnostics
+        .is_empty());
+    for invalid in [0., -1., 1.5, f64::INFINITY] {
+        request.literals.literal_args[2] = LiteralValue::Number(invalid);
+        assert!(infer_catalog_call(&CELL2STRUCT_CATALOG_ENTRY, &request)
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "RM-CATALOG-CELL2STRUCT-DIM"));
+    }
 }

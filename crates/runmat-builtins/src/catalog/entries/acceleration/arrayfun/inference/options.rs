@@ -1,4 +1,5 @@
 use crate::catalog::inference::{argument_error, literal_text};
+use crate::MappingOption;
 use runmat_types::{CallRequest, InferenceDiagnostic, LiteralContext, LiteralValue};
 
 pub(super) struct Options {
@@ -12,8 +13,7 @@ impl Options {
         let start = trailing_pair_start(request);
         let mut diagnostics = Vec::new();
         let mut uniform_output = Some(true);
-        let mut index = start;
-        while index + 1 < request.arguments.len() {
+        for index in (start..request.arguments.len()).step_by(2).rev() {
             let Some(name) = request
                 .literals
                 .literal_args
@@ -23,18 +23,21 @@ impl Options {
                 uniform_output = None;
                 break;
             };
-            if name.eq_ignore_ascii_case("UniformOutput") {
-                uniform_output = parse_uniform_output(request, index + 1, &mut diagnostics);
-            } else if name.eq_ignore_ascii_case("ErrorHandler") {
-                validate_error_handler(request, index + 1, &mut diagnostics);
-            } else {
-                diagnostics.push(argument_error(
-                    "RM-CATALOG-ARRAYFUN-OPTION",
-                    "arrayfun supports only UniformOutput and ErrorHandler options",
-                    index,
-                ));
+            match MappingOption::parse(&name) {
+                Ok(MappingOption::UniformOutput) => {
+                    uniform_output = parse_uniform_output(request, index + 1, &mut diagnostics)
+                }
+                Ok(MappingOption::ErrorHandler) => {
+                    validate_error_handler(request, index + 1, &mut diagnostics)
+                }
+                Err(_) => {
+                    diagnostics.push(argument_error(
+                        "RM-CATALOG-ARRAYFUN-OPTION",
+                        "arrayfun supports only UniformOutput and ErrorHandler options",
+                        index,
+                    ));
+                }
             }
-            index += 2;
         }
         Self {
             start,

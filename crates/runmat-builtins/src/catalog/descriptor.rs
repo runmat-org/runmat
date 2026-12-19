@@ -69,6 +69,61 @@ pub struct BuiltinDescriptor {
     pub errors: &'static [BuiltinErrorDescriptor],
 }
 
+/// Positional declaration used by nargin and nargout. The input binding can
+/// accept additional control arguments without declaring a varargin slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DeclaredArity {
+    pub variadic: bool,
+    pub fixed: usize,
+}
+
+impl DeclaredArity {
+    fn from_params(params: &[BuiltinParamDescriptor]) -> Self {
+        let fixed = params
+            .iter()
+            .filter(|p| p.arity != BuiltinParamArity::Variadic)
+            .count();
+        Self {
+            variadic: fixed != params.len(),
+            fixed,
+        }
+    }
+}
+
+impl BuiltinDescriptor {
+    pub fn declared_inputs(&self) -> Option<DeclaredArity> {
+        // Omit an option-only extension only when its declared form
+        // exists. A variadic name/value tail alone can be genuine varargin.
+        let same_prefix = |params: &[BuiltinParamDescriptor], base: &[BuiltinParamDescriptor]| {
+            params.len() == base.len()
+                && params
+                    .iter()
+                    .zip(base)
+                    .all(|(a, b)| a.name == b.name && a.arity == b.arity && a.ty == b.ty)
+        };
+        self.signatures.iter().filter_map(|s|{
+            let extension=match s.inputs{
+                [base @ ..,key,prototype] if key.ty==BuiltinParamType::StringScalar && prototype.ty==BuiltinParamType::LikePrototype =>
+                    self.signatures.iter().any(|other|same_prefix(other.inputs,base)),
+                [base @ ..,key,value] if key.arity==BuiltinParamArity::Variadic && value.arity==BuiltinParamArity::Variadic && key.ty==BuiltinParamType::StringScalar && value.ty==BuiltinParamType::Any =>
+                    self.signatures.iter().any(|other|matches!(other.inputs,
+                        [prefix @ ..,fixed_key,option] if same_prefix(prefix,base) &&
+                        fixed_key.ty==key.ty && fixed_key.name==key.name &&
+                        fixed_key.arity==BuiltinParamArity::Optional && option.arity==BuiltinParamArity::Optional)),
+                _=>false,
+            };
+            (!extension).then(||DeclaredArity::from_params(s.inputs))
+        }).max()
+    }
+
+    pub fn declared_outputs(&self) -> Option<DeclaredArity> {
+        self.signatures
+            .iter()
+            .map(|s| DeclaredArity::from_params(s.outputs))
+            .max()
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum OptionSlot<K> {
     Positional,
@@ -154,5 +209,56 @@ impl OptionForms {
             i += 1;
         }
         Ok(())
+    }
+}
+
+/// A set of names whose documented controls accept case-insensitive prefixes.
+/// Resolve an exact name even when a longer name starts with the same text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionNameError {
+    Unknown,
+    Ambiguous,
+}
+
+pub fn resolve_option_name<K: Copy>(
+    name: &str,
+    choices: &[(&str, K)],
+) -> Result<K, OptionNameError> {
+    if name.is_empty() {
+        return Err(OptionNameError::Unknown);
+    }
+    let mut candidate = Err(OptionNameError::Unknown);
+    for &(label, key) in choices {
+        if label.eq_ignore_ascii_case(name) {
+            return Ok(key);
+        }
+        if label
+            .get(..name.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
+        {
+            candidate = match candidate {
+                Err(OptionNameError::Unknown) => Ok(key),
+                _ => Err(OptionNameError::Ambiguous),
+            };
+        }
+    }
+    candidate
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MappingOption {
+    UniformOutput,
+    ErrorHandler,
+}
+
+impl MappingOption {
+    pub fn parse(name: &str) -> Result<Self, OptionNameError> {
+        resolve_option_name(
+            name.trim(),
+            &[
+                ("UniformOutput", Self::UniformOutput),
+                ("ErrorHandler", Self::ErrorHandler),
+            ],
+        )
     }
 }

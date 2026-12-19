@@ -166,7 +166,7 @@ pub(crate) fn parse_ignore_case(
 
     if rest.len() == 1 {
         if let Some(name) = value_to_owned_string(&rest[0], fn_name)? {
-            if name.eq_ignore_ascii_case("ignorecase") {
+            if runmat_builtins::resolve_option_name(&name, &[("ignorecase", ())]).is_ok() {
                 return Err(text_error(
                     fn_name,
                     format!(
@@ -196,7 +196,7 @@ pub(crate) fn parse_ignore_case(
                 format!("{fn_name}: option names must be text scalars"),
             )
         })?;
-        if !name.eq_ignore_ascii_case("ignorecase") {
+        if runmat_builtins::resolve_option_name(&name, &[("ignorecase", ())]).is_err() {
             return Err(text_error(
                 fn_name,
                 format!("{fn_name}: unknown option '{name}'; supported option is 'IgnoreCase'"),

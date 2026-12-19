@@ -1,3 +1,4 @@
+use runmat_builtins::MappingOption;
 use runmat_value::Value;
 
 use super::callback::Callable;
@@ -22,10 +23,11 @@ impl Options {
         let mut values = values.into_iter();
         while let Some(name) = values.next() {
             let value = values.next().expect("validated name-value pairs");
-            match option_name(name)?.as_str() {
-                "uniformoutput" => options.uniform = boolean(value)?,
-                "errorhandler" => options.handler = Some(Callable::parse(value)?),
-                name => {
+            let name = option_name(name)?;
+            match MappingOption::parse(&name) {
+                Ok(MappingOption::UniformOutput) => options.uniform = boolean(value)?,
+                Ok(MappingOption::ErrorHandler) => options.handler = Some(Callable::parse(value)?),
+                Err(_) => {
                     return Err(error::invalid(format!(
                         "structfun: unknown name-value argument '{name}'"
                     )))

@@ -43,6 +43,9 @@ impl MeanControl {
     }
 
     fn from_public_units(mut option: impl DoubleEndedIterator<Item = u32> + Clone) -> Option<Self> {
+        if let Some(policy) = ReductionNaN::from_public_units(option.clone()) {
+            return Some(Self::Missing(policy));
+        }
         let matches = |word: &str| {
             option
                 .clone()
@@ -60,10 +63,6 @@ impl MeanControl {
             ("default", Self::Output(MeanOutputClass::Default)),
             ("double", Self::Output(MeanOutputClass::Double)),
             ("native", Self::Output(MeanOutputClass::Native)),
-            ("omitnan", Self::Missing(ReductionNaN::Omit)),
-            ("omitmissing", Self::Missing(ReductionNaN::Omit)),
-            ("includenan", Self::Missing(ReductionNaN::Include)),
-            ("includemissing", Self::Missing(ReductionNaN::Include)),
         ] {
             if matches(word) {
                 return Some(control);

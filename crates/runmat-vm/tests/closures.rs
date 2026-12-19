@@ -583,6 +583,13 @@ fn nargin_and_nargout_report_declared_counts_of_handles_and_names() {
         assert(nargin("add2") == 2);
         assert(nargin(@add2) == 2);
         assert(nargout(@add2) == 1);
+        assert(nargin("plus") == 2 && nargin(@plus) == 2);
+        assert(nargin('sin') == 1 && nargin(@sin) == 1);
+        assert(nargin("max") == 4 && nargin(@max) == 4);
+        assert(nargin('sprintf') == -2 && nargin(@sprintf) == -2);
+        assert(nargin(@min) == 4);
+        assert(nargin("memmapfile") == -2);
+        assert(nargout(@max) == 2);
         assert(nargin(@spread) == -2);
         assert(nargout('spread') == -2);
         assert(isequal(probe(), [2, -2, -2]));
