@@ -56,6 +56,11 @@ fn datetime_comparisons_and_format_assignment_work() {
          b = datetime(2024, 1, 2); \
          ok = a < b; \
          a.Format = 'yyyy-MM-dd'; \
+         a.TimeZone = 'UTC'; \
+         a.TimeZone = '+05:30'; \
+         assert(hour(a)==5 && minute(a)==30); \
+         a.TimeZone = ''; \
+         assert(isempty(a.TimeZone) && hour(a)==5 && minute(a)==30); \
          c = char(a);",
     )
     .unwrap();

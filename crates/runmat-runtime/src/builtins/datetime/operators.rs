@@ -134,6 +134,13 @@ pub(super) async fn datetime_write_step(
         crate::object::indexing::ObjectIndexKind::Member => {
             let field = scalar_text(&payload, "field selector")?;
             match field.as_str() {
+                runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY => {
+                    // Apply the constructor's zone rules to the complete array. A
+                    // new zone preserves instants, clearing it preserves clocks.
+                    let inputs = [Value::Object(object), Value::from("TimeZone"), rhs];
+                    let arguments = crate::call::BuiltinArguments::from_borrowed(&inputs, runtime)?;
+                    super::constructor_builtin::datetime_builtin(runtime.cloned(), arguments).await
+                }
                 FORMAT_FIELD => {
                     let text = scalar_text(&rhs, "Format value")?;
                     let text = crate::call::argument_text::copy_str(&text, runtime)?;
