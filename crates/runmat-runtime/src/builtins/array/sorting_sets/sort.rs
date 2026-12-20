@@ -90,7 +90,26 @@ fn sort_invalid_argument(message: impl Into<String>) -> crate::RuntimeError {
     builtin_path = "crate::builtins::array::sorting_sets::sort"
 )]
 async fn sort_builtin(value: Value, rest: BuiltinArguments) -> crate::BuiltinResult<Value> {
-    let eval = evaluate_view(value, rest.view()).await?;
+    let eval = if let Value::SparseTensor(matrix) = value {
+        let args = SortArgs::parse(rest.view())?;
+        let permutation = crate::output_count::current_output_count() == Some(2);
+        let (sorted, indices) = sparse::evaluate(matrix, &args, permutation)?;
+        match indices {
+            Some(indices) => SortEvaluation { sorted, indices },
+            None => {
+                return match crate::output_count::current_output_count() {
+                    Some(0) => Ok(Value::output_list(Vec::new())),
+                    Some(1) => Ok(Value::output_list(vec![sorted])),
+                    None => Ok(sorted),
+                    _ => Err(sort_invalid_argument(
+                        "sort: too many output arguments; maximum is 2",
+                    )),
+                }
+            }
+        }
+    } else {
+        evaluate_view(value, rest.view()).await?
+    };
     if let Some(out_count) = crate::output_count::current_output_count() {
         if out_count == 0 {
             return Ok(Value::output_list(Vec::new()));
@@ -127,6 +146,13 @@ pub(super) async fn evaluate_view(
     let args = SortArgs::parse(rest)?;
     match value {
         Value::GpuTensor(handle) => sort_gpu(handle, &args).await,
+        Value::SparseTensor(matrix) => {
+            let (sorted, indices) = sparse::evaluate(matrix, &args, true)?;
+            Ok(SortEvaluation {
+                sorted,
+                indices: indices.ok_or_else(|| sort_internal("sort: missing indices"))?,
+            })
+        }
         Value::Object(mut object)
             if object.is_class(runmat_types::standard::DATETIME)
                 || object.is_class(runmat_types::standard::DURATION) =>
@@ -298,6 +324,7 @@ async fn sort_gpu(
     }
 }
 
+mod sparse;
 fn sort_host(value: Value, args: &SortArgs) -> crate::BuiltinResult<SortEvaluation> {
     match value {
         Value::CharArray(chars) => text::sort_chars(chars, args),
@@ -1438,6 +1465,28 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sort_matrix_along_dimension_two() {
+        // The first row contains two implicit zeros. They retain source order.
+        let a = runmat_value::SparseTensor::new(
+            2,
+            3,
+            vec![0, 1, 2, 3],
+            vec![1, 0, 1],
+            vec![3., -2., 1.],
+        )
+        .unwrap();
+        let (v, i) = evaluate(Value::SparseTensor(a), &[Value::Num(2.)])
+            .unwrap()
+            .into_values();
+        let Value::SparseTensor(v) = v else {
+            panic!("expected sparse result")
+        };
+        assert_eq!(&v.col_ptrs[..], &[0, 1, 2, 3]);
+        assert_eq!(&v.row_indices[..], &[0, 1, 1]);
+        assert_eq!(v.numeric_value_at(0).unwrap().materialize_f64(), -2.);
+        let Value::Tensor(i) = i else {
+            panic!("expected permutation")
+        };
+        assert_eq!(i.materialize_f64(), vec![2., 2., 1., 3., 3., 1.]);
         let tensor = Tensor::new(vec![1.0, 3.0, 4.0, 2.0, 2.0, 5.0], vec![2, 3]).unwrap();
         let eval =
             evaluate(Value::Tensor(tensor), &[Value::Int(IntValue::I32(2))]).expect("evaluate");
