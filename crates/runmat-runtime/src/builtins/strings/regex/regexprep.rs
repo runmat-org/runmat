@@ -839,7 +839,12 @@ fn reconstruct_output(
 ) -> BuiltinResult<Value> {
     match subjects.kind {
         InputKind::CharScalar => {
-            let array = strings_to_char_array(builtin, 1, &results)?;
+            let text = results.first().and_then(|s| s.as_str()).ok_or_else(|| {
+                runtime_error_for(format!(
+                    "{builtin}: missing cannot be converted to character output"
+                ))
+            })?;
+            let array = CharArray::literal(text);
             Ok(Value::CharArray(array))
         }
         InputKind::StringScalar => Ok(Value::string(
@@ -859,7 +864,7 @@ fn reconstruct_output(
                 .into_iter()
                 .map(|s| {
                     if chars {
-                        Value::CharArray(CharArray::new_row(s.as_str().unwrap_or_default()))
+                        Value::CharArray(CharArray::literal(s.as_str().unwrap_or_default()))
                     } else {
                         Value::string(s)
                     }
@@ -1532,6 +1537,29 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexprep_cell_subject_outputs_cell() {
+        let empty = Value::CharArray(CharArray::literal(""));
+        let chars = Value::Cell(
+            runmat_value::CellArray::new(
+                vec![empty.clone(), Value::CharArray(CharArray::literal("x"))],
+                2,
+                1,
+            )
+            .unwrap(),
+        );
+        let replace = |value| {
+            run_regexprep(value, Value::String("x".into()), empty.clone(), Vec::new()).unwrap()
+        };
+        assert_eq!(replace(empty.clone()), empty);
+        let Value::Cell(output) = replace(chars) else {
+            panic!("expected cell")
+        };
+        for i in 0..2 {
+            let Value::CharArray(text) = output.get(i, 0).unwrap() else {
+                panic!("expected character data")
+            };
+            assert_eq!((text.rows, text.cols), (0, 0));
+        }
+
         let cell = runmat_value::CellArray::new(
             vec![
                 Value::String("cat".into()),
