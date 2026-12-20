@@ -16,8 +16,12 @@ pub(crate) async fn quantile_builtin(
         &runmat_builtins::QUANTILE_DATA_EXTENSION,
         &runmat_builtins::QUANTILE_PROBABILITY_EXTENSION,
     )?;
-    let args =
-        super::parse_quantile_args("quantile", value, rest, QuantileRequestUnit::Probability)
-            .await?;
+    let args = super::parse_quantile_args(
+        "quantile",
+        value,
+        rest,
+        Some(QuantileRequestUnit::Probability),
+    )
+    .await?;
     super::quantile_tensor(args, "quantile")
 }

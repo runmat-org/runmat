@@ -67,6 +67,7 @@ use ranks::tiedrank_tensor;
 pub mod quantile;
 
 pub mod prctile;
+pub mod iqr;
 
 pub mod tiedrank;
 

@@ -88,11 +88,12 @@ fn literal_dimension(value: &LiteralValue) -> Option<Result<usize, ()>> {
 }
 
 fn selected_axis(
+    mut index: usize,
     request: &CallRequest,
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) -> ReductionAxis {
     let mut axis = ReductionAxis::Default;
-    let mut index = 2;
+
     while index < request.arguments.len() {
         let literal = request.literals.literal_string_at(index);
         if let Some(text) = literal {
@@ -266,7 +267,7 @@ pub(super) fn infer_quantile(
             count = None;
         }
     }
-    let axis = selected_axis(request, &mut diagnostics);
+    let axis = selected_axis(2, request, &mut diagnostics);
     let shape = request
         .arguments
         .first()
@@ -362,4 +363,47 @@ pub(super) fn infer_tiedrank(request: &CallRequest, entry: &BuiltinCatalogEntry)
         diagnostics,
         true,
     )
+}
+
+pub(super) fn infer_iqr(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !(1..=2).contains(&request.arguments.len()) {
+        diagnostics.push(diagnostic(
+            "RM-CATALOG-IQR-ARITY",
+            "iqr expects data and an optional dimension",
+            0,
+        ));
+    }
+    if request
+        .arguments
+        .first()
+        .is_some_and(|x| !real_numeric_or_unknown(x))
+    {
+        diagnostics.push(diagnostic(
+            "RM-CATALOG-IQR-NUMERIC",
+            "iqr requires real numeric data",
+            0,
+        ));
+    }
+    if request
+        .literals
+        .literal_string_at(1)
+        .is_some_and(|s| !s.eq_ignore_ascii_case("all"))
+    {
+        diagnostics.push(diagnostic(
+            "RM-CATALOG-IQR-DIM",
+            "iqr expects a dimension or 'all'",
+            1,
+        ));
+    }
+    let axis = selected_axis(1, request, &mut diagnostics);
+    let outputs = [1, 2]
+        .into_iter()
+        .map(|n| {
+            double_output(request.arguments.first().map_or(ShapeFact::Unknown, |x| {
+                reduced_shape(&x.shape, Some(n), axis.clone())
+            }))
+        })
+        .collect();
+    finish(entry, request, outputs, diagnostics, true)
 }

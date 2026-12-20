@@ -3,6 +3,7 @@ mod inference;
 mod options;
 mod shape;
 mod prctile;
+mod iqr;
 mod quantile;
 mod tiedrank;
 
@@ -14,6 +15,7 @@ pub use quantile::{
 pub use tiedrank::{TIEDRANK_CATALOG_ENTRY, TIEDRANK_DATA_EXTENSION};
 
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &iqr::IQR_CATALOG_ENTRY,
     &PRCTILE_CATALOG_ENTRY,
     &QUANTILE_CATALOG_ENTRY,
     &TIEDRANK_CATALOG_ENTRY,

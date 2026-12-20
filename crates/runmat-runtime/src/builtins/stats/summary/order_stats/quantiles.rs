@@ -304,9 +304,9 @@ pub(super) async fn parse_quantile_args(
     name: &str,
     input: Value,
     rest: crate::call::BuiltinArguments,
-    unit: QuantileRequestUnit,
+    unit: Option<QuantileRequestUnit>,
 ) -> BuiltinResult<QuantileArgs> {
-    if rest.is_empty() {
+    if unit.is_some() && rest.is_empty() {
         return Err(order_error(
             name,
             format!("{name}: probability vector is required"),
@@ -315,10 +315,13 @@ pub(super) async fn parse_quantile_args(
     let mut axes = None;
     let mut nanflag = NanFlag::Omit;
     let mut method = QuantileMethod::Midpoint;
-    let mut idx = 1usize;
+    let mut idx = usize::from(unit.is_some());
     while idx < rest.len() {
         let arg = &rest[idx];
         if let Some(keyword) = keyword_of(arg)? {
+            if unit.is_none() && !keyword.eq_ignore_ascii_case("all") {
+                return Err(order_error(name, "iqr: expected a dimension or 'all'"));
+            }
             match OrderStatisticOption::parse(&keyword) {
                 Some(OrderStatisticOption::All) => {
                     axes = Some(ReductionAxes::All);
@@ -394,10 +397,14 @@ pub(super) async fn parse_quantile_args(
     // Validate structural controls before fetching a resident probability
     // vector or input. A scalar count is not yet known at this stage.
     planned_output_shape(name, &shape, &axes, 1)?;
-    let p_value = gather_if_needed_async(&rest[0])
-        .await
-        .map_err(|err| order_error(name, format!("{name}: {err}")))?;
-    let probabilities = parse_probabilities(name, p_value, unit)?;
+    let probabilities = if let Some(unit) = unit {
+        let p_value = gather_if_needed_async(&rest[0])
+            .await
+            .map_err(|err| order_error(name, format!("{name}: {err}")))?;
+        parse_probabilities(name, p_value, unit)?
+    } else {
+        vec![0.25, 0.75]
+    };
     let (output_shape, output_len) =
         planned_output_shape(name, &shape, &axes, probabilities.len())?;
     let output = allocate_output(name, output_len)?;
@@ -485,6 +492,13 @@ fn quantile_from_sorted(values: &[OrderedValue], p: f64, method: QuantileMethod)
 }
 
 impl QuantileArgs {
+    pub(super) fn quartile_axis(&self) -> usize {
+        match &self.axes {
+            ReductionAxes::All => 0,
+            ReductionAxes::Dimensions(v) => v[0],
+        }
+    }
+
     fn finish(self, name: &str) -> BuiltinResult<Value> {
         let tensor = if let Some(storage) = self.input.integer_storage() {
             let values = self

@@ -215,3 +215,31 @@ pub const TIEDRANK_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &TIEDRANK_ERRORS,
 };
+
+pub const IQR_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[r,q] = iqr(X,dim)",
+        inputs: &[INPUT_X, INPUT_DIM],
+        outputs: &[
+            BuiltinParamDescriptor {
+                name: "r",
+                description: "Difference between the third and first quartiles.",
+                ..OUTPUT_R
+            },
+            BuiltinParamDescriptor {
+                name: "q",
+                description: "First and third quartiles.",
+                arity: BuiltinParamArity::Optional,
+                ..OUTPUT_R
+            },
+        ],
+    }],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[error(
+        "RM.iqr.INVALID_ARGUMENT",
+        "RunMat:iqr:InvalidArgument",
+        "Invalid observations or dimension.",
+        "iqr: invalid argument",
+    )],
+};
