@@ -376,3 +376,63 @@ fn seed_shared_repository(
         .fetch(&["+refs/heads/main:refs/heads/seed"], None, None)
         .unwrap();
 }
+
+#[test]
+fn local_package_install_resolves_its_dependency_after_restart() {
+    let temp = TempDir::new().unwrap();
+    let base = temp.path();
+    let cache = base.join("cache");
+    let id = "4aab6bd4-591b-44a4-9fa5-7683c099610b";
+    for (name, uuid, dependencies) in [
+        ("vectors", id, serde_json::json!([])),
+        (
+            "geometry",
+            "dbacb02e-16ad-4f56-a287-bc4c63217305",
+            serde_json::json!([{"name":"vectors","id":id,"compatibleVersions":">=1.0.0 <2.0.0"}]),
+        ),
+    ] {
+        let path = base.join(name);
+        fs::create_dir_all(path.join("resources")).unwrap();
+        fs::create_dir(path.join("src")).unwrap();
+        fs::write(path.join("resources/mpackage.json"),serde_json::json!({"name":name,"id":uuid,"schemaVersion":"1.1.0","version":"1.0.0","folders":[{"path":"src"}],"dependencies":dependencies}).to_string()).unwrap();
+    }
+    fs::write(
+        base.join("vectors/src/vecAnswer.m"),
+        "function y=vecAnswer(); y=42; end\n",
+    )
+    .unwrap();
+    fs::write(
+        base.join("geometry/src/geoAnswer.m"),
+        "function y=geoAnswer(); y=vecAnswer(); end\n",
+    )
+    .unwrap();
+    let project = base.join("installed");
+    assert!(!runmat(
+        base,
+        &cache,
+        &["package", "install", "geometry", "--output", "installed"]
+    )
+    .status
+    .success());
+    assert!(!project.exists());
+    let args = [
+        "package",
+        "install",
+        "geometry",
+        "--dependency",
+        "vectors",
+        "--output",
+        "installed",
+    ];
+    let installed = runmat(base, &cache, &args);
+    assert!(installed.status.success(), "{installed:?}");
+    assert!(!runmat(base, &cache, &args).status.success());
+    let list = runmat(&project, &cache, &["package", "list"]);
+    assert!(
+        list.status.success() && String::from_utf8_lossy(&list.stdout).contains("geometry 1.0.0"),
+        "{list:?}"
+    );
+    fs::write(project.join("checkPackage.m"), "assert(geoAnswer()==42);\n").unwrap();
+    let check = runmat(&project, &cache, &["run", "checkPackage.m"]);
+    assert!(check.status.success(), "{check:?}");
+}

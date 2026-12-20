@@ -1,5 +1,6 @@
 mod cache;
 mod credentials;
+mod local;
 mod private_keys;
 mod publication;
 mod publication_artifact;
@@ -28,6 +29,11 @@ use runmat_package::GitAcquisitionIntent;
 
 pub async fn execute(command: PackageCommand, cli: &Cli) -> Result<()> {
     match command {
+        PackageCommand::Install {
+            root,
+            dependency,
+            output,
+        } => local::install(root, dependency, output)?,
         PackageCommand::List { path } => {
             use anyhow::Context;
             use runmat_package::manifest::mpackage::Definition;

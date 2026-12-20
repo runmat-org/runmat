@@ -3,6 +3,17 @@ use std::path::PathBuf;
 
 #[derive(Subcommand, Clone)]
 pub enum PackageCommand {
+    /// Install local MATLAB package folders into a new standalone project
+    Install {
+        /// Folder containing resources/mpackage.json
+        root: PathBuf,
+        /// Local dependency folder (repeat for each dependency)
+        #[arg(long)]
+        dependency: Vec<PathBuf>,
+        /// New project directory
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// List a local MATLAB package definition and its declared dependencies
     List {
         /// Package root or path to resources/mpackage.json
@@ -56,7 +67,8 @@ impl PackageCommand {
             Self::Cache {
                 command: PackageCacheCommand::Status { json },
             } => *json,
-            Self::List { .. }
+            Self::Install { .. }
+            | Self::List { .. }
             | Self::Resolve(_)
             | Self::Fetch(_)
             | Self::Update(_)

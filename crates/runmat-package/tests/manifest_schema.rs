@@ -174,6 +174,16 @@ fn mpackage_checks_identity_versions_and_member_folders() {
     assert_eq!(package.folders[0].languages, [Language::Matlab]);
     let mut dep=Definition::parse(br#"{"name":"Vectors","id":"60fd35a9-d8bd-401f-a817-74f736f6982d","schemaVersion":"1.0.0","version":"1.5.0","dependencies":""}"#).unwrap();
     assert!(package.dependencies[0].accepts(&dep).unwrap());
+    for malformed in [
+        manifest.replace("Vectors", "bad name"),
+        manifest.replace(
+            "60fd35a9-d8bd-401f-a817-74f736f6982d",
+            "73923bee-56ad-43e0-a0f0-c270503c8cd8",
+        ),
+        manifest.replace("1.1.0", "2.0.0"),
+    ] {
+        assert!(Definition::parse(malformed.as_bytes()).is_err());
+    }
     dep.version.major = 2;
     assert!(!package.dependencies[0].accepts(&dep).unwrap());
     for path in ["../src", "/src", r"C:\\src", r"dir\\..\\src"] {
