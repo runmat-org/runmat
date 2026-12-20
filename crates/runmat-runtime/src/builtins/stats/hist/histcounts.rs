@@ -57,13 +57,47 @@ async fn histcounts_builtin(
     if crate::builtins::table::is_categorical_operand(&data) {
         return category_counts(&data, rest.view(), requested_outputs);
     }
-    let eval = evaluate_with_bins(data, rest.view(), requested_outputs == Some(3)).await?;
+    use crate::builtins::array::shape::temporal;
+    let bins = requested_outputs == Some(3);
+    let (eval, storage) = if temporal::supported(&data) {
+        let (values, storage) = temporal::for_average(&data)?;
+        let mut args = Vec::with_capacity(rest.view().len());
+        for arg in rest.view().iter() {
+            args.push(if temporal::supported(arg) {
+                Value::Tensor(storage.coordinates_of(arg)?)
+            } else {
+                arg.clone()
+            });
+        }
+        let eval = evaluate_with_bins(
+            Value::Tensor(values),
+            crate::call::FunctionArgumentView::from_slice(&args),
+            bins,
+        )
+        .await?;
+        (eval, Some(storage))
+    } else {
+        (evaluate_with_bins(data, rest.view(), bins).await?, None)
+    };
     if let Some(out_count) = requested_outputs {
         if out_count == 0 {
             return Ok(Value::output_list(Vec::new()));
         }
         if out_count == 1 {
             return Ok(Value::output_list(vec![eval.into_counts_value()]));
+        }
+        if let Some(storage) = storage {
+            let mut outputs = vec![
+                Value::Tensor(eval.counts),
+                storage.restore(eval.edges).await?,
+            ];
+            if out_count == 3 {
+                outputs
+                    .push(Value::Tensor(eval.bins.ok_or_else(|| {
+                        builtin_error("histcounts: missing bin indices")
+                    })?));
+            }
+            return Ok(Value::output_list(outputs));
         }
         if out_count == 3 {
             let (counts, edges, bins) = eval.into_triple()?;

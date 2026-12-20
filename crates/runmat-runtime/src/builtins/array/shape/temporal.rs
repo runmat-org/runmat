@@ -79,7 +79,7 @@ pub(crate) fn project(v: &Value, ordered: bool) -> BuiltinResult<(Tensor, Storag
 }
 
 impl Storage {
-    pub(crate) async fn restore(self, values: Tensor) -> BuiltinResult<Value> {
+    pub(crate) async fn restore(&self, values: Tensor) -> BuiltinResult<Value> {
         let runtime = crate::context::legacy::active();
         match self {
             Self::Elapsed {
@@ -104,19 +104,21 @@ impl Storage {
                     .collect::<BuiltinResult<Vec<_>>>()?;
                 datetime::datetime_object_from_zoned_instants_shaped(
                     runtime.as_ref(),
-                    &zone,
+                    zone,
                     values.shape(),
-                    &format,
+                    format,
                     &times,
                 )
                 .await
             }
             Self::Duration(format) => {
-                duration::duration_object_from_days_tensor(runtime.as_ref(), values, format)
+                duration::duration_object_from_days_tensor(runtime.as_ref(), values, format.clone())
             }
-            Self::Civil(format) => {
-                datetime::datetime_object_from_serial_tensor(runtime.as_ref(), values, format)
-            }
+            Self::Civil(format) => datetime::datetime_object_from_serial_tensor(
+                runtime.as_ref(),
+                values,
+                format.clone(),
+            ),
             Self::Zoned {
                 format,
                 zone,
@@ -141,9 +143,9 @@ impl Storage {
                     .collect::<BuiltinResult<Vec<_>>>()?;
                 datetime::datetime_object_from_zoned_instants_shaped(
                     runtime.as_ref(),
-                    &zone,
+                    zone,
                     values.shape(),
-                    &format,
+                    format,
                     &times,
                 )
                 .await
@@ -155,6 +157,25 @@ impl Storage {
 // Compute centres relative to a nearby epoch. Ranks would distort distances,
 // and converting absolute POSIX seconds to double loses fractional precision.
 pub(crate) fn for_average(value: &Value) -> BuiltinResult<(Tensor, Storage)> {
+    coordinates(value, None)
+}
+
+impl Storage {
+    pub(crate) fn coordinates_of(&self, other: &Value) -> BuiltinResult<Tensor> {
+        let (data, storage) = coordinates(other, Some(self))?;
+        if !matches!(
+            (self, storage),
+            (Self::Duration(_), Self::Duration(_))
+                | (Self::Civil(_), Self::Civil(_))
+                | (Self::Elapsed { .. }, Self::Elapsed { .. })
+        ) {
+            return Err(invalid("temporal types and time zone awareness must match"));
+        }
+        Ok(data)
+    }
+}
+
+fn coordinates(value: &Value, reference: Option<&Storage>) -> BuiltinResult<(Tensor, Storage)> {
     let (components, storage) = project(value, false)?;
     let Storage::Zoned {
         format,
@@ -164,7 +185,10 @@ pub(crate) fn for_average(value: &Value) -> BuiltinResult<(Tensor, Storage)> {
     else {
         return Ok((components, storage));
     };
-    let origin = instants.first().copied().map(nanoseconds).unwrap_or(0);
+    let origin = match reference {
+        Some(Storage::Elapsed { origin, .. }) => *origin,
+        _ => instants.first().copied().map(nanoseconds).unwrap_or(0),
+    };
     let data = components
         .materialize_f64()
         .into_iter()

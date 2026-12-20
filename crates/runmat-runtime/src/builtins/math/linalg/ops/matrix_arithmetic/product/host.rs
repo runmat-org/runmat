@@ -31,6 +31,25 @@ pub(super) async fn evaluate(
         return Ok(Ok(result));
     }
 
+    use crate::builtins::duration;
+    if duration::is_duration_object(&lhs) || duration::is_duration_object(&rhs) {
+        if !is_scalar(&lhs) && !is_scalar(&rhs) {
+            let time = if duration::is_duration_object(&lhs) {
+                &lhs
+            } else {
+                &rhs
+            };
+            if !tensor::is_scalar_tensor(&duration::duration_tensor_from_duration_value(time)?) {
+                return Ok(Err(errors::invalid_input(
+                    "mtimes: duration scaling requires a scalar operand",
+                )));
+            }
+        }
+        return duration::scale_duration(context, &lhs, &rhs, false)
+            .await
+            .map(Ok);
+    }
+
     if integer::contains(&lhs) || integer::contains(&rhs) {
         if !is_scalar(&lhs) && !is_scalar(&rhs) {
             return Ok(Err(errors::invalid_input(

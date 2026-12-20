@@ -40,6 +40,40 @@ fn mode_internal_error(message: impl Into<String>) -> RuntimeError {
     mode_error_with(&MODE_ERROR_INTERNAL, message)
 }
 
+// Category codes and exact temporal ranks retain the ordering used to break ties.
+async fn mapped_outputs<F: std::future::Future<Output = BuiltinResult<Value>>>(
+    eval: ModeEvaluation,
+    restore: impl Fn(Tensor) -> F,
+) -> BuiltinResult<Value> {
+    let requested = crate::output_count::current_output_count();
+    let mut outputs = Vec::new();
+    if requested != Some(0) {
+        outputs.push(restore(eval.values).await?);
+    }
+    if requested.is_some_and(|n| n >= 2) {
+        outputs.push(tensor::tensor_into_value(eval.freq));
+    }
+    if requested.is_some_and(|n| n >= 3) {
+        let ModeTies::Floating(ties) = eval.ties else {
+            return Err(mode_internal_error("mode: invalid mapped ties"));
+        };
+        let mut cells = Vec::with_capacity(ties.len());
+        for entry in ties {
+            let rows = entry.len();
+            let tensor = Tensor::new(entry, vec![rows, 1]).map_err(mode_internal_error)?;
+            cells.push(restore(tensor).await?);
+        }
+        outputs.push(
+            crate::make_cell_with_shape(cells, eval.output_shape).map_err(mode_internal_error)?,
+        );
+    }
+    Ok(if let Some(n) = requested {
+        crate::output_count::output_list_with_padding(n, outputs)
+    } else {
+        outputs.remove(0)
+    })
+}
+
 #[runtime_builtin(
     name = "mode",
     binding_variant = "default",
@@ -59,40 +93,19 @@ async fn mode_builtin(value: Value, rest: crate::call::BuiltinArguments) -> Buil
             .pop()
             .ok_or_else(|| mode_internal_error("mode: missing category codes"))?;
         let eval = mode_evaluate(codes, parsed, OutputClass::Double)?;
-        let requested = crate::output_count::current_output_count();
-        let mut outputs = Vec::new();
-        if requested != Some(0) {
-            outputs.push(categorical_concat_finish(
+        return mapped_outputs(eval, |values| {
+            std::future::ready(categorical_concat_finish(
                 plan.clone(),
-                Value::Tensor(eval.values),
-            )?);
-        }
-        if requested.is_some_and(|n| n >= 2) {
-            outputs.push(tensor::tensor_into_value(eval.freq));
-        }
-        if requested.is_some_and(|n| n >= 3) {
-            let ModeTies::Floating(ties) = eval.ties else {
-                return Err(mode_internal_error("mode: invalid category ties"));
-            };
-            let cells = ties
-                .into_iter()
-                .map(|entry| {
-                    let rows = entry.len();
-                    let tensor = Tensor::new(entry, vec![rows, 1]).map_err(mode_internal_error)?;
-                    let plan = plan.clone();
-                    categorical_concat_finish(plan, Value::Tensor(tensor))
-                })
-                .collect::<BuiltinResult<Vec<_>>>()?;
-            outputs.push(
-                crate::make_cell_with_shape(cells, eval.output_shape)
-                    .map_err(mode_internal_error)?,
-            );
-        }
-        return Ok(if let Some(n) = requested {
-            crate::output_count::output_list_with_padding(n, outputs)
-        } else {
-            outputs.remove(0)
-        });
+                Value::Tensor(values),
+            ))
+        })
+        .await;
+    }
+    use crate::builtins::array::shape::temporal;
+    if temporal::supported(&value) {
+        let (data, storage) = temporal::project(&value, true)?;
+        let eval = mode_evaluate(Value::Tensor(data), parsed, OutputClass::Double)?;
+        return mapped_outputs(eval, |values| storage.restore(values)).await;
     }
     let gpu_source = match &value {
         Value::GpuTensor(handle) => Some(handle.clone()),

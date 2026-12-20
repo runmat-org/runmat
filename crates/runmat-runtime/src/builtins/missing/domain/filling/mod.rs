@@ -41,6 +41,25 @@ pub(super) struct FillOptions {
 }
 
 impl FillOptions {
+    pub(super) fn temporal_data(
+        &mut self,
+        value: &Value,
+    ) -> BuiltinResult<(Tensor, crate::builtins::array::shape::temporal::Storage)> {
+        use crate::builtins::array::shape::temporal;
+        // Copy positions for neighbour methods to retain exact zoned instants.
+        if matches!(
+            self.method,
+            FillMethod::Previous | FillMethod::Next | FillMethod::Nearest
+        ) {
+            return temporal::project(value, false);
+        }
+        let (data, storage) = temporal::for_average(value)?;
+        if let FillMethod::Constant(fill) = &mut self.method {
+            *fill = Value::Tensor(storage.coordinates_of(fill)?);
+        }
+        Ok((data, storage))
+    }
+
     pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<Self> {
         if args.is_empty() {
             return Err(invalid_argument("fillmissing: method is required"));

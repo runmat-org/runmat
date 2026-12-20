@@ -323,7 +323,13 @@ pub(super) async fn fillmissing_builtin(
             "fillmissing",
         )?;
     }
-    let options = FillOptions::parse(rest.view())?;
+    let mut options = FillOptions::parse(rest.view())?;
+    let (value, temporal) = if crate::builtins::array::shape::temporal::supported(&value) {
+        let (data, storage) = options.temporal_data(&value)?;
+        (Value::Tensor(data), Some(storage))
+    } else {
+        (value, None)
+    };
     options.preflight(&value)?;
     let value = gather_if_needed_async(&value)
         .await
@@ -342,6 +348,10 @@ pub(super) async fn fillmissing_builtin(
             .map(|(v, m)| Value::output_list(vec![v, Value::LogicalArray(m)]));
     }
     let (result, mask) = fill_missing_value(runtime.as_ref(), value, &options)?;
+    let result = match temporal {
+        Some(storage) => storage.restore_value(result).await?,
+        None => result,
+    };
     if matches!(result, Value::StringArray(_)) {
         return super::text_output::fill_outputs(runtime.as_ref(), result, mask);
     }
