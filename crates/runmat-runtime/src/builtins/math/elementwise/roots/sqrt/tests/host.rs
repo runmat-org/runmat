@@ -72,7 +72,17 @@ fn sqrt_bool_true() {
 #[test]
 fn sqrt_logical_array_inputs() {
     let logical = LogicalArray::new(vec![1u8, 0, 1, 0], vec![2, 2]).expect("logical");
-    let result = sqrt_builtin(Value::LogicalArray(logical)).expect("sqrt");
+    let input = Value::LogicalArray(logical);
+    {
+        let _mode = crate::compatibility::push_runmat_extensions_enabled(false);
+        let err = sqrt_builtin(input.clone()).unwrap_err();
+        assert_eq!(
+            err.identifier(),
+            runmat_builtins::SQRT_LOGICAL_INPUT_EXTENSION.error_identifier
+        );
+    }
+    let _mode = crate::compatibility::push_runmat_extensions_enabled(true);
+    let result = sqrt_builtin(input).expect("sqrt");
     match result {
         Value::Tensor(t) => {
             assert_eq!(t.shape(), &[2, 2]);
@@ -106,7 +116,17 @@ fn sqrt_tensor_with_negatives() {
 #[test]
 fn sqrt_char_array_inputs() {
     let chars = CharArray::from_unicode_scalars("AZ".chars().collect(), 1, 2).unwrap();
-    let result = sqrt_builtin(Value::CharArray(chars)).expect("sqrt");
+    let input = Value::CharArray(chars);
+    {
+        let _mode = crate::compatibility::push_runmat_extensions_enabled(false);
+        let err = sqrt_builtin(input.clone()).unwrap_err();
+        assert_eq!(
+            err.identifier(),
+            runmat_builtins::SQRT_CHARACTER_INPUT_EXTENSION.error_identifier
+        );
+    }
+    let _mode = crate::compatibility::push_runmat_extensions_enabled(true);
+    let result = sqrt_builtin(input).expect("sqrt");
     match result {
         Value::Tensor(t) => {
             assert_eq!(t.shape(), &[1, 2]);

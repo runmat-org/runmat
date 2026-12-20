@@ -13,7 +13,7 @@ const SQRT_SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Behavior",
         paragraphs: &[
             "`sqrt(X)` applies the principal square root elementwise and preserves the input shape. Dense host half inputs remain half, and single inputs remain single. A negative real element promotes the complete result to complex storage of the same floating class.",
-            "Typed integer input is a RunMat extension. Each authoritative integer value must be exactly representable at the double-precision square-root boundary; values that would round are rejected. Logical values convert to double zeros and ones, while character arrays use their numeric code points and produce dense double results.",
+            "Typed integer input is a RunMat extension. Each authoritative integer value must be exactly representable at the double-precision square-root boundary; values that would round are rejected. In RunMat mode, logical values convert to double zeros and ones, while character arrays use their numeric code points and produce dense double results.",
             "Complex input uses the principal branch of the complex square root. Signed zeros, infinities, and NaNs follow IEEE arithmetic.",
         ],
     },
@@ -33,7 +33,7 @@ const SQRT_FAQS: &[BuiltinDocumentationFaq] = &[
     },
     BuiltinDocumentationFaq {
         question: "How does `sqrt` handle logical input?",
-        answer: "Logical arrays convert to double before the square root is applied, so true becomes 1 and false becomes 0.",
+        answer: "RunMat mode converts logical arrays to double before the square root is applied, so true becomes 1 and false becomes 0.",
     },
     BuiltinDocumentationFaq {
         question: "Can a GPU provider handle negative input?",

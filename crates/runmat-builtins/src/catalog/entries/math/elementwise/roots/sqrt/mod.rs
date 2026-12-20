@@ -25,7 +25,7 @@ const SQRT_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Real or complex half, single, or double input; logical and character input are also supported. Typed integer input requires RunMat mode.",
+    description: "Real or complex half, single, or double input; logical, character and typed integer inputs require RunMat mode.",
 }];
 const SQRT_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "Y = sqrt(X)",
@@ -67,7 +67,23 @@ pub const SQRT_INTEGER_INPUT_EXTENSION: BuiltinExtensionDescriptor = BuiltinExte
     description: "sqrt with typed-integer input is a RunMat extension",
     error_identifier: Some("RunMat:compatibility:SqrtIntegerInputExtension"),
 };
-pub const SQRT_EXTENSIONS: [BuiltinExtensionDescriptor; 1] = [SQRT_INTEGER_INPUT_EXTENSION];
+pub const SQRT_LOGICAL_INPUT_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
+    id: "sqrt-logical-input",
+    mode: BuiltinExtensionMode::RunMatOnly,
+    description: "sqrt with logical input is a RunMat extension",
+    error_identifier: Some("RunMat:compatibility:SqrtLogicalInputExtension"),
+};
+pub const SQRT_CHARACTER_INPUT_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
+    id: "sqrt-character-input",
+    mode: BuiltinExtensionMode::RunMatOnly,
+    description: "sqrt with character input is a RunMat extension",
+    error_identifier: Some("RunMat:compatibility:SqrtCharacterInputExtension"),
+};
+pub const SQRT_EXTENSIONS: [BuiltinExtensionDescriptor; 3] = [
+    SQRT_INTEGER_INPUT_EXTENSION,
+    SQRT_LOGICAL_INPUT_EXTENSION,
+    SQRT_CHARACTER_INPUT_EXTENSION,
+];
 const SQRT_INTEGER_INPUTS: [BuiltinIntegerInputCapability; 1] =
     [BuiltinIntegerInputCapability {
         name: "X",

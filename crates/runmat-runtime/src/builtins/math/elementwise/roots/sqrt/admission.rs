@@ -6,7 +6,23 @@ use crate::builtins::math::symbolic::symbolic_function;
 use crate::execution::{RootedValue, RootedValueLease};
 use crate::BuiltinResult;
 
-pub(super) async fn admit(value: &Value) -> BuiltinResult<Option<RootedValue>> {
+pub(super) async fn admit(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<Option<RootedValue>> {
+    if crate::builtins::common::validation::value_has_logical_class(value) {
+        crate::compatibility::ensure_builtin_extension_enabled_in_optional_context(
+            runtime,
+            &runmat_builtins::SQRT_LOGICAL_INPUT_EXTENSION,
+            BUILTIN_NAME,
+        )?;
+    } else if matches!(value, Value::CharArray(_)) {
+        crate::compatibility::ensure_builtin_extension_enabled_in_optional_context(
+            runtime,
+            &runmat_builtins::SQRT_CHARACTER_INPUT_EXTENSION,
+            BUILTIN_NAME,
+        )?;
+    }
     let _input = RootedValueLease::for_values(std::iter::once(value))
         .map_err(|cause| cause.into_runtime_error())?;
     if crate::builtins::common::validation::is_typed_complex_integer(value) {

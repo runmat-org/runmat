@@ -43,7 +43,7 @@ async fn sqrt_builtin(runtime: Option<RuntimeContext>, value: Value) -> BuiltinR
     }
     let _input = RootedValueLease::for_values(std::iter::once(&value))
         .map_err(|cause| cause.into_runtime_error())?;
-    if let Some(symbolic) = admission::admit(&value).await? {
+    if let Some(symbolic) = admission::admit(runtime.as_ref(), &value).await? {
         return Ok(symbolic);
     }
     preparation::execute(runtime.as_ref(), value).await
