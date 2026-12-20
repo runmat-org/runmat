@@ -563,7 +563,12 @@ fn tiedrank_registered_extension_covers_all_integer_classes() {
 #[test]
 fn quartile_pairs_follow_the_operating_dimension() {
     let _guard = crate::output_count::push_output_count(Some(2)).unwrap();
-    let x = Tensor::new(vec![1., 2., 2., 4., 3., 6., 4., 8.], vec![2, 4]).unwrap();
+    let x = Tensor::new_with_dtype(
+        vec![1., 2., 2., 4., 3., 6., 4., 8.],
+        vec![2, 4],
+        runmat_value::NumericDType::F32,
+    )
+    .unwrap();
     let Value::OutputList(out) = block_on(iqr::iqr_builtin(
         Value::Tensor(x),
         crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(2.)]),
@@ -573,6 +578,8 @@ fn quartile_pairs_follow_the_operating_dimension() {
     };
     let Value::Tensor(r) = &out[0] else { panic!() };
     let Value::Tensor(q) = &out[1] else { panic!() };
+    assert_eq!(r.numeric_dtype(), runmat_value::NumericDType::F32);
+    assert_eq!(q.numeric_dtype(), runmat_value::NumericDType::F32);
     assert_eq!(r.shape(), [2, 1]);
     assert_eq!(r.materialize_f64(), vec![2., 4.]);
     assert_eq!(q.shape(), [2, 2]);

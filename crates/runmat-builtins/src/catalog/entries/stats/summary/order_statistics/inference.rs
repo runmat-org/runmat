@@ -397,13 +397,52 @@ pub(super) fn infer_iqr(request: &CallRequest, entry: &BuiltinCatalogEntry) -> C
         ));
     }
     let axis = selected_axis(1, request, &mut diagnostics);
+    let input = request.arguments.first();
+    let single = input
+        .and_then(ValueFact::numeric)
+        .is_some_and(|n| n.class == NumericClass::Single);
     let outputs = [1, 2]
         .into_iter()
         .map(|n| {
-            double_output(request.arguments.first().map_or(ShapeFact::Unknown, |x| {
+            let mut output = double_output(input.map_or(ShapeFact::Unknown, |x| {
                 reduced_shape(&x.shape, Some(n), axis.clone())
-            }))
+            }));
+            if let ValueKindFact::Numeric(fact) = &mut output.kind {
+                if single {
+                    fact.class = NumericClass::Single;
+                }
+            }
+            output
         })
         .collect();
-    finish(entry, request, outputs, diagnostics, true)
+    finish(entry, request, outputs, diagnostics, false)
+}
+
+#[test]
+fn quartile_outputs_preserve_single_and_stop_at_two() {
+    let call = |count| {
+        infer_iqr(
+            &CallRequest {
+                arguments: vec![ValueFact::proven(
+                    ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Single,
+                        domain: NumericDomain::Real,
+                    }),
+                    ShapeFact::from(vec![Some(4), Some(3)]),
+                    StorageFact::Dense,
+                )],
+                literals: LiteralContext::default(),
+                outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
+            },
+            &super::iqr::IQR_CATALOG_ENTRY,
+        )
+    };
+    let result = call(2);
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(result.outputs.len(), 2);
+    for (i, output) in result.outputs.iter().enumerate() {
+        assert_eq!(output.numeric().unwrap().class, NumericClass::Single);
+        assert_eq!(output.shape, ShapeFact::from(vec![Some(i + 1), Some(3)]));
+    }
+    assert!(!call(3).diagnostics.is_empty());
 }
