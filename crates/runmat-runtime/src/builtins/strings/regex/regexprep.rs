@@ -342,7 +342,9 @@ impl SubjectCollection {
 }
 
 fn collect_char_array(array: CharArray) -> BuiltinResult<SubjectCollection> {
-    if array.rows == 0 {
+    // The empty character literal is one text subject, even though its
+    // storage has shape 0-by-0. Preserve zero rows for a 0-by-N matrix.
+    if array.rows == 0 && array.cols != 0 {
         return Ok(SubjectCollection {
             entries: Vec::new(),
             rows: 0,
@@ -350,7 +352,7 @@ fn collect_char_array(array: CharArray) -> BuiltinResult<SubjectCollection> {
             kind: InputKind::CharMatrix { rows: 0 },
         });
     }
-    if array.rows == 1 {
+    if array.rows <= 1 {
         let text = decode_char_array(array.data())?;
         return Ok(SubjectCollection {
             entries: vec![StringElement::text(text)],

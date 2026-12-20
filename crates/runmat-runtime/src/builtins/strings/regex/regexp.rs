@@ -249,7 +249,9 @@ fn collect_char_array(
     array: CharArray,
     force_cell_output: bool,
 ) -> BuiltinResult<SubjectCollection> {
-    if array.rows == 0 {
+    // The empty character literal is one text subject, even though its
+    // storage has shape 0-by-0. Preserve zero rows for a 0-by-N matrix.
+    if array.rows == 0 && array.cols != 0 {
         return Ok(SubjectCollection {
             entries: Vec::new(),
             rows: 0,
@@ -262,7 +264,7 @@ fn collect_char_array(
             force_cell_output: true,
         });
     }
-    if array.rows == 1 {
+    if array.rows <= 1 {
         let text = runmat_value::decode_utf16_code_units(array.data())
             .map_err(|source| decode_error_for(builtin, source))?;
         return Ok(SubjectCollection {
@@ -1312,6 +1314,20 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexp_names_output() {
+        let empty = evaluate(
+            Value::CharArray(runmat_value::CharArray::from_code_units(Vec::new(), 0, 0).unwrap()),
+            Value::String("(?<word>[A-Z]+)".into()),
+            &[Value::String("names".into())],
+        )
+        .unwrap()
+        .outputs_for_single()
+        .unwrap();
+        let Value::StructArray(names) = &empty[0] else {
+            panic!("expected named fields even without a match")
+        };
+        assert_eq!(names.shape(), &[1, 0]);
+        assert!(names.field_names().eq(["word"]));
+
         let eval = evaluate(
             Value::String("X=42; Y=7;".into()),
             Value::String("(?<name>[A-Z])=(?<value>\\d+)".into()),
