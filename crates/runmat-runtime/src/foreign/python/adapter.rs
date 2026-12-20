@@ -602,6 +602,7 @@ impl PythonAdapter {
         let mut assigned_receiver = None;
         let mut callback_admission = CallbackAdmission::new(&self.callbacks);
         let python_call = match prepared {
+            PreparedPythonCall::GetQualified { name } => PythonCall::GetQualified { name },
             PreparedPythonCall::InvokeQualified { name, arguments } => {
                 PythonCall::InvokeQualified {
                     name,

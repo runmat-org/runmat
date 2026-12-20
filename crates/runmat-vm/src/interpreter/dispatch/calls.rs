@@ -676,6 +676,18 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         .await;
     }
 
+    if bare_identifier
+        && args.is_empty()
+        && workspace_name.starts_with("py.")
+        && matches!(
+            identity,
+            CallableIdentity::DynamicName(_) | CallableIdentity::ExternalName(_)
+        )
+        && identity.display_name().as_deref() == Some(workspace_name)
+    {
+        return runmat_runtime::foreign::read_python_attribute(runtime, workspace_name, out_count)
+            .await;
+    }
     if let CallableIdentity::Builtin(id) = &identity {
         if call_builtins::is_vm_dynamic_workspace_builtin(&id.0) {
             let mut temp_stack = crate::interpreter::stack::InterpreterStack::from_unbounded(args);

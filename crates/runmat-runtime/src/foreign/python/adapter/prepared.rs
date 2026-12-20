@@ -3,6 +3,9 @@
 use super::{invalid_call, ForeignRef, PythonValue, RuntimeError, Value};
 
 pub(super) enum PreparedPythonCall {
+    GetQualified {
+        name: String,
+    },
     InvokeQualified {
         name: String,
         arguments: Vec<crate::call::RootedArgumentValue>,
@@ -52,6 +55,13 @@ pub(super) fn prepare_python_call(
 ) -> Result<PreparedPythonCall, RuntimeError> {
     let mut arguments = arguments.try_into_values()?;
     let prepared = match symbol {
+        "get_qualified" => {
+            let name = rooted_string_argument(arguments.next(), "Python name")?;
+            if arguments.next().is_some() || !name.starts_with("py.") {
+                return Err(invalid_call("expected one qualified Python name"));
+            }
+            PreparedPythonCall::GetQualified { name }
+        }
         "invoke_qualified" => PreparedPythonCall::InvokeQualified {
             name: rooted_string_argument(arguments.next(), "Python name")?,
             arguments: arguments.collect(),

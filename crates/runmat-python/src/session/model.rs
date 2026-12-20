@@ -37,6 +37,9 @@ pub struct PythonSessionConfig {
 
 #[derive(Debug, Clone)]
 pub enum PythonCall {
+    GetQualified {
+        name: String,
+    },
     InvokeQualified {
         name: String,
         arguments: Vec<PythonValue>,
@@ -800,6 +803,24 @@ mod tests {
         let Some(session) = session() else {
             return;
         };
+        let version = session
+            .invoke(PythonCall::GetQualified {
+                name: "py.sys.version".into(),
+            })
+            .unwrap();
+        assert!(matches!(&version[..],[PythonValue::String(s)] if !s.is_empty()));
+        let none = session
+            .invoke(PythonCall::GetQualified {
+                name: "py.None".into(),
+            })
+            .unwrap();
+        assert!(matches!(&none[..], [PythonValue::None]));
+        assert!(session
+            .invoke(PythonCall::InvokeQualified {
+                name: "py.sys.version".into(),
+                arguments: vec![]
+            })
+            .is_err());
         let result = session
             .invoke(PythonCall::InvokeQualified {
                 name: "py.math.isclose".to_owned(),

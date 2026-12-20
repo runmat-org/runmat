@@ -20,6 +20,10 @@ impl Interpreter {
         call: PythonCall,
     ) -> Result<Vec<PythonValue>, PythonError> {
         match call {
+            PythonCall::GetQualified { name } => {
+                let object = self.resolve_qualified(&name)?;
+                self.convert_owned(object).map(|value| vec![value])
+            }
             PythonCall::InvokeQualified { name, arguments } => {
                 let callable = self.resolve_qualified(&name)?;
                 let result = self.call_object(callable, arguments);

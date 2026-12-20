@@ -486,6 +486,35 @@ pub async fn try_invoke_java(
     }
 }
 
+/// Read a qualified Python value through the adapter admitted for this unit.
+pub async fn read_python_attribute(
+    context: &crate::context::RuntimeContext,
+    name: &str,
+    requested_outputs: usize,
+) -> Result<crate::execution::RootedValueSequence, crate::RuntimeError> {
+    let service = context.service_ports().foreign().cloned().ok_or_else(|| {
+        foreign_error(
+            unavailable_adapter_kind(),
+            format!("Python attribute `{name}` is unavailable on this host"),
+        )
+    })?;
+    let arguments =
+        crate::execution::RootedValues::new(vec![runmat_value::Value::String(name.into())])
+            .map_err(|err| err.into_runtime_error())?;
+    context
+        .scope(service.invoke(
+            context.clone(),
+            crate::context::ForeignCall {
+                adapter: "python".into(),
+                symbol: "get_qualified".into(),
+                arguments: crate::call::RootedFunctionArguments::ordinary(arguments),
+                requested_outputs,
+            },
+        ))
+        .await
+        .into_invoked_result()
+}
+
 /// Resolve the explicit `py.<module>.<callable>` namespace through the
 /// session's Python adapter. No other dotted namespace is claimed here.
 pub async fn try_invoke_python(

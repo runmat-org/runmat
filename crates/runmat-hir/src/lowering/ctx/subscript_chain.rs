@@ -22,16 +22,24 @@ impl LoweringCtx {
         if matches!(expression, AstExpr::Member(..)) {
             if let Some(qualified) = self
                 .unbound_qualified_member_base(expression)
-                .filter(|qualified| is_builtin(qualified))
+                .filter(|qualified| is_builtin(qualified) || qualified.starts_with("py."))
             {
                 let span = expression.span();
-                let call = self.call_for_name(
+                let mut call = self.call_for_name(
                     &qualified,
                     Vec::new(),
                     CallSyntax::Plain,
                     requested_outputs,
                     span,
                 )?;
+                // Preserve the distinction between reading a Python attribute
+                // and explicitly invoking the same name with zero arguments.
+                if qualified.starts_with("py.")
+                    && matches!(call.callee, HirCallableRef::Unresolved(_))
+                {
+                    call.workspace_first_name = Some(SymbolName(qualified));
+                    call.bare_identifier = true;
+                }
                 return Ok(Some(HirExpr {
                     id: self.alloc_expr_id(),
                     kind: HirExprKind::Call(call),
