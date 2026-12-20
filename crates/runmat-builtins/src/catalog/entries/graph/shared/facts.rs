@@ -41,6 +41,21 @@ pub(crate) fn constructor_arguments(
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) {
     let args = &request.arguments;
+    let table = StaticClassIdentity::new("table").owned();
+    if matches!(&args[0].kind,ValueKindFact::Object(obj) if obj.runtime_class.as_ref()==Some(&table))
+    {
+        arity(request, diagnostics, 2, 2);
+        if !matches!(&args[1].kind, ValueKindFact::Unknown)
+            && !matches!(&args[1].kind,ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_none_or(|class| class==&table))
+        {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-GRAPH-NODES",
+                "expected a node table",
+                1,
+            ));
+        }
+        return;
+    }
     let adjacency_with_labels = proven_square_adjacency(&args[0])
         && matches!(
             args[1].kind,

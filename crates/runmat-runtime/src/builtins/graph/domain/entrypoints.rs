@@ -583,13 +583,13 @@ pub(super) async fn subgraph_builtin(graph: Value, nodes: Value) -> BuiltinResul
 }
 
 async fn select_nodes(
-    graph: Value,
+    original: Value,
     nodes: Value,
     caller: &'static str,
     remove: bool,
 ) -> BuiltinResult<Value> {
     let selected = super::admission::nodes::admit_selector(nodes, false, caller)?;
-    let mut graph = graph_data_async(&graph, caller).await?;
+    let mut graph = graph_data_async(&original, caller).await?;
     let mut keep =
         super::admission::nodes::resolve_selector(&graph, selected, false, caller).await?;
     let mut map = vec![None; graph.node_count];
@@ -609,16 +609,20 @@ async fn select_nodes(
         .node_names
         .map(|names| keep.iter().map(|&i| names[i].clone()).collect());
     graph.node_count = keep.len();
-    graph.edges.retain_mut(|edge| {
-        let (Some(source), Some(target)) = (map[edge.source], map[edge.target]) else {
-            return false;
-        };
-        edge.source = source;
-        edge.target = target;
-        true
-    });
-    graph.edges.sort_by_key(|e| (e.source, e.target));
-    super::construction::graph_object(graph)
+    let rows = graph
+        .edges
+        .iter_mut()
+        .enumerate()
+        .filter_map(|(i, edge)| {
+            let (Some(source), Some(target)) = (map[edge.source], map[edge.target]) else {
+                return None;
+            };
+            edge.source = source;
+            edge.target = target;
+            Some(i)
+        })
+        .collect();
+    super::construction::project_graph(&original, graph, rows, Some(&keep), caller)
 }
 
 #[runtime_builtin(
@@ -627,7 +631,7 @@ async fn select_nodes(
     builtin_path = "crate::builtins::graph"
 )]
 pub(super) async fn rmedge_builtin(
-    graph: Value,
+    original: Value,
     source: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
@@ -640,7 +644,8 @@ pub(super) async fn rmedge_builtin(
         ));
     }
     let first = admit_selector(source, false, NAME)?;
-    let mut graph = graph_data_async(&graph, NAME).await?;
+    let graph = graph_data_async(&original, NAME).await?;
+    let mut rows: Vec<_> = (0..graph.edges.len()).collect();
     if let Some(target) = rest.get(0) {
         let second = admit_selector(target.clone(), false, NAME)?;
         let s = resolve_selector(&graph, first, false, NAME).await?;
@@ -660,9 +665,10 @@ pub(super) async fn rmedge_builtin(
             .take(s.len().max(t.len()))
             .map(|(&u, &v)| key(u, v))
             .collect();
-        graph
-            .edges
-            .retain(|e| !pairs.contains(&key(e.source, e.target)));
+        rows.retain(|&i| {
+            let e = &graph.edges[i];
+            !pairs.contains(&key(e.source, e.target))
+        });
     } else {
         let indices =
             super::admission::nodes::resolve_edge_indices(graph.edges.len(), first, NAME).await?;
@@ -670,8 +676,7 @@ pub(super) async fn rmedge_builtin(
         for i in indices {
             remove[i] = true;
         }
-        let mut rows = remove.into_iter();
-        graph.edges.retain(|_| !rows.next().unwrap());
+        rows.retain(|&i| !remove[i]);
     }
-    super::construction::graph_object(graph)
+    super::construction::project_graph(&original, graph, rows, None, NAME)
 }

@@ -4,6 +4,22 @@ use crate::*;
 pub const DIGRAPH_DESCRIPTOR: BuiltinDescriptor = descriptor(
     &[
         signature(
+            "G = digraph(EdgeTable, NodeTable)",
+            &[
+                param(
+                    "EdgeTable",
+                    BuiltinParamType::Any,
+                    "Edge attributes beginning with EndNodes.",
+                ),
+                param(
+                    "NodeTable",
+                    BuiltinParamType::Any,
+                    "Node attributes in node order.",
+                ),
+            ],
+            &[param("G", BuiltinParamType::Any, "Graph result.")],
+        ),
+        signature(
             "G = digraph()",
             &[],
             &[param("G", BuiltinParamType::Any, "Graph result.")],

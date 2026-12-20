@@ -124,6 +124,12 @@ pub(super) async fn constructor_arguments(
     directed: bool,
     name: &'static str,
 ) -> BuiltinResult<crate::call::BuiltinArguments> {
+    if args
+        .first()
+        .is_some_and(crate::builtins::table::is_table_value)
+    {
+        return Ok(args);
+    }
     admit_constructor_integer_forms(args.view(), directed, name)?;
     if args.len() > 4 {
         return Err(graph_error(

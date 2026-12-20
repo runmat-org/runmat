@@ -10,14 +10,20 @@ use adjacency::graph_from_adjacency;
 pub(super) use adjacency::is_adjacency_form;
 use edge_lists::graph_from_edges;
 pub(super) use edge_lists::node_tokens;
-pub(super) use object::graph_object;
 pub(super) use object::{graph_data, infer_node_count_from_nodes};
+pub(super) use object::{graph_object, project_graph};
 
 pub(super) fn construct_graph(
     name: &'static str,
     directed: bool,
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
+    if args
+        .first()
+        .is_some_and(crate::builtins::table::is_table_value)
+    {
+        return object::graph_from_tables(name, directed, args);
+    }
     if args.is_empty() {
         return graph_object(GraphData {
             directed,

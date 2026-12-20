@@ -10,7 +10,21 @@ use runmat_value::{IntValue, ObjectInstance, StringArray};
 use std::collections::HashMap;
 
 pub(in crate::builtins::graph::domain) fn graph_object(graph: GraphData) -> BuiltinResult<Value> {
-    let count = u64::try_from(graph.node_count).map_err(|error| {
+    graph_with_tables(
+        graph.directed,
+        graph.node_count,
+        edges_table(&graph)?,
+        nodes_table(&graph)?,
+    )
+}
+
+fn graph_with_tables(
+    directed: bool,
+    node_count: usize,
+    edges: Value,
+    nodes: Value,
+) -> BuiltinResult<Value> {
+    let count = u64::try_from(node_count).map_err(|error| {
         graph_error(
             "graph",
             format!("graph: node count is not representable: {error}"),
@@ -23,15 +37,11 @@ pub(in crate::builtins::graph::domain) fn graph_object(graph: GraphData) -> Buil
         ));
     }
     ensure_graph_classes_registered();
-    let class_name = if graph.directed {
-        DIGRAPH_CLASS
-    } else {
-        GRAPH_CLASS
-    };
+    let class_name = if directed { DIGRAPH_CLASS } else { GRAPH_CLASS };
     let fields = [
-        (NUM_NODES_PROPERTY, Value::Num(graph.node_count as f64)),
-        ("Edges", edges_table(&graph)?),
-        ("Nodes", nodes_table(&graph)?),
+        (NUM_NODES_PROPERTY, Value::Num(node_count as f64)),
+        ("Edges", edges),
+        ("Nodes", nodes),
     ];
     let context = crate::context::legacy::active();
     crate::execution::object::construct_object_from_borrowed_fields(
@@ -42,7 +52,7 @@ pub(in crate::builtins::graph::domain) fn graph_object(graph: GraphData) -> Buil
     .map(|value| value.with_owned(|value| value))
 }
 
-pub(super) fn edges_table(graph: &GraphData) -> BuiltinResult<Value> {
+fn endpoints(graph: &GraphData) -> BuiltinResult<Value> {
     let names = graph.node_names.as_ref();
     let end_nodes =
         if let Some(node_names) = names {
@@ -83,6 +93,11 @@ pub(super) fn edges_table(graph: &GraphData) -> BuiltinResult<Value> {
             values.extend(graph.edges.iter().map(|edge| (edge.target + 1) as f64));
             tensor_value_raw(values, vec![graph.edges.len(), 2], "graph")?
         };
+    Ok(end_nodes)
+}
+
+pub(super) fn edges_table(graph: &GraphData) -> BuiltinResult<Value> {
+    let end_nodes = endpoints(graph)?;
     let all_unit = graph.edges.iter().all(|edge| edge.weight == 1.0);
     if all_unit {
         table_from_columns(vec!["EndNodes".to_string()], vec![end_nodes])
@@ -180,6 +195,10 @@ pub(super) fn node_names_from_object(
             name,
             format!("{name}: Nodes.Name length does not match graph node count"),
         ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    if names.iter().any(|n| n.is_empty() || !seen.insert(n)) {
+        return Err(graph_error(name, "node names must be nonempty and unique"));
     }
     Ok(Some(names))
 }
@@ -313,4 +332,105 @@ pub(super) fn edge_pairs_from_value(
             ),
         )),
     }
+}
+
+pub(super) fn graph_from_tables(
+    name: &'static str,
+    directed: bool,
+    args: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    use crate::builtins::table::{is_table_value, table_height, table_variable_names_from_object};
+    let (Some(Value::Object(edges)), Some(Value::Object(nodes))) = (args.first(), args.get(1))
+    else {
+        return Err(graph_error(name, "expected an edge table and a node table"));
+    };
+    if args.len() != 2
+        || !args.get(1).is_some_and(is_table_value)
+        || table_variable_names_from_object(edges)?
+            .first()
+            .map(String::as_str)
+            != Some("EndNodes")
+    {
+        return Err(graph_error(
+            name,
+            "expected an edge table beginning with EndNodes and a node table",
+        ));
+    }
+    let source = graph_with_tables(
+        directed,
+        table_height(nodes)?,
+        Value::Object(edges.clone()),
+        Value::Object(nodes.clone()),
+    )?;
+    let graph = graph_data(&source, name)?;
+    let rows = (0..graph.edges.len()).collect();
+    project_graph(&source, graph, rows, None, name)
+}
+
+fn project_table(
+    table: &ObjectInstance,
+    rows: &[usize],
+    mut endpoints: Option<Value>,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    use crate::builtins::table::{
+        select_rows, selected_row_names, table_from_columns_like, table_variable_names_from_object,
+    };
+    let names = table_variable_names_from_object(table)?;
+    let vars = table_variables(table)?;
+    let columns = names
+        .iter()
+        .map(|key| {
+            if key == "EndNodes" {
+                if let Some(value) = endpoints.take() {
+                    return Ok(value);
+                }
+            }
+            select_rows(
+                vars.fields
+                    .get(key)
+                    .ok_or_else(|| graph_error(name, "missing table variable"))?,
+                rows,
+            )
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    table_from_columns_like(
+        None,
+        table,
+        names,
+        columns,
+        selected_row_names(table, rows)?,
+        Some(rows),
+    )
+}
+
+// Carry each source row through normalization and stable sorting so parallel
+// edges retain their own attributes even when both endpoints coincide.
+pub(in crate::builtins::graph::domain) fn project_graph(
+    source: &Value,
+    mut graph: GraphData,
+    mut rows: Vec<usize>,
+    node_rows: Option<&[usize]>,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let Value::Object(object) = source else {
+        return Err(graph_error(name, "expected graph object"));
+    };
+    let (Some(Value::Object(edges)), Some(Value::Object(nodes))) =
+        (object.property("Edges"), object.property("Nodes"))
+    else {
+        return Err(graph_error(name, "missing graph tables"));
+    };
+    for edge in &mut graph.edges {
+        (edge.source, edge.target) =
+            super::super::algorithms::edge_key(edge.source, edge.target, graph.directed);
+    }
+    rows.sort_by_key(|&i| (graph.edges[i].source, graph.edges[i].target));
+    graph.edges = rows.iter().map(|&i| graph.edges[i].clone()).collect();
+    let edges = project_table(edges, &rows, Some(endpoints(&graph)?), name)?;
+    let nodes = match node_rows {
+        None => Value::Object(nodes.clone()),
+        Some(rows) => project_table(nodes, rows, None, name)?,
+    };
+    graph_with_tables(graph.directed, graph.node_count, edges, nodes)
 }

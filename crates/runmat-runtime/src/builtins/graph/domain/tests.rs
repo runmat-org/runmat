@@ -1421,3 +1421,44 @@ fn invalid_host_node_controls_precede_resident_graph_downloads() {
         assert!(provider.telemetry_snapshot().download_bytes > 0);
     });
 }
+
+#[test]
+fn graph_table_attributes_follow_parallel_edges_and_reordered_nodes() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let edges = table_from_columns(
+        vec!["EndNodes".into(), "Tag".into()],
+        vec![
+            numeric(vec![3., 2., 1., 2., 1., 2.], 3, 2),
+            numeric(vec![10., 20., 30.], 3, 1),
+        ],
+    )
+    .unwrap();
+    let nodes =
+        table_from_columns(vec!["Score".into()], vec![numeric(vec![4., 5., 6.], 3, 1)]).unwrap();
+    let graph = block_on(graph_builtin(builtin_arguments(vec![edges, nodes]))).unwrap();
+    let graph = block_on(super::entrypoints::subgraph_builtin(
+        graph,
+        numeric(vec![2., 1.], 2, 1),
+    ))
+    .unwrap();
+    let check = |graph: &Value, property: &str, key: &str, expected: Vec<f64>| {
+        let Value::Object(obj) = graph else { panic!() };
+        let Some(Value::Object(table)) = obj.property(property) else {
+            panic!()
+        };
+        assert_eq!(
+            tensor_data(table_variables(table).unwrap().fields[key].clone()),
+            expected
+        );
+    };
+    check(&graph, "Nodes", "Score", vec![5., 4.]);
+    check(&graph, "Edges", "Tag", vec![20., 30.]);
+    check(&graph, "Edges", "EndNodes", vec![1., 1., 2., 2.]);
+    let graph = block_on(super::entrypoints::rmedge_builtin(
+        graph,
+        Value::Num(1.),
+        builtin_arguments(vec![]),
+    ))
+    .unwrap();
+    check(&graph, "Edges", "Tag", vec![30.]);
+}
