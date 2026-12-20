@@ -90,6 +90,8 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
     let kind = match fields.field(MI_INT8)? {
         b"string" => "string",
         b"table" => "table",
+        b"graph" => "graph",
+        b"digraph" => "digraph",
         b"categorical" => "categorical",
         b"duration" => "duration",
         b"datetime" => "datetime",
@@ -215,6 +217,18 @@ impl<'a> Directory<'a> {
 // to an eight-byte boundary. Only values stored in the wrapper are accepted.
 fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinResult<Vec<usize>> {
     let expected = crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?;
+    properties(m, e, object, class, name, expected, false)
+}
+
+fn properties(
+    m: &[u8],
+    e: Endian,
+    object: u32,
+    class: u32,
+    name: &str,
+    expected: &[&str],
+    nested: bool,
+) -> BuiltinResult<Vec<usize>> {
     let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
     require(m.len() >= 40 && word(0) == 4)?;
     let o: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
@@ -228,11 +242,22 @@ fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinRe
     let cid = class as usize;
     require(cid > 0 && cid < (o[1] - o[0]) / 16)?;
     let record = o[0] + 16 * cid;
-    require(word(record) == 0 && label(word(record + 4))? == name)?;
+    let internal = matches!(name, "MLGraph" | "MLDigraph");
+    require(if internal {
+        label(word(record))? == "matlab.internal.graph"
+    } else {
+        word(record) == 0
+    })?;
+    require(label(word(record + 4))? == name)?;
     let id = object as usize;
     require(id > 0 && id < (o[3] - o[2]) / 24)?;
     let obj = o[2] + 24 * id;
-    require(word(obj) == cid && word(obj + 20) == id)?;
+    // The final word is the serialization order. In nested files it
+    // differs from the one-based object index used by the reference.
+    require(word(obj) == cid && word(obj + 4) == 0 && word(obj + 8) == 0)?;
+    if !nested {
+        require(word(obj + 20) == id)?;
+    }
     let (section, index) = if name == "string" {
         require(word(obj + 16) == 0)?;
         (1, word(obj + 12))
@@ -248,6 +273,12 @@ fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinRe
         let count = word(start);
         require(count <= (end - start - 4) / 12)?;
         if i == index {
+            // Zero-variable property tables omit the data cell.
+            let expected = if nested && name == "table" && count == 6 {
+                &expected[1..]
+            } else {
+                expected
+            };
             require(count == expected.len())?;
             let mut mapping = vec![usize::MAX; count];
             for k in 0..count {
@@ -257,7 +288,12 @@ fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinRe
                     .iter()
                     .position(|s| *s == key)
                     .ok_or_else(invalid)?;
-                require(word(p + 4) == 1 && mapping[dest] == usize::MAX)?;
+                require(mapping[dest] == usize::MAX)?;
+                if internal && key == "IsMultigraph" {
+                    require(word(p + 4) == 2 && word(p + 8) <= 1)?;
+                } else {
+                    require(word(p + 4) == 1)?;
+                }
                 mapping[dest] = word(p + 8);
             }
             return Ok(mapping);
@@ -273,10 +309,7 @@ pub(super) fn resolve(
     mut vars: Vec<(String, MatArray)>,
     e: Endian,
 ) -> BuiltinResult<Vec<(String, MatArray)>> {
-    if !vars
-        .iter()
-        .any(|(_, a)| matches!(a.data, MatData::McosReference { .. }))
-    {
+    if !vars.iter().any(|(_, a)| has_reference(a)) {
         return Ok(vars);
     }
     let mut unnamed = vars.iter().enumerate().filter(|(_, v)| v.0.is_empty());
@@ -294,35 +327,101 @@ pub(super) fn resolve(
     let dir = Directory::parse(&bytes, e)?;
     let mut seen = std::collections::HashSet::new();
     for (_, array) in &mut vars {
-        if let MatData::McosReference {
-            name,
-            object,
-            class,
-        } = array.data
-        {
-            let indices = lookup(dir.metadata, dir.e, object, class, name)?;
-            let mut fields = Vec::new();
-            for index in indices {
-                let framed = dir.payloads.get(index).copied().ok_or_else(invalid)?;
-                require(seen.insert(index))?;
-                let mut input = Fields { bytes: framed, e };
-                if name == "string" {
-                    *array = decode_strings(input.vector(15, MI_UINT64, 8)?, e)?;
-                } else {
-                    let matrix = input.field(MI_MATRIX)?;
-                    let field =
-                        super::arrays::parse_matrix(matrix, e, super::TextEncoding::External)?;
-                    require(field.name.is_empty())?;
-                    fields.push(field.array);
-                }
-            }
-            if name != "string" {
-                array.data = MatData::McosProperties { name, fields };
-            }
-        }
+        resolve_node(array, &dir, &mut seen)?;
     }
     Ok(vars)
 }
+
+fn has_reference(a: &MatArray) -> bool {
+    match &a.data {
+        MatData::McosReference { .. } => true,
+        MatData::Cell { elements } => elements.iter().any(has_reference),
+        MatData::Struct { field_values, .. } => field_values.iter().any(has_reference),
+        _ => false,
+    }
+}
+
+type Seen = std::collections::HashSet<usize>;
+
+fn resolve_node(a: &mut MatArray, dir: &Directory<'_>, seen: &mut Seen) -> BuiltinResult<()> {
+    match &mut a.data {
+        MatData::McosReference {
+            name,
+            object,
+            class,
+        } => {
+            let name = *name;
+            let (object, class) = (*object, *class);
+            if matches!(name, "graph" | "digraph") {
+                a.data = graph::decode(dir, seen, name, object, class)?;
+            } else {
+                let fields = dir.fields(seen, name, object, class)?;
+                if name == "string" {
+                    let [payload]: [MatArray; 1] = fields.try_into().map_err(|_| invalid())?;
+                    *a = payload;
+                } else {
+                    a.data = MatData::McosProperties { name, fields };
+                }
+            }
+        }
+        MatData::Cell { elements: children }
+        | MatData::Struct {
+            field_values: children,
+            ..
+        } => {
+            for child in children {
+                resolve_node(child, dir, seen)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl Directory<'_> {
+    fn field(&self, seen: &mut Seen, index: usize, string: bool) -> BuiltinResult<MatArray> {
+        let framed = self.payloads.get(index).copied().ok_or_else(invalid)?;
+        require(seen.insert(index))?;
+        let mut input = Fields {
+            bytes: framed,
+            e: self.e,
+        };
+        if string {
+            return decode_strings(input.vector(15, MI_UINT64, 8)?, self.e);
+        }
+        let field = super::arrays::parse_matrix(
+            input.field(MI_MATRIX)?,
+            self.e,
+            super::TextEncoding::External,
+        )?;
+        require(field.name.is_empty())?;
+        Ok(field.array)
+    }
+    fn fields(
+        &self,
+        seen: &mut Seen,
+        name: &str,
+        object: u32,
+        class: u32,
+    ) -> BuiltinResult<Vec<MatArray>> {
+        let schema = crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?;
+        let indices = properties(self.metadata, self.e, object, class, name, schema, true)?;
+        let mut fields = Vec::with_capacity(schema.len());
+        if name == "table" && indices.len() == 6 {
+            fields.push(MatArray {
+                class: MatClass::Cell,
+                dims: vec![1, 0],
+                data: MatData::Cell { elements: vec![] },
+            });
+        }
+        for i in indices {
+            fields.push(self.field(seen, i, name == "string")?);
+        }
+        Ok(fields)
+    }
+}
+
+mod graph;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn object_payload_indices(

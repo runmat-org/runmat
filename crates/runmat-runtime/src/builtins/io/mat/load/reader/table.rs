@@ -105,6 +105,14 @@ pub(super) fn restore(
     fields: Vec<MatArray>,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
+    restore_with_endpoints(fields, runtime, None)
+}
+
+pub(super) fn restore_with_endpoints(
+    fields: Vec<MatArray>,
+    runtime: Option<&crate::context::RuntimeContext>,
+    endpoints: Option<MatArray>,
+) -> BuiltinResult<RootedValue> {
     crate::context::host_allocation::require_unbounded_workspace(
         runtime,
         "load",
@@ -114,9 +122,9 @@ pub(super) fn restore(
         fields.try_into().map_err(|_| invalid())?;
     let height = extent(&rows)?;
     let width = extent(&cols)?;
-    let names = labels(names)?;
+    let mut names = labels(names)?;
     let rows = labels(row_names)?;
-    let data = vector(data)?;
+    let mut data = vector(data)?;
     if extent(&ndims)? != 2
         || width != data.len()
         || width != names.len()
@@ -126,11 +134,18 @@ pub(super) fn restore(
         return Err(invalid());
     }
     properties(props)?;
+    if let Some(ends) = endpoints {
+        if ends.dims != [height, 2] || names.iter().any(|n| n == "EndNodes") {
+            return Err(invalid());
+        }
+        names.insert(0, "EndNodes".into());
+        data.insert(0, ends);
+    }
     let columns = data
         .into_iter()
         .map(decoder::mat_array_to_value)
         .collect::<BuiltinResult<Vec<_>>>()?;
-    let result = if width == 0 && rows.is_empty() {
+    let result = if names.is_empty() && rows.is_empty() {
         empty_table_with_rows(height)?
     } else {
         table_from_columns_with_properties(names, columns, (!rows.is_empty()).then_some(rows))?

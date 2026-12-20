@@ -368,6 +368,31 @@ fn restore_mat_array<'a>(
                 name: "categorical",
                 fields,
             } => restore_category_fields(fields, runtime),
+            MatData::McosProperties {
+                name: name @ ("graph" | "digraph"),
+                fields,
+            } => {
+                let [ends, edges, nodes]: [MatArray; 3] = fields
+                    .try_into()
+                    .map_err(|_| load_error("load: invalid graph layout"))?;
+                let table_fields = |table: MatArray| match table.data {
+                    MatData::McosProperties {
+                        name: "table",
+                        fields,
+                    } => Ok(fields),
+                    _ => Err(load_error("load: missing graph properties")),
+                };
+                let edges =
+                    table::restore_with_endpoints(table_fields(edges)?, runtime, Some(ends))?;
+                let nodes = table::restore(table_fields(nodes)?, runtime)?;
+                let args = [edges.value().clone(), nodes.value().clone()];
+                match runtime {
+                    Some(runtime) => {
+                        crate::dispatcher::call_builtin_async_in_context(runtime, name, &args).await
+                    }
+                    None => crate::dispatcher::call_builtin_async(name, &args).await,
+                }
+            }
             MatData::McosProperties { name, fields } => {
                 restore_time_fields(name, fields, runtime, datetime_authority).await
             }
