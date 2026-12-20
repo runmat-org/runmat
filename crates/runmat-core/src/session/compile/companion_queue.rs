@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 pub(super) struct CompanionQueue<'a> {
     by_name: HashMap<&'a str, Vec<usize>>,
     pending: BTreeSet<usize>,
+    pub(super) refreshes_path: bool,
 }
 
 impl<'a> CompanionQueue<'a> {
@@ -13,6 +14,7 @@ impl<'a> CompanionQueue<'a> {
         let mut queue = Self {
             by_name: HashMap::new(),
             pending: BTreeSet::new(),
+            refreshes_path: false,
         };
         for (index, name) in names.enumerate() {
             if primary.is_some() {
@@ -36,6 +38,11 @@ impl<'a> CompanionQueue<'a> {
             return;
         }
         let tokens = runmat_lexer::tokenize_detailed(text);
+        // A live script can refresh the directory inventory before invoking
+        // a sibling. Quoted text and comments are not refresh requests.
+        self.refreshes_path |= tokens
+            .iter()
+            .any(|t| t.token.can_be_identifier() && t.lexeme == "rehash");
         for (i, token) in tokens.iter().enumerate() {
             if !token.token.can_be_identifier() {
                 continue;

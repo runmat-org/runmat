@@ -1029,6 +1029,7 @@ async fn compose_loose_project_async(
             .map(|item| item.qualified_name.as_str()),
         primary_text,
     );
+    let refreshable = !selected_capture && queue.refreshes_path;
     while let Some(index) = queue.next() {
         let source = &source_index.files[index];
         let path = parent.join(&source.source_root).join(&source.relative_path);
@@ -1113,6 +1114,17 @@ async fn compose_loose_project_async(
             if path.parent() == Some(parent) && !source.is_private {
                 out.project_scripts.insert(source.qualified_name.clone());
             }
+            continue;
+        }
+        // A statically composed sibling cannot observe rehash. Resolve
+        // ordinary functions through the session's live source loader in
+        // this case. Class, package and private ownership stays lexical.
+        if refreshable
+            && is_function_source
+            && !is_class_source
+            && !source.is_private
+            && path.parent() == Some(parent)
+        {
             continue;
         }
         let mut body = program.body;
@@ -3075,6 +3087,19 @@ end
             discovered_function_names(&selected),
             HashSet::from(["helper".to_string()])
         );
+        for (text, eager) in [
+            ("rehash path; value = helper(1);", false),
+            ("note = 'rehash'; value = helper(1);", true),
+        ] {
+            let plan = futures::executor::block_on(execution_companions(
+                main.to_str(),
+                runmat_parser::CompatMode::RunMat,
+                None,
+                text,
+            ))
+            .expect("resolve refreshed source");
+            assert_eq!(discovered_function_names(&plan).contains("helper"), eager);
+        }
         assert_eq!(selected.observed_sources.len(), 1);
         assert!(selected
             .source_catalog
