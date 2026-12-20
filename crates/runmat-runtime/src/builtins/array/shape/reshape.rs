@@ -49,6 +49,7 @@ async fn reshape_builtin(
 ) -> crate::BuiltinResult<Value> {
     let labeled = crate::builtins::table::is_categorical_operand(&value);
     if !rest.is_empty()
+        && !super::temporal::supported(&value)
         && issued_half(&value).is_none()
         && ((!labeled && matches!(value, Value::Object(_) | Value::HandleObject(_)))
             || !shape_transform_input_supported(
@@ -87,6 +88,14 @@ async fn reshape_builtin(
         ));
     }
     let runtime = crate::context::legacy::active();
+    if super::temporal::supported(&value) {
+        let (component, metadata) = super::temporal::project(&value, false)?;
+        let tokens = parse_size_arguments(rest.view()).await?;
+        let shape = finalize_dimensions(tokens, component.len())?;
+        return metadata
+            .restore(component.reshape(shape).map_err(reshape_error)?)
+            .await;
+    }
     if labeled {
         return reshape_labeled(value, rest.view(), runtime.as_ref()).await;
     }

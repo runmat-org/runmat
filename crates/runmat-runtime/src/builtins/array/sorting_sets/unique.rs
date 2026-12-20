@@ -179,13 +179,28 @@ async fn evaluate_inner(
     let row = legacy
         && !opts.rows
         && match &value {
+            ref input if crate::builtins::array::shape::temporal::supported(input) => {
+                is_row_vector_shape(
+                    crate::builtins::array::shape::temporal::project(input, false)?
+                        .0
+                        .shape(),
+                )
+            }
             Value::Tensor(t) => is_row_vector_shape(t.shape()),
             Value::ComplexTensor(t) => is_row_vector_shape(t.shape()),
             Value::GpuTensor(t) => is_row_vector_shape(t.shape()),
             Value::LogicalArray(t) => is_row_vector_shape(&t.shape),
             _ => crate::builtins::common::validation::value_shape_2d(&value).0 == 1,
         };
+    use crate::builtins::array::shape::temporal;
     let mut result = match value {
+        ref input if temporal::supported(input) => {
+            let (component, metadata) = temporal::project(input, true)?;
+            let mut result = unique_numeric_from_tensor(component, &opts)?;
+            let values = tensor::value_into_tensor(result.values).map_err(unique_internal_error)?;
+            result.values = metadata.restore(values).await?;
+            Ok(result)
+        }
         Value::SparseTensor(matrix) => sparse::elements(&matrix, &opts, inverse),
         Value::GpuTensor(handle) => unique_gpu(handle, &opts).await,
         Value::Object(object)

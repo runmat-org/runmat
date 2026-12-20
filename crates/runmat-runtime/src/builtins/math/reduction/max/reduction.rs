@@ -7,6 +7,18 @@ pub(super) async fn reduction_max(
     demand: super::extrema_provider::ExtremaDemand,
 ) -> BuiltinResult<super::extrema_provider::ExtremaResult> {
     match value {
+        ref input if crate::builtins::array::shape::temporal::supported(input) => {
+            let (values, metadata) = crate::builtins::array::shape::temporal::project(input, true)?;
+            let eval = reduction_max_host(Value::Tensor(values), &args)?;
+            let tensor = crate::builtins::common::tensor::value_into_tensor(eval.values)
+                .map_err(max_internal_error)?;
+            let result = metadata.restore(tensor).await?;
+            Ok(super::extrema_provider::ExtremaResult::from_pair(
+                demand,
+                result,
+                eval.indices,
+            ))
+        }
         Value::SparseTensor(matrix) => {
             let dims =
                 geometry::resolve_reduction_dims(&[matrix.rows, matrix.cols], &args.selection)?;

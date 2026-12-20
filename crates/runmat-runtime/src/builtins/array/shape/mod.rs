@@ -20,6 +20,7 @@ pub(crate) mod permute;
 pub(crate) mod repelem;
 pub(crate) mod repmat;
 pub(crate) mod reshape;
+pub(crate) mod temporal;
 pub(crate) mod rot90;
 pub(crate) mod shiftdim;
 pub(crate) mod squeeze;

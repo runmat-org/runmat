@@ -55,6 +55,7 @@ pub(super) async fn repmat_builtin(
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     if !rest.is_empty()
+        && !super::temporal::supported(&value)
         && !shape_transform_input_supported(
             &crate::value_fact::value_fact(&value),
             ArrayShapeTransform::Tile,
@@ -87,6 +88,12 @@ pub(super) async fn repmat_builtin(
         return Err(repmat_missing_factors(REPMAT_ERROR_MISSING_FACTORS.message));
     }
     let raw_reps = parse_replication_factors(rest.view()).await?;
+    if super::temporal::supported(&value) {
+        let (component, metadata) = super::temporal::project(&value, false)?;
+        return metadata
+            .restore(repmat_tensor(&component, &raw_reps)?)
+            .await;
+    }
     match value {
         Value::SparseTensor(sparse) => {
             if raw_reps.iter().skip(2).any(|&n| n != 1) {

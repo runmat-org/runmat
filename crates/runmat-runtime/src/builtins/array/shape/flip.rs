@@ -58,6 +58,11 @@ async fn flip_builtin(
     }
     ensure_flip_extensions(rest.view())?;
     let spec = parse_flip_spec(rest.view())?;
+    if super::temporal::supported(&value) {
+        let (component, metadata) = super::temporal::project(&value, false)?;
+        let dims = resolve_dims(&spec, component.shape());
+        return metadata.restore(flip_tensor(component, &dims)?).await;
+    }
     match value {
         Value::Object(object)
             if crate::builtins::table::categorical_label_view(&object).is_ok() =>
