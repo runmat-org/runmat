@@ -77,6 +77,15 @@ async fn value(
     contract: &contract::BinaryContract,
 ) -> BuiltinResult<RootedValue> {
     enforce_extensions(&lhs, &rhs, contract)?;
+    if let (Value::SparseTensor(a), Value::SparseTensor(b)) = (&lhs, &rhs) {
+        let value = crate::builtins::math::elementwise::sparse::logical_pair(
+            a,
+            b,
+            contract.name,
+            |x, y| evaluate::apply(operation, x, y),
+        )?;
+        return RootedValue::new(value).map_err(|error| error.into_runtime_error());
+    }
     let output_source = provider::select_binary_source([&lhs, &rhs], contract.name)?;
     let shape = broadcast_shapes(
         contract.name,

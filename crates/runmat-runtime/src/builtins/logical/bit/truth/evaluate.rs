@@ -18,11 +18,7 @@ pub(super) fn binary(
         .map(|linear| {
             let left = expanded_bit(left, &left_strides, shape, linear);
             let right = expanded_bit(right, &right_strides, shape, linear);
-            u8::from(match operation {
-                LogicalBinaryOperator::And => left && right,
-                LogicalBinaryOperator::Or => left || right,
-                LogicalBinaryOperator::Xor => left ^ right,
-            })
+            u8::from(apply(operation, left, right))
         })
         .collect()
 }
@@ -38,4 +34,12 @@ fn expanded_bit(
     }
     let index = broadcast_index(linear, output_shape, &buffer.shape, strides);
     buffer.data.get(index).is_some_and(|bit| *bit != 0)
+}
+
+pub(super) fn apply(operation: LogicalBinaryOperator, left: bool, right: bool) -> bool {
+    match operation {
+        LogicalBinaryOperator::And => left && right,
+        LogicalBinaryOperator::Or => left || right,
+        LogicalBinaryOperator::Xor => left ^ right,
+    }
 }

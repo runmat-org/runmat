@@ -85,6 +85,7 @@ pub(super) fn into_value(
 
 pub(super) fn is_complex(value: &Value) -> bool {
     match value {
+        Value::SparseTensor(s) => s.is_complex(),
         Value::Complex(_, _) | Value::ComplexTensor(_) => true,
         Value::GpuTensor(handle) => {
             runmat_accelerate_api::handle_storage(handle)

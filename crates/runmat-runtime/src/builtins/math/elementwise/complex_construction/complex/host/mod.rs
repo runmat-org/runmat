@@ -17,11 +17,20 @@ pub(super) use shape::{compatible as compatible_shape, compatible_shapes};
 pub(super) fn unary(value: Value) -> BuiltinResult<Value> {
     match value {
         Value::Complex(_, _) | Value::ComplexTensor(_) => Ok(value),
+        Value::SparseTensor(ref s) if s.is_complex() => Ok(value),
+        Value::SparseTensor(s) => {
+            crate::builtins::math::elementwise::sparse::complex_parts(&s, None)
+        }
         other => lift_real(from_value(other)?),
     }
 }
 
 pub(super) fn binary(real: Value, imaginary: Value) -> BuiltinResult<Value> {
+    if let (Value::SparseTensor(a), Value::SparseTensor(b)) = (&real, &imaginary) {
+        if !a.is_complex() && !b.is_complex() {
+            return crate::builtins::math::elementwise::sparse::complex_parts(a, Some(b));
+        }
+    }
     compose(&from_value(real)?, &from_value(imaginary)?)
 }
 

@@ -497,6 +497,66 @@ fn sparse_sparse_union(
     )
 }
 
+pub(crate) fn logical_pair(
+    lhs: &SparseTensor,
+    rhs: &SparseTensor,
+    builtin: &'static str,
+    combine: impl Fn(bool, bool) -> bool,
+) -> BuiltinResult<Value> {
+    if lhs.shape() != rhs.shape() {
+        return Err(shape_error(
+            builtin,
+            "sparse logical operands require equal sizes",
+        ));
+    }
+    let bits = |s: &SparseTensor| -> BuiltinResult<Vec<bool>> {
+        Ok(stored_pairs(s, builtin)?
+            .into_iter()
+            .map(|v| v != (0., 0.))
+            .collect())
+    };
+    let (ptr, idx, _) = merge_columns(lhs, rhs, &bits(lhs)?, &bits(rhs)?, combine);
+    SparseTensor::new_logical(lhs.rows, lhs.cols, ptr, idx)
+        .map(Value::SparseTensor)
+        .map_err(|e| map_internal_error(builtin, e))
+}
+
+pub(crate) fn complex_parts(
+    real: &SparseTensor,
+    imaginary: Option<&SparseTensor>,
+) -> BuiltinResult<Value> {
+    let dtype = sparse_floating_dtype(real.numeric_dtype());
+    let values = stored_pairs(real, "complex")?;
+    let Some(im) = imaginary else {
+        return complex_csc(
+            real,
+            real.col_ptrs.to_vec(),
+            real.row_indices.to_vec(),
+            values,
+            dtype,
+            "complex",
+        );
+    };
+    if real.shape() != im.shape() {
+        return Err(shape_error(
+            "complex",
+            "sparse real and imaginary parts require equal sizes",
+        ));
+    }
+    let (ptr, idx, data) =
+        merge_columns(real, im, &values, &stored_pairs(im, "complex")?, |x, y| {
+            (x.0, y.0)
+        });
+    complex_csc(
+        real,
+        ptr,
+        idx,
+        data,
+        combined_floating_dtype(dtype, sparse_floating_dtype(im.numeric_dtype())),
+        "complex",
+    )
+}
+
 fn merge_columns<T: Default + Copy + PartialEq>(
     lhs: &SparseTensor,
     rhs: &SparseTensor,
@@ -1765,6 +1825,18 @@ mod tests {
 
     #[test]
     fn sparse_sparse_subtraction_drops_cancellations() {
+        let a = sparse_a();
+        let mask = expect_sparse(logical_pair(&a, &a, "xor", |x, y| x ^ y).unwrap());
+        assert!(mask.is_logical());
+        assert_eq!(mask.nnz(), 0);
+        let z = expect_sparse(complex_parts(&a, Some(&a)).unwrap());
+        assert_eq!(
+            z.materialize_complex_f64().unwrap(),
+            a.materialize_f64()
+                .into_iter()
+                .map(|x| (x, x))
+                .collect::<Vec<_>>()
+        );
         let result = expect_sparse(
             sparse_binary(
                 &Value::SparseTensor(sparse_a()),
