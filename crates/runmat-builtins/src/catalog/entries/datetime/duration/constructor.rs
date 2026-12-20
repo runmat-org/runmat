@@ -64,15 +64,47 @@ const HMSM: [BuiltinParamDescriptor; 4] = [
     component("seconds", "Seconds."),
     component("milliseconds", "Milliseconds."),
 ];
+const TIME_TEXT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "TimeStrings",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Character vector, cell array of character vectors or string array of elapsed times.",
+};
 const VARARGS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "args",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Numeric components followed by an optional Format name-value pair.",
+    description: "Numeric components or elapsed time text followed by format options.",
 }];
 pub const DURATION_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "t = duration(TimeStrings)",
+            inputs: &[TIME_TEXT],
+            outputs: &OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = duration(TimeStrings, 'InputFormat', infmt)",
+            inputs: &[
+                TIME_TEXT,
+                BuiltinParamDescriptor {
+                    name: "InputFormat",
+                    ty: BuiltinParamType::StringScalar,
+                    description: "InputFormat option name.",
+                    ..TIME_TEXT
+                },
+                BuiltinParamDescriptor {
+                    name: "infmt",
+                    ty: BuiltinParamType::StringScalar,
+                    description: "Elapsed time fields and fractional precision.",
+                    ..TIME_TEXT
+                },
+            ],
+            outputs: &OUT,
+        },
         BuiltinSignatureDescriptor {
             label: "t = duration(X)",
             inputs: &X,
@@ -135,7 +167,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection { heading: "Numeric construction", paragraphs: &[
             "All eight fixed-width integer classes and logical values are accepted in component forms, with conversion at the binary64 day-count boundary. Scalar components expand to the shape of non-scalars; non-scalars must have identical shape. Empty and N-D shapes are retained. NaN and positive/negative infinity components remain nonfinite elapsed values and render as NaN, Inf, and -Inf.",
-            "An N-by-3 matrix makes an N-by-1 array. The one- and two-component conveniences are RunMat-only forms. Text parsing forms are not implemented. Supported display formats are hh:mm:ss, hh:mm, mm:ss, s, and ss.",
+            "An N-by-3 matrix makes an N-by-1 array. The one- and two-component conveniences are RunMat-only forms. For elapsed time text, use hh:mm:ss or dd:hh:mm:ss. Use InputFormat to distinguish hh:mm from mm:ss. A leading minus applies to the entire interval. Supported display formats are hh:mm:ss, hh:mm, mm:ss, s, and ss.",
         ]},
         BuiltinDocumentationSection { heading: "Methods and placement", paragraphs: &[
             "The host object stores a day-count tensor and Format property. Parentheses indexing preserves the duration class; Format can be assigned without changing elapsed values. Comparisons and plus/minus are elementwise; a numeric operand denotes fixed 24-hour days. Duration plus datetime shifts the datetime. Calendar-relative months belong to calendarDuration, not duration.",
@@ -157,7 +189,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationFaq { question: "Can I add duration to datetime?", answer: "Yes. The result is a datetime shifted by the fixed elapsed time." },
     ],
     links: &[BuiltinDocumentationLink { label: "MATLAB duration reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/duration.html") }, BuiltinDocumentationLink { label: "datetime", target: BuiltinDocumentationLinkTarget::Builtin("datetime") }, BuiltinDocumentationLink { label: "calendarDuration", target: BuiltinDocumentationLinkTarget::Builtin("calendarDuration") }, BuiltinDocumentationLink { label: "string", target: BuiltinDocumentationLinkTarget::Builtin("string") }, BuiltinDocumentationLink { label: "char", target: BuiltinDocumentationLinkTarget::Builtin("char") }, BuiltinDocumentationLink { label: "disp", target: BuiltinDocumentationLinkTarget::Builtin("disp") }, SOURCE],
-    media: &[], evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: TESTS, notes: &["Text construction and some documented MATLAB formats and distributed/tall forms remain unsupported."] },
+    media: &[], evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: TESTS, notes: &["Some display formats and distributed or tall forms remain unsupported."] },
     introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
@@ -177,7 +209,16 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             }
             break;
         };
-        if option != "format" {
+        if option != "format"
+            && !(option == "inputformat"
+                && matches!(
+                    request.arguments[0].kind,
+                    ValueKindFact::Unknown
+                        | ValueKindFact::String
+                        | ValueKindFact::Character
+                        | ValueKindFact::Cell(_)
+                ))
+        {
             diagnostics.push(argument_error(
                 "RM-DURATION-OPTION",
                 format!("unsupported duration option '{option}'"),
@@ -204,6 +245,28 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             "duration expects a three-column matrix or numeric components",
             0,
         ));
+    }
+    if count == 1 {
+        let input = &request.arguments[0];
+        match input.kind {
+            ValueKindFact::Character => {
+                return finish_fixed(
+                    entry,
+                    request,
+                    facts::duration(ShapeFact::Scalar),
+                    diagnostics,
+                )
+            }
+            ValueKindFact::String | ValueKindFact::Cell(_) => {
+                return finish_fixed(
+                    entry,
+                    request,
+                    facts::duration(input.shape.clone()),
+                    diagnostics,
+                )
+            }
+            _ => {}
+        }
     }
     let mut shape = ShapeFact::Scalar;
     if count == 1 {

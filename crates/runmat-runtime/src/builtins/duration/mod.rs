@@ -4,6 +4,7 @@ mod error;
 mod metadata;
 mod model;
 mod prelude;
+mod text;
 
 pub(crate) use display::DurationTextView;
 pub use display::{

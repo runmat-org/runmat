@@ -109,6 +109,12 @@ pub(super) async fn duration_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    if matches!(
+        args.first(),
+        Some(Value::String(_) | Value::StringArray(_) | Value::CharArray(_) | Value::Cell(_))
+    ) {
+        return super::text::from_text(runtime.as_ref(), args.view());
+    }
     let (raw_positional_end, _) = parse_trailing_format(args.view())?;
     let raw_positional = args.view().range(..raw_positional_end)?;
     if !(1..=4).contains(&raw_positional.len())

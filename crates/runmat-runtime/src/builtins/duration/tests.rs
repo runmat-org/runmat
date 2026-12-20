@@ -173,12 +173,28 @@ fn typed_duration_diagnostics_preserve_messages_and_context() {
         None,
         vec![Value::String("bad".into())],
     ))
-    .expect_err("text is not a numeric duration component");
+    .expect_err("invalid elapsed time");
     assert_eq!(
         invalid.identifier(),
         Some(DurationErrorKind::InvalidArgument.identifier())
     );
-    assert!(invalid.message().contains("expected a numeric"));
+    assert!(invalid.message().contains("expected elapsed time"));
+    for (text, fmt, seconds) in [
+        ("-2:01:02:03.250", "dd:hh:mm:ss.SSS", -176523.25),
+        ("25:10", "hh:mm", 90600.0),
+        ("25:10", "mm:ss", 1510.0),
+    ] {
+        let duration = run_duration(vec![
+            Value::from(text),
+            Value::from("InputFormat"),
+            Value::from(fmt),
+        ]);
+        let Value::Num(actual) = futures::executor::block_on(seconds_builtin(duration)).unwrap()
+        else {
+            panic!("expected scalar seconds")
+        };
+        assert!((actual - seconds).abs() < 1e-9);
+    }
 
     let invalid_format = futures::executor::block_on(duration_builtin_source(
         None,
