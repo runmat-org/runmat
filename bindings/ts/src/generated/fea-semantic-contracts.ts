@@ -1860,6 +1860,16 @@ export type FieldLocation = "node"
   | "mode"
   | "global";
 
+export interface FluidSettings {
+  turbulence: FluidTurbulence | null;
+}
+
+export interface FluidTurbulence {
+  model: TurbulenceModel;
+  inlet_intensity: number;
+  inlet_length_scale: InletLengthScale;
+}
+
 export interface Force {
   newtons: number;
 }
@@ -2373,6 +2383,14 @@ export type InitialValue<Q> = { uniform: Q }
   approach: SignalSampleApproach;
 } }
   | { field_artifact: InitialFieldArtifactRef };
+
+export type InletLengthScale = { length: {
+  metres: number;
+} }
+  | { hydraulic_diameter: {
+  metres: number;
+} }
+  | "inlet_area";
 
 export interface InverseTemperature {
   per_kelvin: number;
@@ -3002,7 +3020,8 @@ export type ProcedureSettings = "none"
   | { structural_random_response: StructuralRandomResponseSettings }
   | { structural_nonlinear: StructuralNonlinearSettings }
   | { structural_modal_basis: StructuralModalBasisSettings }
-  | { structural_modal_frequency: StructuralModalFrequencySettings };
+  | { structural_modal_frequency: StructuralModalFrequencySettings }
+  | { fluid: FluidSettings };
 
 export interface ProcedureStep {
   step_id: ProcedureStepId;
@@ -3932,6 +3951,8 @@ export interface TubularBeamSection {
 export interface TurbulenceIntensity {
   ratio: number;
 }
+
+export type TurbulenceModel = "komega_sst";
 
 export type UnavailableEvidencePolicy = "fail"
   | "mark_indeterminate";

@@ -450,6 +450,7 @@ export interface FeaCanonicalFluidPolicy {
 export interface FeaConvectionScheme {
   limiter: FeaConvectionLimiter;
   blend_continuation: FeaBlendContinuation | null;
+  limiter_freeze_orders?: number;
 }
 
 export interface FeaBlendContinuation {
