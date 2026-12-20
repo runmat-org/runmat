@@ -180,6 +180,15 @@ pub(crate) mod tests {
         ] {
             let out = vertcat_builtin(vec![cells(a.0, a.1), cells(b.0, b.1)]).unwrap();
             assert_eq!(out.value(), &cells(expected.0, expected.1));
+            let empty =
+                |(rows, cols)| Value::Tensor(Tensor::new(vec![], vec![rows, cols]).unwrap());
+            let inputs = vec![empty(a), empty(b)];
+            let actual = vertcat_builtin(inputs.clone()).unwrap();
+            assert_eq!(actual.value(), &empty(expected));
+            assert_eq!(
+                super::concatenate_host_values(inputs).unwrap(),
+                empty(expected)
+            );
         }
 
         let empty = Tensor::new(Vec::new(), vec![0, 0]).expect("empty");

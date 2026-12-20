@@ -1248,8 +1248,18 @@ async fn cat_gpu_values(
         .iter()
         .any(|handle| runmat_accelerate_api::handle_integer_type(handle).is_some());
     let has_empty_handle = handles.iter().any(|handle| handle.shape().contains(&0));
-    let has_nonempty_handle = handles.iter().any(|handle| !handle.shape().contains(&0));
-    let must_apply_runtime_empty_omission = has_empty_handle && has_nonempty_handle;
+    // Empty operands require runtime omission or all-empty shape resolution.
+    let must_apply_runtime_empty_omission = has_empty_handle
+        && handles.iter().any(|h| {
+            let shape = h.shape();
+            let reference = handles[0].shape();
+            !shape.contains(&0)
+                || (0..reference.len().max(shape.len())).any(|axis| {
+                    axis != dim_zero
+                        && reference.get(axis).copied().unwrap_or(1)
+                            != shape.get(axis).copied().unwrap_or(1)
+                })
+        });
 
     // A provider may decline before effects, but an attempted execution may
     // not be replayed through gathering after allocation or submission.
@@ -1480,6 +1490,9 @@ fn concat_column_major_with_neutral<T: Clone, S: AsRef<[usize]>>(
         let reference = active_shapes[0][axis];
         for (idx, shape) in active_shapes.iter().enumerate().skip(1) {
             if shape[axis] != reference {
+                if !has_non_neutral {
+                    return Ok((Vec::new(), vec![0, 0]));
+                }
                 return Err(crate::runtime_error::matlab_error(cat_err(format!(
                     "{context}: dimension {} mismatch between input 1 (size {}) and input {} (size {})",
                     axis + 1,
@@ -2311,9 +2324,22 @@ pub(crate) mod tests {
             Tensor::new_integer(IntegerStorage::U8(Vec::new()), vec![0, 3]).expect("right empty");
         let result = cat_builtin(
             Value::Int(IntValue::I32(2)),
-            vec![Value::Tensor(left), Value::Tensor(right)],
+            vec![Value::Tensor(left.clone()), Value::Tensor(right.clone())],
         )
         .expect("all-empty concatenation");
+        let incompatible = cat_builtin(
+            Value::Num(1.),
+            vec![Value::Tensor(left), Value::Tensor(right)],
+        )
+        .unwrap();
+        let Value::Tensor(empty) = incompatible else {
+            panic!("expected tensor")
+        };
+        assert_eq!(empty.shape(), &[0, 0]);
+        assert_eq!(
+            empty.integer_storage(),
+            Some(&IntegerStorage::I16(Vec::new()))
+        );
 
         let Value::Tensor(output) = result else {
             panic!("expected tensor");

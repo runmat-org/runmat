@@ -171,11 +171,46 @@ fn convert_scalar(
     }
 }
 
+fn incompatible_empty_shapes(
+    values: FunctionArgumentView<'_>,
+    rank: usize,
+    dim: usize,
+    size: fn(&Value, usize) -> BuiltinResult<usize>,
+) -> BuiltinResult<bool> {
+    let Some(first) = values.first() else {
+        return Ok(false);
+    };
+    for axis in (0..rank).filter(|&a| a != dim) {
+        let expected = size(first, axis)?;
+        for value in values.iter().skip(1) {
+            if size(value, axis)? != expected {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 struct CatGeometry {
+    collapsed: bool,
     rank: usize,
     output_rank: usize,
     len: usize,
     has_nonempty: bool,
+}
+
+impl CatGeometry {
+    fn extent_at(
+        &self,
+        values: FunctionArgumentView<'_>,
+        axis: usize,
+        dim: usize,
+    ) -> BuiltinResult<usize> {
+        if self.collapsed {
+            return Ok(usize::from(axis >= 2));
+        }
+        output_extent(values, axis, dim, self.has_nonempty)
+    }
 }
 
 fn inspect_geometry(
@@ -191,9 +226,12 @@ fn inspect_geometry(
         has_nonempty |= !shape.contains(&0);
         rank = rank.max(shape.len());
     }
-    let mut has_zero = false;
-    for axis in 0..rank {
-        has_zero |= output_extent(values, axis, dim_zero, has_nonempty)? == 0;
+    let collapsed = !has_nonempty && incompatible_empty_shapes(values, rank, dim_zero, extent)?;
+    let mut has_zero = collapsed;
+    if !collapsed {
+        for axis in 0..rank {
+            has_zero |= output_extent(values, axis, dim_zero, has_nonempty)? == 0;
+        }
     }
     let mut len = 1usize;
     if has_zero {
@@ -219,6 +257,15 @@ fn inspect_geometry(
             ));
         }
     }
+    if collapsed {
+        return Ok(CatGeometry {
+            rank: rank.max(2),
+            output_rank: 2,
+            len: 0,
+            has_nonempty,
+            collapsed,
+        });
+    }
     let minimum_rank = (dim_zero + 1).max(2).min(rank);
     let mut output_rank = minimum_rank;
     for axis in minimum_rank..rank {
@@ -227,6 +274,7 @@ fn inspect_geometry(
         }
     }
     Ok(CatGeometry {
+        collapsed,
         rank,
         output_rank,
         len,
@@ -337,7 +385,7 @@ fn concatenate_objects(
     .map_err(allocation)?;
     let mut assemble = |shape: &mut [usize]| -> BuiltinResult<Value> {
         for (axis, extent) in shape.iter_mut().enumerate() {
-            *extent = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
+            *extent = geometry.extent_at(values, axis, dim_zero)?;
         }
         let mut output = ObjectArrayConstruction::new(
             runtime,
@@ -411,7 +459,7 @@ pub(super) fn numeric_captured(
         .temporary_typed::<usize>(context, geometry.rank)
         .map_err(|cause| admission_error(context, cause))?;
     for axis in 0..geometry.rank {
-        shape.as_mut_slice()[axis] = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
+        shape.as_mut_slice()[axis] = geometry.extent_at(values, axis, dim_zero)?;
     }
     let mut output = receipt
         .exact_output_tensor(context, dtype, &shape.as_slice()[..geometry.output_rank])
@@ -477,7 +525,7 @@ pub(super) fn logical_captured(
         .temporary_typed::<usize>(context, geometry.rank)
         .map_err(|cause| admission_error(context, cause))?;
     for axis in 0..geometry.rank {
-        shape.as_mut_slice()[axis] = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
+        shape.as_mut_slice()[axis] = geometry.extent_at(values, axis, dim_zero)?;
     }
     let mut output = receipt
         .with_output_allocation(context, |permit| {

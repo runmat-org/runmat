@@ -186,9 +186,12 @@ pub(in super::super) fn character(
             }
         }
     }
-    let mut has_zero = false;
-    for axis in 0..rank {
-        has_zero |= output_extent(values, axis, dim, rank, has_nonempty)? == 0;
+    let collapsed = !has_nonempty && incompatible_empty_shapes(values, rank, dim, source_extent)?;
+    let mut has_zero = collapsed;
+    if !collapsed {
+        for axis in 0..rank {
+            has_zero |= output_extent(values, axis, dim, rank, has_nonempty)? == 0;
+        }
     }
     let mut count: usize = if has_zero { 0 } else { 1 };
     if !has_zero {
@@ -199,10 +202,12 @@ pub(in super::super) fn character(
         }
     }
     let minimum_rank = rank.min((dim + 1).max(2));
-    let mut output_rank = minimum_rank;
-    for axis in minimum_rank..rank {
-        if output_extent(values, axis, dim, rank, has_nonempty)? != 1 {
-            output_rank = axis + 1;
+    let mut output_rank = if collapsed { 2 } else { minimum_rank };
+    if !collapsed {
+        for axis in minimum_rank..rank {
+            if output_extent(values, axis, dim, rank, has_nonempty)? != 1 {
+                output_rank = axis + 1;
+            }
         }
     }
     let final_rank = output_rank.max(2);
@@ -212,7 +217,9 @@ pub(in super::super) fn character(
         count,
         0,
         |axis| {
-            if rank == 1 {
+            if collapsed {
+                Ok(0)
+            } else if rank == 1 {
                 Ok(if axis == 0 {
                     1
                 } else {
@@ -223,6 +230,9 @@ pub(in super::super) fn character(
             }
         },
         |data, shape, receipt| {
+            if collapsed {
+                return Ok(());
+            }
             let inner = if dim == 0 {
                 1
             } else {
