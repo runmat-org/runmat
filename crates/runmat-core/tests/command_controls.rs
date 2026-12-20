@@ -106,7 +106,10 @@ fn run_invalid_pcode_reports_pcode_identifier() {
     std::fs::write(temp.path().join("protectedFn.p"), [0xff, 0, 0x80]).unwrap();
     let call =
         runmat_core::execute_text_request_for_testing(&mut engine, "protectedFn(1)").unwrap();
-    let error = call.error.expect("the .p file must take precedence");
+    let error = call
+        .error
+        .as_ref()
+        .expect("the .p file must take precedence");
     assert_eq!(error.identifier(), Some("RunMat:pcode:InvalidPcode"));
     assert!(error.to_string().contains("Unsupported P-code format"));
     std::fs::remove_file(temp.path().join("protectedFn.p")).unwrap();
