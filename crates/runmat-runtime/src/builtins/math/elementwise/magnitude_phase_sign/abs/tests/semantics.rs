@@ -126,6 +126,20 @@ fn abs_preserves_all_typed_integer_array_classes_exactly() {
 
 #[test]
 fn abs_sparse_preserves_floating_class_structure_and_exact_integer_extension() {
+    let z = SparseTensor::new_complex(
+        100_000,
+        2,
+        vec![0, 1, 2],
+        vec![2, 99_999],
+        vec![(3., -4.), (0., 2.)],
+    )
+    .unwrap();
+    let Value::SparseTensor(magnitudes) = abs_builtin(Value::SparseTensor(z)).unwrap() else {
+        panic!("expected sparse magnitudes")
+    };
+    assert_eq!(magnitudes.as_f64_slice(), Some(&[5., 2.][..]));
+    assert_eq!(magnitudes.row_indices, vec![2, 99_999]);
+
     let double =
         SparseTensor::new(3, 2, vec![0, 2, 3], vec![0, 2, 1], vec![-2.5, 0.0, -4.0]).unwrap();
     let Value::SparseTensor(double) =

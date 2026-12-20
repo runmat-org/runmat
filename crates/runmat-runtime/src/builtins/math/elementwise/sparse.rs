@@ -986,6 +986,56 @@ fn apply_complex_real_op(lhs: (f64, f64), rhs: f64, op: SparseBinaryOp) -> (f64,
     }
 }
 
+/// Apply a zero-preserving operation to the stored entries only. Drop
+/// entries that become zero, including pure imaginary values projected to real.
+pub(crate) fn map_sparse_components(
+    source: &SparseTensor,
+    builtin: &'static str,
+    complex: bool,
+    map: impl Fn(f64, f64) -> (f64, f64),
+) -> BuiltinResult<Value> {
+    if !source.is_complex() {
+        return map_sparse_real_values(source, builtin, |v| Ok(map(v, 0.).0));
+    }
+    let mut pointers = Vec::with_capacity(source.cols + 1);
+    let mut indices = Vec::with_capacity(source.nnz());
+    let mut values = Vec::with_capacity(source.nnz());
+    pointers.push(0);
+    for col in 0..source.cols {
+        for k in source.col_ptrs[col]..source.col_ptrs[col + 1] {
+            let runmat_value::ComplexElement(re, im) = source
+                .complex_value_at(k)
+                .ok_or_else(|| map_internal_error(builtin, "missing complex sparse entry"))?;
+            let (mut x, mut y) = map(re, im);
+            if source.numeric_dtype() == Some(NumericDType::F32) {
+                x = f64::from(x as f32);
+                y = f64::from(y as f32);
+            }
+            if x != 0. || y != 0. {
+                values.push((x, y));
+                indices.push(source.row_indices[k]);
+            }
+        }
+        pointers.push(values.len());
+    }
+    if complex {
+        source
+            .new_complex_like(source.rows, source.cols, pointers, indices, values)
+            .map(Value::SparseTensor)
+            .map_err(|err| map_internal_error(builtin, err))
+    } else {
+        sparse_from_f64_values(
+            source.rows,
+            source.cols,
+            pointers,
+            indices,
+            values.into_iter().map(|(x, _)| x).collect(),
+            sparse_floating_dtype(source.numeric_dtype()),
+            builtin,
+        )
+    }
+}
+
 /// Apply a real scalar operation to a sparse matrix while preserving sparse
 /// storage exactly when the implicit zero remains zero. Operations such as a
 /// bit complement, whose zero maps to a nonzero value, intentionally return a

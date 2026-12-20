@@ -144,6 +144,22 @@ async fn floor_table(object: ObjectInstance) -> BuiltinResult<RootedValue> {
 
 fn floor_host_value(value: Value) -> BuiltinResult<Value> {
     match value {
+        Value::SparseTensor(s)
+            if !matches!(
+                s.numeric_dtype(),
+                Some(runmat_value::NumericDType::F64 | runmat_value::NumericDType::F32) | None
+            ) =>
+        {
+            Ok(Value::SparseTensor(s))
+        }
+        Value::SparseTensor(s) => {
+            crate::builtins::math::elementwise::sparse::map_sparse_components(
+                &s,
+                "floor",
+                true,
+                |x, y| (x.floor(), y.floor()),
+            )
+        }
         Value::Complex(re, im) => Ok(Value::Complex(
             apply_floor_scalar(re),
             apply_floor_scalar(im),

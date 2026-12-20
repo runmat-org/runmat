@@ -7,6 +7,25 @@ use super::ProjectionKind;
 
 pub(super) fn execute(kind: ProjectionKind, value: Value) -> BuiltinResult<Value> {
     match value {
+        Value::SparseTensor(s) => match kind {
+            ProjectionKind::Real if !s.is_complex() => Ok(Value::SparseTensor(s)),
+            ProjectionKind::Real => {
+                crate::builtins::math::elementwise::sparse::map_sparse_components(
+                    &s,
+                    "real",
+                    false,
+                    |x, _| (x, 0.),
+                )
+            }
+            ProjectionKind::Imaginary => {
+                crate::builtins::math::elementwise::sparse::map_sparse_components(
+                    &s,
+                    "imag",
+                    false,
+                    |_, y| (y, 0.),
+                )
+            }
+        },
         Value::Complex(real, imaginary) => Ok(Value::Num(match kind {
             ProjectionKind::Real => real,
             ProjectionKind::Imaginary => imaginary,

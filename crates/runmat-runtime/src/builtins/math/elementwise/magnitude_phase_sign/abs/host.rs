@@ -37,6 +37,14 @@ pub(super) fn abs_tensor(tensor: Tensor) -> BuiltinResult<Tensor> {
 }
 
 pub(super) fn abs_sparse_tensor(sparse: SparseTensor) -> BuiltinResult<Value> {
+    if sparse.is_complex() {
+        return crate::builtins::math::elementwise::sparse::map_sparse_components(
+            &sparse,
+            "abs",
+            false,
+            |x, y| (complex_magnitude(x, y), 0.),
+        );
+    }
     let rows = sparse.rows;
     let cols = sparse.cols;
     let col_ptrs = sparse.col_ptrs.clone();

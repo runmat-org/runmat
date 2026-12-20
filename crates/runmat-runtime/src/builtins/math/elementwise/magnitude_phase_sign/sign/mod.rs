@@ -31,6 +31,22 @@ async fn sign_builtin(value: Value) -> BuiltinResult<Value> {
     OPERATION.reject_complex_integer(&value)?;
     match value {
         Value::GpuTensor(handle) => provider::evaluate(handle).await,
+        Value::SparseTensor(s) if s.is_complex() => {
+            crate::builtins::math::elementwise::sparse::map_sparse_components(
+                &s,
+                "sign",
+                true,
+                host::sign_complex,
+            )
+        }
+        Value::SparseTensor(s) => {
+            crate::builtins::math::elementwise::sparse::map_sparse_components(
+                &s,
+                "sign",
+                false,
+                |x, _| (host::sign_real_scalar(x), 0.),
+            )
+        }
         Value::Int(value) => Ok(Value::Int(host::sign_integer_scalar(value))),
         Value::Complex(re, im) => {
             let (re_out, im_out) = host::sign_complex(re, im);

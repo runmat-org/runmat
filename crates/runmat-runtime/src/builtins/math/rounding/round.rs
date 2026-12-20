@@ -211,6 +211,22 @@ async fn round_value(value: Value, strategy: RoundStrategy) -> BuiltinResult<Roo
 
 fn round_host_value(value: Value, strategy: RoundStrategy) -> BuiltinResult<Value> {
     match value {
+        Value::SparseTensor(s)
+            if !matches!(
+                s.numeric_dtype(),
+                Some(runmat_value::NumericDType::F64 | runmat_value::NumericDType::F32) | None
+            ) =>
+        {
+            Ok(Value::SparseTensor(s))
+        }
+        Value::SparseTensor(s) => {
+            crate::builtins::math::elementwise::sparse::map_sparse_components(
+                &s,
+                "round",
+                true,
+                |x, y| (round_scalar(x, strategy), round_scalar(y, strategy)),
+            )
+        }
         Value::Complex(re, im) => Ok(Value::Complex(
             round_scalar(re, strategy),
             round_scalar(im, strategy),

@@ -9,6 +9,15 @@ use super::{builtin_error_with_detail, CONJ_ERROR_INTERNAL, CONJ_ERROR_INVALID_I
 
 pub(crate) fn execute(value: Value) -> BuiltinResult<Value> {
     match value {
+        Value::SparseTensor(s) if !s.is_complex() => Ok(Value::SparseTensor(s)),
+        Value::SparseTensor(s) => {
+            crate::builtins::math::elementwise::sparse::map_sparse_components(
+                &s,
+                "conj",
+                true,
+                |x, y| (x, -y),
+            )
+        }
         Value::Complex(real, imaginary) => Ok(Value::Complex(real, -imaginary)),
         Value::ComplexTensor(tensor) => conjugate_complex_tensor(tensor),
         Value::CharArray(chars) => conjugate_chars(chars),
