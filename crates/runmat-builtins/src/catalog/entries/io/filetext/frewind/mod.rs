@@ -1,6 +1,9 @@
 use crate::*;
 use runmat_types::{CapabilityRequirement, EffectKind, ExecutionStackRequirement};
 
+#[path = "../fseek.rs"]
+mod fseek;
+pub use fseek::FSEEK_CATALOG_ENTRY;
 mod contract;
 mod documentation;
 mod inference;
@@ -57,4 +60,4 @@ pub const FREWIND_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&FREWIND_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&FREWIND_CATALOG_ENTRY, &FSEEK_CATALOG_ENTRY];

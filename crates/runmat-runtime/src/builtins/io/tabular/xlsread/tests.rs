@@ -325,6 +325,16 @@ fn xlsread_accepts_sheet_and_range() {
     let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("xlsread_sheet_range");
     write_minimal_xlsx(&path);
+    let names = futures::executor::block_on(sheetnames_builtin(
+        None,
+        Value::from(path.to_string_lossy().to_string()),
+    ))
+    .unwrap();
+    let Value::StringArray(names) = names else {
+        panic!("expected string column")
+    };
+    assert_eq!(names.shape(), &[1, 1]);
+    assert_eq!(names.data()[0].as_str(), Some("Data"));
     let value = direct_xlsread(&path, vec![Value::from("Data"), Value::from("B2:B3")], None);
     match value {
         Value::Tensor(tensor) => {

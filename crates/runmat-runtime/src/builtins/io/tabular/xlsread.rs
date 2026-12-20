@@ -105,6 +105,36 @@ async fn xlsread_builtin(
     result.into_requested_value(outputs)
 }
 
+#[runtime_builtin(
+    name = "sheetnames",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::tabular::xlsread"
+)]
+async fn sheetnames_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    filename: Value,
+) -> crate::BuiltinResult<Value> {
+    let error = |message: String| {
+        build_runtime_error(format!("sheetnames: {message}"))
+            .with_builtin("sheetnames")
+            .with_identifier("RunMat:sheetnames:ReadFailed")
+            .build()
+    };
+    let resolved = resolve_path(&filename, home_directory().as_deref())
+        .map_err(|_| error("expected a nonempty filename".to_string()))?;
+    let owner = TabularFsOwner::capture(Some(&resolved)).map_err(|e| error(e.to_string()))?;
+    let selected = owner.path(resolved).map_err(|e| error(e.to_string()))?;
+    let mut cooperation = TabularCooperation::new(runtime.as_ref(), "sheetnames");
+    let names = workbook::list_sheets(runtime.as_ref(), &mut cooperation, &selected).await?;
+    cooperation.completed(0).await?;
+    selected.check().map_err(|e| error(e.to_string()))?;
+    let shape = vec![names.len(), 1];
+    Ok(Value::StringArray(
+        runmat_value::StringArray::new(names, shape).map_err(error)?,
+    ))
+}
+
 fn is_numeric_range_value(value: &Value) -> bool {
     matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
 }

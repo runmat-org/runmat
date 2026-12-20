@@ -69,6 +69,23 @@ pub(super) async fn read_spreadsheet(
     XlsReadResult::from_cells(cells, outputs, cooperation, path).await
 }
 
+pub(super) async fn list_sheets(
+    runtime: Option<&crate::context::RuntimeContext>,
+    cooperation: &mut TabularCooperation<'_>,
+    path: &TabularFsPath,
+) -> BuiltinResult<Vec<String>> {
+    let bytes = read_file_bytes(runtime, cooperation, path).await?;
+    preflight_zip_workbook(&bytes)?;
+    let book = open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(|err| {
+        xlsread_error_with_source(
+            &XLSREAD_ERROR_IO,
+            format!("xlsread: unable to open spreadsheet: {err}"),
+            err,
+        )
+    })?;
+    Ok(book.sheet_names())
+}
+
 async fn read_file_bytes(
     runtime: Option<&crate::context::RuntimeContext>,
     cooperation: &mut TabularCooperation<'_>,
