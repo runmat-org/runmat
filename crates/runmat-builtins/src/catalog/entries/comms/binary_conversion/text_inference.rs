@@ -10,6 +10,7 @@ use runmat_types::{
 pub(super) enum TextConversion {
     Dec2Bin,
     Dec2Hex,
+    Dec2Base,
     Bin2Dec,
     Hex2Dec,
 }
@@ -35,13 +36,14 @@ impl TextConversion {
         match self {
             Self::Dec2Bin => "dec2bin",
             Self::Dec2Hex => "dec2hex",
+            Self::Dec2Base => "dec2base",
             Self::Bin2Dec => "bin2dec",
             Self::Hex2Dec => "hex2dec",
         }
     }
 
     fn numeric_to_text(self) -> bool {
-        matches!(self, Self::Dec2Bin | Self::Dec2Hex)
+        matches!(self, Self::Dec2Bin | Self::Dec2Hex | Self::Dec2Base)
     }
 }
 
@@ -53,8 +55,18 @@ pub(super) fn infer(
     let mut diagnostics = Vec::new();
     let input = request.arguments.first();
     let numeric_to_text = conversion.numeric_to_text();
-    let expected = if numeric_to_text { "one or two" } else { "one" };
-    if request.arguments.len() != 1 && !(numeric_to_text && request.arguments.len() == 2) {
+    let base = conversion == TextConversion::Dec2Base;
+    let width_index = 1 + usize::from(base);
+    let expected = if base {
+        "two or three"
+    } else if numeric_to_text {
+        "one or two"
+    } else {
+        "one"
+    };
+    if request.arguments.len() != width_index
+        && !(numeric_to_text && request.arguments.len() == width_index + 1)
+    {
         diagnostics.push(argument_error(
             "RM.TEXTCONVERSION.ARITY",
             format!("{} expects {expected} input(s)", conversion.name()),
@@ -103,19 +115,54 @@ pub(super) fn infer(
             }
         }
     }
+    if base {
+        if request
+            .literals
+            .numeric_at(1)
+            .is_some_and(|n| !(2.0..=36.0).contains(&n) || n.fract() != 0.)
+            || request.arguments.get(1).is_some_and(|v| {
+                v.shape.is_definitely_nonscalar()
+                    || !matches!(
+                        v.kind,
+                        ValueKindFact::Unknown
+                            | ValueKindFact::Numeric(NumericFact {
+                                domain: NumericDomain::Real,
+                                ..
+                            })
+                    )
+            })
+        {
+            diagnostics.push(argument_error(
+                "RM.TEXTCONVERSION.BASE",
+                "base must be an integer scalar between 2 and 36",
+                1,
+            ));
+        }
+        if request
+            .literals
+            .numeric_at(0)
+            .is_some_and(|x| !(0.0..=9007199254740992.0).contains(&x) || x.fract() != 0.)
+        {
+            diagnostics.push(argument_error(
+                "RM.TEXTCONVERSION.INPUT",
+                "expected integers from zero to flintmax",
+                0,
+            ));
+        }
+    }
     if numeric_to_text {
-        if let Some(width) = request.literals.literal_args.get(1) {
+        if let Some(width) = request.literals.literal_args.get(width_index) {
             if runmat_types::LiteralContext::numeric_from_literal(width)
                 .is_some_and(|value| !value.is_finite() || value < 0.0 || value.fract() != 0.0)
             {
                 diagnostics.push(argument_error(
                     "RM.TEXTCONVERSION.WIDTH",
                     "minDigits must be a nonnegative integer scalar",
-                    1,
+                    width_index,
                 ));
             }
         }
-        if let Some(control) = request.arguments.get(1) {
+        if let Some(control) = request.arguments.get(width_index) {
             if !matches!(
                 control.kind,
                 ValueKindFact::Unknown
@@ -129,7 +176,7 @@ pub(super) fn infer(
                 diagnostics.push(argument_error(
                     "RM.TEXTCONVERSION.WIDTH",
                     "minDigits must be a numeric or logical scalar",
-                    1,
+                    width_index,
                 ));
             }
         }

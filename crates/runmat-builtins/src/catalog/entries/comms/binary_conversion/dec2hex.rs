@@ -157,3 +157,59 @@ pub const DEC2HEX_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
+
+fn infer_base(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    text_inference::infer(request, entry, TextConversion::Dec2Base)
+}
+
+const BASE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "n",
+    description: "Integer base from 2 to 36.",
+    ..D
+};
+const MINIMUM: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "Minimum character count per output row.",
+    ..WIDTH
+};
+const BASE_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    description: "Character rows padded on the left with zeros.",
+    ..OUTPUT[0]
+}];
+
+pub const DEC2BASE_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+    identity:BuiltinCatalogIdentity{name:"dec2base"},
+    descriptor:&BuiltinDescriptor{
+        signatures:&[
+            BuiltinSignatureDescriptor{label:"s = dec2base(D,n)",inputs:&[D,BASE],outputs:BASE_OUTPUT},
+            BuiltinSignatureDescriptor{label:"s = dec2base(D,n,minDigits)",inputs:&[D,BASE,MINIMUM],outputs:BASE_OUTPUT},
+        ],
+        errors:&[BuiltinErrorDescriptor{
+            code:"RM.DEC2BASE.INPUT",identifier:None,when:"Invalid integer, radix or minimum width.",message:"Use whole numbers from zero to flintmax and a base from 2 to 36."
+        }],
+        output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,
+    },
+    contract:BuiltinContractDeclaration{
+        inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_base)),
+        ..DEC2HEX_CATALOG_ENTRY.contract
+    },
+    integer_capabilities:&[
+        BuiltinIntegerCapabilityDescriptor{form:"s = dec2base(integer_D,n,minDigits)",inputs:&[BuiltinIntegerInputCapability{notes:"Nonnegative whole numbers up to flintmax.",..INTEGER_INPUT[0]}],..DEC2HEX_INTEGER_CAPABILITIES[0]},
+        BuiltinIntegerCapabilityDescriptor{form:"s = dec2base(D,integer_n,integer_minDigits)",inputs:&[BuiltinIntegerInputCapability{name:"n",notes:"Integer base from 2 to 36.",..INTEGER_WIDTH[0]},INTEGER_WIDTH[0]],..DEC2HEX_INTEGER_CAPABILITIES[1]},
+    ],
+    documentation:BuiltinDocumentation{
+        authority:BuiltinDocumentationAuthority::Catalog,title:Some("dec2base"),slug:Some("dec2base"),
+        summary:"Convert nonnegative integers to character rows in bases 2 through 36.",
+        description:"Supply whole numbers from zero through flintmax. Each input element produces a row in column-major order. Digits above 9 use uppercase letters. Set minDigits to pad short rows with leading zeros.",
+        related:&["dec2bin","dec2hex"],
+        examples:&[BuiltinExample{
+            id:"base36",title:"Write base 36 digits",program:"s = dec2base([35;36],36,2);",display_output:None,
+            compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,
+            fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,
+            verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(s,['0Z';'10']));"}
+        }],
+        evidence:BuiltinDocumentationEvidence{
+            implementation:&[SOURCE],verification:&[BuiltinEvidenceReference{kind:BuiltinEvidenceKind::UnitTest,label:"Radix bounds and padding",location:"builtins::comms::binary_conversion::tests::dec2hex_converts_scalars_vectors_and_min_digits"}],notes:&[]
+        },status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY
+    },
+    ..DEC2HEX_CATALOG_ENTRY
+};

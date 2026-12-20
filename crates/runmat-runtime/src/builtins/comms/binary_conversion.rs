@@ -166,6 +166,7 @@ fn conversion_error(builtin: &'static str, message: impl Into<String>) -> Runtim
 enum TextConversion {
     Dec2Bin,
     Dec2Hex,
+    Dec2Base(u32),
     Bin2Dec,
     Hex2Dec,
 }
@@ -175,6 +176,7 @@ impl TextConversion {
         match self {
             Self::Dec2Bin => DEC2BIN_NAME,
             Self::Dec2Hex => DEC2HEX_NAME,
+            Self::Dec2Base(_) => "dec2base",
             Self::Bin2Dec => BIN2DEC_NAME,
             Self::Hex2Dec => HEX2DEC_NAME,
         }
@@ -184,6 +186,7 @@ impl TextConversion {
         match self {
             Self::Dec2Bin | Self::Bin2Dec => 2,
             Self::Dec2Hex | Self::Hex2Dec => 16,
+            Self::Dec2Base(n) => n,
         }
     }
 }
@@ -317,6 +320,26 @@ fn is_fixed_width_integer(value: &Value) -> bool {
 )]
 async fn dec2bin_builtin(d: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
     decimal_to_text_builtin(d, rest, TextConversion::Dec2Bin).await
+}
+
+#[runtime_builtin(
+    name = "dec2base",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::comms::binary_conversion"
+)]
+async fn dec2base_builtin(
+    d: Value,
+    base: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let n = parse_nonnegative_integer(&base, NumericParseOwner::Text("dec2base"), "n")?;
+    if !(2..=36).contains(&n) {
+        return Err(conversion_error(
+            "dec2base",
+            "dec2base: expected a base between 2 and 36",
+        ));
+    }
+    decimal_to_text_builtin(d, rest, TextConversion::Dec2Base(n as u32)).await
 }
 
 #[runtime_builtin(
@@ -454,6 +477,18 @@ async fn decimal_to_text_builtin(
     let mut rows = Vec::with_capacity(decimals.len());
     let mut width = 1usize.max(min_digits);
     for decimal in decimals {
+        if matches!(conversion, TextConversion::Dec2Base(_)) {
+            let valid = match &decimal {
+                DecimalItem::Unsigned(v) => *v <= 1u128 << 53,
+                DecimalItem::Signed { value, .. } => (0..=1i128 << 53).contains(value),
+            };
+            if !valid {
+                return Err(conversion_error(
+                    builtin,
+                    "dec2base: input must be between zero and flintmax",
+                ));
+            }
+        }
         let row = format_decimal_item(decimal, conversion.radix(), min_digits, builtin)?;
         width = width.max(row.text.encode_utf16().count());
         rows.push(row);
@@ -733,7 +768,7 @@ fn format_unsigned_digits(mut value: u128, radix: u32, min_digits: usize, pad: c
             let digit = (value % radix_u) as u8;
             chars.push(match digit {
                 0..=9 => char::from(b'0' + digit),
-                10..=15 => char::from(b'A' + digit - 10),
+                10..=35 => char::from(b'A' + digit - 10),
                 _ => unreachable!("unsupported digit"),
             });
             value /= radix_u;
@@ -943,7 +978,7 @@ fn strip_base_prefix_and_suffix(
             .strip_prefix("0x")
             .or_else(|| text.strip_prefix("0X"))
             .unwrap_or(text),
-        TextConversion::Dec2Bin | TextConversion::Dec2Hex => text,
+        TextConversion::Dec2Bin | TextConversion::Dec2Hex | TextConversion::Dec2Base(_) => text,
     };
     let mut suffix_bits = None;
     for suffix in ["s8", "s16", "s32", "s64"] {
@@ -2182,6 +2217,27 @@ mod tests {
 
     #[test]
     fn dec2hex_converts_scalars_vectors_and_min_digits() {
+        let convert = |x, n| {
+            block_on(super::dec2base_builtin(
+                x,
+                Value::Num(n),
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(2.)]),
+            ))
+        };
+        let Value::CharArray(out) = convert(tensor(vec![0., 35., 36.], vec![3, 1]), 36.).unwrap()
+        else {
+            panic!("expected character rows")
+        };
+        assert_eq!(char_rows(&out), vec!["00", "0Z", "10"]);
+        for (x, n) in [
+            (-1., 10.),
+            (1.5, 10.),
+            (1., 1.),
+            (1., 37.),
+            (9007199254740994., 2.),
+        ] {
+            assert!(convert(Value::Num(x), n).is_err());
+        }
         assert_eq!(char_rows(&dec2hex(Value::Num(1023.0), vec![])), vec!["3FF"]);
         assert_eq!(
             char_rows(&dec2hex(Value::Num(1023.0), vec![Value::Num(6.0)])),
