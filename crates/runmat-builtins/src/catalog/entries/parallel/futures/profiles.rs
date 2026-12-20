@@ -275,6 +275,71 @@ const fn member_documentation(name: &'static str) -> BuiltinDocumentation {
     }
 }
 
+const LIST_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
+    label: "[profiles, defaultProfile] = parallel.listProfiles",
+    inputs: &[],
+    outputs: &[
+        BuiltinParamDescriptor {
+            name: "profiles",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Cell array of available profile names.",
+        },
+        BuiltinParamDescriptor {
+            name: "defaultProfile",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Current default profile as a character vector.",
+        },
+    ],
+}];
+profile_descriptor!(
+    LIST_DESCRIPTOR,
+    LIST_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+
+fn infer_list(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    use runmat_types::*;
+    let mut rule = CallContract::fixed(vec![
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::from(vec![Some(1), None]),
+            StorageFact::Dense,
+        ),
+    ]);
+    rule.effects = entry.contract.effect_set();
+    rule.capabilities = entry.contract.capability_set();
+    let mut result = infer_call(&rule, request);
+    if !request.arguments.is_empty() {
+        result
+            .diagnostics
+            .push(crate::catalog::inference::argument_error(
+                "RM-PROFILE-LIST-INPUT",
+                "parallel.listProfiles accepts no inputs",
+                0,
+            ));
+    }
+    result
+}
+
+parallel_entry!(
+    PARALLEL_LIST_PROFILES_CATALOG_ENTRY,
+    "parallel.listProfiles",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_list)),
+    BuiltinDocumentation{
+      examples:&[BuiltinExample{id:"list-profiles",title:"Find the default cluster profile",program:"[names, selected] = parallel.listProfiles;",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(iscell(names) && ischar(selected) && any(strcmp(names, selected)));"}}],
+      ..documentation("parallel.listProfiles","List the available cluster profiles and return the current default. Processes is always available.")
+    },
+    LIST_DESCRIPTOR,
+    BuiltinContractMaturity::Incomplete,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::DeterministicReadOnly,
+    &[EffectKind::EnvironmentRead,EffectKind::MaySuspend,EffectKind::MayThrow]
+);
 parallel_entry!(
     PARALLEL_DEFAULT_PROFILE_CATALOG_ENTRY,
     "parallel.defaultProfile",

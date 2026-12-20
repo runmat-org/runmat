@@ -184,6 +184,21 @@ pub async fn resolve(
     Ok(canonical.map(|name| (name, ProfileSettings::default())))
 }
 
+/// Resolve both outputs from one snapshot, even when preferences change.
+pub(crate) async fn list_profiles(
+    runtime: &RuntimeContext,
+) -> BuiltinResult<(Vec<String>, String)> {
+    let (default, profiles) = read(runtime, "parallel.listProfiles").await?;
+    let selected = resolved_default(default, &profiles);
+    let mut names = vec![PROCESSES.to_owned()];
+    for (name, _) in profiles {
+        if builtin_name(&name).is_none() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok((names, selected))
+}
+
 /// The default profile name; `Processes` until `parallel.defaultProfile`
 /// selects another.
 pub async fn default_profile(
@@ -191,7 +206,11 @@ pub async fn default_profile(
     builtin: &'static str,
 ) -> BuiltinResult<String> {
     let (default, profiles) = read(runtime, builtin).await?;
-    Ok(match default {
+    Ok(resolved_default(default, &profiles))
+}
+
+fn resolved_default(default: Option<String>, profiles: &[(String, ProfileSettings)]) -> String {
+    match default {
         // A default whose saved profile was removed falls back to the factory
         // default.
         Some(name)
@@ -201,7 +220,7 @@ pub async fn default_profile(
             name
         }
         _ => PROCESSES.into(),
-    })
+    }
 }
 
 /// Select `name` as the default profile and return the previous default.

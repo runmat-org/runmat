@@ -66,6 +66,33 @@ fn profile_name(builtin: &str, value: &Value) -> crate::BuiltinResult<String> {
         })
 }
 
+#[runtime_builtin(
+    name = "parallel.listProfiles",
+    binding_variant = "default",
+    requested_outputs = true,
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn list_profiles_builtin(requested_outputs: Option<usize>) -> crate::BuiltinResult<Value> {
+    if requested_outputs.is_some_and(|count| count > 2) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:TooManyOutputs",
+            "parallel.listProfiles returns at most two outputs",
+        ));
+    }
+    let context = active_context("parallel.listProfiles")?;
+    let (names, default) = crate::parallel::cluster::profiles::list_profiles(&context).await?;
+    let count = names.len();
+    let names = Value::Cell(
+        runmat_value::CellArray::new(names.iter().map(|n| char_value(n)).collect(), 1, count)
+            .map_err(|e| crate::runtime_error::semantic_error("RunMat:parallel:ProfileList", e))?,
+    );
+    Ok(if requested_outputs == Some(2) {
+        Value::output_list(vec![names, char_value(&default)])
+    } else {
+        names
+    })
+}
+
 /// `profile = parallel.defaultProfile` and
 /// `oldProfile = parallel.defaultProfile(newProfile)` (MATLAB R2026a).
 #[runtime_builtin(

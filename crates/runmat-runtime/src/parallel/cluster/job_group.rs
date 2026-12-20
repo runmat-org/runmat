@@ -105,7 +105,7 @@ pub(crate) fn create(runtime: &RuntimeContext, cluster: &Value) -> BuiltinResult
     let fields: Vec<(&str, Value)> = vec![
         ("ID", Value::Num(id as f64)),
         ("Type", Value::from("independent")),
-        ("Tasks", empty_cell(0, 1)?),
+        ("Tasks", task_array(Vec::new())?),
         ("UserData", empty),
         (SCOPE, Value::from(scope.as_str())),
         (TASK_JOBS, empty_cell(1, 0)?),
@@ -191,6 +191,22 @@ fn submitted(object: &runmat_value::ObjectInstance) -> bool {
     matches!(object.property(SUBMITTED), Some(Value::Bool(true)))
 }
 
+fn task_array(tasks: Vec<Value>) -> BuiltinResult<Value> {
+    runmat_value::ObjectArray::row(TASK_CLASS.to_string(), tasks)
+        .map(Value::ObjectArray)
+        .map_err(|message| error("RunMat:createTask:Allocation", message))
+}
+
+fn job_tasks(object: &runmat_value::ObjectInstance) -> BuiltinResult<&[Value]> {
+    match object.property("Tasks") {
+        Some(Value::ObjectArray(tasks)) if tasks.class_name().is(TASK_CLASS) => Ok(tasks.data()),
+        _ => Err(error(
+            "RunMat:parallel:InvalidJob",
+            "job has no valid task array",
+        )),
+    }
+}
+
 fn cell_values(value: Option<&Value>) -> Vec<Value> {
     match value {
         Some(Value::Cell(cell)) => cell.to_column_major(),
@@ -213,7 +229,7 @@ fn is_function(value: &Value) -> bool {
     }
 }
 
-/// `t = createTask(job, fcn, N, {args})`: add one task to a pending job.
+/// Append a single task or one task per nested argument list to a pending job.
 pub(crate) fn create_task(
     runtime: &RuntimeContext,
     job: &Value,
@@ -251,20 +267,38 @@ pub(crate) fn create_task(
     };
     cell.validate_layout()
         .map_err(|cause| error("RunMat:createTask:InvalidArguments", cause))?;
-    let mut tasks = cell_values(object.property("Tasks"));
-    let mut task = UnboundedObjectBuilder::new(TASK_CLASS.to_string());
-    task.insert("ID".into(), Value::Num((tasks.len() + 1) as f64));
-    task.insert("Function".into(), function);
-    task.insert("NumOutputArguments".into(), Value::Num(count));
-    task.insert("InputArguments".into(), arguments);
-    let task = Value::Object(task.finish());
-    tasks.push(task.clone());
-    let rows = tasks.len();
-    let tasks = CellArray::new(tasks, rows, 1)
-        .map(Value::Cell)
-        .map_err(|message| error("RunMat:createTask:Allocation", message))?;
-    publish_object(runtime, "createTask", &handle, &object, &[("Tasks", tasks)])?;
-    Ok(task)
+    let mut tasks = job_tasks(&object)?.to_vec();
+    let first = tasks.len();
+    let inputs =
+        if !cell.data().is_empty() && cell.data().iter().all(|v| matches!(v, Value::Cell(_))) {
+            cell.to_column_major()
+        } else {
+            vec![arguments]
+        };
+    for input in inputs {
+        if let Value::Cell(args) = &input {
+            args.validate_layout()
+                .map_err(|cause| error("RunMat:createTask:InvalidArguments", cause))?;
+        }
+        let mut task = UnboundedObjectBuilder::new(TASK_CLASS.to_string());
+        task.insert("ID".into(), Value::Num((tasks.len() + 1) as f64));
+        task.insert("Function".into(), function.clone());
+        task.insert("NumOutputArguments".into(), Value::Num(count));
+        task.insert("InputArguments".into(), input);
+        tasks.push(Value::Object(task.finish()));
+    }
+    let created = match &tasks[first..] {
+        [single] => single.clone(),
+        batch => task_array(batch.to_vec())?,
+    };
+    publish_object(
+        runtime,
+        "createTask",
+        &handle,
+        &object,
+        &[("Tasks", task_array(tasks)?)],
+    )?;
+    Ok(created)
 }
 
 /// One task that `submit` captures as a function job.
@@ -283,7 +317,7 @@ pub fn pending_tasks(runtime: &RuntimeContext, job: &Value) -> BuiltinResult<Vec
             "submit accepts only a pending job; this job was already submitted",
         ));
     }
-    let tasks = cell_values(object.property("Tasks"));
+    let tasks = job_tasks(&object)?;
     if tasks.is_empty() {
         return Err(error(
             "RunMat:submit:NoTasks",
@@ -291,7 +325,7 @@ pub fn pending_tasks(runtime: &RuntimeContext, job: &Value) -> BuiltinResult<Vec
         ));
     }
     tasks
-        .into_iter()
+        .iter()
         .map(|task| match task {
             Value::Object(task) if task.is_class(TASK_CLASS) => {
                 let field = |name: &str| task.property(name).cloned().unwrap_or(Value::Bool(false));

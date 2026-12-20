@@ -1928,6 +1928,10 @@ fprintf('PROFILES_FIRST_OK\n');
         &second,
         r#"
 assert(strcmp(parallel.defaultProfile, 'OneWorker'), 'the default persists');
+[profiles, selected] = parallel.listProfiles;
+assert(iscell(profiles) && ischar(selected) && strcmp(selected, 'OneWorker'));
+assert(any(strcmp(profiles, 'Processes')) && sum(strcmp(profiles, selected)) == 1);
+assert(isequal(parallel.listProfiles(), profiles));
 c = parcluster;
 assert(strcmp(c.Profile, 'OneWorker') && c.NumWorkers == 1, 'the saved profile persists');
 old = parallel.defaultProfile('local');
@@ -2228,7 +2232,10 @@ t = createTask(job, @plus, 1, {1, 2});
 assert(t.ID == 1 && t.NumOutputArguments == 1 && isequal(t.InputArguments, {1, 2}));
 createTask(job, @(a) deal(a, 2*a), 2, {5});
 createTask(job, 'max', 1, {[4 9 2]});
-assert(numel(job.Tasks) == 3);
+batchTasks = createTask(job, @abs, 1, {{-2}, {-4}});
+assert(isequal(size(batchTasks), [1 2]) && batchTasks(1).ID == 4);
+assert(numel(job.Tasks) == 5 && job.Tasks(5).ID == 5);
+assert(isequal(job.Tasks(4).InputArguments, {-2}));
 caught = '';
 try
   wait(job);
@@ -2256,7 +2263,8 @@ wait(job);
 assert(strcmp(job.State, 'finished'));
 assert(wait(job, 'finished', 0));
 out = fetchOutputs(job);
-assert(isequal(size(out), [3 2]));
+assert(isequal(size(out), [5 2]));
+assert(out{4,1} == 2 && out{5,1} == 4 && isempty(out{5,2}));
 assert(out{1,1} == 3 && isempty(out{1,2}));
 assert(out{2,1} == 5 && out{2,2} == 10);
 assert(out{3,1} == 9 && isempty(out{3,2}));
