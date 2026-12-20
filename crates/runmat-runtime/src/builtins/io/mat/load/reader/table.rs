@@ -1,0 +1,145 @@
+//! Decode primitive table columns without dispatching external class methods.
+use super::*;
+use crate::builtins::table::{
+    empty_table_with_rows, table_from_columns_with_properties, table_height,
+};
+use runmat_value::NumericStorage;
+
+fn invalid() -> crate::RuntimeError {
+    load_error("load: invalid or unsupported MCOS table properties")
+}
+
+fn extent(a: &MatArray) -> BuiltinResult<usize> {
+    if let MatData::Numeric {
+        real: NumericStorage::F64(data),
+        imag: None,
+    } = &a.data
+    {
+        if let [n] = data.as_slice() {
+            if a.dims == [1, 1] && *n >= 0.0 && *n < usize::MAX as f64 && n.fract() == 0.0 {
+                return Ok(*n as usize);
+            }
+        }
+    }
+    Err(invalid())
+}
+
+fn vector(a: MatArray) -> BuiltinResult<Vec<MatArray>> {
+    if let MatData::Cell { elements } = a.data {
+        if a.dims == [1, elements.len()]
+            || a.dims == [elements.len(), 1]
+            || (elements.is_empty() && a.dims == [0, 0])
+        {
+            return Ok(elements);
+        }
+    }
+    Err(invalid())
+}
+
+fn labels(a: MatArray) -> BuiltinResult<Vec<String>> {
+    let labels = vector(a)?
+        .into_iter()
+        .map(|v| {
+            if let MatData::Char { data } = v.data {
+                if v.dims == [1, data.len()] && !data.is_empty() {
+                    return String::from_utf16(&data).map_err(|_| invalid());
+                }
+            }
+            Err(invalid())
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    if labels
+        .iter()
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+        != labels.len()
+    {
+        return Err(invalid());
+    }
+    Ok(labels)
+}
+
+// Reject custom metadata until it can be preserved on the resulting table.
+fn properties(a: MatArray) -> BuiltinResult<()> {
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = a.data
+    else {
+        return Err(invalid());
+    };
+    if a.dims != [1, 1] || field_names.len() != field_values.len() {
+        return Err(invalid());
+    }
+    for (name, v) in field_names.into_iter().zip(field_values) {
+        let supported = match name.as_str() {
+            "DimensionNames" => labels(v)? == ["Row", "Variables"],
+            "versionSavedFrom" | "VersionSavedFrom" => extent(&v)? > 0,
+            "minCompatibleVersion" => extent(&v)? <= 4,
+            "useVariableNamesOriginal" | "useDimensionNamesOriginal" => {
+                matches!(v.data,MatData::Logical{data} if data==[0])
+            }
+            "CustomProps" | "VariableCustomProps" => {
+                matches!(v.data,MatData::Struct{field_names,field_values} if field_names.is_empty() && field_values.is_empty())
+            }
+            "Description"
+            | "DimensionNamesOriginal"
+            | "UserData"
+            | "VariableContinuity"
+            | "VariableDescriptions"
+            | "VariableNamesOriginal"
+            | "VariableUnits"
+            | "incompatibilityMsg" => v.dims.contains(&0),
+            _ => false,
+        };
+        if !supported {
+            return Err(load_error(format!(
+                "load: unsupported table property {name}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn restore(
+    fields: Vec<MatArray>,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<RootedValue> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "load",
+        "table MAT restoration requires owned columns",
+    )?;
+    let [data, names, rows, cols, row_names, ndims, props]: [MatArray; 7] =
+        fields.try_into().map_err(|_| invalid())?;
+    let height = extent(&rows)?;
+    let width = extent(&cols)?;
+    let names = labels(names)?;
+    let rows = labels(row_names)?;
+    let data = vector(data)?;
+    if extent(&ndims)? != 2
+        || width != data.len()
+        || width != names.len()
+        || (!rows.is_empty() && rows.len() != height)
+        || data.iter().any(contains_mat_object)
+    {
+        return Err(invalid());
+    }
+    properties(props)?;
+    let columns = data
+        .into_iter()
+        .map(decoder::mat_array_to_value)
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let result = if width == 0 && rows.is_empty() {
+        empty_table_with_rows(height)?
+    } else {
+        table_from_columns_with_properties(names, columns, (!rows.is_empty()).then_some(rows))?
+    };
+    let Value::Object(obj) = &result else {
+        return Err(invalid());
+    };
+    if table_height(obj)? != height {
+        return Err(invalid());
+    }
+    RootedValue::in_optional_context(result, runtime)
+}

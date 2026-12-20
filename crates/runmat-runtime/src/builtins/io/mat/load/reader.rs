@@ -1,4 +1,5 @@
 use super::*;
+mod table;
 use crate::builtins::introspection::object_serialization::{
     self as object_serialization, MatDatetimeReadAuthority,
 };
@@ -359,6 +360,10 @@ fn restore_mat_array<'a>(
         }
         let MatArray { class, dims, data } = array;
         match data {
+            MatData::McosProperties {
+                name: "table",
+                fields,
+            } => table::restore(fields, runtime),
             MatData::McosProperties {
                 name: "categorical",
                 fields,

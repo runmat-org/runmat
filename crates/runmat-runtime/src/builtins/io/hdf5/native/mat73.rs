@@ -794,6 +794,7 @@ impl Reader<'_> {
         if let Some(name) = match class_text.as_str() {
             "string" => Some("string"),
             "datetime" => Some("datetime"),
+            "table" => Some("table"),
             "categorical" => Some("categorical"),
             "duration" => Some("duration"),
             _ => None,

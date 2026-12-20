@@ -89,6 +89,7 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
     require(fields.field(MI_INT8)? == b"MCOS")?;
     let kind = match fields.field(MI_INT8)? {
         b"string" => "string",
+        b"table" => "table",
         b"categorical" => "categorical",
         b"duration" => "duration",
         b"datetime" => "datetime",
@@ -215,6 +216,9 @@ impl<'a> Directory<'a> {
 fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinResult<Vec<usize>> {
     let expected: &[&str] = match name {
         "string" => &["any"],
+        "table" => &[
+            "data", "varnames", "nrows", "nvars", "rownames", "ndims", "props",
+        ],
         "categorical" => &["categoryNames", "codes", "isOrdinal", "isProtected"],
         "duration" => &["millis", "fmt"],
         "datetime" => &["data", "tz", "fmt"],
