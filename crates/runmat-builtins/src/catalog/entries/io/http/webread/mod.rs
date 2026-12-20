@@ -2,6 +2,8 @@ use crate::*;
 use runmat_types::{CapabilityRequirement, EffectKind, ExecutionStackRequirement};
 
 mod contract;
+mod message;
+pub use message::*;
 mod documentation;
 mod examples;
 mod inference;
@@ -56,4 +58,10 @@ pub const WEBREAD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&WEBREAD_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &WEBREAD_CATALOG_ENTRY,
+    &HTTP_REQUEST_CATALOG_ENTRY,
+    &HTTP_FIELD_CATALOG_ENTRY,
+    &HTTP_BODY_CATALOG_ENTRY,
+    &HTTP_SEND_CATALOG_ENTRY,
+];

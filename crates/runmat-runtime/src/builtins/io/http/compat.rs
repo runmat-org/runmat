@@ -2,6 +2,7 @@
 
 #[path = "compat/sendmail_helpers.rs"]
 mod sendmail_helpers;
+pub(crate) mod message;
 #[path = "compat/websave_helpers.rs"]
 mod websave_helpers;
 use sendmail_helpers::*;
@@ -375,7 +376,7 @@ async fn sendmail_builtin(
 #[path = "compat/tests.rs"]
 pub(crate) mod tests;
 
-fn base64_input(input: &Value, name: &'static str, bytes: bool) -> BuiltinResult<Vec<u8>> {
+fn byte_or_text_input(input: &Value, name: &'static str, bytes: bool) -> BuiltinResult<Vec<u8>> {
     let invalid = || {
         build_runtime_error(format!(
             "{name}: expected {}",
@@ -385,7 +386,11 @@ fn base64_input(input: &Value, name: &'static str, bytes: bool) -> BuiltinResult
                 "a string scalar or character vector"
             }
         ))
-        .with_identifier("RunMat:base64:InvalidInput")
+        .with_identifier(if name.starts_with("matlab.net.http.") {
+            "RunMat:http:InvalidMessage"
+        } else {
+            "RunMat:base64:InvalidInput"
+        })
         .with_builtin(name)
         .build()
     };
@@ -432,7 +437,7 @@ async fn base64encode_builtin(input: Value) -> BuiltinResult<Value> {
         &entry.descriptor.errors[1],
         entry.identity.name,
     )?;
-    let bytes = base64_input(&input, entry.identity.name, true)?;
+    let bytes = byte_or_text_input(&input, entry.identity.name, true)?;
     Ok(Value::String(
         base64::engine::general_purpose::STANDARD
             .encode(bytes)
@@ -453,7 +458,7 @@ async fn base64decode_builtin(input: Value) -> BuiltinResult<Value> {
         &entry.descriptor.errors[1],
         entry.identity.name,
     )?;
-    let text = base64_input(&input, entry.identity.name, false)?;
+    let text = byte_or_text_input(&input, entry.identity.name, false)?;
     let mut symbols: Vec<_> = text
         .into_iter()
         .take_while(|&c| c != b'=')

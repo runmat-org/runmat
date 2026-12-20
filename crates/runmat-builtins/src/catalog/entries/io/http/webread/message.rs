@@ -1,0 +1,128 @@
+use crate::catalog::inference::{argument_error, finish_fixed};
+use crate::*;
+use runmat_types::*;
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    let signature = &entry.descriptor.signatures[0];
+    let minimum = signature
+        .inputs
+        .iter()
+        .filter(|p| matches!(p.arity, BuiltinParamArity::Required))
+        .count();
+    if !(minimum..=signature.inputs.len()).contains(&request.arguments.len()) {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-HTTP-MESSAGE",
+            "Incorrect number of HTTP message arguments",
+            0,
+        ));
+    }
+    let class = if entry.identity.name == "matlab.net.http.RequestMessage.send" {
+        "matlab.net.http.ResponseMessage"
+    } else {
+        entry.identity.name
+    };
+    let output = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(StaticClassIdentity::new(class).owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::Scalar,
+        StorageFact::Opaque,
+    );
+    finish_fixed(entry, request, output, diagnostics)
+}
+const fn param(
+    name: &'static str,
+    description: &'static str,
+    arity: BuiltinParamArity,
+) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        description,
+        ty: BuiltinParamType::Any,
+        arity,
+        default: None,
+    }
+}
+const ERRORS: &[BuiltinErrorDescriptor] = &[
+    BuiltinErrorDescriptor {
+        code: "RM.HTTP.MESSAGE",
+        identifier: Some("RunMat:http:InvalidMessage"),
+        when: "An HTTP method, header, body or URI is invalid.",
+        message: "Invalid HTTP message",
+    },
+    BuiltinErrorDescriptor {
+        code: "RM.HTTP.OUTPUTS",
+        identifier: Some("RunMat:http:TooManyOutputs"),
+        when: "More than one result was requested.",
+        message: "Expected at most one output",
+    },
+];
+use BuiltinParamArity::{Optional, Required};
+macro_rules! message {
+    ($id:ident,$name:literal,$summary:literal,$base:ident,$label:literal,[$($arg:expr),*])=>{
+        pub const $id:BuiltinCatalogEntry=BuiltinCatalogEntry{
+            identity:BuiltinCatalogIdentity{name:$name},
+            provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
+            descriptor:&BuiltinDescriptor{signatures:&[BuiltinSignatureDescriptor{label:$label,inputs:&[$($arg),*],outputs:&[param("result","An HTTP value object.",Required)]}],errors:ERRORS,output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public},
+            contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),compatibility:BuiltinCompatibility::Matlab,..$base.contract},
+            integer_audit:Some(&BuiltinIntegerAuditDescriptor{kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"HTTP objects exchange text and byte payloads."}),
+            extensions:&[],integer_capabilities:&[],
+            documentation:BuiltinDocumentation{
+                authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),summary:$summary,
+                description:"Use a text HTTP method, an optional scalar HeaderField and a text or byte-vector MessageBody. Pass an absolute HTTP or HTTPS URL to send. RunMat returns a numeric StatusCode and converts JSON, text and binary response bodies into Body.Data. Multiple headers, streaming providers and additional send outputs are unavailable.",
+                status:Some(BuiltinDocumentationStatus::Partial),
+                ..BuiltinDocumentation::EMPTY},
+            ..$base
+        };
+    }
+}
+message!(
+    HTTP_REQUEST_CATALOG_ENTRY,
+    "matlab.net.http.RequestMessage",
+    "Construct an HTTP request without sending it.",
+    URLENCODE_CATALOG_ENTRY,
+    "request = matlab.net.http.RequestMessage(method,header,body)",
+    [
+        param(
+            "method",
+            "GET by default, POST, PUT, DELETE or PATCH.",
+            Optional
+        ),
+        param("header", "A HeaderField or [].", Optional),
+        param("body", "A MessageBody or its data.", Optional)
+    ]
+);
+message!(
+    HTTP_FIELD_CATALOG_ENTRY,
+    "matlab.net.http.HeaderField",
+    "Create a single HTTP header.",
+    URLENCODE_CATALOG_ENTRY,
+    "header = matlab.net.http.HeaderField(name,value)",
+    [
+        param("name", "Header name.", Required),
+        param("value", "Header value.", Required)
+    ]
+);
+message!(
+    HTTP_BODY_CATALOG_ENTRY,
+    "matlab.net.http.MessageBody",
+    "Wrap the payload of an HTTP message.",
+    URLENCODE_CATALOG_ENTRY,
+    "body = matlab.net.http.MessageBody(data)",
+    [param("data", "Text or byte values.", Optional)]
+);
+message!(
+    HTTP_SEND_CATALOG_ENTRY,
+    "matlab.net.http.RequestMessage.send",
+    "Send a request and return a response message.",
+    WEBWRITE_CATALOG_ENTRY,
+    "response = send(request,uri)",
+    [
+        param("request", "The HTTP request.", Required),
+        param("uri", "An absolute HTTP or HTTPS URL.", Required)
+    ]
+);
