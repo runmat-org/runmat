@@ -18,6 +18,14 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor 
     inputs: &INPUTS,
     outputs: &OUTPUTS,
 }];
+pub const ISENUM_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = isenum(A)",
+        inputs: &INPUTS,
+        outputs: &OUTPUTS,
+    }],
+    ..ISOBJECT_DESCRIPTOR
+};
 pub const ISOBJECT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,

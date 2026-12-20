@@ -22,7 +22,7 @@ pub(super) fn is_enumeration(value: &Value) -> bool {
     let Some(class) = class(value) else {
         return false;
     };
-    let declared = crate::class_registry::class_enumeration_members(class).is_some();
+    let declared = crate::class_registry::class_is_enumeration(class);
     match value {
         Value::Object(_) => declared,
         Value::ObjectArray(array) => {

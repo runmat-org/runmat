@@ -809,6 +809,10 @@ pub(crate) fn enumeration_number(class: &ClassIdentity, member: &str) -> Option<
     })
 }
 
+pub(crate) fn class_is_enumeration(class: &ClassIdentity) -> bool {
+    with_enumerations(class, |members| !members.is_empty())
+}
+
 pub(crate) fn class_enumeration_members(class: &ClassIdentity) -> Option<Vec<String>> {
     with_enumerations(class, |members| {
         (!members.is_empty()).then(|| members.iter().map(|m| m.name.0.clone()).collect())

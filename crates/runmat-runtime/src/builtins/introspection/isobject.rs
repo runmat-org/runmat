@@ -27,6 +27,27 @@ pub(crate) fn isobject_value(value: &Value) -> bool {
     ) || matches!(value, Value::GpuTensor(handle) if runmat_accelerate_api::handle_is_explicit(handle))
 }
 
+#[runtime_builtin(
+    name = "isenum",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::isobject"
+)]
+fn isenum_builtin(value: Value) -> crate::BuiltinResult<Value> {
+    Ok(Value::Bool(is_enumeration(&value)))
+}
+
+pub(crate) fn is_enumeration(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => crate::class_registry::class_is_enumeration(object.class_name()),
+        // The declared class survives empty selections.
+        Value::ObjectArray(array) => {
+            crate::class_registry::class_is_enumeration(array.class_name())
+                && !array.has_subclass_elements()
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

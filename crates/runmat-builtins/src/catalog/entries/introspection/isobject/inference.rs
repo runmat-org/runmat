@@ -9,8 +9,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     result.dynamic_outputs = request.outputs.requested.known_count().is_none();
     if request.arguments.len() != 1 {
         result.diagnostics.push(argument_error(
-            "RM-CATALOG-ISOBJECT-ARITY",
-            "isobject requires exactly one value",
+            format!(
+                "RM-CATALOG-{}-ARITY",
+                entry.identity.name.to_ascii_uppercase()
+            ),
+            format!("{} requires exactly one value", entry.identity.name),
             request.arguments.len(),
         ));
         result.outputs.iter_mut().for_each(|output| {
