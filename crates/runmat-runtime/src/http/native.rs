@@ -111,7 +111,7 @@ async fn send_impl(
         .await
         .map_err(|error| request_error(&request, error))?;
     let status = response.status();
-    if !status.is_success() {
+    if !request.return_error_response && !status.is_success() {
         return Err(TransportError::new(
             TransportErrorKind::Status(status.as_u16()),
             &request.url,
@@ -133,7 +133,11 @@ async fn send_impl(
         .await
         .map_err(|error| request_error(&request, error))?
         .to_vec();
-    Ok(HttpResponse { headers, body })
+    Ok(HttpResponse {
+        status: status.as_u16(),
+        headers,
+        body,
+    })
 }
 
 fn prepare_request(

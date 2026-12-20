@@ -427,6 +427,7 @@ async fn execute_request(
     }
 
     let request = HttpRequest {
+        return_error_response: false,
         url,
         method: HttpMethod::Get,
         headers,

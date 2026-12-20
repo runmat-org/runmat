@@ -34,6 +34,9 @@ impl HttpMethod {
 
 #[derive(Clone, Debug)]
 pub struct HttpRequest {
+    /// For buffered message APIs, retain the body even for non-success HTTP status.
+    /// Streaming downloads always fail before writing an error response.
+    pub return_error_response: bool,
     pub url: Url,
     pub method: HttpMethod,
     pub headers: Vec<(String, String)>,
@@ -44,6 +47,7 @@ pub struct HttpRequest {
 
 #[derive(Clone, Debug)]
 pub struct HttpResponse {
+    pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }

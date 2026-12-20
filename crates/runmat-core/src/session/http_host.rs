@@ -86,6 +86,7 @@ mod tests {
     fn unpolled_host_request_does_not_initialize_session_transport() {
         let service = LazyNativeHttpService::default();
         let request = HttpRequest {
+            return_error_response: false,
             url: "http://127.0.0.1:1/".parse().unwrap(),
             method: HttpMethod::Get,
             headers: Vec::new(),
@@ -101,6 +102,7 @@ mod tests {
     fn unpolled_stream_does_not_initialize_session_transport() {
         let service = LazyNativeHttpService::default();
         let request = HttpRequest {
+            return_error_response: false,
             url: "http://127.0.0.1:1/".parse().unwrap(),
             method: HttpMethod::Get,
             headers: Vec::new(),

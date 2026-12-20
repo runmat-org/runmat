@@ -151,6 +151,7 @@ async fn read_url_bytes(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Vec<u8>> {
     let request = HttpRequest {
+        return_error_response: false,
         url,
         method: HttpMethod::Get,
         headers: vec![(

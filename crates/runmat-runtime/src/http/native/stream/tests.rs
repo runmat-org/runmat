@@ -25,6 +25,7 @@ fn fixture() -> (TcpListener, HttpRequest) {
     (
         listener,
         HttpRequest {
+            return_error_response: false,
             url,
             method: HttpMethod::Get,
             headers: Vec::new(),

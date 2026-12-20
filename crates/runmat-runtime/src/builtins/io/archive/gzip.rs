@@ -354,6 +354,7 @@ async fn extract_gunzip_source(
         GunzipSource::Url { url, filename } => {
             let response = transport::send_request(
                 HttpRequest {
+                    return_error_response: false,
                     url: url.clone(),
                     method: HttpMethod::Get,
                     headers: Vec::new(),

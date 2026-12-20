@@ -62,6 +62,7 @@ impl Drop for PendingRequest {
 
 fn request() -> HttpRequest {
     HttpRequest {
+        return_error_response: false,
         url: Url::parse("https://example.invalid/resource").unwrap(),
         method: HttpMethod::Get,
         headers: Vec::new(),
@@ -167,6 +168,7 @@ impl RuntimeHttpService for ReadyCancellingService {
         Box::pin(async move {
             cancellation.cancel(CancellationReason::User);
             Ok(HttpResponse {
+                status: 200,
                 headers: Vec::new(),
                 body: b"must not publish".to_vec(),
             })

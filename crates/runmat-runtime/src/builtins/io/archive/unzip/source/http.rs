@@ -13,6 +13,7 @@ pub(crate) async fn extract_remote_archive(
     resource_lease: &ArchiveResourceLease,
 ) -> BuiltinResult<Vec<String>> {
     let request = HttpRequest {
+        return_error_response: false,
         url: url.clone(),
         method: HttpMethod::Get,
         headers: Vec::new(),

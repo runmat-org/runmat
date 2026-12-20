@@ -183,6 +183,7 @@ impl RuntimeHttpService for ReadyHttpService {
         let body = self.body.clone();
         Box::pin(async move {
             Ok(HttpResponse {
+                status: 200,
                 headers: Vec::new(),
                 body,
             })

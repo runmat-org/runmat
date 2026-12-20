@@ -262,6 +262,7 @@ async fn websave_builtin(
     )?;
     let response = transport::send_request(
         HttpRequest {
+            return_error_response: false,
             url,
             method: HttpMethod::Get,
             headers,

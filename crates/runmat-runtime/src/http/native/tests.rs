@@ -16,6 +16,7 @@ fn runtime() -> RuntimeContext {
 
 fn request(url: Url) -> HttpRequest {
     HttpRequest {
+        return_error_response: false,
         url,
         method: HttpMethod::Get,
         headers: Vec::new(),
@@ -292,6 +293,7 @@ fn post_preserves_auth_body_response_headers_and_status_error() {
     post.body = Some(b"ping".to_vec());
     let response =
         futures::executor::block_on(service.send(runtime(), post)).expect("POST response");
+    assert_eq!(response.status, 201);
     assert_eq!(response.body, b"ok");
     assert!(response
         .headers
@@ -299,19 +301,33 @@ fn post_preserves_auth_body_response_headers_and_status_error() {
         .any(|(name, value)| name.eq_ignore_ascii_case("x-runmat") && value == "yes"));
     post_server.join().unwrap();
 
-    let (listener, url) = server();
-    let server = std::thread::spawn(move || {
-        let (mut socket, _) = listener.accept().expect("status request");
-        let mut buffer = [0u8; 1024];
-        let _ = socket.read(&mut buffer);
-        socket
-            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-            .unwrap();
-    });
-    let error =
-        futures::executor::block_on(service.send(runtime(), request(url))).expect_err("HTTP 403");
-    assert!(matches!(error.kind, TransportErrorKind::Status(403)));
-    server.join().unwrap();
+    for capture in [false, true] {
+        let (listener, url) = server();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("status request");
+            let mut buffer = [0u8; 1024];
+            let _ = socket.read(&mut buffer);
+            socket
+                .write_all(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno",
+                )
+                .unwrap();
+        });
+        let mut req = request(url);
+        req.return_error_response = capture;
+        let result = futures::executor::block_on(service.send(runtime(), req));
+        if capture {
+            let response = result.unwrap();
+            assert_eq!(response.status, 403);
+            assert_eq!(response.body, b"no");
+        } else {
+            assert!(matches!(
+                result.unwrap_err().kind,
+                TransportErrorKind::Status(403)
+            ));
+        }
+        server.join().unwrap();
+    }
 }
 
 #[test]

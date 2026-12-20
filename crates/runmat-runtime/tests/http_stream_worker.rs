@@ -37,6 +37,7 @@ fn blob_request(text: &str) -> (HttpRequest, String) {
     let url = web_sys::Url::create_object_url_with_blob(&blob).expect("worker blob URL");
     (
         HttpRequest {
+            return_error_response: false,
             url: url::Url::parse(&url).expect("parse blob URL"),
             method: HttpMethod::Get,
             headers: Vec::new(),
