@@ -1,8 +1,9 @@
 use super::entrypoints::{
     adjacency_builtin, bfsearch_builtin, conncomp_builtin, degree_builtin, dfsearch_builtin,
-    digraph_builtin, distances_builtin, findedge_builtin, graph_builtin, indegree_builtin,
-    neighbors_builtin, numedges_builtin, numnodes_builtin, outdegree_builtin, predecessors_builtin,
-    shortestpath_builtin, successors_builtin, toposort_builtin, treelayout_builtin,
+    digraph_builtin, distances_builtin, findedge_builtin as findedge_impl, graph_builtin,
+    indegree_builtin, neighbors_builtin, numedges_builtin, numnodes_builtin, outdegree_builtin,
+    predecessors_builtin, shortestpath_builtin, successors_builtin, toposort_builtin,
+    treelayout_builtin,
 };
 use super::nearest::nearest_builtin;
 use super::parsing::{node_index_from_f64, numeric_vector};
@@ -10,6 +11,18 @@ use super::{DIGRAPH_CLASS, GRAPH_CLASS, NUM_NODES_PROPERTY};
 use crate::builtins::table::{table_from_columns, table_replace_variables_like, table_variables};
 use futures::executor::block_on;
 use runmat_value::{IntegerStorage, LogicalArray, ObjectInstance, StringArray, Tensor, Value};
+
+async fn findedge_builtin(
+    graph: Value,
+    source: Value,
+    target: Value,
+) -> crate::BuiltinResult<Value> {
+    findedge_impl(
+        graph,
+        crate::builtins::common::test_support::builtin_arguments(vec![source, target]),
+    )
+    .await
+}
 
 trait GraphFixtureEdit {
     fn fixture_set_property(&mut self, name: &str, value: Value) -> Option<Value>;
@@ -217,6 +230,20 @@ fn traversal_and_component_families_have_concrete_results() {
         tensor_data(block_on(dfsearch_builtin(graph.clone(), Value::Num(1.0))).unwrap()),
         vec![1.0, 2.0, 3.0],
     );
+    {
+        let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+        let args = crate::builtins::common::test_support::builtin_arguments(vec![numeric(
+            vec![2., 1., 2.],
+            1,
+            3,
+        )]);
+        let Value::OutputList(values) = block_on(findedge_impl(graph.clone(), args)).unwrap()
+        else {
+            panic!("missing endpoints")
+        };
+        assert_eq!(tensor_data(values[0].clone()), vec![2., 1., 2.]);
+        assert_eq!(tensor_data(values[1].clone()), vec![3., 2., 3.]);
+    }
     assert_eq!(
         block_on(findedge_builtin(
             graph.clone(),

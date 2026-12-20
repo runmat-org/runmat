@@ -4,9 +4,9 @@ use super::admission::{
     resolve_scalar_selectors,
 };
 use super::algorithms::{
-    adjacency_lists, adjacency_matrix, degree_counts, edge_matches, indegree_counts,
-    neighbor_query, neighbors_for, node_list_value, node_metric_value, outdegree_counts,
-    reconstruct_path, tensor_value, zeroed_f64, NeighborMode,
+    adjacency_lists, adjacency_matrix, degree_counts, edge_key, indegree_counts, neighbor_query,
+    neighbors_for, node_list_value, node_metric_value, outdegree_counts, reconstruct_path,
+    tensor_value, zeroed_f64, NeighborMode,
 };
 use super::construction::construct_graph;
 use super::parsing::numeric_vector;
@@ -208,20 +208,80 @@ pub(super) async fn predecessors_builtin(graph: Value, node: Value) -> BuiltinRe
 )]
 pub(super) async fn findedge_builtin(
     graph: Value,
-    source: Value,
-    target: Value,
+    rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    let selectors = admit_scalar_selectors(vec![source, target], "findedge")?;
-    let graph = graph_data_async(&graph, "findedge").await?;
-    let nodes = resolve_scalar_selectors(&graph, selectors, "findedge").await?;
-    let source = nodes[0];
-    let target = nodes[1];
-    for (idx, edge) in graph.edges.iter().enumerate() {
-        if edge_matches(edge, source, target, graph.directed) {
-            return Ok(Value::Num((idx + 1) as f64));
+    use super::admission::nodes::{admit_selector, resolve_edge_indices, resolve_selector};
+    const NAME: &str = "findedge";
+    let outputs = checked_two_output_request(NAME)?;
+    if rest.len() > 2 {
+        return Err(graph_error(
+            NAME,
+            "expected a graph, optional edge indices or a pair of node lists",
+        ));
+    }
+    let mut args = rest
+        .iter()
+        .map(|v| admit_selector(v.clone(), false, NAME))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let graph = graph_data_async(&graph, NAME).await?;
+    let mut first = Vec::new();
+    let mut second = Vec::new();
+    if args.len() == 2 {
+        let target = args.pop().unwrap();
+        let sources = resolve_selector(&graph, args.pop().unwrap(), false, NAME).await?;
+        let targets = resolve_selector(&graph, target, false, NAME).await?;
+        if sources.len() != targets.len() && sources.len() != 1 && targets.len() != 1 {
+            return Err(graph_error(
+                NAME,
+                "node lists must have equal length or one scalar endpoint",
+            ));
+        }
+        let mut indices: HashMap<_, Vec<usize>> = HashMap::new();
+        for (i, e) in graph.edges.iter().enumerate() {
+            indices
+                .entry(edge_key(e.source, e.target, graph.directed))
+                .or_default()
+                .push(i + 1);
+        }
+        for (i, (&u, &v)) in sources
+            .iter()
+            .cycle()
+            .zip(targets.iter().cycle())
+            .take(sources.len().max(targets.len()))
+            .enumerate()
+        {
+            let matches = indices
+                .get(&edge_key(u, v, graph.directed))
+                .map(Vec::as_slice)
+                .unwrap_or(&[0]);
+            for &index in matches {
+                first.push(index as f64);
+                second.push((i + 1) as f64);
+            }
+        }
+    } else {
+        let mut append = |e: &Edge| {
+            first.push((e.source + 1) as f64);
+            second.push((e.target + 1) as f64);
+        };
+        if let Some(selector) = args.pop() {
+            for index in resolve_edge_indices(graph.edges.len(), selector, NAME).await? {
+                append(&graph.edges[index]);
+            }
+        } else {
+            graph.edges.iter().for_each(append);
         }
     }
-    Ok(Value::Num(0.0))
+    let col = |v: Vec<f64>| {
+        let n = v.len();
+        tensor_value(v, vec![n, 1], NAME)
+    };
+    match outputs {
+        TwoOutputRequest::Discarded => Ok(Value::output_list(Vec::new())),
+        TwoOutputRequest::Default => col(first),
+        TwoOutputRequest::Single => Ok(Value::output_list(vec![col(first)?])),
+        TwoOutputRequest::Pair => Ok(Value::output_list(vec![col(first)?, col(second)?])),
+    }
 }
 
 #[runtime_builtin(
@@ -592,7 +652,7 @@ pub(super) async fn rmedge_builtin(
             ));
         }
         let directed = graph.directed;
-        let key = |u: usize, v: usize| if directed || u <= v { (u, v) } else { (v, u) };
+        let key = |u, v| edge_key(u, v, directed);
         let pairs: std::collections::HashSet<_> = s
             .iter()
             .cycle()

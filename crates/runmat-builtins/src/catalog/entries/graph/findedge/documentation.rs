@@ -14,8 +14,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("findedge"),
     slug: Some("findedge"),
-    summary: "Find the index of an edge between two nodes.",
-    description: "`findedge(G,s,t)` returns the one-based edge index for the first matching edge, or `0` when no edge exists.",
+    summary: "Look up edge endpoints or find all edges between node pairs.",
+    description: "`[s,t] = findedge(G)` lists source and target indices in edge order. Supply edge indices as a second argument to select rows.",
     keywords: &[
         "findedge",
         "graph",
@@ -29,7 +29,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Graph values and results",
             paragraphs: &[
-                "`findedge(G,s,t)` returns the one-based edge index for the first matching edge, or `0` when no edge exists.",
+                "`[idx,m] = findedge(G,s,t)` returns every matching edge index and its input pair number. Missing pairs return index zero. A scalar endpoint expands across a list.",
             ],
         },
         BuiltinDocumentationSection {
@@ -43,7 +43,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     examples: &[
         BuiltinExample {
             id: "basic",
-            title: "Find the index of an edge between two nodes.",
+            title: "Look up edge endpoints or find all edges between node pairs.",
             program: "G = graph([1 2], [2 3]); idx = findedge(G, 1, 2);",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::Matlab,

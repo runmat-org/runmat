@@ -1,9 +1,12 @@
 use super::admission::{admit_scalar_selectors, graph_data_async, resolve_scalar_selectors};
 use super::*;
 
-pub(super) fn edge_matches(edge: &Edge, source: usize, target: usize, directed: bool) -> bool {
-    (edge.source == source && edge.target == target)
-        || (!directed && edge.source == target && edge.target == source)
+pub(super) fn edge_key(u: usize, v: usize, directed: bool) -> (usize, usize) {
+    if directed || u <= v {
+        (u, v)
+    } else {
+        (v, u)
+    }
 }
 
 pub(super) fn adjacency_matrix(graph: &GraphData, weighted: bool) -> BuiltinResult<Value> {
