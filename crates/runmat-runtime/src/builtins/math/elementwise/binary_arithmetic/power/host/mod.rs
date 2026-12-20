@@ -82,6 +82,43 @@ pub(super) fn power_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
             return Ok(result);
         }
     }
+    if let Value::SparseTensor(matrix) = lhs {
+        if let Some(exponent) = tensor::scalar_f64_from_host_value(&rhs).map_err(builtin_error)? {
+            if exponent > 0. {
+                return crate::builtins::common::elementwise::sparse::map_stored(
+                    &matrix,
+                    |r, i, complex, single| {
+                        if complex || (r < 0. && exponent.fract() != 0.) {
+                            if single {
+                                let (a, b) = super::complex_pow_scalar_f32(
+                                    r as f32,
+                                    i as f32,
+                                    exponent as f32,
+                                    0.,
+                                );
+                                (a.into(), b.into())
+                            } else {
+                                complex_pow_scalar(r, i, exponent, 0.)
+                            }
+                        } else if single {
+                            (f64::from((r as f32).powf(exponent as f32)), 0.)
+                        } else {
+                            (r.powf(exponent), 0.)
+                        }
+                    },
+                )
+                .map_err(builtin_error);
+            }
+            // Zero, negative and NaN powers map implicit zeros to nonzero values.
+            return power_host(
+                crate::builtins::array::creation::full::full_from_sparse(matrix)?,
+                rhs,
+            );
+        }
+        return Err(builtin_error(
+            "power: sparse bases require a real scalar exponent",
+        ));
+    }
     if let Some(result) = scalar_power_value(&lhs, &rhs) {
         return Ok(result);
     }

@@ -126,6 +126,7 @@ async fn num2str_builtin(
             | Value::Int(_)
             | Value::Bool(_)
             | Value::Tensor(_)
+            | Value::SparseTensor(_)
             | Value::LogicalArray(_)
             | Value::Complex(_, _)
             | Value::ComplexTensor(_)
@@ -185,6 +186,7 @@ async fn num2str_builtin(
     if let FormatSpec::Custom(custom) = &mut options.spec {
         let scalar = match &gathered {
             Value::Tensor(t) => t.len() == 1,
+            Value::SparseTensor(s) => s.rows == 1 && s.cols == 1,
             Value::Num(_) | Value::Int(_) | Value::Bool(_) => true,
             _ => false,
         };
@@ -209,6 +211,13 @@ async fn num2str_builtin(
                 error
             });
     }
+    // Text includes every implicit zero, in the same column widths as full(A).
+    let gathered = match gathered {
+        Value::SparseTensor(matrix) => {
+            crate::builtins::array::creation::full::full_from_sparse(matrix)?
+        }
+        value => value,
+    };
     let data = extract_numeric_data(gathered).await?;
 
     let char_array = format_numeric_data(data, &options)?;
