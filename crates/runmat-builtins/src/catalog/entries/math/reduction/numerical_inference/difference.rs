@@ -43,14 +43,16 @@ fn numerical(
             }
         })
     };
+    let temporal = matches!(&input.kind,ValueKindFact::Object(o) if o.runtime_class.as_ref().is_some_and(|class|class.is(runmat_types::standard::DATETIME)||class.is(runmat_types::standard::DURATION)));
     if input.storage == StorageFact::Sparse
-        || !matches!(
-            input.kind,
-            ValueKindFact::Numeric(_)
-                | ValueKindFact::Logical
-                | ValueKindFact::Character
-                | ValueKindFact::Unknown
-        )
+        || !temporal
+            && !matches!(
+                input.kind,
+                ValueKindFact::Numeric(_)
+                    | ValueKindFact::Logical
+                    | ValueKindFact::Character
+                    | ValueKindFact::Unknown
+            )
     {
         diagnostics.push(invalid_input(
             crate::NumericalReductionKind::Difference,
@@ -63,7 +65,8 @@ fn numerical(
         identity.alias = runmat_types::AliasFact::Identity;
         return identity;
     }
-    if !dense_samples(input)
+    if !temporal
+        && !dense_samples(input)
         && !matches!(
             input.kind,
             ValueKindFact::Character | ValueKindFact::Unknown
@@ -125,6 +128,24 @@ fn numerical(
         }
         _ => ShapeFact::Unknown,
     };
+    if temporal {
+        if order.is_none() {
+            return ValueFact::unknown(DynamicReason::RuntimeValue);
+        }
+        let mut result = ValueFact::proven(
+            ValueKindFact::Object(runmat_types::ObjectFact {
+                class: None,
+                runtime_class: Some(runmat_types::standard::DURATION.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            shape,
+            StorageFact::Opaque,
+        );
+        result.residency = ResidencyFact::Host;
+        return result;
+    }
     let mut output = input.clone();
     output.shape = shape;
     output.alias = runmat_types::AliasFact::Unique;

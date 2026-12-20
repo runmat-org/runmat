@@ -18,6 +18,23 @@ pub fn instant_field(name: &str) -> bool {
     matches!(name, SECONDS | NANOS)
 }
 
+/// Subtract two civil date numbers without letting cancellation at large
+/// day offsets perturb whole seconds. Only use integer ticks when each
+/// endpoint round-trips to exactly the same serial. Keep subsecond intervals
+/// and NaT propagation on the original floating-point path.
+pub fn elapsed_civil_days(end: f64, start: f64) -> f64 {
+    const PER_DAY: f64 = 86400.;
+    let ticks = |x: f64| {
+        let seconds = (x.fract() * PER_DAY).round();
+        (x.abs() < 1e9 && x.trunc() + seconds / PER_DAY == x)
+            .then_some(x.trunc() * PER_DAY + seconds)
+    };
+    match ticks(end).zip(ticks(start)) {
+        Some((a, b)) => (a - b) / PER_DAY,
+        None => end - start,
+    }
+}
+
 /// Reject zone labels and absolute timestamps before handing out civil serials.
 pub fn civil_serial(object: &ObjectInstance) -> Result<Option<&Value>, &'static str> {
     if ZonedArray::from_object(object)?.is_some() {

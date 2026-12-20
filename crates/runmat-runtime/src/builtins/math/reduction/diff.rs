@@ -125,18 +125,21 @@ async fn diff_builtin(
         call.host()?;
         return call.finish_value(diff_symbolic(expr, rest.view()));
     }
-    if !matches!(
-        value,
-        Value::Tensor(_)
-            | Value::LogicalArray(_)
-            | Value::Num(_)
-            | Value::Int(_)
-            | Value::Bool(_)
-            | Value::Complex(..)
-            | Value::ComplexTensor(_)
-            | Value::CharArray(_)
-            | Value::GpuTensor(_)
-    ) {
+    let temporal = matches!(&value,Value::Object(o) if o.is_class(runmat_types::standard::DATETIME) || o.is_class(runmat_types::standard::DURATION));
+    if !temporal
+        && !matches!(
+            value,
+            Value::Tensor(_)
+                | Value::LogicalArray(_)
+                | Value::Num(_)
+                | Value::Int(_)
+                | Value::Bool(_)
+                | Value::Complex(..)
+                | Value::ComplexTensor(_)
+                | Value::CharArray(_)
+                | Value::GpuTensor(_)
+        )
+    {
         return Err(diff_invalid_input(
             "expected numeric, logical, symbolic, or admitted character input",
         ));
@@ -174,6 +177,9 @@ async fn diff_builtin(
             diff_internal_error("diff: GPU input has no owning provider")
         })?;
     }
+    if temporal {
+        return call.finish_value(temporal_diff(runtime.as_ref(), &value, order, dim));
+    }
     let result = match value {
         Value::Tensor(tensor) => {
             diff_tensor_host(tensor, order, dim).map(tensor::tensor_into_value)
@@ -200,6 +206,74 @@ async fn diff_builtin(
         ))),
     };
     call.finish_value(result)
+}
+
+fn temporal_diff(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+    order: usize,
+    dim: Option<usize>,
+) -> BuiltinResult<Value> {
+    use crate::builtins::duration;
+    use runmat_value::zoned_datetime::{elapsed_civil_days, PosixInstant, ZonedArray};
+    let Value::Object(obj) = value else {
+        return Err(diff_invalid_input("expected a temporal array"));
+    };
+    let days = if duration::is_duration_object(value) {
+        diff_tensor_host(
+            duration::duration_tensor_from_duration_value(value)?,
+            order,
+            dim,
+        )?
+    } else {
+        let zoned = ZonedArray::from_object(obj).map_err(diff_invalid_input)?;
+        let civil = if zoned.is_none() {
+            Some(crate::builtins::datetime::serial_tensor_for_object(obj)?)
+        } else {
+            None
+        };
+        let shape = match (&civil, zoned) {
+            (Some(t), _) => t.shape(),
+            (_, Some(z)) => z.shape(),
+            _ => return Err(diff_invalid_input("missing datetime storage")),
+        };
+        let axis = dim.unwrap_or_else(|| default_dimension(shape));
+        let plan = DifferenceGeometry::new(shape, 1, Some(axis))?;
+        let mut output = plan.output_shape();
+        if dim.is_none() && shape == [1, 1] {
+            output.fill(0)
+        }
+        let n = product(&output);
+        let mut values = Vec::with_capacity(n);
+        let nanos = |t: PosixInstant| {
+            let (s, ns) = t.parts();
+            i128::from(s) * 1_000_000_000 + i128::from(ns)
+        };
+        let serials = civil.as_ref().and_then(|t| t.as_f64_slice());
+        for row in 0..n {
+            let (i, j) = plan
+                .pair(0, row)
+                .ok_or_else(|| diff_internal_error("datetime index overflow"))?;
+            let days = if let Some(z) = zoned {
+                let left = z.at(i).map_err(diff_invalid_input)?;
+                let right = z.at(j).map_err(diff_invalid_input)?;
+                left.zip(right).map_or(f64::NAN, |(a, b)| {
+                    (nanos(b) - nanos(a)) as f64 / 86_400_000_000_000.
+                })
+            } else {
+                let data =
+                    serials.ok_or_else(|| diff_invalid_input("expected double date numbers"))?;
+                elapsed_civil_days(data[j], data[i])
+            };
+            values.push(days);
+        }
+        diff_tensor_host(
+            Tensor::new(values, output).map_err(diff_internal_error)?,
+            order - 1,
+            Some(axis),
+        )?
+    };
+    duration::duration_object_from_days_tensor(runtime, days, duration::DEFAULT_DURATION_FORMAT)
 }
 
 fn default_dimension(shape: &[usize]) -> usize {

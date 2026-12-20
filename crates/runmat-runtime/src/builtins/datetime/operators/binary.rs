@@ -248,7 +248,7 @@ fn minus(
             let deltas = left
                 .iter()
                 .zip(right.iter())
-                .map(|(a, b)| a - b)
+                .map(|(a, b)| runmat_value::zoned_datetime::elapsed_civil_days(*a, *b))
                 .collect::<Vec<_>>();
             // The elapsed time between two datetimes is a duration, displayed
             // as hh:mm:ss (datetime minus, "Arithmetic Operations" on the

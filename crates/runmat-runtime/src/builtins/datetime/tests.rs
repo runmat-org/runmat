@@ -1962,6 +1962,31 @@ fn datetime_typed_integer_index_selectors_are_exact() {
 
 #[test]
 fn datetime_and_duration_interoperate() {
+    let start = run_datetime(
+        vec![2024., 2., 29., 23., 59., 59.]
+            .into_iter()
+            .map(Value::Num)
+            .collect(),
+    );
+    let end = run_datetime(
+        vec![2024., 3., 1., 0., 0., 1.]
+            .into_iter()
+            .map(Value::Num)
+            .collect(),
+    );
+    let elapsed = futures::executor::block_on(datetime_minus(
+        None,
+        crate::builtins::common::test_support::builtin_arguments(vec![end, start]),
+    ))
+    .unwrap();
+    let days = crate::builtins::duration::duration_tensor_from_duration_value(&elapsed).unwrap();
+    assert_eq!(days.as_f64_slice().unwrap()[0] * 86400., 2.);
+    let fractional = 739311.0_f64.next_up();
+    assert_eq!(
+        runmat_value::zoned_datetime::elapsed_civil_days(fractional, 739311.),
+        fractional - 739311.
+    );
+
     let lhs = run_datetime(vec![Value::Num(2024.0), Value::Num(1.0), Value::Num(1.0)]);
     let rhs = run_datetime(vec![Value::Num(2024.0), Value::Num(1.0), Value::Num(2.0)]);
     let delta = futures::executor::block_on(datetime_minus(
