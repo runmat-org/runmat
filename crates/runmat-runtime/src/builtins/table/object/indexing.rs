@@ -42,6 +42,17 @@ pub(in crate::builtins::table) fn table_member_set(
         apply_properties(runtime, object, props)?;
         return Ok(());
     }
+    if deletion_rhs(&rhs) {
+        let mut names = table_variable_names_from_object(object)?;
+        let i = names
+            .iter()
+            .position(|v| v == field)
+            .ok_or_else(|| invalid_variable(format!("table: unrecognized variable '{field}'")))?;
+        names.remove(i);
+        let value = project_variables(runtime, object, names)?;
+        *object = into_table_object(value, "table variable deletion")?;
+        return Ok(());
+    }
     let variables = table_variables(object)?;
     let mut names = table_variable_names_from_object(object)?;
     let height = table_height(object)?;
@@ -109,6 +120,44 @@ pub(in crate::builtins::table) fn table_paren_get_in_context(
     let variable_names = table_variable_names_from_object(object)?;
     let selected_names =
         parse_variable_selector_for_object(selectors.get(1), object, &variable_names)?;
+    project_selection(runtime, object, selected_names, &rows)
+}
+
+fn deletion_rhs(value: &Value) -> bool {
+    matches!(value,Value::Tensor(t) if t.shape()==[0,0] && t.numeric_dtype()==runmat_value::NumericDType::F64)
+}
+
+fn project_variables(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    names: Vec<String>,
+) -> BuiltinResult<Value> {
+    let variables = table_variables(object)?;
+    let columns = names
+        .iter()
+        .map(|name| {
+            variables
+                .fields
+                .get(name)
+                .cloned()
+                .ok_or_else(|| invalid_variable("table: missing variable"))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let row_names = table_public_properties(object)?
+        .fields
+        .get(ROW_NAMES)
+        .map(|v| text_list_names(v, ROW_NAMES))
+        .transpose()?
+        .filter(|n| !n.is_empty());
+    table_from_columns_like(runtime, object, names, columns, row_names, None)
+}
+
+fn project_selection(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    selected_names: Vec<String>,
+    rows: &[usize],
+) -> BuiltinResult<Value> {
     let variables = table_variables(object)?;
     let mut out = Vec::with_capacity(selected_names.len());
     for name in &selected_names {
@@ -116,9 +165,9 @@ pub(in crate::builtins::table) fn table_paren_get_in_context(
             .fields
             .get(name)
             .ok_or_else(|| invalid_variable(format!("table: missing variable '{name}'")))?;
-        out.push(select_rows(value, &rows)?);
+        out.push(select_rows(value, rows)?);
     }
-    subset_tabular_object_in_context(runtime, object, selected_names, out, &rows)
+    subset_tabular_object_in_context(runtime, object, selected_names, out, rows)
 }
 
 pub(in crate::builtins::table) fn subset_tabular_object_in_context(
@@ -173,18 +222,106 @@ pub(in crate::builtins::table) fn table_brace_get(
     .map_err(|err| invalid_variable(format!("table: {err}")))
 }
 
+pub(in crate::builtins::table) async fn table_cell_assign(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: ObjectInstance,
+    payload: &Value,
+    cells: CellArray,
+) -> BuiltinResult<Value> {
+    let selectors = selector_values(payload)?;
+    if selectors.len() != 2 || cells.shape().len() != 2 {
+        return Err(invalid_index(
+            "table: expected two subscripts and a cell matrix",
+        ));
+    }
+    let names = table_variable_names_from_object(&object)?;
+    let selected = parse_variable_selector_for_object(selectors.get(1), &object, &names)?;
+    if selected.len() != cells.cols {
+        return Err(invalid_variable(
+            "table: cell columns must match the selected variables",
+        ));
+    }
+    let height = table_height(&object)?;
+    let append = if matches!(
+        selectors.first(),
+        Some(Value::Num(_) | Value::Int(_) | Value::Tensor(_))
+    ) {
+        let limit = height
+            .checked_add(cells.rows)
+            .ok_or_else(|| invalid_index("table: row count overflow"))?;
+        let rows = super::selectors::parse_row_selector(selectors.first(), limit)?;
+        !rows.is_empty() && rows.into_iter().eq(height..limit)
+    } else {
+        false
+    };
+    if append && (selected.len() != names.len() || object.is_class(TIMETABLE_CLASS)) {
+        return Err(invalid_index(
+            "table: appending cells requires complete table rows",
+        ));
+    }
+    let (labels, _lease) =
+        text_list_from_names(runtime, [1, selected.len()], &selected)?.into_value_and_lease();
+    let options = crate::call::BuiltinArguments::from_borrowed(
+        &[Value::from("VariableNames"), labels],
+        runtime,
+    )?;
+    let rhs = crate::builtins::table::builtins::cell2table_builtin(
+        runtime.cloned(),
+        Value::Cell(cells),
+        options,
+    )
+    .await?;
+    if append {
+        let inputs =
+            crate::call::BuiltinArguments::from_borrowed(&[Value::Object(object), rhs], runtime)?;
+        return crate::builtins::table::builtins::join_rows(runtime, inputs.view()).await;
+    }
+    table_paren_assign(runtime, object, payload, rhs)
+}
+
 pub(in crate::builtins::table) fn table_paren_assign(
     runtime: Option<&crate::context::RuntimeContext>,
     mut object: ObjectInstance,
     payload: &Value,
     rhs: Value,
 ) -> BuiltinResult<Value> {
-    let rhs_table = into_table_object(rhs, "table paren assignment")?;
     let selectors = selector_values(payload)?;
     let rows = parse_row_selector_for_object(runtime, selectors.first(), &object)?;
     let variable_names = table_variable_names_from_object(&object)?;
     let selected_names =
         parse_variable_selector_for_object(selectors.get(1), &object, &variable_names)?;
+    if deletion_rhs(&rhs) {
+        use super::selectors::is_colon_selector;
+        if selectors.len() != 2 {
+            return Err(invalid_index("table: deletion requires two subscripts"));
+        }
+        if is_colon_selector(&selectors[1]) {
+            let mut keep = vec![true; table_height(&object)?];
+            for row in rows {
+                *keep
+                    .get_mut(row)
+                    .ok_or_else(|| invalid_index("table: row out of range"))? = false;
+            }
+            let remaining = keep
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, b)| b.then_some(i))
+                .collect::<Vec<_>>();
+            return project_selection(runtime, &object, variable_names, &remaining);
+        }
+        if is_colon_selector(&selectors[0]) {
+            let removed = selected_names
+                .into_iter()
+                .collect::<std::collections::HashSet<_>>();
+            let columns = variable_names
+                .into_iter()
+                .filter(|n| !removed.contains(n))
+                .collect();
+            return project_variables(runtime, &object, columns);
+        }
+        return Err(invalid_index("table: delete whole rows or whole variables"));
+    }
+    let rhs_table = into_table_object(rhs, "table paren assignment")?;
     let rhs_names = table_variable_names_from_object(&rhs_table)?;
     if selected_names.len() != rhs_names.len() {
         return Err(invalid_variable(

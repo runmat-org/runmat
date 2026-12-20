@@ -493,9 +493,13 @@ async fn table_write_step(
             table_member_set(runtime, &mut object, &field, rhs)?;
             Ok(Value::Object(object))
         }
-        crate::object::indexing::ObjectIndexKind::Paren => {
-            table_paren_assign(runtime, object, &payload, rhs)
-        }
+        crate::object::indexing::ObjectIndexKind::Paren => match rhs {
+            Value::Cell(cells) => {
+                crate::builtins::table::object::table_cell_assign(runtime, object, &payload, cells)
+                    .await
+            }
+            other => table_paren_assign(runtime, object, &payload, other),
+        },
         crate::object::indexing::ObjectIndexKind::Brace => {
             table_brace_assign(runtime, object, &payload, rhs)
         }

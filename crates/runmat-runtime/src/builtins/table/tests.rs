@@ -2332,6 +2332,21 @@ fn empty_width_tables_preserve_height_across_construction_slicing_and_first_assi
         .unwrap();
         assert_eq!(table_height(&copy).unwrap(), 3);
         assert!(copy.property(TABLE_EMPTY_HEIGHT_FIELD).is_none());
+        let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
+        let rows =
+            Value::Cell(CellArray::new(vec![Value::Num(2.), Value::from(":")], 1, 2).unwrap());
+        let mut trimmed =
+            object(super::object::table_paren_assign(None, copy, &rows, empty.clone()).unwrap());
+        assert_eq!(table_height(&trimmed).unwrap(), 2);
+        assert_eq!(
+            table_variables(&trimmed).unwrap().fields.get("X"),
+            Some(&Value::Tensor(
+                Tensor::new(vec![1., 3.], vec![2, 1]).unwrap()
+            ))
+        );
+        table_member_set(None, &mut trimmed, "X", empty).unwrap();
+        assert_eq!(table_height(&trimmed).unwrap(), 2);
+        assert_eq!(table_width(&trimmed).unwrap(), 0);
         assert_eq!(table_width(&table).unwrap(), 0);
     }
     let populated = object(
@@ -2353,6 +2368,23 @@ fn empty_width_tables_preserve_height_across_construction_slicing_and_first_assi
             2,
         )
         .unwrap(),
+    );
+    let next = Value::Cell(CellArray::new(vec![Value::Num(4.), Value::from(":")], 1, 2).unwrap());
+    let added = object(
+        block_on(super::object::table_cell_assign(
+            None,
+            populated.clone(),
+            &next,
+            CellArray::new(vec![Value::Num(9.)], 1, 1).unwrap(),
+        ))
+        .unwrap(),
+    );
+    assert_eq!(table_height(&added).unwrap(), 4);
+    assert_eq!(
+        table_variables(&added).unwrap().fields.get("X"),
+        Some(&Value::Tensor(
+            Tensor::new(vec![1., 2., 3., 9.], vec![4, 1]).unwrap()
+        ))
     );
     let subset = object(table_paren_get(&populated, &selectors).unwrap());
     assert_eq!(table_height(&subset).unwrap(), 3);
