@@ -10,6 +10,13 @@ use runmat_execution::Digest;
 use runmat_meshing_core::SolverMeshArtifact;
 use serde::{Serialize, Serializer};
 
+mod block;
+mod retained_shape;
+pub(super) use block::{original_block_encoding_profile, original_block_profile};
+use retained_shape::{
+    ConjugateHeatTransientShape, FluidStructureShape, FluidStructureTransientShape, RetainedShape,
+};
+
 struct Repeated<T> {
     sample: T,
     count: usize,
@@ -262,105 +269,6 @@ fn original_profile_with<I>(
             flux_constitutive_relative: 0.0,
         },
     }
-}
-
-/// Same variant names as the retained `FluidRetainedOriginal` wire enum.
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-enum RetainedShape<S, T, F = (), E = (), G = ()> {
-    Steady(S),
-    Transient(T),
-    FluidStructure(G),
-    FluidStructureTransient(G),
-    ConjugateHeatTransient(G),
-    ConjugateHeat { flow: F, energy: E },
-}
-
-/// Field order of `ConjugateHeatTransientResult`, with maximum-width placeholder values.
-#[derive(Serialize)]
-struct ConjugateHeatTransientShape<F> {
-    flow: F,
-    departure_time_s: f64,
-    departure: crate::physics::conjugate_heat::ConjugateHeatResult,
-    energy: crate::physics::conjugate_heat::ConjugateHeatResult,
-    steps: Repeated<crate::physics::conjugate_heat::ConjugateHeatStep>,
-}
-
-/// Field order of `FluidStructureTransientResult`, with maximum-width placeholder values.
-#[derive(Serialize)]
-struct FluidStructureTransientShape<F> {
-    start_time_s: f64,
-    departure_time_s: f64,
-    departure_displacement_m: Repeated<[f64; 3]>,
-    departure_structure: crate::physics::fluid_structure::NewmarkState,
-    departure_flow: crate::physics::fluid_structure::FluidStructureFlowState,
-    departure_load: Repeated<f64>,
-    displacement_m: Repeated<[f64; 3]>,
-    structure: crate::physics::fluid_structure::NewmarkState,
-    flow: F,
-    steps: Repeated<crate::physics::fluid_structure::FluidStructureStepEvidence>,
-    energy_relative_residual: f64,
-}
-
-/// Field order of `FluidStructureResult`, with maximum-width placeholder values.
-#[derive(Serialize)]
-struct FluidStructureShape<F> {
-    displacement_m: Repeated<[f64; 3]>,
-    structural_response_m: Repeated<[f64; 3]>,
-    flow: F,
-    coupling_iterations: usize,
-    evidence: crate::physics::fluid_structure::FluidStructureEvidence,
-}
-
-pub(super) fn original_block_profile<'a>(
-    cells: usize,
-    faces: usize,
-    authorities: impl Iterator<Item = &'a str> + Clone,
-    intervals: usize,
-    retained: usize,
-) -> impl Serialize {
-    #[derive(Serialize)]
-    #[serde(bound(serialize = "BoundaryProfiles<I>: Serialize"))]
-    struct Block<I> {
-        identity: Digest,
-        start_ordinal: usize,
-        end_ordinal: usize,
-        intervals: Repeated<super::FluidIntervalEvidence>,
-        retained: Repeated<(usize, OriginalProfile<I>)>,
-    }
-    Block {
-        identity: Digest::from_bytes([0; 32]),
-        start_ordinal: usize::MAX,
-        end_ordinal: usize::MAX,
-        intervals: Repeated {
-            sample: super::FluidIntervalEvidence {
-                ordinal: usize::MAX,
-                outer_iterations: usize::MAX,
-                linear_iterations: u64::MAX,
-                momentum_relative: f64::MAX,
-                continuity_relative: f64::MAX,
-                fields_digest: Digest::from_bytes([0; 32]),
-            },
-            count: intervals,
-        },
-        retained: Repeated {
-            sample: (usize::MAX, original_profile(cells, faces, authorities)),
-            count: retained,
-        },
-    }
-}
-
-pub(super) fn original_block_encoding_profile<'a>(
-    cells: usize,
-    faces: usize,
-    authorities: impl Iterator<Item = &'a str> + Clone,
-    intervals: usize,
-    retained: usize,
-) -> AnalysisExecutionResult<SerializedCanonicalProfile> {
-    Ok(profile_serialized_shape(
-        &original_block_profile(cells, faces, authorities, intervals, retained),
-        LIMITS,
-    )?)
 }
 
 impl FluidSteadyWorkload {

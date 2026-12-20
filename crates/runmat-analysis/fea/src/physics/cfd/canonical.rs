@@ -13,6 +13,8 @@ mod convection_scheme;
 mod convection_split;
 pub use convection_scheme::{BlendContinuation, ConvectionLimiter, ConvectionScheme};
 mod coupled;
+mod error;
+pub use error::CanonicalFluidError;
 mod flux_evidence;
 mod forcing;
 mod geometry_ops;
@@ -29,7 +31,9 @@ pub use initial::CanonicalFluidInitialState;
 mod linear;
 mod momentum;
 mod moving;
+mod plan_cache;
 pub use moving::swept_face_flux;
+pub use plan_cache::CanonicalFluidPlanCache;
 mod policy;
 mod pressure;
 mod pressure_gradient;
@@ -51,7 +55,6 @@ use runmat_analysis_core::{
 };
 use runmat_execution::Digest;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 pub use boundary::outlet::{
     suggested_extension_diameters, CanonicalFluidBoundaryInflow, FluidOutletRepair,
@@ -203,59 +206,6 @@ pub struct CanonicalFluidResult {
     /// was live to the end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub convection_factors: Option<Vec<[f64; 3]>>,
-}
-
-#[derive(Debug, Error)]
-pub enum CanonicalFluidError {
-    #[error("canonical fluid numerical accounting failed: {0}")]
-    Accounting(#[from] runmat_simulation_usage::LedgerError),
-    #[error("invalid canonical fluid input: {0}")]
-    Invalid(&'static str),
-    /// A geometry-derived authority failed at one cell: the cell names the mesh element.
-    #[error("invalid canonical fluid input: {reason} at element {element_id} (centroid {centroid_m:?} m, {samples} stencil samples)")]
-    InvalidCell {
-        reason: &'static str,
-        element_id: u64,
-        centroid_m: [f64; 3],
-        samples: usize,
-    },
-    #[error("unsupported canonical fluid envelope: {0}")]
-    Unsupported(&'static str),
-    #[error("canonical fluid resource admission failed: {0}")]
-    Resource(&'static str),
-    #[error("canonical fluid input realization failed: {0}")]
-    InputRealization(String),
-    #[error("canonical fluid sparse operator failed: {0}")]
-    Operator(String),
-    #[error("canonical fluid execution cancelled")]
-    Cancelled,
-    #[error("canonical fluid linear correction did not converge: iterations={iterations}, relative_residual={relative_residual:?}, breakdown={breakdown}")]
-    LinearNotConverged {
-        iterations: u32,
-        relative_residual: Option<f64>,
-        breakdown: bool,
-    },
-    #[error("canonical fluid exhausted outer={outer_iterations}, linear={linear_iterations}, momentum={momentum_relative}, continuity={continuity_relative}, flux={flux_constitutive_relative}, global_momentum={global_momentum_relative}, maximum_cell_momentum={maximum_cell_momentum_relative}; worst {worst_cell}")]
-    IterationExhausted {
-        outer_iterations: usize,
-        linear_iterations: u64,
-        momentum_relative: f64,
-        continuity_relative: f64,
-        flux_constitutive_relative: f64,
-        global_momentum_relative: f64,
-        maximum_cell_momentum_relative: f64,
-        /// Where the largest cell momentum residual sits at the last step and how it moved.
-        worst_cell: String,
-    },
-    /// The iteration stopped making progress before its step limit: `reason` names the
-    /// stagnating measure (or the stalled linear step) and its values.
-    #[error("canonical fluid stagnated after outer={outer_iterations}, linear={linear_iterations}: {reason}; worst {worst_cell}")]
-    Stagnated {
-        outer_iterations: usize,
-        linear_iterations: u64,
-        reason: String,
-        worst_cell: String,
-    },
 }
 
 /// Prepared inputs are immutable after source/authority validation. The problem borrows the
@@ -632,47 +582,6 @@ impl<'a> CanonicalFluidProblem<'a> {
         .with_turbulence(turbulence)
     }
 
-    /// Prepares the turbulence closure: the wall distance, wall faces and inlet values. The
-    /// closure is solved inside the steady iteration, so a timed problem refuses it.
-    fn with_turbulence(
-        mut self,
-        settings: Option<runmat_analysis_core::FluidTurbulence>,
-    ) -> Result<Self, CanonicalFluidError> {
-        let Some(settings) = settings else {
-            return Ok(self);
-        };
-        if self.sample != crate::excitation::ProjectionSample::Static {
-            return Err(CanonicalFluidError::Unsupported(
-                "turbulent flow is solved by the steady solve",
-            ));
-        }
-        if self.rheology.is_some() || self.porous.iter().any(Option::is_some) {
-            return Err(CanonicalFluidError::Unsupported(
-                "turbulent flow with a generalized-Newtonian or porous fluid",
-            ));
-        }
-        self.numerical_input_identity = identity(
-            "fea-fluid-turbulent-input/v1",
-            &(self.numerical_input_identity, settings),
-        )?;
-        let bytes = turbulence::Closure::resident_bytes_for(self.topology).ok_or(
-            CanonicalFluidError::Resource("turbulence closure byte count"),
-        )?;
-        if self
-            .plan
-            .reservation
-            .resident_bytes_upper_bound
-            .saturating_add(bytes)
-            > self.policy.resident_byte_budget()
-        {
-            return Err(CanonicalFluidError::Resource(
-                "turbulence closure exceeds the resident budget",
-            ));
-        }
-        self.turbulence = Some(turbulence::Closure::prepare(&self, settings)?);
-        Ok(self)
-    }
-
     /// Borrowed original metadata for exact shared result codec profiling.
     pub(crate) fn boundary_balance_authorities(&self) -> impl Iterator<Item = &str> + Clone {
         self.boundary_balance_plan.authorities(&self.boundaries)
@@ -757,32 +666,6 @@ const INPUT_IDENTITY_LIMITS: runmat_canonical_codec::CanonicalLimits =
         65536,
         32,
     );
-
-/// Plans shared by the problems of one immutable prepared source. Capacity is small: a
-/// steady study uses one sample; a transient study's interval endpoints are not retained.
-#[derive(Default)]
-pub struct CanonicalFluidPlanCache {
-    plans: std::sync::Mutex<Vec<(Digest, std::sync::Arc<CanonicalFluidPlan>)>>,
-}
-
-const PLAN_CACHE_CAPACITY: usize = 2;
-
-impl CanonicalFluidPlanCache {
-    fn get(&self, key: &Digest) -> Option<std::sync::Arc<CanonicalFluidPlan>> {
-        let plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
-        plans.iter().find(|(k, _)| k == key).map(|(_, p)| p.clone())
-    }
-    fn insert(&self, key: Digest, plan: std::sync::Arc<CanonicalFluidPlan>) {
-        let mut plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
-        if plans.iter().any(|(k, _)| *k == key) {
-            return;
-        }
-        if plans.len() == PLAN_CACHE_CAPACITY {
-            plans.remove(0);
-        }
-        plans.push((key, plan));
-    }
-}
 
 fn identity<T: Serialize>(domain: &'static str, value: &T) -> Result<Digest, CanonicalFluidError> {
     runmat_canonical_codec::encode_contract(

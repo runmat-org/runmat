@@ -447,8 +447,6 @@ const ANALYSIS_VALIDATE_OPERATION: &str = "fea.validate";
 const ANALYSIS_VALIDATE_OP_VERSION: &str = "fea.validate/v1";
 const ANALYSIS_RESULTS_OPERATION: &str = "fea.results";
 const ANALYSIS_RESULTS_OP_VERSION: &str = "fea.results/v1";
-const ANALYSIS_RESULTS_COMPARE_OPERATION: &str = "fea.results_compare";
-const ANALYSIS_RESULTS_COMPARE_OP_VERSION: &str = "fea.results_compare/v1";
 const TRANSIENT_RESIDUAL_WARN_THRESHOLD: f64 = 1.0e-4;
 
 fn reject_moment_loads_for_run_family(

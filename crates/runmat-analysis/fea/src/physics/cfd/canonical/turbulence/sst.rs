@@ -60,8 +60,8 @@ struct Coefficients {
     mass_flux: Vec<f64>,
     k_diffusivity: Vec<f64>,
     omega_diffusivity: Vec<f64>,
-    k_source: (Vec<f64>, Vec<f64>),
-    omega_source: (Vec<f64>, Vec<f64>),
+    k_source: SourceTerms,
+    omega_source: SourceTerms,
     omega_fixed: Vec<(usize, f64)>,
     grad_k: Vec<[f64; 3]>,
     grad_omega: Vec<[f64; 3]>,
@@ -364,27 +364,25 @@ enum Field {
     Omega,
 }
 
+/// Constant and linearized source coefficients of one transport equation, per cell.
+type SourceTerms = (Vec<f64>, Vec<f64>);
+
 fn equation<'c>(
     p: &'c CanonicalFluidProblem<'_>,
     c: &'c Coefficients,
     field: Field,
 ) -> ScalarTransport<'c> {
-    let (diffusivity, faces, source, fixed, gradient): (
-        _,
-        _,
-        &(Vec<f64>, Vec<f64>),
-        &[(usize, f64)],
-        _,
-    ) = match field {
-        Field::K => (&c.k_diffusivity, &c.k_faces, &c.k_source, &[], &c.grad_k),
-        Field::Omega => (
-            &c.omega_diffusivity,
-            &c.omega_faces,
-            &c.omega_source,
-            &c.omega_fixed,
-            &c.grad_omega,
-        ),
-    };
+    let (diffusivity, faces, source, fixed, gradient): (_, _, &SourceTerms, &[(usize, f64)], _) =
+        match field {
+            Field::K => (&c.k_diffusivity, &c.k_faces, &c.k_source, &[], &c.grad_k),
+            Field::Omega => (
+                &c.omega_diffusivity,
+                &c.omega_faces,
+                &c.omega_source,
+                &c.omega_fixed,
+                &c.grad_omega,
+            ),
+        };
     ScalarTransport {
         topology: p.topology,
         pattern: &p.operator_pattern,

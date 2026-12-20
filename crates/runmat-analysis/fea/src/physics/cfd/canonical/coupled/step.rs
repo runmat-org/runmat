@@ -87,7 +87,6 @@ struct LinearStep {
 /// Solve `(J_c + diag(s)) δ = −R(u, p)` for the coupled increment δ = (δu, δp) to the relative
 /// tolerance `eta`, where `J_c` is the coupled linearization at the frozen coefficients and `s`
 /// the pseudo-time shift of the momentum rows.
-#[allow(clippy::too_many_arguments)]
 fn linear_step(
     p: &CanonicalFluidProblem<'_>,
     frozen: &Frozen<'_>,

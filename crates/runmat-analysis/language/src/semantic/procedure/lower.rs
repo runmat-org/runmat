@@ -8,12 +8,15 @@ use runmat_analysis_core::{
     validate_analysis_sequence, AnalysisProcedure, AnalysisSequence, AuthoredModel,
     CoupledPhysicsFamily, IndependentDomain, InitialStateConflictPolicy, PhysicsFamily,
     ProcedureStep, ProcedureStepId, RandomExcitationId, ReferenceStatePolicy, ResponseSpectrumId,
-    SequenceDependency, SequenceDependencyReason, SolutionSpace, StateCompleteness, StateId,
-    StateInput, StateKind, StateOutput, StatePersistence, StateSource, StateTransition,
-    StateTransitionMethod, StateUse, StructuralKinematics, StructuralNonlinearSettings,
-    StructuralRandomResponseSettings, TopologyTransitionPolicy, TransitionId,
+    SequenceDependency, SequenceDependencyReason, SolutionSpace, StateId, StateInput, StateKind,
+    StateSource, StateTransition, StateTransitionMethod, StateUse, StructuralKinematics,
+    StructuralNonlinearSettings, StructuralRandomResponseSettings, TopologyTransitionPolicy,
+    TransitionId,
 };
 use std::collections::BTreeSet;
+
+mod state_kinds;
+use state_kinds::{harmonic_state, state_output, static_state, transient_state};
 
 pub fn lower_study(
     declaration: &CheckedFeaDeclaration,
@@ -691,51 +694,6 @@ fn add_state_flow(
             topology: TopologyTransitionPolicy::RequireIdentical,
             reference,
         });
-    }
-}
-
-fn state_output(id: &str, kind: StateKind) -> StateOutput {
-    StateOutput {
-        state_id: StateId(id.to_string()),
-        kind,
-        completeness: StateCompleteness::Complete,
-        persistence: StatePersistence::UntilDependentsComplete,
-    }
-}
-
-fn static_state(family: PhysicsFamily) -> StateKind {
-    match family {
-        PhysicsFamily::Structural => StateKind::StructuralPrimary,
-        PhysicsFamily::Thermal => StateKind::Thermal,
-        PhysicsFamily::Electromagnetic => StateKind::ElectromagneticStatic,
-        PhysicsFamily::Acoustic => StateKind::AcousticComplex,
-        PhysicsFamily::Fluid => StateKind::Fluid,
-        // A thermomechanical step solves the structure under its temperature field, and an
-        // electrothermal step the temperature under Joule heating; their primary states are
-        // those solutions. Other couplings exchange interface state.
-        PhysicsFamily::Coupled(runmat_analysis_core::CoupledPhysicsFamily::Thermomechanical) => {
-            StateKind::StructuralPrimary
-        }
-        PhysicsFamily::Coupled(runmat_analysis_core::CoupledPhysicsFamily::Electrothermal) => {
-            StateKind::Thermal
-        }
-        PhysicsFamily::Coupled(_) => StateKind::CoupledInterface,
-    }
-}
-
-fn transient_state(family: PhysicsFamily) -> StateKind {
-    match family {
-        PhysicsFamily::Acoustic => StateKind::AcousticPressure,
-        _ => static_state(family),
-    }
-}
-
-fn harmonic_state(family: PhysicsFamily) -> StateKind {
-    match family {
-        PhysicsFamily::Structural => StateKind::StructuralComplex,
-        PhysicsFamily::Electromagnetic => StateKind::ElectromagneticComplex,
-        PhysicsFamily::Acoustic => StateKind::AcousticComplex,
-        _ => static_state(family),
     }
 }
 

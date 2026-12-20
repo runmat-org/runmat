@@ -195,7 +195,7 @@ impl ScalarTransport<'_> {
                         topology.cells[owner].centroid_m,
                     );
                     let projected = dot(d, area);
-                    if !(projected > 0.0) {
+                    if projected <= 0.0 || projected.is_nan() {
                         return Err(ScalarTransportError::Invalid("face orientation"));
                     }
                     let diffusion = gamma * area_squared / projected;
@@ -227,7 +227,7 @@ impl ScalarTransport<'_> {
                         ScalarFace::Value(value) => {
                             let d = sub(face.centroid_m, topology.cells[owner].centroid_m);
                             let projected = dot(d, area);
-                            if !(projected > 0.0) {
+                            if projected <= 0.0 || projected.is_nan() {
                                 return Err(ScalarTransportError::Invalid(
                                     "boundary face orientation",
                                 ));
@@ -256,7 +256,7 @@ impl ScalarTransport<'_> {
         for (c, cell) in topology.cells.iter().enumerate() {
             diagonal[c] -= self.source_linear[c] * cell.volume_m3;
             rhs[c] += self.source_constant[c] * cell.volume_m3;
-            if !(diagonal[c] > 0.0) {
+            if diagonal[c] <= 0.0 || diagonal[c].is_nan() {
                 return Err(ScalarTransportError::Invalid(
                     "cell without diffusion, inflow or sink coupling",
                 ));
@@ -441,8 +441,8 @@ pub fn cell_gradient(
                 },
             };
             let sign = f64::from(incidence.sign);
-            for k in 0..3 {
-                green_gauss[k] += sign * face_value * face.owner_area_vector_m2[k];
+            for (g, a) in green_gauss.iter_mut().zip(face.owner_area_vector_m2) {
+                *g += sign * face_value * a;
             }
             let weight = 1.0 / dot(d, d);
             for r in 0..3 {
@@ -467,7 +467,7 @@ fn solve3(m: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
     };
     let scale = m.iter().flatten().fold(0.0f64, |s, v| s.max(v.abs()));
     let d = det(m);
-    if !(d.abs() > 1e-12 * scale.powi(3)) {
+    if d.abs().partial_cmp(&(1e-12 * scale.powi(3))) != Some(std::cmp::Ordering::Greater) {
         return None;
     }
     let column = |k: usize| {

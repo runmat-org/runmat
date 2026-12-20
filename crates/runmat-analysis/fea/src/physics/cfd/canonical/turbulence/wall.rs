@@ -33,7 +33,7 @@ pub(super) struct WallState {
 /// so the root is unique; it is bisected in log space. `None` where the root lies where the log
 /// law does not apply (E y⁺ ≤ e, inside the viscous sublayer).
 fn log_friction_velocity(speed: f64, y: f64, nu: f64) -> Option<f64> {
-    if !(speed > 0.0) {
+    if speed <= 0.0 || speed.is_nan() {
         return None;
     }
     let residual = |u: f64| KAPPA * speed / u - (LOG_E * y * u / nu).ln();

@@ -29,13 +29,16 @@ struct WallFace {
     velocity: [f64; 3],
 }
 
+/// Per face: the inlet (k, ω) entering through it, or `None` for a non-inlet face.
+type FaceInletValues = Vec<Option<(f64, f64)>>;
+
 /// Turbulence state of a problem: fixed geometry (wall distance, wall faces, inlet values) and
 /// the iterate (k, ω, the face eddy viscosity the flow reads).
 pub(super) struct Closure {
     wall_distance: Vec<f64>,
     walls: Vec<WallFace>,
     /// Per face: (k, ω) entering through it, for inlets; `None` elsewhere.
-    inlet: Vec<Option<(f64, f64)>>,
+    inlet: FaceInletValues,
     /// (k, ω) carried in by outlet backflow: the area-weighted inlet values.
     backflow: (f64, f64),
     /// Lower bounds of k and ω: a fixed fraction of the inlet values.
@@ -126,7 +129,7 @@ impl Closure {
                     _ => [0.0; 3],
                 };
                 let distance = dot(sub(t.cells[f.owner].centroid_m, f.centroid_m), normal).abs();
-                if !(distance > 0.0) {
+                if distance <= 0.0 || distance.is_nan() {
                     return Err(Error::Invalid("wall cell at zero distance from its wall"));
                 }
                 walls.push(WallFace {
@@ -228,7 +231,7 @@ impl Closure {
 fn inlet_values(
     p: &CanonicalFluidProblem<'_>,
     settings: &FluidTurbulence,
-) -> Result<(Vec<Option<(f64, f64)>>, (f64, f64)), Error> {
+) -> Result<(FaceInletValues, (f64, f64)), Error> {
     let t = p.topology;
     // Authority id -> (area, volume flux in), in first-appearance order.
     let mut inlets: Vec<(&str, f64, f64)> = Vec::new();
@@ -337,4 +340,46 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
     [a[0] * s, a[1] * s, a[2] * s]
+}
+
+impl CanonicalFluidProblem<'_> {
+    /// Prepares the turbulence closure: the wall distance, wall faces and inlet values. The
+    /// closure is solved inside the steady iteration, so a timed problem refuses it.
+    pub(super) fn with_turbulence(
+        mut self,
+        settings: Option<runmat_analysis_core::FluidTurbulence>,
+    ) -> Result<Self, Error> {
+        let Some(settings) = settings else {
+            return Ok(self);
+        };
+        if self.sample != crate::excitation::ProjectionSample::Static {
+            return Err(Error::Unsupported(
+                "turbulent flow is solved by the steady solve",
+            ));
+        }
+        if self.rheology.is_some() || self.porous.iter().any(Option::is_some) {
+            return Err(Error::Unsupported(
+                "turbulent flow with a generalized-Newtonian or porous fluid",
+            ));
+        }
+        self.numerical_input_identity = super::identity(
+            "fea-fluid-turbulent-input/v1",
+            &(self.numerical_input_identity, settings),
+        )?;
+        let bytes = Closure::resident_bytes_for(self.topology)
+            .ok_or(Error::Resource("turbulence closure byte count"))?;
+        if self
+            .plan
+            .reservation
+            .resident_bytes_upper_bound
+            .saturating_add(bytes)
+            > self.policy.resident_byte_budget()
+        {
+            return Err(Error::Resource(
+                "turbulence closure exceeds the resident budget",
+            ));
+        }
+        self.turbulence = Some(Closure::prepare(&self, settings)?);
+        Ok(self)
+    }
 }
