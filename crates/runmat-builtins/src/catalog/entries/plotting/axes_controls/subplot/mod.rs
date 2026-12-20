@@ -1,5 +1,7 @@
 use crate::*;
 mod contract;
+mod tiles;
+pub use tiles::*;
 mod documentation;
 mod inference;
 #[cfg(test)]
@@ -52,4 +54,9 @@ pub const SUBPLOT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: true,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SUBPLOT_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &SUBPLOT_CATALOG_ENTRY,
+    &TILEDLAYOUT_CATALOG_ENTRY,
+    &NEXTTILE_CATALOG_ENTRY,
+    &EXPORTGRAPHICS_CATALOG_ENTRY,
+];

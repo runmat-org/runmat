@@ -555,7 +555,11 @@ impl LineColorCycle {
     }
 }
 
+#[path = "state/tiles.rs"]
+mod tiles;
+pub(crate) use tiles::{select_tile, start_tile_layout, tile_figure};
 struct FigureState {
+    tiles: Option<tiles::TileLayout>,
     figure: SharedFigure,
     // Only the Runtime that issued a live ordinary Figure may attach
     // app-control children through its legacy numeric Figure handle.
@@ -727,6 +731,7 @@ impl FigureState {
             ui_table_receivers: HashMap::new(),
             app_controls: HashMap::new(),
             active_axes: 0,
+            tiles: None,
             tag: String::new(),
             user_data: None,
             theme_changed: None,

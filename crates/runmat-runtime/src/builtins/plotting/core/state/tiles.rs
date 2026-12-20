@@ -1,0 +1,145 @@
+use super::*;
+/// Track selections by live axes aliases so deletion frees the corresponding tiles.
+pub(super) struct TileLayout {
+    id: u32,
+    rows: u32,
+    cols: u32,
+    used: Vec<(runmat_plot::plots::AxesGridCell, u64)>,
+}
+
+pub(crate) fn start_tile_layout(
+    property: &PropertyMutationTarget,
+    rows: u32,
+    cols: u32,
+) -> BuiltinResult<(FigureHandle, u32)> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let id = NEXT
+        .fetch_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |n| n.checked_add(1),
+        )
+        .map_err(|_| {
+            crate::builtins::plotting::plotting_error("tiledlayout", "layout identity exhausted")
+        })?;
+    let locate = || {
+        property
+            .registry(PropertyLocation::CurrentFigure)
+            .map_err(|err| map_figure_error("tiledlayout", err))
+    };
+    let (handle, exists) = {
+        let reg = locate()?;
+        (reg.current, reg.figures.contains_key(&reg.current))
+    };
+    if exists {
+        clear_figure_with_builtin("tiledlayout", Some(handle))?;
+    } else {
+        select_figure(handle);
+    }
+    let mut reg = locate()?;
+    if reg.current != handle {
+        return Err(crate::builtins::plotting::plotting_error(
+            "tiledlayout",
+            "figure selection changed",
+        ));
+    }
+    let state = reg
+        .figures
+        .get_mut(&handle)
+        .ok_or_else(|| crate::builtins::plotting::plotting_error("tiledlayout", "figure closed"))?;
+    state.tiles = Some(TileLayout {
+        id,
+        rows,
+        cols,
+        used: Vec::new(),
+    });
+    Ok((handle, id))
+}
+
+pub(crate) fn tile_figure(
+    property: &PropertyMutationTarget,
+    id: u32,
+) -> Result<FigureHandle, FigureError> {
+    let handle = registry()
+        .figures
+        .iter()
+        .find_map(|(handle, state)| {
+            state
+                .tiles
+                .as_ref()
+                .filter(|layout| layout.id == id)
+                .map(|_| *handle)
+        })
+        .ok_or(FigureError::InvalidAxesHandle)?;
+    drop(property.registry(PropertyLocation::Figure(handle))?);
+    Ok(handle)
+}
+
+pub(crate) fn select_tile(
+    property: &PropertyMutationTarget,
+    layout_id: Option<u32>,
+    position: Option<u32>,
+    span: [u32; 2],
+) -> Result<f64, FigureError> {
+    use runmat_plot::plots::AxesGridCell;
+    if let Some(id) = layout_id {
+        let handle = tile_figure(property, id)?;
+        select_current_figure_if_exists_for_property(property, handle)?;
+    }
+    let (handle, id, mut used, region) = {
+        let reg = property.registry(PropertyLocation::CurrentFigure)?;
+        let handle = reg.current;
+        let layout = reg
+            .figures
+            .get(&handle)
+            .and_then(|s| s.tiles.as_ref())
+            .filter(|l| layout_id.is_none_or(|id| id == l.id))
+            .ok_or(FigureError::InvalidAxesHandle)?;
+        let used = layout
+            .used
+            .iter()
+            .copied()
+            .filter(|(_, alias)| graphics_receiver::resolve_axes_alias(&reg, *alias).is_some())
+            .collect::<Vec<_>>();
+        let empty = || FigureError::InvalidSubplotGrid {
+            rows: layout.rows as usize,
+            cols: layout.cols as usize,
+        };
+        let count = layout.rows.checked_mul(layout.cols).ok_or_else(empty)?;
+        let make = |index: u32| AxesGridCell {
+            row_span: span[0],
+            column_span: span[1],
+            ..AxesGridCell::single(layout.rows, layout.cols, index)
+        };
+        let region = if let Some(pos) = position {
+            let mut cell = make(pos.checked_sub(1).ok_or_else(empty)?);
+            if !cell.is_valid() {
+                return Err(empty());
+            }
+            if span == [1, 1] {
+                if let Some((existing, _)) = used.iter().find(|(r, _)| r.index == cell.index) {
+                    cell = *existing;
+                }
+            }
+            cell
+        } else {
+            (0..count)
+                .map(make)
+                .find(|cell| cell.is_valid() && !used.iter().any(|(r, _)| cell.overlaps(*r)))
+                .ok_or_else(empty)?
+        };
+        (handle, layout.id, used, region)
+    };
+    let axes = select_subplot_region_for_property(property, region)?;
+    let mut reg = property.registry(PropertyLocation::Figure(handle))?;
+    let layout = reg
+        .figures
+        .get_mut(&handle)
+        .and_then(|s| s.tiles.as_mut())
+        .filter(|l| l.id == id)
+        .ok_or(FigureError::InvalidAxesHandle)?;
+    used.retain(|(r, _)| !region.overlaps(*r));
+    used.push((region, axes as u64));
+    layout.used = used;
+    Ok(axes)
+}

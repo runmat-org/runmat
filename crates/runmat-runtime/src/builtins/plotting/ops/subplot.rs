@@ -368,6 +368,24 @@ mod tests {
         let handle = subplot_builtin(Value::Num(1.0), Value::Num(2.0), Value::Num(2.0)).unwrap();
         let props = get_builtin(vec![Value::Num(handle)]).unwrap();
         assert!(matches!(props, Value::Struct(_)));
+        use super::super::tiles::{nexttile_builtin, tiledlayout_builtin};
+        let layout = tiledlayout_builtin(None, Value::Num(2.), Value::Num(2.)).unwrap();
+        let next = |args: &[Value]| {
+            nexttile_builtin(
+                None,
+                crate::call::BuiltinArguments::from_borrowed(args, None).unwrap(),
+            )
+        };
+        let span = Value::Tensor(runmat_value::Tensor::new(vec![1., 2.], vec![1, 2]).unwrap());
+        let first = next(&[layout.clone(), span]).unwrap();
+        let third = next(&[]).unwrap();
+        assert_ne!(third, first);
+        assert_eq!(next(&[Value::Num(3.)]).unwrap(), third);
+        assert_eq!(next(&[Value::Num(1.)]).unwrap(), first);
+        next(&[]).unwrap();
+        assert!(next(&[]).is_err());
+        clear_figure(None).unwrap();
+        assert!(next(&[layout]).is_err());
     }
 
     #[test]
