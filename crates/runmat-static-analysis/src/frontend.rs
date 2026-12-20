@@ -683,6 +683,20 @@ fn call_resolution_diagnostics(
                 )
                 .with_category("call-resolution"),
             );
+        } else if name.split_once('.').is_some_and(|(root, member)| {
+            matches!(root, "py" | "java" | "javax") && !member.is_empty()
+        }) {
+            // The selected interpreter and JVM class path are runtime inputs.
+            // Keep project definitions and receiver dispatch ahead of this fallback.
+            runtime_dependent = true;
+            evidence.push(ResolutionEvidence {
+                source_id: call.source,
+                name,
+                span: call.span,
+                state: ResolutionState::RuntimeDependent,
+                reason: "the configured foreign runtime resolves this qualified name".to_string(),
+                definition: None,
+            });
         } else if matches!(call.syntax, CallSyntax::Plain)
             && call.has_arguments
             && (runmat_builtins::standard_array_method_candidate(&name)
@@ -1193,6 +1207,26 @@ mod tests {
 
     #[test]
     fn builtins_do_not_produce_missing_function_diagnostics() {
+        let foreign = analyze(
+            "a = java.lang.String('ok'); b = py.len(a); c = javax.swing.JLabel(); x = typo(1);",
+        );
+        for name in ["java.lang.String", "py.len", "javax.swing.JLabel"] {
+            assert!(
+                foreign
+                    .resolution
+                    .iter()
+                    .any(|entry| entry.name == name
+                        && entry.state == ResolutionState::RuntimeDependent),
+                "{name}"
+            );
+        }
+        let missing: Vec<_> = foreign
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == DIAGNOSTIC_UNRESOLVED_FUNCTION)
+            .collect();
+        assert_eq!(missing.len(), 1);
+        assert!(missing[0].message.contains("typo"));
         let analysis = analyze("value = sin(1); mask = isundefined(categorical({'a'})); d = configureDictionary('string','double'); ok = isConfigured(d); ds = tabularTextDatastore('data.csv'); p = preview(ds);");
         assert!(analysis
             .resolution
