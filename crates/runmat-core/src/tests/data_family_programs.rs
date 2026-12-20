@@ -830,6 +830,10 @@ assert(isempty(f), strjoin(f, ', '));"#;
 pub(crate) const TABULAR_FORMS: &str = r#"f = {};
 T = table([1; 2], ["a"; "b"]);
 TT = timetable(seconds([1; 2]), [10; 20]);
+assert(isequal(T,T(1:2,:)) && ~isequal(T,T([2 1],:)) && ~isequal(T,T(:,[2 1])));
+assert(isequal(TT,TT) && ~isequal(T,TT));
+M = table([1;NaN]);
+assert(~isequal(M,M) && isequaln(M,M));
 if ~(isa(T, 'tabular') && isa(TT, "tabular") && isa(table(), 'tabular')), f{end+1} = 'isa'; end
 if isa(1, 'tabular') || isa({T}, 'tabular') || isa(struct('a', 1), 'tabular') || isa("t", 'tabular'), f{end+1} = 'isa non-tabular'; end
 if ~(isequal(superclasses(T), {'tabular'}) && isequal(superclasses('timetable'), {'tabular'})), f{end+1} = 'superclasses'; end

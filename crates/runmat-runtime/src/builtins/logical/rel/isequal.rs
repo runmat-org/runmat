@@ -289,6 +289,37 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
                     == crate::object::resolve::enumeration_member_name(b)
         }
 
+        (Value::Object(a), Value::Object(b)) if crate::builtins::table::is_tabular_object(a) => {
+            use crate::builtins::table::{
+                table_height, table_variable_names_from_object, table_variables_ref,
+            };
+            if a.class_name() != b.class_name() {
+                return false;
+            }
+            let (Ok(ha), Ok(hb), Ok(names), Ok(other), Ok(left), Ok(right)) = (
+                table_height(a),
+                table_height(b),
+                table_variable_names_from_object(a),
+                table_variable_names_from_object(b),
+                table_variables_ref(a),
+                table_variables_ref(b),
+            ) else {
+                return false;
+            };
+            ha == hb
+                && names == other
+                && match (a.property("Properties"), b.property("Properties")) {
+                    (Some(x), Some(y)) => values_equal(x, y, nan_equal),
+                    (None, None) => true,
+                    _ => false,
+                }
+                && names.iter().all(|key| {
+                    let x = left.and_then(|vars| vars.fields.get(key.as_str()));
+                    let y = right.and_then(|vars| vars.fields.get(key.as_str()));
+                    x.zip(y).is_some_and(|(x, y)| values_equal(x, y, nan_equal))
+                })
+        }
+
         (left @ Value::Object(a), right @ Value::Object(b))
             if crate::builtins::table::is_categorical_operand(left)
                 && crate::builtins::table::is_categorical_operand(right) =>
