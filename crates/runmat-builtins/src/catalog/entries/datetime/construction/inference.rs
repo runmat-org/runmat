@@ -182,8 +182,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         && now_input != Some(false);
     let supported_zone = timezone_literal
         .map(|zone| runmat_value::zoned_datetime::DatetimeZone::parse(zone).is_some());
-    let fixed_zone = timezone_literal
-        .is_some_and(|zone| runmat_value::zoned_datetime::fixed_offset_seconds(zone).is_some());
     let zoned_civil = !explicit_conversion
         && timezone_seen
         && timezone_literal != Some("")
@@ -213,11 +211,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     } else if !explicit_conversion
         && timezone_literal.is_some_and(|zone| !zone.is_empty())
-        && !((zoned_now && supported_zone == Some(true)) || (zoned_civil && fixed_zone))
+        && !((zoned_now && supported_zone == Some(true))
+            || (zoned_civil && supported_zone == Some(true)))
     {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
-            "a nonempty TimeZone requires POSIX time, 'now', or scalar civil components with UTC or a fixed offset",
+            "a nonempty TimeZone requires POSIX time, 'now', or scalar civil components with a supported time zone",
             0,
         ));
     }
@@ -246,7 +245,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     let shape = if unresolved_options {
         ShapeFact::Unknown
-    } else if (zoned_now && now_input == Some(true)) || (zoned_civil && fixed_zone) {
+    } else if (zoned_now && now_input == Some(true))
+        || (zoned_civil && supported_zone == Some(true))
+    {
         ShapeFact::Scalar
     } else if explicit_conversion {
         if positional.len() != 1 {
@@ -354,7 +355,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         let exact_zoned = diagnostics.is_empty()
             && supported_zone == Some(true)
             && ((zoned_now && now_input == Some(true))
-                || (zoned_civil && fixed_zone
+                || (zoned_civil && supported_zone == Some(true)
                     && positional.iter().all(|input|
                         input.residency == ResidencyFact::Host
                             && input.certainty == runmat_types::CertaintyFact::Proven

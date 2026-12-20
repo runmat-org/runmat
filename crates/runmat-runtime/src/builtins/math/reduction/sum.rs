@@ -87,6 +87,7 @@ mod preparation;
 mod omit;
 #[path = "sum/geometry.rs"]
 mod geometry;
+mod sparse;
 pub(in crate::builtins::math) use geometry::reduction_geometry_for_axes;
 pub(crate) use geometry::{reduction_geometry, ReductionGeometry};
 
@@ -187,6 +188,10 @@ pub(crate) async fn sum_for_invocation_observed(
         SumInvocation::NanSum => ReductionNaN::Omit,
         SumInvocation::Sum => imposed_nan_mode.unwrap_or(parsed.nan_mode),
     };
+    if let Value::SparseTensor(matrix) = &value {
+        let result = sparse::reduce(runtime, matrix, &parsed)?;
+        return RootedValue::new(result).map_err(|cause| cause.into_runtime_error());
+    }
     if preparation::eligible(&value, parsed.output) {
         return preparation::execute(runtime, value, parsed, input_meta, input_count, observation)
             .await;
@@ -1343,6 +1348,30 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sum_matrix_default_dimension() {
+        let matrix = runmat_value::SparseTensor::new(
+            usize::MAX,
+            3,
+            vec![0, 2, 2, 3],
+            vec![0, 5, 5],
+            vec![1.0, -1.0, 3.0],
+        )
+        .unwrap();
+        let Value::SparseTensor(columns) =
+            sum_builtin(Value::SparseTensor(matrix.clone()), vec![]).unwrap()
+        else {
+            panic!("expected sparse column sums")
+        };
+        assert_eq!(columns.shape(), [1, 3]);
+        assert_eq!(columns.nnz(), 1);
+        assert_eq!(columns.get(0, 2), Some(3.0));
+        let Value::SparseTensor(rows) =
+            sum_builtin(Value::SparseTensor(matrix), vec![Value::Num(2.0)]).unwrap()
+        else {
+            panic!("expected sparse row sums")
+        };
+        assert_eq!(rows.shape(), [usize::MAX, 1]);
+        assert_eq!(rows.nnz(), 2);
+        assert_eq!(rows.get(5, 0), Some(2.0));
         assert!(
             matches!(sum_builtin(Value::Num(-0.0), Vec::new()).unwrap(),Value::Num(x) if x.recip()==f64::NEG_INFINITY)
         );

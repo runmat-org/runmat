@@ -426,12 +426,18 @@ pub(super) async fn duration_unit_value(
     unit_name: &str,
     days_per_unit: f64,
 ) -> BuiltinResult<Value> {
+    // Divide by the exact integer scale when storing sub-day units. Multiplying
+    // by a rounded fraction of a day can move whole hours by one ulp.
+    let units_per_day = (days_per_unit < 1.0).then(|| days_per_unit.recip());
     if is_duration_object(&value) {
         let days = duration_days_operand(&value, false).await?;
         let day_values = tensor::tensor_values_f64_cow(&days);
         let data = day_values
             .iter()
-            .map(|day| day / days_per_unit)
+            .map(|day| match units_per_day {
+                Some(scale) => day * scale,
+                None => day / days_per_unit,
+            })
             .collect::<Vec<_>>();
         return if days.shape().iter().product::<usize>() == 1 {
             Ok(Value::Num(data[0]))
@@ -449,7 +455,10 @@ pub(super) async fn duration_unit_value(
     let days = values
         .iter()
         .map(|value| {
-            let days = value * days_per_unit;
+            let days = match units_per_day {
+                Some(scale) => value / scale,
+                None => value * days_per_unit,
+            };
             if value.is_finite() && !days.is_finite() {
                 Err(duration_error(
                     DurationErrorKind::OutOfRange,

@@ -4,12 +4,25 @@ use crate::{
     ValueKindFact, ValueSequenceFact,
 };
 
+// Tabular objects have one wrapper even when their data has many rows.
+// Row and variable bounds require the payload shape, never the wrapper shape.
+fn tabular(base: &ValueFact) -> bool {
+    matches!(&base.kind,ValueKindFact::Object(o) if o.runtime_class.as_ref().is_some_and(crate::standard::is_tabular))
+}
+
 pub fn infer_index_sequence(
     base: &ValueFact,
     kind: IndexKind,
     selectors: &[IndexSelectorFact],
     context: IndexResultContext,
 ) -> SequenceFactInference {
+    if tabular(base) {
+        let result = infer_index(base, kind, selectors, context);
+        return SequenceFactInference {
+            sequence: ValueSequenceFact::single(result.fact),
+            diagnostics: result.diagnostics,
+        };
+    }
     if let (ValueKindFact::Composite(composite), IndexKind::Brace) = (&base.kind, kind) {
         let result = composite_contents(composite, selectors);
         return SequenceFactInference {
@@ -59,11 +72,27 @@ pub fn infer_index(
     if let (ValueKindFact::Composite(composite), IndexKind::Brace) = (&base.kind, kind) {
         return composite_contents(composite, selectors);
     }
-    if let Some(diagnostic) = selector_bounds_diagnostic(&base.shape, selectors, context) {
+    let shape = if tabular(base) {
+        &ShapeFact::Unknown
+    } else {
+        &base.shape
+    };
+    if let Some(diagnostic) = selector_bounds_diagnostic(shape, selectors, context) {
         return FactInference {
             fact: ValueFact::unknown(DynamicReason::ConflictingControlFlow),
             diagnostics: vec![diagnostic],
         };
+    }
+    if tabular(base) {
+        if matches!(kind, IndexKind::Brace) {
+            return FactInference::exact(ValueFact::unknown(DynamicReason::RuntimeValue));
+        }
+        let mut result = base.clone();
+        if let ValueKindFact::Object(object) = &mut result.kind {
+            object.properties.clear();
+            object.properties_complete = false;
+        }
+        return FactInference::exact(result);
     }
     match (&base.kind, kind) {
         (ValueKindFact::Cell(cell), IndexKind::Brace) => {

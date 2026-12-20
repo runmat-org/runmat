@@ -431,6 +431,11 @@ fn duration_missing_days_render_without_error() {
 
 #[test]
 fn duration_unit_helpers_create_and_convert_values() {
+    let offset = futures::executor::block_on(seconds_builtin(Value::Num(-18000.0))).unwrap();
+    assert_eq!(
+        futures::executor::block_on(hours_builtin(offset)).unwrap(),
+        Value::Num(-5.0)
+    );
     let one_day = futures::executor::block_on(days_builtin(Value::Num(1.0))).expect("days");
     assert!(is_duration_object(&one_day));
     let as_hours = futures::executor::block_on(hours_builtin(one_day.clone())).expect("hours");

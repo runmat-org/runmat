@@ -273,6 +273,29 @@ fn unknown_brace_receivers_remain_dynamic_without_hiding_proven_errors() {
     assert_eq!(proven_noncell.diagnostics.len(), 1);
     assert_eq!(proven_noncell.diagnostics[0].code, "RM-TYPE-BRACE-INDEX");
 
+    for class in [
+        runmat_types::standard::TABLE,
+        runmat_types::standard::TIMETABLE,
+    ] {
+        let table = ValueFact::scalar(ValueKindFact::Object(runmat_types::ObjectFact {
+            class: None,
+            runtime_class: Some(class.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }));
+        for kind in [IndexKind::Paren, IndexKind::Brace] {
+            for row in [0, 2] {
+                let selectors = [
+                    IndexSelectorFact::KnownOneBasedIndex(row),
+                    IndexSelectorFact::Colon,
+                ];
+                let result =
+                    infer_index_sequence(&table, kind, &selectors, IndexResultContext::ReadSingle);
+                assert_eq!(result.diagnostics.is_empty(), row > 0);
+            }
+        }
+    }
     let invalid_selector = infer_index(
         &unknown,
         IndexKind::Brace,

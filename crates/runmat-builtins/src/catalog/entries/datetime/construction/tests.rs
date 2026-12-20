@@ -292,7 +292,10 @@ fn datetime_infers_explicit_zoned_posix_input_shape() {
     assert!(selected
         .properties
         .contains_key(runmat_types::standard::DATETIME_INSTANT_SECONDS_PROPERTY));
-    assert!(!civil(ShapeFact::Scalar, "America/New_York")
+    assert!(civil(ShapeFact::Scalar, "America/New_York")
+        .diagnostics
+        .is_empty());
+    assert!(!civil(ShapeFact::Scalar, "Invalid/Zone")
         .diagnostics
         .is_empty());
     assert!(!civil(shape(2, 1), "UTC").diagnostics.is_empty());
