@@ -105,9 +105,20 @@ fn shape_value(shape: Vec<usize>) -> BuiltinResult<Value> {
     }
 }
 
-fn cell_column(values: Vec<Value>, builtin: &'static str) -> BuiltinResult<Value> {
-    let rows = values.len();
-    crate::make_cell(values, rows, 1).map_err(|msg| hdf5_error(builtin, &ERR_IO, msg))
+fn empty_metadata(builtin: &'static str) -> BuiltinResult<Value> {
+    Tensor::new(vec![], vec![0, 0])
+        .map(Value::Tensor)
+        .map_err(|msg| hdf5_error(builtin, &ERR_IO, msg))
+}
+
+fn records(mut values: Vec<StructValue>, builtin: &'static str) -> BuiltinResult<Value> {
+    match values.len() {
+        0 => empty_metadata(builtin),
+        1 => Ok(Value::Struct(values.pop().unwrap())),
+        n => runmat_value::StructArray::new(values, vec![n, 1])
+            .map(Value::StructArray)
+            .map_err(|msg| hdf5_error(builtin, &ERR_IO, msg)),
+    }
 }
 
 fn join_hdf5_path(parent: &str, child: &str) -> String {

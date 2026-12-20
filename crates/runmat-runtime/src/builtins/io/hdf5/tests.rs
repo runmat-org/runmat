@@ -447,12 +447,22 @@ fn h5write_full_existing_dataset_preserves_attributes() {
     let Value::Struct(info) = info else {
         panic!("expected dataset info struct");
     };
-    let Value::Cell(attributes) = info.fields.get("Attributes").unwrap() else {
-        panic!("expected attributes cell");
+    let Value::Struct(attr) = info.fields.get("Attributes").unwrap() else {
+        panic!("expected scalar attribute metadata");
     };
-    assert!(attributes.data().iter().any(|value| {
-            matches!(value, Value::Struct(attr) if attr.fields.get("Name") == Some(&Value::String("units".to_string().into())))
-        }));
+    assert_eq!(
+        attr.fields.get("Name"),
+        Some(&Value::String("units".to_string().into()))
+    );
+    let Value::Struct(space) = info.fields.get("Dataspace").unwrap() else {
+        panic!("expected dataspace metadata");
+    };
+    assert_eq!(space.fields.get("Size"), info.fields.get("Size"));
+    assert_eq!(space.fields.get("MaxSize"), space.fields.get("Size"));
+    assert_eq!(
+        info.fields.get("Name"),
+        Some(&Value::String("data".to_string().into()))
+    );
 }
 
 #[test]

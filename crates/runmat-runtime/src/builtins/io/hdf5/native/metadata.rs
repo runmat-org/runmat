@@ -24,20 +24,15 @@ pub(super) fn group_info(
     })? {
         let child_path = join_hdf5_path(name, &member);
         if let Ok(child) = group.group(&member) {
-            groups.push(Value::Struct(group_info(
-                builtin,
-                &child,
-                &child_path,
-                None,
-            )?));
+            groups.push(group_info(builtin, &child, &child_path, None)?);
         } else if let Ok(ds) = group.dataset(&member) {
-            datasets.push(Value::Struct(dataset_info(builtin, &ds, &child_path)?));
+            datasets.push(dataset_info(builtin, &ds, &member, None)?);
         }
     }
-    info.insert("Groups", cell_column(groups, builtin)?);
-    info.insert("Datasets", cell_column(datasets, builtin)?);
-    info.insert("Datatypes", cell_column(Vec::new(), builtin)?);
-    info.insert("Links", cell_column(Vec::new(), builtin)?);
+    info.insert("Groups", records(groups, builtin)?);
+    info.insert("Datasets", records(datasets, builtin)?);
+    info.insert("Datatypes", records(Vec::new(), builtin)?);
+    info.insert("Links", records(Vec::new(), builtin)?);
     Ok(info.finish())
 }
 
@@ -45,6 +40,7 @@ pub(super) fn dataset_info(
     builtin: &'static str,
     ds: &Dataset,
     name: &str,
+    filename: Option<&Path>,
 ) -> BuiltinResult<StructValue> {
     let shape = ds.shape();
     let dtype = ds
@@ -58,13 +54,74 @@ pub(super) fn dataset_info(
             )
         })?;
     let mut info = runmat_value::UnboundedStructValueBuilder::new();
-    info.insert("Name", Value::string(name.to_string()));
-    info.insert("Datatype", Value::string(type_name(&dtype)));
-    info.insert("Class", Value::string(matlab_class_for_type(&dtype)));
+    if let Some(filename) = filename {
+        info.insert("Filename", Value::string(filename.display().to_string()));
+    }
     info.insert(
-        "Dataspace",
-        Value::string(if shape.is_empty() { "scalar" } else { "simple" }.to_string()),
+        "Name",
+        Value::string(name.rsplit('/').next().unwrap_or(name).to_string()),
     );
+    info.insert("Datatype", datatype_info(&dtype));
+    info.insert("Class", Value::string(matlab_class_for_type(&dtype)));
+    let mut space = runmat_value::UnboundedStructValueBuilder::new();
+    let native = ds
+        .space()
+        .map_err(|err| io_error(builtin, "unable to inspect dataspace", err))?;
+    space.insert(
+        "Type",
+        Value::string(
+            if native.is_null() {
+                "null"
+            } else if shape.is_empty() {
+                "scalar"
+            } else {
+                "simple"
+            }
+            .to_string(),
+        ),
+    );
+    space.insert("Size", shape_value(shape.clone())?);
+    let maxima = native
+        .maxdims()
+        .into_iter()
+        .map(|v| v.map_or(f64::INFINITY, |n| n as f64))
+        .collect::<Vec<_>>();
+    space.insert(
+        "MaxSize",
+        if maxima.is_empty() {
+            shape_value(shape.clone())?
+        } else {
+            let n = maxima.len();
+            Value::Tensor(
+                Tensor::new(maxima, vec![1, n]).map_err(|msg| hdf5_error(builtin, &ERR_IO, msg))?,
+            )
+        },
+    );
+    info.insert("Dataspace", Value::Struct(space.finish()));
+    info.insert(
+        "ChunkSize",
+        match ds.chunk() {
+            Some(dims) => shape_value(dims)?,
+            None => empty_metadata(builtin)?,
+        },
+    );
+    info.insert("FillValue", numeric_fill(builtin, ds, &dtype)?);
+    let mut filters = Vec::new();
+    for filter in ds.filters() {
+        let mut record = runmat_value::UnboundedStructValueBuilder::new();
+        record.insert("ID", Value::Num(filter.id() as f64));
+        use hdf5::filters::Filter;
+        let (name, params) = match filter {
+            Filter::Deflate(level) => ("deflate".to_owned(), Value::Num(level as f64)),
+            Filter::Shuffle => ("shuffle".to_owned(), Value::Num(dtype.size() as f64)),
+            Filter::Fletcher32 => ("fletcher32".to_owned(), empty_metadata(builtin)?),
+            _ => (format!("{filter:?}"), empty_metadata(builtin)?),
+        };
+        record.insert("Name", Value::string(name));
+        record.insert("Parameters", params);
+        filters.push(record.finish());
+    }
+    info.insert("Filters", records(filters, builtin)?);
     info.insert("Size", shape_value(shape)?);
     info.insert("Attributes", attributes_info(builtin, ds)?);
     Ok(info.finish())
@@ -86,9 +143,9 @@ pub(super) fn attributes_info(builtin: &'static str, location: &Location) -> Bui
                 err,
             )
         })?;
-        values.push(Value::Struct(attribute_info(builtin, &attr, &name)?));
+        values.push(attribute_info(builtin, &attr, &name)?);
     }
-    cell_column(values, builtin)
+    records(values, builtin)
 }
 
 pub(super) fn attribute_info(
@@ -108,7 +165,7 @@ pub(super) fn attribute_info(
         })?;
     let mut info = runmat_value::UnboundedStructValueBuilder::new();
     info.insert("Name", Value::string(name.to_string()));
-    info.insert("Datatype", Value::string(type_name(&dtype)));
+    info.insert("Datatype", datatype_info(&dtype));
     info.insert("Class", Value::string(matlab_class_for_type(&dtype)));
     info.insert("Size", shape_value(attr.shape())?);
     Ok(info.finish())
@@ -224,4 +281,64 @@ pub(super) fn render_attributes(
         out.push('\n');
     }
     Ok(())
+}
+
+fn datatype_info(dtype: &TypeDescriptor) -> Value {
+    let mut kind = runmat_value::UnboundedStructValueBuilder::new();
+    let class = match dtype {
+        TypeDescriptor::Float(_) => "H5T_FLOAT",
+        TypeDescriptor::Integer(_) | TypeDescriptor::Unsigned(_) => "H5T_INTEGER",
+        TypeDescriptor::VarLenUnicode
+        | TypeDescriptor::VarLenAscii
+        | TypeDescriptor::FixedAscii(_)
+        | TypeDescriptor::FixedUnicode(_) => "H5T_STRING",
+        TypeDescriptor::Enum(_) | TypeDescriptor::Boolean => "H5T_ENUM",
+        TypeDescriptor::Compound(_) => "H5T_COMPOUND",
+        TypeDescriptor::FixedArray(_, _) => "H5T_ARRAY",
+        TypeDescriptor::VarLenArray(_) => "H5T_VLEN",
+        TypeDescriptor::Reference(_) => "H5T_REFERENCE",
+    };
+    kind.insert("Class", Value::string(class.to_owned()));
+    kind.insert("Type", Value::string(type_name(dtype)));
+    kind.insert("Size", Value::Num(dtype.size() as f64));
+    Value::Struct(kind.finish())
+}
+
+fn numeric_fill(
+    builtin: &'static str,
+    ds: &Dataset,
+    dtype: &TypeDescriptor,
+) -> BuiltinResult<Value> {
+    if !matches!(
+        dtype,
+        TypeDescriptor::Float(_) | TypeDescriptor::Integer(_) | TypeDescriptor::Unsigned(_)
+    ) {
+        return empty_metadata(builtin);
+    }
+    let Some(fill) = ds
+        .fill_value()
+        .map_err(|err| io_error(builtin, "unable to inspect fill value", err))?
+    else {
+        return empty_metadata(builtin);
+    };
+    macro_rules! take {
+        ($t:ty) => {
+            fill.cast::<$t>()
+                .map_err(|_| hdf5_error(builtin, &ERR_IO, "unexpected fill value type"))?
+        };
+    }
+    Ok(match dtype {
+        TypeDescriptor::Float(FloatSize::U8) => Value::Num(take!(f64)),
+        TypeDescriptor::Float(FloatSize::U4) => Value::Num(f64::from(take!(f32))),
+        TypeDescriptor::Integer(IntSize::U1) => Value::Int(IntValue::I8(take!(i8))),
+        TypeDescriptor::Integer(IntSize::U2) => Value::Int(IntValue::I16(take!(i16))),
+        TypeDescriptor::Integer(IntSize::U4) => Value::Int(IntValue::I32(take!(i32))),
+        TypeDescriptor::Integer(IntSize::U8) => Value::Int(IntValue::I64(take!(i64))),
+        TypeDescriptor::Unsigned(IntSize::U1) => Value::Int(IntValue::U8(take!(u8))),
+        TypeDescriptor::Unsigned(IntSize::U2) => Value::Int(IntValue::U16(take!(u16))),
+        TypeDescriptor::Unsigned(IntSize::U4) => Value::Int(IntValue::U32(take!(u32))),
+        TypeDescriptor::Unsigned(IntSize::U8) => Value::Int(IntValue::U64(take!(u64))),
+
+        _ => unreachable!(),
+    })
 }

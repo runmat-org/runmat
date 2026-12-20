@@ -5,8 +5,8 @@ use runmat_types::{CapabilityRequirement, EffectKind, ExecutionStackRequirement}
 mod documentation;
 mod inference;
 const INPUTS: [BuiltinParamDescriptor; 4] = [
-    IN_FILE_DATASET[0],
-    IN_FILE_DATASET[1],
+    FILE_PARAM,
+    DATASET_PARAM,
     BuiltinParamDescriptor {
         name: "sz",
         ty: BuiltinParamType::Any,

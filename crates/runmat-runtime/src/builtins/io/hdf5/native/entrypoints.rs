@@ -284,7 +284,7 @@ pub fn info(
         })?;
         group_info(builtin, &group, "/", Some(shown))?
     } else if let Ok(ds) = file.dataset(&location) {
-        dataset_info(builtin, &ds, &location)?
+        dataset_info(builtin, &ds, &location, Some(shown))?
     } else {
         let group = file.group(&location).map_err(|err| {
             io_error(

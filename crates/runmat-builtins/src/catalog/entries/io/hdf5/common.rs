@@ -23,22 +23,21 @@ pub(super) const OUT_TEXT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor
 }];
 pub(super) const OUT_NONE: [BuiltinParamDescriptor; 0] = [];
 
-pub(super) const IN_FILE_DATASET: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "filename",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "HDF5 file name.",
-    },
-    BuiltinParamDescriptor {
-        name: "dataset",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Dataset path in the file.",
-    },
-];
+pub(super) const FILE_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "filename",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "HDF5 file name.",
+};
+pub(super) const DATASET_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "dataset",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Dataset path in the file.",
+};
+pub(super) const IN_FILE_DATASET: [BuiltinParamDescriptor; 2] = [FILE_PARAM, DATASET_PARAM];
 pub(super) const IN_FILE_DATASET_SELECTION: [BuiltinParamDescriptor; 5] = [
     BuiltinParamDescriptor {
         name: "filename",
