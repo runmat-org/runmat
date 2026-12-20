@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "source_revision": "ab58b2225399cc04af4231416a117126452d2029",
+      "command": "cargo test -p runmat-hir --locked --offline --lib --test static_member_calls --test hir_lowering --no-fail-fast",
+      "target": "linux-x86_64",
+      "log_sha256": "ef1a17ee553659b8c984ec6a79ad77c649193b597afe12d319a0bb1ebc75e588",
+      "passed": {
+        "lib": 12,
+        "hir_lowering": 90,
+        "static_member_calls": 7
+      },
+      "failed": 0,
+      "ignored": 0,
+      "case": "qualified_external_static_methods_share_access_checks"
+    },
+    {
+      "source_revision": "e1582f7ad82bdd2e8e1cbc9e5e8fe12e6bfa1e24",
+      "command": "cargo test --offline --locked -p runmat-runtime --test runtime_builtin_output_sequence",
+      "target": "linux-x86_64",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "ed5a64a0abb05100e69812946300ce2d53f30adfb10c6140e9d493a3ecda17da"
+    },
+    {
+      "source_revision": "820fde6028c64603cc271fad4ec3b6481578045a",
+      "command": "cargo test --offline --locked -p runmat-runtime --lib -- directory_listing::dir::",
+      "target": "linux-x86_64",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "a74c1699fde2a99a013dd14ed08c8a778ca53bd8a1c1bd67ddbcdc180fc7b9ef"
+    }
+  ]
+}

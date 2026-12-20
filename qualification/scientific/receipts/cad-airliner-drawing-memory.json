@@ -58,5 +58,22 @@
       "before_and_after": true,
       "method": "Compared scientific input Git blob hashes and executable bits with the extracted archive, including a scan for unexpected files."
     }
+  },
+  "conservation": {
+    "measured_inputs": {
+      "sha256": "7102ba84a2292eb7ff18f9d00494ad928a50ae5978806b2e8a8dd603583c1c74",
+      "files": 27944,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "accepted_inputs": {
+      "sha256": "4463316796065e99ba5f5ad353fb53a974525a7494aa9e2d49403150c934b6ad",
+      "files": 27944,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "review": {
+      "path": "qualification/scientific/reviews/static-member-access.json",
+      "sha256": "581cd9cccb888c59b317f5a03f81fe8f65933e595c3915ec1120c3626f31a340"
+    },
+    "reason": "Only test code changed. The HIR and sequence fixtures compile as separate integration targets. The directory fixture compiles under cfg(test) and preserves the same mode bits. The scientific workloads use unchanged production code and inputs."
   }
 }

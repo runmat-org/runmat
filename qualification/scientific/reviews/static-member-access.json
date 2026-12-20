@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "measured_inputs": {
+    "sha256": "7102ba84a2292eb7ff18f9d00494ad928a50ae5978806b2e8a8dd603583c1c74",
+    "files": 27944,
+    "encoding": "git-mode-type-blob-path-tuples-v1"
+  },
+  "accepted_inputs": {
+    "sha256": "4463316796065e99ba5f5ad353fb53a974525a7494aa9e2d49403150c934b6ad",
+    "files": 27944,
+    "encoding": "git-mode-type-blob-path-tuples-v1"
+  },
+  "cohorts": [
+    "authored-cli-physics",
+    "cad-airliner-drawing-memory",
+    "circuit-large-board-performance",
+    "driver-recovery-physics"
+  ],
+  "changed_inputs": [
+    {
+      "path": "crates/runmat-hir/tests/static_member_calls.rs",
+      "before": [
+        "100644",
+        "blob",
+        "be78ed3a53d53ebe3f3ff32a57b38fca0f27e892"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "3f924fe6002ea6ef999a2f3fef00f37dfcc9b92d"
+      ],
+      "reason": "The HIR test records the expected public access before moving the enum into the declaration."
+    },
+    {
+      "path": "crates/runmat-runtime/tests/runtime_builtin_output_sequence.rs",
+      "before": [
+        "100644",
+        "blob",
+        "5ffa9c65d0d9e937cab99a795b03807e3c02131d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "dd31815b7716aff68c625baa83e75de42c9c7d6b"
+      ],
+      "reason": "The standalone sequence fixture supplies the macro error constructor for calls without a script context."
+    },
+    {
+      "path": "crates/runmat-runtime/src/builtins/io/repl_fs/directory_listing/dir/tests.rs",
+      "before": [
+        "100644",
+        "blob",
+        "f313ac87c528c953e49f6af56f3a1eee9ef35436"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "b6e1bb98aaf27993da928d538eacad6e68b3a626"
+      ],
+      "reason": "The directory test spells the same zero permission bits as an octal literal."
+    }
+  ],
+  "qualification_evidence": [
+    {
+      "path": "qualification/scientific/evidence/static-member-access.json",
+      "sha256": "dd29246fc024621b9d10874b868176c345c41ca613120c997000caa55c2eb326"
+    }
+  ]
+}
