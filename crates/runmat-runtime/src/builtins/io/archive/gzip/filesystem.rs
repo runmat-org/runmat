@@ -14,6 +14,7 @@ use crate::execution::{CpuCooperationBudget, ExecutionServiceError};
 use crate::BuiltinResult;
 
 pub(super) struct ArchiveFilesystem {
+    name: &'static str,
     operation: codec::Operation,
     provider: Arc<dyn FsProvider>,
     cwd: PathBuf,
@@ -26,10 +27,18 @@ impl ArchiveFilesystem {
         operation: codec::Operation,
         runtime: Option<&RuntimeContext>,
     ) -> BuiltinResult<Self> {
+        Self::capture_as(operation.builtin_name(), operation, runtime)
+    }
+
+    pub(super) fn capture_as(
+        name: &'static str,
+        operation: codec::Operation,
+        runtime: Option<&RuntimeContext>,
+    ) -> BuiltinResult<Self> {
         if runtime.is_some_and(RuntimeContext::is_cancelled) {
             return Err(ExecutionServiceError::Cancelled.into_runtime_error());
         }
-        let name = operation.builtin_name();
+
         let (provider, cwd) = vfs::current_provider_with_current_dir().map_err(|source| {
             super::archive_error_with_source(
                 name,
@@ -46,6 +55,7 @@ impl ArchiveFilesystem {
                 )
             })?;
         let owner = Self {
+            name,
             operation,
             provider,
             cwd,
@@ -56,7 +66,14 @@ impl ArchiveFilesystem {
         Ok(owner)
     }
 
-    fn resolved(&self, path: &Path) -> PathBuf {
+    pub(super) async fn entry_metadata(&self, path: &Path) -> BuiltinResult<FsMetadata> {
+        let resolved = self.resolved(path);
+        self.await_io(self.provider.symlink_metadata(&resolved))
+            .await?
+            .map_err(|e| self.io_error(e))
+    }
+
+    pub(super) fn resolved(&self, path: &Path) -> PathBuf {
         if self.provider.path_namespace().is_absolute(path) {
             path.to_path_buf()
         } else {
@@ -66,7 +83,7 @@ impl ArchiveFilesystem {
 
     pub(super) fn check(&self) -> BuiltinResult<()> {
         self.check_resource().map_err(|source| {
-            let name = self.operation.builtin_name();
+            let name = self.name;
             super::archive_error_with_source(
                 name,
                 format!("{name}: filesystem resource authority was revoked"),
@@ -104,7 +121,7 @@ impl ArchiveFilesystem {
     }
 
     fn io_error(&self, source: io::Error) -> crate::RuntimeError {
-        let name = self.operation.builtin_name();
+        let name = self.name;
         super::archive_error_with_source(name, format!("{name}: {source}"), source)
     }
 

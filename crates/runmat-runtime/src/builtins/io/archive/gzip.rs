@@ -16,6 +16,11 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
+#[path = "gzip/zip_writer.rs"]
+mod zip_writer;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use zip_writer::__runmat_wasm_register_builtin_zip_builtin;
+
 #[path = "gzip/codec.rs"]
 mod codec;
 #[path = "gzip/filesystem.rs"]
@@ -440,6 +445,27 @@ mod tests {
             )]),
         ))
         .unwrap();
+        let nested = dir.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("data.bin"), [0, 255, 10, 13]).unwrap();
+        let output = dir.join("packed");
+        run(zip_writer::zip_builtin(
+            None,
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                Value::String(path_to_string(&output).into()),
+                Value::from("nested"),
+                Value::String(path_to_string(&dir).into()),
+            ]),
+        ))
+        .unwrap();
+        let mut packed =
+            zip::ZipArchive::new(std::fs::File::open(output.with_extension("zip")).unwrap())
+                .unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut packed.by_name("nested/data.bin").unwrap(), &mut bytes)
+            .unwrap();
+        assert_eq!(bytes, [0, 255, 10, 13]);
+        drop(packed);
         let gz = dir.join("data.txt.gz");
         assert!(gz.exists());
         std::fs::remove_file(&input).unwrap();

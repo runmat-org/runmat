@@ -9,7 +9,7 @@ use crate::builtins::table::{table_from_columns, table_variables};
 use runmat_value::{IntValue, ObjectInstance, StringArray};
 use std::collections::HashMap;
 
-pub(super) fn graph_object(graph: GraphData) -> BuiltinResult<Value> {
+pub(in crate::builtins::graph::domain) fn graph_object(graph: GraphData) -> BuiltinResult<Value> {
     let count = u64::try_from(graph.node_count).map_err(|error| {
         graph_error(
             "graph",

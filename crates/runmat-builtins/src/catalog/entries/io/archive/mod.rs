@@ -4,13 +4,16 @@
 mod gunzip;
 mod gzip;
 mod unzip;
+mod zip;
 
 pub use self::gunzip::*;
 pub use self::gzip::*;
 pub use self::unzip::*;
+pub use self::zip::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(gunzip::ENTRIES.iter().copied());
     values.extend(gzip::ENTRIES.iter().copied());
     values.extend(unzip::ENTRIES.iter().copied());
+    values.extend(zip::ENTRIES.iter().copied());
 }
