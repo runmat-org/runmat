@@ -349,8 +349,8 @@ async fn existing_is_v73(
     let Ok(file) = cooperation.await_io(destination.open()).await? else {
         return Ok(false);
     };
-    let mut head = Vec::with_capacity(32);
-    let _ = file.take(32).read_to_end(&mut head);
+    let mut head = Vec::with_capacity(128);
+    let _ = file.take(128).read_to_end(&mut head);
     Ok(crate::builtins::io::hdf5::mat_v73::is_header(&head))
 }
 

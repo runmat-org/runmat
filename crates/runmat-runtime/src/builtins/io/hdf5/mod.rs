@@ -531,7 +531,11 @@ pub(in crate::builtins) mod mat_v73 {
         "MAT-file version 7.3 is stored in HDF5, and this build has no HDF5 library; use -v7 or -v6";
 
     pub(in crate::builtins) fn is_header(bytes: &[u8]) -> bool {
+        // Some writers retain the Level-5 description in the HDF5 user
+        // block. The binary MAT version is 0x0200 in the declared endian.
         bytes.starts_with(b"MATLAB 7.3 MAT-file")
+            || (bytes.starts_with(b"MATLAB ")
+                && matches!(bytes.get(124..128), Some(b"\x00\x02IM" | b"\x02\x00MI")))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
