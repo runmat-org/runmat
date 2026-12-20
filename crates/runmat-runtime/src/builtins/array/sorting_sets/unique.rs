@@ -8,6 +8,7 @@
 #[cfg(test)]
 use super::type_resolvers::unique_values_output_type;
 use crate::call::{BuiltinArguments, FunctionArgumentView};
+pub(crate) mod tolerance;
 pub use runmat_builtins::{
     UNIQUE_DESCRIPTOR, UNIQUE_ERROR_CONFLICTING_OCCURRENCE_OPTIONS,
     UNIQUE_ERROR_CONFLICTING_ORDER_OPTIONS, UNIQUE_ERROR_GPU_OPTION_COMBINATION,
@@ -1965,6 +1966,27 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn unique_sorted_default() {
+        let _scope = crate::output_count::push_output_count(Some(3)).unwrap();
+        let input = Value::Tensor(Tensor::new(vec![1.5, 1., 2.1, 1.], vec![1, 4]).unwrap());
+        let result = futures::executor::block_on(crate::call_builtin_async(
+            "uniquetol",
+            &[
+                input,
+                Value::Num(0.6),
+                Value::from("DataScale"),
+                Value::Num(1.),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(
+            result,
+            Value::output_list(vec![
+                Value::Tensor(Tensor::new(vec![1., 2.1], vec![1, 2]).unwrap()),
+                Value::Tensor(Tensor::new(vec![2., 3.], vec![2, 1]).unwrap()),
+                Value::Tensor(Tensor::new(vec![1., 1., 2., 1.], vec![4, 1]).unwrap()),
+            ])
+        );
+        drop(_scope);
         let tensor = Tensor::new(vec![3.0, 1.0, 3.0, 2.0], vec![4, 1]).unwrap();
         let eval = evaluate_sync(Value::Tensor(tensor), &[]).expect("unique");
         let (values, ia, ic) = eval.into_triple();

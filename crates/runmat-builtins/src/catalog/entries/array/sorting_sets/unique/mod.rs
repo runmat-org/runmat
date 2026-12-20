@@ -1,3 +1,4 @@
+mod tolerance;
 mod descriptor;
 mod documentation;
 mod inference;
@@ -17,4 +18,5 @@ pub const UNIQUE_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
         integer_audit: None,
     });
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&UNIQUE_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] =
+    &[&UNIQUE_CATALOG_ENTRY, &tolerance::ENTRY];
