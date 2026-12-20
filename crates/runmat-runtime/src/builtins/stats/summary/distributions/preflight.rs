@@ -56,10 +56,13 @@ pub(super) fn numeric_inputs(
                     let current_scalar =
                         crate::builtins::common::spec::checked_reduction_elements(current)
                             == Some(1);
+                    if previous_scalar {
+                        shape = Some(current);
+                    }
                     if !previous_scalar && !current_scalar && previous != current {
                         return Err(normal_error(
                             name,
-                            format!("{name}: x and nu must have the same size unless one input is scalar"),
+                            format!("{name}: nonscalar inputs must have the same size"),
                         ));
                     }
                 } else {

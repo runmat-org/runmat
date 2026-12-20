@@ -27,7 +27,10 @@ pub(super) fn infer(
                 LiteralValue::Character(text)
                 | LiteralValue::String(text)
                 | LiteralValue::Keyword(text),
-            ) if DistributionTail::from_keyword(text) == Some(DistributionTail::Upper) => {
+            ) if DistributionTail::from_keyword(text) == Some(DistributionTail::Upper)
+                || (kind == DistributionKind::BetaIntegral
+                    && text.eq_ignore_ascii_case("lower")) =>
+            {
                 numeric_end -= 1;
             }
             _ if matches!(
@@ -44,7 +47,11 @@ pub(super) fn infer(
                 {
                     diagnostics.push(error(
                         "TAIL",
-                        "the only supported tail selector is upper",
+                        if kind == DistributionKind::BetaIntegral {
+                            "expected lower or upper"
+                        } else {
+                            "the only supported tail selector is upper"
+                        },
                         last,
                     ));
                 }
@@ -84,7 +91,24 @@ pub(super) fn infer(
             }
             _ => true,
         };
+    let floating = matches!(
+        kind,
+        DistributionKind::BetaIntegral | DistributionKind::FCdf | DistributionKind::ChiSquareInv
+    );
     for (offset, argument) in numeric.iter().enumerate() {
+        if floating
+            && !matches!(
+                argument.kind,
+                ValueKindFact::Unknown
+                    | ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Single | NumericClass::Double,
+                        ..
+                    })
+            )
+        {
+            diagnostics.push(error("CLASS", "expected single or double inputs", offset));
+            continue;
+        }
         match &argument.kind {
             ValueKindFact::Numeric(fact) if fact.domain == NumericDomain::Real => {
                 any_single |= fact.class == NumericClass::Single;
@@ -100,12 +124,31 @@ pub(super) fn infer(
                 numeric_start + offset,
             )),
         }
-        if kind != DistributionKind::ChiSquareCdf {
+        if !floating && kind != DistributionKind::ChiSquareCdf {
             shape = broadcast(&shape, &argument.shape, &mut diagnostics);
         }
     }
     if kind == DistributionKind::ChiSquareCdf {
         shape = chi_square_shape(arguments, &mut diagnostics);
+    } else if floating {
+        let mut arrays = numeric.iter().filter(|v| !v.is_scalar());
+        if let Some(first) = arrays.next() {
+            shape = first.shape.clone();
+            for other in arrays {
+                if !first.shape.is_proven_equivalent(&other.shape) {
+                    if first.shape.element_count().is_some()
+                        && other.shape.element_count().is_some()
+                    {
+                        diagnostics.push(error(
+                            "BROADCAST",
+                            "nonscalar inputs must have the same size",
+                            1,
+                        ));
+                    }
+                    shape = ShapeFact::Unknown;
+                }
+            }
+        }
     }
 
     let class = if any_single {

@@ -35,6 +35,7 @@ pub mod tinv;
 pub mod binocdf;
 
 pub mod chi2cdf;
+pub mod probabilities;
 
 pub mod wblinv;
 

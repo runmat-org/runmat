@@ -12,6 +12,7 @@ mod tcdf;
 mod tinv;
 mod binocdf;
 mod chi2cdf;
+mod probabilities;
 mod wblinv;
 mod icdf;
 
@@ -38,6 +39,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(tcdf::ENTRIES.iter().copied());
     values.extend(tinv::ENTRIES.iter().copied());
     values.extend(binocdf::ENTRIES.iter().copied());
+    values.extend(probabilities::ENTRIES.iter().copied());
     values.extend(chi2cdf::ENTRIES.iter().copied());
     values.extend(wblinv::ENTRIES.iter().copied());
     values.extend(icdf::ENTRIES.iter().copied());

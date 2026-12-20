@@ -45,3 +45,45 @@ mod binomial;
 mod chi_square;
 mod weibull;
 mod shared;
+
+#[test]
+fn probability_boundaries_and_shapes() {
+    use super::probabilities::{betainc_builtin, chi2inv_builtin, fcdf_builtin};
+    use test_support::builtin_arguments as args;
+    let upper = block_on(fcdf_builtin(
+        Value::Num(1e20),
+        args(vec![Value::Num(2.), Value::Num(2.), Value::from("upper")]),
+    ))
+    .unwrap();
+    let Value::Num(p) = upper else {
+        panic!("expected scalar probability")
+    };
+    assert_close(p, 1e-20, 1e-33);
+    let array = Value::Tensor(Tensor::from_f32(vec![0., 0.5, 1.], vec![3, 1]).unwrap());
+    let Value::Tensor(y) =
+        block_on(chi2inv_builtin(array.clone(), args(vec![Value::Num(2.)]))).unwrap()
+    else {
+        panic!("expected quantiles")
+    };
+    assert_eq!(y.shape(), &[3, 1]);
+    assert_eq!(y.numeric_dtype(), NumericDType::F32);
+    let data = y.materialize_f64();
+    assert_eq!(data[0], 0.);
+    assert_close(data[1], 2. * 2f64.ln(), 1e-6);
+    assert_eq!(data[2], f64::INFINITY);
+    let Value::Num(p) = block_on(betainc_builtin(
+        Value::Num(0.5),
+        args(vec![Value::Num(2.), Value::Num(2.), Value::from("lower")]),
+    ))
+    .unwrap() else {
+        panic!("expected scalar")
+    };
+    assert_close(p, 0.5, 1e-12);
+    assert!(block_on(betainc_builtin(
+        Value::Num(1.1),
+        args(vec![Value::Num(2.), Value::Num(2.)])
+    ))
+    .is_err());
+    let row = Value::Tensor(Tensor::new(vec![1., 2., 3.], vec![1, 3]).unwrap());
+    assert!(block_on(fcdf_builtin(Value::Num(1.), args(vec![array, row]))).is_err());
+}

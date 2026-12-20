@@ -21,11 +21,14 @@ pub(super) fn request(kind: DistributionKind) -> CallRequest {
         DistributionKind::NormalPdf
         | DistributionKind::NormalCdf
         | DistributionKind::NormalInv
+        | DistributionKind::BetaIntegral
+        | DistributionKind::FCdf
         | DistributionKind::BinomialCdf
         | DistributionKind::WeibullInv => 3,
         DistributionKind::StudentTPdf
         | DistributionKind::StudentTCdf
         | DistributionKind::StudentTInv
+        | DistributionKind::ChiSquareInv
         | DistributionKind::ChiSquareCdf => 2,
         DistributionKind::GenericInv => 3,
     };

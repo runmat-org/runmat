@@ -10,6 +10,9 @@ pub enum DistributionKind {
     StudentTInv,
     BinomialCdf,
     ChiSquareCdf,
+    ChiSquareInv,
+    BetaIntegral,
+    FCdf,
     WeibullInv,
     GenericInv,
 }
@@ -18,10 +21,12 @@ impl DistributionKind {
     pub const fn accepts_numeric_count(self, count: usize) -> bool {
         match self {
             Self::NormalPdf | Self::NormalCdf | Self::NormalInv => count >= 1 && count <= 3,
-            Self::StudentTPdf | Self::StudentTCdf | Self::StudentTInv | Self::ChiSquareCdf => {
-                count == 2
-            }
-            Self::BinomialCdf => count == 3,
+            Self::StudentTPdf
+            | Self::StudentTCdf
+            | Self::StudentTInv
+            | Self::ChiSquareInv
+            | Self::ChiSquareCdf => count == 2,
+            Self::BinomialCdf | Self::BetaIntegral | Self::FCdf => count == 3,
             Self::WeibullInv => count == 1 || count == 3,
             Self::GenericInv => false,
         }
@@ -30,7 +35,12 @@ impl DistributionKind {
     pub const fn supports_upper_tail(self) -> bool {
         matches!(
             self,
-            Self::NormalCdf | Self::StudentTCdf | Self::BinomialCdf | Self::ChiSquareCdf
+            Self::NormalCdf
+                | Self::StudentTCdf
+                | Self::BinomialCdf
+                | Self::BetaIntegral
+                | Self::FCdf
+                | Self::ChiSquareCdf
         )
     }
 }
