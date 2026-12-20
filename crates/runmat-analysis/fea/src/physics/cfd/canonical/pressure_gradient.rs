@@ -139,7 +139,7 @@ pub(super) fn evaluate(p: &CanonicalFluidProblem<'_>, values: &[f64]) -> Result<
             let value = match *sample {
                 Sample::Cell(n) => values[n],
                 Sample::OutletFace(i) => {
-                    let FaceBoundary::PressureOutlet { pressure, .. } = p.boundaries[i] else {
+                    let Some(pressure) = super::boundary::outlet::face_static_pressure(p, i) else {
                         return Err(Error::Invalid("pressure outlet stencil authority"));
                     };
                     pressure - p.pressure_reference_pa.canonical_values()[c]

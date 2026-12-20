@@ -484,6 +484,7 @@ impl<'a> FluidStructureProblem<'a> {
             signals: f.signals,
             excitations: f.excitations,
             policy: f.policy,
+            turbulence: None,
         })?)
     }
 

@@ -84,6 +84,21 @@ fn validate_settings(step: &ProcedureStep) -> Result<(), AnalysisValidationError
             step,
             "static correction requires a modal-reduced structural frequency step",
         )),
+        (ProcedureSettings::Fluid(settings), AnalysisProcedure::Static)
+            if step.family == PhysicsFamily::Fluid =>
+        {
+            match settings.turbulence {
+                Some(turbulence) if !turbulence.is_valid() => Err(step_error(
+                    step,
+                    "inlet turbulence intensity must be in (0, 1) and its length scale positive",
+                )),
+                _ => Ok(()),
+            }
+        }
+        (ProcedureSettings::Fluid(_), _) => Err(step_error(
+            step,
+            "turbulence settings require a steady fluid step",
+        )),
     }
 }
 

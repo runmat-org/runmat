@@ -152,6 +152,29 @@ pub fn emit_progress(event: FeaProgressEvent) {
     }
 }
 
+/// Metadata key of an `Advanced` solve event whose message a host prints in its run log (one
+/// line per solver step), not only to a progress observer.
+pub const HOST_LOG_METADATA: &str = "hostLog";
+
+/// Emits a solver step summary that hosts print in their run log: an `Advanced` solve event
+/// carrying [`HOST_LOG_METADATA`], `step` of at most `total`.
+pub(crate) fn report_logged_step(operation: &str, step: usize, total: usize, message: String) {
+    emit_progress(FeaProgressEvent {
+        operation: operation.into(),
+        phase: FeaProgressPhase::Solve,
+        status: FeaProgressStatus::Advanced,
+        message,
+        current: Some(step as u64),
+        total: Some(total as u64),
+        fraction: None,
+        // Its own count stream, so rate limiting never folds it into another solve count.
+        metadata: BTreeMap::from([
+            (HOST_LOG_METADATA.to_string(), "true".to_string()),
+            (rate::UNIT_METADATA.to_string(), format!("{operation} step")),
+        ]),
+    });
+}
+
 pub fn emit_phase(
     operation: impl Into<String>,
     phase: FeaProgressPhase,

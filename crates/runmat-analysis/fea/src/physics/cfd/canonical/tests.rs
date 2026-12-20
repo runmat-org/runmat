@@ -4,11 +4,18 @@ mod acceleration;
 mod authority;
 mod boundary_balances;
 mod closed_reference;
+mod continuity_floor;
+mod deferred_flux;
+mod implicit_convection;
 mod kinematic;
+mod limiter;
+mod limiter_relaxation;
+mod limiter_threshold;
 use super::qualification::fixture;
 mod linear_correction;
 mod mass_flow;
 mod moving;
+mod outlet_backflow;
 mod plan_cache;
 mod porous;
 mod preconditioner_envelope;
@@ -58,32 +65,6 @@ fn exhausted_iteration_reports_every_physical_acceptance_residual() {
     let message = error.to_string();
     assert!(message.contains("global_momentum="));
     assert!(message.contains("maximum_cell_momentum="));
-}
-
-#[test]
-fn provisional_outlet_backflow_is_solver_only_not_original_physics() {
-    let f = case(2, ReferenceCase::Couette, false);
-    let p = CanonicalFluidProblem::prepare(f.input()).unwrap();
-    let u = vec![[0.1, 0.0, 0.0]; f.topology.cells.len()];
-    let pressure = vec![0.0; u.len()];
-    let mut q = pressure::h_flux(&p, &u, &vec![[0.0; 3]; u.len()]).unwrap();
-    let outlet = p
-        .boundaries
-        .iter()
-        .position(|b| matches!(b, boundary::FaceBoundary::PressureOutlet { .. }))
-        .unwrap();
-    q[outlet] = -1e-5;
-    assert!(momentum::assemble(&p, &u, &pressure, &q, momentum::MomentumMode::SolverTrial).is_ok());
-    assert!(matches!(
-        momentum::assemble(&p, &u, &pressure, &q, momentum::MomentumMode::Original),
-        Err(CanonicalFluidError::Unsupported("pressure outlet backflow"))
-    ));
-    assert!(matches!(
-        recovery::evaluate(&p, &u, &pressure, &q),
-        Err(CanonicalFluidError::Unsupported("pressure outlet backflow"))
-    ));
-    // The ordinary positive-outlet Couette solve/recovery test exercises the
-    // converged path without any additional authored inflow boundary authority.
 }
 
 // witness: FEA-FLUID-EQUATIONS-001/flux @

@@ -96,6 +96,11 @@ pub fn lower_study(
             diagnostics,
         );
         step.excitation_case_selection = selection;
+        if super::turbulence::apply(declaration, &procedure_statements, &mut step, diagnostics)
+            .is_none()
+        {
+            continue;
+        }
         if !super::accuracy::apply(declaration, statements, &mut step, diagnostics) {
             continue;
         }

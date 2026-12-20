@@ -11,8 +11,10 @@ use crate::scalar::Scalar;
 
 /// Fixed reduction block length (entries).
 pub const REDUCTION_BLOCK: usize = 4096;
-/// Minimum length before vector kernels fan out.
-const PARALLEL_THRESHOLD: usize = 4 * REDUCTION_BLOCK;
+/// Minimum length before vector kernels fan out. A shorter kernel takes a few microseconds
+/// on one core, less than a fork-join over the pool. The block order of every reduction is
+/// fixed, so this choice never changes a result.
+const PARALLEL_THRESHOLD: usize = 8 * REDUCTION_BLOCK;
 
 /// Worker threads available to the current computation: the admitted pool's size when running
 /// inside one, otherwise one. This crate never creates or uses an implicit global pool.

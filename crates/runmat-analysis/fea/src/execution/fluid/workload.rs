@@ -40,6 +40,16 @@ pub enum FluidCoupling {
 }
 
 impl FluidSteadyWorkload {
+    /// The turbulence closure the workload's own step requests; `None` is laminar flow.
+    pub fn turbulence(&self) -> Option<runmat_analysis_core::FluidTurbulence> {
+        self.model
+            .sequence
+            .steps
+            .iter()
+            .find(|step| step.step_id == self.step_id)
+            .and_then(|step| step.fluid_turbulence())
+    }
+
     pub fn formulation(
         &self,
         mesh: &SolverMeshArtifact,

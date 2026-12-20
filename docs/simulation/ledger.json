@@ -997,6 +997,26 @@
       ]
     },
     {
+      "id": "fluid.turbulence.k-omega-sst",
+      "title": "Turbulent flow: RANS k-omega SST with automatic wall treatment and inlet turbulence",
+      "kind": "procedure",
+      "area": "fluid",
+      "status": "pending",
+      "acceptance": "`fluid steady { turbulence { model = k_omega_sst } }` checks and runs; the pipe friction, backward-facing step and laminar limit validation cases of FEA-FLUID-TURBULENCE-001 pass as committed regression tests. nallana 2026-12-16 lifted the 2026-10-21 turbulence exclusion for RANS k-omega SST.",
+      "owner": "fea",
+      "witness": [
+        "runmat-analysis-fea physics::cfd turbulence tests",
+        "scripts/qualification/turbulence-validation.sh"
+      ],
+      "requirements": [
+        "FEA-FLUID-TURBULENCE-001"
+      ],
+      "docs": [
+        "loads/fluid.md",
+        "physics/fluid.md"
+      ]
+    },
+    {
       "id": "fluid.harmonic",
       "title": "Fluid harmonic (linearized flow about a base state) procedure",
       "kind": "procedure",
@@ -3836,7 +3856,7 @@
       "id": "SIM-20",
       "source": "internal:distilled/14-claim-dependencies/simulation#56",
       "capability": "Large deformation, adaptive analysis, acoustic modal and transient, transient or compressible flow",
-      "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-ADAPTATION-PUBLIC-001/*|FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*|FEA-FLUID-SOLVERS-001/second_order_time|FEA-FLUID-PHYSICS-001/compressible_and_networks|excluded:turbulent flow and fatigue (owner 2026-10-21 and 2026-10-20)"
+      "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-ADAPTATION-PUBLIC-001/*|FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*|FEA-FLUID-SOLVERS-001/second_order_time|FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-FLUID-TURBULENCE-001/*|excluded:fatigue (owner 2026-10-20)"
     },
     {
       "id": "SIM-21",
@@ -4994,7 +5014,7 @@
       "id": "PM-EXCLUDED",
       "source": "internal:distilled/04-fea/physics-matrix#52",
       "capability": "Turbulence, piezoelectric, induction transients, fracture (matrix 2026-10-13: not planned)",
-      "maps": "FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-EM-TRANSIENT-001/*|excluded:turbulence, piezoelectricity and fracture (owner)"
+      "maps": "FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-EM-TRANSIENT-001/*|FEA-FLUID-TURBULENCE-001/*|excluded:piezoelectricity and fracture (owner)"
     },
     {
       "id": "PM-ELEMENTS",
@@ -5407,8 +5427,8 @@
     {
       "id": "FL-EXCLUDED",
       "source": "internal:site-plan/physics/fluid-flow/end-state#50",
-      "capability": "Turbulence (RANS, LES, DES)",
-      "maps": "excluded:owner 2026-10-21 (no RANS, LES or DES for now); the site does not mention turbulence"
+      "capability": "Turbulence (RANS k-omega SST; LES and DES)",
+      "maps": "FEA-FLUID-TURBULENCE-001/*|excluded:LES and DES (owner 2026-10-21); nallana 2026-12-16 lifted the 2026-10-21 turbulence exclusion for RANS k-omega SST"
     },
     {
       "id": "FL-PAGE-HERO",
@@ -19391,7 +19411,7 @@
         },
         {
           "id": "excluded_family_admission",
-          "criterion": "Turbulence (RANS, LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Advertising any of them requires a new requirement with its own envelope and independent qualification; a future extension seam grants no implemented capability.",
+          "criterion": "Large-eddy and detached-eddy turbulence (LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Advertising any of them requires a new requirement with its own envelope and independent qualification; a future extension seam grants no implemented capability. Reynolds-averaged k-omega SST turbulence left this list on nallana's 2026-12-16 decision and answers to FEA-FLUID-TURBULENCE-001.",
           "evidence_kind": "accuracy_acceptance",
           "envelopes": [
             {
@@ -21179,6 +21199,116 @@
         }
       ],
       "dependencies": []
+    },
+    {
+      "id": "FEA-FLUID-TURBULENCE-001",
+      "title": "Reynolds-averaged turbulent flow with the k-omega SST model",
+      "stages": [
+        "fluid"
+      ],
+      "acceptance": "Steady incompressible flow with `turbulence { model = k_omega_sst }` solves the Reynolds-averaged momentum and continuity equations with the Menter (2003) k-omega SST closure: wall distance from the wall regions, bounded transport of k and omega, eddy viscosity in the Newton momentum operator, automatic wall treatment for first-cell y+ from about 1 to 100, and inlet intensity and length scale. Every turbulent step meets the laminar acceptance contract (momentum and continuity at 1e-8 relative) plus the same relative rule on the k and omega residuals. nallana 2026-12-16 lifted the 2026-10-21 turbulence exclusion for RANS k-omega SST.",
+      "owners": [
+        "crates/runmat-analysis/fea/src/physics/cfd/canonical.rs"
+      ],
+      "obligations": [
+        {
+          "id": "wall_distance",
+          "criterion": "The shared wall-distance field reproduces d = R - r in a circular pipe within 2 % of R away from the axis, and is exactly zero on wall faces.",
+          "evidence_kind": "independent_reference",
+          "envelopes": [
+            {
+              "formulations": [
+                "shared_infrastructure"
+              ],
+              "meshes": [
+                "tet4"
+              ],
+              "executions": [
+                "numerical_kernel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bounded_transport",
+          "criterion": "The scalar transport assembly for k and omega keeps both fields positive on every cell from any positive start, with an M-matrix operator (upwind or bounded convection, sources linearised into a positive diagonal).",
+          "evidence_kind": "accuracy_acceptance",
+          "envelopes": [
+            {
+              "formulations": [
+                "incompressible_turbulent_steady"
+              ],
+              "meshes": [
+                "tet4"
+              ],
+              "executions": [
+                "numerical_kernel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pipe_friction",
+          "criterion": "Fully developed pipe flow at Re 5,000, 10,000, 20,000 and 50,000 reproduces the Darcy friction factor of the Blasius (Re <= 1e5) and Petukhov/Gnielinski correlations within 10 %, with the first-cell y+ reported.",
+          "evidence_kind": "independent_reference",
+          "envelopes": [
+            {
+              "formulations": [
+                "incompressible_turbulent_steady"
+              ],
+              "meshes": [
+                "tet4"
+              ],
+              "executions": [
+                "numerical_kernel",
+                "public_study"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "backward_facing_step",
+          "criterion": "The Driver and Seegmiller backward-facing step (Re_h about 37,500, expansion ratio 1.125) reattaches at x_r/h = 6.26 within 10 %.",
+          "evidence_kind": "independent_reference",
+          "envelopes": [
+            {
+              "formulations": [
+                "incompressible_turbulent_steady"
+              ],
+              "meshes": [
+                "tet4"
+              ],
+              "executions": [
+                "numerical_kernel",
+                "public_study"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "laminar_limit",
+          "criterion": "With turbulence on, the Re 40 pipe reproduces the laminar pressure drop within 1 % and the eddy viscosity stays below 1 % of the molecular viscosity.",
+          "evidence_kind": "accuracy_acceptance",
+          "envelopes": [
+            {
+              "formulations": [
+                "incompressible_turbulent_steady"
+              ],
+              "meshes": [
+                "tet4"
+              ],
+              "executions": [
+                "numerical_kernel",
+                "public_study"
+              ]
+            }
+          ]
+        }
+      ],
+      "dependencies": [
+        "FEA-FLUID-EQUATIONS-001",
+        "FEA-FLUID-SOLVERS-001"
+      ]
     },
     {
       "id": "FEA-FLUID-BOUNDARY-002",
