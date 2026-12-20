@@ -275,6 +275,8 @@ async fn collect_selected_entries(
     Ok(entries)
 }
 
+mod table;
+
 async fn categorical_array(
     object: &runmat_value::ObjectInstance,
     cooperation: &mut MatCodecCooperation<'_>,
@@ -434,6 +436,25 @@ async fn encode_selected_entries(
         use super::format::{MatArray, MatClass, MatData};
         use crate::builtins::{datetime, duration};
         let array = match value {
+            Value::Object(ref obj)
+                if obj.is_class(crate::builtins::table::TABLE_CLASS)
+                    && !obj.has_native_payload()
+                    && obj.selected_class().is_none() =>
+            {
+                match table::encode(obj, cooperation, preflight, &roots).await? {
+                    Some(array) => array,
+                    None => {
+                        convert_preflighted_value(
+                            value,
+                            MatEncodingOwner::Save,
+                            Some(&mut *cooperation),
+                            preflight,
+                            &roots,
+                        )
+                        .await?
+                    }
+                }
+            }
             Value::Object(ref obj)
                 if obj.is_class(runmat_types::standard::CATEGORICAL)
                     && obj.properties().len() == 4

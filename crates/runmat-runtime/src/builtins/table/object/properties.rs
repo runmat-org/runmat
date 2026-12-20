@@ -96,6 +96,22 @@ pub(in crate::builtins::table) fn default_properties_for_class(
     props.finish()
 }
 
+/// Return row labels only when default metadata can be reconstructed losslessly.
+pub(crate) fn default_mat_table_rows(
+    object: &ObjectInstance,
+    names: &[String],
+) -> BuiltinResult<Option<Vec<String>>> {
+    let Some(Value::Struct(props)) = stored_table_properties(object) else {
+        return Ok(None);
+    };
+    let Some(rows) = props.fields.get(ROW_NAMES) else {
+        return Ok(None);
+    };
+    let rows = text_list_names(rows, ROW_NAMES)?;
+    let expected = default_properties(names.to_vec(), (!rows.is_empty()).then(|| rows.clone()));
+    Ok((props == &expected).then_some(rows))
+}
+
 fn default_row_dimension(timetable: bool) -> &'static str {
     if timetable {
         "Time"
