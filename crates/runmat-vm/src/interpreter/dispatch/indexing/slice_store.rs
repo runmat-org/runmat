@@ -375,8 +375,11 @@ pub(super) async fn dispatch(
                         .await?
                     })?;
                 }
-                base @ (Value::StringArray(_) | Value::CharArray(_) | Value::String(_)) => {
-                    // Text assignment and deletion use the runtime's
+                base @ (Value::Bool(_)
+                | Value::StringArray(_)
+                | Value::CharArray(_)
+                | Value::String(_)) => {
+                    // Scalar logical and text assignment and deletion use the runtime's
                     // indexed-mutation owner.
                     let shape = runmat_runtime::indexing::value::shape_borrowed(&base)
                         .map(|shape| shape.as_slice().to_vec())

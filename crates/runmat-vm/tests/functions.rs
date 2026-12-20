@@ -4006,7 +4006,8 @@ fn indexed_cell_member_logical_store_back_lowers_to_slice_instruction() {
         s = struct(); s.names(mask,1) = {'a';'b'};\n\
         assert(isequal(size(s.names),[3 1]) && isempty(s.names{2}));\n\
         assert(strcmp(s.names{1},'a') && strcmp(s.names{3},'b'));\n\
-        s.single(true,1) = {'x'}; assert(strcmp(s.single{1},'x'));";
+        s.single(true,1) = {'x'}; assert(strcmp(s.single{1},'x'));\n\
+        flag=false(1,1); k=1; flag(k)=true; assert(islogical(flag) && flag);";
     let bytecode = compile_source(source).expect("compile indexed cell member logical store");
     assert_prepared_indexed_store(&bytecode);
     assert!(

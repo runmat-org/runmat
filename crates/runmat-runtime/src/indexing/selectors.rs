@@ -160,6 +160,12 @@ pub(crate) async fn build_component_selectors_with_context(
                 }
             }
             ObjectIndexComponent::Value(value) => {
+                let extent = match value {
+                    Value::LogicalArray(mask) => {
+                        dimensional_mask_extent(assignment, base_shape, extent, mask.data.len())
+                    }
+                    _ => extent,
+                };
                 let bounded =
                     !assignment || matches!(value, Value::Bool(_) | Value::LogicalArray(_));
                 owner

@@ -142,6 +142,9 @@ pub async fn assign_with_plan_in_context(
     plan: &IndexPlan,
     rhs: Value,
 ) -> Result<Value, RuntimeError> {
+    // Nested fields reach this path with the placeholder allocated before
+    // the RHS was available. Match direct indexed assignment at writeback.
+    let value = super::object::empty_receiver_for_object_rhs(context, value, &rhs)?;
     match value {
         Value::Tensor(value) => {
             super::write_slice::assign_tensor_with_plan_in_context(context, value, plan, &rhs).await
