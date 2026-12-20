@@ -557,8 +557,7 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
                     *array = crate::builtins::io::mat::load::string_payload(&bytes)
                         .map_err(|e| e.to_string())?;
                 } else {
-                    let kind = if fields.is_empty() { "double" } else { "char" };
-                    fields.push(reader.dataset(&field(2 + index, kind)?)?);
+                    fields.push(reader.dereference(&refs[2 + index])?);
                 }
             }
             if name != "string" {
@@ -795,6 +794,7 @@ impl Reader<'_> {
         if let Some(name) = match class_text.as_str() {
             "string" => Some("string"),
             "datetime" => Some("datetime"),
+            "categorical" => Some("categorical"),
             "duration" => Some("duration"),
             _ => None,
         } {

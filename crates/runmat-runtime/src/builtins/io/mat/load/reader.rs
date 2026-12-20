@@ -200,6 +200,55 @@ fn named_object_payloads(
     Ok(values)
 }
 
+fn restore_category_fields(
+    fields: Vec<MatArray>,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<RootedValue> {
+    use runmat_value::{NumericStorage, UnboundedStructValueBuilder};
+    let invalid = || load_error("load: invalid MCOS categorical properties");
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "load",
+        "categorical MAT restoration requires an owned dictionary",
+    )?;
+    let [names, codes, ordinal, protected]: [MatArray; 4] =
+        fields.try_into().map_err(|_| invalid())?;
+    let MatData::Cell { elements } = &names.data else {
+        return Err(invalid());
+    };
+    if elements.iter().any(|a| !matches!(&a.data,MatData::Char {data} if a.dims == [1,data.len()] && !data.is_empty() && String::from_utf16(data).is_ok())) {
+        return Err(invalid());
+    }
+    let flag = |a: MatArray| match a.data {
+        MatData::Logical { data } if a.dims == [1, 1] && matches!(data.as_slice(), [0] | [1]) => {
+            Ok(Value::Bool(data[0] == 1))
+        }
+        _ => Err(invalid()),
+    };
+    // MCOS uses zero for undefined entries. Runtime codes use NaN.
+    let convert = |n: u32| if n == 0 { f64::NAN } else { f64::from(n) };
+    let MatData::Numeric { real, imag: None } = codes.data else {
+        return Err(invalid());
+    };
+    let values = match real {
+        NumericStorage::U8(v) => v.into_iter().map(|n| convert(n.into())).collect(),
+        NumericStorage::U16(v) => v.into_iter().map(|n| convert(n.into())).collect(),
+        NumericStorage::U32(v) => v.into_iter().map(convert).collect(),
+        _ => return Err(invalid()),
+    };
+    let codes = runmat_value::Tensor::new(values, codes.dims).map_err(load_error)?;
+    let mut properties = UnboundedStructValueBuilder::new();
+    properties.insert("Categories", decoder::mat_array_to_value(names)?);
+    properties.insert("Codes", Value::Tensor(codes));
+    properties.insert("Ordinal", flag(ordinal)?);
+    properties.insert("Protected", flag(protected)?);
+    crate::builtins::table::restore_categorical_mat(
+        runtime,
+        &properties.finish(),
+        runmat_types::standard::CATEGORICAL,
+    )
+}
+
 // MCOS stores durations and civil timestamps as milliseconds. Never
 // dispatch a project loadobj based on an external MCOS class name.
 async fn restore_time_fields(
@@ -310,6 +359,10 @@ fn restore_mat_array<'a>(
         }
         let MatArray { class, dims, data } = array;
         match data {
+            MatData::McosProperties {
+                name: "categorical",
+                fields,
+            } => restore_category_fields(fields, runtime),
             MatData::McosProperties { name, fields } => {
                 restore_time_fields(name, fields, runtime, datetime_authority).await
             }
