@@ -235,6 +235,17 @@ async fn strcat_builtin(rest: crate::call::BuiltinArguments) -> BuiltinResult<Va
     let mut output_kind = OutputKind::Char;
 
     for value in &rest {
+        if matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_)) {
+            let rows = crate::builtins::strings::core::char::value_to_char_rows(value)
+                .map_err(|_| strcat_error(&STRCAT_ERROR_INVALID_INPUT))?;
+            let count = rows.len();
+            let width = rows.first().map_or(0, Vec::len);
+            let array =
+                CharArray::from_code_units(rows.into_iter().flatten().collect(), count, width)
+                    .map_err(|_| strcat_error(&STRCAT_ERROR_INVALID_INPUT))?;
+            operands.push(TextOperand::from_char_array(&array)?);
+            continue;
+        }
         if contains_numeric_or_resident_text_input(value)
             || crate::builtins::strings::common::has_unsupported_character_pages(value)
         {
@@ -684,7 +695,14 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn strcat_errors_on_invalid_input_type() {
-        let err = run_strcat(vec![Value::Int(IntValue::I32(4))]).expect_err("expected error");
+        let result = run_strcat(vec![
+            Value::Num(65.0),
+            Value::Int(IntValue::I32(66)),
+            Value::Num(67.0),
+        ])
+        .unwrap();
+        assert_eq!(result, Value::CharArray(CharArray::new_row("ABC")));
+        let err = run_strcat(vec![Value::Complex(1.0, 2.0)]).expect_err("expected error");
         assert_eq!(err.to_string(), STRCAT_ERROR_INVALID_INPUT.message);
         assert_eq!(
             err.identifier.as_deref(),

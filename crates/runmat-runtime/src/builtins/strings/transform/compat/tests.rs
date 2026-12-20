@@ -716,6 +716,17 @@ fn splitlines_reverse_deblank_and_matches_work() {
         .unwrap(),
         Value::Bool(true)
     );
+    let choices = Value::StringArray(
+        runmat_value::StringArray::new(vec!["a.b".into(), "abc".into()], vec![1, 2]).unwrap(),
+    );
+    assert_eq!(
+        block(matches_builtin(Value::string("abc"), choices.clone())).unwrap(),
+        Value::Bool(true)
+    );
+    assert_eq!(
+        block(matches_builtin(Value::string("axb"), choices)).unwrap(),
+        Value::Bool(false)
+    );
     let cell = make_cell_with_shape(
         ["hit", "miss", "hit", "miss"]
             .into_iter()

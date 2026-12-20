@@ -19,7 +19,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     if let Some(input) = request.arguments.first() {
         if !matches!(
             &input.kind,
-            ValueKindFact::Numeric(_) | ValueKindFact::Logical | ValueKindFact::Unknown
+            ValueKindFact::Numeric(_)
+                | ValueKindFact::Logical
+                | ValueKindFact::Character
+                | ValueKindFact::String
+                | ValueKindFact::Unknown
         ) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-NUM2STR-NUMERIC",

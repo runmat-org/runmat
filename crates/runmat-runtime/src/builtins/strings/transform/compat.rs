@@ -599,18 +599,43 @@ async fn matches_builtin(text: Value, pattern: Value) -> BuiltinResult<Value> {
     let pattern = gather_if_needed_async(&pattern)
         .await
         .map_err(map_flow("matches"))?;
-    let pattern = pattern_regex(&pattern, "matches")?;
-    let regex = Regex::new(&format!("^(?:{pattern})$"))
-        .map_err(|e| transform_error("matches", e.to_string()))?;
+    // Text patterns are literal alternatives. An empty array has no matches.
+    let mut literals = std::collections::HashSet::new();
+    let regex = match &pattern {
+        Value::StringArray(a) => {
+            literals.extend(
+                a.data()
+                    .iter()
+                    .filter_map(|s| s.as_str().map(str::to_owned)),
+            );
+            None
+        }
+        Value::Cell(c) => {
+            for v in c.iter_column_major() {
+                literals.insert(scalar_text(v, "matches")?);
+            }
+            None
+        }
+        _ => {
+            let source = pattern_regex(&pattern, "matches")?;
+            Some(
+                Regex::new(&format!("^(?:{source})$"))
+                    .map_err(|e| transform_error("matches", e.to_string()))?,
+            )
+        }
+    };
+    let accepts = |s: &str| {
+        regex
+            .as_ref()
+            .map_or_else(|| literals.contains(s), |r| r.is_match(s))
+    };
     let (out, shape) = match text {
         // TextList's cell traversal serves physical cell outputs elsewhere.
         // Logical storage instead requires MATLAB-visible column-major order.
         Value::Cell(cell) => {
             let out = cell
                 .iter_column_major()
-                .map(|value| {
-                    scalar_text(value, "matches").map(|text| u8::from(regex.is_match(&text)))
-                })
+                .map(|value| scalar_text(value, "matches").map(|text| u8::from(accepts(&text))))
                 .collect::<BuiltinResult<Vec<_>>>()?;
             (out, cell.shape().to_vec())
         }
@@ -619,7 +644,7 @@ async fn matches_builtin(text: Value, pattern: Value) -> BuiltinResult<Value> {
             let out = list
                 .items
                 .iter()
-                .map(|text| u8::from(text.as_ref().is_some_and(|text| regex.is_match(text))))
+                .map(|text| u8::from(text.as_ref().is_some_and(|text| accepts(text))))
                 .collect::<Vec<_>>();
             (out, list.shape)
         }

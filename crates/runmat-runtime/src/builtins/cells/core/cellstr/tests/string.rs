@@ -32,6 +32,8 @@ fn n_dimensional_string_array_preserves_shape() {
 #[test]
 fn empty_string_scalar_and_array_have_distinct_shapes() {
     let scalar = cell(call(Value::String(String::new().into())).unwrap());
+    let missing = cell(call(Value::String(runmat_value::StringElement::Missing)).unwrap());
+    assert_eq!(missing.data(), scalar.data());
     assert_eq!(scalar.shape, vec![1, 1]);
     let Value::CharArray(text) = &scalar.data()[0] else {
         panic!("expected character array");

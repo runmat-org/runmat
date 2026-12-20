@@ -13,7 +13,7 @@ pub const STRCAT_INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "First text input (string/char/cell).",
+        description: "First text input or real array of character codes.",
     },
     BuiltinParamDescriptor {
         name: "str2",
@@ -40,9 +40,8 @@ pub const STRCAT_ERROR_NOT_ENOUGH_INPUTS: BuiltinErrorDescriptor = BuiltinErrorD
 pub const STRCAT_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.STRCAT.INVALID_INPUT",
     identifier: Some("RunMat:strcat:InvalidInput"),
-    when: "An input is not a string, character array, or cell array of text scalars.",
-    message:
-        "strcat: inputs must be strings, character arrays, or cell arrays of character vectors",
+    when: "An input cannot be converted to text or character codes.",
+    message: "strcat: expected text, cells of text or real character codes",
 };
 
 pub const STRCAT_ERROR_INVALID_CELL_ELEMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

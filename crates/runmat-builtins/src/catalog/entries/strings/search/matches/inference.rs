@@ -18,10 +18,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    if request.arguments.get(1).is_some_and(|v| !pattern(v)) {
+    if request
+        .arguments
+        .get(1)
+        .is_some_and(|v| !pattern(v) && invalid_text(v, CellTextPolicy::ScalarElements))
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-MATCHES-PATTERN",
-            "matches requires a scalar text or pattern object",
+            "matches requires text alternatives or a pattern object",
             1,
         ));
     }
@@ -65,13 +69,13 @@ mod tests {
         assert!(!infer(&request, entry).diagnostics.is_empty());
         request.arguments = vec![ValueFact::scalar(ValueKindFact::Logical); 2];
         assert!(!infer(&request, entry).diagnostics.is_empty());
-        let scalar = ValueFact::scalar(ValueKindFact::String);
+
         let text = ValueFact::proven(
             ValueKindFact::String,
             ShapeFact::from(vec![Some(2), Some(3)]),
             StorageFact::Dense,
         );
-        request.arguments = vec![text, scalar.clone()];
+        request.arguments = vec![text.clone(), text];
         let result = infer(&request, entry);
         assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
         assert_eq!(result.outputs[0].kind, ValueKindFact::Logical);

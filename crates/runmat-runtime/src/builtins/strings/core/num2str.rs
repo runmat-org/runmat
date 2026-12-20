@@ -102,6 +102,17 @@ async fn num2str_builtin(
         &NUM2STR_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    let missing = match &value {
+        Value::String(s) => s.is_missing(),
+        Value::StringArray(a) if a.data().len() == 1 => a.data()[0].is_missing(),
+        _ => false,
+    };
+    if missing {
+        validate_option_structure(&rest)?;
+        return CharArray::from_code_units(Vec::new(), 0, 0)
+            .map(Value::CharArray)
+            .map_err(|_| num2str_error(&NUM2STR_ERROR_INVALID_INPUT));
+    }
     // MATLAB returns character input unchanged, with or without a format.
     if matches!(&value, Value::CharArray(_)) {
         validate_option_structure(&rest)?;
@@ -1472,6 +1483,12 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn character_input_is_returned_unchanged() {
+        let missing = num2str_builtin(
+            Value::String(runmat_value::StringElement::Missing),
+            Vec::new(),
+        )
+        .unwrap();
+        assert!(matches!(missing,Value::CharArray(c) if c.data().is_empty()));
         let text = runmat_value::CharArray::new_row("1x");
         let out = num2str_builtin(Value::CharArray(text.clone()), Vec::new()).expect("num2str");
         assert_eq!(out, Value::CharArray(text.clone()));

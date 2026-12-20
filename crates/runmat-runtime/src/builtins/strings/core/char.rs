@@ -184,7 +184,9 @@ async fn stack_rows(rest: crate::call::BuiltinArguments, omit_empty: bool) -> Bu
     Ok(Value::CharArray(array))
 }
 
-fn value_to_char_rows(value: &Value) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
+pub(in crate::builtins::strings) fn value_to_char_rows(
+    value: &Value,
+) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
     if let Value::Object(object) = value {
         if let Some(name) = crate::object::resolve::enumeration_member_name(object) {
             return Ok(char_array_rows(&CharArray::new_row(name)));

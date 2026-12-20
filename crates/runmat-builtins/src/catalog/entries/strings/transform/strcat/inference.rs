@@ -12,10 +12,27 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut has_cell = false;
     let mut unknown_kind = false;
     for (index, input) in request.arguments.iter().enumerate() {
+        let converted;
+        let input = if matches!(
+            input.kind,
+            ValueKindFact::Numeric(NumericFact {
+                domain: NumericDomain::Real,
+                ..
+            })
+        ) {
+            converted = ValueFact::proven(
+                ValueKindFact::Character,
+                input.shape.clone(),
+                StorageFact::Dense,
+            );
+            &converted
+        } else {
+            input
+        };
         if invalid_text(input, CellTextPolicy::ScalarElements) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-STRCAT-TEXT",
-                "strcat requires text operands",
+                "strcat requires text or real character codes",
                 index,
             ));
         }
