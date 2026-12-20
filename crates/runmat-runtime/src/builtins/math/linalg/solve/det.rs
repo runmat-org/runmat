@@ -108,15 +108,20 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 
 #[runtime_builtin(
     name = "det",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::math::linalg::solve::det"
 )]
-async fn det_builtin(value: Value) -> BuiltinResult<Value> {
+async fn det_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<Value> {
     crate::builtins::math::trigonometry::inverse_helpers::reject_excess_outputs(NAME)?;
     ensure_extensions(&value)?;
     crate::builtins::math::trigonometry::inverse_helpers::ensure_integer_exact_f64(&value, NAME)?;
     crate::builtins::common::validation::reject_typed_complex_integer(&value, NAME)?;
     match value {
+        Value::SparseTensor(s) => sparse_det(runtime.as_ref(), &s).await,
         Value::GpuTensor(handle) => det_gpu(handle).await,
         Value::ComplexTensor(tensor) => det_complex_value(tensor),
         Value::Complex(re, im) => Ok(Value::Complex(re, im)),
@@ -125,6 +130,100 @@ async fn det_builtin(value: Value) -> BuiltinResult<Value> {
             det_real_value(tensor)
         }
     }
+}
+
+async fn sparse_det(
+    runtime: Option<&crate::context::RuntimeContext>,
+    s: &runmat_value::SparseTensor,
+) -> BuiltinResult<Value> {
+    if s.rows != s.cols {
+        return Err(builtin_error("det: input must be a square matrix."));
+    }
+    let runtime = runtime
+        .ok_or_else(|| builtin_error("det: sparse factorization requires an execution context"))?;
+    let det = if s.as_f64_slice().is_some() {
+        sparse_product::<f64>(runtime, s).await?
+    } else if s.as_f32_slice().is_some() {
+        sparse_product::<f32>(runtime, s).await?
+    } else if s.as_complex_f64_slice().is_some() {
+        sparse_product::<faer::c64>(runtime, s).await?
+    } else if s.as_complex_f32_slice().is_some() {
+        sparse_product::<faer::c32>(runtime, s).await?
+    } else {
+        return Err(builtin_error(
+            "det: sparse coefficients require single or double storage",
+        ));
+    };
+    match (s.is_complex(), s.numeric_dtype() == Some(NumericDType::F32)) {
+        (true, true) => ComplexTensor::from_f64_values_with_dtype(
+            vec![(det.re, det.im)],
+            vec![1, 1],
+            NumericDType::F32,
+        )
+        .map(Value::ComplexTensor)
+        .map_err(builtin_error),
+        (false, true) => Tensor::from_f32(vec![det.re as f32], vec![1, 1])
+            .map(Value::Tensor)
+            .map_err(builtin_error),
+        (true, false) => Ok(Value::Complex(det.re, det.im)),
+        (false, false) => Ok(Value::Num(det.re)),
+    }
+}
+
+async fn sparse_product<
+    T: crate::builtins::math::linalg::ops::sparse_factor::ManagedSparseScalar,
+>(
+    runtime: &crate::context::RuntimeContext,
+    s: &runmat_value::SparseTensor,
+) -> BuiltinResult<Complex64> {
+    use crate::builtins::math::linalg::ops::sparse_factor::{
+        ManagedSparseLuError, PublicSparseLu, SparseLuOptions,
+    };
+    let error = |e: ManagedSparseLuError| match e {
+        ManagedSparseLuError::Execution(e) => e.into_runtime_error_in_context(Some(runtime)),
+        ManagedSparseLuError::Admission(e) => {
+            crate::context::host_allocation::host_allocation_runtime_error(
+                Some(runtime),
+                "RunMat:det:Allocation",
+                "det: sparse factorization",
+                e,
+            )
+        }
+        other => builtin_error(format!("det: {other}")),
+    };
+    if s.rows == 0 {
+        return Ok(Complex64::new(1., 0.));
+    }
+    if s.nnz() < s.rows {
+        return Ok(Complex64::default());
+    }
+    // P*A = L*U with a unit lower diagonal. No scaling or column permutation.
+    let options = SparseLuOptions {
+        column_ordering: false,
+        row_scaling: false,
+        unpermute_lower: false,
+        threshold: [1., 1.],
+    };
+    let lu = PublicSparseLu::<T>::factor(s, options, runtime)
+        .await
+        .map_err(error)?;
+    let rows = lu
+        .row_permutation(runtime)
+        .map_err(|e| error(ManagedSparseLuError::Admission(e)))?;
+    let mut product = Complex64::new(permutation_sign(rows.len(), |i| rows.at(i)), 0.);
+    for col in 0..s.cols {
+        let (indices, values) = lu.upper_column(col, runtime).map_err(error)?;
+        let Some(index) = indices.iter().position(|&r| r == col) else {
+            return Ok(Complex64::default());
+        };
+        let (real, imag) = values[index].parts();
+        if s.is_complex() {
+            product *= Complex64::new(real, imag);
+        } else {
+            product.re *= real;
+        }
+    }
+    Ok(product)
 }
 
 async fn det_gpu(handle: GpuTensorHandle) -> BuiltinResult<Value> {
@@ -479,7 +578,7 @@ fn permutation_sign_from_tensor(pivots: &Tensor, expected_len: usize) -> Builtin
         seen[idx] = true;
         permutation.push(idx);
     }
-    Ok(permutation_sign(&permutation))
+    Ok(permutation_sign(permutation.len(), |i| permutation[i]))
 }
 
 fn floating_scalar_to_f64(value: NumericScalar) -> BuiltinResult<f64> {
@@ -532,18 +631,18 @@ fn floating_pivot_index(value: f64, len: usize) -> BuiltinResult<usize> {
     Ok(rounded as usize)
 }
 
-fn permutation_sign(permutation: &[usize]) -> f64 {
-    let mut visited = vec![false; permutation.len()];
+fn permutation_sign(size: usize, at: impl Fn(usize) -> usize) -> f64 {
+    let mut visited = vec![false; size];
     let mut sign = 1.0f64;
-    for start in 0..permutation.len() {
+    for start in 0..size {
         if visited[start] {
             continue;
         }
         let mut length = 0usize;
         let mut current = start;
-        while current < permutation.len() && !visited[current] {
+        while current < size && !visited[current] {
             visited[current] = true;
-            current = permutation[current];
+            current = at(current);
             length += 1;
         }
         if length > 0 && length.is_multiple_of(2) {
@@ -565,12 +664,20 @@ pub(crate) mod tests {
 
     #[cfg(feature = "wgpu")]
     fn det_builtin(value: Value) -> BuiltinResult<Value> {
-        block_on(super::det_builtin(value))
+        block_on(super::det_builtin(None, value))
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn det_basic_2x2() {
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let a =
+            runmat_value::SparseTensor::new(2, 2, vec![0, 1, 2], vec![1, 0], vec![2., 3.]).unwrap();
+        assert!(
+            matches!(block_on(super::det_builtin(Some(runtime),Value::SparseTensor(a))).unwrap(),Value::Num(x) if x == -6.)
+        );
         let tensor = Tensor::new(vec![4.0, 1.0, -2.0, 3.0], vec![2, 2]).unwrap();
         let result = det_real_value(tensor).expect("det");
         match result {
@@ -593,7 +700,7 @@ pub(crate) mod tests {
     #[test]
     fn det_integer_extension_is_gated_and_wide_values_reject() {
         let strict = crate::compatibility::push_runmat_extensions_enabled(false);
-        let error = block_on(super::det_builtin(Value::Int(IntValue::I32(1))))
+        let error = block_on(super::det_builtin(None, Value::Int(IntValue::I32(1))))
             .expect_err("strict mode rejects integer extension");
         assert_eq!(
             error.identifier(),
@@ -602,9 +709,10 @@ pub(crate) mod tests {
         drop(strict);
 
         let compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let error = block_on(super::det_builtin(Value::Int(IntValue::U64(
-            (1u64 << 53) + 1,
-        ))))
+        let error = block_on(super::det_builtin(
+            None,
+            Value::Int(IntValue::U64((1u64 << 53) + 1)),
+        ))
         .expect_err("inexact binary64 boundary rejects");
         assert!(error.message().contains("exactly representable as double"));
         drop(compat);
@@ -613,7 +721,7 @@ pub(crate) mod tests {
     #[test]
     fn det_preserves_single_result_class() {
         let tensor = Tensor::from_f32(vec![2.0, 0.0, 0.0, 3.0], vec![2, 2]).expect("single");
-        match block_on(super::det_builtin(Value::Tensor(tensor))).expect("det") {
+        match block_on(super::det_builtin(None, Value::Tensor(tensor))).expect("det") {
             Value::Tensor(output) => assert_eq!(output.numeric_dtype(), NumericDType::F32),
             other => panic!("expected single tensor result, got {other:?}"),
         }
