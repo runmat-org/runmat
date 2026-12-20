@@ -18,6 +18,9 @@ pub(super) fn weights_from_value(
     name: &'static str,
 ) -> BuiltinResult<Vec<f64>> {
     let values = numeric_f64_vector(value, name)?;
+    if values.is_empty() {
+        return Ok(vec![1.; len]);
+    }
     if values.len() != len {
         return Err(graph_error(
             name,

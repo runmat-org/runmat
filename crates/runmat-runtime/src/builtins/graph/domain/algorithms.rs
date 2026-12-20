@@ -6,19 +6,51 @@ pub(super) fn edge_matches(edge: &Edge, source: usize, target: usize, directed: 
         || (!directed && edge.source == target && edge.target == source)
 }
 
-pub(super) fn adjacency_tensor(graph: &GraphData, name: &'static str) -> BuiltinResult<Tensor> {
-    let n = graph.node_count;
-    let cells = n
-        .checked_mul(n)
-        .ok_or_else(|| graph_error(name, format!("{name}: adjacency dimensions overflow")))?;
-    let mut data = zeroed_f64(cells, name)?;
+pub(super) fn adjacency_matrix(graph: &GraphData, weighted: bool) -> BuiltinResult<Value> {
+    let mut entries = std::collections::BTreeMap::new();
+    let mut put = |row: usize, col: usize, weight: f64| -> BuiltinResult<()> {
+        if entries
+            .insert((col, row), if weighted { weight } else { 1.0 })
+            .is_some()
+            && weighted
+        {
+            return Err(graph_error(
+                "adjacency",
+                "weighted adjacency requires a simple graph",
+            ));
+        }
+        Ok(())
+    };
     for edge in &graph.edges {
-        data[edge.source + edge.target * n] += edge.weight;
+        put(edge.source, edge.target, edge.weight)?;
         if !graph.directed && edge.source != edge.target {
-            data[edge.target + edge.source * n] += edge.weight;
+            put(edge.target, edge.source, edge.weight)?;
         }
     }
-    Tensor::new(data, vec![n, n]).map_err(|err| internal_error(name, err))
+    let n = graph.node_count;
+    let mut pointers = Vec::new();
+    pointers
+        .try_reserve_exact(
+            n.checked_add(1)
+                .ok_or_else(|| graph_error("adjacency", "column count overflow"))?,
+        )
+        .map_err(|e| internal_error("adjacency", e.to_string()))?;
+    let mut rows = Vec::with_capacity(entries.len());
+    let mut values = Vec::with_capacity(entries.len());
+    for ((col, row), weight) in entries {
+        if weight == 0. {
+            continue;
+        }
+        if pointers.len() <= col {
+            pointers.resize(col + 1, rows.len())
+        }
+        rows.push(row);
+        values.push(weight);
+    }
+    pointers.resize(n + 1, rows.len());
+    runmat_value::SparseTensor::new(n, n, pointers, rows, values)
+        .map(Value::SparseTensor)
+        .map_err(|e| internal_error("adjacency", e))
 }
 
 pub(super) fn degree_counts(graph: &GraphData) -> Vec<f64> {

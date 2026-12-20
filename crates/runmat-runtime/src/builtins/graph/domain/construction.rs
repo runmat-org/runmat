@@ -10,7 +10,7 @@ use adjacency::graph_from_adjacency;
 pub(super) use adjacency::is_adjacency_form;
 use edge_lists::graph_from_edges;
 pub(super) use edge_lists::node_tokens;
-use object::graph_object;
+pub(super) use object::graph_object;
 pub(super) use object::{graph_data, infer_node_count_from_nodes};
 
 pub(super) fn construct_graph(

@@ -90,8 +90,17 @@ fn int_numeric(storage: IntegerStorage, rows: usize, cols: usize) -> Value {
     Value::Tensor(tensor)
 }
 
+async fn weighted_adjacency(graph: Value) -> crate::BuiltinResult<Value> {
+    adjacency_builtin(
+        graph,
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::from("weighted")]),
+    )
+    .await
+}
+
 fn tensor_data(value: Value) -> Vec<f64> {
     match value {
+        Value::SparseTensor(t) => t.to_dense().unwrap().materialize_f64(),
         Value::Tensor(t) => t.materialize_f64(),
         Value::Num(n) => vec![n],
         other => panic!("expected numeric value, got {other:?}"),
@@ -116,7 +125,7 @@ fn graph_constructor_builds_edges_nodes_and_adjacency() {
         Value::Num(3.0)
     );
 
-    let adjacency = block_on(adjacency_builtin(graph)).expect("adjacency");
+    let adjacency = block_on(weighted_adjacency(graph)).expect("adjacency");
     assert_eq!(
         tensor_data(adjacency),
         vec![0.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0]
@@ -134,7 +143,7 @@ fn logical_adjacency_is_documented_input_in_both_compatibility_modes() {
     ))
     .expect("logical graph");
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).expect("adjacency")),
+        tensor_data(block_on(weighted_adjacency(graph)).expect("adjacency")),
         vec![0.0, 1.0, 1.0, 0.0],
     );
 
@@ -146,7 +155,7 @@ fn logical_adjacency_is_documented_input_in_both_compatibility_modes() {
     ))
     .expect("logical digraph");
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).expect("adjacency")),
+        tensor_data(block_on(weighted_adjacency(graph)).expect("adjacency")),
         vec![0.0, 0.0, 1.0, 0.0],
     );
     let lower = block_on(graph_builtin(
@@ -165,7 +174,7 @@ fn logical_adjacency_is_documented_input_in_both_compatibility_modes() {
     ))
     .expect("logical upper triangle");
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(upper)).expect("adjacency")),
+        tensor_data(block_on(weighted_adjacency(upper)).expect("adjacency")),
         vec![0.0, 1.0, 1.0, 0.0],
     );
     let error = block_on(graph_builtin(
@@ -257,7 +266,7 @@ fn graph_constructor_accepts_typed_integer_node_vectors() {
         Value::Num(3.0)
     );
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).unwrap()),
+        tensor_data(block_on(weighted_adjacency(graph)).unwrap()),
         vec![0.0, 1.0, 3.0, 1.0, 0.0, 2.0, 3.0, 2.0, 0.0]
     );
 }
@@ -275,7 +284,7 @@ fn graph_adjacency_reads_typed_integer_storage_exactly() {
     .expect("graph from adjacency");
 
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).unwrap()),
+        tensor_data(block_on(weighted_adjacency(graph)).unwrap()),
         vec![0.0, 2.0, 4.0, 2.0, 0.0, 3.0, 4.0, 3.0, 0.0]
     );
 }
@@ -293,7 +302,7 @@ fn digraph_adjacency_reads_typed_integer_storage_exactly() {
     .expect("digraph from adjacency");
 
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).unwrap()),
+        tensor_data(block_on(weighted_adjacency(graph)).unwrap()),
         vec![0.0, 2.0, 0.0, 0.0, 0.0, 3.0, 4.0, 0.0, 0.0]
     );
 }
@@ -309,7 +318,7 @@ fn graph_adjacency_triangle_modes_read_typed_integer_storage_exactly() {
     ))
     .expect("upper graph");
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(upper)).unwrap()),
+        tensor_data(block_on(weighted_adjacency(upper)).unwrap()),
         vec![0.0, 2.0, 4.0, 2.0, 0.0, 3.0, 4.0, 3.0, 0.0]
     );
 
@@ -321,7 +330,7 @@ fn graph_adjacency_triangle_modes_read_typed_integer_storage_exactly() {
     ))
     .expect("lower graph");
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(lower)).unwrap()),
+        tensor_data(block_on(weighted_adjacency(lower)).unwrap()),
         vec![0.0, 2.0, 4.0, 2.0, 0.0, 3.0, 4.0, 3.0, 0.0]
     );
 }
@@ -433,7 +442,7 @@ fn resident_integer_adjacency_gate_precedes_owner_download() {
         ))
         .expect("RunMat integer adjacency");
         assert_eq!(
-            tensor_data(block_on(adjacency_builtin(graph)).expect("adjacency")),
+            tensor_data(block_on(weighted_adjacency(graph)).expect("adjacency")),
             vec![0.0, 1.0, 1.0, 0.0]
         );
         assert!(provider.telemetry_snapshot().download_bytes > 0);
@@ -471,7 +480,7 @@ fn resident_integer_edge_weight_gate_precedes_owner_download() {
         ))
         .expect("RunMat integer weight");
         assert_eq!(
-            tensor_data(block_on(adjacency_builtin(graph)).expect("adjacency")),
+            tensor_data(block_on(weighted_adjacency(graph)).expect("adjacency")),
             vec![0.0, (1_u64 << 63) as f64, (1_u64 << 63) as f64, 0.0]
         );
         assert!(provider.telemetry_snapshot().download_bytes > 0);
@@ -568,7 +577,7 @@ fn edge_endnodes_table_accepts_typed_integer_matrix() {
     graph.fixture_set_property("Nodes", nodes);
     let graph = Value::Object(graph);
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).unwrap()),
+        tensor_data(block_on(weighted_adjacency(graph)).unwrap()),
         vec![0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]
     );
 }
@@ -588,7 +597,7 @@ fn undirected_adjacency_constructor_accepts_lower_triangle() {
         Value::Num(1.0)
     );
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).unwrap()),
+        tensor_data(block_on(weighted_adjacency(graph)).unwrap()),
         vec![0.0, 5.0, 5.0, 0.0]
     );
 }
@@ -604,7 +613,7 @@ fn undirected_asymmetric_adjacency_uses_upper_then_lower_fallback() {
     ))
     .expect("asymmetric graph");
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).expect("adjacency")),
+        tensor_data(block_on(weighted_adjacency(graph)).expect("adjacency")),
         vec![0.0, 7.0, 7.0, 0.0]
     );
 
@@ -617,13 +626,13 @@ fn undirected_asymmetric_adjacency_uses_upper_then_lower_fallback() {
     ))
     .expect("lower fallback");
     assert_eq!(
-        tensor_data(block_on(adjacency_builtin(fallback)).expect("adjacency")),
+        tensor_data(block_on(weighted_adjacency(fallback)).expect("adjacency")),
         vec![0.0, 5.0, 5.0, 0.0]
     );
 }
 
 #[test]
-fn adjacency_sums_parallel_edge_weights_in_dense_result() {
+fn adjacency_collapses_parallel_edges_and_rejects_ambiguous_weights() {
     let graph = block_on(graph_builtin(
         crate::builtins::common::test_support::builtin_arguments(vec![
             numeric(vec![1.0, 1.0], 2, 1),
@@ -636,10 +645,14 @@ fn adjacency_sums_parallel_edge_weights_in_dense_result() {
         block_on(numedges_builtin(graph.clone())).unwrap(),
         Value::Num(2.0)
     );
-    assert_eq!(
-        tensor_data(block_on(adjacency_builtin(graph)).expect("adjacency")),
-        vec![0.0, 5.0, 5.0, 0.0]
-    );
+    assert!(block_on(weighted_adjacency(graph.clone())).is_err());
+    let result = block_on(adjacency_builtin(
+        graph,
+        crate::builtins::common::test_support::builtin_arguments(vec![]),
+    ))
+    .unwrap();
+    assert!(matches!(result, Value::SparseTensor(_)));
+    assert_eq!(tensor_data(result), vec![0., 1., 1., 0.]);
 }
 
 #[test]
@@ -1087,6 +1100,16 @@ fn topological_order_counts_parallel_edges_without_false_cycle() {
     ))
     .expect("parallel edges");
     assert_eq!(
+        block_on(super::entrypoints::isdag_builtin(graph.clone())).unwrap(),
+        Value::Bool(true)
+    );
+    let incidence = block_on(super::entrypoints::incidence_builtin(graph.clone())).unwrap();
+    let Value::SparseTensor(matrix) = incidence else {
+        panic!("expected sparse incidence")
+    };
+    assert_eq!(matrix.row_indices, vec![0, 1, 0, 1]);
+    assert_eq!(matrix.as_f64_slice().unwrap(), &[-1., 1., -1., 1.]);
+    assert_eq!(
         tensor_data(block_on(toposort_builtin(graph)).expect("acyclic graph")),
         vec![1.0, 2.0],
     );
@@ -1168,7 +1191,7 @@ fn graph_gathers_only_consumed_nested_table_values() {
         object.fixture_set_property("Edges", replacement);
         provider.reset_telemetry();
         assert_eq!(
-            tensor_data(block_on(adjacency_builtin(Value::Object(object))).expect("adjacency")),
+            tensor_data(block_on(weighted_adjacency(Value::Object(object))).expect("adjacency")),
             vec![0.0, 1.0, 1.0, 0.0],
         );
         assert!(provider.telemetry_snapshot().download_bytes > 0);
@@ -1206,7 +1229,7 @@ fn malformed_host_graph_property_precedes_nested_download() {
         object.fixture_set_property("Edges", replacement);
         object.fixture_set_property(NUM_NODES_PROPERTY, Value::String("invalid".into()));
         provider.reset_telemetry();
-        let error = block_on(adjacency_builtin(Value::Object(object))).expect_err("invalid count");
+        let error = block_on(weighted_adjacency(Value::Object(object))).expect_err("invalid count");
         assert_eq!(error.identifier(), Some("RunMat:graph:InvalidArgument"));
         assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
     });
@@ -1248,7 +1271,7 @@ fn host_weight_length_uses_resident_endnode_shape_before_download() {
             .try_replace_unique("EndNodes", Value::GpuTensor(resident))
             .expect("existing fixture column");
         provider.reset_telemetry();
-        let error = block_on(adjacency_builtin(Value::Object(graph)))
+        let error = block_on(weighted_adjacency(Value::Object(graph)))
             .expect_err("host Weight length disagrees with resident EndNodes row count");
         assert_eq!(error.identifier(), Some("RunMat:graph:InvalidArgument"));
         assert_eq!(provider.telemetry_snapshot().download_bytes, 0);

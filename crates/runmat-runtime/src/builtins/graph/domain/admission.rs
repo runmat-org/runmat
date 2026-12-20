@@ -15,7 +15,7 @@ use runmat_builtins::{
     GRAPH_INTEGER_ADJACENCY_EXTENSION, GRAPH_INTEGER_WEIGHTS_EXTENSION,
 };
 
-mod nodes;
+pub(super) mod nodes;
 pub(super) use nodes::{
     admit_distance_selectors, admit_scalar_selectors, resolve_distance_selectors,
     resolve_scalar_selectors,
@@ -214,7 +214,10 @@ pub(super) async fn constructor_arguments(
                 ),
             ));
         }
-        if let Some(value) = args.get(3).filter(|value| is_host_value(value)) {
+        if let Some(value) = args
+            .get(3)
+            .filter(|value| is_host_value(value) && !super::parsing::is_numeric_weight_arg(value))
+        {
             parse_string_vector(value)
                 .map_err(|message| graph_error(name, format!("{name}: {message}")))?;
         }

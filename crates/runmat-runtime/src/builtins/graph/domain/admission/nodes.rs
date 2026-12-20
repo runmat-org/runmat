@@ -41,7 +41,11 @@ fn parse_host_selector(
     Ok(selector)
 }
 
-fn admit_selector(value: Value, scalar: bool, name: &'static str) -> BuiltinResult<NodeSelector> {
+pub(in crate::builtins::graph::domain) fn admit_selector(
+    value: Value,
+    scalar: bool,
+    name: &'static str,
+) -> BuiltinResult<NodeSelector> {
     if is_host_value(&value) {
         parse_host_selector(&value, scalar, name)
     } else {
@@ -82,7 +86,7 @@ where
         .collect()
 }
 
-async fn resolve_selector(
+pub(in crate::builtins::graph::domain) async fn resolve_selector(
     graph: &GraphData,
     selector: NodeSelector,
     scalar: bool,

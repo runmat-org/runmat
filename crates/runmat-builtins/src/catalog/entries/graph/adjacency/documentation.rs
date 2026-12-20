@@ -14,8 +14,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("adjacency"),
     slug: Some("adjacency"),
-    summary: "Return a dense graph adjacency matrix.",
-    description: "`adjacency(G)` returns a dense double matrix. Undirected graphs mirror edges across the diagonal; directed graphs preserve source-to-target direction.",
+    summary: "Return a sparse graph adjacency matrix.",
+    description: "`adjacency(G)` returns a sparse matrix with a 1 for each connected pair. Undirected graphs mirror edges across the diagonal.",
     keywords: &[
         "adjacency",
         "graph",
@@ -29,9 +29,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Graph values and results",
             paragraphs: &[
-                "`adjacency(G)` returns a dense double matrix. Undirected graphs mirror edges across the diagonal; directed graphs preserve source-to-target direction.",
-                "The result is an n-by-n double matrix. Parallel edges contribute their weights additively; undirected off-diagonal edges appear in both symmetric positions.",
-                "This differs from MATLAB's default sparse, binary `adjacency(G)` result. RunMat currently returns weighted dense connectivity and does not provide MATLAB's weighted-output option.",
+                "`adjacency(G)` returns a sparse matrix with a 1 for each connected pair. Undirected graphs mirror edges across the diagonal.",
+                "Use `adjacency(G, 'weighted')` for stored weights or pass one weight per edge. Weighted output requires a simple graph.",
             ],
         },
         BuiltinDocumentationSection {
@@ -45,7 +44,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     examples: &[
         BuiltinExample {
             id: "basic",
-            title: "Return a dense graph adjacency matrix.",
+            title: "Return a sparse graph adjacency matrix.",
             program: "G = graph([1 2], [2 3]); A = adjacency(G);",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::RunMat,

@@ -22,6 +22,10 @@ mod shortestpath;
 mod successors;
 mod toposort;
 mod treelayout;
+mod incidence;
+mod isdag;
+mod rmnode;
+mod subgraph;
 
 pub use self::adjacency::*;
 pub use self::bfsearch::*;
@@ -32,13 +36,17 @@ pub use self::dfsearch::*;
 pub use self::digraph::*;
 pub use self::distances::*;
 pub use self::findedge::*;
+pub use self::incidence::*;
 pub use self::indegree::*;
+pub use self::isdag::*;
 pub use self::neighbors::*;
 pub use self::numedges::*;
 pub use self::numnodes::*;
 pub use self::outdegree::*;
 pub use self::predecessors::*;
+pub use self::rmnode::*;
 pub use self::shortestpath::*;
+pub use self::subgraph::*;
 pub use self::successors::*;
 pub use self::toposort::*;
 pub use self::treelayout::*;
@@ -63,4 +71,8 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(successors::ENTRIES.iter().copied());
     values.extend(toposort::ENTRIES.iter().copied());
     values.extend(treelayout::ENTRIES.iter().copied());
+    values.extend(incidence::ENTRIES.iter().copied());
+    values.extend(isdag::ENTRIES.iter().copied());
+    values.extend(rmnode::ENTRIES.iter().copied());
+    values.extend(subgraph::ENTRIES.iter().copied());
 }

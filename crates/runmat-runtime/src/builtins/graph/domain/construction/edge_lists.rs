@@ -45,7 +45,18 @@ pub(super) fn graph_from_edges(
         None
     };
 
+    let declared = names_arg
+        .filter(|v| is_numeric_weight_arg(v))
+        .map(|v| {
+            let counts = numeric_vector(v, name)?;
+            match counts.as_slice() {
+                [n] => Ok(*n),
+                _ => Err(graph_error(name, "expected one node count")),
+            }
+        })
+        .transpose()?;
     let mut node_names = names_arg
+        .filter(|_| declared.is_none())
         .map(|value| parse_string_vector(value))
         .transpose()
         .map_err(|err| graph_error(name, format!("{name}: {err}")))?;
@@ -80,6 +91,16 @@ pub(super) fn graph_from_edges(
         });
     }
 
+    if let Some(n) = declared {
+        if node_names.is_some() || node_count > n {
+            return Err(graph_error(
+                name,
+                "node count requires numeric endpoints within the declared range",
+            ));
+        }
+        node_count = n;
+    }
+    edges.sort_by_key(|e| (e.source, e.target));
     graph_object(GraphData {
         directed,
         node_names,

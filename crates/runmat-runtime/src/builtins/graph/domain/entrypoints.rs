@@ -4,7 +4,7 @@ use super::admission::{
     resolve_scalar_selectors,
 };
 use super::algorithms::{
-    adjacency_lists, adjacency_tensor, degree_counts, edge_matches, indegree_counts,
+    adjacency_lists, adjacency_matrix, degree_counts, edge_matches, indegree_counts,
     neighbor_query, neighbors_for, node_list_value, node_metric_value, outdegree_counts,
     reconstruct_path, tensor_value, zeroed_f64, NeighborMode,
 };
@@ -109,9 +109,39 @@ pub(super) async fn numedges_builtin(graph: Value) -> BuiltinResult<Value> {
     binding_variant = "default",
     builtin_path = "crate::builtins::graph"
 )]
-pub(super) async fn adjacency_builtin(graph: Value) -> BuiltinResult<Value> {
-    let graph = graph_data_async(&graph, "adjacency").await?;
-    Ok(Value::Tensor(adjacency_tensor(&graph, "adjacency")?))
+pub(super) async fn adjacency_builtin(
+    graph: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let mut graph = graph_data_async(&graph, "adjacency").await?;
+    if rest.len() > 1 {
+        return Err(graph_error(
+            "adjacency",
+            "expected at most one weight option",
+        ));
+    }
+    if let Some(option) = rest.get(0) {
+        if let Some(mode) =
+            super::parsing::scalar_text(option).map_err(|cause| graph_error("adjacency", cause))?
+        {
+            if !mode.eq_ignore_ascii_case("weighted") {
+                return Err(graph_error(
+                    "adjacency",
+                    "expected weighted or one weight per edge",
+                ));
+            }
+        } else {
+            let weights = gather_if_needed_async(option).await?;
+            let weights = super::parsing::numeric_f64_vector(&weights, "adjacency")?;
+            if weights.len() != graph.edges.len() {
+                return Err(graph_error("adjacency", "expected one weight per edge"));
+            }
+            for (edge, weight) in graph.edges.iter_mut().zip(weights) {
+                edge.weight = weight;
+            }
+        }
+    }
+    adjacency_matrix(&graph, !rest.is_empty())
 }
 
 #[runtime_builtin(
@@ -301,6 +331,12 @@ pub(super) async fn toposort_builtin(graph: Value) -> BuiltinResult<Value> {
             "toposort: expected a digraph input",
         ));
     }
+    let order = topological_order(&graph)
+        .ok_or_else(|| graph_error("toposort", "toposort: graph contains a cycle"))?;
+    node_list_value(&graph, &order, "toposort")
+}
+
+fn topological_order(graph: &GraphData) -> Option<Vec<usize>> {
     let mut indegree = vec![0usize; graph.node_count];
     let mut adj = vec![Vec::new(); graph.node_count];
     for edge in &graph.edges {
@@ -323,10 +359,7 @@ pub(super) async fn toposort_builtin(graph: Value) -> BuiltinResult<Value> {
             }
         }
     }
-    if order.len() != graph.node_count {
-        return Err(graph_error("toposort", "toposort: graph contains a cycle"));
-    }
-    node_list_value(&graph, &order, "toposort")
+    (order.len() == graph.node_count).then_some(order)
 }
 
 #[runtime_builtin(
@@ -401,4 +434,111 @@ pub(super) async fn treelayout_builtin(parents: Value) -> BuiltinResult<Value> {
         TwoOutputRequest::Pair => Ok(Value::output_list(vec![x_value, y_value])),
         TwoOutputRequest::Default => Ok(x_value),
     }
+}
+
+#[runtime_builtin(
+    name = "isdag",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn isdag_builtin(graph: Value) -> BuiltinResult<Value> {
+    let graph = graph_data_async(&graph, "isdag").await?;
+    if !graph.directed {
+        return Err(graph_error("isdag", "expected a directed graph"));
+    }
+    Ok(Value::Bool(topological_order(&graph).is_some()))
+}
+
+#[runtime_builtin(
+    name = "incidence",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn incidence_builtin(graph: Value) -> BuiltinResult<Value> {
+    let graph = graph_data_async(&graph, "incidence").await?;
+    let mut offsets = vec![0];
+    let mut indices = Vec::new();
+    let mut values = Vec::new();
+    for edge in &graph.edges {
+        if edge.source == edge.target {
+            return Err(graph_error(
+                "incidence",
+                "self-loops have no signed incidence column",
+            ));
+        }
+        if edge.source < edge.target {
+            indices.extend([edge.source, edge.target]);
+            values.extend([-1., 1.]);
+        } else {
+            indices.extend([edge.target, edge.source]);
+            values.extend([1., -1.]);
+        }
+        offsets.push(indices.len());
+    }
+    runmat_value::SparseTensor::new(
+        graph.node_count,
+        graph.edges.len(),
+        offsets,
+        indices,
+        values,
+    )
+    .map(Value::SparseTensor)
+    .map_err(|err| internal_error("incidence", err))
+}
+
+#[runtime_builtin(
+    name = "rmnode",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn rmnode_builtin(graph: Value, nodes: Value) -> BuiltinResult<Value> {
+    select_nodes(graph, nodes, "rmnode", true).await
+}
+
+#[runtime_builtin(
+    name = "subgraph",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn subgraph_builtin(graph: Value, nodes: Value) -> BuiltinResult<Value> {
+    select_nodes(graph, nodes, "subgraph", false).await
+}
+
+async fn select_nodes(
+    graph: Value,
+    nodes: Value,
+    caller: &'static str,
+    remove: bool,
+) -> BuiltinResult<Value> {
+    let selected = super::admission::nodes::admit_selector(nodes, false, caller)?;
+    let mut graph = graph_data_async(&graph, caller).await?;
+    let mut keep =
+        super::admission::nodes::resolve_selector(&graph, selected, false, caller).await?;
+    let mut map = vec![None; graph.node_count];
+    if remove {
+        let mut removed = vec![false; graph.node_count];
+        for node in keep {
+            removed[node] = true;
+        }
+        keep = (0..graph.node_count).filter(|&i| !removed[i]).collect();
+    }
+    for (next, &old) in keep.iter().enumerate() {
+        if map[old].replace(next).is_some() {
+            return Err(graph_error(caller, "node selection contains duplicates"));
+        }
+    }
+    graph.node_names = graph
+        .node_names
+        .map(|names| keep.iter().map(|&i| names[i].clone()).collect());
+    graph.node_count = keep.len();
+    graph.edges.retain_mut(|edge| {
+        let (Some(source), Some(target)) = (map[edge.source], map[edge.target]) else {
+            return false;
+        };
+        edge.source = source;
+        edge.target = target;
+        true
+    });
+    graph.edges.sort_by_key(|e| (e.source, e.target));
+    super::construction::graph_object(graph)
 }
