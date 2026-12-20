@@ -6,6 +6,7 @@ use runmat_types::{
 
 mod arrays;
 mod tabular;
+pub use tabular::DATASTORE_METHODS;
 mod equation_problem;
 mod layers;
 mod optim_warm_start;

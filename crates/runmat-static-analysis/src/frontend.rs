@@ -686,6 +686,7 @@ fn call_resolution_diagnostics(
         } else if matches!(call.syntax, CallSyntax::Plain)
             && call.has_arguments
             && (runmat_builtins::standard_array_method_candidate(&name)
+                || runmat_builtins::DATASTORE_METHODS.contains(&name.as_str())
                 || runmat_builtins::DICTIONARY_OBJECT_FUNCTIONS
                     .iter()
                     .any(|method| method.matches_text(&name)))
@@ -1192,7 +1193,15 @@ mod tests {
 
     #[test]
     fn builtins_do_not_produce_missing_function_diagnostics() {
-        let analysis = analyze("value = sin(1); mask = isundefined(categorical({'a'})); d = configureDictionary('string','double'); ok = isConfigured(d);");
+        let analysis = analyze("value = sin(1); mask = isundefined(categorical({'a'})); d = configureDictionary('string','double'); ok = isConfigured(d); ds = tabularTextDatastore('data.csv'); p = preview(ds);");
+        assert!(analysis
+            .resolution
+            .iter()
+            .any(|e| e.name == "preview" && e.state == ResolutionState::RuntimeDependent));
+        assert!(analyze("preview();")
+            .diagnostics
+            .iter()
+            .any(|d| d.code == DIAGNOSTIC_UNRESOLVED_FUNCTION));
         assert!(analysis
             .resolution
             .iter()

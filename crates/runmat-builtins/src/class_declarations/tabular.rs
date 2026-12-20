@@ -1,6 +1,8 @@
 //! Table indexing and unary method declarations share the runtime registry.
 use super::*;
 
+pub const DATASTORE_METHODS: [&str; 5] = ["hasdata", "preview", "read", "readall", "reset"];
+
 pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
     if identity.is(crate::FILE_SET_CLASS) {
         return Some(ExternalClassDeclaration {
@@ -68,7 +70,7 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
                     attributes: PropertyAttributes::default(),
                 })
                 .collect(),
-            methods: ["hasdata", "preview", "read", "readall", "reset"]
+            methods: DATASTORE_METHODS
                 .into_iter()
                 .map(|method| {
                     public_instance_method(
@@ -104,7 +106,7 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
                     },
                 })
                 .collect(),
-            methods: ["hasdata", "preview", "read", "readall", "reset"]
+            methods: DATASTORE_METHODS
                 .into_iter()
                 .map(|method| {
                     public_instance_method(
