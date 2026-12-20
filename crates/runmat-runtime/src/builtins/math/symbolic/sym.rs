@@ -11,6 +11,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 use super::{is_valid_identifier, symbolic_expr_to_value, text_scalar, value_to_symbolic_scalar};
 
+pub(crate) mod legendre;
 const BUILTIN_NAME: &str = "sym";
 
 #[runmat_macros::runtime_builtin(
@@ -152,6 +153,17 @@ mod tests {
         let value = futures::executor::block_on(sym_builtin_source(Value::from("x"), Vec::new()))
             .expect("sym");
         assert_eq!(value.to_string(), "x");
+        let p = |n, x| {
+            futures::executor::block_on(crate::call_builtin_async("legendreP", &[Value::Num(n), x]))
+                .unwrap()
+        };
+        assert_eq!(p(1., value.clone()), value);
+        assert_eq!(p(2., Value::Num(0.5)), Value::Num(-0.125));
+        let Value::Symbolic(expr) = p(2., Value::Symbolic(SymbolicExpr::rational(1, 2).unwrap()))
+        else {
+            panic!()
+        };
+        assert_eq!(expr.numeric_constant_value(), Some(-0.125));
     }
 
     #[test]

@@ -109,7 +109,7 @@ fn contains_symbolic_value(value: &Value) -> bool {
     matches!(value, Value::Symbolic(_) | Value::SymbolicArray(_))
 }
 
-struct SymbolicOperand<'a> {
+pub(super) struct SymbolicOperand<'a> {
     data: std::borrow::Cow<'a, [SymbolicExpr]>,
     shape: Vec<usize>,
 }
@@ -122,7 +122,7 @@ impl<'a> SymbolicOperand<'a> {
         }
     }
 
-    fn from_value(value: &'a Value) -> Option<Self> {
+    pub(super) fn from_value(value: &'a Value) -> Option<Self> {
         match value {
             Value::Symbolic(expr) => Some(Self::scalar(expr.clone())),
             Value::SymbolicArray(array) => Some(Self {
@@ -161,11 +161,11 @@ impl<'a> SymbolicOperand<'a> {
         }
     }
 
-    fn shape(&self) -> &[usize] {
+    pub(super) fn shape(&self) -> &[usize] {
         &self.shape
     }
 
-    fn expr_at(&self, index: usize) -> &SymbolicExpr {
+    pub(super) fn expr_at(&self, index: usize) -> &SymbolicExpr {
         &self.data[index]
     }
 }
