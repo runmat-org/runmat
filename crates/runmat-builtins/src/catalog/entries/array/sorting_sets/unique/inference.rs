@@ -11,7 +11,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     count(request, 1, &mut diagnostics);
     let input = argument(request, 0);
     let categorical = matches!(&input.kind, ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class|class.is(standard::CATEGORICAL)));
-    if !categorical && !crate::catalog::inference::is_temporal(&input) && !sparse_elements(&input) {
+    let table = matches!(&input.kind,ValueKindFact::Object(o) if o.runtime_class.as_ref().is_some_and(|c|c.is(standard::TABLE)||c.is(standard::TIMETABLE)));
+    if !table
+        && !categorical
+        && !crate::catalog::inference::is_temporal(&input)
+        && !sparse_elements(&input)
+    {
         accepted_data(&input, true, false, &mut diagnostics, 0);
     }
     let mut flags = super::UniqueSelection::default();
@@ -62,14 +67,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
         index += 1;
     }
-    if categorical && flags.legacy {
+    if (categorical || table || crate::catalog::inference::is_temporal(&input)) && flags.legacy {
         diagnostics.push(argument_error(
             "RM-UNIQUE-OPTION",
-            "categorical arrays do not support legacy",
+            "object inputs do not support legacy",
             0,
         ));
     }
-    let rows = if flags.rows {
+    let rows = if table || flags.rows {
         RecordMode::Rows
     } else if dynamic {
         RecordMode::Unknown
@@ -90,6 +95,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
         values.storage = StorageFact::Dense;
         values.residency = ResidencyFact::Host;
+    }
+    if table {
+        return finish_fixed_outputs(
+            entry,
+            request,
+            vec![
+                values,
+                super::super::facts::index(column(None), input.residency.clone()),
+                super::super::facts::index(column(None), input.residency.clone()),
+            ],
+            diagnostics,
+        );
     }
     values.shape = output_shape(&input, None, rows, ElementShape::PreserveVector);
     let mapping_length = match rows {

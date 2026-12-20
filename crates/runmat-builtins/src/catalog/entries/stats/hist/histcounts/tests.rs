@@ -48,6 +48,28 @@ fn explicit_edges_and_bin_counts_produce_double_row_outputs() {
         result.outputs[0].numeric().unwrap().class,
         NumericClass::Double
     );
+    for class in [standard::DATETIME, standard::DURATION] {
+        let kind = ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(class.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        });
+        let dates = |shape: &[usize]| {
+            ValueFact::proven(kind.clone(), value(shape).shape, StorageFact::Opaque)
+        };
+        let time = infer(
+            vec![dates(&[5, 1]), dates(&[1, 6])],
+            vec![LiteralValue::Unknown; 2],
+            3,
+        );
+        assert!(time.diagnostics.is_empty());
+        assert_eq!(time.outputs[0].shape, value(&[1, 5]).shape);
+        assert_eq!(time.outputs[1].kind, kind);
+        assert_eq!(time.outputs[1].shape, value(&[1, 6]).shape);
+        assert_eq!(time.outputs[2].shape, value(&[5, 1]).shape);
+    }
     let count = infer(
         vec![value(&[5, 1]), value(&[1, 1])],
         vec![LiteralValue::Unknown, LiteralValue::Number(3.)],

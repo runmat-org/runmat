@@ -1,5 +1,5 @@
 use super::HistcountsOption;
-use crate::catalog::inference::argument_error;
+use crate::catalog::inference::{argument_error, is_temporal};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DimensionFact, LiteralValue,
@@ -16,7 +16,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
     let categorical = matches!(request.arguments.first().map(|v|&v.kind),Some(ValueKindFact::Object(o)) if o.runtime_class==Some(runmat_types::standard::CATEGORICAL.owned()));
-    if let Some(data) = request.arguments.first().filter(|_| !categorical) {
+    let temporal = request.arguments.first().is_some_and(is_temporal);
+    if let Some(data) = request
+        .arguments
+        .first()
+        .filter(|_| !categorical && !temporal)
+    {
         if data.storage == StorageFact::Sparse
             || !matches!(
                 data.kind,
@@ -42,10 +47,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut options_start = 1;
     if request.arguments.len() > 1
         && request.literals.literal_string_at(1).is_none()
-        && matches!(
-            request.arguments[1].kind,
-            ValueKindFact::Numeric(_) | ValueKindFact::Logical
-        )
+        && ((temporal && is_temporal(&request.arguments[1]))
+            || matches!(
+                request.arguments[1].kind,
+                ValueKindFact::Numeric(_) | ValueKindFact::Logical
+            ))
     {
         let control = &request.arguments[1];
         bins = edge_bins(&control.shape)
@@ -119,6 +125,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 }),
                 count_shape.clone(),
                 StorageFact::Dense,
+            ),
+            1 if temporal => ValueFact::proven(
+                request.arguments[0].kind.clone(),
+                edge_shape.clone(),
+                request.arguments[0].storage.clone(),
             ),
             1 => double(edge_shape.clone()),
             _ => double(
