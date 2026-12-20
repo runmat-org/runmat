@@ -256,6 +256,7 @@ pub(crate) async fn configure_dictionary(key: Value, value: Value) -> BuiltinRes
     use crate::builtins::table::parsing::scalar_text;
     let k = scalar_text(&key, "configureDictionary")?;
     let v = scalar_text(&value, "configureDictionary")?;
+    crate::builtins::table::ensure_table_class_registered();
     crate::builtins::table::containers::configured_dictionary(&k, &v)
 }
 

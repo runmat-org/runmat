@@ -1981,6 +1981,11 @@ fn datetime_and_duration_interoperate() {
     .unwrap();
     let days = crate::builtins::duration::duration_tensor_from_duration_value(&elapsed).unwrap();
     assert_eq!(days.as_f64_slice().unwrap()[0] * 86400., 2.);
+    let before = 739312. - 1. / 86400.;
+    let after = 739312. + 1. / 86400.;
+    use runmat_value::zoned_datetime::shift_civil_days;
+    assert_eq!(shift_civil_days(before, 2. / 86400.), after);
+    assert_eq!(shift_civil_days(after, -2. / 86400.), before);
     let fractional = 739311.0_f64.next_up();
     assert_eq!(
         runmat_value::zoned_datetime::elapsed_civil_days(fractional, 739311.),

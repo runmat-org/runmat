@@ -215,7 +215,7 @@ fn plus(
     let serials = left
         .iter()
         .zip(right.iter())
-        .map(|(a, b)| a + b)
+        .map(|(a, b)| runmat_value::zoned_datetime::shift_civil_days(*a, *b))
         .collect::<Vec<_>>();
     datetime_object_from_serials(runtime, serials, shape, datetime_format_from_value(lhs)?)
 }
@@ -247,7 +247,7 @@ fn minus(
             let serials = left
                 .iter()
                 .zip(right.iter())
-                .map(|(a, b)| a - b)
+                .map(|(a, b)| runmat_value::zoned_datetime::shift_civil_days(*a, -*b))
                 .collect::<Vec<_>>();
             datetime_object_from_serials(runtime, serials, shape, datetime_format_from_value(lhs)?)
         }
@@ -278,7 +278,7 @@ fn minus(
             let serials = left
                 .iter()
                 .zip(right.iter())
-                .map(|(a, b)| a - b)
+                .map(|(a, b)| runmat_value::zoned_datetime::shift_civil_days(*a, -*b))
                 .collect::<Vec<_>>();
             datetime_object_from_serials(runtime, serials, shape, datetime_format_from_value(lhs)?)
         }

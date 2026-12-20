@@ -18,19 +18,30 @@ pub fn instant_field(name: &str) -> bool {
     matches!(name, SECONDS | NANOS)
 }
 
+const CIVIL_DAY_SECONDS: f64 = 86400.;
+
+fn whole_seconds(x: f64) -> Option<f64> {
+    let seconds = (x.fract() * CIVIL_DAY_SECONDS).round();
+    (x.abs() < 1e9 && x.trunc() + seconds / CIVIL_DAY_SECONDS == x)
+        .then_some(x.trunc() * CIVIL_DAY_SECONDS + seconds)
+}
+
+/// Add a whole-second offset before converting back to a serial day. Adding
+/// two rounded day fractions across midnight can otherwise lose one ULP.
+pub fn shift_civil_days(start: f64, days: f64) -> f64 {
+    match whole_seconds(start).zip(whole_seconds(days)) {
+        Some((a, b)) if (a + b).abs() < 1e9 * CIVIL_DAY_SECONDS => (a + b) / CIVIL_DAY_SECONDS,
+        _ => start + days,
+    }
+}
+
 /// Subtract two civil date numbers without letting cancellation at large
 /// day offsets perturb whole seconds. Only use integer ticks when each
 /// endpoint round-trips to exactly the same serial. Keep subsecond intervals
 /// and NaT propagation on the original floating-point path.
 pub fn elapsed_civil_days(end: f64, start: f64) -> f64 {
-    const PER_DAY: f64 = 86400.;
-    let ticks = |x: f64| {
-        let seconds = (x.fract() * PER_DAY).round();
-        (x.abs() < 1e9 && x.trunc() + seconds / PER_DAY == x)
-            .then_some(x.trunc() * PER_DAY + seconds)
-    };
-    match ticks(end).zip(ticks(start)) {
-        Some((a, b)) => (a - b) / PER_DAY,
+    match whole_seconds(end).zip(whole_seconds(start)) {
+        Some((a, b)) => (a - b) / CIVIL_DAY_SECONDS,
         None => end - start,
     }
 }

@@ -152,6 +152,29 @@ async fn read_brace_sequence(
             "UnsupportedFunctionHandleSelector",
             "Function handle call does not support brace selector syntax",
         )),
+        Value::Foreign(reference)
+            if reference.type_identity.family == "python"
+                && matches!(
+                    reference.type_identity.name.as_str(),
+                    "dict" | "list" | "tuple"
+                ) =>
+        {
+            if indices.len() != 1 {
+                return Err(semantic_error(
+                    "CellIndexType",
+                    "Python container selection requires one key and produces one result",
+                ));
+            }
+            crate::foreign::index_foreign_resource(reference, indices)
+                .await?
+                .try_map_owned(
+                    |value| {
+                        ValueSequence::comma_separated(vec![value])
+                            .map_err(crate::sequence::sequence_error_to_runtime)
+                    },
+                    |error| error.into_runtime_error(),
+                )
+        }
         Value::Composite(handle) => {
             let runtime = runtime.ok_or_else(|| {
                 semantic_error(
