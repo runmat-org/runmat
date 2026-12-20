@@ -1,10 +1,8 @@
 //! Direct Cell brace consumers. Selector evaluation remains at the shared
 //! Native materializer; Runtime owns selection geometry and final backing.
 
-use runmat_mir::MirIndexing;
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValues;
-use runmat_types::IndexResultContext;
 use runmat_value::{Value, ValueSequenceKind};
 
 use crate::{NativeExecutorError, NativeExecutorResult};
@@ -15,7 +13,7 @@ pub(super) fn read_brace(
     runtime: &RuntimeContext,
     base: Value,
     selectors: MaterializedSelectors,
-    indexing: &MirIndexing,
+    expand: bool,
     requested_outputs: usize,
 ) -> NativeExecutorResult<RootedValues> {
     let Value::Cell(cell) = base else {
@@ -30,7 +28,7 @@ pub(super) fn read_brace(
         &cell,
         indices.values(),
     )?;
-    if indexing.result_context == IndexResultContext::ReadCommaList || indexing.cell_expand_all {
+    if expand {
         if values.values().len() != requested_outputs {
             return Err(NativeExecutorError::from(semantic_error(
                 "OutputArityMismatch",
@@ -113,8 +111,6 @@ pub(super) fn assign_brace(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runmat_mir::{MirIndexPlan, MirIndexing};
-    use runmat_types::IndexKind;
     use runmat_value::{CellArray, Tensor};
     use std::rc::Rc;
 
@@ -148,14 +144,6 @@ mod tests {
                     .unwrap(),
                 )
             };
-            let indexing = MirIndexing {
-                argument_spans: None,
-                kind: IndexKind::Brace,
-                plan: MirIndexPlan::Slice,
-                components: vec![],
-                result_context: IndexResultContext::ReadCommaList,
-                cell_expand_all: true,
-            };
             let positions = || {
                 selectors(
                     vec![Value::Tensor(
@@ -164,7 +152,7 @@ mod tests {
                     1,
                 )
             };
-            let values = read_brace(&runtime, cell(), positions(), &indexing, 3).unwrap();
+            let values = read_brace(&runtime, cell(), positions(), true, 3).unwrap();
             assert_eq!(
                 values.values(),
                 &[Value::Num(22.), Value::Num(11.), Value::Num(22.)]
@@ -187,7 +175,7 @@ mod tests {
                 &runtime,
                 cell(),
                 selectors(vec![Value::Num(2.), Value::Num(1.)], 2),
-                &indexing,
+                false,
                 1,
             )
             .unwrap();
@@ -199,7 +187,7 @@ mod tests {
                 1,
             );
             let error =
-                read_brace(&runtime, cell(), bad, &indexing, 1).expect_err("invalid later index");
+                read_brace(&runtime, cell(), bad, false, 1).expect_err("invalid later index");
             let NativeExecutorError::Runtime(error) = error else {
                 panic!("original Runtime index error");
             };

@@ -251,14 +251,35 @@ fn read_value_inner(
             embedded,
             indexing,
         ),
-        IndexKind::Brace => brace_operation::read_brace(
-            &state.runtime,
-            base,
-            selectors,
-            indexing,
-            requested_outputs,
-        )
-        .map(IndexedReadOutcome::Host),
+        IndexKind::Brace => {
+            let expand = indexing.result_context == runmat_types::IndexResultContext::ReadCommaList
+                || indexing.cell_expand_all;
+            if selectors.has_resident_index() && matches!(base, Value::Cell(_)) {
+                let roots = RootedValueLease::for_values_iterator_in_context(
+                    std::iter::once(&base),
+                    &state.runtime,
+                )?;
+                return selectors
+                    .with_host_cell_indices(
+                        state,
+                        embedded,
+                        super::call_suspension::SemanticOperationKind::IndexedRead,
+                        roots,
+                        move |runtime, selectors| {
+                            brace_operation::read_brace(
+                                runtime,
+                                base,
+                                selectors,
+                                expand,
+                                requested_outputs,
+                            )
+                        },
+                    )
+                    .map(IndexedReadOutcome::Host);
+            }
+            brace_operation::read_brace(&state.runtime, base, selectors, expand, requested_outputs)
+                .map(IndexedReadOutcome::Host)
+        }
     }
 }
 
@@ -345,6 +366,26 @@ fn assign_inner_with_completion(
     let retains_inputs = indexing_requires_retention(indexing);
     let selectors = materialize_selectors(state, &base, indexing, retains_inputs)?;
     if indexing.kind == IndexKind::Brace {
+        if !delete && matches!(base, Value::Cell(_)) && selectors.has_resident_index() {
+            let roots = RootedValueLease::for_values_iterator_in_context(
+                [&base, &rhs].into_iter(),
+                &state.runtime,
+            )?;
+            return selectors
+                .with_host_cell_indices(
+                    state,
+                    embedded,
+                    super::call_suspension::SemanticOperationKind::IndexedAssignment,
+                    roots,
+                    move |runtime, selectors| {
+                        let updated =
+                            brace_operation::assign_brace(runtime, base, selectors, rhs, delete)?;
+                        RootedValues::in_context(vec![updated], runtime)
+                            .map_err(NativeExecutorError::from)
+                    },
+                )
+                .map(IndexedAssignmentOutcome::Host);
+        }
         return brace_operation::assign_brace(&state.runtime, base, selectors, rhs, delete)
             .map(IndexedAssignmentOutcome::Ordinary);
     }
@@ -445,6 +486,51 @@ struct MaterializedSelectors {
 }
 
 impl MaterializedSelectors {
+    fn has_resident_index(&self) -> bool {
+        self.numeric
+            .values()
+            .iter()
+            .any(|v| matches!(v, Value::GpuTensor(_)))
+    }
+
+    fn with_host_cell_indices(
+        mut self,
+        state: &mut HostState,
+        embedded: Option<&super::state::EmbeddedOperationIdentity>,
+        kind: super::call_suspension::SemanticOperationKind,
+        roots: RootedValueLease,
+        finish: impl FnOnce(
+                &runmat_runtime::context::RuntimeContext,
+                Self,
+            ) -> NativeExecutorResult<RootedValues>
+            + 'static,
+    ) -> NativeExecutorResult<RootedValues> {
+        let runtime = state.runtime.clone();
+        super::call_suspension::begin_admitted_semantic_operation_with(
+            state,
+            embedded.cloned(),
+            kind,
+            move || async move {
+                let _roots = roots;
+                runtime
+                    .scope(async {
+                        if let Some(host) =
+                            runmat_runtime::indexing::selectors::gather_cell_selectors(
+                                Some(&runtime),
+                                self.numeric.values(),
+                            )
+                            .await?
+                        {
+                            self.numeric =
+                                RootedValues::from_output_storage_in_context(host, &runtime)?;
+                        }
+                        finish(&runtime, self)
+                    })
+                    .await
+            },
+        )
+    }
+
     fn positional_in_context(
         &self,
         runtime: &runmat_runtime::context::RuntimeContext,

@@ -19318,7 +19318,7 @@ fn forced_generic_native_executable_lane_matches_cell_argument_expansion() {
     let source = ExecutableSource::new(
         "core-native-expansion-test@1",
         "nativeExpansion.m",
-        "function y = nativeExpansion()\nvalues = {10, 20, 30};\ny = addThree(values{:});\nend\nfunction y = addThree(a, b, c)\ny = a + b + c;\nend\n",
+        "function y = nativeExpansion()\nvalues = {10, 20, 0};\nidx = zeros(3,1); idx(2)=2; idx(3)=3;\nvalues{idx(3)} = values{idx(2)} + 10;\ny = addThree(values{:});\nend\nfunction y = addThree(a, b, c)\ny = a + b + c;\nend\n",
     );
     let mut established_session =
         RunMatSession::with_options(false, false).expect("established session init");
