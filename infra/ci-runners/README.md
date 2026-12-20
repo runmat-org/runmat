@@ -121,6 +121,14 @@ the lane marked dirty; the next job restores no times and Cargo rebuilds every
 workspace crate. When a second job wants a lane that is in use, it builds in a
 cold target on the work disk, which the job-completed hook deletes.
 
+Windows slots check out under `<work>/<slot>/w`, so their absolute paths
+differ per slot. Test binaries embed `env!("CARGO_MANIFEST_DIR")`, and Cargo
+does not rebuild them when only that path changes, so a target shared across
+slots ran tests against another slot's paths. `acquire` and `commit` therefore
+key a lane by slot (`<lane>.<slot>`, such as `runmat-windows-tests-runtime.pub2`)
+whenever a checkout lies under the slot's work folder. Linux slots share one
+lane per name.
+
 Runner names start with `gcp-` (`gcp-ci-linux-x64-pub1`), and workflows test
 `startsWith(runner.name, 'gcp-')`; WarpBuild's macOS runners also report
 `runner.environment == 'self-hosted'`, so that test cannot tell them apart.

@@ -29,6 +29,24 @@ class ChangeRoutingTests(unittest.TestCase):
                      "crates/a/src/lib.rs", ".github/workflows/ci.yml", "scripts/tool.py"]:
             self.assertFalse(module.non_native_changes_only(["docs/index.md", path]), path)
 
+    def test_release_tooling_skips_native(self):
+        self.assertTrue(module.non_native_changes_only([
+            "scripts/distribution/release-ci-checkpoint.mjs",
+            "scripts/distribution/release-ci-checkpoint.test.mjs",
+            "scripts/verify-release-version.mjs",
+            "scripts/publish-crates.mjs",
+            "scripts/publish-crates.test.mjs",
+            ".github/workflows/release.yml",
+            ".github/workflows/finalize-release.yml",
+            ".github/workflows/publish-independent-crates.yml",
+            "CHANGELOG.md",
+        ]))
+        for path in ["scripts/distribution/release-ci-checkpoint/helper.mjs",
+                     "scripts/distribution/build-linux-release-el9.sh",
+                     "scripts/publish-crates.py",
+                     ".github/workflows/release-desktop.yml"]:
+            self.assertFalse(module.non_native_changes_only([".github/workflows/release.yml", path]), path)
+
     def test_empty_inventory_retains_native(self):
         self.assertFalse(module.non_native_changes_only([]))
 
