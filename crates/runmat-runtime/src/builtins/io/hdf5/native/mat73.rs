@@ -411,6 +411,142 @@ fn numeric_dataset(
     }
 }
 
+fn write_strings(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)]) -> Result<()> {
+    use crate::builtins::io::mat::strings;
+    if strings.is_empty() {
+        return Ok(());
+    }
+    let n = u32::try_from(strings.len()).map_err(|_| "too many string objects")?;
+    let meta = strings::metadata(n).ok_or("string metadata exceeds MAT limits")?;
+    let subsystem = root.create_group("#subsystem#").map_err(h5("subsystem"))?;
+    write_class(&subsystem, "struct")?;
+    write_fields(&subsystem, &["MCOS".to_owned()])?;
+    let header = MatArray {
+        dims: vec![meta.len(), 1],
+        class: MatClass::UInt8,
+        data: MatData::Numeric {
+            real: NumericStorage::U8(meta),
+            imag: None,
+        },
+    };
+    let mut refs = vec![writer.reference(&header)?];
+    let group = writer.refs()?;
+    writer.empty(&group, "empty", &[0, 0], "canonical empty")?;
+    refs.push(
+        group
+            .reference::<ObjectReference1>("empty")
+            .map_err(h5("empty reference"))?,
+    );
+    for (i, (name, array)) in strings.iter().enumerate() {
+        let MatData::Strings { values } = &array.data else {
+            return Err("expected string array".into());
+        };
+        let marker = typed(
+            root,
+            name,
+            &[6, 1],
+            &[0xdd000000u32, 2, 1, 1, i as u32 + 1, 1],
+        )?;
+        write_class(&marker, "string")?;
+        write_scalar_attr(&marker, "MATLAB_object_decode", 3i32)?;
+        let data: Vec<_> = strings::payload(&array.dims, values).collect();
+        let payload = MatArray {
+            class: MatClass::UInt64,
+            dims: vec![1, data.len()],
+            data: MatData::Numeric {
+                real: NumericStorage::U64(data),
+                imag: None,
+            },
+        };
+        refs.push(writer.reference(&payload)?);
+    }
+    let defaults = MatArray {
+        class: MatClass::Cell,
+        dims: vec![2, 1],
+        data: MatData::Cell {
+            elements: (0..2)
+                .map(|_| MatArray {
+                    class: MatClass::Struct,
+                    dims: vec![0, 0],
+                    data: MatData::Struct {
+                        field_names: vec![],
+                        field_values: vec![],
+                    },
+                })
+                .collect(),
+        },
+    };
+    let aliases = MatArray {
+        class: MatClass::UInt32,
+        dims: vec![2, 1],
+        data: MatData::Numeric {
+            real: NumericStorage::U32(vec![0, 0]),
+            imag: None,
+        },
+    };
+    for part in [&defaults, &aliases, &defaults] {
+        refs.push(writer.reference(part)?);
+    }
+    let wrapper = subsystem
+        .new_dataset::<ObjectReference1>()
+        .shape([1, refs.len()])
+        .create("MCOS")
+        .map_err(h5("MCOS"))?;
+    wrapper.write_raw(&refs).map_err(h5("MCOS"))?;
+    write_class(&wrapper, "FileWrapper__")?;
+    write_scalar_attr(&wrapper, "MATLAB_object_decode", 3i32)
+}
+
+fn read_strings(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
+    if !vars
+        .iter()
+        .any(|(_, a)| matches!(a.data, MatData::StringReference { .. }))
+    {
+        return Ok(());
+    }
+    let wrapper = file
+        .dataset("#subsystem#/MCOS")
+        .map_err(h5("MAT string table"))?;
+    if read_class(&wrapper)?.as_deref() != Some("FileWrapper__") {
+        return Err("unexpected MAT string table class".into());
+    }
+    let refs = wrapper
+        .read_raw::<ObjectReference1>()
+        .map_err(h5("MAT string table"))?;
+    let field = |i: usize, class: &str| -> Result<Dataset> {
+        let reference = refs.get(i).ok_or("missing MAT string payload")?;
+        let ReferencedObject::Dataset(d) = file
+            .dereference(reference)
+            .map_err(h5("string reference"))?
+        else {
+            return Err("MAT string reference must point to a dataset".into());
+        };
+        if read_class(&d)?.as_deref() != Some(class) {
+            return Err("wrong MAT string data type".into());
+        }
+        Ok(d)
+    };
+    let meta = field(0, "uint8")?
+        .read_raw::<u8>()
+        .map_err(h5("string metadata"))?;
+    for (_, array) in vars {
+        if let MatData::StringReference { object, class } = array.data {
+            let index = crate::builtins::io::mat::load::string_payload_index(&meta, object, class)
+                .map_err(|e| e.to_string())?;
+            if index >= refs.len().saturating_sub(5) {
+                return Err("invalid MAT string index".into());
+            }
+            let words = field(2 + index, "uint64")?
+                .read_raw::<u64>()
+                .map_err(h5("string data"))?;
+            let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            *array = crate::builtins::io::mat::load::string_payload(&bytes)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// Write `vars` as a version 7.3 MAT-file at a native path.
 pub(crate) fn write(path: &Path, vars: &[(&str, &MatArray)], header: &[u8; 128]) -> Result<()> {
     {
@@ -426,9 +562,15 @@ pub(crate) fn write(path: &Path, vars: &[(&str, &MatArray)], header: &[u8; 128])
             refs: None,
             next_ref: 0,
         };
-        for (name, array) in vars {
-            writer.array(&root, name, array)?;
+        let mut strings = Vec::new();
+        for &(name, array) in vars {
+            if matches!(array.data, MatData::Strings { .. }) {
+                strings.push((name, array));
+            } else {
+                writer.array(&root, name, array)?;
+            }
         }
+        write_strings(&mut writer, &root, &strings)?;
         writer.file.flush().map_err(h5("flush"))?;
     }
     let mut file = std::fs::OpenOptions::new()
@@ -628,6 +770,29 @@ impl Reader<'_> {
 
     fn dataset(&mut self, dataset: &Dataset) -> Result<MatArray> {
         let class_text = read_class(dataset)?.ok_or("a dataset has no MATLAB_class attribute")?;
+        if class_text == "string" {
+            if dataset.shape() != [1, 6]
+                || dataset
+                    .attr("MATLAB_object_decode")
+                    .and_then(|a| a.read_scalar::<i32>())
+                    .map_err(h5("MATLAB_object_decode"))?
+                    != 3
+            {
+                return Err("invalid string marker".into());
+            }
+            let words = dataset.read_raw::<u32>().map_err(h5("string object"))?;
+            if words.get(..4) != Some(&[0xdd000000, 2, 1, 1][..]) || words.len() != 6 {
+                return Err("invalid string reference".into());
+            }
+            return Ok(MatArray {
+                class: MatClass::Object,
+                dims: vec![1, 1],
+                data: MatData::StringReference {
+                    object: words[4],
+                    class: words[5],
+                },
+            });
+        }
         let class = class_from_name(&class_text)?;
         if has_attr(dataset, "MATLAB_empty")? {
             let stored = dataset.read_raw::<u64>().map_err(h5("empty dimensions"))?;
@@ -792,5 +957,6 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, MatArray)>> {
         .map_err(|error| format!("variable '{name}': {error}"))?;
         variables.push((name, array));
     }
+    read_strings(&file, &mut variables)?;
     Ok(variables)
 }

@@ -117,6 +117,7 @@ async fn norm_builtin(value: Value, rest: crate::call::BuiltinArguments) -> Buil
     }
     crate::builtins::common::validation::reject_typed_complex_integer(&value, NAME)?;
     match value {
+        Value::SparseTensor(matrix) => sparse_norm(&matrix, order),
         Value::GpuTensor(handle) => norm_gpu(handle, order).await,
         Value::ComplexTensor(tensor) => {
             let norm = norm_complex_tensor(&tensor, order)?;
@@ -145,6 +146,66 @@ async fn norm_builtin(value: Value, rest: crate::call::BuiltinArguments) -> Buil
     }
 }
 
+fn sparse_norm(matrix: &runmat_value::SparseTensor, order: NormOrder) -> BuiltinResult<Value> {
+    let kind = classify_tensor(&matrix.shape())?;
+    let order = if matches!(order, NormOrder::Default) {
+        NormOrder::Two
+    } else {
+        order
+    };
+    let mut magnitudes = Vec::with_capacity(matrix.nnz());
+    for index in 0..matrix.nnz() {
+        let magnitude = if let Some(x) = matrix.numeric_value_at(index) {
+            if matches!(x,NumericScalar::U64(v) if v>1u64<<53)
+                || matches!(x,NumericScalar::I64(v) if v.unsigned_abs()>1u64<<53)
+            {
+                return Err(argument_error(
+                    "norm: integer input values must be exactly representable as double",
+                ));
+            }
+            x.materialize_f64().abs()
+        } else if let Some(runmat_value::ComplexElement(re, im)) = matrix.complex_value_at(index) {
+            re.hypot(im)
+        } else {
+            return Err(internal_error("norm: invalid sparse value storage"));
+        };
+        magnitudes.push(magnitude);
+    }
+    let result = match kind {
+        TensorKind::Vector => {
+            if matches!(order, NormOrder::NegInf)
+                && matrix.nnz() < matrix.rows.saturating_mul(matrix.cols)
+            {
+                magnitudes.push(0.0)
+            }
+            vector_norm_from_magnitudes(&magnitudes, order)?
+        }
+        TensorKind::Matrix { .. } => match order {
+            NormOrder::Fro => root_sum_of_squares(&magnitudes),
+            NormOrder::Inf | NormOrder::One if magnitudes.iter().any(|x| x.is_nan()) => f64::NAN,
+            NormOrder::One => matrix
+                .col_ptrs
+                .windows(2)
+                .map(|w| magnitudes[w[0]..w[1]].iter().sum::<f64>())
+                .fold(0., f64::max),
+            NormOrder::Inf => {
+                // Allocate only for occupied rows, even for very tall matrices.
+                let mut sums = std::collections::HashMap::new();
+                for (&row, x) in matrix.row_indices.iter().zip(magnitudes) {
+                    *sums.entry(row).or_insert(0.0) += x;
+                }
+                sums.into_values().fold(0., f64::max)
+            }
+            _ => {
+                return Err(argument_error(
+                    "norm: sparse matrices support orders 1, Inf and 'fro'",
+                ))
+            }
+        },
+    };
+    norm_host_output(result, matrix.numeric_dtype() == Some(NumericDType::F32))
+}
+
 fn ensure_compatibility(
     value: &Value,
     rest: crate::call::FunctionArgumentView<'_>,
@@ -166,12 +227,14 @@ fn ensure_compatibility(
 
 fn is_typed_integer(value: &Value) -> bool {
     matches!(value, Value::Int(_))
+        || matches!(value,Value::SparseTensor(a) if a.integer_storage().is_some())
         || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some())
         || matches!(value, Value::GpuTensor(handle) if runmat_accelerate_api::handle_integer_type(handle).is_some())
 }
 
 fn is_logical(value: &Value) -> bool {
     matches!(value, Value::Bool(_) | Value::LogicalArray(_))
+        || matches!(value,Value::SparseTensor(a) if a.is_logical())
         || matches!(value, Value::GpuTensor(handle) if runmat_accelerate_api::handle_is_logical(handle))
 }
 

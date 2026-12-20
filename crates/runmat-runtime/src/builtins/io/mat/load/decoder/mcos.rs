@@ -196,29 +196,29 @@ impl<'a> Directory<'a> {
         })
     }
     fn lookup(&self, object: u32, class: u32) -> BuiltinResult<&'a [u8]> {
-        let m = self.metadata;
-        let word = |pos: usize| self.e.read_u32(&m[pos..pos + 4]) as usize;
-        require(m.len() >= 40 && word(0) == 4 && word(4) == 2 && class == 1)?;
-        let offsets: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
-        require(offsets[0] >= 40 && offsets.is_sorted() && offsets[7] == m.len())?;
-        require(
-            m[40..offsets[0]].starts_with(b"any\0string\0")
-                && offsets[1] - offsets[0] >= 32
-                && word(offsets[0] + 20) == 2,
-        )?;
-        let id = object as usize;
-        require(id > 0 && id < (offsets[3] - offsets[2]) / 24)?;
-        let obj = offsets[2] + 24 * id;
-        require(word(obj) == class as usize && word(obj + 20) == id)?;
-        let save = word(obj + 12);
-        require(save > 0 && save <= (offsets[2] - offsets[1]).saturating_sub(8) / 16)?;
-        let prop = offsets[1] + 8 + 16 * (save - 1);
-        require([word(prop), word(prop + 4), word(prop + 8)] == [1, 1, 1])?;
-        self.payloads
-            .get(word(prop + 12))
-            .copied()
-            .ok_or_else(invalid)
+        let index = lookup(self.metadata, self.e, object, class)?;
+        self.payloads.get(index).copied().ok_or_else(invalid)
     }
+}
+fn lookup(m: &[u8], e: Endian, object: u32, class: u32) -> BuiltinResult<usize> {
+    let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
+    require(m.len() >= 40 && word(0) == 4 && word(4) == 2 && class == 1)?;
+    let offsets: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
+    require(offsets[0] >= 40 && offsets.is_sorted() && offsets[7] == m.len())?;
+    require(
+        m[40..offsets[0]].starts_with(b"any\0string\0")
+            && offsets[1] - offsets[0] >= 32
+            && word(offsets[0] + 20) == 2,
+    )?;
+    let id = object as usize;
+    require(id > 0 && id < (offsets[3] - offsets[2]) / 24)?;
+    let obj = offsets[2] + 24 * id;
+    require(word(obj) == class as usize && word(obj + 20) == id)?;
+    let save = word(obj + 12);
+    require(save > 0 && save <= (offsets[2] - offsets[1]).saturating_sub(8) / 16)?;
+    let prop = offsets[1] + 8 + 16 * (save - 1);
+    require([word(prop), word(prop + 4), word(prop + 8)] == [1, 1, 1])?;
+    Ok(word(prop + 12))
 }
 pub(super) fn resolve(
     mut vars: Vec<(String, MatArray)>,
@@ -252,4 +252,13 @@ pub(super) fn resolve(
         }
     }
     Ok(vars)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn string_payload_index(m: &[u8], object: u32, class: u32) -> BuiltinResult<usize> {
+    lookup(m, Endian::Little, object, class)
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn string_payload(bytes: &[u8]) -> BuiltinResult<MatArray> {
+    decode_strings(bytes, Endian::Little)
 }

@@ -5,6 +5,7 @@ pub(crate) mod authority;
 mod cooperation;
 mod encoding;
 pub(crate) mod format;
+pub(crate) mod strings;
 pub mod load;
 pub mod matfile;
 pub(crate) mod records;

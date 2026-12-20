@@ -288,20 +288,20 @@ async fn encode_selected_entries(
     for (name, value) in entries {
         cooperation.completed(0).await?;
         use super::format::{MatArray, MatClass, MatData};
-        let array = match (&format, value) {
-            (SaveFormat::V5 { .. }, Value::String(s)) => MatArray {
+        let array = match value {
+            Value::String(s) => MatArray {
                 class: MatClass::Object,
                 dims: vec![1, 1],
                 data: MatData::Strings { values: vec![s] },
             },
-            (SaveFormat::V5 { .. }, Value::StringArray(a)) => MatArray {
+            Value::StringArray(a) => MatArray {
                 class: MatClass::Object,
                 dims: a.shape.to_vec(),
                 data: MatData::Strings {
                     values: a.data().to_vec(),
                 },
             },
-            (_, value) => {
+            value => {
                 convert_preflighted_value(
                     value,
                     MatEncodingOwner::Save,

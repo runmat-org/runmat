@@ -1,7 +1,7 @@
 //! Level-5 MCOS string objects. Object IDs are one-based. Payload indexes
 //! in the saveobj table are zero-based. One subsystem serves the workspace.
 use super::*;
-use runmat_value::StringElement;
+use crate::builtins::io::mat::strings;
 
 struct Encoder<'a> {
     bytes: &'a mut Vec<u8>,
@@ -53,37 +53,14 @@ impl Encoder<'_> {
         self.end(cells)
     }
     fn metadata(&mut self, n: u32) -> BuiltinResult<()> {
-        // Class names, class table, saveobj properties, object table, regular
-        // properties, dynamic properties, aliases and trailer.
-        let offsets = [
-            56,
-            88,
-            96 + 16 * n,
-            120 + 40 * n,
-            128 + 40 * n,
-            136 + 48 * n,
-            136 + 48 * n,
-            144 + 48 * n,
-        ];
-        let header = self.matrix(9, offsets[7], 1)?;
-        let data = self.start(MI_UINT8)?;
-        self.words(&[4, 2])?;
-        self.words(&offsets)?;
-        self.put(b"any\0string\0\0\0\0\0\0")?;
-        self.words(&[0, 0, 0, 0, 0, 2, 0, 0, 0, 0])?;
-        for i in 0..n {
-            self.words(&[1, 1, 1, i])?
-        }
-        self.words(&[0; 6])?;
-        for i in 1..=n {
-            self.words(&[1, 0, 0, i, 0, i])?
-        }
-        self.words(&[0; 4])?;
-        for _ in 0..n {
-            self.words(&[0, 0])?
-        }
-        self.words(&[0, 0])?;
-        self.end(data)?;
+        let data = strings::metadata(n).ok_or_else(|| {
+            self.owner.error(
+                MatEncodingFailure::Io,
+                "MAT string metadata exceeds format limits",
+            )
+        })?;
+        let header = self.matrix(9, data.len() as u32, 1)?;
+        self.field(MI_UINT8, &data)?;
         self.end(header)
     }
 }
@@ -146,32 +123,12 @@ pub(super) async fn subsystem(
     for (dims, values) in inputs {
         let payload = w.matrix(15, 1, 0)?;
         let raw = w.start(super::super::super::format::MI_UINT64)?;
-        for word in [1, dims.len() as u64]
-            .into_iter()
-            .chain(dims.iter().map(|d| *d as u64))
-        {
+        for (i, word) in strings::payload(dims, values).enumerate() {
+            if i % 2048 == 0 {
+                completed(cooperation, 2048).await?;
+            }
             w.put(&word.to_le_bytes())?;
         }
-        for value in values {
-            let len = match value {
-                StringElement::Missing => u64::MAX,
-                StringElement::Text(text) => text.encode_utf16().count() as u64,
-            };
-            w.put(&len.to_le_bytes())?;
-            completed(cooperation, 1).await?;
-        }
-        for value in values {
-            if let Some(text) = value.as_str() {
-                for (i, unit) in text.encode_utf16().enumerate() {
-                    if i % 8192 == 0 {
-                        completed(cooperation, 8192).await?;
-                    }
-                    w.put(&unit.to_le_bytes())?;
-                }
-            }
-        }
-        let pad = (8 - w.bytes.len() % 8) % 8;
-        w.put(&[0; 8][..pad])?;
         w.end(raw)?;
         let words = u32::try_from((w.bytes.len() - raw - 8) / 8).map_err(|_| invalid())?;
         w.bytes[payload + 36..payload + 40].copy_from_slice(&words.to_le_bytes());
