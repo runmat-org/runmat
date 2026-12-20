@@ -405,3 +405,23 @@ fn sendmail_two_argument_form_uses_an_empty_message() {
 
 #[path = "tests/sendmail_preferences.rs"]
 mod sendmail_preferences;
+
+#[test]
+fn base64_byte_and_text_conversion() {
+    let encode = |v| run(super::base64encode_builtin(v));
+    let decode = |v| run(super::base64decode_builtin(v));
+    assert_eq!(
+        encode(char_value("hé")).unwrap(),
+        Value::String("aMOp".into())
+    );
+    let bytes = decode(char_value("A A!H/=ignore")).unwrap();
+    let Value::Tensor(t) = &bytes else {
+        panic!("expected uint8 row")
+    };
+    assert_eq!(t.shape(), &[1, 3]);
+    assert_eq!(t.numeric_dtype(), runmat_value::NumericDType::U8);
+    assert_eq!(t.materialize_f64(), vec![0., 1., 255.]);
+    assert_eq!(encode(bytes).unwrap(), Value::String("AAH/".into()));
+    assert!(encode(Value::Num(256.)).is_err());
+    assert!(decode(Value::Num(65.)).is_err());
+}

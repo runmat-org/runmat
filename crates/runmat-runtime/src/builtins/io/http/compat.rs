@@ -373,3 +373,104 @@ async fn sendmail_builtin(
 #[cfg(test)]
 #[path = "compat/tests.rs"]
 pub(crate) mod tests;
+
+fn base64_input(input: &Value, name: &'static str, bytes: bool) -> BuiltinResult<Vec<u8>> {
+    let invalid = || {
+        build_runtime_error(format!(
+            "{name}: expected {}",
+            if bytes {
+                "text or a real vector of integer byte values"
+            } else {
+                "a string scalar or character vector"
+            }
+        ))
+        .with_identifier("RunMat:base64:InvalidInput")
+        .with_builtin(name)
+        .build()
+    };
+    let byte = |x: f64| {
+        if x.fract() == 0. && (0.0..=255.0).contains(&x) {
+            Ok(x as u8)
+        } else {
+            Err(invalid())
+        }
+    };
+    match input {
+        Value::Num(x) if bytes => Ok(vec![byte(*x)?]),
+        Value::Int(x) if bytes => Ok(vec![byte(x.to_f64())?]),
+        Value::Tensor(t)
+            if bytes
+                && t.shape().iter().skip(2).all(|&d| d == 1)
+                && (t.is_empty() || t.rows() == 1 || t.cols() == 1) =>
+        {
+            (0..t.len())
+                .map(|k| byte(t.numeric_value_at(k).ok_or_else(invalid)?.materialize_f64()))
+                .collect()
+        }
+        Value::CharArray(a) if a.rows == 0 && a.cols == 0 => Ok(Vec::new()),
+        Value::CharArray(a) if a.cols == 1 && a.shape.iter().skip(2).all(|&v| v == 1) => {
+            crate::builtins::io::utf16::decode_utf16_with_error(a.data(), invalid)
+                .map(String::into_bytes)
+        }
+        _ => url_text_input(input, invalid)?
+            .map(String::into_bytes)
+            .ok_or_else(invalid),
+    }
+}
+
+#[runtime_builtin(
+    name = "matlab.net.base64encode",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::io::http::compat"
+)]
+async fn base64encode_builtin(input: Value) -> BuiltinResult<Value> {
+    use base64::Engine;
+    let entry = &runmat_builtins::BASE64ENCODE_CATALOG_ENTRY;
+    crate::output_count::validate_fixed_outputs(
+        entry.descriptor,
+        &entry.descriptor.errors[1],
+        entry.identity.name,
+    )?;
+    let bytes = base64_input(&input, entry.identity.name, true)?;
+    Ok(Value::String(
+        base64::engine::general_purpose::STANDARD
+            .encode(bytes)
+            .into(),
+    ))
+}
+
+#[runtime_builtin(
+    name = "matlab.net.base64decode",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::io::http::compat"
+)]
+async fn base64decode_builtin(input: Value) -> BuiltinResult<Value> {
+    use base64::{alphabet, engine::general_purpose, Engine};
+    let entry = &runmat_builtins::BASE64DECODE_CATALOG_ENTRY;
+    crate::output_count::validate_fixed_outputs(
+        entry.descriptor,
+        &entry.descriptor.errors[1],
+        entry.identity.name,
+    )?;
+    let text = base64_input(&input, entry.identity.name, false)?;
+    let mut symbols: Vec<_> = text
+        .into_iter()
+        .take_while(|&c| c != b'=')
+        .filter(|&c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+        .collect();
+    // A lone final sextet cannot contribute a complete byte.
+    if symbols.len() % 4 == 1 {
+        symbols.pop();
+    }
+    let engine = general_purpose::GeneralPurpose::new(
+        &alphabet::STANDARD,
+        general_purpose::NO_PAD.with_decode_allow_trailing_bits(true),
+    );
+    let bytes = engine
+        .decode(symbols)
+        .map_err(|e| compat_error(entry.identity.name, e.to_string()))?;
+    let len = bytes.len();
+    runmat_value::Tensor::new_integer(runmat_value::IntegerStorage::U8(bytes), vec![1, len])
+        .map(Value::Tensor)
+        .map_err(|e| compat_error(entry.identity.name, e))
+}

@@ -1,4 +1,6 @@
 use crate::*;
+mod base64;
+pub use base64::{BASE64DECODE_CATALOG_ENTRY, BASE64ENCODE_CATALOG_ENTRY};
 mod contract;
 mod documentation;
 pub use contract::*;
@@ -43,4 +45,8 @@ pub const URLENCODE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: Some(&URLENCODE_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&URLENCODE_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &URLENCODE_CATALOG_ENTRY,
+    &BASE64ENCODE_CATALOG_ENTRY,
+    &BASE64DECODE_CATALOG_ENTRY,
+];
