@@ -1,8 +1,6 @@
 //! Fixed-output bounds derived from the owning builtin's semantic descriptor.
 
-use runmat_builtins::{
-    BuiltinDescriptor, BuiltinErrorDescriptor, BuiltinOutputMode, BuiltinParamArity,
-};
+use runmat_builtins::{BuiltinDescriptor, BuiltinErrorDescriptor, BuiltinOutputMode};
 
 /// Check the fixed upper bound before the caller performs effects or provider work.
 ///
@@ -50,26 +48,15 @@ pub(crate) fn validate_bounded_count(
     builtin: &str,
     requested: Option<usize>,
 ) -> crate::BuiltinResult<()> {
-    let Some(requested) = requested else {
-        return Ok(());
-    };
-    if descriptor.signatures.iter().any(|signature| {
-        signature
-            .outputs
-            .iter()
-            .any(|output| output.arity == BuiltinParamArity::Variadic)
-    }) {
-        return Ok(());
-    }
-    let Some(maximum) = descriptor
-        .signatures
-        .iter()
-        .map(|signature| signature.outputs.len())
-        .max()
-    else {
-        return Ok(());
-    };
-    if requested <= maximum {
+    validate_limit(descriptor.output_limit(None), requested, error, builtin)
+}
+fn validate_limit(
+    limit: Option<usize>,
+    requested: Option<usize>,
+    error: &'static BuiltinErrorDescriptor,
+    builtin: &str,
+) -> crate::BuiltinResult<()> {
+    if !matches!((requested,limit),(Some(count),Some(maximum)) if count>maximum) {
         return Ok(());
     }
     // Gathering inputs cannot change an output-arity contract.
@@ -91,44 +78,22 @@ pub(crate) fn validate_fixed_form_outputs(
     input_count: usize,
     requested_outputs: Option<usize>,
 ) -> crate::BuiltinResult<()> {
-    let Some(requested) = requested_outputs else {
-        return Ok(());
-    };
     if descriptor.output_mode != BuiltinOutputMode::Fixed {
         return Ok(());
     }
-    let matching = descriptor
-        .signatures
-        .iter()
-        .filter(|signature| signature.inputs.len() == input_count);
-    if matching.clone().any(|signature| {
-        signature
-            .outputs
-            .iter()
-            .any(|output| output.arity == BuiltinParamArity::Variadic)
-    }) {
-        return Ok(());
-    }
-    let Some(maximum) = matching.map(|signature| signature.outputs.len()).max() else {
-        return Ok(());
-    };
-    if requested <= maximum {
-        return Ok(());
-    }
-    let mut builder = crate::build_runtime_error(error.message)
-        .with_builtin(builtin)
-        .with_gpu_gather_retry(crate::GpuGatherRetry::Never);
-    if let Some(identifier) = error.identifier {
-        builder = builder.with_identifier(identifier);
-    }
-    Err(builder.build())
+    validate_limit(
+        descriptor.output_limit(Some(input_count)),
+        requested_outputs,
+        error,
+        builtin,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use runmat_builtins::{
-        BuiltinCompletionPolicy, BuiltinParamDescriptor, BuiltinParamType,
+        BuiltinCompletionPolicy, BuiltinParamArity, BuiltinParamDescriptor, BuiltinParamType,
         BuiltinSignatureDescriptor,
     };
 
@@ -155,6 +120,28 @@ mod tests {
         completion_policy: BuiltinCompletionPolicy::HiddenInternal,
         errors: &[ERROR],
     };
+    const fn with_input(inputs: &'static [BuiltinSignatureDescriptor]) -> BuiltinDescriptor {
+        BuiltinDescriptor {
+            signatures: inputs,
+            ..FIXED
+        }
+    }
+    const OPTIONAL: BuiltinDescriptor = with_input(&[BuiltinSignatureDescriptor {
+        label: "value = output_test([x])",
+        inputs: &[BuiltinParamDescriptor {
+            arity: BuiltinParamArity::Optional,
+            ..OUTPUT
+        }],
+        outputs: &[OUTPUT],
+    }]);
+    const REST: BuiltinDescriptor = with_input(&[BuiltinSignatureDescriptor {
+        label: "value = output_test(x...)",
+        inputs: &[BuiltinParamDescriptor {
+            arity: BuiltinParamArity::Variadic,
+            ..OUTPUT
+        }],
+        outputs: &[OUTPUT],
+    }]);
     const DYNAMIC: BuiltinDescriptor = BuiltinDescriptor {
         output_mode: BuiltinOutputMode::ByRequestedOutputCount,
         ..FIXED
@@ -186,6 +173,24 @@ mod tests {
     #[test]
     fn dynamic_and_variadic_policies_stay_with_the_caller() {
         let _guard = super::super::push_output_count(Some(20)).expect("output-count scope");
+        for (descriptor, inputs) in [(&OPTIONAL, 0), (&REST, 3)] {
+            assert!(validate_fixed_form_outputs(
+                descriptor,
+                &ERROR,
+                "output_test",
+                inputs,
+                Some(2)
+            )
+            .is_err());
+            assert!(validate_fixed_form_outputs(
+                descriptor,
+                &ERROR,
+                "output_test",
+                inputs,
+                Some(1)
+            )
+            .is_ok());
+        }
         for descriptor in [&DYNAMIC, &VARIADIC] {
             assert!(validate_fixed_outputs(descriptor, &ERROR, "output_test").is_ok());
         }

@@ -221,18 +221,16 @@ pub(super) fn finish(
     outputs: Vec<ValueFact>,
     mut diagnostics: Vec<InferenceDiagnostic>,
 ) -> CallInference {
-    let maximum = entry
+    if let Some(maximum) = entry
         .descriptor
-        .signatures
-        .iter()
-        .map(|signature| signature.outputs.len())
-        .max()
-        .unwrap_or(0);
-    if request
-        .outputs
-        .requested
-        .known_count()
-        .is_some_and(|count| count > maximum)
+        .output_limit(Some(request.arguments.len()))
+        .filter(|max| {
+            request
+                .outputs
+                .requested
+                .known_count()
+                .is_some_and(|count| count > *max)
+        })
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-OPT-OUTPUTS",

@@ -29,9 +29,7 @@ fn validate(
     let mut diagnostics = Vec::new();
     if !entry
         .descriptor
-        .signatures
-        .iter()
-        .any(|signature| signature.inputs.len() == request.arguments.len())
+        .accepts_input_count(request.arguments.len())
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-ACCUMARRAY-ARITY",

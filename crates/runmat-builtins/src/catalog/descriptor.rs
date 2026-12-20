@@ -114,6 +114,27 @@ impl BuiltinDescriptor {
             .any(|form| form.accepts_input_count(count))
     }
 
+    /// Upper bound across possible forms. An unknown input count keeps
+    /// every form eligible. No matching form leaves input diagnostics to
+    /// the argument parser. A variadic output leaves the bound open.
+    pub fn output_limit(&self, inputs: Option<usize>) -> Option<usize> {
+        let mut maximum = None;
+        for form in self.signatures {
+            if inputs.is_some_and(|n| !form.accepts_input_count(n)) {
+                continue;
+            }
+            if form
+                .outputs
+                .iter()
+                .any(|v| v.arity == BuiltinParamArity::Variadic)
+            {
+                return None;
+            }
+            maximum = Some(form.outputs.len().max(maximum.unwrap_or(0)));
+        }
+        maximum
+    }
+
     pub fn declared_inputs(&self) -> Option<DeclaredArity> {
         // Omit an option-only extension only when its declared form
         // exists. A variadic name/value tail alone can be genuine varargin.
