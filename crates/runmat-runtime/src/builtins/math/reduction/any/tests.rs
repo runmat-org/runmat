@@ -116,6 +116,14 @@ fn any_nanflag_is_a_declared_runmat_only_extension() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn any_zero_column_matrix_returns_empty_row() {
+    let matrix = runmat_value::SparseTensor::zeros(4, 0);
+    let Value::SparseTensor(result) =
+        any_builtin(Value::SparseTensor(matrix), vec![Value::Num(2.)]).unwrap()
+    else {
+        panic!("expected a sparse logical result")
+    };
+    assert!(result.is_logical());
+    assert_eq!((result.rows, result.cols, result.nnz()), (4, 1, 0));
     let tensor = Tensor::new(Vec::<f64>::new(), vec![2, 0]).unwrap();
     let result = any_builtin(Value::Tensor(tensor), Vec::new()).expect("any");
     match result {

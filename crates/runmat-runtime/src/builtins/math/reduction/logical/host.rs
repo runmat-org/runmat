@@ -282,3 +282,66 @@ fn normalized_shape(shape: &[usize], data_len: usize) -> Vec<usize> {
         shape.to_vec()
     }
 }
+
+// Count qualifying stored values per output position. Every implicit zero
+// defeats all and leaves any unchanged. An omitted NaN is neutral for both.
+pub(super) fn reduce_sparse(
+    config: &LogicalReductionConfig,
+    matrix: &runmat_value::SparseTensor,
+    spec: ReductionSpec,
+    nan_mode: ReductionNaN,
+) -> BuiltinResult<Value> {
+    use runmat_value::SparseTensor;
+    let dims = shape::dimensions(&spec, &matrix.shape());
+    let by_row = dims.contains(&1);
+    let by_col = dims.contains(&2);
+    let rows = if by_row { 1 } else { matrix.rows };
+    let cols = if by_col { 1 } else { matrix.cols };
+    let width = if by_row { matrix.rows } else { 1 };
+    let height = if by_col { matrix.cols } else { 1 };
+    let group = width
+        .checked_mul(height)
+        .ok_or_else(|| config.error(config.invalid_input, "sparse reduction extent overflow"))?;
+    let all = matches!(config.kind, LogicalReductionKind::All);
+    let mut ptrs = vec![0];
+    let mut indices = Vec::new();
+    let mut counts = std::collections::BTreeMap::<usize, usize>::new();
+    for out_col in 0..cols {
+        let start = if by_col { 0 } else { out_col };
+        for i in matrix.col_ptrs[start]..matrix.col_ptrs[start + height] {
+            let value = if let Some(x) = matrix.numeric_value_at(i) {
+                TruthValue::from_numeric(x)
+            } else if let Some(z) = matrix.complex_value_at(i) {
+                complex_truth(z.0, z.1)
+            } else {
+                return Err(config.error(config.invalid_input, "invalid sparse value storage"));
+            };
+            let qualifies = if value.has_nan && matches!(nan_mode, ReductionNaN::Omit) {
+                all
+            } else {
+                value.truthy
+            };
+            if qualifies {
+                let row = if by_row { 0 } else { matrix.row_indices[i] };
+                *counts.entry(row).or_default() += 1;
+            }
+        }
+        if all && group == 0 {
+            indices
+                .try_reserve(rows)
+                .map_err(|_| config.error(config.invalid_input, "logical result too large"))?;
+            indices.extend(0..rows);
+        } else {
+            indices.extend(
+                counts
+                    .iter()
+                    .filter_map(|(&row, &count)| (!all || count == group).then_some(row)),
+            );
+            counts.clear();
+        }
+        ptrs.push(indices.len());
+    }
+    SparseTensor::new_logical(rows, cols, ptrs, indices)
+        .map(Value::SparseTensor)
+        .map_err(|e| config.error(config.invalid_input, e))
+}

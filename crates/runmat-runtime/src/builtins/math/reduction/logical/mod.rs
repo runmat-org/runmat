@@ -62,6 +62,15 @@ pub(super) async fn execute(
     }
     let (spec, nan_mode) = arguments::parse(config, arguments.view()).await?;
     match value {
+        Value::SparseTensor(matrix) => {
+            crate::context::host_allocation::require_unbounded_workspace(
+                runtime,
+                "sparse logical reduction",
+                "compressed logical results require host workspace",
+            )?;
+            let result = host::reduce_sparse(config, &matrix, spec, nan_mode)?;
+            RootedValue::new(result).map_err(|cause| cause.into_runtime_error())
+        }
         Value::Tensor(tensor) => {
             preparation::execute(runtime, config, tensor, arguments.len() + 1, spec, nan_mode).await
         }
