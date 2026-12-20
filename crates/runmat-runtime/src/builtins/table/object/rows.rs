@@ -143,7 +143,19 @@ pub(crate) fn select_rows_in_context(
         }
     }
     match value {
-        Value::SparseTensor(_)
+        // A one-row variable can be stored as a scalar. Empty and repeated
+        // selections still have to retain its class and column dimension.
+        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) | Value::Struct(_)
+            if rows == [0] =>
+        {
+            Ok(value.clone())
+        }
+        Value::Num(_)
+        | Value::Int(_)
+        | Value::Bool(_)
+        | Value::String(_)
+        | Value::Struct(_)
+        | Value::SparseTensor(_)
         | Value::StructArray(_)
         | Value::ObjectArray(_)
         | Value::GpuTensor(_) => {
@@ -548,6 +560,24 @@ pub(super) fn concatenate_numeric_columns(values: &[&Value]) -> BuiltinResult<Va
 mod tests {
     use super::*;
     use runmat_value::{IntegerStorage, NumericStorage};
+
+    #[test]
+    fn scalar_columns_allow_zero_or_repeated_rows() {
+        let value = Value::Num(7.);
+        for rows in [&[][..], &[0, 0][..]] {
+            let Value::Tensor(t) = select_rows(&value, rows).unwrap() else {
+                panic!()
+            };
+            assert_eq!(t.shape(), [rows.len(), 1]);
+            assert_eq!(t.materialize_f64(), vec![7.; rows.len()]);
+            let Value::LogicalArray(b) = select_rows(&Value::Bool(true), rows).unwrap() else {
+                panic!()
+            };
+            assert_eq!(b.shape.to_vec(), vec![rows.len(), 1]);
+            assert_eq!(b.data.len(), rows.len());
+        }
+        assert!(select_rows(&value, &[1]).is_err());
+    }
 
     #[test]
     fn select_rows_preserves_native_single_storage() {
