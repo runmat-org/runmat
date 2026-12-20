@@ -24,6 +24,13 @@ fn object(class: StaticClassIdentity, shape: ShapeFact) -> ValueFact {
         StorageFact::Opaque,
     )
 }
+fn ordinary_rhs(op: DatetimeBinaryOperation, shape: ShapeFact) -> ValueFact {
+    if op.is_comparison() {
+        inference::datetime(shape)
+    } else {
+        number(shape)
+    }
+}
 fn number(shape: ShapeFact) -> ValueFact {
     ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
@@ -81,7 +88,7 @@ fn method_inventory_default_contracts_documentation_and_class_declaration_are_jo
         )));
         let arguments = vec![
             object(standard::DATETIME, ShapeFact::Scalar),
-            number(ShapeFact::Scalar),
+            ordinary_rhs(operation, ShapeFact::Scalar),
         ];
         for count in [0, 1, 2] {
             let result = call(operation, arguments.clone(), count);
@@ -235,6 +242,11 @@ fn operation_specific_rhs_classes_and_logical_comparison_results_are_proven_with
         .into_iter()
         .filter(|operation| operation.is_comparison())
     {
+        for invalid in [&numeric_scalar, &logical_scalar] {
+            assert!(!call(operation, vec![civil.clone(), invalid.clone()], 1)
+                .diagnostics
+                .is_empty());
+        }
         for (lhs, rhs, expected) in [
             (&incomplete, &partial, ValueKindFact::Unknown),
             (&incomplete, &zoned_scalar, ValueKindFact::Unknown),
@@ -249,8 +261,11 @@ fn operation_specific_rhs_classes_and_logical_comparison_results_are_proven_with
             (&zoned_array, &unknown_properties, ValueKindFact::Unknown),
             (&zoned_array, &zoned_scalar, ValueKindFact::Logical),
             (&civil, &civil_scalar, ValueKindFact::Logical),
-            (&civil, &numeric_scalar, ValueKindFact::Logical),
-            (&civil, &logical_scalar, ValueKindFact::Logical),
+            (
+                &civil,
+                &ValueFact::scalar(ValueKindFact::String),
+                ValueKindFact::Logical,
+            ),
         ] {
             let result = call(operation, vec![lhs.clone(), rhs.clone()], 1);
             assert!(result.diagnostics.is_empty());
@@ -270,10 +285,18 @@ fn scalar_or_exact_full_geometry_includes_empty_low_rank_and_rejects_general_bro
         ] {
             let shape = ShapeFact::from(dims);
             let lhs = object(standard::DATETIME, shape.clone());
-            let result = call(operation, vec![lhs.clone(), number(ShapeFact::Scalar)], 1);
+            let result = call(
+                operation,
+                vec![lhs.clone(), ordinary_rhs(operation, ShapeFact::Scalar)],
+                1,
+            );
             assert!(result.diagnostics.is_empty());
             assert_eq!(result.outputs[0].shape, shape);
-            let result = call(operation, vec![lhs, number(shape.clone())], 1);
+            let result = call(
+                operation,
+                vec![lhs, ordinary_rhs(operation, shape.clone())],
+                1,
+            );
             assert!(result.diagnostics.is_empty());
             assert_eq!(result.outputs[0].shape, shape);
         }
@@ -309,7 +332,11 @@ fn authoritative_payload_shape_sparse_rejection_and_exact_integer_literal_bounds
         object
             .properties
             .insert(DATETIME_SERIAL_PROPERTY.into(), number(shape.clone()));
-        let result = call(operation, vec![lhs, number(ShapeFact::Scalar)], 1);
+        let result = call(
+            operation,
+            vec![lhs, ordinary_rhs(operation, ShapeFact::Scalar)],
+            1,
+        );
         assert!(result.diagnostics.is_empty());
         assert_eq!(result.outputs[0].shape, shape);
         let mut sparse = number(ShapeFact::Scalar);

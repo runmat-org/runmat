@@ -1,7 +1,7 @@
 use super::*;
 const INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor { name: "lhs", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Datetime value receiver, with host serial-date storage." },
-    BuiltinParamDescriptor { name: "rhs", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Operation-specific datetime, duration, calendarDuration or host real numeric/logical operand." },
+    BuiltinParamDescriptor { name: "rhs", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Compare with datetime or date text. Arithmetic accepts durations and day offsets." },
 ];
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "out", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None,
@@ -16,16 +16,17 @@ const EXTENSIONS: [BuiltinExtensionDescriptor; 1] = [crate::DATETIME_LOGICAL_INP
 const INTEGER_INPUTS: [BuiltinIntegerInputCapability; 1] = [BuiltinIntegerInputCapability {
     name: "rhs", classes: &ALL_INTEGER_CLASSES, availability: BuiltinIntegerInputAvailability::RunMatOnly,
     scalar_double: BuiltinIntegerScalarDoubleRule::Allowed,
-    notes: "RunMat accepts host numeric RHS day counts/serials. Every native integer is checked exactly against [-1000000000,1000000000] before conversion to binary64. This existing numeric method form is not gated by the constructor-only implicit-datenum extension.",
+    notes: "RunMat accepts host numeric RHS day counts in arithmetic. Every native integer is checked exactly against [-1000000000,1000000000] before conversion to binary64. This existing numeric method form is not gated by the constructor-only implicit-datenum extension.",
 }];
 pub const DATETIME_OPERATOR_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] = [BuiltinIntegerCapabilityDescriptor {
     form: "out = datetime_operator(datetime_lhs, integer_rhs)",
     inputs: &INTEGER_INPUTS, computation_domain: BuiltinIntegerComputationDomain::FloatingPoint,
     output_class: BuiltinIntegerOutputClassRule::FunctionSpecific, overflow: BuiltinIntegerOverflowRule::Error,
     backend: BuiltinIntegerBackendRule::HostOnly, overload: BuiltinIntegerOverloadKind::SameSizeOrScalar,
-    notes: "The left receiver is datetime, not integer. Numeric comparisons return logical values and numeric plus/minus publish datetime with double serial storage. Arrays require exact shape equality unless one operand has one element. No resident download is admitted.",
+    notes: "The left receiver is datetime, not integer. Comparisons reject numeric dates. Numeric addition and subtraction return datetime values. Arrays require exact shape equality unless one operand has one element. No resident download is admitted.",
 }];
 const fn entry(
+    arithmetic: bool,
     name: &'static str,
     descriptor: &'static BuiltinDescriptor,
     documentation: BuiltinDocumentation,
@@ -65,14 +66,14 @@ const fn entry(
             artifact_dependencies: &[],
         },
         bindings: &REQUIRED_DEFAULT_BINDING,
-        extensions: &EXTENSIONS,
-        integer_capabilities: &DATETIME_OPERATOR_INTEGER_CAPABILITIES,
+        extensions: if arithmetic { &EXTENSIONS } else { &[] },
+        integer_capabilities: if arithmetic { &DATETIME_OPERATOR_INTEGER_CAPABILITIES } else { &[] },
         integer_audit: None,
         suppress_auto_output: false,
     }
 }
 macro_rules! method {
-    ($catalog:ident, $descriptor:ident, $argument:ident, $outputs:ident, $name:literal, $label:literal, $argument_id:literal, $output_id:literal, $argument_code:literal, $output_code:literal, $doc:ident, $infer:ident) => {
+    ($arithmetic:literal, $catalog:ident, $descriptor:ident, $argument:ident, $outputs:ident, $name:literal, $label:literal, $argument_id:literal, $output_id:literal, $argument_code:literal, $output_code:literal, $doc:ident, $infer:ident) => {
         pub const $argument: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
             code: $argument_code,
             identifier: Some($argument_id),
@@ -96,10 +97,11 @@ macro_rules! method {
             errors: &[$argument, DATETIME_OPERATOR_ERROR_INVALID_INPUT, $outputs],
         };
         pub const $catalog: BuiltinCatalogEntry =
-            entry($name, &$descriptor, documentation::$doc, inference::$infer);
+            entry($arithmetic, $name, &$descriptor, documentation::$doc, inference::$infer);
     };
 }
 method!(
+    false,
     DATETIME_EQ_CATALOG_ENTRY,
     DATETIME_EQ_DESCRIPTOR,
     DATETIME_EQ_ERROR_INVALID_ARGUMENT,
@@ -114,6 +116,7 @@ method!(
     infer_eq
 );
 method!(
+    false,
     DATETIME_NE_CATALOG_ENTRY,
     DATETIME_NE_DESCRIPTOR,
     DATETIME_NE_ERROR_INVALID_ARGUMENT,
@@ -128,6 +131,7 @@ method!(
     infer_ne
 );
 method!(
+    false,
     DATETIME_LT_CATALOG_ENTRY,
     DATETIME_LT_DESCRIPTOR,
     DATETIME_LT_ERROR_INVALID_ARGUMENT,
@@ -142,6 +146,7 @@ method!(
     infer_lt
 );
 method!(
+    false,
     DATETIME_LE_CATALOG_ENTRY,
     DATETIME_LE_DESCRIPTOR,
     DATETIME_LE_ERROR_INVALID_ARGUMENT,
@@ -156,6 +161,7 @@ method!(
     infer_le
 );
 method!(
+    false,
     DATETIME_GT_CATALOG_ENTRY,
     DATETIME_GT_DESCRIPTOR,
     DATETIME_GT_ERROR_INVALID_ARGUMENT,
@@ -170,6 +176,7 @@ method!(
     infer_gt
 );
 method!(
+    false,
     DATETIME_GE_CATALOG_ENTRY,
     DATETIME_GE_DESCRIPTOR,
     DATETIME_GE_ERROR_INVALID_ARGUMENT,
@@ -184,6 +191,7 @@ method!(
     infer_ge
 );
 method!(
+    true,
     DATETIME_PLUS_CATALOG_ENTRY,
     DATETIME_PLUS_DESCRIPTOR,
     DATETIME_PLUS_ERROR_INVALID_ARGUMENT,
@@ -198,6 +206,7 @@ method!(
     infer_plus
 );
 method!(
+    true,
     DATETIME_MINUS_CATALOG_ENTRY,
     DATETIME_MINUS_DESCRIPTOR,
     DATETIME_MINUS_ERROR_INVALID_ARGUMENT,

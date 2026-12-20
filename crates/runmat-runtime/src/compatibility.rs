@@ -2274,13 +2274,7 @@ mod tests {
             // of the default public completion export.
             ("contour3", "contour-integer-line-color"),
             ("cylinder", "cylinder-typed-resolution"),
-            ("datetime.eq", "datetime-logical-numeric-input"),
-            ("datetime.ge", "datetime-logical-numeric-input"),
-            ("datetime.gt", "datetime-logical-numeric-input"),
-            ("datetime.le", "datetime-logical-numeric-input"),
-            ("datetime.lt", "datetime-logical-numeric-input"),
             ("datetime.minus", "datetime-logical-numeric-input"),
-            ("datetime.ne", "datetime-logical-numeric-input"),
             ("datetime.plus", "datetime-logical-numeric-input"),
             ("fileDatastore", "filedatastore-boolean-coercion"),
             ("fileDatastore", "filedatastore-gpu-input"),

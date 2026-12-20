@@ -163,6 +163,14 @@ fn fixed_offset_datetime_comparisons_order_instants_at_nanosecond_precision() {
 #[test]
 fn actual_rhs_dispatch_and_format_keep_datetime_and_numeric_day_difference_distinct() {
     let lhs = scalar(739_252.);
+    assert_eq!(
+        invoke(
+            Op::Eq,
+            vec![lhs.clone(), Value::String("2024-01-01".into())]
+        )
+        .unwrap(),
+        Value::Bool(true)
+    );
     let duration = crate::builtins::duration::duration_object_from_days_tensor(
         None,
         Tensor::new(vec![1.], vec![1, 1]).unwrap(),
@@ -191,7 +199,12 @@ fn actual_rhs_dispatch_and_format_keep_datetime_and_numeric_day_difference_disti
         vec![2.]
     );
     for op in [Op::Eq, Op::Ne, Op::Lt, Op::Le, Op::Gt, Op::Ge] {
-        for rhs in [duration.clone(), calendar.clone()] {
+        for rhs in [
+            duration.clone(),
+            calendar.clone(),
+            Value::Num(1.),
+            Value::Bool(true),
+        ] {
             let error = invoke(op, vec![lhs.clone(), rhs]).unwrap_err();
             assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
         }
@@ -211,7 +224,12 @@ fn full_empty_geometry_native_single_input_and_scalar_or_exact_only_are_retained
         assert_eq!(difference.shape(), shape);
         assert_eq!(difference.as_f64_slice().unwrap(), vec![0.; count]);
         for op in OPERATIONS {
-            let output = invoke(op, vec![lhs.clone(), Value::Num(1.)]).unwrap();
+            let operand = if op.is_comparison() {
+                scalar(1.)
+            } else {
+                Value::Num(1.)
+            };
+            let output = invoke(op, vec![lhs.clone(), operand]).unwrap();
             if op.is_comparison() {
                 let Value::LogicalArray(array) = output else {
                     panic!("nonscalar logical output")
@@ -234,7 +252,7 @@ fn full_empty_geometry_native_single_input_and_scalar_or_exact_only_are_retained
     )
     .unwrap();
     assert_eq!(
-        invoke(Op::Eq, vec![scalar_single, Value::Num(1.)]).unwrap(),
+        invoke(Op::Eq, vec![scalar_single, scalar(1.)]).unwrap(),
         Value::Bool(true)
     );
     let lhs = date(vec![1., 2.], vec![2, 1]);
@@ -301,7 +319,14 @@ fn actual_selected_context_borrowed_arguments_output_preflight_and_cancellation_
     ))
     .with_cancellation_token(source.token());
     for op in OPERATIONS {
-        let values = [scalar(1.), Value::Num(1.)];
+        let values = [
+            scalar(1.),
+            if op.is_comparison() {
+                scalar(1.)
+            } else {
+                Value::Num(1.)
+            },
+        ];
         let args = crate::call::BuiltinArguments::from_borrowed(&values, Some(&runtime)).unwrap();
         let output =
             futures::executor::block_on(invoke_owned(op, Some(runtime.clone()), args)).unwrap();

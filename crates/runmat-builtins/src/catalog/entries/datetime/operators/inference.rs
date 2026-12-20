@@ -8,6 +8,7 @@ enum Operand {
     Datetime,
     Duration,
     Calendar,
+    Text,
     Numeric,
     Logical,
     Unknown,
@@ -29,11 +30,23 @@ fn operand(value: &ValueFact) -> Operand {
         {
             Operand::Numeric
         }
+        ValueKindFact::Character | ValueKindFact::String => Operand::Text,
         ValueKindFact::Logical => Operand::Logical,
         _ => Operand::Unsupported,
     }
 }
 fn operand_shape(value: &ValueFact) -> ShapeFact {
+    if matches!(value.kind, ValueKindFact::Character) {
+        return match &value.shape {
+            ShapeFact::Scalar => ShapeFact::Scalar,
+            ShapeFact::Shaped { dims }
+                if matches!(dims.as_slice(), [DimensionFact::Known(1), _]) =>
+            {
+                ShapeFact::Scalar
+            }
+            _ => ShapeFact::Unknown,
+        };
+    }
     let property = match operand(value) {
         Operand::Datetime => Some(DATETIME_SERIAL_PROPERTY),
         Operand::Duration => Some(DURATION_DAYS_PROPERTY),
@@ -222,11 +235,7 @@ fn comparison_output(arguments: &[ValueFact], shape: ShapeFact) -> ValueFact {
     match (backing_of(lhs), backing_of(rhs)) {
         (DatetimeBacking::Zoned(_), DatetimeBacking::Zoned(_)) => logical(shape),
         (DatetimeBacking::Civil(_), DatetimeBacking::Civil(_)) => logical(shape),
-        (DatetimeBacking::Civil(_), _)
-            if matches!(operand(rhs), Operand::Numeric | Operand::Logical) =>
-        {
-            logical(shape)
-        }
+        (DatetimeBacking::Civil(_), _) if operand(rhs) == Operand::Text => logical(shape),
         _ => unknown_host(shape),
     }
 }
@@ -272,10 +281,7 @@ fn infer(
         .map(operand)
         .unwrap_or(Operand::Unknown);
     let admitted = if operation.is_comparison() {
-        matches!(
-            rhs,
-            Operand::Datetime | Operand::Numeric | Operand::Logical | Operand::Unknown
-        )
+        matches!(rhs, Operand::Datetime | Operand::Text | Operand::Unknown)
     } else if operation == DatetimeBinaryOperation::Plus {
         matches!(
             rhs,
@@ -286,7 +292,7 @@ fn infer(
                 | Operand::Unknown
         )
     } else {
-        !matches!(rhs, Operand::Unsupported)
+        !matches!(rhs, Operand::Unsupported | Operand::Text)
     };
     if !admitted {
         diagnostics.push(argument_error(

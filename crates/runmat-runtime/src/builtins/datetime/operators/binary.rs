@@ -48,7 +48,7 @@ pub(super) fn execute(
         match operation {
             DatetimeBinaryOperation::Plus => plus(runtime, lhs, rhs),
             DatetimeBinaryOperation::Minus => minus(runtime, lhs, rhs),
-            _ => compare(lhs, rhs, operation),
+            _ => compare(runtime, lhs, rhs, operation),
         }
     })();
     work.finish(result.map_err(|error| terminal(error, operation)))
@@ -69,6 +69,7 @@ pub(super) fn terminal(
 }
 
 fn datetime_binary_serials(
+    runtime: Option<&crate::context::RuntimeContext>,
     lhs: &Value,
     rhs: &Value,
     context: &str,
@@ -76,7 +77,11 @@ fn datetime_binary_serials(
     let lhs_serials = serials_from_datetime_value(lhs)?;
     let rhs_serials = match rhs {
         Value::Object(obj) if obj.is_class(DATETIME_CLASS) => serial_tensor_for_object(obj)?,
-        _ => serial_tensor_from_value(rhs.clone(), context)?,
+        Value::CharArray(_) | Value::String(_) | Value::StringArray(_) => {
+ let (serials, shape, _) = parse_text_input_with_runtime(rhs, None, runtime)?;
+ Tensor::new(serials,shape).map_err(datetime_error)?
+ }
+ _ => return Err(datetime_error("datetime comparisons require another datetime or date text. Convert serial numbers with datetime(value, 'ConvertFrom', 'datenum').")),
     };
     let (left, right, shape) =
         tensor::binary_numeric_tensors(&lhs_serials, &rhs_serials, context, BUILTIN_NAME)?;
@@ -87,7 +92,12 @@ fn datetime_binary_serials(
     Ok((left_tensor, right_tensor, shape))
 }
 
-fn compare(lhs: &Value, rhs: &Value, operation: DatetimeBinaryOperation) -> BuiltinResult<Value> {
+fn compare(
+    runtime: Option<&crate::context::RuntimeContext>,
+    lhs: &Value,
+    rhs: &Value,
+    operation: DatetimeBinaryOperation,
+) -> BuiltinResult<Value> {
     fn zoned(value: &Value) -> BuiltinResult<Option<ZonedArray<'_>>> {
         match value {
             Value::Object(object) => ZonedArray::from_object(object).map_err(datetime_error),
@@ -103,7 +113,7 @@ fn compare(lhs: &Value, rhs: &Value, operation: DatetimeBinaryOperation) -> Buil
         }
         (None, None) => {}
     }
-    let (left, right, shape) = datetime_binary_serials(lhs, rhs, operation.method())?;
+    let (left, right, shape) = datetime_binary_serials(runtime, lhs, rhs, operation.method())?;
     let left_values = tensor::tensor_values_f64_cow(&left);
     let right_values = tensor::tensor_values_f64_cow(&right);
     let out = left_values
