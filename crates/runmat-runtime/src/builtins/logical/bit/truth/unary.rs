@@ -61,6 +61,28 @@ async fn scalar_or_array(
     name: &'static str,
     invalid: &'static runmat_builtins::BuiltinErrorDescriptor,
 ) -> BuiltinResult<RootedValue> {
+    if let Value::SparseTensor(matrix) = &value {
+        if (0..matrix.nnz()).any(|i| matrix.numeric_value_at(i).is_some_and(|v| v.is_nan())) {
+            return Err(crate::condition::logical_nan_error());
+        }
+        let runtime = crate::context::legacy::active();
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            name,
+            "sparse complement requires host workspace",
+        )?;
+        let result = crate::builtins::common::elementwise::sparse::predicate(matrix, true, |i| {
+            if let Some(value) = matrix.numeric_value_at(i) {
+                Ok(value.is_zero())
+            } else if let Some(z) = matrix.complex_value_at(i) {
+                Ok(z.0 == 0. && z.1 == 0.)
+            } else {
+                Err("invalid sparse value storage".into())
+            }
+        })
+        .map_err(|error| operand::error_with_detail(name, invalid, error))?;
+        return RootedValue::new(result).map_err(|error| error.into_runtime_error());
+    }
     let output_source = provider::select_unary_source(&value, name)?;
     if let Value::GpuTensor(handle) = &value {
         if let Some(output) = provider::unary_hook(handle, name)? {

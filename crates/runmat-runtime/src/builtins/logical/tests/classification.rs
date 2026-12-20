@@ -190,6 +190,28 @@ impl ClassificationBoundary {
             Value::Complex(real, imaginary) => {
                 Ok(Value::Bool(self.classify_complex(real, imaginary)))
             }
+            Value::SparseTensor(matrix) => {
+                let runtime = crate::context::legacy::active();
+                crate::context::host_allocation::require_unbounded_workspace(
+                    runtime.as_ref(),
+                    self.name(),
+                    "sparse classification requires host workspace",
+                )?;
+                crate::builtins::common::elementwise::sparse::predicate(
+                    &matrix,
+                    self.classify_float(0.),
+                    |i| {
+                        if let Some(value) = matrix.numeric_value_at(i) {
+                            Ok(self.classify_scalar(value))
+                        } else if let Some(z) = matrix.complex_value_at(i) {
+                            Ok(self.classify_complex(z.0, z.1))
+                        } else {
+                            Err("invalid sparse value storage".into())
+                        }
+                    },
+                )
+                .map_err(|error| self.internal(error))
+            }
             Value::Tensor(value) => self.classify_tensor(value),
             Value::ComplexTensor(value) => self.classify_complex_tensor(value),
             Value::LogicalArray(value) => self.logical_fill(

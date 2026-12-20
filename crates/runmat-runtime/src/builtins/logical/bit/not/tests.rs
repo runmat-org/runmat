@@ -78,6 +78,9 @@ fn not_complex_scalar() {
 #[test]
 fn not_rejects_nan() {
     for value in [
+        Value::SparseTensor(
+            runmat_value::SparseTensor::new(1, 2, vec![0, 0, 1], vec![0], vec![f64::NAN]).unwrap(),
+        ),
         Value::Num(f64::NAN),
         Value::Tensor(Tensor::new_2d(vec![0.0, f64::NAN], 1, 2).unwrap()),
     ] {

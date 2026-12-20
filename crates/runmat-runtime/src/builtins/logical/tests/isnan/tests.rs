@@ -17,6 +17,20 @@ fn logical_bits(value: Value) -> Vec<u8> {
 
 #[test]
 fn classifies_scalars_dense_complex_and_integer_storage() {
+    let matrix = runmat_value::SparseTensor::new_complex(
+        3,
+        1,
+        vec![0, 2],
+        vec![0, 2],
+        vec![(1., 0.), (0., f64::NAN)],
+    )
+    .unwrap();
+    let Value::SparseTensor(mask) = run(Value::SparseTensor(matrix)) else {
+        panic!("sparse mask")
+    };
+    assert!(mask.is_logical());
+    assert_eq!(mask.nnz(), 1);
+    assert_eq!(mask.row_indices[0], 2);
     assert_eq!(run(Value::Num(f64::NAN)), Value::Bool(true));
     assert_eq!(run(Value::Num(f64::INFINITY)), Value::Bool(false));
 
