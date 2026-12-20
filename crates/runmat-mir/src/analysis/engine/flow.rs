@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_hir::{FunctionId, Span};
 use runmat_types::{
@@ -35,6 +35,57 @@ pub(crate) use numerical_suspension::NumericalSuspensionEvidence;
 
 const WIDEN_AFTER_UPDATE: usize = 4;
 const MAX_BLOCK_UPDATES: usize = 64;
+
+/// Reverse-postorder rank of every block reachable from the entry block.
+fn reverse_postorder_ranks(
+    body: &MirBody,
+    block_index: &BTreeMap<BasicBlockId, usize>,
+) -> Vec<usize> {
+    let count = body.blocks.len();
+    let mut visited = vec![false; count];
+    let mut postorder = Vec::with_capacity(count);
+    let mut stack: Vec<(usize, Vec<usize>)> = Vec::new();
+    if count > 0 {
+        visited[0] = true;
+        stack.push((0, successor_indices(body, block_index, 0)));
+    }
+    while let Some((node, pending)) = stack.last_mut() {
+        if let Some(next) = pending.pop() {
+            if !visited[next] {
+                visited[next] = true;
+                let successors = successor_indices(body, block_index, next);
+                stack.push((next, successors));
+            }
+        } else {
+            postorder.push(*node);
+            stack.pop();
+        }
+    }
+    let mut ranks = vec![usize::MAX; count];
+    for (rank, node) in postorder.iter().rev().enumerate() {
+        ranks[*node] = rank;
+    }
+    let mut next_rank = postorder.len();
+    for rank in ranks.iter_mut().filter(|rank| **rank == usize::MAX) {
+        *rank = next_rank;
+        next_rank += 1;
+    }
+    ranks
+}
+
+fn successor_indices(
+    body: &MirBody,
+    block_index: &BTreeMap<BasicBlockId, usize>,
+    node: usize,
+) -> Vec<usize> {
+    let mut successors: Vec<usize> =
+        crate::analysis::regions::successors(&body.blocks[node].terminator.kind)
+            .into_iter()
+            .filter_map(|id| block_index.get(&id).copied())
+            .collect();
+    successors.reverse();
+    successors
+}
 
 pub(crate) struct BodyFlow {
     pub points: Vec<ProgramPointFacts>,
@@ -123,12 +174,14 @@ fn analyze_body_impl(
         captures,
         constructor_instance,
     ));
-    let mut worklist = VecDeque::from([0usize]);
+    let ranks = reverse_postorder_ranks(body, &block_index);
+    let mut worklist: BTreeSet<(usize, usize)> =
+        BTreeSet::from([(ranks.first().copied().unwrap_or(0), 0usize)]);
     let mut widened = false;
     let mut converged = true;
     let spmd_exits = crate::analysis::parallel::spmd_exit_projections(body);
 
-    while let Some(block_index_value) = worklist.pop_front() {
+    while let Some((_, block_index_value)) = worklist.pop_first() {
         runmat_gc_api::safepoint_poll();
         let Some(input) = entries[block_index_value].clone() else {
             continue;
@@ -155,8 +208,8 @@ fn analyze_body_impl(
                     true
                 }
             };
-            if changed && !worklist.contains(&successor_index) {
-                worklist.push_back(successor_index);
+            if changed {
+                worklist.insert((ranks[successor_index], successor_index));
             }
         }
     }
