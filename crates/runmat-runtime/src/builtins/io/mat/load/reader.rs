@@ -39,26 +39,9 @@ pub(crate) async fn read_mat_file_for_builtin_on_with_resource_liveness(
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn read_mat_file(path: &Path) -> BuiltinResult<RootedMatEntries> {
-    let source = MatFsPath::capture(path.to_path_buf()).map_err(|err| {
-        load_error_with_source(
-            &LOAD_ERROR_IO,
-            format!("load: failed to resolve MAT path: {err}"),
-            err,
-        )
-    })?;
-    read_mat_file_on(&source).await
-}
-
-pub(crate) async fn read_mat_file_on(source: &MatFsPath) -> BuiltinResult<RootedMatEntries> {
-    read_mat_file_on_with_context(source, None).await
-}
-
-pub(crate) async fn read_mat_file_on_with_context(
-    source: &MatFsPath,
-    runtime: Option<&crate::context::RuntimeContext>,
-) -> BuiltinResult<RootedMatEntries> {
-    read_mat_file_on_with_resource_liveness(source, runtime, None).await
+    read_mat_file_for_builtin(path, "load", None).await
 }
 
 pub(crate) async fn read_mat_file_on_with_resource_liveness(
