@@ -1103,6 +1103,19 @@ fn topological_order_counts_parallel_edges_without_false_cycle() {
         block_on(super::entrypoints::isdag_builtin(graph.clone())).unwrap(),
         Value::Bool(true)
     );
+    for (args, count) in [(vec![], 1.), (vec![Value::Num(2.)], 0.)] {
+        let edited = block_on(super::entrypoints::rmedge_builtin(
+            graph.clone(),
+            Value::Num(1.),
+            crate::builtins::common::test_support::builtin_arguments(args),
+        ))
+        .unwrap();
+        assert_eq!(
+            block_on(numedges_builtin(edited.clone())).unwrap(),
+            Value::Num(count)
+        );
+        assert_eq!(block_on(numnodes_builtin(edited)).unwrap(), Value::Num(2.));
+    }
     let incidence = block_on(super::entrypoints::incidence_builtin(graph.clone())).unwrap();
     let Value::SparseTensor(matrix) = incidence else {
         panic!("expected sparse incidence")

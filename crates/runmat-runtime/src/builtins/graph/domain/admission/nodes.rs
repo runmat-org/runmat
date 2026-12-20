@@ -152,3 +152,25 @@ pub(in crate::builtins::graph::domain) async fn resolve_distance_selectors(
     };
     Ok((sources, targets))
 }
+
+pub(in crate::builtins::graph::domain) async fn resolve_edge_indices(
+    count: usize,
+    selector: NodeSelector,
+    name: &'static str,
+) -> BuiltinResult<Vec<usize>> {
+    let selector = if let NodeSelector::Resident(value) = selector {
+        parse_host_selector(&gather_if_needed_async(&value).await?, false, name)?
+    } else {
+        selector
+    };
+    let NodeSelector::Numeric(indices) = selector else {
+        return Err(graph_error(name, "expected numeric edge indices"));
+    };
+    indices
+        .into_iter()
+        .map(|index| {
+            node_index_from_one_based(index, count, name)
+                .map_err(|_| graph_error(name, "edge index is out of range"))
+        })
+        .collect()
+}

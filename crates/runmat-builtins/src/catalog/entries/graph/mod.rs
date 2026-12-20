@@ -26,6 +26,7 @@ mod incidence;
 mod isdag;
 mod rmnode;
 mod subgraph;
+mod rmedge;
 
 pub use self::adjacency::*;
 pub use self::bfsearch::*;
@@ -44,6 +45,7 @@ pub use self::numedges::*;
 pub use self::numnodes::*;
 pub use self::outdegree::*;
 pub use self::predecessors::*;
+pub use self::rmedge::*;
 pub use self::rmnode::*;
 pub use self::shortestpath::*;
 pub use self::subgraph::*;
@@ -75,4 +77,5 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(isdag::ENTRIES.iter().copied());
     values.extend(rmnode::ENTRIES.iter().copied());
     values.extend(subgraph::ENTRIES.iter().copied());
+    values.extend(rmedge::ENTRIES.iter().copied());
 }

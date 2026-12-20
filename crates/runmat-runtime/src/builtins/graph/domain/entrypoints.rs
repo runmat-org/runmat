@@ -542,3 +542,58 @@ async fn select_nodes(
     graph.edges.sort_by_key(|e| (e.source, e.target));
     super::construction::graph_object(graph)
 }
+
+#[runtime_builtin(
+    name = "rmedge",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn rmedge_builtin(
+    graph: Value,
+    source: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    use super::admission::nodes::{admit_selector, resolve_selector};
+    const NAME: &str = "rmedge";
+    if rest.len() > 1 {
+        return Err(graph_error(
+            NAME,
+            "expected edge indices or a pair of node lists",
+        ));
+    }
+    let first = admit_selector(source, false, NAME)?;
+    let mut graph = graph_data_async(&graph, NAME).await?;
+    if let Some(target) = rest.get(0) {
+        let second = admit_selector(target.clone(), false, NAME)?;
+        let s = resolve_selector(&graph, first, false, NAME).await?;
+        let t = resolve_selector(&graph, second, false, NAME).await?;
+        if s.len() != t.len() && s.len() != 1 && t.len() != 1 {
+            return Err(graph_error(
+                NAME,
+                "node lists must have equal length or one scalar endpoint",
+            ));
+        }
+        let directed = graph.directed;
+        let key = |u: usize, v: usize| if directed || u <= v { (u, v) } else { (v, u) };
+        let pairs: std::collections::HashSet<_> = s
+            .iter()
+            .cycle()
+            .zip(t.iter().cycle())
+            .take(s.len().max(t.len()))
+            .map(|(&u, &v)| key(u, v))
+            .collect();
+        graph
+            .edges
+            .retain(|e| !pairs.contains(&key(e.source, e.target)));
+    } else {
+        let indices =
+            super::admission::nodes::resolve_edge_indices(graph.edges.len(), first, NAME).await?;
+        let mut remove = vec![false; graph.edges.len()];
+        for i in indices {
+            remove[i] = true;
+        }
+        let mut rows = remove.into_iter();
+        graph.edges.retain(|_| !rows.next().unwrap());
+    }
+    super::construction::graph_object(graph)
+}
