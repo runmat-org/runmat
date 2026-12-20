@@ -66,7 +66,7 @@ impl Results {
         let row = if let Some(names) = &graph.node_names {
             cells(
                 path.iter()
-                    .map(|&n| Value::CharArray(CharArray::new_row(&names[n])))
+                    .map(|&n| Value::CharArray(runmat_value::CharArray::new_row(&names[n])))
                     .collect(),
                 1,
                 path.len(),
