@@ -3,6 +3,7 @@ mod inference;
 mod cross;
 mod dot;
 mod pagemtimes;
+mod tensorprod;
 mod pagetranspose;
 mod trace;
 mod transpose;
@@ -20,6 +21,7 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &CROSS_CATALOG_ENTRY,
     &DOT_CATALOG_ENTRY,
     &PAGEMTIMES_CATALOG_ENTRY,
+    &tensorprod::TENSORPROD_CATALOG_ENTRY,
     &PAGETRANSPOSE_CATALOG_ENTRY,
     &TRACE_CATALOG_ENTRY,
     &TRANSPOSE_CATALOG_ENTRY,

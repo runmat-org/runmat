@@ -13,6 +13,7 @@ pub mod linear_operator;
 pub(crate) mod matrix_arithmetic;
 mod object_transpose;
 pub(crate) mod pagemtimes;
+pub(crate) mod tensorprod;
 pub(crate) mod pagetranspose;
 pub(crate) mod sparse_factor;
 /// Borrowed typed CSC operator boundary shared by sparse solvers and providers.
