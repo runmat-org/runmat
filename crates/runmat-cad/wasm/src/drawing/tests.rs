@@ -686,3 +686,44 @@ fn grids_and_level_marks_read_a_skeleton_s_published_datums() {
         .count();
     assert_eq!(again, 2, "{}", layout["findings"]);
 }
+
+/// A linear dimension on one picked line (what Smart dimension writes for a single edge): the
+/// face the view shows edge-on is measured end to end, its value is the compile's text for it,
+/// and the sheet draws it. A face the view shows as an area has no line to measure.
+#[test]
+fn a_linear_dimension_on_one_line_measures_and_draws_that_line() {
+    const PART: &str = include_str!("../../../tests/fixtures/drawing/bracket.part");
+    const STANDARD: &str = include_str!("../../../tests/fixtures/drawing/standard.drawing");
+    let one = STANDARD.trim_end().strip_suffix('}').unwrap().to_owned()
+        + "    annotation edge_top = dimension(style = linear, references = [feature.body.face.side(s1.l1)], view = top)\n"
+        + "    annotation edge_front = dimension(style = linear, references = [feature.body.face.side(s1.l4)], view = front, at = [20, 70] mm)\n"
+        + "    annotation face_on = dimension(style = linear, references = [feature.body.face.end], view = top)\n"
+        + "}\n";
+    let files: Files = [("/p/bracket.part".to_owned(), PART.to_owned())].into();
+    let files = crate::test_materials::with(files);
+    let out: Value =
+        serde_json::from_str(&compile_json("/p/standard.drawing", &one, &files)).unwrap();
+    let data = &out["projection"]["data"];
+    // The top view shows the front side (y = 0) as the plate's 80 mm edge; the front view shows
+    // the left side (x = 0) as its 10 mm thickness.
+    assert_eq!(data["text"]["edge_top"], "80", "{}", data["text"]);
+    assert_eq!(data["text"]["edge_front"], "10", "{}", data["text"]);
+    let ends = &data["anchors"]["edge_top"];
+    assert_eq!(ends.as_array().map(Vec::len), Some(2), "{ends}");
+    let x = |i: usize| ends[i][0].as_f64().unwrap();
+    assert!(((x(1) - x(0)).abs() - 80.0).abs() < 1e-3, "{ends}");
+    // The top face seen from above is an area, not a line: no value.
+    assert_eq!(data["text"]["face_on"], "Dimension", "{}", data["text"]);
+    let prims = data["layouts"]["s1"]["primitives"].as_array().unwrap();
+    for (id, value) in [("edge_top", "80"), ("edge_front", "10")] {
+        let figure = prims
+            .iter()
+            .any(|p| p["id"] == format!("annotation:{id}") && p["shape"]["text"] == value);
+        assert!(figure, "{id} isn't drawn reading {value}");
+        let lines = prims
+            .iter()
+            .filter(|p| p["id"] == format!("annotation:{id}") && p["shape"]["type"] != "text")
+            .count();
+        assert!(lines >= 2, "{id} draws {lines} lines");
+    }
+}

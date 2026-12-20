@@ -100,6 +100,50 @@ pub fn face<'v>(display: &'v Value, text: &str) -> Option<(Vec<P3>, &'v Value)> 
     None
 }
 
+/// The line a planar face draws in a view that shows it edge-on (`u` the view's right, `v` its
+/// up): its two ends (mm, on the model) and its length along the view axis it runs more along,
+/// which is what a linear dimension on that one line measures. None for a cylinder, or for a face
+/// the view shows as an area.
+pub(crate) fn line_in_view(
+    display: &Value,
+    reference: &Reference,
+    u: P3,
+    v: P3,
+) -> Option<([P3; 2], f64)> {
+    let (points, surface) = face(display, &print_reference(reference)?)?;
+    if cylinder(surface).is_some() {
+        return None;
+    }
+    let flat: Vec<[f64; 2]> = points.iter().map(|p| [dot(*p, u), dot(*p, v)]).collect();
+    let width = |k: usize| {
+        flat.iter().map(|p| p[k]).fold(f64::MIN, f64::max)
+            - flat.iter().map(|p| p[k]).fold(f64::MAX, f64::min)
+    };
+    let k = usize::from(width(1) > width(0));
+    let end = |most: bool| {
+        (0..flat.len()).reduce(|i, j| {
+            if (flat[j][k] > flat[i][k]) == most {
+                j
+            } else {
+                i
+            }
+        })
+    };
+    let (i, j) = (end(false)?, end(true)?);
+    let (a, b) = (flat[i], flat[j]);
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let length = d[0].hypot(d[1]);
+    if length < 1e-6 {
+        return None;
+    }
+    // Edge-on: every point of the face lies on the line between the two ends.
+    let off = |p: &[f64; 2]| ((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]).abs() / length;
+    if flat.iter().any(|p| off(p) > 1e-3 * length.max(1.0)) {
+        return None;
+    }
+    Some(([points[i], points[j]], (b[k] - a[k]).abs()))
+}
+
 pub(crate) fn centroid(points: &[P3]) -> P3 {
     let n = points.len().max(1) as f64;
     let mut c = [0.0; 3];

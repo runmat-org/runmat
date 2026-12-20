@@ -889,6 +889,9 @@ pub fn compile_json_in(
     let mut grid_texts: BTreeMap<String, Vec<GridPlane>> = BTreeMap::new();
     // Level marks on datums: their height (mm), which the compile prints as the mark's text.
     let mut level_texts: BTreeMap<String, f64> = BTreeMap::new();
+    // Linear dimensions on one line: the line's length (mm), which the compile prints as the
+    // dimension's text.
+    let mut line_texts: BTreeMap<String, f64> = BTreeMap::new();
     for a in &document.annotations {
         let Some(view) = document.views.iter().find(|v| v.name == a.view) else {
             continue;
@@ -1036,6 +1039,14 @@ pub fn compile_json_in(
             continue;
         };
         let display = models_of.first().copied().unwrap_or(display);
+        // A linear dimension on one line (a face the view shows edge-on): the line's two ends,
+        // and its length as the compile's text for it.
+        if let Some((ends, length)) = one_line(&a.kind, references, display, &hlr, &view.name) {
+            anchors.insert(a.id.clone(), json!(ends));
+            extents.insert(a.id.clone(), json!([null, null]));
+            line_texts.insert(a.id.clone(), length);
+            continue;
+        }
         let points: Option<Vec<[f64; 3]>> = references
             .iter()
             .zip(&models_of)
@@ -1143,6 +1154,25 @@ pub fn compile_json_in(
                     id.clone(),
                     Value::String(format!("EL. {}", units.elevation(*z))),
                 );
+            }
+            for (id, length) in &line_texts {
+                let reference = document.annotations.iter().any(|a| {
+                    a.id == *id
+                        && matches!(
+                            a.kind,
+                            runmat_cad::drawing::AnnotationKind::Dimension {
+                                reference: true,
+                                ..
+                            }
+                        )
+                });
+                let value = units.length(*length);
+                let text = if reference {
+                    format!("({value})")
+                } else {
+                    value
+                };
+                texts.insert(id.clone(), Value::String(text));
             }
         }
         o.insert(
@@ -1269,6 +1299,31 @@ fn cylinder_of(
     let lo = pts.iter().map(along).fold(f64::MAX, f64::min);
     let hi = pts.iter().map(along).fold(f64::MIN, f64::max);
     (lo <= hi).then(|| json!({ "axis": d, "radius": r, "span": [lo, hi] }))
+}
+
+/// A linear dimension with one reference, a planar face the view shows edge-on as a line: the
+/// line's two ends (mm) and its length, measured in the view's axes as the sheet draws it.
+fn one_line(
+    kind: &runmat_cad::drawing::AnnotationKind,
+    references: &[Reference],
+    display: &Value,
+    hlr: &serde_json::Map<String, Value>,
+    view: &str,
+) -> Option<([[f64; 3]; 2], f64)> {
+    let runmat_cad::drawing::AnnotationKind::Dimension {
+        style: runmat_cad::drawing::DimensionStyle::Linear,
+        pmi: None,
+        ..
+    } = kind
+    else {
+        return None;
+    };
+    let [reference] = references else {
+        return None;
+    };
+    let axes = &hlr.get(view)?["axes"];
+    let (u, v) = (values::vec3(&axes["u"])?, values::vec3(&axes["v"])?);
+    values::line_in_view(display, reference, u, v)
 }
 
 fn extent_of(display: &Value, reference: &runmat_cad::refs::reference::Reference) -> Value {

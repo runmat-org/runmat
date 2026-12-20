@@ -141,14 +141,17 @@ pub fn plan(ctx: &mut Ctx<'_>, views: &[ViewPlan]) -> Plans {
                 .collect()
         };
         let n = refs.len();
+        let anchors = &data["anchors"][&id];
+        // One line picked: the compile anchors the line's two ends, measured end to end.
+        let ends = style == "linear" && n == 1 && anchors.as_array().is_some_and(|a| a.len() == 2);
+        let m = if ends { 2 } else { n };
         let pairs: Vec<(usize, usize)> = match style {
-            "linear" | "ordinate" if n == 2 => vec![(0, 1)],
+            "linear" | "ordinate" if n == 2 || ends => vec![(0, 1)],
             "baseline" => (1..n).map(|k| (0, k)).collect(),
             "chain" => (1..n).map(|k| (k - 1, k)).collect(),
             "diameter" if side_on => vec![(0, 1)],
             _ => Vec::new(),
         };
-        let anchors = &data["anchors"][&id];
         let (mut points, mut corners): (Vec<Option<Xy>>, Vec<Option<Vec<Xy>>>) =
             match side_on_diameter(data, &id, v) {
                 Some(across) => (
@@ -156,10 +159,10 @@ pub fn plan(ctx: &mut Ctx<'_>, views: &[ViewPlan]) -> Plans {
                     vec![Some(across[0].to_vec()), Some(across[1].to_vec())],
                 ),
                 None => (
-                    (0..n)
+                    (0..m)
                         .map(|i| model_point(&anchors[i]).map(|c| v.model_local(c)))
                         .collect(),
-                    (0..n)
+                    (0..m)
                         .map(|i| corners_of(&data["extents"][&id][i], v))
                         .collect(),
                 ),
