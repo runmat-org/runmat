@@ -235,10 +235,12 @@ pub(super) fn infer_quantile(
         ));
     }
     for index in 0..request.arguments.len().min(2) {
-        if !real_numeric_or_unknown(&request.arguments[index]) {
+        let character_data =
+            index == 0 && matches!(request.arguments[index].kind, ValueKindFact::Character);
+        if !character_data && !real_numeric_or_unknown(&request.arguments[index]) {
             diagnostics.push(diagnostic(
                 "RM-CATALOG-ORDER-NUMERIC",
-                "Data and probabilities must be real numeric arrays",
+                "Expected real numeric or character data and real numeric probabilities",
                 index,
             ));
         }

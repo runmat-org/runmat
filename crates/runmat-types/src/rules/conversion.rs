@@ -10,6 +10,29 @@ use crate::{
 /// complex domain, and placement. It materializes a new value, so view and
 /// alias facts must not be copied from the source expression.
 pub fn infer_numeric_conversion(source: &ValueFact, target: NumericClass) -> FactInference {
+    // A categorical object wraps an array. The wrapper's scalar shape
+    // says nothing about how many codes the conversion will produce.
+    if let ValueKindFact::Object(object) = &source.kind {
+        if object
+            .runtime_class
+            .as_ref()
+            .is_some_and(|class| class.is(crate::standard::CATEGORICAL))
+        {
+            let mut codes = ValueFact::unknown(DynamicReason::RuntimeValue);
+            codes.kind = ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain: NumericDomain::Real,
+            });
+            codes.shape = object
+                .properties
+                .get("Codes")
+                .map(|value| value.shape.clone())
+                .unwrap_or(crate::ShapeFact::Unknown);
+            codes.storage = StorageFact::Dense;
+            codes.residency = crate::ResidencyFact::Host;
+            return infer_numeric_conversion(&codes, target);
+        }
+    }
     let half = target.integer_class().is_some()
         && matches!(&source.kind, ValueKindFact::Object(object)
             if object.runtime_class.as_ref().is_some_and(|class| class.is(crate::standard::HALF)));

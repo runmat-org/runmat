@@ -41,8 +41,10 @@ pub(super) fn infer(
         );
     };
     let cell_allowed = matches!(operation, Reorder::FlipUpDown);
-    let categorical = matches!(operation, Reorder::Flip)
-        && matches!(&source.kind,ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|c|c.is(standard::CATEGORICAL)));
+    let categorical = matches!(
+        operation,
+        Reorder::Flip | Reorder::FlipLeftRight | Reorder::FlipUpDown
+    ) && matches!(&source.kind,ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|c|c.is(standard::CATEGORICAL)));
     let supported = source.storage != StorageFact::Sparse
         && (matches!(
             source.kind,

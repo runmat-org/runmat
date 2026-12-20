@@ -46,6 +46,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 })
             }
         }
+        ValueKindFact::Character => ValueKindFact::Numeric(NumericFact {
+            class: NumericClass::Double,
+            domain: NumericDomain::Real,
+        }),
         ValueKindFact::Logical => {
             if fact.shape.element_count() == Some(0) {
                 ValueKindFact::Unknown
