@@ -314,6 +314,7 @@ pub struct AxesMetadata {
     pub hidden_line_removal: bool,
     pub box_enabled: bool,
     pub axis_equal: bool,
+    pub square_plot_box: bool,
     pub data_aspect_ratio: [f64; 3],
     pub data_aspect_ratio_mode: String,
     pub legend_enabled: bool,
@@ -723,6 +724,7 @@ impl Figure {
             hidden_line_removal: true,
             box_enabled: true,
             axis_equal: false,
+            square_plot_box: false,
             data_aspect_ratio: [1.0, 1.0, 1.0],
             data_aspect_ratio_mode: "auto".into(),
             // As in MATLAB, a legend is shown only once `legend` is called.
@@ -2262,9 +2264,15 @@ impl Figure {
         self.set_axes_axis_equal(self.active_axes_index, enabled);
         self.dirty = true;
     }
+    pub fn set_square_plot_box(&mut self, axes_index: usize) {
+        self.set_axes_axis_equal(axes_index, false);
+        self.axes_metadata[axes_index].square_plot_box = true;
+    }
+
     pub fn set_axes_axis_equal(&mut self, axes_index: usize, enabled: bool) {
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.square_plot_box = false;
             meta.axis_equal = enabled;
             meta.data_aspect_ratio_mode = if enabled { "manual" } else { "auto" }.into();
             if enabled {
@@ -2286,6 +2294,7 @@ impl Figure {
     ) {
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.square_plot_box = false;
             meta.data_aspect_ratio = ratio;
             meta.data_aspect_ratio_mode = mode.into();
             meta.axis_equal = meta.data_aspect_ratio_mode == "manual" && ratio == [1.0, 1.0, 1.0];
@@ -5208,9 +5217,15 @@ mod tests {
         assert!(right.minor_grid_explicit);
         assert!(!right.box_enabled);
         assert!(right.axis_equal);
+        assert!(!right.square_plot_box);
         assert!(right.colorbar_enabled);
         assert_eq!(format!("{:?}", right.colormap), "Hot");
         assert_eq!(right.color_limits, Some((0.0, 10.0)));
+        figure.set_square_plot_box(1);
+        let right = figure.axes_metadata(1).unwrap();
+        assert!(right.square_plot_box && !right.axis_equal);
+        assert_eq!(right.x_limits, Some((1.0, 2.0)));
+        assert!(!figure.axes_metadata(0).unwrap().square_plot_box);
     }
 
     #[test]

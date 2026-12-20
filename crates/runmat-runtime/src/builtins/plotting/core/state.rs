@@ -2203,12 +2203,24 @@ pub fn toggle_box() -> bool {
 }
 
 pub fn set_axis_equal(enabled: bool) {
+    set_axis_geometry(enabled, false);
+}
+
+pub fn set_axis_square() {
+    set_axis_geometry(false, true);
+}
+
+fn set_axis_geometry(enabled: bool, square: bool) {
     let (handle, figure_clone) = {
         let mut reg = registry();
         let handle = reg.current;
         let state = get_state_mut(&mut reg, handle);
         let axes = state.active_axes;
-        state.figure.set_axes_axis_equal(axes, enabled);
+        if square {
+            state.figure.set_square_plot_box(axes);
+        } else {
+            state.figure.set_axes_axis_equal(axes, enabled);
+        }
         state.revision = state.revision.wrapping_add(1);
         (handle, state.figure.clone())
     };

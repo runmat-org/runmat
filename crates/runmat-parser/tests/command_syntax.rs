@@ -431,6 +431,7 @@ fn axis_command_modes_rewrite_to_string_args() {
         "axis manual",
         "axis tight",
         "axis equal",
+        "axis square;",
         "axis image",
         "axis ij",
         "axis xy",
@@ -439,10 +440,11 @@ fn axis_command_modes_rewrite_to_string_args() {
     ] {
         let program = parse_with_options(src, ParserOptions::new(CompatMode::Matlab)).unwrap();
         match &program.body[0] {
-            Stmt::ExprStmt(Expr::CommandCall(name, args, _), false, _) => {
+            Stmt::ExprStmt(Expr::CommandCall(name, args, _), suppressed, _) => {
+                assert_eq!(*suppressed, src.ends_with(';'));
                 assert_eq!(name, "axis");
                 assert_eq!(args.len(), 1);
-                let expected = src.split_whitespace().nth(1).unwrap();
+                let expected = src.trim_end_matches(';').split_whitespace().nth(1).unwrap();
                 assert!(matches!(&args[0], Expr::String(s, _) if s.trim_matches('"') == expected));
             }
             _ => panic!("expected {src} command form"),

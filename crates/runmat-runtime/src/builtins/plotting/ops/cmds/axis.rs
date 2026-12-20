@@ -127,6 +127,10 @@ pub fn axis_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
         return Err(axis_invalid_argument());
     };
     match mode.trim() {
+        "square" => {
+            crate::builtins::plotting::state::set_axis_square();
+            Ok(Value::Bool(true))
+        }
         "equal" => {
             set_axis_equal(true);
             Ok(Value::Bool(true))

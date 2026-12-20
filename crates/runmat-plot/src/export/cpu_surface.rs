@@ -1765,7 +1765,10 @@ pub async fn render_figure_rgba_bytes(
                 meta.and_then(|m| m.x_tick_label_rotation).unwrap_or(0.0),
                 meta.and_then(|m| m.y_tick_label_rotation).unwrap_or(0.0),
             );
-            if !has_3d && figure.axes_kind(axes_index) == AxesKind::Polar {
+            if !has_3d
+                && (figure.axes_kind(axes_index) == AxesKind::Polar
+                    || meta.is_some_and(|m| m.square_plot_box))
+            {
                 rect = square_plot_rect(rect);
             }
             (rect.2.max(1), rect.3.max(1))
@@ -1785,7 +1788,10 @@ pub async fn render_figure_rgba_bytes(
             meta.and_then(|m| m.x_tick_label_rotation).unwrap_or(0.0),
             meta.and_then(|m| m.y_tick_label_rotation).unwrap_or(0.0),
         );
-        if !has_3d && figure.axes_kind(axes_index) == AxesKind::Polar {
+        if !has_3d
+            && (figure.axes_kind(axes_index) == AxesKind::Polar
+                || meta.is_some_and(|m| m.square_plot_box))
+        {
             plot_rect = square_plot_rect(plot_rect);
         }
         let bounds_2d = choose_axes_bounds(&figure, axes_index, prepared.bounds[axes_index]);

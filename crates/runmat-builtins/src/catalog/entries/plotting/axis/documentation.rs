@@ -14,6 +14,7 @@ BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
 "Automatic color endpoints use the scalar surface and scaled-image data governed by axes color limits. Direct-indexed and true-color images do not contribute. Scatter and mesh retain their separate color policies, and contour colors are already encoded in their vertices. Resident surfaces use retained range metadata; unavailable metadata produces an error before changing limits rather than downloading plot data.",
 "Limit vectors accept all eight integer classes. Authoritative integer storage is validated before one deliberate conversion into host double graphics state, and later limit queries return double.",
 "`axis('on')`, `axis('off')`, logical scalars, and numeric zero or one control axes visibility. Numeric visibility accepts all eight integer classes.",
+"`axis square` makes the 2-D plot box square without changing the data limits.",
 "`axis equal` enables equal aspect behavior on the current axes.",
 "`axis image` enables equal aspect behavior and returns limits to data-fitted bounds, matching MATLAB's `axis equal` plus `axis tight` behavior.",
 "`axis auto` clears explicit limits and returns to automatic fitting.",

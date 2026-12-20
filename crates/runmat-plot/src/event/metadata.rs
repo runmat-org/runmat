@@ -265,6 +265,8 @@ impl From<SerializedLegendStyle> for LegendStyle {
 #[serde(rename_all = "camelCase")]
 pub struct SerializedAxesMetadata {
     #[serde(default, skip_serializing_if = "is_false")]
+    pub square_plot_box: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub retired: bool,
     #[serde(default, skip_serializing_if = "AxesPresentation::is_plot")]
     pub presentation: AxesPresentation,
