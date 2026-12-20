@@ -241,3 +241,141 @@ pub(in super::super) const ENTRIES_ENTRY: BuiltinCatalogEntry = super::super::en
     false,
     &[],
 );
+
+fn configuration_inference(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = vec![];
+    let outputs = if entry.identity.name == "configureDictionary" {
+        if request.arguments.len() != 2 {
+            diagnostics.push(argument_error(
+                "RM-OBJECT-FUNCTION-ARITY",
+                "configureDictionary requires key and value types",
+                0,
+            ));
+        }
+        vec![ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(standard::DICTIONARY.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        )]
+    } else {
+        diagnostics = receiver_diagnostics(request, standard::DICTIONARY, 1..=1);
+        if entry.identity.name == "dictionary.types" {
+            vec![
+                ValueFact::proven(
+                    ValueKindFact::String,
+                    ShapeFact::Scalar,
+                    StorageFact::Scalar
+                );
+                2
+            ]
+        } else {
+            vec![ValueFact::proven(
+                ValueKindFact::Logical,
+                ShapeFact::Scalar,
+                StorageFact::Scalar,
+            )]
+        }
+    };
+    crate::catalog::inference::finish_fixed_outputs(entry, request, outputs, diagnostics)
+}
+
+pub(in super::super) const CONFIGURE_ENTRY: BuiltinCatalogEntry = super::super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "configureDictionary",
+    BuiltinDocumentation {
+        title: Some("configureDictionary"),
+        slug: Some("configureDictionary"),
+        summary: "Create an empty dictionary with specified key and value types.",
+        description:
+            "Numeric, logical, string and cell types are supported. The char type selects string.",
+        keywords: &["dictionary", "configureDictionary"],
+        related: &["dictionary"],
+        sections: &[],
+        examples: &[example(
+            "dictionary-configure",
+            "Create an empty dictionary with specified key and value types.",
+            r#"d=configureDictionary("string","double");"#,
+            r#"assert(numEntries(d)==0 && isConfigured(d));"#,
+        )],
+        links: &[
+            link(
+                "MathWorks configureDictionary reference",
+                "https://www.mathworks.com/help/matlab/ref/dictionary.configuredictionary.html",
+            ),
+            IMPLEMENTATION,
+        ],
+        ..KEYS_DOCUMENTATION
+    },
+    &BuiltinDescriptor {
+        completion_policy: BuiltinCompletionPolicy::Public,
+        ..descriptor(&[BuiltinSignatureDescriptor {
+            label: "d = configureDictionary(keyType,valueType)",
+            inputs: &[
+                param("keyType", "Key class name."),
+                param("valueType", "Value class name."),
+            ],
+            outputs: &[D],
+        }])
+    },
+    configuration_inference,
+    false,
+    &[],
+);
+
+pub(in super::super) const CONFIGURED_ENTRY: BuiltinCatalogEntry = super::super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "dictionary.isConfigured",
+    BuiltinDocumentation {
+        title: Some("dictionary.isConfigured"),
+        slug: Some("dictionary.isConfigured"),
+        summary: "Check whether a dictionary has assigned key and value types.",
+        description: "An empty dictionary may still have assigned types.",
+        keywords: &["dictionary", "dictionary.isConfigured"],
+        related: &["dictionary"],
+        sections: &[],
+        examples: &[example(
+            "dictionary-configured",
+            "Check whether a dictionary has assigned key and value types.",
+            r#"d=configureDictionary("string","double");"#,
+            r#"assert(isConfigured(d) && ~isConfigured(dictionary()));"#,
+        )],
+        links: &[
+            link(
+                "MathWorks dictionary.isConfigured reference",
+                "https://www.mathworks.com/help/matlab/ref/dictionary.isconfigured.html",
+            ),
+            IMPLEMENTATION,
+        ],
+        ..KEYS_DOCUMENTATION
+    },
+    &BuiltinDescriptor {
+        completion_policy: BuiltinCompletionPolicy::MethodOnly,
+        ..descriptor(&[BuiltinSignatureDescriptor {
+            label: "tf = isConfigured(d)",
+            inputs: &[D],
+            outputs: &[TF],
+        }])
+    },
+    configuration_inference,
+    false,
+    &[],
+);
+
+pub(in super::super) const TYPES_ENTRY:BuiltinCatalogEntry=super::super::entry(
+    BuiltinCatalogProvenance::new(file!(),module_path!()),"dictionary.types",
+    BuiltinDocumentation{
+        title:Some("dictionary.types"),slug:Some("dictionary.types"),summary:"Return the key and value types of a dictionary.",description:"Request one output for the key type. An unconfigured dictionary returns missing strings.",
+        keywords:&["dictionary","dictionary.types"],related:&["dictionary"],
+        sections:&[],examples:&[example("dictionary-types","Return the key and value types of a dictionary.",r#"d=configureDictionary("string","double");"#,r#"[k,v]=types(d); assert(k=="string" && v=="double");"#)],
+        links:&[link("MathWorks dictionary.types reference","https://www.mathworks.com/help/matlab/ref/dictionary.types.html"),IMPLEMENTATION],
+        ..KEYS_DOCUMENTATION
+    },
+    &BuiltinDescriptor{completion_policy:BuiltinCompletionPolicy::MethodOnly,..descriptor(&[BuiltinSignatureDescriptor{label:"[keyType,valueType] = types(d)",inputs:&[D],outputs:&[param("keyType","Key class name."),param("valueType","Value class name.")]}])},
+    configuration_inference,false,&[]
+);

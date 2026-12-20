@@ -91,7 +91,18 @@ pub(in crate::builtins::table) fn dictionary_from_args(
         .collect::<BuiltinResult<Vec<_>>>()?;
     let count = keys.len();
     let mut object =
-        runmat_value::UnboundedObjectBuilder::with_property_capacity(DICTIONARY_CLASS, 2);
+        runmat_value::UnboundedObjectBuilder::with_property_capacity(DICTIONARY_CLASS, 4);
+    if args.len() >= 2 {
+        for (field, value) in [
+            ("KeyPrototype", keys.first().unwrap_or(&args[0])),
+            ("ValuePrototype", values.first().unwrap_or(&args[1])),
+        ] {
+            let name = crate::builtins::introspection::class_identity::class_name_for_value(value);
+            if let Some(prototype) = dictionary_prototype(&name)? {
+                object.insert(field.to_string(), prototype);
+            }
+        }
+    }
     object.insert(
         "Keys".to_string(),
         Value::Cell(CellArray::new(keys, 1, count).map_err(invalid_variable)?),
@@ -100,6 +111,51 @@ pub(in crate::builtins::table) fn dictionary_from_args(
         "Values".to_string(),
         Value::Cell(CellArray::new(values, 1, count).map_err(invalid_variable)?),
     );
+    Ok(Value::Object(object.finish()))
+}
+
+// Only store neutral scalar prototypes. Holding the first key or value here
+// would keep its payload alive after removal.
+fn dictionary_prototype(name: &str) -> BuiltinResult<Option<Value>> {
+    use runmat_value::{IntValue, Tensor};
+    Ok(Some(match name {
+        "string" | "char" => Value::String(String::new().into()),
+        "double" => Value::Num(0.),
+        "single" => {
+            Value::Tensor(Tensor::from_f32(vec![0.], vec![1, 1]).map_err(invalid_variable)?)
+        }
+        "logical" => Value::Bool(false),
+        "cell" => Value::Cell(CellArray::new(vec![], 0, 0).map_err(invalid_variable)?),
+        "int8" => Value::Int(IntValue::I8(0)),
+        "int16" => Value::Int(IntValue::I16(0)),
+        "int32" => Value::Int(IntValue::I32(0)),
+        "int64" => Value::Int(IntValue::I64(0)),
+        "uint8" => Value::Int(IntValue::U8(0)),
+        "uint16" => Value::Int(IntValue::U16(0)),
+        "uint32" => Value::Int(IntValue::U32(0)),
+        "uint64" => Value::Int(IntValue::U64(0)),
+        _ => return Ok(None),
+    }))
+}
+
+pub(in crate::builtins::table) fn configured_dictionary(
+    key: &str,
+    value: &str,
+) -> BuiltinResult<Value> {
+    let mut object =
+        runmat_value::UnboundedObjectBuilder::with_property_capacity(DICTIONARY_CLASS, 4);
+    for (field, name) in [("KeyPrototype", key), ("ValuePrototype", value)] {
+        let prototype = dictionary_prototype(name)?.ok_or_else(|| {
+            invalid_argument(format!("configureDictionary: unsupported type {name}"))
+        })?;
+        object.insert(field.to_string(), prototype);
+    }
+    for field in ["Keys", "Values"] {
+        object.insert(
+            field.to_string(),
+            Value::Cell(CellArray::new(vec![], 0, 0).map_err(invalid_variable)?),
+        );
+    }
     Ok(Value::Object(object.finish()))
 }
 

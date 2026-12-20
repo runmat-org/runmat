@@ -246,3 +246,60 @@ pub(crate) async fn dictionary_entries(
     };
     rooted(runtime, result)
 }
+
+#[runtime_builtin(
+    name = "configureDictionary",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn configure_dictionary(key: Value, value: Value) -> BuiltinResult<Value> {
+    use crate::builtins::table::parsing::scalar_text;
+    let k = scalar_text(&key, "configureDictionary")?;
+    let v = scalar_text(&value, "configureDictionary")?;
+    crate::builtins::table::containers::configured_dictionary(&k, &v)
+}
+
+#[runtime_builtin(
+    name = "dictionary.isConfigured",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn dictionary_is_configured(dictionary: Value) -> BuiltinResult<Value> {
+    let object = into_dictionary_object(dictionary, "isConfigured")?;
+    Ok(Value::Bool(
+        object.property("KeyPrototype").is_some() || dictionary_entry_count(&object)? != 0,
+    ))
+}
+
+#[runtime_builtin(
+    name = "dictionary.types",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn dictionary_types(dictionary: Value) -> BuiltinResult<Value> {
+    let object = into_dictionary_object(dictionary, "types")?;
+    let class = |field: &str, prop: &str| -> BuiltinResult<Value> {
+        Ok(Value::String(
+            match dictionary_cells(&object, field)?
+                .data()
+                .first()
+                .or_else(|| object.property(prop))
+            {
+                Some(v) => {
+                    crate::builtins::introspection::class_identity::class_name_for_value(v).into()
+                }
+                None => runmat_value::StringElement::Missing,
+            },
+        ))
+    };
+    let key = class("Keys", "KeyPrototype")?;
+    match crate::output_count::current_output_count().unwrap_or(1) {
+        0 => Ok(Value::output_list(vec![])),
+        1 => Ok(key),
+        2 => Ok(Value::output_list(vec![
+            key,
+            class("Values", "ValuePrototype")?,
+        ])),
+        _ => Err(invalid_argument("types: expected at most two outputs")),
+    }
+}

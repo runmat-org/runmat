@@ -44,7 +44,11 @@ pub(super) fn lookup(
     if keys.data().len() != values.data().len() {
         return Err(invalid_variable("dictionary: key/value storage diverged"));
     }
-    let prototype = keys.data().first().map(Element::Borrowed);
+    let prototype = keys
+        .data()
+        .first()
+        .or_else(|| object.property("KeyPrototype"))
+        .map(Element::Borrowed);
     let mut indices = Indices::new(runtime, count)?;
     for index in 0..count {
         indices.check()?;
@@ -74,8 +78,13 @@ pub(super) fn lookup(
         if element_count(value) != 1 {
             return Err(invalid_argument("lookup: FallbackValue must be scalar"));
         }
-        let normalized =
-            element_at(value, 0)?.normalize(values.data().first().map(Element::Borrowed))?;
+        let normalized = element_at(value, 0)?.normalize(
+            values
+                .data()
+                .first()
+                .or_else(|| object.property("ValuePrototype"))
+                .map(Element::Borrowed),
+        )?;
         let work = Work::new(runtime, 0, normalized.retained_bytes(runtime)?)?;
         let value = work.construct(|permit| normalized.materialize(runtime, permit))?;
         Some(rooted(runtime, value)?)
@@ -114,7 +123,11 @@ pub(super) fn contains(
     let count = query.count()?;
     let shape = query.shape(count)?;
     let keys = dictionary_cells(object, "Keys")?;
-    let prototype = keys.data().first().map(Element::Borrowed);
+    let prototype = keys
+        .data()
+        .first()
+        .or_else(|| object.property("KeyPrototype"))
+        .map(Element::Borrowed);
     let mut flags = Vec::with_capacity(count);
     for index in 0..count {
         let key = query.at(index)?.normalize(prototype)?;

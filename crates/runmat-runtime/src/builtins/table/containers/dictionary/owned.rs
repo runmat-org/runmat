@@ -54,8 +54,16 @@ pub(super) fn assign(
         plan.as_mut_slice()[index] = index;
         plan.as_mut_slice()[capacity + index] = UNCHANGED;
     }
-    let key_class = keys.data().first().map(Element::Borrowed);
-    let value_class = values.data().first().map(Element::Borrowed);
+    let key_class = keys
+        .data()
+        .first()
+        .or_else(|| object.property("KeyPrototype"))
+        .map(Element::Borrowed);
+    let value_class = values
+        .data()
+        .first()
+        .or_else(|| object.property("ValuePrototype"))
+        .map(Element::Borrowed);
     let query_key = |index| query.at(index)?.normalize(key_class);
     let rhs_value =
         |index| element_at(&rhs, if rhs_count == 1 { 0 } else { index })?.normalize(value_class);

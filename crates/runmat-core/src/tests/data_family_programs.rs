@@ -1533,6 +1533,13 @@ assert(isempty(f), msg);"#;
 /// Round 22: dictionary keys/isKey/numEntries and categorical isundefined
 /// called as functions (MATLAB dictionary and categorical object functions).
 pub(crate) const ROUND_TWENTY_TWO_FORMS: &str = r#"f = {};
+cfg = configureDictionary("char","int32");
+[kt, vt] = types(cfg);
+if isConfigured(dictionary()) || ~isConfigured(cfg) || kt ~= "string" || vt ~= "int32", f{end+1} = 'dictionary types'; end
+cfg = insert(cfg,"a",3);
+cfg = remove(cfg,"a");
+cfg = insert(cfg,"b",4);
+if ~isa(lookup(cfg,"b"),'int32') || lookup(cfg,"b") ~= 4, f{end+1} = 'configured insert after remove'; end
 d = dictionary(["Unicycle" "Bicycle" "Tricycle"], [1 2 3]);
 k = keys(d);
 if ~isstring(k) || ~isequal(k, ["Unicycle"; "Bicycle"; "Tricycle"]), f{end+1} = 'keys string column'; end
