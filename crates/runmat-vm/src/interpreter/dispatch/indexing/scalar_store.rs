@@ -63,6 +63,7 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
+            let base = index_value::normalize_complex_base(Some(runtime), base)?;
             let base = if delete {
                 base
             } else {

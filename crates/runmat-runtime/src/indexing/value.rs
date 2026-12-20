@@ -43,6 +43,7 @@ pub fn shape_borrowed(
         | Value::Struct(_)
         | Value::Object(_)
         | Value::HandleObject(_)
+        | Value::Complex(..)
         | Value::Num(_)
         | Value::Int(_)
         | Value::Bool(_)
@@ -78,6 +79,30 @@ pub fn numeric_scalar_tensor_in_context(
     })
 }
 
+/// Give a complex scalar the same allocation and indexing semantics as a
+/// one-element complex array. Leave other bases in their native storage.
+pub fn normalize_complex_base(
+    context: Option<&crate::context::RuntimeContext>,
+    value: Value,
+) -> Result<Value, RuntimeError> {
+    let Value::Complex(re, im) = value else {
+        return Ok(value);
+    };
+    super::read_slice::payload::output::complex(
+        context,
+        runmat_value::NumericDType::F64,
+        &[1, 1],
+        |output| {
+            output.set(
+                0,
+                runmat_value::NumericScalar::F64(re),
+                runmat_value::NumericScalar::F64(im),
+            )
+        },
+    )
+    .map(Value::ComplexTensor)
+}
+
 pub fn read_with_plan(value: Value, plan: &IndexPlan) -> Result<Value, RuntimeError> {
     let context = crate::context::legacy::active();
     read_with_plan_in_context(context.as_ref(), value, plan)
@@ -88,7 +113,7 @@ pub fn read_with_plan_in_context(
     value: Value,
     plan: &IndexPlan,
 ) -> Result<Value, RuntimeError> {
-    match value {
+    match normalize_complex_base(context, value)? {
         Value::Tensor(value) => {
             super::read_slice::read_tensor_slice_from_plan_in_context(context, &value, plan)
         }
@@ -145,7 +170,7 @@ pub async fn assign_with_plan_in_context(
     // Nested fields reach this path with the placeholder allocated before
     // the RHS was available. Match direct indexed assignment at writeback.
     let value = super::object::empty_receiver_for_object_rhs(context, value, &rhs)?;
-    match value {
+    match normalize_complex_base(context, value)? {
         Value::Tensor(value) => {
             super::write_slice::assign_tensor_with_plan_in_context(context, value, plan, &rhs).await
         }
@@ -192,7 +217,7 @@ pub async fn mutate_with_plan(
     if mutation != runmat_types::PlaceMutationKind::Delete {
         return assign_with_plan_in_context(context, value, plan, rhs).await;
     }
-    match value {
+    match normalize_complex_base(context, value)? {
         value @ (Value::Num(_) | Value::Int(_)) => {
             super::write_slice::delete_tensor_with_plan(numeric_scalar_tensor(value)?, plan, &rhs)
         }

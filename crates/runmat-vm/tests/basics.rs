@@ -68,7 +68,9 @@ fn linear_numeric_vector_indexing_preserves_vector_source_orientation() {
 
 #[test]
 fn real_numeric_tensor_rhs_assigns_into_complex_slice() {
-    let source = "w = complex(zeros(4,2)); w(2:3,1) = [5;6]; s = complex(single(zeros(2,1))); s(1:2) = single([3;4]); ok = real(w(2,1))==5 && real(w(3,1))==6 && imag(w(2,1))==0 && imag(w(3,1))==0 && real(s(1))==3 && real(s(2))==4 && imag(s(1))==0;";
+    let source = "z=1+2i; assert(z(1)==z && z(:)==z && z(end)==z && z(1,1)==z);
+    z(2)=1; assert(isequal(z,[1+2i,1])); z(1)=[]; assert(numel(z)==1 && z(1)==1);
+    w = complex(zeros(4,2)); w(2:3,1) = [5;6]; s = complex(single(zeros(2,1))); s(1:2) = single([3;4]); ok = real(w(2,1))==5 && real(w(3,1))==6 && imag(w(2,1))==0 && imag(w(3,1))==0 && real(s(1))==3 && real(s(2))==4 && imag(s(1))==0;";
     let bytecode = compile_source(source).expect("compile complex RHS fixture");
     let ok_slot = bytecode
         .var_names

@@ -42,20 +42,22 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
-            let base = match base {
-                value @ (Value::Num(_) | Value::Int(_)) => Value::Tensor(
-                    runmat_runtime::indexing::value::numeric_scalar_tensor_in_context(
+            let base =
+                match runmat_runtime::indexing::value::normalize_complex_base(Some(runtime), base)?
+                {
+                    value @ (Value::Num(_) | Value::Int(_)) => Value::Tensor(
+                        runmat_runtime::indexing::value::numeric_scalar_tensor_in_context(
+                            Some(runtime),
+                            value,
+                        )?,
+                    ),
+                    other if delete => other,
+                    other => runmat_runtime::indexing::object::empty_receiver_for_object_rhs(
                         Some(runtime),
-                        value,
+                        other,
+                        &rhs,
                     )?,
-                ),
-                other if delete => other,
-                other => runmat_runtime::indexing::object::empty_receiver_for_object_rhs(
-                    Some(runtime),
-                    other,
-                    &rhs,
-                )?,
-            };
+                };
             match base {
                 base @ (Value::Object(_) | Value::ObjectArray(_) | Value::HandleObject(_)) => {
                     let resolution =
