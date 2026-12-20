@@ -1117,6 +1117,42 @@ fn cat_string_arrays(dim_zero: usize, values: BuiltinArguments) -> BuiltinResult
     Ok(Value::StringArray(array))
 }
 
+/// Horizontal and vertical concatenation return a 0-by-0 cell array
+/// when every input is empty and the other dimensions disagree.
+/// Compatible empty shapes still need the normal concatenation geometry.
+pub(super) fn incompatible_empty_cells(
+    values: crate::call::FunctionArgumentView<'_>,
+    axis: usize,
+) -> BuiltinResult<Option<Value>> {
+    let Some(Value::Cell(first)) = values.get(0) else {
+        return Ok(None);
+    };
+    if !first.shape().contains(&0) {
+        return Ok(None);
+    }
+    let mut incompatible = false;
+    for value in values.iter().skip(1) {
+        let Value::Cell(cell) = value else {
+            return Ok(None);
+        };
+        if !cell.shape().contains(&0) {
+            return Ok(None);
+        }
+        incompatible |= (0..first.shape().len().max(cell.shape().len())).any(|i| {
+            i != axis
+                && first.shape().get(i).copied().unwrap_or(1)
+                    != cell.shape().get(i).copied().unwrap_or(1)
+        });
+    }
+    if incompatible {
+        return CellArray::new(Vec::new(), 0, 0)
+            .map(Value::Cell)
+            .map(Some)
+            .map_err(cat_err);
+    }
+    Ok(None)
+}
+
 fn cat_cell_arrays(dim_zero: usize, values: BuiltinArguments) -> BuiltinResult<Value> {
     let mut shapes = Vec::with_capacity(values.len());
     let mut buffers = Vec::with_capacity(values.len());

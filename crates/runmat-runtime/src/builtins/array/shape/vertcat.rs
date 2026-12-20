@@ -62,6 +62,9 @@ async fn vertcat_builtin(
         );
     }
 
+    if let Some(empty) = super::cat::incompatible_empty_cells(args.view(), 0)? {
+        return crate::execution::RootedValue::in_optional_context(empty, context.as_ref());
+    }
     let prefix = crate::execution::RootedValue::in_optional_context(
         Value::Int(IntValue::I32(1)),
         context.as_ref(),
@@ -168,6 +171,17 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn true_empty_operand_is_neutral_for_dynamic_growth() {
+        let cells = |m, n| Value::Cell(runmat_value::CellArray::new(Vec::new(), m, n).unwrap());
+        for (a, b, expected) in [
+            ((0, 1), (0, 0), (0, 0)),
+            ((0, 0), (0, 1), (0, 0)),
+            ((1, 0), (2, 0), (3, 0)),
+            ((0, 1), (0, 1), (0, 1)),
+        ] {
+            let out = vertcat_builtin(vec![cells(a.0, a.1), cells(b.0, b.1)]).unwrap();
+            assert_eq!(out.value(), &cells(expected.0, expected.1));
+        }
+
         let empty = Tensor::new(Vec::new(), vec![0, 0]).expect("empty");
         let result = vertcat_builtin(vec![Value::Tensor(empty), Value::Num(2.0)]).expect("vertcat");
         assert_eq!(result.value(), &Value::Num(2.0));

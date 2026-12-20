@@ -64,6 +64,9 @@ async fn horzcat_builtin(
         );
     }
 
+    if let Some(empty) = super::cat::incompatible_empty_cells(args.view(), 1)? {
+        return crate::execution::RootedValue::in_optional_context(empty, context.as_ref());
+    }
     let prefix = crate::execution::RootedValue::in_optional_context(
         Value::Int(IntValue::I32(2)),
         context.as_ref(),
