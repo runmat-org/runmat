@@ -512,15 +512,17 @@ fn structural_static_step_documentation_example_runs_and_publishes_fields() {
     // 1 m thickness itself left no cell able to span the wall and meshed to (360, 1278, 528),
     // 9.766e-10 m peak displacement. Before e7484361c9 a face with a reversed use
     // (left_support, sense .F.) had its material sides inside out, the x faces did not oppose,
-    // and the boxes meshed to (238, 582, 464) with peak displacement 6.1 % low. This mesh gives
-    // 9.709e-10 m, within 3.8 % of a 0.2 m reference mesh (9,104 nodes, 1.0094e-9 m).
+    // and the boxes meshed to (238, 582, 464) with peak displacement 6.1 % low. Shape repair's
+    // 5 degree Euclidean dihedral floor (5b49bc8633) repairs the slivers the metric Jacobian
+    // admitted, which moved the mesh from (343, 1251, 498) at 9.709e-10 m. This mesh gives
+    // 9.734e-10 m, within 3.6 % of a 0.2 m reference mesh (9,104 nodes, 1.0094e-9 m).
     assert_eq!(
         (
             mesh.topology.nodes.len(),
             mesh.topology.volume_elements.len(),
             mesh.topology.boundary_faces.len()
         ),
-        (343, 1251, 498)
+        (349, 1255, 498)
     );
 
     let model: AnalysisModel =
