@@ -208,6 +208,9 @@ fn plot_accepts_multiseries_linespec_source_forms() {
         y = [1 2 3]; \
         figure; \
         plot(x, y, 'r', x, y + 1, 'b', x, -y, 'b'); \
+        t = datetime(2024,1,1) + seconds([0 1 3]); \
+        plot(t, y, 'r', t, -y, 'b'); \
+        assert(numel(xticks()) == 3 && numel(xticklabels()) == 3); \
         out = 1;";
     execute_source(input).expect("execute multiseries LineSpec plot script");
 }

@@ -179,6 +179,7 @@ pub(super) async fn plot_handles_with_runtime(
             "expected data after axes handle",
         ));
     }
+    let (args, time_ticks) = datetime_axes(args, runtime)?;
     let (mut series_plans, line_style_order) =
         parse_series_specs(args, runtime).map_err(map_plot_invalid_argument)?;
     let target = PreparedPlotTarget::prepare(prepared.resolve(BUILTIN_NAME)?, explicit)
@@ -302,6 +303,14 @@ pub(super) async fn plot_handles_with_runtime(
             let plot_index = figure.add_line_plot_on_axes(plot, axes_index);
             plot_index_slot.borrow_mut().push((axes_index, plot_index));
         }
+        if let Some((ticks, labels)) = time_ticks {
+            figure.set_axes_single_axis_ticks(axes_index, true, ticks);
+            let _ = figure.replace_live_axis_tick_labels(
+                axes_index,
+                runmat_plot::plots::figure::AxisTickDimension::X,
+                labels.into(),
+            );
+        }
         if !hold_enabled {
             // Rendering cleared the axes and reset the color order; resume it after these series.
             continue_line_color_cycle_after(axes_index, total);
@@ -393,6 +402,92 @@ pub(super) fn build_line_plot_from_numeric_data_for_builtin(
         plot.set_visible(visible);
     }
     Ok(plot)
+}
+
+type TimeTicks = (Vec<f64>, Vec<String>);
+
+// Relative seconds retain sub-day spacing when line geometry is converted
+// to single precision. Format only the sampled ticks, in the input zone.
+fn datetime_axes(
+    args: crate::call::BuiltinArguments,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<(crate::call::BuiltinArguments, Option<TimeTicks>)> {
+    use crate::builtins::{common::tensor, datetime};
+    use runmat_value::zoned_datetime::{elapsed_civil_days, ZonedArray};
+    if !args.first().is_some_and(datetime::is_datetime_object) {
+        return Ok((args, None));
+    }
+    if !args.get(1).is_some_and(is_numeric_value) {
+        return Err(plot_err("expected numeric Y data after datetime X values"));
+    }
+    let mut inputs = args.iter().cloned().collect::<Vec<_>>();
+    let mut ticks = Vec::new();
+    let mut civil_origin = None;
+    let mut instant_origin = None;
+    let mut axis_is_zoned = None;
+    for input in &mut inputs {
+        if !datetime::is_datetime_object(input) {
+            continue;
+        }
+        let Value::Object(object) = &*input else {
+            unreachable!()
+        };
+        let zone = ZonedArray::from_object(object).map_err(plot_err)?;
+        if axis_is_zoned
+            .replace(zone.is_some())
+            .is_some_and(|z| z != zone.is_some())
+        {
+            return Err(plot_err(
+                "cannot combine zoned and unzoned dates on one axis",
+            ));
+        }
+        let (data, shape) = if let Some(array) = zone {
+            let mut data = Vec::with_capacity(array.len());
+            for i in 0..array.len() {
+                let seconds = match array.at(i).map_err(plot_err)? {
+                    None => f64::NAN,
+                    Some(time) => {
+                        let (s, n) = time.parts();
+                        let ns = i128::from(s) * 1_000_000_000 + i128::from(n);
+                        (ns - *instant_origin.get_or_insert(ns)) as f64 / 1e9
+                    }
+                };
+                data.push(seconds);
+            }
+            (data, array.shape().to_vec())
+        } else {
+            let serials = datetime::serials_from_datetime_value(input)?;
+            let data = tensor::tensor_values_f64_cow(&serials)
+                .iter()
+                .map(|&s| {
+                    if s.is_finite() {
+                        elapsed_civil_days(s, *civil_origin.get_or_insert(s)) * 86400.
+                    } else {
+                        f64::NAN
+                    }
+                })
+                .collect();
+            (data, serials.shape().to_vec())
+        };
+        let view = datetime::DatetimeTextView::new(input, runtime)?
+            .ok_or_else(|| plot_err("expected datetime values"))?;
+        let count = data.len().min(6);
+        for k in 0..count {
+            let i = k * (data.len() - 1) / (count - 1).max(1);
+            if data[i].is_finite() {
+                if let Some(label) = view.text(i)? {
+                    ticks.push((data[i], label));
+                }
+            }
+        }
+        *input = Value::Tensor(Tensor::new(data, shape).map_err(plot_err)?);
+    }
+    ticks.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ticks.dedup_by(|a, b| a.0 == b.0);
+    Ok((
+        crate::call::BuiltinArguments::from_borrowed(&inputs, runtime)?,
+        Some(ticks.into_iter().unzip()),
+    ))
 }
 
 fn parse_series_specs(
