@@ -1236,7 +1236,7 @@ impl Delimiter {
             return Err(invalid_argument("readtable: Delimiter must not be empty"));
         }
         match text.trim().to_ascii_lowercase().as_str() {
-            "tab" => Ok(Self::Char('\t')),
+            "tab" | "\\t" => Ok(Self::Char('\t')),
             "space" | "whitespace" => Ok(Self::Whitespace),
             "comma" => Ok(Self::Char(',')),
             "semicolon" => Ok(Self::Char(';')),

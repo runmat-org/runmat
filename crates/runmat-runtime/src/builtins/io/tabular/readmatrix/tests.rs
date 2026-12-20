@@ -572,19 +572,21 @@ fn readmatrix_respects_delimiter_option() {
     let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readmatrix_tab");
     fs::write(&path, "1\t2\t3\n4\t5\t6\n").expect("write sample file");
-    let args = vec![Value::from("Delimiter"), Value::from("tab")];
-    let result = block_on(readmatrix_builtin(
-        None,
-        Value::from(path.to_string_lossy().to_string()),
-        crate::builtins::common::test_support::builtin_arguments(args),
-    ))
-    .expect("readmatrix");
-    match result {
-        Value::Tensor(t) => {
-            assert_eq!(t.shape(), vec![2, 3]);
-            assert_eq!(values(&t), vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
+    for delimiter in ["tab", "\\t", "\t"] {
+        let args = vec![Value::from("Delimiter"), Value::from(delimiter)];
+        let result = block_on(readmatrix_builtin(
+            None,
+            Value::from(path.to_string_lossy().to_string()),
+            crate::builtins::common::test_support::builtin_arguments(args),
+        ))
+        .expect("readmatrix");
+        match result {
+            Value::Tensor(t) => {
+                assert_eq!(t.shape(), vec![2, 3]);
+                assert_eq!(values(&t), vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
+            }
+            other => panic!("expected tensor result, got {other:?}"),
         }
-        other => panic!("expected tensor result, got {other:?}"),
     }
     let _ = fs::remove_file(&path);
 }

@@ -446,7 +446,7 @@ fn parse_delimiter(value: &Value) -> BuiltinResult<Delimiter> {
     }
     let trimmed_lower = text.trim().to_ascii_lowercase();
     match trimmed_lower.as_str() {
-        "tab" => Ok(Delimiter::Char('\t')),
+        "tab" | "\\t" => Ok(Delimiter::Char('\t')),
         "space" | "whitespace" => Ok(Delimiter::Whitespace),
         "comma" => Ok(Delimiter::Char(',')),
         "semicolon" => Ok(Delimiter::Char(';')),

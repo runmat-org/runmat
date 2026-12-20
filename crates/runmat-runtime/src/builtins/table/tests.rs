@@ -1042,6 +1042,22 @@ fn readtable_handles_quoted_delimiters_and_newlines() {
         ),
         other => panic!("expected string array, got {other:?}"),
     }
+    fs::write(&path, "Name\tNote\nAda\t\"a\tb\"\n").unwrap();
+    for delimiter in ["tab", "\\t", "\t"] {
+        let table = object(read_table(
+            &path,
+            vec![
+                Value::from("Delimiter"),
+                Value::from(delimiter),
+                Value::from("TextType"),
+                Value::from("string"),
+            ],
+        ));
+        match table_member_get(&table, &Value::from("Note")).unwrap() {
+            Value::StringArray(v) => assert_eq!(v.data(), vec!["a\tb".to_string()]),
+            other => panic!("expected string column, got {other:?}"),
+        }
+    }
     let _ = fs::remove_file(&path);
 }
 

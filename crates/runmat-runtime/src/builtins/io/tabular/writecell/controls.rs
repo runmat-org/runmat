@@ -97,7 +97,7 @@ fn parse_delimiter(value: &Value) -> BuiltinResult<String> {
     }
     let trimmed = text.trim();
     match trimmed.to_ascii_lowercase().as_str() {
-        "tab" => Ok("\t".to_string()),
+        "tab" | "\\t" => Ok("\t".to_string()),
         "space" | "whitespace" => Ok(" ".to_string()),
         "comma" => Ok(",".to_string()),
         "semicolon" => Ok(";".to_string()),
