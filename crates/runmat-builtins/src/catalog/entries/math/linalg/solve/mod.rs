@@ -4,6 +4,7 @@ mod inference;
 mod cond;
 mod det;
 mod inv;
+mod functions;
 mod linsolve;
 mod norm;
 mod null;
@@ -32,6 +33,9 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
         &COND_CATALOG_ENTRY,
         &DET_CATALOG_ENTRY,
         &INV_CATALOG_ENTRY,
+        &functions::EXPM,
+        &functions::SQRTM,
+        &functions::ORTH,
         &LINSOLVE_CATALOG_ENTRY,
         &NORM_CATALOG_ENTRY,
         &NULL_CATALOG_ENTRY,

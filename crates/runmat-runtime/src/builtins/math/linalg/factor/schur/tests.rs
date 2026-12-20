@@ -150,3 +150,29 @@ fn identical_separated_blocks_and_large_finite_coefficients_can_exchange() {
         "scaled reconstruction residual: {residual}"
     );
 }
+
+#[test]
+fn matrix_functions_preserve_nondiagonal_identities() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use futures::executor::block_on;
+    let input = |v| Value::Tensor(Tensor::new(v, vec![2, 2]).unwrap());
+    let x = block_on(functions::expm_builtin(input(vec![0., 0., 2., 0.]))).unwrap();
+    assert!(
+        (real_matrix(x, SCHUR).unwrap() - DMatrix::from_row_slice(2, 2, &[1., 2., 0., 1.])).norm()
+            < 1e-12
+    );
+    let a = input(vec![-4., 0., 1., 9.]);
+    let root = block_on(functions::sqrtm_builtin(a.clone())).unwrap();
+    let r = complex_matrix(root, SCHUR).unwrap();
+    assert!((&r * &r - complex_matrix(a, SCHUR).unwrap()).norm() < 1e-12);
+    let a = Value::Tensor(Tensor::new(vec![1., 2., 3., 2., 4., 6.], vec![3, 2]).unwrap());
+    let Value::Tensor(q) = block_on(functions::orth_builtin(a, builtin_arguments(vec![]))).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(q.shape(), [3, 1]);
+    let u = DMatrix::from_column_slice(3, 1, &q.materialize_f64());
+    assert!((u.norm() - 1.).abs() < 1e-12);
+    let col = DMatrix::from_column_slice(3, 1, &[1., 2., 3.]);
+    assert!((&u * u.transpose() * &col - col).norm() < 1e-12);
+}

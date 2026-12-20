@@ -306,3 +306,33 @@ fn positive_dimension(literal: &LiteralValue) -> Option<usize> {
         _ => None,
     }
 }
+
+pub(super) fn infer_matrix_function(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let a = input(request);
+    let basis = entry.identity.name == "orth";
+    let dims = if basis {
+        shape(dimensions(&a).and_then(|d| d.0), None)
+    } else {
+        a.shape.clone()
+    };
+    let mut result = output(&a, dims, false, false);
+    if entry.identity.name == "sqrtm" {
+        result.kind = ValueKindFact::Unknown;
+    }
+    let mut errors = diagnostics(
+        request,
+        if basis { 2 } else { 1 },
+        entry.descriptor.errors[0].code,
+    );
+    if !basis && matches!(dimensions(&a),Some((Some(m),Some(n))) if m!=n) {
+        errors.push(argument_error(
+            entry.descriptor.errors[0].code,
+            "Expected a square matrix",
+            0,
+        ));
+    }
+    finish_fixed_outputs(entry, request, vec![result], errors)
+}
