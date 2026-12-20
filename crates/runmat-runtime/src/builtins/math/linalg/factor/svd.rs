@@ -23,6 +23,7 @@ use runmat_builtins::{BuiltinErrorDescriptor, FactorOption};
 use runmat_macros::runtime_builtin;
 use runmat_value::{ComplexTensor, Tensor, Value};
 
+pub(crate) mod selected;
 const BUILTIN_NAME: &str = "svd";
 
 #[cfg(test)]
@@ -861,6 +862,13 @@ pub(crate) mod tests {
         let original =
             DMatrix::from_column_slice(matrix.rows(), matrix.cols(), &matrix.materialize_f64());
         matrix_close(&recon, &original, 1e-10);
+        let expected = dmatrix_from_value(eval.sigma_matrix());
+        for (smallest, index) in [(false, 0), (true, 1)] {
+            let got =
+                selected::selected(original.clone(), 1, smallest, 1, matrix_real_to_value).unwrap();
+            let value = tensor::scalar_f64_from_host_value(&got).unwrap().unwrap();
+            assert!((value - expected[(index, index)]).abs() < 1e-10);
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

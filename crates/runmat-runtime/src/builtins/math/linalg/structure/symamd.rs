@@ -212,6 +212,17 @@ mod tests {
             SparseTensor::new(5, 5, vec![0, 4, 4, 4, 4, 4], vec![1, 2, 3, 4], vec![1.; 4]).unwrap();
         let dense = Value::Tensor(a.to_dense().unwrap());
         let sparse = Value::SparseTensor(a);
+        assert_eq!(
+            super::super::sprank::structural_rank(&sparse, None).unwrap(),
+            1
+        );
+        // The second column can only match row zero, so the first must move.
+        let displaced =
+            SparseTensor::new(3, 3, vec![0, 2, 3, 5], vec![0, 1, 0, 1, 2], vec![1.; 5]).unwrap();
+        assert_eq!(
+            super::super::sprank::structural_rank(&Value::SparseTensor(displaced), None).unwrap(),
+            3
+        );
         let (p, stats) = order(&sparse, 0.5).unwrap();
         assert_eq!(p, [1, 2, 3, 4, 0]);
         assert_eq!(&stats[..7], &[5, 5, 0, 0, 0, 0, 0]);

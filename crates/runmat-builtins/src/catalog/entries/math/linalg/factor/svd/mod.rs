@@ -1,6 +1,8 @@
 mod contract;
 mod documentation;
 mod inference;
+mod selected;
+pub use selected::*;
 
 pub use contract::*;
 
@@ -17,4 +19,8 @@ pub const SVD_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
         maturity: crate::BuiltinContractMaturity::Complete,
     });
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&SVD_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &SVD_CATALOG_ENTRY,
+    &SPRANK_CATALOG_ENTRY,
+    &SVDS_CATALOG_ENTRY,
+];

@@ -5,6 +5,7 @@ pub mod diagonal_triangular;
 mod integer_symmetry;
 pub mod kernel_error;
 mod sparse_pattern;
+pub mod sprank;
 pub mod ishermitian;
 pub mod issymmetric;
 pub mod symamd;
