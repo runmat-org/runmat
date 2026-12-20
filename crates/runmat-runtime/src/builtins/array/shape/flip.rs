@@ -121,10 +121,10 @@ async fn flip_builtin(
             let dims = resolve_dims(&spec, handle.shape());
             Ok(flip_gpu(handle, &dims).await?)
         }
-        Value::Cell(_) => Err(flip_error_with_message(
-            "flip: cell arrays are not yet supported",
-            &FLIP_ERROR_UNSUPPORTED_INPUT,
-        )),
+        Value::Cell(cell) => {
+            let dims = resolve_dims(&spec, cell.shape());
+            flip_cells("flip", cell, &dims)
+        }
         Value::StructArray(mut array) => {
             let dims = resolve_dims(&spec, array.shape());
             for dimension in dims {
@@ -665,6 +665,28 @@ pub(crate) async fn flip_gpu_fallback_with(
     };
     output = gpu_helpers::propagate_owned_output_provenance(output, [handle])?;
     gpu_helpers::resident_gpu_value(output)
+}
+
+pub(super) fn flip_cells(
+    builtin: &'static str,
+    cell: runmat_value::CellArray,
+    dims: &[usize],
+) -> crate::BuiltinResult<Value> {
+    if cell.data().is_empty()
+        || dims
+            .iter()
+            .all(|&d| d > 0 && cell.shape().get(d - 1).copied().unwrap_or(1) <= 1)
+    {
+        return Ok(Value::Cell(cell));
+    }
+    let shape = cell.shape().to_vec();
+    let input = cell
+        .into_column_major()
+        .map_err(|e| flip_error_for(builtin, e))?;
+    let output = flip_generic(&input, &shape, dims, builtin)?;
+    runmat_value::CellArray::from_column_major(output, shape)
+        .map(Value::Cell)
+        .map_err(|e| flip_error_for(builtin, e))
 }
 
 fn flip_generic<T: Clone>(

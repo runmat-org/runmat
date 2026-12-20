@@ -108,10 +108,9 @@ async fn fliplr_builtin(value: Value) -> crate::BuiltinResult<Value> {
         Value::GpuTensor(handle) => Ok(flip_gpu_with("fliplr", handle, &LR_DIM)
             .await
             .map_err(remap_fliplr_error)?),
-        Value::Cell(_) => Err(fliplr_error_with_message(
-            "fliplr: cell arrays are not yet supported",
-            &FLIPLR_ERROR_UNSUPPORTED_INPUT,
-        )),
+        Value::Cell(cell) => {
+            super::flip::flip_cells("fliplr", cell, &LR_DIM).map_err(remap_fliplr_error)
+        }
         Value::Struct(structure) => Ok(Value::Struct(structure)),
         Value::StructArray(array) => struct_ops::flip(array, 1)
             .map(Value::StructArray)
@@ -239,6 +238,16 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn fliplr_string_array() {
+        let cells = |items: [f64; 4]| {
+            Value::Cell(
+                runmat_value::CellArray::new(items.into_iter().map(Value::Num).collect(), 2, 2)
+                    .unwrap(),
+            )
+        };
+        assert_eq!(
+            fliplr_builtin(cells([1., 2., 3., 4.])).unwrap(),
+            cells([2., 1., 4., 3.])
+        );
         let strings =
             StringArray::new(vec!["left".into(), "right".into()], vec![1, 2]).expect("strings");
         let result = fliplr_builtin(Value::StringArray(strings)).expect("fliplr");

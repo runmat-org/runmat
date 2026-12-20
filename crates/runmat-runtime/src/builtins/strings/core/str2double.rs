@@ -135,7 +135,9 @@ fn str2double_cell_array(cell: CellArray) -> BuiltinResult<Value> {
                 Value::StringArray(sa) if sa.data().len() == 1 => {
                     sa.data()[0].as_str().map_or(f64::NAN, parse_numeric_scalar)
                 }
-                Value::CharArray(char_vec) if char_vec.rows == 1 => {
+                Value::CharArray(char_vec)
+                    if char_vec.rows == 1 || (char_vec.rows == 0 && char_vec.cols == 0) =>
+                {
                     let row_text = decode_chars(char_vec.data())?;
                     parse_numeric_scalar(&row_text)
                 }
@@ -302,18 +304,20 @@ pub(crate) mod tests {
                 Value::String("3.14".into()),
                 Value::CharArray(CharArray::new_row("NaN")),
                 Value::String("-Inf".into()),
+                Value::CharArray(CharArray::from_code_units(vec![], 0, 0).unwrap()),
             ],
             1,
-            3,
+            4,
         )
         .unwrap();
         let result = str2double_builtin(Value::Cell(cell)).expect("str2double");
         match result {
             Value::Tensor(tensor) => {
-                assert_eq!(tensor.shape(), &[1, 3]);
+                assert_eq!(tensor.shape(), &[1, 4]);
                 assert_eq!(tensor.materialize_f64()[0], 3.14);
                 assert!(tensor.materialize_f64()[1].is_nan());
                 assert_eq!(tensor.materialize_f64()[2], f64::NEG_INFINITY);
+                assert!(tensor.materialize_f64()[3].is_nan());
             }
             other => panic!("expected tensor result, got {other:?}"),
         }

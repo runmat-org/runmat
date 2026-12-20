@@ -1009,7 +1009,7 @@ fn cell_element_to_string(value: &Value) -> BuiltinResult<StringElement> {
             }
         }
         Value::CharArray(ca) => {
-            if ca.rows == 1 {
+            if ca.rows == 1 || (ca.rows == 0 && ca.cols == 0) {
                 decoded_char_text(ca.data()).map(StringElement::text)
             } else {
                 Err(string_flow(

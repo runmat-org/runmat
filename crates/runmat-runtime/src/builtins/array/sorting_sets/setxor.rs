@@ -321,6 +321,31 @@ async fn setxor_gpu_mixed(
 }
 
 fn setxor_host(a: Value, b: Value, opts: &SetxorOptions) -> crate::BuiltinResult<SetxorEvaluation> {
+    if matches!(a, Value::Cell(_)) || matches!(b, Value::Cell(_)) {
+        if opts.rows {
+            return Err(setxor_error_with(
+                &SETXOR_ERROR_INVALID_ARGUMENT,
+                "setxor: rows does not support cell inputs",
+            ));
+        }
+        let (values, (ia, ib)) = super::support::cell_text_set(
+            super::set_policy::ElementOrientation::BothRow,
+            a,
+            b,
+            || {
+                setxor_error_with(
+                    &SETXOR_ERROR_UNSUPPORTED_INPUT_TYPE,
+                    "setxor: expected character vectors or strings",
+                )
+            },
+            setxor_internal_error,
+            |a, b| {
+                let result = setxor_string(a, b, opts)?;
+                Ok((result.values, (result.ia, result.ib)))
+            },
+        )?;
+        return Ok(SetxorEvaluation { values, ia, ib });
+    }
     match (a, b) {
         (Value::ComplexTensor(at), right) => {
             let bt = value_into_complex_tensor(right)?;
@@ -2254,6 +2279,23 @@ mod tests {
 
     #[test]
     fn setxor_string_and_char_vector_compare_strings() {
+        let cells = |names: &[&str]| {
+            Value::Cell(
+                runmat_value::CellArray::new(
+                    names
+                        .iter()
+                        .map(|s| Value::CharArray(CharArray::new_row(s)))
+                        .collect(),
+                    1,
+                    names.len(),
+                )
+                .unwrap(),
+            )
+        };
+        let eval = evaluate_sync(cells(&["a", "b", "a"]), cells(&["b", "c"]), &[]).unwrap();
+        assert_eq!(eval.values, cells(&["a", "c"]));
+        assert_eq!(eval.ia.materialize_f64(), vec![1.]);
+        assert_eq!(eval.ib.materialize_f64(), vec![2.]);
         let a =
             StringArray::new(vec!["alpha".to_string(), "beta".to_string()], vec![1, 2]).unwrap();
         let b = CharArray::new_row("beta");

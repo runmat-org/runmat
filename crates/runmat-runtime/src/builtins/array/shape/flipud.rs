@@ -10,7 +10,7 @@ use crate::builtins::common::tensor;
 use crate::{build_runtime_error, RuntimeError};
 use runmat_builtins::*;
 use runmat_macros::runtime_builtin;
-use runmat_value::{CellArray, ComplexTensor, Value};
+use runmat_value::{ComplexTensor, Value};
 
 const UD_DIM: [usize; 1] = [1];
 const BUILTIN_NAME: &str = "flipud";
@@ -84,7 +84,9 @@ async fn flipud_builtin(value: Value) -> crate::BuiltinResult<Value> {
             .map(Value::CharArray)
             .map_err(remap_flipud_error)?),
         Value::String(scalar) => Ok(Value::String(scalar.into())),
-        Value::Cell(cell) => flip_cell_array_rows(cell).map_err(remap_flipud_error),
+        Value::Cell(cell) => {
+            super::flip::flip_cells("flipud", cell, &[1]).map_err(remap_flipud_error)
+        }
         Value::Struct(structure) => Ok(Value::Struct(structure)),
         Value::StructArray(array) => {
             struct_ops::flip(array, 0)
@@ -141,25 +143,6 @@ async fn flipud_builtin(value: Value) -> crate::BuiltinResult<Value> {
         | Value::SymbolicArray(_)
         | Value::OutputList(_) => Err(flipud_error_descriptor(&FLIPUD_ERROR_UNSUPPORTED_INPUT)),
     }
-}
-
-fn flip_cell_array_rows(cell: CellArray) -> crate::BuiltinResult<Value> {
-    if cell.rows <= 1 || cell.data().is_empty() {
-        return Ok(Value::Cell(cell));
-    }
-    let rows = cell.rows;
-    let cols = cell.cols;
-    let data = cell.data();
-    let mut flipped = Vec::with_capacity(data.len());
-    for row in (0..rows).rev() {
-        let base = row * cols;
-        for col in 0..cols {
-            flipped.push(data[base + col].clone());
-        }
-    }
-    CellArray::new(flipped, rows, cols)
-        .map(Value::Cell)
-        .map_err(|e| flipud_error(format!("flipud: {e}")))
 }
 
 #[cfg(test)]
