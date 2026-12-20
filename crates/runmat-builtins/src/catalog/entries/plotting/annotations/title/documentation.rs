@@ -5,6 +5,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Behavior",
         paragraphs: &[
             "The returned value is a text handle that can be inspected or updated through `get` and `set`.",
+            "`title(main, sub)` sets the title and subtitle on the same axes. Place style properties after both text arguments.",
             "With no explicit target, `title` attaches text to the current axes as returned by `gca`.",
             "Passing an axes handle as the first argument targets that specific axes, which is useful in subplot layouts.",
             "String scalars, char arrays, string arrays, cell arrays, and finite numeric scalars are accepted. Native integer scalars are formatted directly from their exact decimal value, including full-width `int64` and `uint64` values. String arrays and cell arrays produce multiline titles.",

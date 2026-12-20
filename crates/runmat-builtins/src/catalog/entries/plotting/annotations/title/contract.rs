@@ -7,73 +7,54 @@ const TITLE_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor
     description: "Handle to the created/updated title object.",
 }];
 
-const TITLE_INPUTS_TEXT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const TITLE_INPUTS_TEXT: [BuiltinParamDescriptor; 1] = [TITLE_LABEL];
+
+const TITLE_INPUTS_AX_TEXT: [BuiltinParamDescriptor; 2] = [TITLE_AXES, TITLE_LABEL];
+
+const TITLE_INPUTS_TEXT_PROPS: [BuiltinParamDescriptor; 2] = [TITLE_LABEL, TITLE_OPTIONS];
+
+const TITLE_INPUTS_AX_TEXT_PROPS: [BuiltinParamDescriptor; 3] =
+    [TITLE_AXES, TITLE_LABEL, TITLE_OPTIONS];
+
+const TITLE_LABEL: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "txt",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Title text (string/char/cellstr-like multiline forms).",
-}];
-
-const TITLE_INPUTS_AX_TEXT: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "ax",
-        ty: BuiltinParamType::AxesHandle,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Target axes handle.",
+};
+const TITLE_AXES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Target axes handle.",
+};
+const TITLE_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "props",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Property/value pairs (Color, FontSize, FontWeight, etc.).",
+};
+const SUBTITLE_TEXT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "subtitle",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Second line displayed as the axes subtitle.",
+};
+const TITLE_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
+    BuiltinSignatureDescriptor {
+        label: "h = title(txt, subtitle, Name, Value, ...)",
+        inputs: &[TITLE_LABEL, SUBTITLE_TEXT, TITLE_OPTIONS],
+        outputs: &TITLE_OUTPUT_HANDLE,
     },
-    BuiltinParamDescriptor {
-        name: "txt",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Title text (string/char/cellstr-like multiline forms).",
+    BuiltinSignatureDescriptor {
+        label: "h = title(ax, txt, subtitle, Name, Value, ...)",
+        inputs: &[TITLE_AXES, TITLE_LABEL, SUBTITLE_TEXT, TITLE_OPTIONS],
+        outputs: &TITLE_OUTPUT_HANDLE,
     },
-];
-
-const TITLE_INPUTS_TEXT_PROPS: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "txt",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Title text (string/char/cellstr-like multiline forms).",
-    },
-    BuiltinParamDescriptor {
-        name: "props",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Property/value pairs (Color, FontSize, FontWeight, etc.).",
-    },
-];
-
-const TITLE_INPUTS_AX_TEXT_PROPS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "ax",
-        ty: BuiltinParamType::AxesHandle,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Target axes handle.",
-    },
-    BuiltinParamDescriptor {
-        name: "txt",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Title text (string/char/cellstr-like multiline forms).",
-    },
-    BuiltinParamDescriptor {
-        name: "props",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Property/value pairs (Color, FontSize, FontWeight, etc.).",
-    },
-];
-
-const TITLE_SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
         label: "h = title(txt)",
         inputs: &TITLE_INPUTS_TEXT,

@@ -19,6 +19,7 @@ use super::{prepare_graphics_target, PreparedAxesTarget};
 pub struct TextCommand {
     target: AnnotationAxes,
     text: String,
+    subtitle: Option<String>,
     style: TextStyle,
 }
 
@@ -39,11 +40,31 @@ impl TextCommand {
         match self.target {
             AnnotationAxes::Legacy(target) => {
                 let (figure, axes) = target.unwrap_or_else(current_axes_target);
+                if let Some(subtitle) = self.subtitle {
+                    crate::builtins::plotting::state::set_figure_subtitle_for_axes(
+                        figure,
+                        axes,
+                        &subtitle,
+                        self.style.clone(),
+                    )
+                    .map_err(|e| map_figure_error(builtin, e))?;
+                }
                 apply_legacy(figure, axes, &self.text, self.style)
             }
             AnnotationAxes::Selected(target) => {
                 let target = target.resolve(builtin)?;
                 let (figure, axes) = target.coordinates();
+                if let Some(subtitle) = self.subtitle {
+                    set_text_properties_for_axes_for_property(
+                        target.authority(),
+                        figure,
+                        axes,
+                        PlotObjectKind::Subtitle,
+                        Some(subtitle),
+                        Some(self.style.clone()),
+                    )
+                    .map_err(|e| map_figure_error(builtin, e))?;
+                }
                 set_text_properties_for_axes_for_property(
                     target.authority(),
                     figure,
@@ -160,6 +181,7 @@ pub fn parse_text_command(
     })?;
     let style = parse_text_style_pairs(builtin, rest.range(1..)?)?;
     Ok(TextCommand {
+        subtitle: None,
         target,
         text,
         style,
@@ -203,8 +225,19 @@ pub fn parse_numeric_text_command(
                 ),
             )
         })?;
-    let style = parse_text_style_pairs(builtin, rest.range(1..)?)?;
+    let subtitle = if builtin == "title" && rest.len() % 2 == 0 {
+        Some(
+            value_as_text_string(&rest[1])
+                .map_err(|e| plotting_error_with_source(builtin, e.to_string(), e))?
+                .ok_or_else(|| plotting_error(builtin, "title: expected subtitle text"))?,
+        )
+    } else {
+        None
+    };
+    let start = if subtitle.is_some() { 2 } else { 1 };
+    let style = parse_text_style_pairs(builtin, rest.range(start..)?)?;
     Ok(TextCommand {
+        subtitle,
         target,
         text,
         style,

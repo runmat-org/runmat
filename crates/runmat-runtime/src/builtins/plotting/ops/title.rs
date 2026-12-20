@@ -62,7 +62,10 @@ mod tests {
     fn title_returns_plot_object_handle_and_updates_active_axes() {
         let _guard = setup_plot_tests();
         let handle = title_builtin(crate::builtins::common::test_support::builtin_arguments(
-            vec![Value::String("Signal".into())],
+            vec![
+                Value::String("Signal".into()),
+                Value::String("Filtered".into()),
+            ],
         ))
         .unwrap();
         let (figure, axes, kind) = decode_plot_object_handle(handle).unwrap();
@@ -71,6 +74,10 @@ mod tests {
         assert_eq!(kind, PlotObjectKind::Title);
 
         let fig = clone_figure(figure).unwrap();
+        assert_eq!(
+            fig.axes_metadata(0).and_then(|m| m.subtitle.as_deref()),
+            Some("Filtered")
+        );
         assert_eq!(
             fig.axes_metadata(0).and_then(|m| m.title.as_deref()),
             Some("Signal")
