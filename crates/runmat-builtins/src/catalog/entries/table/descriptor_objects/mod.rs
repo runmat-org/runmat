@@ -6,6 +6,8 @@ mod image_datastore;
 mod array_datastore;
 mod parquet_datastore;
 mod readall;
+mod text_datastore;
+pub use text_datastore::*;
 mod rowfilter;
 mod timerange;
 mod uitable;
@@ -43,6 +45,8 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &rowfilter::ROWFILTER_METHODS[9],
     &ARRAY_DATASTORE_ENTRY,
     &FILE_DATASTORE_ENTRY,
+    &TEXT_DATASTORE_ENTRY,
+    &DATASTORE_ENTRY,
     &FILE_SET_ENTRY,
     &PARQUET_DATASTORE_ENTRY,
     &PARQUET_DATASTORE_HASDATA_ENTRY,

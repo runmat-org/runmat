@@ -85,7 +85,10 @@ async fn read_selected(
     let source = RootedValue::in_captured_context(source, runtime, &allocation)?;
     if let Value::Object(ds) = source.value() {
         let array = ds.is_class(ARRAY_DATASTORE_CLASS);
-        if !array && !ds.is_class(FILE_DATASTORE_CLASS) {
+        if !array
+            && !ds.is_class(FILE_DATASTORE_CLASS)
+            && !ds.is_class(runmat_builtins::TEXT_DATASTORE_CLASS)
+        {
             return Err(invalid("expected a datastore"));
         }
         if parallel {

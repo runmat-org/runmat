@@ -82,7 +82,7 @@ pub(crate) async fn head_builtin(
     select_rows_in_context(runtime.as_ref(), &value, &selected)
 }
 
-fn select_tabular_preview(
+pub(super) fn select_tabular_preview(
     runtime: Option<&crate::context::RuntimeContext>,
     object: &ObjectInstance,
     selected: &[usize],

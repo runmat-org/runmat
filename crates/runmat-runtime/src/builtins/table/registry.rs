@@ -39,6 +39,10 @@ pub fn ensure_table_class_registered() {
             &["Data", "ReadSize", "IterationDimension", "OutputType"],
         );
         register_plain_object_class(
+            runmat_builtins::TEXT_DATASTORE_CLASS,
+            &["Files", "ReadSize", "IncludeSubfolders"],
+        );
+        register_plain_object_class(
             FILE_DATASTORE_CLASS,
             &[
                 "Files",
@@ -152,7 +156,10 @@ fn register_descriptor_class(
             name: name.into(),
             parent: parent.map(runmat_types::StaticClassIdentity::owned),
             properties,
-            methods: if name == ARRAY_DATASTORE_CLASS || name == FILE_DATASTORE_CLASS {
+            methods: if name == ARRAY_DATASTORE_CLASS
+                || name == FILE_DATASTORE_CLASS
+                || name == runmat_builtins::TEXT_DATASTORE_CLASS
+            {
                 super::builtins::datastores::methods(&[
                     "read", "hasdata", "readall", "reset", "preview",
                 ])

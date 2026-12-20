@@ -37,10 +37,13 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
         });
     }
     if identity.is(crate::ARRAY_DATASTORE_CLASS)
+        || identity.is(crate::TEXT_DATASTORE_CLASS)
         || identity.is(StaticClassIdentity::new("fileDatastore"))
     {
         let fields: &[&str] = if identity.is(crate::ARRAY_DATASTORE_CLASS) {
             &["Data", "ReadSize", "IterationDimension", "OutputType"]
+        } else if identity.is(crate::TEXT_DATASTORE_CLASS) {
+            &["Files", "ReadSize", "IncludeSubfolders"]
         } else {
             &[
                 "Files",

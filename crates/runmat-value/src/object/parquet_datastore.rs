@@ -58,7 +58,8 @@ pub struct ObservationSource {
     pub generation: Weak<()>,
     pub locations: Vec<super::DeferredFileDatastoreLocation>,
 }
-pub type ObservationCursor = SelectedDatastoreCursor<ObservationSource, usize>;
+/// Ordered by observation (file for file-backed sources), then row within that file.
+pub type ObservationCursor = SelectedDatastoreCursor<ObservationSource, (usize, usize)>;
 pub type FileSetCursor = SelectedDatastoreCursor<FileSetSource, usize>;
 pub type ParquetDatastoreCursor =
     SelectedDatastoreCursor<ParquetDatastoreSource, ParquetDatastorePosition>;

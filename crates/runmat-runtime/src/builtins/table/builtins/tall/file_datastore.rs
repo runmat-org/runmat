@@ -1,4 +1,4 @@
-//! Selected immutable inputs and rooted file or partial-file observations.
+//! Selected datastore inputs and rooted file or partial-file observations.
 
 use super::input::{FileInput, InputOwner};
 use super::{
@@ -128,11 +128,12 @@ pub(in crate::builtins::table::builtins) async fn access(
         transaction.reset(source).map_err(|_| unsupported(caller))?;
         return Ok(Value::output_list(Vec::new()));
     }
-    let position = if caller == "preview" {
-        0
+    let (position, row) = if caller == "preview" {
+        (0, 0)
     } else {
         transaction.position()
     };
+    let mut next_position = (position.saturating_add(1), 0);
     let result = {
         let authority = BatchAuthority::<FileInput>::capture(runtime, &allocation, &generation)?;
         let mut paths = locations::Cursor::file_datastore(&source.locations, read.sources);
@@ -162,12 +163,34 @@ pub(in crate::builtins::table::builtins) async fn access(
                 partial: None,
                 interrupted: false,
             };
-            let value = batches
+            let mut value = batches
                 .invoke(path.clone(), None)
                 .await?
                 .ok_or_else(|| unsupported(caller))?
                 .into_value_and_lease()
                 .0;
+            if let Some(size) = read.rows {
+                let height = crate::builtins::table::object::value_row_count(&value)?;
+                if row > height {
+                    return Err(unsupported(caller));
+                }
+                let limit = if caller == "preview" { 8 } else { size };
+                let end = row.saturating_add(limit).min(height);
+                if end < height {
+                    next_position = (position, end);
+                }
+                if row > 0 || end < height {
+                    let table = crate::builtins::table::object::table_object(&value)
+                        .ok_or_else(|| unsupported(caller))?;
+                    let selected = (row..end).collect::<Vec<_>>();
+                    value = super::super::selectors::select_tabular_preview(
+                        Some(runtime),
+                        table,
+                        &selected,
+                        caller,
+                    )?;
+                }
+            }
             if outputs == 2 {
                 let filename = path.to_str().ok_or_else(|| unsupported(caller))?;
                 let info = super::super::datastores::call(
@@ -186,7 +209,7 @@ pub(in crate::builtins::table::builtins) async fn access(
         }
     };
     if caller == "read" {
-        transaction.advance(source, position + 1)
+        transaction.advance(source, next_position)
     } else {
         transaction.observe(source)
     }
@@ -199,19 +222,45 @@ fn descriptor_reader<'a>(
     descriptor: &'a ObjectInstance,
     caller: &'static str,
 ) -> BuiltinResult<DescriptorRead<'a>> {
-    let issuance = crate::class_registry::issue_builtin_class_in_context(
-        runtime,
-        &FILE_DATASTORE_CLASS.owned(),
-    )
-    .ok_or_else(|| unsupported(caller))?;
-    if !descriptor.is_class(FILE_DATASTORE_CLASS)
+    let text = descriptor.is_class(runmat_builtins::TEXT_DATASTORE_CLASS);
+    let class = if text {
+        runmat_builtins::TEXT_DATASTORE_CLASS
+    } else {
+        FILE_DATASTORE_CLASS
+    };
+    let issuance = crate::class_registry::issue_builtin_class_in_context(runtime, &class.owned())
+        .ok_or_else(|| unsupported(caller))?;
+    if !descriptor.is_class(class)
         || descriptor.selected_class().is_some()
         || (descriptor.has_native_payload() && descriptor.observation_cursor().is_none())
         || descriptor.dynamic_property_count() != 0
-        || !matches!(descriptor.property_count(), 5 | 6)
+        || !(if text {
+            descriptor.property_count() == 3
+        } else {
+            matches!(descriptor.property_count(), 5 | 6)
+        })
         || !issuance.is_current_in_context(runtime)
     {
         return Err(unsupported(caller));
+    }
+    if text {
+        let size = descriptor
+            .property("ReadSize")
+            .ok_or_else(|| unsupported(caller))?;
+        let limit = if crate::builtins::table::parsing::scalar_text(size, "ReadSize")
+            .is_ok_and(|s| s.eq_ignore_ascii_case("file"))
+        {
+            usize::MAX
+        } else {
+            super::super::constructors::array_datastore_positive_double_integer(size, "ReadSize")?
+        };
+        return Ok(DescriptorRead {
+            reader: None,
+            rows: Some(limit),
+            mode: FileDatastoreReadMode::File,
+            uniform: true,
+            sources: locations::Options::from_descriptor(descriptor, caller)?,
+        });
     }
     let uniform = match descriptor.property("UniformRead") {
         Some(Value::Bool(uniform)) if descriptor.property_count() == 6 => *uniform,
@@ -235,7 +284,8 @@ fn descriptor_reader<'a>(
         .filter(|reader| reader.is_function_handle())
         .ok_or_else(|| unsupported(caller))?;
     Ok(DescriptorRead {
-        reader,
+        reader: Some(reader),
+        rows: None,
         mode,
         uniform,
         sources: locations::Options::from_descriptor(descriptor, caller)?,
@@ -243,7 +293,8 @@ fn descriptor_reader<'a>(
 }
 
 struct DescriptorRead<'a> {
-    reader: &'a Value,
+    reader: Option<&'a Value>,
+    rows: Option<usize>,
     mode: FileDatastoreReadMode,
     uniform: bool,
     sources: locations::Options,
@@ -252,8 +303,11 @@ struct DescriptorRead<'a> {
 fn select_reader(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
-    value: &Value,
+    value: Option<&Value>,
 ) -> BuiltinResult<RepeatableCallable> {
+    let Some(value) = value else {
+        return RepeatableCallable::from_compiled_builtin(runtime, BuiltinId("readtable".into()));
+    };
     let root = RootedValue::in_captured_context(value.clone(), runtime, allocation)?;
     let selected = match runtime.selected_graph_program() {
         Some(program) => program.select_repeatable_callable(runtime, root)?,

@@ -661,7 +661,9 @@ pub(crate) async fn hasdata_builtin(
         return array::access(runtime.as_ref(), &ds, "hasdata", 1).await;
     }
     if let Value::Object(o) = &ds {
-        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS)
+            || o.is_class(runmat_builtins::TEXT_DATASTORE_CLASS)
+        {
             return super::tall::file_datastore::access(runtime.as_ref(), o, "hasdata", 1).await;
         }
     }
@@ -689,7 +691,9 @@ pub(crate) async fn reset_builtin(
         return array::access(runtime.as_ref(), &ds, "reset", 1).await;
     }
     if let Value::Object(o) = &ds {
-        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS)
+            || o.is_class(runmat_builtins::TEXT_DATASTORE_CLASS)
+        {
             return super::tall::file_datastore::access(runtime.as_ref(), o, "reset", 1).await;
         }
     }
@@ -826,7 +830,9 @@ pub(crate) async fn read_builtin(
         return array::access(runtime.as_ref(), &ds, "read", requested).await;
     }
     if let Value::Object(o) = &ds {
-        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS)
+            || o.is_class(runmat_builtins::TEXT_DATASTORE_CLASS)
+        {
             return super::tall::file_datastore::access(runtime.as_ref(), o, "read", requested)
                 .await;
         }
@@ -873,7 +879,9 @@ pub(crate) async fn preview_builtin(
         return array::access(runtime.as_ref(), &ds, "preview", 1).await;
     }
     if let Value::Object(o) = &ds {
-        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS)
+            || o.is_class(runmat_builtins::TEXT_DATASTORE_CLASS)
+        {
             return super::tall::file_datastore::access(runtime.as_ref(), o, "preview", 1).await;
         }
     }
@@ -920,7 +928,7 @@ pub(crate) async fn readall_builtin(
 ) -> BuiltinResult<Value> {
     const READALL: &str = "readall";
     outputs(requested, 1, READALL)?;
-    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS) || o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS))
+    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS) || o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) || o.is_class(runmat_builtins::TEXT_DATASTORE_CLASS))
     {
         return super::tall::read_all::readall_builtin(runtime, ds, _rest)
             .await

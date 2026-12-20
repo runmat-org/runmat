@@ -176,6 +176,20 @@ impl Options {
         let Some(Value::Bool(include_subfolders)) = object.property("IncludeSubfolders") else {
             return Err(unsupported(caller));
         };
+        if object.is_class(runmat_builtins::TEXT_DATASTORE_CLASS) {
+            return Ok(Self {
+                include_subfolders: *include_subfolders,
+                extensions: Extensions::Listed(vec![
+                    ".csv".into(),
+                    ".txt".into(),
+                    ".tsv".into(),
+                    ".dat".into(),
+                ]),
+                match_explicit_files: false,
+                allow_patterns: true,
+                file_set: None,
+            });
+        }
         let extension_spec = object
             .property("FileExtensions")
             .ok_or_else(|| unsupported(caller))?;

@@ -126,7 +126,9 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
     )?;
     let (runtime, captured) = require_unbounded_session(runtime.as_ref(), "tall")?;
     if let Value::Object(descriptor) = &source {
-        if descriptor.is_class(FILE_DATASTORE_CLASS) {
+        if descriptor.is_class(FILE_DATASTORE_CLASS)
+            || descriptor.is_class(runmat_builtins::TEXT_DATASTORE_CLASS)
+        {
             let plan = file_datastore::capture(runtime, &captured, descriptor.clone())?;
             return publish_plan(runtime, &captured, plan);
         }

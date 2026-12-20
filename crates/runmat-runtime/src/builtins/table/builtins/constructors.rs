@@ -437,6 +437,96 @@ pub(super) fn array_datastore_positive_double_integer(
 }
 
 #[runtime_builtin(
+    name = "tabularTextDatastore",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn tabular_text_datastore_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    text_source(runtime.as_ref(), args).await
+}
+#[runtime_builtin(
+    name = "datastore",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn datastore_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    text_source(runtime.as_ref(), args).await
+}
+
+async fn text_source(
+    runtime: Option<&crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    ensure_table_class_registered();
+    if args.is_empty() || args.len().is_multiple_of(2) {
+        return Err(invalid_argument(
+            "datastore: supply a file location followed by name-value pairs",
+        ));
+    }
+    let args = gather_retained_values(&args, runtime).await?;
+    let paths = string_list(&args[0])?;
+    if paths.is_empty()
+        || paths
+            .iter()
+            .any(|p| p.trim().is_empty() || p.contains('\0'))
+    {
+        return Err(invalid_argument(
+            "datastore: expected nonempty text locations",
+        ));
+    }
+    let mut size = Value::Num(20000.0);
+    let mut recursive = false;
+    for i in (1..args.len()).step_by(2) {
+        let key = scalar_text(&args[i], "datastore option")?;
+        let value = &args[i + 1];
+        if key.eq_ignore_ascii_case("ReadSize") {
+            size = if scalar_text(value, "ReadSize").is_ok_and(|s| s.eq_ignore_ascii_case("file")) {
+                Value::from("file")
+            } else {
+                Value::Num(
+                    array_datastore_positive_double_integer(value, "ReadSize").map_err(|_| {
+                        invalid_argument(
+                            "datastore: ReadSize must be a positive double integer or 'file'",
+                        )
+                    })? as f64,
+                )
+            };
+        } else if key.eq_ignore_ascii_case("IncludeSubfolders") {
+            recursive = match value {
+                Value::Bool(value) => *value,
+                Value::Num(value) if *value == 0.0 || *value == 1.0 => *value == 1.0,
+                _ => {
+                    return Err(invalid_argument(
+                        "datastore: IncludeSubfolders must be true or false",
+                    ))
+                }
+            };
+        } else {
+            return Err(invalid_argument(format!(
+                "datastore: unsupported option '{key}'"
+            )));
+        }
+    }
+    construct_descriptor_object(
+        runtime,
+        runmat_builtins::TEXT_DATASTORE_CLASS,
+        &[
+            ("Files", args[0].clone()),
+            ("ReadSize", size),
+            ("IncludeSubfolders", Value::Bool(recursive)),
+        ],
+    )
+}
+
+#[runtime_builtin(
     name = "fileDatastore",
     context = true,
     binding_variant = "default",
@@ -618,7 +708,10 @@ fn construct_descriptor_object(
     use crate::execution::object::{
         construct_object_from_fields_with_native, ObjectNativeInitialization,
     };
-    let native = if class_name == ARRAY_DATASTORE_CLASS || class_name == FILE_DATASTORE_CLASS {
+    let native = if class_name == ARRAY_DATASTORE_CLASS
+        || class_name == FILE_DATASTORE_CLASS
+        || class_name == runmat_builtins::TEXT_DATASTORE_CLASS
+    {
         runtime.map(|rt| {
             ObjectNativeInitialization::ObservationCursor(runmat_value::ObservationCursor::new(
                 Some(rt.session_lease()),

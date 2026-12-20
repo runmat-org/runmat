@@ -225,7 +225,7 @@ pub(super) async fn access(
     let start = if function == "preview" {
         0
     } else {
-        transaction.position()
+        transaction.position().0
     };
     match function {
         "hasdata" => return Ok(Value::Bool(start < slices.count())),
@@ -262,7 +262,7 @@ pub(super) async fn access(
         data
     };
     if function == "read" {
-        transaction.advance(original, end).map_err(error)?;
+        transaction.advance(original, (end, 0)).map_err(error)?;
     }
     Ok(result)
 }
