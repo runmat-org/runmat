@@ -1464,6 +1464,8 @@ provider = "inprocess"
     fs::write(
         &script,
         r#"
+checkGang();
+function checkGang()
 pool = parpool(3);
 wide_input = 0x0020000000000001u64;
 spmd
@@ -1505,6 +1507,7 @@ fprintf("SPMD_INDICES %.0f %.0f %.0f %.0f %.0f %.0f\n", retained_indices{1}, ret
 fprintf("SPMD_ASSEMBLED %.0f %.0f %.0f %.0f %.0f %.0f\n", assembled);
 fprintf("SPMD_MAPPED %.0f %.0f %.0f %.0f %.0f %.0f\n", mapped_assembled);
 fprintf("SPMD_WIDE_OK\n");
+end
 "#,
     )
     .expect("write SPMD script");

@@ -1070,7 +1070,12 @@ impl FunctionRegistry {
         }
         Self {
             data: std::rc::Rc::new(FunctionRegistryData {
-                artifact_revision: super::InstructionWireRevision::default(),
+                // Function execution takes its wire from this registry, even
+                // when a session rebuilds it from a subset of compiled bodies.
+                artifact_revision: super::InstructionWireRevision::for_compiled_instructions(
+                    functions.values().flat_map(|body| &body.instructions),
+                )
+                .with_ordered_inputs(functions.values().any(|body| body.ordered_inputs.is_some())),
                 functions,
                 names,
                 source_functions,
@@ -1530,6 +1535,10 @@ impl FunctionRegistry {
         if let Some(index) = data.owner_index.get_mut().as_mut() {
             std::sync::Arc::make_mut(index).insert(&function);
         }
+        data.artifact_revision = data.artifact_revision.max(
+            super::InstructionWireRevision::for_compiled_instructions(function.instructions.iter())
+                .with_ordered_inputs(function.ordered_inputs.is_some()),
+        );
         data.functions.insert(function_id, function);
     }
 
@@ -1581,6 +1590,10 @@ impl FunctionRegistry {
         if let Some(index) = data.owner_index.get_mut().as_mut() {
             std::sync::Arc::make_mut(index).insert(&function);
         }
+        data.artifact_revision = data.artifact_revision.max(
+            super::InstructionWireRevision::for_compiled_instructions(function.instructions.iter())
+                .with_ordered_inputs(function.ordered_inputs.is_some()),
+        );
         data.functions.insert(function.function, function);
         Ok(())
     }

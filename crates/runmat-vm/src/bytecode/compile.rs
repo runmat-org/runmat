@@ -105,17 +105,8 @@ fn compile_with_bound_analysis(
         stage_analysis,
     )?;
     let mut function_registry = FunctionRegistry::new(bound_functions.clone());
-    let artifact_revision = super::InstructionWireRevision::for_compiled_instructions(
-        c.instructions.iter().chain(
-            bound_functions
-                .values()
-                .flat_map(|function| &function.instructions),
-        ),
-    )
-    .with_ordered_inputs(
-        bound_functions
-            .values()
-            .any(|function| function.ordered_inputs.is_some()),
+    let artifact_revision = function_registry.artifact_revision.max(
+        super::InstructionWireRevision::for_compiled_instructions(c.instructions.iter()),
     );
     function_registry.artifact_revision = artifact_revision;
     #[cfg(feature = "native-accel")]
