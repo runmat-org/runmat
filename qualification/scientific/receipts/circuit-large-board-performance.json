@@ -3,7 +3,7 @@
   "cohort": "circuit-large-board-performance",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "b19107583524989f65dd85cb9fac577ddcf8d78b",
+    "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "e6909267bb22480c0207815d900edbf58da7d643cd06247216592880741ae80d",
-    "log_location": "runmat-build-mac:/Users/runmat/runs/r076-circuit/circuit-large-board-performance.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-b191075835/mac)",
+    "log_sha256": "327b53f7f7299ff9e251ec9015ee27a5922b872c165bff3c4c94b2238fa1035e",
+    "log_location": "runmat-build-mac:/Users/runmat/runs/r076c-circuit/circuit-large-board-performance.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-efddd10cb4/mac)",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -39,8 +39,8 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "3412b729126ccf390b8bd8920f2b31571079f56f559ef62d5c6a3855c5597d19",
-      "files": 29061,
+      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
+      "files": 29069,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
@@ -49,24 +49,24 @@
         "location": "runmat-build-mac:/Users/runmat/targets/r073-receipts/release/deps/runtime_scale-50f0f8ad596c42d4"
       }
     ],
-    "test_seconds": 65.83,
+    "test_seconds": 65.97,
     "source_verification": {
       "status": "verified",
-      "revision": "b19107583524989f65dd85cb9fac577ddcf8d78b",
-      "files": 30443,
+      "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+      "files": 30451,
       "before_and_after": false,
       "checks": [
         {
-          "revision": "b19107583524989f65dd85cb9fac577ddcf8d78b",
+          "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
           "host": "runmat-build-mac",
-          "tracked_files": 30443,
+          "tracked_files": 30451,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-20T08:30:34Z",
+          "checked_at": "2026-12-20T18:18:31Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate b191075835 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)). The timed run waited for a quiet machine (qual073/quiet-strict.sh: 1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is load.txt beside the test log."
+  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)). The timed run waited for a quiet machine (qual073/quiet-strict.sh: 1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is load.txt beside the test log."
 }
