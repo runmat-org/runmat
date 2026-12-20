@@ -93,6 +93,10 @@ async fn tril_builtin(
 
 fn tril_host_value(value: Value, offset: isize) -> crate::BuiltinResult<Value> {
     match value {
+        Value::SparseTensor(s) => super::sparse_shape::transform(s, [0, 0], |r, c| {
+            (c as i128) - (r as i128) <= offset as i128
+        })
+        .map_err(|e| tril_error_with_message(e, &TRIL_ERROR_INTERNAL)),
         Value::Tensor(tensor) => Ok(tril_tensor(tensor, offset).map(tensor::tensor_into_value)?),
         Value::LogicalArray(array) => {
             Ok(tril_logical_array(array, offset).map(Value::LogicalArray)?)
@@ -134,7 +138,6 @@ fn tril_host_value(value: Value, offset: isize) -> crate::BuiltinResult<Value> {
         | Value::Object(_)
         | Value::HandleObject(_)
         | Value::Listener(_)
-        | Value::SparseTensor(_)
         | Value::Struct(_)
         | Value::StructArray(_)
         | Value::ScopedFunctionHandle(_)
@@ -582,6 +585,23 @@ pub(crate) mod tests {
 
     #[test]
     fn tril_masks_exact_integer_storage() {
+        let a = runmat_value::SparseTensor::new_complex(
+            3,
+            2,
+            vec![0, 1, 3],
+            vec![0, 0, 2],
+            vec![(1., 0.), (0., 1.), (3., 4.)],
+        )
+        .unwrap();
+        let Value::SparseTensor(out) = tril_builtin(Value::SparseTensor(a), Vec::new()).unwrap()
+        else {
+            panic!("expected sparse triangle")
+        };
+        assert_eq!(out.col_ptrs, vec![0, 1, 2]);
+        assert_eq!(
+            out.materialize_complex_f64().unwrap(),
+            vec![(1., 0.), (3., 4.)]
+        );
         let tensor = Tensor::new_integer(
             IntegerStorage::U64(vec![u64::MAX, 9_007_199_254_740_993, 7, 0]),
             vec![2, 2],

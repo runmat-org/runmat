@@ -79,6 +79,15 @@ async fn circshift_builtin(
     let shifts = &spec.shifts;
 
     match value {
+        Value::SparseTensor(s) => {
+            let mut shift = [0; 2];
+            for (&dim, &step) in dims.iter().zip(shifts) {
+                if let Some(slot) = shift.get_mut(dim) {
+                    *slot = step;
+                }
+            }
+            super::sparse_shape::transform(s, shift, |_, _| true).map_err(circshift_internal)
+        }
         Value::Tensor(tensor) => circshift_tensor(tensor, dims, shifts)
             .map(tensor::tensor_into_value)
             .map_err(Into::into),
@@ -131,7 +140,6 @@ async fn circshift_builtin(
         | Value::MethodFunctionHandle(_)
         | Value::BoundFunctionHandle(_)
         | Value::Closure(_)
-        | Value::SparseTensor(_)
         | Value::ObjectArray(_)
         | Value::Object(_)
         | Value::HandleObject(_)
@@ -225,6 +233,7 @@ fn default_scalar_shift_axis(value: &Value) -> usize {
         Value::ComplexTensor(value) => value.shape(),
         Value::LogicalArray(value) => &value.shape,
         Value::StringArray(value) => &value.shape,
+        Value::SparseTensor(value) => return usize::from(value.rows <= 1 && value.cols > 1),
         Value::CharArray(value) => return usize::from(value.rows <= 1 && value.cols > 1),
         Value::GpuTensor(value) => value.shape(),
         Value::StructArray(value) => value.shape(),

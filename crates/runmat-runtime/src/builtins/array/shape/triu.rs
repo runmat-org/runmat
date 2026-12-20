@@ -98,6 +98,10 @@ async fn triu_builtin(
 
 fn triu_host_value(value: Value, offset: isize) -> crate::BuiltinResult<Value> {
     match value {
+        Value::SparseTensor(s) => super::sparse_shape::transform(s, [0, 0], |r, c| {
+            (c as i128) - (r as i128) >= offset as i128
+        })
+        .map_err(|e| triu_error_with_message(e, &TRIU_ERROR_INTERNAL)),
         Value::Tensor(tensor) => Ok(triu_tensor(tensor, offset).map(tensor::tensor_into_value)?),
         Value::LogicalArray(array) => {
             Ok(triu_logical_array(array, offset).map(Value::LogicalArray)?)
@@ -139,7 +143,6 @@ fn triu_host_value(value: Value, offset: isize) -> crate::BuiltinResult<Value> {
         | Value::Object(_)
         | Value::HandleObject(_)
         | Value::Listener(_)
-        | Value::SparseTensor(_)
         | Value::Struct(_)
         | Value::StructArray(_)
         | Value::ScopedFunctionHandle(_)
