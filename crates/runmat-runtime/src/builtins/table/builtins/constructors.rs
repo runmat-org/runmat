@@ -621,12 +621,11 @@ fn construct_descriptor_object(
         fields.iter().map(|(name, value)| (*name, value)),
     )?;
     let value = output.into_value_and_lease().0;
-    if class_name == ARRAY_DATASTORE_CLASS {
+    if class_name == ARRAY_DATASTORE_CLASS || class_name == FILE_DATASTORE_CLASS {
         if let (Some(runtime), Value::Object(descriptor)) = (runtime, &value) {
-            let allocation = crate::context::host_allocation::CapturedHostAllocation::capture(
-                runtime,
-            )
-            .map_err(|_| invalid_argument("arrayDatastore: allocation authority unavailable"))?;
+            let allocation =
+                crate::context::host_allocation::CapturedHostAllocation::capture(runtime)
+                    .map_err(|_| invalid_argument("datastore: allocation authority unavailable"))?;
             if !allocation.is_managed() {
                 let cursor = runmat_value::ObservationCursor::new(Some(runtime.session_lease()));
                 return Ok(Value::Object(

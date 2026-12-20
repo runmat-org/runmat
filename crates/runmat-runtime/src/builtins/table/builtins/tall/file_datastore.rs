@@ -40,7 +40,19 @@ pub(super) fn capture(
         .selected_builtin_name()
         .map(|name| BuiltinId(name.to_owned()));
 
-    let locations = resolve_file_locations(&input, &descriptor)?;
+    let locations = if let Some(cursor) = descriptor.observation_cursor() {
+        let transaction = cursor
+            .begin(&runtime.session_lease())
+            .map_err(|_| unsupported("tall"))?;
+        let source = selected_source(&input, &descriptor, transaction.source(), &generation)?;
+        let locations = source.locations.clone();
+        transaction
+            .observe(source)
+            .map_err(|_| unsupported("tall"))?;
+        locations
+    } else {
+        resolve_file_locations(&input, &descriptor)?
+    };
     allocation
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "tall", source))?;
@@ -62,6 +74,123 @@ pub(super) fn capture(
     ))
 }
 
+fn selected_source(
+    input: &SelectedPinnedInputView,
+    descriptor: &ObjectInstance,
+    original: Option<&std::sync::Arc<runmat_value::ObservationSource>>,
+    generation: &Weak<()>,
+) -> BuiltinResult<std::sync::Arc<runmat_value::ObservationSource>> {
+    if let Some(source) = original {
+        if !source.generation.ptr_eq(generation) {
+            return Err(error(
+                "read",
+                "RunMat:tall:StaleInput",
+                "the immutable datastore input selection has changed",
+            ));
+        }
+        return Ok(source.clone());
+    }
+    Ok(std::sync::Arc::new(runmat_value::ObservationSource {
+        generation: generation.clone(),
+        locations: resolve_file_locations(input, descriptor)?,
+    }))
+}
+
+pub(in crate::builtins::table::builtins) async fn access(
+    runtime: Option<&RuntimeContext>,
+    descriptor: &ObjectInstance,
+    caller: &'static str,
+    outputs: usize,
+) -> BuiltinResult<Value> {
+    let (runtime, allocation) = super::require_unbounded_session(runtime, caller)?;
+    let input = {
+        let _scope = runtime.enter();
+        SelectedPinnedInputView::capture().map_err(|cause| filesystem(caller, cause))?
+    };
+    let generation = input
+        .input_generation()
+        .map_err(|cause| filesystem(caller, cause))?;
+    let read = descriptor_reader(runtime, descriptor, caller)?;
+    if read.mode != FileDatastoreReadMode::File {
+        return Err(unsupported(caller));
+    }
+    let cursor = descriptor
+        .observation_cursor()
+        .ok_or_else(|| unsupported(caller))?;
+    let transaction = cursor
+        .begin(&runtime.session_lease())
+        .map_err(|_| unsupported(caller))?;
+    let source = selected_source(&input, descriptor, transaction.source(), &generation)?;
+    if caller == "reset" {
+        transaction.reset(source).map_err(|_| unsupported(caller))?;
+        return Ok(Value::output_list(Vec::new()));
+    }
+    let position = if caller == "preview" {
+        0
+    } else {
+        transaction.position()
+    };
+    let result = {
+        let authority = BatchAuthority::selected(runtime, &allocation, &generation)?;
+        let mut paths = locations::Cursor::file_datastore(&source.locations, read.sources);
+        // Traverse metadata only. Earlier ReadFcn calls must never be replayed.
+        for _ in 0..position {
+            if authority
+                .guard(paths.next(&authority.input, runtime))
+                .await?
+                .is_none()
+            {
+                return Err(unsupported(caller));
+            }
+        }
+        let next = authority
+            .guard(paths.next(&authority.input, runtime))
+            .await?;
+        if caller == "hasdata" {
+            Value::Bool(next.is_some())
+        } else {
+            let path = next.ok_or_else(super::super::datastores::no_more_data)?;
+            let reader = select_reader(runtime, &allocation, read.reader)?;
+            let mut batches = SelectedFileBatches {
+                authority,
+                reader,
+                mode: read.mode,
+                paths,
+                partial: None,
+                interrupted: false,
+            };
+            let value = batches
+                .invoke(path.clone(), None)
+                .await?
+                .ok_or_else(|| unsupported(caller))?
+                .into_value_and_lease()
+                .0;
+            if outputs == 2 {
+                let filename = path.to_str().ok_or_else(|| unsupported(caller))?;
+                let info = super::super::datastores::call(
+                    Some(runtime),
+                    "struct",
+                    &[
+                        Value::from("Filename"),
+                        Value::CharArray(CharArray::new_row(filename)),
+                    ],
+                )
+                .await?;
+                Value::output_list(vec![value, info])
+            } else {
+                value
+            }
+        }
+    };
+    if caller == "read" {
+        transaction.advance(source, position + 1)
+    } else {
+        transaction.observe(source)
+    }
+    .map_err(|_| unsupported(caller))?;
+    Ok(result)
+}
+
 fn descriptor_reader<'a>(
     runtime: &RuntimeContext,
     descriptor: &'a ObjectInstance,
@@ -74,7 +203,7 @@ fn descriptor_reader<'a>(
     .ok_or_else(|| unsupported(caller))?;
     if !descriptor.is_class(FILE_DATASTORE_CLASS)
         || descriptor.selected_class().is_some()
-        || descriptor.has_native_payload()
+        || (descriptor.has_native_payload() && descriptor.observation_cursor().is_none())
         || descriptor.dynamic_property_count() != 0
         || !matches!(descriptor.property_count(), 5 | 6)
         || !issuance.is_current_in_context(runtime)
@@ -204,6 +333,14 @@ impl SelectedFileBatches<'_> {
             };
             (path, userdata)
         };
+        self.invoke(path, userdata).await
+    }
+
+    async fn invoke(
+        &mut self,
+        path: PathBuf,
+        userdata: Option<RootedValue>,
+    ) -> BuiltinResult<Option<RootedValue>> {
         let filename = path.to_str().ok_or_else(|| unsupported("gather"))?;
         let mut arguments = vec![Value::CharArray(CharArray::new_row(filename))];
         if let Some(userdata) = userdata.as_ref() {

@@ -152,7 +152,7 @@ fn register_descriptor_class(
             name: name.into(),
             parent: parent.map(runmat_types::StaticClassIdentity::owned),
             properties,
-            methods: if name == ARRAY_DATASTORE_CLASS {
+            methods: if name == ARRAY_DATASTORE_CLASS || name == FILE_DATASTORE_CLASS {
                 super::builtins::datastores::methods(&[
                     "read", "hasdata", "readall", "reset", "preview",
                 ])

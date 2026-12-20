@@ -123,7 +123,7 @@ fn read_failed(function: &str, message: impl std::fmt::Display) -> RuntimeError 
         .build()
 }
 
-fn no_more_data() -> RuntimeError {
+pub(super) fn no_more_data() -> RuntimeError {
     crate::build_runtime_error("read: no more data to read. Use reset to read from the start.")
         .with_builtin("read")
         .with_identifier("RunMat:datastore:NoMoreData")
@@ -660,6 +660,11 @@ pub(crate) async fn hasdata_builtin(
     if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
         return array::access(runtime.as_ref(), &ds, "hasdata", 1).await;
     }
+    if let Value::Object(o) = &ds {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+            return super::tall::file_datastore::access(runtime.as_ref(), o, "hasdata", 1).await;
+        }
+    }
     let (handle, _) = handle(&ds, "hasdata")?;
     let object = snapshot(handle, "hasdata")?;
     Ok(Value::Bool(
@@ -682,6 +687,11 @@ pub(crate) async fn reset_builtin(
     outputs(requested, 0, "reset")?;
     if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
         return array::access(runtime.as_ref(), &ds, "reset", 1).await;
+    }
+    if let Value::Object(o) = &ds {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+            return super::tall::file_datastore::access(runtime.as_ref(), o, "reset", 1).await;
+        }
     }
     move_cursor(&ds, 0, "reset")?;
     Ok(Value::output_list(Vec::new()))
@@ -815,6 +825,12 @@ pub(crate) async fn read_builtin(
     if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
         return array::access(runtime.as_ref(), &ds, "read", requested).await;
     }
+    if let Value::Object(o) = &ds {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+            return super::tall::file_datastore::access(runtime.as_ref(), o, "read", requested)
+                .await;
+        }
+    }
     let (handle, kind) = handle(&ds, READ)?;
     let object = snapshot(handle, READ)?;
     let cursor = stored(&object, CURSOR, READ)?;
@@ -855,6 +871,11 @@ pub(crate) async fn preview_builtin(
     outputs(requested, 1, PREVIEW)?;
     if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
         return array::access(runtime.as_ref(), &ds, "preview", 1).await;
+    }
+    if let Value::Object(o) = &ds {
+        if o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS) {
+            return super::tall::file_datastore::access(runtime.as_ref(), o, "preview", 1).await;
+        }
     }
     if custom::custom(&ds).is_some() {
         return custom::preview(runtime.as_ref(), &ds, PREVIEW).await;
@@ -899,7 +920,8 @@ pub(crate) async fn readall_builtin(
 ) -> BuiltinResult<Value> {
     const READALL: &str = "readall";
     outputs(requested, 1, READALL)?;
-    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
+    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS) || o.is_class(crate::builtins::table::prelude::FILE_DATASTORE_CLASS))
+    {
         return super::tall::read_all::readall_builtin(runtime, ds, _rest)
             .await
             .map(|data| data.into_value_and_lease().0);

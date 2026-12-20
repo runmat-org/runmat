@@ -51,7 +51,14 @@ impl std::fmt::Debug for SelectedFileSetEntry {
     }
 }
 
-pub type ObservationCursor = SelectedDatastoreCursor<(), usize>;
+/// The selected file roots stay fixed across reads and resets. In-memory
+/// arrays do not require a filesystem generation or locations.
+#[derive(Debug, Default)]
+pub struct ObservationSource {
+    pub generation: Weak<()>,
+    pub locations: Vec<super::DeferredFileDatastoreLocation>,
+}
+pub type ObservationCursor = SelectedDatastoreCursor<ObservationSource, usize>;
 pub type FileSetCursor = SelectedDatastoreCursor<FileSetSource, usize>;
 pub type ParquetDatastoreCursor =
     SelectedDatastoreCursor<ParquetDatastoreSource, ParquetDatastorePosition>;

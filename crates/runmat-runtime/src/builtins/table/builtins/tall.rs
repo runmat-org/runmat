@@ -16,7 +16,7 @@ use crate::context::{
 use crate::execution::RootedValue;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
-mod file_datastore;
+pub(super) mod file_datastore;
 pub(crate) mod file_set;
 pub(in crate::builtins::table) use file_set::file_set_files;
 pub(super) use file_set::prepare_parquet_input;

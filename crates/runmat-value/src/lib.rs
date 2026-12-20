@@ -119,9 +119,9 @@ pub use object::{
     GraphicsAppControlKey,
 };
 pub use object::{
-    DatastoreCursorError, FileSetCursor, FileSetSource, ObservationCursor, ParquetDatastoreCursor,
-    ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
-    ParquetDatastoreTransaction, ScalarFileInfo, SelectedFileSetEntry,
+    DatastoreCursorError, FileSetCursor, FileSetSource, ObservationCursor, ObservationSource,
+    ParquetDatastoreCursor, ParquetDatastoreCursorError, ParquetDatastorePosition,
+    ParquetDatastoreSource, ParquetDatastoreTransaction, ScalarFileInfo, SelectedFileSetEntry,
 };
 pub use object::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,

@@ -99,6 +99,40 @@ async fn verify_pinned_folders(runtime: &RuntimeContext) {
             .await
             .unwrap();
         assert_eq!(all.value(), gathered.value());
+        let args = std::slice::from_ref(descriptor.value());
+        for text in expected {
+            assert_eq!(
+                call(runtime, "datastore.hasdata", args)
+                    .await
+                    .unwrap()
+                    .value(),
+                &Value::Bool(true)
+            );
+            assert_eq!(
+                call(runtime, "datastore.read", args).await.unwrap().value(),
+                &Value::CharArray(CharArray::new_row(text))
+            );
+            assert_eq!(
+                call(runtime, "readall", args).await.unwrap().value(),
+                all.value()
+            );
+        }
+        assert_eq!(
+            call(runtime, "datastore.hasdata", args)
+                .await
+                .unwrap()
+                .value(),
+            &Value::Bool(false)
+        );
+        assert!(call(runtime, "datastore.read", args).await.is_err());
+        crate::call_builtin_async_with_outputs_in_context(runtime, "datastore.reset", args, 0)
+            .await
+            .unwrap();
+        let first = call(runtime, "datastore.preview", args).await.unwrap();
+        assert_eq!(
+            call(runtime, "datastore.read", args).await.unwrap().value(),
+            first.value()
+        );
         let Value::Cell(result) = gathered.value() else {
             panic!("folder reader returns nonuniform cells");
         };
