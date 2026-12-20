@@ -3,7 +3,7 @@
   "cohort": "cad-airliner-drawing-memory",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
+    "source_revision": "2b91f8892039d3a706110da4ae7a69cd88b0d968",
     "target": "linux-x86_64",
     "hardware": "RHEL 9.8, n2-highmem-16, 16 vCPUs, 128 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -28,8 +28,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "0e0d1e5a3ebee9854626a4f454fff905aa17bf69a20664ff8082b9077f60f53d",
-    "log_location": "runtime-rhel98-qual:~/m3/logs/science302-cad-airliner-drawing-memory.log",
+    "log_sha256": "d9c17a4e55040897e76c058eb6bad691a88f56d92abcf3bdb66a5f3d622d5007",
+    "log_location": "runtime-rhel98-qual:~/m3/logs/science350-cad-airliner-drawing-memory.log",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -40,20 +40,20 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "275573aee49054ca6b7f066267e8a2883a6dd327e1d2161a748e95b70d40b963",
+      "sha256": "7102ba84a2292eb7ff18f9d00494ad928a50ae5978806b2e8a8dd603583c1c74",
       "files": 27944,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "d05a36d09744fe21997ad22bd4231e77090cb3e33e60210cc800f4c71569f55e",
-        "location": "runtime-rhel98-qual:~/m3/retained302/cad_airliner_drawing-f0ccd13efa43f60e"
+        "sha256": "abb2eede5332f0f57ad412be2175d49b29600f26738775f6480a9f90586e3454",
+        "location": "runtime-rhel98-qual:~/m3/science-bin350/cad_airliner_drawing-f0ccd13efa43f60e"
       }
     ],
-    "test_seconds": 218.74,
+    "test_seconds": 219.83,
     "source_verification": {
       "status": "verified",
-      "revision": "a08dd194dbb84ed7393d0777615e9832a8f81e31",
+      "revision": "2b91f8892039d3a706110da4ae7a69cd88b0d968",
       "files": 27944,
       "before_and_after": true,
       "method": "Compared scientific input Git blob hashes and executable bits with the extracted archive, including a scan for unexpected files."
