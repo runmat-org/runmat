@@ -323,7 +323,10 @@ impl Writer {
                 }
                 Ok(())
             }
-            MatData::Object { .. } | MatData::Strings { .. } | MatData::StringReference { .. } => {
+            MatData::Object { .. }
+            | MatData::Strings { .. }
+            | MatData::McosReference { .. }
+            | MatData::McosProperties { .. } => {
                 Err("objects are not written to version 7.3 MAT-files".into())
             }
         }
@@ -497,10 +500,10 @@ fn write_strings(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
     write_scalar_attr(&wrapper, "MATLAB_object_decode", 3i32)
 }
 
-fn read_strings(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
+fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
     if !vars
         .iter()
-        .any(|(_, a)| matches!(a.data, MatData::StringReference { .. }))
+        .any(|(_, a)| matches!(a.data, MatData::McosReference { .. }))
     {
         return Ok(());
     }
@@ -529,19 +532,38 @@ fn read_strings(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
     let meta = field(0, "uint8")?
         .read_raw::<u8>()
         .map_err(h5("string metadata"))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut reader = Reader { file, depth: 0 };
     for (_, array) in vars {
-        if let MatData::StringReference { object, class } = array.data {
-            let index = crate::builtins::io::mat::load::string_payload_index(&meta, object, class)
-                .map_err(|e| e.to_string())?;
-            if index >= refs.len().saturating_sub(5) {
-                return Err("invalid MAT string index".into());
+        if let MatData::McosReference {
+            name,
+            object,
+            class,
+        } = array.data
+        {
+            let indices =
+                crate::builtins::io::mat::load::object_payload_indices(&meta, object, class, name)
+                    .map_err(|e| e.to_string())?;
+            let mut fields = Vec::new();
+            for index in indices {
+                if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
+                    return Err("invalid MAT object payload index".into());
+                }
+                if name == "string" {
+                    let words = field(2 + index, "uint64")?
+                        .read_raw::<u64>()
+                        .map_err(h5("string data"))?;
+                    let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+                    *array = crate::builtins::io::mat::load::string_payload(&bytes)
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    let kind = if fields.is_empty() { "double" } else { "char" };
+                    fields.push(reader.dataset(&field(2 + index, kind)?)?);
+                }
             }
-            let words = field(2 + index, "uint64")?
-                .read_raw::<u64>()
-                .map_err(h5("string data"))?;
-            let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-            *array = crate::builtins::io::mat::load::string_payload(&bytes)
-                .map_err(|e| e.to_string())?;
+            if name != "string" {
+                array.data = MatData::McosProperties { name, fields };
+            }
         }
     }
     Ok(())
@@ -770,7 +792,12 @@ impl Reader<'_> {
 
     fn dataset(&mut self, dataset: &Dataset) -> Result<MatArray> {
         let class_text = read_class(dataset)?.ok_or("a dataset has no MATLAB_class attribute")?;
-        if class_text == "string" {
+        if let Some(name) = match class_text.as_str() {
+            "string" => Some("string"),
+            "datetime" => Some("datetime"),
+            "duration" => Some("duration"),
+            _ => None,
+        } {
             if dataset.shape() != [1, 6]
                 || dataset
                     .attr("MATLAB_object_decode")
@@ -787,7 +814,8 @@ impl Reader<'_> {
             return Ok(MatArray {
                 class: MatClass::Object,
                 dims: vec![1, 1],
-                data: MatData::StringReference {
+                data: MatData::McosReference {
+                    name,
                     object: words[4],
                     class: words[5],
                 },
@@ -957,6 +985,6 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, MatArray)>> {
         .map_err(|error| format!("variable '{name}': {error}"))?;
         variables.push((name, array));
     }
-    read_strings(&file, &mut variables)?;
+    read_objects(&file, &mut variables)?;
     Ok(variables)
 }

@@ -1,5 +1,5 @@
-//! Level-5 MCOS string references point into a shared unnamed uint8 matrix.
-//! Decode only the string schema. Never execute a class restoration callback.
+//! Resolve supported MCOS references through the unnamed subsystem matrix.
+//! Wire class names must agree with the allowlisted class and its property schema.
 use super::super::super::format::{
     MatArray, MatClass, MatData, MI_INT32, MI_INT8, MI_MATRIX, MI_UINT32, MI_UINT64, MI_UINT8,
 };
@@ -9,7 +9,7 @@ use runmat_value::{NumericStorage, StringElement};
 use std::io::Cursor;
 
 fn invalid() -> crate::RuntimeError {
-    load_error("load: malformed or unsupported MAT string subsystem")
+    load_error("load: malformed or unsupported MAT object subsystem")
 }
 fn require(ok: bool) -> BuiltinResult<()> {
     if ok {
@@ -85,7 +85,15 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
         bytes: &cursor.get_ref()[cursor.position() as usize..],
         e,
     };
-    let name = std::str::from_utf8(fields.opaque(b"string")?)
+    let name_bytes = fields.field(MI_INT8)?;
+    require(fields.field(MI_INT8)? == b"MCOS")?;
+    let kind = match fields.field(MI_INT8)? {
+        b"string" => "string",
+        b"duration" => "duration",
+        b"datetime" => "datetime",
+        _ => return Err(load_error("load: unsupported MCOS class")),
+    };
+    let name = std::str::from_utf8(name_bytes)
         .map_err(|_| invalid())?
         .to_owned();
     let words = fields.vector(13, MI_UINT32, 4)?;
@@ -99,7 +107,8 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
         array: MatArray {
             dims: vec![1, 1],
             class: MatClass::Object,
-            data: MatData::StringReference {
+            data: MatData::McosReference {
+                name: kind,
                 object: word(4),
                 class: word(5),
             },
@@ -178,7 +187,9 @@ impl<'a> Directory<'a> {
         require(cells.field(MI_MATRIX)?.is_empty())?;
         let mut payloads = Vec::new();
         for _ in 0..rows - 5 {
-            payloads.push(cells.vector(15, MI_UINT64, 8)?)
+            let framed = cells.bytes;
+            cells.field(MI_MATRIX)?;
+            payloads.push(&framed[..framed.len() - cells.bytes.len()]);
         }
         for _ in 0..3 {
             cells.field(MI_MATRIX)?;
@@ -195,30 +206,71 @@ impl<'a> Directory<'a> {
             e,
         })
     }
-    fn lookup(&self, object: u32, class: u32) -> BuiltinResult<&'a [u8]> {
-        let index = lookup(self.metadata, self.e, object, class)?;
-        self.payloads.get(index).copied().ok_or_else(invalid)
-    }
 }
-fn lookup(m: &[u8], e: Endian, object: u32, class: u32) -> BuiltinResult<usize> {
+
+// Class and object IDs are one-based. Property payload indices are zero-based.
+// Each record consists of a count and triples (name, storage, index), padded
+// to an eight-byte boundary. Only values stored in the wrapper are accepted.
+fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinResult<Vec<usize>> {
+    let expected: &[&str] = match name {
+        "string" => &["any"],
+        "duration" => &["millis", "fmt"],
+        "datetime" => &["data", "tz", "fmt"],
+        _ => return Err(invalid()),
+    };
     let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
-    require(m.len() >= 40 && word(0) == 4 && word(4) == 2 && class == 1)?;
-    let offsets: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
-    require(offsets[0] >= 40 && offsets.is_sorted() && offsets[7] == m.len())?;
-    require(
-        m[40..offsets[0]].starts_with(b"any\0string\0")
-            && offsets[1] - offsets[0] >= 32
-            && word(offsets[0] + 20) == 2,
-    )?;
+    require(m.len() >= 40 && word(0) == 4)?;
+    let o: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
+    require(o[0] >= 40 && o.is_sorted() && o[7] == m.len())?;
+    let names = &m[40..o[0]];
+    let label = |id: usize| -> BuiltinResult<&str> {
+        require(id > 0 && id <= word(4))?;
+        let bytes = names.split(|&b| b == 0).nth(id - 1).ok_or_else(invalid)?;
+        std::str::from_utf8(bytes).map_err(|_| invalid())
+    };
+    let cid = class as usize;
+    require(cid > 0 && cid < (o[1] - o[0]) / 16)?;
+    let record = o[0] + 16 * cid;
+    require(word(record) == 0 && label(word(record + 4))? == name)?;
     let id = object as usize;
-    require(id > 0 && id < (offsets[3] - offsets[2]) / 24)?;
-    let obj = offsets[2] + 24 * id;
-    require(word(obj) == class as usize && word(obj + 20) == id)?;
-    let save = word(obj + 12);
-    require(save > 0 && save <= (offsets[2] - offsets[1]).saturating_sub(8) / 16)?;
-    let prop = offsets[1] + 8 + 16 * (save - 1);
-    require([word(prop), word(prop + 4), word(prop + 8)] == [1, 1, 1])?;
-    Ok(word(prop + 12))
+    require(id > 0 && id < (o[3] - o[2]) / 24)?;
+    let obj = o[2] + 24 * id;
+    require(word(obj) == cid && word(obj + 20) == id)?;
+    let (section, index) = if name == "string" {
+        require(word(obj + 16) == 0)?;
+        (1, word(obj + 12))
+    } else {
+        require(word(obj + 12) == 0)?;
+        (3, word(obj + 16))
+    };
+    let mut start = o[section].checked_add(8).ok_or_else(invalid)?;
+    let end = o[section + 1];
+    require(index > 0 && index <= (end - o[section]) / 8)?;
+    for i in 1..=index {
+        require(start <= end && end - start >= 4)?;
+        let count = word(start);
+        require(count <= (end - start - 4) / 12)?;
+        if i == index {
+            require(count == expected.len())?;
+            let mut mapping = vec![usize::MAX; count];
+            for k in 0..count {
+                let p = start + 4 + k * 12;
+                let key = label(word(p))?;
+                let dest = expected
+                    .iter()
+                    .position(|s| *s == key)
+                    .ok_or_else(invalid)?;
+                require(word(p + 4) == 1 && mapping[dest] == usize::MAX)?;
+                mapping[dest] = word(p + 8);
+            }
+            return Ok(mapping);
+        }
+        start = (start + 4 + count * 12)
+            .checked_add(7)
+            .ok_or_else(invalid)?
+            & !7;
+    }
+    Err(invalid())
 }
 pub(super) fn resolve(
     mut vars: Vec<(String, MatArray)>,
@@ -226,7 +278,7 @@ pub(super) fn resolve(
 ) -> BuiltinResult<Vec<(String, MatArray)>> {
     if !vars
         .iter()
-        .any(|(_, a)| matches!(a.data, MatData::StringReference { .. }))
+        .any(|(_, a)| matches!(a.data, MatData::McosReference { .. }))
     {
         return Ok(vars);
     }
@@ -245,18 +297,44 @@ pub(super) fn resolve(
     let dir = Directory::parse(&bytes, e)?;
     let mut seen = std::collections::HashSet::new();
     for (_, array) in &mut vars {
-        if let MatData::StringReference { object, class } = array.data {
-            let data = dir.lookup(object, class)?;
-            require(seen.insert(data.as_ptr()))?;
-            *array = decode_strings(data, e)?;
+        if let MatData::McosReference {
+            name,
+            object,
+            class,
+        } = array.data
+        {
+            let indices = lookup(dir.metadata, dir.e, object, class, name)?;
+            let mut fields = Vec::new();
+            for index in indices {
+                let framed = dir.payloads.get(index).copied().ok_or_else(invalid)?;
+                require(seen.insert(index))?;
+                let mut input = Fields { bytes: framed, e };
+                if name == "string" {
+                    *array = decode_strings(input.vector(15, MI_UINT64, 8)?, e)?;
+                } else {
+                    let matrix = input.field(MI_MATRIX)?;
+                    let field =
+                        super::arrays::parse_matrix(matrix, e, super::TextEncoding::External)?;
+                    require(field.name.is_empty())?;
+                    fields.push(field.array);
+                }
+            }
+            if name != "string" {
+                array.data = MatData::McosProperties { name, fields };
+            }
         }
     }
     Ok(vars)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn string_payload_index(m: &[u8], object: u32, class: u32) -> BuiltinResult<usize> {
-    lookup(m, Endian::Little, object, class)
+pub(crate) fn object_payload_indices(
+    m: &[u8],
+    object: u32,
+    class: u32,
+    name: &str,
+) -> BuiltinResult<Vec<usize>> {
+    lookup(m, Endian::Little, object, class, name)
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn string_payload(bytes: &[u8]) -> BuiltinResult<MatArray> {

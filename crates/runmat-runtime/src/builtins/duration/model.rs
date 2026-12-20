@@ -239,7 +239,7 @@ pub(super) fn scalar_text(value: &Value, context: &str) -> BuiltinResult<String>
     }
 }
 
-pub(super) fn validate_duration_format(format: &str) -> BuiltinResult<()> {
+pub(crate) fn validate_duration_format(format: &str) -> BuiltinResult<()> {
     if matches!(
         format,
         "hh:mm:ss" | "hh:mm" | "mm:ss" | "s" | "ss" | "y" | "d" | "h" | "m" | "ms"

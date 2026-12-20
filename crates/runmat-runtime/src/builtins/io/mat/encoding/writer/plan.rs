@@ -151,7 +151,9 @@ fn plan_matrix<'a, 'b>(
                 }
             }
             MatData::Logical { data } => payload.add(tagged_length(data.len(), owner)?, owner)?,
-            MatData::Strings { .. } | MatData::StringReference { .. } => {
+            MatData::Strings { .. }
+            | MatData::McosReference { .. }
+            | MatData::McosProperties { .. } => {
                 return Err(owner.error(MatEncodingFailure::Io, "unexpected MAT object reference"))
             }
             MatData::Char { data } | MatData::StringRow { data } => {

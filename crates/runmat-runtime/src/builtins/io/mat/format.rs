@@ -118,7 +118,12 @@ pub enum MatData {
     Strings {
         values: Vec<runmat_value::StringElement>,
     },
-    StringReference {
+    McosProperties {
+        name: &'static str,
+        fields: Vec<MatArray>,
+    },
+    McosReference {
+        name: &'static str,
         object: u32,
         class: u32,
     },

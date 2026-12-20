@@ -22,7 +22,9 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
                     .map_err(|e| load_error(format!("load: {e}")))
             }
         }
-        MatData::StringReference { .. } => Err(load_error("load: unresolved MAT string reference")),
+        MatData::McosReference { .. } | MatData::McosProperties { .. } => {
+            Err(load_error("load: unresolved MAT object reference"))
+        }
         MatData::Numeric { real, imag } => {
             let len = real.len();
             if let Some(imag) = imag {

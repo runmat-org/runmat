@@ -54,7 +54,9 @@ pub(super) async fn validate_matrix(
     match &array.data {
         MatData::Strings { values } if array.class == MatClass::Object && values.len() == count => {
         }
-        MatData::Strings { .. } | MatData::StringReference { .. } => {
+        MatData::Strings { .. }
+        | MatData::McosReference { .. }
+        | MatData::McosProperties { .. } => {
             return Err(invalid(owner, "invalid MAT string payload"))
         }
         MatData::Numeric { real, imag } => {

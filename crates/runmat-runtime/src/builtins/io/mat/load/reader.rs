@@ -94,7 +94,7 @@ pub fn decode_workspace_from_mat_bytes(bytes: &[u8]) -> BuiltinResult<RootedMatE
 
 fn contains_mat_object(array: &MatArray) -> bool {
     match &array.data {
-        MatData::Object { .. } => true,
+        MatData::Object { .. } | MatData::McosProperties { .. } => true,
         MatData::Cell { elements } => elements.iter().any(contains_mat_object),
         MatData::Struct { field_values, .. } => field_values.iter().any(contains_mat_object),
         _ => false,
@@ -200,6 +200,104 @@ fn named_object_payloads(
     Ok(values)
 }
 
+// MCOS stores durations and civil timestamps as milliseconds. Never
+// dispatch a project loadobj based on an external MCOS class name.
+async fn restore_time_fields(
+    name: &str,
+    mut fields: Vec<MatArray>,
+    runtime: Option<&crate::context::RuntimeContext>,
+    authority: &MatDatetimeReadAuthority,
+) -> BuiltinResult<RootedValue> {
+    let invalid = || load_error("load: invalid MCOS time properties");
+    let datetime = name == "datetime";
+    if fields.len() != if datetime { 3 } else { 2 } {
+        return Err(invalid());
+    }
+    let text = |field: MatArray| -> BuiltinResult<String> {
+        let MatData::Char { data } = field.data else {
+            return Err(invalid());
+        };
+        if !(field.dims == [1, data.len()] || (data.is_empty() && field.dims == [0, 0])) {
+            return Err(invalid());
+        }
+        String::from_utf16(&data).map_err(|_| invalid())
+    };
+    let format = text(fields.pop().ok_or_else(invalid)?)?;
+    if datetime && !text(fields.pop().ok_or_else(invalid)?)?.is_empty() {
+        return Err(load_error(
+            "load: zoned MCOS timestamps require instant metadata",
+        ));
+    }
+    let mut values = fields.pop().ok_or_else(invalid)?;
+    let MatData::Numeric {
+        real: runmat_value::NumericStorage::F64(millis),
+        imag: None,
+    } = &mut values.data
+    else {
+        return Err(invalid());
+    };
+    if values.class != MatClass::Double
+        || values
+            .dims
+            .iter()
+            .try_fold(1usize, |n, d| n.checked_mul(*d))
+            != Some(millis.len())
+    {
+        return Err(invalid());
+    }
+    if !datetime {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "load",
+            "duration MAT restoration requires owned fields",
+        )?;
+        crate::builtins::duration::validate_duration_format(&format)?;
+        for x in millis.iter_mut() {
+            *x /= 86_400_000.0;
+        }
+        let days =
+            runmat_value::Tensor::new(std::mem::take(millis), values.dims).map_err(load_error)?;
+        return RootedValue::in_optional_context(
+            crate::builtins::duration::duration_object_from_days_tensor(runtime, days, format)?,
+            runtime,
+        );
+    }
+    authority.check()?;
+    for x in millis.iter_mut() {
+        *x = *x / 86_400_000.0 + 719_529.0;
+    }
+    let (class, product) =
+        object_serialization::resolve_mat_object_class("datetime", runtime).await?;
+    if !object_serialization::builtin_mat_datetime(&class, &product) {
+        return Err(invalid());
+    }
+    let mut names = vec![runmat_types::standard::DATETIME_SERIAL_PROPERTY.to_string()];
+    let mut fields = vec![values];
+    if !format.is_empty() {
+        names.push("Format".to_string());
+        let data: Vec<_> = format.encode_utf16().collect();
+        fields.push(MatArray {
+            class: MatClass::Char,
+            dims: vec![1, data.len()],
+            data: MatData::Char { data },
+        });
+    }
+    let payload = MatArray {
+        class: MatClass::Struct,
+        dims: vec![1, 1],
+        data: MatData::Struct {
+            field_names: names,
+            field_values: fields,
+        },
+    };
+    object_serialization::preflight_builtin_mat_object_payload(&class, &product, false, &payload)?;
+    let decoded = authority.decode_primitives(|| decoder::mat_array_to_value(payload))?;
+    object_serialization::restore_mat_object_element(
+        &class, &product, false, decoded, runtime, authority,
+    )
+    .await
+}
+
 fn restore_mat_array<'a>(
     array: MatArray,
     runtime: Option<&'a crate::context::RuntimeContext>,
@@ -212,6 +310,9 @@ fn restore_mat_array<'a>(
         }
         let MatArray { class, dims, data } = array;
         match data {
+            MatData::McosProperties { name, fields } => {
+                restore_time_fields(name, fields, runtime, datetime_authority).await
+            }
             MatData::Object {
                 class_name,
                 field_names,

@@ -212,7 +212,7 @@ pub(in crate::builtins::io::mat) async fn read_mat_arrays_cooperative<R: Read>(
 
 mod mcos;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use mcos::{string_payload, string_payload_index};
+pub(crate) use mcos::{object_payload_indices, string_payload};
 mod arrays;
 use arrays::parse_matrix;
 mod numeric;
