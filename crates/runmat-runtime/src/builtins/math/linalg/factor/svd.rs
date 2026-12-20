@@ -869,6 +869,21 @@ pub(crate) mod tests {
             let value = tensor::scalar_f64_from_host_value(&got).unwrap().unwrap();
             assert!((value - expected[(index, index)]).abs() < 1e-10);
         }
+        let n = 2050usize;
+        let mut diagonal = vec![1.0; n];
+        diagonal[77] = 8.0;
+        diagonal[n - 1] = 8.0;
+        let a = runmat_value::SparseTensor::new(
+            n,
+            n,
+            (0..=n).collect::<Vec<_>>(),
+            (0..n).collect::<Vec<_>>(),
+            diagonal,
+        )
+        .unwrap();
+        let got = selected::largest_sparse(&a, 2, 1, None).unwrap();
+        let values = dmatrix_from_value(&got);
+        matrix_close(&values, &DMatrix::from_element(2, 1, 8.0), 1e-10);
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

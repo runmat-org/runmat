@@ -37,8 +37,12 @@ pub(super) fn structural_rank(
     matrix: &Value,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<usize> {
+    let sparse_dims;
     let shape = match matrix {
-        Value::SparseTensor(s) => &[s.rows, s.cols][..],
+        Value::SparseTensor(s) => {
+            sparse_dims = [s.rows, s.cols];
+            &sparse_dims[..]
+        }
         Value::Tensor(t) => t.shape(),
         Value::ComplexTensor(t) => t.shape(),
         Value::LogicalArray(a) => &a.shape[..],
