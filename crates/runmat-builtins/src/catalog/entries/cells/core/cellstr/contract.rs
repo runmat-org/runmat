@@ -12,15 +12,31 @@ const OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Cell array of character vectors.",
 }];
-const INPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
-    name: "A",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Character array, string array, or supported RunMat text value.",
-}];
+const INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "A",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Text, categorical, datetime or duration array.",
+    },
+    BuiltinParamDescriptor {
+        name: "format",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Display format for datetime or duration elements.",
+    },
+    BuiltinParamDescriptor {
+        name: "locale",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Locale for formatted datetime elements.",
+    },
+];
 const SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
-    label: "C = cellstr(A)",
+    label: "C = cellstr(A,format,locale)",
     inputs: INPUTS,
     outputs: OUTPUTS,
 }];

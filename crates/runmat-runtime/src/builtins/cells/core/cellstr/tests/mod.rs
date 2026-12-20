@@ -6,7 +6,10 @@ mod string;
 use runmat_value::{CellArray, Value};
 
 fn call(value: Value) -> crate::BuiltinResult<Value> {
-    super::cellstr_builtin(value)
+    super::cellstr_builtin(
+        value,
+        crate::call::BuiltinArguments::from_borrowed(&[], None)?,
+    )
 }
 
 fn strings(cell: &CellArray) -> Vec<String> {

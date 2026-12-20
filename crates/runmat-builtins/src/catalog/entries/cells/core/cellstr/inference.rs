@@ -26,6 +26,7 @@ fn output(input: Option<&ValueFact>) -> ValueFact {
         ValueKindFact::String
         | ValueKindFact::Symbolic
         | ValueKindFact::Cell(_)
+        | ValueKindFact::Object(_)
         | ValueKindFact::Unknown => input.shape.clone(),
         _ => ShapeFact::Unknown,
     };
@@ -63,16 +64,56 @@ fn character_row() -> ValueFact {
 
 fn diagnostics(request: &CallRequest) -> Vec<runmat_types::InferenceDiagnostic> {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
+    if !(1..=3).contains(&request.arguments.len()) {
         diagnostics.push(argument_error(
             "RM-CATALOG-CELLSTR-ARITY",
-            "cellstr requires exactly one input",
+            "cellstr accepts one to three inputs",
             request.arguments.len().saturating_sub(1),
         ));
         return diagnostics;
     }
     let input = &request.arguments[0];
+    use runmat_types::standard;
+    let class = match &input.kind {
+        ValueKindFact::Object(object) => object.runtime_class.as_ref(),
+        _ => None,
+    };
+    let dynamic = matches!(&input.kind, ValueKindFact::Unknown)
+        || (matches!(&input.kind, ValueKindFact::Object(_)) && class.is_none());
+    let date = class.is_some_and(|c| c.is(standard::DATETIME));
+    let duration = class.is_some_and(|c| c.is(standard::DURATION));
+    if !dynamic
+        && request.arguments.len()
+            > (if date {
+                3
+            } else if duration {
+                2
+            } else {
+                1
+            })
+    {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-CELLSTR-ARITY",
+            "Only temporal arrays accept a format and only datetime accepts a locale",
+            request.arguments.len() - 1,
+        ));
+    }
+    for (index, argument) in request.arguments.iter().enumerate().skip(1) {
+        if !text_element(argument) {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-CELLSTR-FORMAT",
+                "The format and locale must be text scalars",
+                index,
+            ));
+        }
+    }
     match &input.kind {
+        ValueKindFact::Object(_)
+            if dynamic
+                || date
+                || duration
+                || class
+                    .is_some_and(|c| c.is(standard::CATEGORICAL) || c.is(standard::NOMINAL)) => {}
         ValueKindFact::Character
         | ValueKindFact::String
         | ValueKindFact::Symbolic
