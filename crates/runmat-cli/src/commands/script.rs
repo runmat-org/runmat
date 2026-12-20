@@ -448,7 +448,10 @@ async fn execute_script_request(
             }
             (response, false, status)
         };
-        local_tasks.drive_until(drive_with_graphics_callbacks(callbacks, execute))
+        local_tasks.drive_until(drive_with_graphics_callbacks(
+            callbacks,
+            runmat_filesystem::LiveDatastoreScope::run_native_script(execute),
+        ))
     })
     .await;
     signal_task.abort();

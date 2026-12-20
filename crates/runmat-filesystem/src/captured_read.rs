@@ -501,42 +501,115 @@ impl CapturedPinnedScope {
     }
 }
 
-/// Read live files only on the invocation's explicitly selected native
-/// provider. No filesystem capability can be obtained from a retained plan.
+// A standalone CLI script may run without a selected deployment. Bind
+// its datastore identity to the original provider for each poll, never
+// to other tasks driven by the same executor.
+#[derive(Clone)]
+struct ScriptInput {
+    provider: Arc<dyn FsProvider>,
+    generation: Arc<()>,
+}
+thread_local! {
+    static SCRIPT_INPUT: RefCell<Option<ScriptInput>> = const { RefCell::new(None) };
+}
+struct ScriptGuard(Option<ScriptInput>);
+impl Drop for ScriptGuard {
+    fn drop(&mut self) {
+        SCRIPT_INPUT.with(|slot| slot.replace(self.0.take()));
+    }
+}
+
+/// Read live files only on an explicitly selected native provider. A
+/// retained plan carries identity only and cannot grant read access.
 pub struct LiveDatastoreScope {
+    script_generation: Option<std::sync::Weak<()>>,
     read: CapturedReadScope,
     directory: PathBuf,
 }
 
 impl LiveDatastoreScope {
-    pub fn capture() -> io::Result<Self> {
-        let Some(crate::invocation::InvocationFilesystemSelection::Selected(owner)) =
-            crate::invocation::selected()
-        else {
-            return Err(pinned_scope_required());
+    pub async fn run_native_script<F: Future>(future: F) -> F::Output {
+        let input = if crate::invocation::selected().is_none()
+            && READ_SCOPE.with(|s| s.borrow().is_none())
+        {
+            let (provider, _) = crate::ambient_state();
+            provider.supports_live_datastore().then(|| ScriptInput {
+                provider,
+                generation: Arc::new(()),
+            })
+        } else {
+            None
         };
-        if !owner.provider().supports_live_datastore() {
+        let mut work = std::pin::pin!(future);
+        poll_fn(|cx| {
+            let _guard = ScriptGuard(SCRIPT_INPUT.with(|slot| slot.replace(input.clone())));
+            work.as_mut().poll(cx)
+        })
+        .await
+    }
+
+    fn native_script() -> io::Result<ScriptInput> {
+        if crate::invocation::selected().is_some() || READ_SCOPE.with(|s| s.borrow().is_some()) {
+            return Err(pinned_scope_required());
+        }
+        let input = SCRIPT_INPUT
+            .with(|slot| slot.borrow().clone())
+            .ok_or_else(pinned_scope_required)?;
+        if !Arc::ptr_eq(&input.provider, &crate::ambient_state().0) {
+            return Err(pinned_scope_required());
+        }
+        Ok(input)
+    }
+
+    pub fn capture() -> io::Result<Self> {
+        let mut script_generation = None;
+        let provider = match crate::invocation::selected() {
+            Some(crate::invocation::InvocationFilesystemSelection::Selected(owner)) => {
+                owner.provider().clone()
+            }
+            Some(crate::invocation::InvocationFilesystemSelection::Denied { .. }) => {
+                return Err(pinned_scope_required())
+            }
+            None => {
+                let input = Self::native_script()?;
+                script_generation = Some(Arc::downgrade(&input.generation));
+                input.provider
+            }
+        };
+        if !provider.supports_live_datastore() {
             return Err(pinned_scope_required());
         }
         let (read, _) = CapturedReadScope::capture(&[Path::new(".")], None)?;
-        if !read.original_selection || !Arc::ptr_eq(owner.provider(), &read.original) {
+        if !read.original_selection || !Arc::ptr_eq(&provider, &read.original) {
             return Err(pinned_scope_required());
         }
         let view = Self {
+            script_generation,
+            directory: read
+                .selected
+                .directory
+                .as_ref()
+                .ok_or_else(pinned_scope_required)?
+                .captured_dir(),
             read,
-            directory: owner.captured_dir(),
         };
         view.input_generation()?;
         Ok(view)
     }
 
     pub fn input_generation(&self) -> io::Result<std::sync::Weak<()>> {
-        let owner = self
-            .read
-            .selected
-            .invocation_owner
-            .as_ref()
-            .ok_or_else(pinned_scope_required)?;
+        let Some(owner) = self.read.selected.invocation_owner.as_ref() else {
+            let input = Self::native_script()?;
+            if !self
+                .script_generation
+                .as_ref()
+                .is_some_and(|weak| weak.ptr_eq(&Arc::downgrade(&input.generation)))
+                || !Arc::ptr_eq(&input.provider, &self.read.original)
+            {
+                return Err(pinned_scope_required());
+            }
+            return Ok(Arc::downgrade(&input.generation));
+        };
         check_owner(&self.read.selected)?;
         READ_SCOPE.with(|slot| {
             if let Some(scope) = slot.borrow().as_ref() {
@@ -940,6 +1013,32 @@ mod tests {
     #[test]
     fn local_read_scope_keeps_poll_thread_process_and_invocation_ownership_separate() {
         let _serial = provider_override_lock();
+        {
+            let _native = crate::pin_thread_provider(Arc::new(crate::NativeFsProvider));
+            futures::executor::block_on(async {
+                assert!(LiveDatastoreScope::capture().is_err());
+                let retained = LiveDatastoreScope::run_native_script(async {
+                    let live = LiveDatastoreScope::capture().unwrap();
+                    live.run_readonly(async {
+                        assert!(LiveDatastoreScope::capture().is_err());
+                    })
+                    .await
+                    .unwrap();
+                    LiveDatastoreScope::run_native_script(async {
+                        assert!(live.input_generation().is_err());
+                    })
+                    .await;
+                    assert!(live.input_generation().is_ok());
+                    live
+                })
+                .await;
+                assert!(retained.input_generation().is_err());
+                LiveDatastoreScope::run_native_script(async {
+                    assert!(retained.input_generation().is_err());
+                })
+                .await;
+            });
+        }
         let first = Arc::new(MemoryFsProvider::with_current_dir("/first"));
         first.write_project_path("/first/a.m", b"first").unwrap();
         first
