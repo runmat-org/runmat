@@ -1,6 +1,6 @@
 [package]
 name = "runmat-config"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2021"
 description = "Typed RunMat runtime settings: layered loading from defaults, user, project and environment, with provenance and edits"
 license-file = "../../LICENSE.md"

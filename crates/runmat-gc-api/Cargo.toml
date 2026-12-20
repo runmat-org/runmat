@@ -1,6 +1,6 @@
 [package]
 name = "runmat-gc-api"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2021"
 description = "Handle, root, trace and safepoint types shared by the RunMat garbage collector and the crates that use it"
 license-file = "../../LICENSE.md"

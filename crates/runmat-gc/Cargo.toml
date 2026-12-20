@@ -1,6 +1,6 @@
 [package]
 name = "runmat-gc"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2021"
 description = "Generational mark-sweep garbage collector for RunMat values, with optional 32-bit pointer compression"
 authors = ["Dystr Team"]

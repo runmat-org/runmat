@@ -93,10 +93,13 @@ explicit.
 
 ## How do I specify turbulence intensity and length scale at an inlet?
 
-These are transported-model boundary data, not velocity units. The current closed load set does not
-expose a turbulence-inlet object. A turbulence formulation must add typed intensity/kinetic-energy,
-length-scale or dissipation data with admissible ranges. Do not hide turbulence quantities in a
-velocity signal or rely on undocumented solver defaults.
+Set them in the analysis's `turbulence` block, not on the load
+([not yet in the current release](pending:fluid.turbulence.k-omega-sst)). `inlet_intensity` is the
+ratio $I$ of the fluctuating to the mean speed (default 0.05). `inlet_length_scale` sets $\ell$
+directly; `inlet_hydraulic_diameter` sets $\ell=0.07\,D_h$. Without either, each inlet uses the
+equivalent diameter of its own area. Every velocity and mass-flow inlet then receives
+$k=\tfrac32(UI)^2$ and $\omega=\sqrt{k}/(C_\mu^{1/4}\ell)$, where $U$ is its mean normal speed. See
+[turbulent flow](../physics/fluid#how-do-i-model-turbulent-flow).
 
 ## How do I specify total mass flow?
 
@@ -240,8 +243,15 @@ and power-balance evidence.
 
 ## How do I model backflow at a pressure outlet?
 
-An outlet-pressure boundary supplies traction, not a one-way valve. If the solved field reverses,
-the admitted formulation must define its backflow stabilization and transported-state values.
+An outlet-pressure boundary supplies traction, not a one-way valve. Flow may reverse through
+part of an outlet, for example where a recirculation zone behind an elbow reaches the outlet face.
+The steady solver accepts that state: the outlet is a directional do-nothing boundary, and fluid
+that enters through it brings in mass but no momentum (backflow stabilization with β = 1). Outflow
+keeps a zero normal velocity gradient. The solver's step log reports how many outlet faces carry
+inflow and their share of the outlet flux.
+
+Backflow at an outlet means the outlet sits close to a flow feature. If the backflow share is
+large, or the pressure drop changes when the outlet moves downstream, extend the outlet passage.
 Inspect signed flux on each outlet; do not clamp reverse flow by also prescribing velocity on the
 same face.
 

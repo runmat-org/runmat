@@ -1,6 +1,6 @@
 [package]
 name = "runmat-test-runner-execution"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Runs RunMat test attempts on the RunMat execution scheduler, locally or on clusters"

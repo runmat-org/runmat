@@ -1,6 +1,6 @@
 [package]
 name = "runmat-package-cache"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Portable transactional package cache policy for RunMat native and browser hosts"

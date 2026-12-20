@@ -1,6 +1,6 @@
 [package]
 name = "runmat-test"
-version = "0.7.5"
+version = "0.7.6"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Test identities, plans, lifecycle, results, events and worker protocol for RunMat tests"
