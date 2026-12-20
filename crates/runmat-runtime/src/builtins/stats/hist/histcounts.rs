@@ -54,6 +54,9 @@ async fn histcounts_builtin(
     if requested_outputs.is_some_and(|count| count > 3) {
         return Err(builtin_error("histcounts: too many output arguments"));
     }
+    if crate::builtins::table::is_categorical_operand(&data) {
+        return category_counts(&data, rest.view(), requested_outputs);
+    }
     let eval = evaluate_with_bins(data, rest.view(), requested_outputs == Some(3)).await?;
     if let Some(out_count) = requested_outputs {
         if out_count == 0 {
@@ -70,6 +73,122 @@ async fn histcounts_builtin(
         return Ok(Value::output_list(vec![counts, edges]));
     }
     Ok(eval.into_counts_value())
+}
+
+fn category_counts(
+    data: &Value,
+    args: crate::call::FunctionArgumentView<'_>,
+    requested: Option<usize>,
+) -> BuiltinResult<Value> {
+    use crate::builtins::table::{
+        categorical_categories, categorical_labels, is_categorical_operand,
+    };
+    use options::HistogramNormalization::*;
+    let Value::Object(object) = data else {
+        return Err(builtin_error("histcounts: expected categorical input"));
+    };
+    let Some(Value::Tensor(codes)) = object.property("Codes") else {
+        return Err(builtin_error("histcounts: invalid category codes"));
+    };
+    if requested.is_some_and(|n| n > 2) {
+        return Err(builtin_error(
+            "histcounts: categorical data has at most two outputs",
+        ));
+    }
+    let categories = categorical_categories(object)?;
+    let mut indices = vec![None; categories.len()];
+    let mut selected = Vec::new();
+    let mut index = 0;
+    if args.len() % 2 == 1 {
+        let subset = &args[0];
+        if !is_categorical_operand(subset)
+            && !matches!(
+                subset,
+                Value::Cell(_) | Value::String(_) | Value::StringArray(_)
+            )
+        {
+            return Err(builtin_error(
+                "histcounts: expected a vector of category names",
+            ));
+        }
+        let lookup: std::collections::HashMap<_, _> = categories
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.as_str(), i))
+            .collect();
+        for label in categorical_labels(subset)? {
+            let i = label
+                .as_str()
+                .and_then(|s| lookup.get(s))
+                .copied()
+                .ok_or_else(|| builtin_error("histcounts: unknown category"))?;
+            if indices[i].replace(selected.len()).is_some() {
+                return Err(builtin_error("histcounts: duplicate category"));
+            }
+            selected.push(i);
+        }
+        index = 1;
+    } else {
+        for (i, slot) in indices.iter_mut().enumerate() {
+            *slot = Some(i);
+            selected.push(i);
+        }
+    }
+    let mut normalization = Count;
+    while index < args.len() {
+        if !tensor::value_to_string(&args[index])
+            .is_some_and(|s| s.eq_ignore_ascii_case("Normalization"))
+        {
+            return Err(builtin_error(
+                "histcounts: only Normalization applies to categorical data",
+            ));
+        }
+        let text = tensor::value_to_string(&args[index + 1])
+            .ok_or_else(|| builtin_error("histcounts: expected normalization name"))?;
+        normalization = options::parse_normalization(&text)?;
+        index += 2;
+    }
+    let mut counts = vec![0.; selected.len()];
+    for &code in codes
+        .as_f64_slice()
+        .ok_or_else(|| builtin_error("histcounts: invalid code storage"))?
+    {
+        if code.is_nan() {
+            continue;
+        }
+        if let Some(Some(j)) = (code as usize).checked_sub(1).and_then(|k| indices.get(k)) {
+            counts[*j] += 1.;
+        }
+    }
+    let total: f64 = counts.iter().sum();
+    let mut cumulative = 0.;
+    for count in &mut counts {
+        cumulative += *count;
+        if matches!(normalization, CumCount | Cdf) {
+            *count = cumulative
+        }
+        if matches!(normalization, Probability | Pdf | Cdf) && total > 0. {
+            *count /= total
+        }
+    }
+    let shape = vec![1, selected.len()];
+    let result =
+        tensor::tensor_into_value(Tensor::new(counts, shape.clone()).map_err(builtin_error)?);
+    Ok(match requested {
+        Some(0) => Value::output_list(vec![]),
+        Some(2) => {
+            let names = selected
+                .into_iter()
+                .map(|i| Value::CharArray(runmat_value::CharArray::new_row(&categories[i])))
+                .collect();
+            Value::output_list(vec![
+                result,
+                crate::make_cell_with_shape(names, shape).map_err(builtin_error)?,
+            ])
+        }
+        Some(_) => Value::output_list(vec![result]),
+        None => result,
+    })
 }
 
 /// Evaluate `histcounts` once and surface both primary outputs.

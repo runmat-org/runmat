@@ -47,6 +47,49 @@ fn mode_internal_error(message: impl Into<String>) -> RuntimeError {
 )]
 async fn mode_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
     let parsed = parse_arguments(rest.view()).await?;
+    if crate::builtins::table::is_categorical_operand(&value) {
+        use crate::builtins::table::{categorical_concat_codes, categorical_concat_finish};
+        // The category order breaks ties. Undefined observations have NaN codes.
+        let (plan, mut inputs) = categorical_concat_codes(std::slice::from_ref(&value))?;
+        let codes = inputs
+            .pop()
+            .ok_or_else(|| mode_internal_error("mode: missing category codes"))?;
+        let eval = mode_evaluate(codes, parsed, OutputClass::Double)?;
+        let requested = crate::output_count::current_output_count();
+        let mut outputs = Vec::new();
+        if requested != Some(0) {
+            outputs.push(categorical_concat_finish(
+                plan.clone(),
+                Value::Tensor(eval.values),
+            )?);
+        }
+        if requested.is_some_and(|n| n >= 2) {
+            outputs.push(tensor::tensor_into_value(eval.freq));
+        }
+        if requested.is_some_and(|n| n >= 3) {
+            let ModeTies::Floating(ties) = eval.ties else {
+                return Err(mode_internal_error("mode: invalid category ties"));
+            };
+            let cells = ties
+                .into_iter()
+                .map(|entry| {
+                    let rows = entry.len();
+                    let tensor = Tensor::new(entry, vec![rows, 1]).map_err(mode_internal_error)?;
+                    let plan = plan.clone();
+                    categorical_concat_finish(plan, Value::Tensor(tensor))
+                })
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            outputs.push(
+                crate::make_cell_with_shape(cells, eval.output_shape)
+                    .map_err(mode_internal_error)?,
+            );
+        }
+        return Ok(if let Some(n) = requested {
+            crate::output_count::output_list_with_padding(n, outputs)
+        } else {
+            outputs.remove(0)
+        });
+    }
     let gpu_source = match &value {
         Value::GpuTensor(handle) => Some(handle.clone()),
         _ => None,

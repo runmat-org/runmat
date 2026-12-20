@@ -15,6 +15,7 @@ pub(crate) fn is_categorical_operand(value: &Value) -> bool {
 }
 
 /// The categories and flags of a categorical concatenation result.
+#[derive(Clone)]
 pub(crate) struct CategoricalConcat {
     class: runmat_types::StaticClassIdentity,
     ordinal: bool,

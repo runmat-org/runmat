@@ -15,7 +15,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    if let Some(data) = request.arguments.first() {
+    let categorical = matches!(request.arguments.first().map(|v|&v.kind),Some(ValueKindFact::Object(o)) if o.runtime_class==Some(runmat_types::standard::CATEGORICAL.owned()));
+    if let Some(data) = request.arguments.first().filter(|_| !categorical) {
         if data.storage == StorageFact::Sparse
             || !matches!(
                 data.kind,
@@ -51,6 +52,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .or_else(|| known_positive_bin_count(request.literals.literal_args.get(1)));
         options_start = 2;
     }
+    if categorical && request.arguments.len() % 2 == 0 {
+        options_start = 2;
+        bins = request.arguments[1].shape.element_count();
+    }
     let mut index = options_start;
     while index + 1 < request.arguments.len() {
         match request
@@ -82,16 +87,39 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         .and_then(|n| n.checked_add(1))
         .map_or(ShapeFact::Unknown, row);
     let count = request.outputs.requested.known_count().unwrap_or(3);
-    if count > 3 {
+    if categorical
+        && request
+            .outputs
+            .requested
+            .known_count()
+            .is_some_and(|n| n > 2)
+    {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-HISTCOUNTS-OUTPUTS",
+            "categorical histcounts supports at most two outputs",
+            count,
+        ));
+    } else if count > 3 {
         diagnostics.push(argument_error(
             "RM-CATALOG-HISTCOUNTS-OUTPUTS",
             "histcounts supports at most three outputs",
             count,
         ));
     }
-    let outputs = (0..count.min(3))
+    let outputs = (0..count.min(if categorical { 2 } else { 3 }))
         .map(|slot| match slot {
             0 => double(count_shape.clone()),
+            1 if categorical => ValueFact::proven(
+                ValueKindFact::Cell(runmat_types::CellFact {
+                    element: Box::new(ValueFact::unknown(
+                        runmat_types::DynamicReason::RuntimeValue,
+                    )),
+                    elements: Vec::new(),
+                    elements_complete: false,
+                }),
+                count_shape.clone(),
+                StorageFact::Dense,
+            ),
             1 => double(edge_shape.clone()),
             _ => double(
                 request

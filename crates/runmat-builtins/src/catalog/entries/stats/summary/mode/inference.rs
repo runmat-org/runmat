@@ -53,6 +53,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 ValueKindFact::Logical
             }
         }
+        ValueKindFact::Object(ref o)
+            if o.runtime_class == Some(runmat_types::standard::CATEGORICAL.owned()) =>
+        {
+            fact.kind.clone()
+        }
         ValueKindFact::Unknown => ValueKindFact::Unknown,
         _ => {
             diagnostics.push(error("INPUT", "mode requires real numeric or logical data"));

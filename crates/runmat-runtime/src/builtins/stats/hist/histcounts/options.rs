@@ -306,7 +306,7 @@ fn parse_bin_method(text: &str) -> BuiltinResult<BinMethod> {
     }
 }
 
-fn parse_normalization(text: &str) -> BuiltinResult<HistogramNormalization> {
+pub(super) fn parse_normalization(text: &str) -> BuiltinResult<HistogramNormalization> {
     match text.trim().to_ascii_lowercase().as_str() {
         "count" => Ok(HistogramNormalization::Count),
         "probability" => Ok(HistogramNormalization::Probability),

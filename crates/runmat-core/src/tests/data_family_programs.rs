@@ -160,6 +160,10 @@ end"#;
 
 pub(crate) const DATA_DEFECTS_ROUND_FOUR: &str = r#"c = categorical(["A"; "B"; "A"]);
 assert(isequal(size(c), [3 1]) && numel(c) == 3);
+[namesCount, labels] = histcounts(c, ["B" "A"]);
+assert(isequal(namesCount,[1 2]) && isequal(labels,{'B','A'}));
+[peak,frequency,ties] = mode(c);
+assert(peak=="A" && frequency==2 && iscategorical(ties{1}) && ties{1}=="A");
 assert(isequal(size(categorical({'x', 'y'})), [1 2]));
 d = '@DIR@';
 fid = fopen(fullfile(d, 'x.json'), 'w');
