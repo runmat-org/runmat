@@ -81,3 +81,43 @@ fn named_symbolic_relations_broadcast_arrays() {
     assert_eq!(result.shape, vec![2, 3]);
     assert_eq!(result.data().len(), 6);
 }
+
+#[test]
+fn sparse_comparisons_account_for_implicit_zero_and_disjoint_columns() {
+    use runmat_value::SparseTensor;
+    let a = Value::SparseTensor(
+        SparseTensor::new(3, 2, vec![0, 2, 2], vec![0, 2], vec![-1., 2.]).unwrap(),
+    );
+    let b = Value::SparseTensor(SparseTensor::new_logical(3, 2, vec![0, 0, 1], vec![1]).unwrap());
+    for (lhs, rhs, op, expected) in [
+        (
+            a.clone(),
+            Value::Num(0.),
+            RelationalOperator::GreaterThan,
+            vec![0, 0, 1, 0, 0, 0],
+        ),
+        (
+            Value::Num(0.),
+            a.clone(),
+            RelationalOperator::LessThan,
+            vec![0, 0, 1, 0, 0, 0],
+        ),
+        (
+            a.clone(),
+            b,
+            RelationalOperator::NotEqual,
+            vec![1, 0, 1, 0, 1, 0],
+        ),
+    ] {
+        let Value::SparseTensor(mask) = super::evaluate_host(lhs, rhs, op).unwrap() else {
+            panic!("expected sparse logical mask")
+        };
+        assert_eq!(mask.to_dense_logical().unwrap().data.to_vec(), expected);
+    }
+    let Value::LogicalArray(zero) =
+        super::evaluate_host(a, Value::Num(0.), RelationalOperator::Equal).unwrap()
+    else {
+        panic!("expected logical complement")
+    };
+    assert_eq!(zero.data.to_vec(), vec![0, 1, 0, 1, 1, 1]);
+}

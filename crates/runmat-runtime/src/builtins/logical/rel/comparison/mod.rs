@@ -3,6 +3,7 @@ mod errors;
 mod identity;
 pub(super) use identity::graphics_equal;
 mod operands;
+mod sparse;
 mod preparation;
 mod text;
 use text::normalize_text;
@@ -132,6 +133,9 @@ pub(super) fn evaluate_host(
         return result;
     }
 
+    if matches!(&lhs, Value::SparseTensor(_)) || matches!(&rhs, Value::SparseTensor(_)) {
+        return sparse::compare(lhs, rhs, operator);
+    }
     let (lhs, rhs) = normalize_text(lhs, rhs, operator)?;
     if let Some(result) = compare_exact_numeric(&lhs, &rhs, operator)? {
         return Ok(result);
