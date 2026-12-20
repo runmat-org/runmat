@@ -207,6 +207,7 @@ fn sortrows_host_with_args(
     args: &SortRowsArgs,
 ) -> crate::BuiltinResult<SortRowsEvaluation> {
     match value {
+        Value::SparseTensor(matrix) => sortrows_sparse(matrix,args),
         Value::Tensor(tensor) => sortrows_real_tensor_with_args(tensor, args),
         Value::LogicalArray(logical) => sortrows_logical_with_args(logical, args),
         Value::Bool(value) => {
@@ -237,6 +238,7 @@ fn sortrows_host_with_args(
 
 fn value_shape(value: &Value) -> Vec<usize> {
     match value {
+        Value::SparseTensor(matrix) => vec![matrix.rows, matrix.cols],
         Value::Tensor(tensor) => tensor.shape().to_vec(),
         Value::LogicalArray(logical) => logical.shape.to_vec(),
         Value::ComplexTensor(tensor) => tensor.shape().to_vec(),
@@ -283,6 +285,160 @@ fn sortrows_logical_with_args(
     Ok(SortRowsEvaluation {
         sorted,
         indices: evaluation.indices,
+    })
+}
+
+fn sortrows_sparse(
+    matrix: runmat_value::SparseTensor,
+    args: &SortRowsArgs,
+) -> crate::BuiltinResult<SortRowsEvaluation> {
+    use crate::indexing::{plan::admission::Owner, read_slice::sparse_output};
+    use runmat_value::NumericDType;
+    let context = crate::context::legacy::active();
+    let owner = Owner::new(context.as_ref())?;
+    let mut work = 0;
+    // Store key priority and CSC offset. Equal implicit zeros never need comparing.
+    use crate::context::host_allocation::{
+        host_allocation_runtime_error, HostAllocationPlan, HostAllocationReceipt,
+    };
+    // Row offsets, cursors, permutation and stable-sort scratch, two words
+    // per stored key, one column permutation and a column visited bitmap.
+    let words = matrix
+        .rows
+        .checked_mul(4)
+        .and_then(|n| n.checked_add(matrix.nnz().checked_mul(3)?))
+        .and_then(|n| n.checked_add(matrix.cols))
+        .and_then(|n| n.checked_add(1))
+        .and_then(|n| n.checked_mul(std::mem::size_of::<usize>()))
+        .filter(|&n| n <= isize::MAX as usize)
+        .ok_or_else(crate::indexing::plan::admission::geometry)?;
+    let allocation = |cause| {
+        host_allocation_runtime_error(
+            context.as_ref(),
+            "RunMat:sortrows:Allocation",
+            format!("sortrows: {cause}"),
+            cause,
+        )
+    };
+    let _reservation = HostAllocationReceipt::admit(
+        context.as_ref(),
+        HostAllocationPlan::new(words as u64, 0).map_err(allocation)?,
+    )
+    .map_err(allocation)?;
+    let mut offsets = vec![0usize; matrix.rows + 1];
+    for &row in matrix.row_indices.iter() {
+        sparse_output::step(&owner, &mut work)?;
+        offsets[row + 1] += 1;
+    }
+    for row in 0..matrix.rows {
+        offsets[row + 1] += offsets[row];
+    }
+    let mut cursor = offsets[..matrix.rows].to_vec();
+    let mut keys = vec![(0usize, 0usize); matrix.nnz()];
+    let mut seen = vec![false; matrix.cols];
+    for (priority, spec) in args.columns.iter().enumerate() {
+        if spec.index >= matrix.cols || std::mem::replace(&mut seen[spec.index], true) {
+            continue;
+        }
+        for entry in matrix.col_ptrs[spec.index]..matrix.col_ptrs[spec.index + 1] {
+            sparse_output::step(&owner, &mut work)?;
+            let pos = &mut cursor[matrix.row_indices[entry]];
+            keys[*pos] = (priority, entry);
+            *pos += 1;
+        }
+    }
+    let zero = match matrix.numeric_dtype() {
+        Some(NumericDType::F64) => NumericScalar::F64(0.),
+        Some(NumericDType::F32) => NumericScalar::F32(0.),
+        _ => NumericScalar::U8(0),
+    };
+    let mut order: Vec<_> = (0..matrix.rows).collect();
+    order.sort_by(|&left, &right| {
+        let row = |i: usize| keys[offsets[i]..cursor[i]].iter().peekable();
+        let (mut a, mut b) = (row(left), row(right));
+        loop {
+            let x = a.peek().map_or(usize::MAX, |e| e.0);
+            let y = b.peek().map_or(usize::MAX, |e| e.0);
+            let key = x.min(y);
+            if key == usize::MAX {
+                return Ordering::Equal;
+            }
+            let direction = args.columns[key].direction;
+            let i = (x == key).then(|| a.next().unwrap().1);
+            let j = (y == key).then(|| b.next().unwrap().1);
+            let cmp = if matrix.is_complex() {
+                let pair = |entry: Option<usize>| {
+                    entry.map_or((0., 0.), |k| {
+                        if let Some(data) = matrix.as_complex_f32_slice() {
+                            (f64::from(data[k].0), f64::from(data[k].1))
+                        } else {
+                            let z = matrix.as_complex_f64_slice().unwrap()[k];
+                            (z.0, z.1)
+                        }
+                    })
+                };
+                compare_complex_scalars(
+                    pair(i),
+                    pair(j),
+                    direction,
+                    args.comparison,
+                    args.missing_for_direction(direction),
+                )
+            } else {
+                let number = |entry: Option<usize>| {
+                    entry.map_or(zero, |k| {
+                        if matrix.is_logical() {
+                            NumericScalar::U8(1)
+                        } else {
+                            matrix.numeric_value_at(k).unwrap()
+                        }
+                    })
+                };
+                compare_numeric_scalars(number(i), number(j), direction, args)
+            };
+            if cmp != Ordering::Equal {
+                return cmp;
+            }
+        }
+    });
+    drop(keys);
+    let indices = permutation_indices(&order)?;
+    let mut inverse = cursor;
+    for (new, old) in order.into_iter().enumerate() {
+        inverse[old] = new;
+    }
+    let sorted = sparse_output::build(
+        context.as_ref(),
+        &matrix,
+        matrix.rows,
+        matrix.cols,
+        matrix.nnz(),
+        |out| {
+            let mut column = Vec::with_capacity(matrix.nnz().min(matrix.rows));
+            out.pointer(0, 0)?;
+            for col in 0..matrix.cols {
+                sparse_output::step(&owner, &mut work)?;
+                let start = matrix.col_ptrs[col];
+                let end = matrix.col_ptrs[col + 1];
+                column.clear();
+                column.extend(start..end);
+                column.sort_unstable_by_key(|&k| inverse[matrix.row_indices[k]]);
+                for (offset, &k) in column.iter().enumerate() {
+                    sparse_output::step(&owner, &mut work)?;
+                    out.set(
+                        start + offset,
+                        inverse[matrix.row_indices[k]],
+                        sparse_output::element(&matrix, k),
+                    )?;
+                }
+                out.pointer(col + 1, end)?;
+            }
+            Ok(())
+        },
+    )?;
+    Ok(SortRowsEvaluation {
+        sorted: Value::SparseTensor(sorted),
+        indices,
     })
 }
 
@@ -1683,6 +1839,21 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sortrows_returns_indices() {
+        use runmat_value::SparseTensor;
+        let input = SparseTensor::new(4, 2, vec![0, 1, 2], vec![0, 2], vec![2., -1.]).unwrap();
+        let (sorted, indices) = evaluate(Value::SparseTensor(input), &[])
+            .unwrap()
+            .into_values();
+        assert_eq!(
+            sorted,
+            Value::SparseTensor(
+                SparseTensor::new(4, 2, vec![0, 1, 2], vec![3, 0], vec![2., -1.]).unwrap()
+            )
+        );
+        assert_eq!(
+            indices,
+            Value::Tensor(Tensor::new(vec![3., 2., 4., 1.], vec![4, 1]).unwrap())
+        );
         let tensor = Tensor::new(vec![2.0, 1.0, 3.0, 4.0], vec![2, 2]).unwrap();
         let eval = evaluate(Value::Tensor(tensor), &[]).expect("evaluate");
         let (_, indices) = eval.into_values();
