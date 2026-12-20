@@ -241,6 +241,59 @@ fn value_is_real_integer(value: &Value) -> bool {
     }
 }
 
+#[runtime_builtin(
+    name = "spalloc",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::sparse"
+)]
+fn spalloc_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let invalid = |detail: String| {
+        build_runtime_error(format!("spalloc: {detail}"))
+            .with_builtin("spalloc")
+            .with_identifier("RunMat:spalloc:InvalidInput")
+            .build()
+    };
+    if !(3..=4).contains(&args.len()) {
+        return Err(invalid("expected m, n, nz and an optional type".into()));
+    }
+    let size = |i: usize, label: &str| {
+        parse_size_arg(&args[i], label)
+            .map_err(|_| invalid(format!("expected a nonnegative integer for {label}")))
+    };
+    let rows = size(0, "m")?;
+    let cols = size(1, "n")?;
+    let nz = size(2, "nz")?.max(1);
+    let class = if args.len() == 4 {
+        sparse_storage_class(&args[3], "spalloc")?
+    } else {
+        MatrixClass::Floating(NumericDType::F64)
+    };
+    let len = cols
+        .checked_add(1)
+        .ok_or_else(|| invalid("column count overflow".into()))?;
+    rows.checked_mul(cols)
+        .ok_or_else(|| invalid("matrix size overflow".into()))?;
+    fn reserve<T>(len: usize) -> Result<Vec<T>, String> {
+        let mut v = Vec::new();
+        v.try_reserve_exact(len).map_err(|e| e.to_string())?;
+        Ok(v)
+    }
+    let mut ptrs = reserve(len).map_err(invalid)?;
+    ptrs.resize(len, 0usize);
+    let indices = reserve::<usize>(nz).map_err(invalid)?;
+    let array = match class {
+        MatrixClass::Logical => SparseTensor::new_logical(rows, cols, ptrs, indices),
+        MatrixClass::Floating(NumericDType::F32) => {
+            SparseTensor::new_f32(rows, cols, ptrs, indices, reserve(nz).map_err(invalid)?)
+        }
+        MatrixClass::Floating(NumericDType::F64) => {
+            SparseTensor::new(rows, cols, ptrs, indices, reserve(nz).map_err(invalid)?)
+        }
+        _ => return Err(invalid("expected single, double or logical".into())),
+    };
+    array.map(Value::SparseTensor).map_err(invalid)
+}
+
 fn parse_speye_shape(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<(usize, usize, MatrixClass)> {
@@ -4046,6 +4099,22 @@ pub(crate) mod tests {
 
         assert_eq!(err.identifier(), Some("RunMat:sparse:InvalidInput"));
         assert!(err.message().contains("exceeds safe threshold"));
+    }
+
+    #[test]
+    fn sparse_reservation_survives_assignment() {
+        let s = expect_sparse(
+            spalloc_builtin(crate::builtins::common::test_support::builtin_arguments(
+                vec![Value::Num(3.), Value::Num(4.), Value::Num(5.)],
+            ))
+            .unwrap(),
+        );
+        assert_eq!(s.nnz(), 0);
+        assert!(s.entry_capacity() >= 5);
+        let updated = s.with_updated_linear_values(&[(11, 7.)]).unwrap();
+        assert_eq!(updated.get(2, 3), Some(7.));
+        assert!(updated.entry_capacity() >= 5);
+        assert_eq!(s.nnz(), 0);
     }
 
     #[test]

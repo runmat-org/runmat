@@ -398,6 +398,11 @@ impl SparseTensor {
         })
     }
 
+    /// Number of row slots held by this CSC allocation.
+    pub fn entry_capacity(&self) -> usize {
+        self.row_indices.capacity()
+    }
+
     pub fn zeros(rows: usize, cols: usize) -> Self {
         Self {
             rows,
@@ -840,6 +845,8 @@ impl SparseTensor {
             |error| error,
             || Ok(()),
         )?;
+        // Carry spare CSC slots through copy-on-write assignment.
+        let count = count.max(self.entry_capacity());
         let mut col_ptrs = Vec::with_capacity(self.cols.saturating_add(1));
         let mut row_indices = Vec::new();
         let mut values = Vec::new();

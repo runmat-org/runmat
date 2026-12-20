@@ -29,6 +29,13 @@ impl HostIndexBuffer {
         HostBuffer::<HostData<usize>>::exact_metadata_bytes()
     }
 
+    pub(crate) fn capacity(&self) -> usize {
+        match self.storage.get() {
+            HostData::Rust(v) => v.capacity(),
+            HostData::Adopted(_) => self.len(),
+        }
+    }
+
     pub fn new(values: Vec<usize>) -> Self {
         Self {
             storage: HostBuffer::new(HostData::from_vec(values)),
