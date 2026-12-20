@@ -39,6 +39,8 @@ const ALLOWED = new Set([
     `qualification/scientific/reviews/g132-authoring-catalog-move-20261120-${name}.json`,
   ]),
   "qualification/scientific/evidence/g132-authoring-catalog-move-20261120.json",
+  "qualification/scientific/evidence/wasm-registry-refresh-076.json",
+  "qualification/scientific/reviews/wasm-registry-refresh-076.json",
 ]);
 
 // The Windows release build uses CI's dedicated

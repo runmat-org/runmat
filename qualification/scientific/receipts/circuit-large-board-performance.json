@@ -68,5 +68,22 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is kept with the test log."
+  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is kept with the test log.",
+  "conservation": {
+    "measured_inputs": {
+      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
+      "files": 29069,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "accepted_inputs": {
+      "sha256": "78d6444c8ba0093d7d99c1d7e563085250b4d8bf6ed0bbaed94de4a0f8ef334b",
+      "files": 29069,
+      "encoding": "git-mode-type-blob-path-tuples-v1"
+    },
+    "reason": "Conserves the fresh 0.7.6 measurements on efddd10cb4 across the generated wasm registry refresh, which changes only its source fingerprint literal. Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it.",
+    "review": {
+      "path": "qualification/scientific/reviews/wasm-registry-refresh-076.json",
+      "sha256": "8f3d3bfd3f72b861aef83a58215620d290438a336f3fef78546a7e7580365cb6"
+    }
+  }
 }
