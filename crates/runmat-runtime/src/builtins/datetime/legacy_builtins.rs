@@ -50,7 +50,12 @@ pub(super) async fn datenum_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    if !matches!(args.len(), 0 | 1 | 3..=6) {
+    let formatted = matches!(args.len(), 2 | 3)
+        && matches!(
+            &args[0],
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+        );
+    if !formatted && !matches!(args.len(), 0 | 1 | 3..=6) {
         return Err(datetime_error(
             "datenum: expected datetime, text, date vector, or Y/M/D components",
         ));
@@ -88,6 +93,12 @@ pub(super) async fn datenum_builtin(
             vec![1, 1],
         )
         .map_err(|err| datetime_error(format!("datenum: {err}")))?,
+        2 | 3 if formatted => {
+            let options = LegacyInput::new(&args[1], args.get(2))?;
+            let (serials, shape, _) =
+                parse_text_input(&args[0], None, runtime.as_ref(), true, Some(&options))?;
+            Tensor::new(serials, shape).map_err(|err| datetime_error(format!("datenum: {err}")))?
+        }
         1 => match &args[0] {
             Value::Object(obj) if obj.is_class(DATETIME_CLASS) => {
                 local_serial_tensor_for_object(obj)?
@@ -133,6 +144,7 @@ pub(super) async fn datenum_builtin(
 pub(super) async fn datevec_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     value: Value,
+    rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     if crate::output_count::current_output_count().is_some_and(|count| count > 6) {
         return Err(datetime_error("datevec: supports at most six outputs"));
@@ -141,7 +153,20 @@ pub(super) async fn datevec_builtin(
     let value = gather_if_needed_async(&value)
         .await
         .map_err(|err| datetime_error(format!("datevec: {}", err.message())))?;
-    let serials = numeric_or_datetime_serial_tensor(runtime.as_ref(), value, "datevec")?;
+    let serials = match rest.len() {
+        0 => numeric_or_datetime_serial_tensor(runtime.as_ref(), value, "datevec")?,
+        1 | 2 => {
+            let options = LegacyInput::new(&rest[0], rest.get(1))?;
+            let (serials, shape, _) =
+                parse_text_input(&value, None, runtime.as_ref(), true, Some(&options))?;
+            Tensor::new(serials, shape).map_err(|err| datetime_error(format!("datevec: {err}")))?
+        }
+        _ => {
+            return Err(datetime_error(
+                "datevec: expected a date, optional format and optional pivot year",
+            ))
+        }
+    };
     let matrix = datevec_matrix_from_serial_tensor(&serials)?;
     if let Some(out_count) = crate::output_count::current_output_count().filter(|count| *count != 1)
     {

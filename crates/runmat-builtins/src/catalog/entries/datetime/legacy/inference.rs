@@ -181,21 +181,52 @@ fn finish(
     result
 }
 
+fn check_text_options(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) {
+    let args = &request.arguments;
+    for (i, arg) in args.iter().enumerate() {
+        let text = matches!(arg.kind, ValueKindFact::String | ValueKindFact::Character);
+        let number = matches!(
+            arg.kind,
+            ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::Double,
+                domain: NumericDomain::Real
+            })
+        ) && arg.shape.element_count().is_none_or(|n| n == 1);
+        if !(matches!(arg.kind, ValueKindFact::Unknown)
+            || (text && i < 2)
+            || (number && i == args.len() - 1))
+        {
+            diagnostics.push(argument_error(
+                "RM-DATETIME-LEGACY-TEXT",
+                "Expected date text, an optional format and an optional scalar pivot year"
+                    .to_string(),
+                i,
+            ));
+        }
+    }
+}
+
 pub(super) fn datenum(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let args = &request.arguments;
-    check_arity(
-        request,
-        entry,
-        matches!(args.len(), 0 | 1 | 3..=6),
-        &mut diagnostics,
-    );
+    check_arity(request, entry, args.len() <= 6, &mut diagnostics);
     let shape = match args.len() {
         0 => ShapeFact::Scalar,
         1 => {
             check_date(request, 1, &mut diagnostics);
             serial_shape(&args[0], true)
         }
+        2 | 3
+            if args.len() == 2
+                || matches!(
+                    args[0].kind,
+                    ValueKindFact::Character | ValueKindFact::String
+                ) =>
+        {
+            check_text_options(request, &mut diagnostics);
+            serial_shape(&args[0], false)
+        }
+        3 if matches!(args[0].kind, ValueKindFact::Unknown) => ShapeFact::Unknown,
         3..=6 => {
             check_numeric(request, args.len(), &mut diagnostics);
             matching_component_shape(args, &mut diagnostics)
@@ -210,10 +241,14 @@ pub(super) fn datevec(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
     check_arity(
         request,
         entry,
-        request.arguments.len() == 1,
+        (1..=3).contains(&request.arguments.len()),
         &mut diagnostics,
     );
-    check_date(request, 1, &mut diagnostics);
+    if request.arguments.len() > 1 {
+        check_text_options(request, &mut diagnostics);
+    } else {
+        check_date(request, 1, &mut diagnostics);
+    }
     if request.outputs.requested.known_count().is_none() {
         let mut result = finish(entry, request, vec![dynamic_host()], diagnostics);
         result.dynamic_outputs = true;

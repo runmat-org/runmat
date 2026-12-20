@@ -26,6 +26,7 @@ pub(super) const DATENUM: BuiltinDocumentation = BuiltinDocumentation {
     related: &["datevec", "datestr", "datetime"],
     sections: &[
         BuiltinDocumentationSection { heading: "Date-vector and component forms", paragraphs: &[
+            "For date text, supply a legacy format such as `dd-mmm-yy HH:MM:SS`. Lowercase `mm` means month and uppercase `MM` means minute. A pivot year of 1950 maps two-digit years to 1950 through 2049.",
             "Each row of an N-by-3 or N-by-6 matrix produces one serial date. Three-component rows supply year, month, and day; six-component rows add hour, minute, and second. Non-scalar component arrays must have matching shapes; scalar components expand. A single result is a double scalar and multiple results form an array.",
             "RunMat validates calendar dates and time components. Four- and five-component forms, logical components, and single or integer numeric input beyond the documented double forms require RunMat mode. The current date model stores instants as floating serial days, so values that require finer precision than that representation may round. Text parsing covers common ISO and day-month-name forms but not all MATLAB formatIn, PivotYear, locale, or time-zone forms.",
         ] }, EXECUTION,
@@ -37,7 +38,7 @@ pub(super) const DATENUM: BuiltinDocumentation = BuiltinDocumentation {
     example_exemption: None,
     faqs: &[BuiltinDocumentationFaq { question: "Does datenum account for time zones?", answer: "The current RunMat datetime object has no full time-zone model. Calls without a date and relative text use the machine's local clock." }],
     links: &[BuiltinDocumentationLink { label: "MATLAB datenum reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/datetime.datenum.html") }, BuiltinDocumentationLink { label: "datetime", target: BuiltinDocumentationLinkTarget::Builtin("datetime") }, SOURCE],
-    media: &[], evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: TESTS, notes: &["Full formatIn, PivotYear, locale, timezone, carryover, and duration semantics are not implemented; integrated native/browser replay remains required."] },
+    media: &[], evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: TESTS, notes: &["Input formats exclude ambiguous initials and quarters. Locale, timezone, carryover and duration support remains partial."] },
     introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
@@ -48,6 +49,7 @@ pub(super) const DATEVEC: BuiltinDocumentation = BuiltinDocumentation {
     description: "`v = datevec(D)` returns an N-by-6 double matrix with year, month, day, hour, minute, and second in each row. Requested outputs `[Y,M,D,H,MI,S]` split those columns into matching N-by-1 values; with one requested output, the complete six-column matrix is returned.",
     keywords: &["datevec", "datenum", "datetime", "calendar components"], related: &["datenum", "datetime"],
     sections: &[BuiltinDocumentationSection { heading: "Inputs and result", paragraphs: &[
+        "Use `datevec(text, formatIn, PivotYear)` to interpret two-digit years. For example, `datevec('01-Mar-49','dd-mmm-yy',1950)` returns March 1, 2049. The default interval begins 50 years before the current year.",
         "RunMat accepts numeric serial dates, datetime objects, and supported date text. Numeric arrays are flattened into one date vector per element. Single-precision and integer serial input require RunMat mode. Component seconds may contain a fractional value. More than six outputs are not supported.",
         "The host datetime object stores serial values internally; static analysis cannot recover its hidden array size merely from the scalar object wrapper. Inference leaves row count dynamic unless the input's numeric or text shape proves it.",
     ] }, EXECUTION],
@@ -56,7 +58,7 @@ pub(super) const DATEVEC: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinExample { id: "components", title: "Request the year and month separately", program: "n = datenum(2024,3,14); [Y,M] = datevec(n);", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(Y == 2024 && M == 3);" } },
     ], example_exemption: None, faqs: &[BuiltinDocumentationFaq { question: "Why does one output differ from two outputs?", answer: "One output is the complete N-by-6 matrix. Two or more outputs select individual columns." }],
     links: &[BuiltinDocumentationLink { label: "MATLAB datevec reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/datetime.datevec.html") }, BuiltinDocumentationLink { label: "datenum", target: BuiltinDocumentationLinkTarget::Builtin("datenum") }, SOURCE],
-    media: &[], evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: TESTS, notes: &["Legacy text format, PivotYear, duration, timezone, and negative serial special cases remain partial; integrated output-arity replay is required."] },
+    media: &[], evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: TESTS, notes: &["Input formats exclude ambiguous initials and quarters. Duration, timezone and negative serial special cases remain partial."] },
     introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 

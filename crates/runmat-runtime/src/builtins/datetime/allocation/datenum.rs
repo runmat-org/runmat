@@ -43,7 +43,7 @@ enum Source<'a> {
         rows: usize,
         cols: usize,
     },
-    Text(&'a Value),
+    Text(&'a Value, Option<super::super::LegacyInput>),
     Components([NumericView<'a>; 6]),
 }
 
@@ -64,6 +64,19 @@ impl<'a> Plan<'a> {
                 text_scratch: 0,
             }),
             1 => Self::one(&args[0], work).await,
+            2 | 3
+                if matches!(
+                    &args[0],
+                    Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+                ) =>
+            {
+                let mut plan = Self::one(&args[0], work).await?;
+                plan.source = Source::Text(
+                    &args[0],
+                    Some(super::super::LegacyInput::new(&args[1], args.get(2))?),
+                );
+                Ok(plan)
+            }
             3..=6 => Self::components(args, work).await,
             _ => Err(datetime_error(
                 "datenum: expected datetime, text, date vector, or Y/M/D components",
@@ -159,7 +172,7 @@ impl<'a> Plan<'a> {
                 _ => unreachable!(),
             };
             return Ok(Self {
-                source: Source::Text(value),
+                source: Source::Text(value, None),
                 shape,
                 len,
                 text_scratch,
@@ -263,7 +276,7 @@ impl<'a> Plan<'a> {
                 )?;
                 Ok(super::super::datenum_from_naive(naive))
             }
-            Source::Text(value) => {
+            Source::Text(value, options) => {
                 let source = match value {
                     Value::String(text) => {
                         crate::builtins::datetime::nonmissing_text(text, "datenum input")?
@@ -275,7 +288,12 @@ impl<'a> Plan<'a> {
                     Value::CharArray(_) => text.expect("character row has admitted scratch"),
                     _ => unreachable!(),
                 };
-                parse_datenum_text_borrowed(source.trim_end(), Some(runtime))
+                match options {
+                    Some(options) => options
+                        .parse(source, Some(runtime))
+                        .map(super::super::datenum_from_naive),
+                    None => parse_datenum_text_borrowed(source.trim_end(), Some(runtime)),
+                }
             }
             Source::Components(values) => {
                 let at = |column: usize| {
@@ -384,7 +402,7 @@ pub(in crate::builtins::datetime) async fn managed(
     let mut budget = runtime.cpu_cooperation();
     let mut scalar = 0.0;
     for index in 0..plan.len {
-        let char_text = if let (Source::Text(Value::CharArray(array)), Some(scratch)) =
+        let char_text = if let (Source::Text(Value::CharArray(array), _), Some(scratch)) =
             (&plan.source, text.as_mut())
         {
             let row = &array.data()[index * array.cols..(index + 1) * array.cols];

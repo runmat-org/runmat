@@ -33,6 +33,16 @@ const LOCAL_FLAG: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Select the system locale with the literal 'local'.",
     ..FORMAT
 };
+const INPUT_FORMAT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "formatIn",
+    arity: BuiltinParamArity::Required,
+    ..FORMAT
+};
+const PIVOT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "PivotYear",
+    description: "First year in the 100-year interval for two-digit years.",
+    ..FORMAT_CODE
+};
 const FORMAT_CODE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "formatCode",
     ty: BuiltinParamType::NumericScalar,
@@ -240,6 +250,21 @@ pub(super) const DATENUM: BuiltinDescriptor = BuiltinDescriptor {
             inputs: &COMPONENTS_SIX,
             outputs: &SERIAL_OUT,
         },
+        BuiltinSignatureDescriptor {
+            label: "DateNumber = datenum(DateString,formatIn)",
+            inputs: &[TEXT, INPUT_FORMAT],
+            outputs: &SERIAL_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateNumber = datenum(DateString,PivotYear)",
+            inputs: &[TEXT, PIVOT],
+            outputs: &SERIAL_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateNumber = datenum(DateString,formatIn,PivotYear)",
+            inputs: &[TEXT, INPUT_FORMAT, PIVOT],
+            outputs: &SERIAL_OUT,
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
@@ -287,6 +312,36 @@ pub(super) const DATEVEC: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "[Y,M,D,H,MI,S] = datevec(D)",
             inputs: &DATE_ONLY,
+            outputs: &COMPONENT_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateVector = datevec(DateString,formatIn)",
+            inputs: &[TEXT, INPUT_FORMAT],
+            outputs: &DATEVEC_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[Y,M,D,H,MI,S] = datevec(DateString,formatIn)",
+            inputs: &[TEXT, INPUT_FORMAT],
+            outputs: &COMPONENT_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateVector = datevec(DateString,PivotYear)",
+            inputs: &[TEXT, PIVOT],
+            outputs: &DATEVEC_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[Y,M,D,H,MI,S] = datevec(DateString,PivotYear)",
+            inputs: &[TEXT, PIVOT],
+            outputs: &COMPONENT_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateVector = datevec(DateString,formatIn,PivotYear)",
+            inputs: &[TEXT, INPUT_FORMAT, PIVOT],
+            outputs: &DATEVEC_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[Y,M,D,H,MI,S] = datevec(DateString,formatIn,PivotYear)",
+            inputs: &[TEXT, INPUT_FORMAT, PIVOT],
             outputs: &COMPONENT_OUT,
         },
     ],

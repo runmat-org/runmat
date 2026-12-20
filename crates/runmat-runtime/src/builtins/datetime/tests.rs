@@ -107,10 +107,12 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         now_builtin(Some(runtime.clone())).unwrap(),
         Value::Num(datenum_from_naive(expected))
     );
-    let Value::Tensor(vector) =
-        futures::executor::block_on(datevec_builtin(Some(runtime.clone()), Value::from("now")))
-            .unwrap()
-    else {
+    let Value::Tensor(vector) = futures::executor::block_on(datevec_builtin(
+        Some(runtime.clone()),
+        Value::from("now"),
+        crate::builtins::common::test_support::builtin_arguments(vec![]),
+    ))
+    .unwrap() else {
         panic!("expected calendar vector")
     };
     let components = vector.materialize_f64();
@@ -2010,9 +2012,45 @@ fn datetime_and_duration_interoperate() {
 #[test]
 fn legacy_date_conversion_and_query_helpers_work() {
     let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
+    use crate::builtins::common::test_support::builtin_arguments;
+    for (text, year) in [
+        ("01-Mar-49", 2049),
+        ("01-Mar-50", 1950),
+        ("01-Mar-00", 2000),
+    ] {
+        let fmt = Value::from("dd-mmm-yy");
+        let pivot = Value::Num(1950.0);
+        let n = futures::executor::block_on(datenum_builtin_source(vec![
+            Value::from(text),
+            fmt.clone(),
+            pivot.clone(),
+        ]))
+        .unwrap();
+        assert_eq!(n, Value::Num(serial_for_date(year, 3, 1)));
+        let parts = futures::executor::block_on(datevec_builtin(
+            None,
+            Value::from(text),
+            builtin_arguments(vec![fmt, pivot]),
+        ))
+        .unwrap();
+        let Value::Tensor(parts) = parts else {
+            panic!("expected date vector")
+        };
+        assert_eq!(&parts.materialize_f64()[..3], &[year as f64, 3.0, 1.0]);
+    }
+    assert!(futures::executor::block_on(datenum_builtin_source(vec![
+        Value::from("29-Feb-00"),
+        Value::from("dd-mmm-yy"),
+        Value::Num(1900.0)
+    ]))
+    .is_err());
     let serial = serial_for_date(2024, 3, 14);
-    let date_vector =
-        futures::executor::block_on(datevec_builtin(None, Value::Num(serial))).expect("datevec");
+    let date_vector = futures::executor::block_on(datevec_builtin(
+        None,
+        Value::Num(serial),
+        crate::builtins::common::test_support::builtin_arguments(vec![]),
+    ))
+    .expect("datevec");
     let Value::Tensor(date_vector) = date_vector else {
         panic!("expected datevec tensor");
     };
@@ -2197,8 +2235,12 @@ fn legacy_date_conversion_and_query_helpers_work() {
 fn legacy_datevec_single_output_is_a_six_column_matrix() {
     let _outputs = crate::output_count::push_output_count(Some(1)).expect("output-count scope");
     let serial = serial_for_date(2024, 3, 14);
-    let value = futures::executor::block_on(datevec_builtin(None, Value::Num(serial)))
-        .expect("date vector");
+    let value = futures::executor::block_on(datevec_builtin(
+        None,
+        Value::Num(serial),
+        crate::builtins::common::test_support::builtin_arguments(vec![]),
+    ))
+    .expect("date vector");
     let Value::Tensor(matrix) = value else {
         panic!("single output must be the full date-vector matrix");
     };
@@ -2325,8 +2367,12 @@ fn legacy_date_array_shapes_follow_each_operation_contract() {
 fn legacy_date_extensions_reject_before_provider_access_in_matlab_mode() {
     let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
     let typed = integer_tensor(runmat_value::IntegerStorage::U32(vec![739_000]), vec![1, 1]);
-    let typed_error = futures::executor::block_on(datevec_builtin(None, typed))
-        .expect_err("typed legacy serial is an extension");
+    let typed_error = futures::executor::block_on(datevec_builtin(
+        None,
+        typed,
+        crate::builtins::common::test_support::builtin_arguments(vec![]),
+    ))
+    .expect_err("typed legacy serial is an extension");
     assert_eq!(
         typed_error.identifier(),
         Some("RunMat:compatibility:LegacyDatetimeTypedNumericExtension")
@@ -2391,8 +2437,12 @@ fn legacy_date_output_counts_reject_unsupported_requests() {
     let serial = serial_for_date(2024, 3, 14);
     {
         let _outputs = crate::output_count::push_output_count(Some(7)).expect("output-count scope");
-        let err = futures::executor::block_on(datevec_builtin(None, Value::Num(serial)))
-            .expect_err("datevec has six components");
+        let err = futures::executor::block_on(datevec_builtin(
+            None,
+            Value::Num(serial),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ))
+        .expect_err("datevec has six components");
         assert!(err.message().contains("at most six outputs"));
     }
     {

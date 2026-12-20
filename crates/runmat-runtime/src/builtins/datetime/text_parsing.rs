@@ -349,9 +349,149 @@ fn parse_datetime_text_with_input_format_trimmed(
     crate::builtins::common::validation::parse_datetime_with_input_format(trimmed, input_format)
 }
 
+pub(super) struct LegacyInput {
+    pattern: Option<String>,
+    pivot: Option<i32>,
+}
+
+impl LegacyInput {
+    pub(super) fn new(second: &Value, third: Option<&Value>) -> BuiltinResult<Self> {
+        use datestr_format::{LegacyDatestrFormat, Token::*};
+        let is_format = matches!(
+            second,
+            Value::CharArray(_) | Value::String(_) | Value::StringArray(_)
+        );
+        let pivot = match (is_format, third) {
+            (true, value) => value,
+            (false, None) => Some(second),
+            _ => {
+                return Err(datetime_error(
+                    "Expected a date format before the pivot year",
+                ))
+            }
+        }
+        .map(|value| {
+            let n = match value {
+                Value::Num(n) => *n,
+                Value::Tensor(t)
+                    if t.len() == 1 && t.numeric_dtype() == runmat_value::NumericDType::F64 =>
+                {
+                    tensor::tensor_value_f64(t, 0)
+                }
+                _ => return Err(datetime_error("Pivot year must be a real double scalar")),
+            };
+            if n.fract() != 0.0 || !(-262143.0..=262043.0).contains(&n) {
+                return Err(datetime_error(
+                    "Pivot year must start a representable 100-year interval",
+                ));
+            }
+            Ok(n as i32)
+        })
+        .transpose()?;
+        if !is_format {
+            return Ok(Self {
+                pattern: None,
+                pivot,
+            });
+        }
+        let LegacyDatestrFormat::Explicit {
+            tokens,
+            twelve_hour,
+        } = parse_datestr_format(Some(second))?
+        else {
+            return Err(datetime_error("Expected a legacy date format"));
+        };
+        let mut pattern = String::new();
+        let mut field = false;
+        for token in tokens {
+            pattern.push_str(match token {
+                Year4 => "%Y",
+                Year2 => "%y",
+                MonthFull => "%B",
+                MonthShort => "%b",
+                MonthNumber => "%m",
+                WeekdayFull => "%A",
+                WeekdayShort => "%a",
+                DayNumber => "%d",
+                Hour if twelve_hour => "%I",
+                Hour => "%H",
+                Minute => "%M",
+                Second => "%S",
+                Millisecond => "%3f",
+                Meridiem => "%p",
+                MonthInitial | WeekdayInitial | Quarter => {
+                    return Err(datetime_error("Ambiguous legacy date input field"))
+                }
+                Literal(c) => {
+                    if c == '%' {
+                        pattern.push('%');
+                    }
+                    pattern.push(c);
+                    continue;
+                }
+            });
+            field = true;
+        }
+        if !field {
+            return Err(datetime_error(
+                "Date format must contain a date or time field",
+            ));
+        }
+        Ok(Self {
+            pattern: Some(pattern),
+            pivot,
+        })
+    }
+
+    pub(super) fn parse(
+        &self,
+        text: &str,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> BuiltinResult<NaiveDateTime> {
+        use chrono::format::{parse, Parsed, StrftimeItems};
+        let text = text.trim();
+        let Some(pattern) = &self.pattern else {
+            if let Some(date) = legacy_short_date(text, runtime, self.pivot)? {
+                return Ok(date);
+            }
+            return parse_legacy_date_text_borrowed(text, runtime);
+        };
+        let invalid = |_: chrono::ParseError| unrecognized_date(text);
+        let mut parts = Parsed::new();
+        parse(&mut parts, text, StrftimeItems::new(pattern)).map_err(invalid)?;
+        if let Some(short) = parts.year_mod_100() {
+            let floor = match self.pivot {
+                Some(year) => year,
+                None => current_naive_local(runtime)?.year() - 50,
+            };
+            parts
+                .set_year(i64::from(floor + (short - floor).rem_euclid(100)))
+                .map_err(invalid)?;
+        } else if parts.year().is_none() {
+            parts
+                .set_year(i64::from(current_naive_local(runtime)?.year()))
+                .map_err(invalid)?;
+        }
+        if parts.month().is_none() {
+            parts.set_month(1).map_err(invalid)?;
+        }
+        if parts.day().is_none() {
+            parts.set_day(1).map_err(invalid)?;
+        }
+        if parts.hour_mod_12().is_none() {
+            parts.set_hour(0).map_err(invalid)?;
+        }
+        if parts.minute().is_none() {
+            parts.set_minute(0).map_err(invalid)?;
+        }
+        parts.to_naive_datetime_with_offset(0).map_err(invalid)
+    }
+}
+
 fn legacy_short_date(
     text: &str,
     runtime: Option<&crate::context::RuntimeContext>,
+    pivot: Option<i32>,
 ) -> BuiltinResult<Option<NaiveDateTime>> {
     let text = text.trim();
     let separator = if text.contains('/') { '/' } else { '-' };
@@ -383,17 +523,24 @@ fn legacy_short_date(
     let Some(candidate) = candidate else {
         return Ok(None);
     };
-    let floor = current_naive_local(runtime)?.year() - 50;
+    let floor = match pivot {
+        Some(year) => year,
+        None => current_naive_local(runtime)?.year() - 50,
+    };
     let short = short.parse::<i32>().expect("two decimal digits");
     let year = floor + (short - floor).rem_euclid(100);
-    Ok(candidate.with_year(year).map(midnight))
+    candidate
+        .with_year(year)
+        .map(midnight)
+        .map(Some)
+        .ok_or_else(|| unrecognized_date(text))
 }
 
 pub(super) fn parse_legacy_text_input(
     value: &Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<(Vec<f64>, Vec<usize>, String)> {
-    parse_text_input(value, None, runtime, true)
+    parse_text_input(value, None, runtime, true, None)
 }
 
 pub(super) fn parse_text_input_with_runtime(
@@ -401,7 +548,7 @@ pub(super) fn parse_text_input_with_runtime(
     input_format: Option<&str>,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<(Vec<f64>, Vec<usize>, String)> {
-    parse_text_input(value, input_format, runtime, false)
+    parse_text_input(value, input_format, runtime, false, None)
 }
 
 fn unrecognized_date(text: &str) -> crate::RuntimeError {
@@ -411,15 +558,26 @@ fn unrecognized_date(text: &str) -> crate::RuntimeError {
     )
 }
 
-fn parse_text_input(
+pub(super) fn parse_text_input(
     value: &Value,
     input_format: Option<&str>,
     runtime: Option<&crate::context::RuntimeContext>,
     legacy: bool,
+    options: Option<&LegacyInput>,
 ) -> BuiltinResult<(Vec<f64>, Vec<usize>, String)> {
+    let relative = |text: &str| {
+        if options.is_some() {
+            Ok(None)
+        } else {
+            relative_datetime(text.trim(), runtime)
+        }
+    };
     let parse = |text: &str| {
+        if let Some(options) = options {
+            return options.parse(text, runtime).map(|date| Some((date, true)));
+        }
         if legacy {
-            if let Some(date) = legacy_short_date(text, runtime)? {
+            if let Some(date) = legacy_short_date(text, runtime, None)? {
                 return Ok(Some((date, false)));
             }
         }
@@ -428,7 +586,7 @@ fn parse_text_input(
     match value {
         Value::String(text) => {
             let text = nonmissing_text(text, "date/time input")?;
-            if let Some(relative) = relative_datetime(text.trim(), runtime)? {
+            if let Some(relative) = relative(text)? {
                 let has_time = text.trim().eq_ignore_ascii_case("now");
                 return Ok((
                     vec![datenum_from_naive(relative)],
@@ -461,7 +619,7 @@ fn parse_text_input(
             let mut unrecognized = None;
             for text in array.data() {
                 let text = nonmissing_text(text, "date/time input")?;
-                let parsed = relative_datetime(text.trim(), runtime)?
+                let parsed = relative(text)?
                     .map(|value| (value, text.trim().eq_ignore_ascii_case("now")))
                     .or(parse(text)?);
                 if let Some((naive, parsed_has_time)) = parsed {
@@ -502,7 +660,7 @@ fn parse_text_input(
                         .map_err(|err| datetime_error(format!("datetime: {err}")))?,
                 ),
                 input_format,
-                runtime,legacy,
+                runtime, legacy, options,
             )
         }
         _ => Err(datetime_error(
@@ -686,7 +844,7 @@ pub(super) fn parse_legacy_date_text_borrowed(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<NaiveDateTime> {
     let trimmed = text.trim();
-    if let Some(date) = legacy_short_date(trimmed, runtime)? {
+    if let Some(date) = legacy_short_date(trimmed, runtime, None)? {
         return Ok(date);
     }
     relative_datetime(trimmed, runtime)?
