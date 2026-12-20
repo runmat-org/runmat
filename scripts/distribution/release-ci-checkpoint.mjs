@@ -15,7 +15,7 @@ const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-d
 const WASM_REGISTRY = "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs";
 const REGISTRY_FINGERPRINT = /^pub const REGISTRY_SOURCE_FINGERPRINT: &str = "sha256:[0-9a-f]{64}";$/m;
 const EL9_BUILD = "scripts/distribution/build-linux-release-el9.sh";
-// 0.7.3 (nallana, 2026-12-08): on a GCP runner slot the EL9 container mounts the slot's
+// On a GCP runner slot the EL9 container mounts the slot's
 // host path, because the checkout is at /ci/w only inside the slot's mount namespace.
 const EL9_SLOT_MOUNT = `# On a GCP runner slot the checkout is at /ci/w only inside the slot's mount
 # namespace (infra/ci-runners: BindPaths=/ci/work/<slot>/w:/ci/w); the container
@@ -41,14 +41,14 @@ const ALLOWED = new Set([
   "qualification/scientific/evidence/g132-authoring-catalog-move-20261120.json",
 ]);
 
-// 0.7.3 (nallana, 2026-12-07): the Windows release build uses CI's dedicated
+// The Windows release build uses CI's dedicated
 // build runner and its every-core setting, exactly as ci.yml's cross build does.
 // This is the only native build change admitted; it is reverted before comparison.
 const WINDOWS_BUILD_JOBS = `          # The dedicated build VM (448 GiB) runs no other job: use every core.
           if ($env:RUNNER_NAME -like 'gcp-ci-windows-build-*') { $env:CARGO_BUILD_JOBS = $env:NUMBER_OF_PROCESSORS }
           Write-Host "CARGO_BUILD_JOBS=$env:CARGO_BUILD_JOBS on $env:RUNNER_NAME"
 `;
-// 0.7.3 (nallana, 2026-12-08): two more admitted build fixes, reverted before comparison.
+// Two more admitted build fixes, reverted before comparison.
 // macOS runs /bin/bash 3.2, where an empty "${hdf5_args[@]}" under `set -u` is an unbound
 // variable, so the empty-array expansion is guarded; and the GCP Linux runner's Rust
 // toolchain goes on PATH, the same step ci.yml runs.
@@ -115,8 +115,7 @@ export function requiredJobs(ci, expectedGroups = 21) {
 // Push-only jobs a dispatched run reports as skipped; nothing else may be skipped.
 const PUSH_ONLY = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
 export const dispatchedJobs = jobs => jobs.filter(job => !(PUSH_ONLY.has(job.name) && job.conclusion === "skipped"));
-// Jobs of CI_RUN admitted as failed, with the reason (nallana, 2026-12-16: ship 0.7.5 with
-// these tracked as FEA-owned 0.7.6 items in design-coord/076/LANES.md). Each job failed only
+// Jobs of CI_RUN admitted as failed, with the reason. Each job failed only
 // the test named here; every other test in it passed (cargo test --no-fail-fast).
 const RESTART_TEST = "check_cli a_server_restart_mid_run_keeps_the_lease_and_meters_the_same_operations: " +
   "the test Server's outage never started (closed_for None); the run itself succeeded; failing since integration/075 run 49071693611";
@@ -126,7 +125,7 @@ export const ADMITTED_FAILURES = new Map([
   ["windows-tests-tooling-distributed-third", RESTART_TEST],
   ["windows-tests-tooling-distributed-fourth",
     "analysis_process_conformance publication_chain.rs:763 durable analysis completion timeout (Windows only)"],
-  // CI runner fault, not product code (nallana, 2026-12-16: skip it, fix for 0.7.6).
+  // CI runner fault, not product code.
   ["windows-tests-geometry-analysis",
     "stale runner-slot paths compiled into cached test binaries (pub2 paths on pub8: cannot find the path); " +
     "the same tests passed on Linux and macOS in this run"],
