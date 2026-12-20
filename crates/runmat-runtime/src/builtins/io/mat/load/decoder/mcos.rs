@@ -73,6 +73,25 @@ impl<'a> Fields<'a> {
         )?;
         Ok(data)
     }
+    fn subsystem_record(&mut self) -> BuiltinResult<Self> {
+        require(
+            self.take(8)?
+                == match self.e {
+                    Endian::Little => b"\0\x01IM\0\0\0\0",
+                    Endian::Big => b"\x01\0MI\0\0\0\0",
+                },
+        )?;
+        let mut record = self.matrix(2)?;
+        require(record.dims()? == [1, 1])?;
+        let width = record.field(MI_INT32)?;
+        let names = record.field(MI_INT8)?;
+        require(
+            width.len() == 4
+                && self.e.read_u32(width) as usize == names.len()
+                && names.starts_with(b"MCOS\0"),
+        )?;
+        Ok(record)
+    }
     fn opaque(&mut self, class: &[u8]) -> BuiltinResult<&'a [u8]> {
         let name = self.field(MI_INT8)?;
         require(self.field(MI_INT8)? == b"MCOS" && self.field(MI_INT8)? == class)?;
@@ -166,22 +185,7 @@ struct Directory<'a> {
 impl<'a> Directory<'a> {
     fn parse(bytes: &'a [u8], e: Endian) -> BuiltinResult<Self> {
         let mut file = Fields { bytes, e };
-        require(
-            file.take(8)?
-                == match e {
-                    Endian::Little => b"\0\x01IM\0\0\0\0",
-                    Endian::Big => b"\x01\0MI\0\0\0\0",
-                },
-        )?;
-        let mut record = file.matrix(2)?;
-        require(record.dims()? == [1, 1])?;
-        let width = record.field(MI_INT32)?;
-        let names = record.field(MI_INT8)?;
-        require(
-            width.len() == 4
-                && e.read_u32(width) as usize == names.len()
-                && names.starts_with(b"MCOS\0"),
-        )?;
+        let mut record = file.subsystem_record()?;
         let mut wrapper = record.matrix(17)?;
         require(wrapper.opaque(b"FileWrapper__")?.is_empty())?;
         let mut cells = wrapper.matrix(1)?;
@@ -197,6 +201,18 @@ impl<'a> Directory<'a> {
         }
         for _ in 0..3 {
             cells.field(MI_MATRIX)?;
+        }
+        // A writer may terminate the stream with a second unnamed
+        // subsystem whose only field is an empty MCOS matrix.
+        if !file.bytes.is_empty() {
+            let bytes = file.vector(9, MI_UINT8, 1)?;
+            let mut nested = Fields { bytes, e };
+            let mut marker = nested.subsystem_record()?;
+            require(
+                marker.field(MI_MATRIX)?.is_empty()
+                    && marker.bytes.is_empty()
+                    && nested.bytes.is_empty(),
+            )?;
         }
         require(
             cells.bytes.is_empty()
