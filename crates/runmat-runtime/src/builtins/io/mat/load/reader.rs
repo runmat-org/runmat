@@ -142,6 +142,83 @@ fn restore_dictionary_storage(
     RootedValue::in_optional_context(payload, runtime)
 }
 
+// Level-5 mxOBJECT_CLASS records store ordinary properties field-major in
+// the decoder. Only the selected class can supply the handle/value distinction.
+// Never grant a built-in class identity based on a property list from disk.
+fn named_object_payloads(
+    count: usize,
+    names: Vec<String>,
+    fields: Vec<MatArray>,
+    product: &crate::context::CurrentClassProductResolution,
+) -> BuiltinResult<Vec<MatArray>> {
+    let crate::context::CurrentClassProductResolution::Selected(facts) = product else {
+        return Err(load_error("load: unsupported object MAT field layout"));
+    };
+    let declarations = facts.declarations();
+    let mut expected = std::collections::BTreeSet::new();
+    for owner in declarations.ancestry() {
+        if let Some(class) = declarations.class_declarations().get(owner) {
+            for (name, property) in &class.properties {
+                if !property.is_static
+                    && !property.is_dependent
+                    && !property.display.is_some_and(|d| d.is_transient)
+                {
+                    expected.insert(name.display_name());
+                }
+            }
+        }
+    }
+    if names.is_empty()
+        || names.len() != expected.len()
+        || names.iter().any(|name| !expected.remove(name.as_str()))
+    {
+        return Err(load_error(
+            "load: MAT properties do not match the selected class",
+        ));
+    }
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(
+            count
+                .checked_mul(2)
+                .ok_or_else(|| load_error("load: too many object elements"))?,
+        )
+        .map_err(|_| load_error("load: object storage unavailable"))?;
+    let mut columns = Vec::with_capacity(names.len());
+    let mut fields = fields.into_iter();
+    for _ in &names {
+        columns.push(fields.by_ref().take(count).collect::<Vec<_>>().into_iter());
+    }
+    for _ in 0..count {
+        values.push(MatArray {
+            class: MatClass::Logical,
+            dims: vec![1, 1],
+            data: MatData::Logical {
+                data: vec![u8::from(facts.is_handle_class())],
+            },
+        });
+    }
+    for _ in 0..count {
+        let field_values = columns
+            .iter_mut()
+            .map(|column| {
+                column
+                    .next()
+                    .ok_or_else(|| load_error("load: incomplete object fields"))
+            })
+            .collect::<BuiltinResult<_>>()?;
+        values.push(MatArray {
+            class: MatClass::Struct,
+            dims: vec![1, 1],
+            data: MatData::Struct {
+                field_names: names.clone(),
+                field_values,
+            },
+        });
+    }
+    Ok(values)
+}
+
 fn restore_mat_array<'a>(
     array: MatArray,
     runtime: Option<&'a crate::context::RuntimeContext>,
@@ -163,11 +240,12 @@ fn restore_mat_array<'a>(
                     .iter()
                     .try_fold(1usize, |count, extent| count.checked_mul(*extent))
                     .ok_or_else(|| load_error("load: object shape exceeds platform limits"))?;
+                let envelope = field_names == ["__runmat_saved_kind", "__runmat_saved_payload"];
                 if class != MatClass::Object
-                    || field_names.len() != 2
-                    || field_names[0] != "__runmat_saved_kind"
-                    || field_names[1] != "__runmat_saved_payload"
-                    || count.checked_mul(2) != Some(field_values.len())
+                    || (!envelope
+                        && (field_names.is_empty()
+                            || field_names.iter().any(|name| name.starts_with("__runmat_"))))
+                    || count.checked_mul(field_names.len()) != Some(field_values.len())
                 {
                     return Err(load_error("load: unsupported object MAT field layout"));
                 }
@@ -189,6 +267,10 @@ fn restore_mat_array<'a>(
                         check?;
                     }
                     datetime_authority.check()?;
+                }
+                if !envelope {
+                    field_values =
+                        named_object_payloads(count, field_names, field_values, &product)?;
                 }
                 let payloads = field_values.split_off(count);
                 let mut restored = Vec::with_capacity(count);
