@@ -311,6 +311,22 @@ fn sparse_sparse(
         sparse_floating_dtype(lhs.numeric_dtype()),
         sparse_floating_dtype(rhs.numeric_dtype()),
     );
+    if lhs.is_complex() || rhs.is_complex() {
+        if lhs.shape() != rhs.shape() {
+            return Err(shape_error(
+                builtin,
+                "complex sparse operands require equal sizes",
+            ));
+        }
+        let (ptr, idx, values) = merge_columns(
+            lhs,
+            rhs,
+            &stored_pairs(lhs, builtin)?,
+            &stored_pairs(rhs, builtin)?,
+            |x, y| pair_op(x, y, op),
+        );
+        return complex_csc(lhs, ptr, idx, values, dtype, builtin);
+    }
     if lhs.rows == rhs.rows && lhs.cols == rhs.cols {
         return match op {
             SparseBinaryOp::Add => sparse_sparse_union(lhs, rhs, |a, b| a + b, dtype, builtin),
@@ -468,6 +484,26 @@ fn sparse_sparse_union(
 ) -> BuiltinResult<Value> {
     let lhs_values = lhs.materialize_f64();
     let rhs_values = rhs.materialize_f64();
+    let (col_ptrs, row_indices, values) =
+        merge_columns(lhs, rhs, &lhs_values, &rhs_values, combine);
+    sparse_from_f64_values(
+        lhs.rows,
+        lhs.cols,
+        col_ptrs,
+        row_indices,
+        values,
+        dtype,
+        builtin,
+    )
+}
+
+fn merge_columns<T: Default + Copy + PartialEq>(
+    lhs: &SparseTensor,
+    rhs: &SparseTensor,
+    lhs_values: &[T],
+    rhs_values: &[T],
+    combine: impl Fn(T, T) -> T,
+) -> (Vec<usize>, Vec<usize>, Vec<T>) {
     let mut col_ptrs = Vec::with_capacity(lhs.cols.saturating_add(1));
     let mut row_indices = Vec::new();
     let mut values = Vec::new();
@@ -481,12 +517,12 @@ fn sparse_sparse_union(
             let (row, value) =
                 if r >= r_end || (l < l_end && lhs.row_indices[l] < rhs.row_indices[r]) {
                     let row = lhs.row_indices[l];
-                    let value = combine(lhs_values[l], 0.0);
+                    let value = combine(lhs_values[l], T::default());
                     l += 1;
                     (row, value)
                 } else if l >= l_end || rhs.row_indices[r] < lhs.row_indices[l] {
                     let row = rhs.row_indices[r];
-                    let value = combine(0.0, rhs_values[r]);
+                    let value = combine(T::default(), rhs_values[r]);
                     r += 1;
                     (row, value)
                 } else {
@@ -496,22 +532,59 @@ fn sparse_sparse_union(
                     r += 1;
                     (row, value)
                 };
-            if value != 0.0 {
+            if value != T::default() {
                 row_indices.push(row);
                 values.push(value);
             }
         }
         col_ptrs.push(values.len());
     }
-    sparse_from_f64_values(
-        lhs.rows,
-        lhs.cols,
-        col_ptrs,
-        row_indices,
-        values,
-        dtype,
-        builtin,
-    )
+    (col_ptrs, row_indices, values)
+}
+
+type Pair = (f64, f64);
+
+fn stored_pairs(s: &SparseTensor, builtin: &'static str) -> BuiltinResult<Vec<Pair>> {
+    if s.is_complex() {
+        s.materialize_complex_f64()
+            .map_err(|err| map_internal_error(builtin, err))
+    } else {
+        Ok(s.materialize_f64().into_iter().map(|x| (x, 0.)).collect())
+    }
+}
+
+fn pair_op((a, b): Pair, (c, d): Pair, op: SparseBinaryOp) -> Pair {
+    match op {
+        SparseBinaryOp::Add => (a + c, b + d),
+        SparseBinaryOp::Sub => (a - c, b - d),
+        SparseBinaryOp::Mul => (a * c - b * d, a * d + b * c),
+    }
+}
+
+fn complex_csc(
+    s: &SparseTensor,
+    pointers: Vec<usize>,
+    indices: Vec<usize>,
+    values: Vec<Pair>,
+    dtype: NumericDType,
+    builtin: &'static str,
+) -> BuiltinResult<Value> {
+    if dtype == NumericDType::F32 {
+        SparseTensor::new_complex_f32(
+            s.rows,
+            s.cols,
+            pointers,
+            indices,
+            values
+                .into_iter()
+                .map(|(x, y)| (x as f32, y as f32))
+                .collect(),
+        )
+    } else {
+        SparseTensor::new_complex(s.rows, s.cols, pointers, indices, values)
+    }
+    .map(Value::SparseTensor)
+    .map_err(|e| map_internal_error(builtin, e))
 }
 
 fn sparse_sparse_intersection(
@@ -619,6 +692,25 @@ fn sparse_other(
 ) -> BuiltinResult<Value> {
     if let Some(complex) = complex_tensor(other, builtin)? {
         return sparse_complex(sparse, &complex, op, sparse_is_lhs, builtin);
+    }
+    if sparse.is_complex() {
+        let (values, shape, dtype) = if let Some(real) = scalar_real(other) {
+            (vec![(real.value, 0.)], vec![1, 1], real.dtype)
+        } else if let Some(real) = dense_tensor(other, builtin)? {
+            (
+                real.materialize_f64()
+                    .into_iter()
+                    .map(|x| (x, 0.))
+                    .collect(),
+                real.shape().to_vec(),
+                floating_dtype(real.numeric_dtype()),
+            )
+        } else {
+            return Err(unsupported_error(builtin, "expected numeric operand"));
+        };
+        let dense = ComplexTensor::from_f64_values_with_dtype(values, shape, dtype)
+            .map_err(|e| map_internal_error(builtin, e))?;
+        return sparse_complex(sparse, &dense, op, sparse_is_lhs, builtin);
     }
     if let Some(scalar) = scalar_real(other) {
         let dtype =
@@ -922,6 +1014,32 @@ fn sparse_complex(
         sparse_floating_dtype(sparse.numeric_dtype()),
         floating_dtype(complex.numeric_dtype()),
     );
+    let apply = |x: Pair, y: Pair| match (sparse.is_complex(), sparse_is_lhs) {
+        (false, true) => apply_real_complex_op(x.0, y, op),
+        (false, false) => apply_complex_real_op(y, x.0, op),
+        (true, true) => pair_op(x, y, op),
+        (true, false) => pair_op(y, x, op),
+    };
+    let stored = stored_pairs(sparse, builtin)?;
+    if complex.len() == 1 {
+        let scalar = complex.materialize_f64()[0];
+        if apply((0., 0.), scalar) == (0., 0.) {
+            let mut ptr = vec![0];
+            let mut idx = Vec::with_capacity(stored.len());
+            let mut values = Vec::with_capacity(stored.len());
+            for col in 0..sparse.cols {
+                for k in sparse.col_ptrs[col]..sparse.col_ptrs[col + 1] {
+                    let z = apply(stored[k], scalar);
+                    if z != (0., 0.) {
+                        idx.push(sparse.row_indices[k]);
+                        values.push(z);
+                    }
+                }
+                ptr.push(values.len());
+            }
+            return complex_csc(sparse, ptr, idx, values, dtype, builtin);
+        }
+    }
     let sparse_shape = sparse_shape(sparse);
     let output_shape = checked_broadcast_shape(
         &sparse_shape,
@@ -937,14 +1055,16 @@ fn sparse_complex(
         )
     })?;
     let mut out = vec![(0.0, 0.0); plan.len()];
+    let dense = complex.materialize_f64();
     for (out_idx, sparse_idx, complex_idx) in plan.iter() {
-        let sparse_value = sparse_value_by_linear(sparse, sparse_idx);
-        let (cr, ci) = complex.materialize_f64()[complex_idx];
-        out[out_idx] = if sparse_is_lhs {
-            apply_real_complex_op(sparse_value, (cr, ci), op)
-        } else {
-            apply_complex_real_op((cr, ci), sparse_value, op)
-        };
+        let col = sparse_idx / sparse.rows;
+        let start = sparse.col_ptrs[col];
+        let rows = &sparse.row_indices[start..sparse.col_ptrs[col + 1]];
+        let z = rows
+            .binary_search(&(sparse_idx % sparse.rows))
+            .map(|i| stored[start + i])
+            .unwrap_or_default();
+        out[out_idx] = apply(z, dense[complex_idx]);
     }
     let tensor = ComplexTensor::from_f64_values_with_dtype(out, output_shape, dtype)
         .map_err(|err| map_internal_error(builtin, err))?;
@@ -1540,9 +1660,9 @@ mod tests {
     }
 
     #[test]
-    fn sparse_times_complex_returns_full_complex_result() {
+    fn sparse_times_complex_preserves_sparse_storage() {
         let complex = ComplexTensor::new(vec![(1.0, -1.0)], vec![1, 1]).unwrap();
-        let result = expect_complex(
+        let result = expect_sparse(
             sparse_binary(
                 &Value::ComplexTensor(complex),
                 &Value::SparseTensor(sparse_a()),
@@ -1552,8 +1672,23 @@ mod tests {
             .expect("complex times sparse"),
         );
         assert_eq!(result.shape(), [3, 2]);
-        assert_eq!(result.materialize_f64()[0], (10.0, -10.0));
-        assert_eq!(result.materialize_f64()[1], (0.0, -0.0));
+        assert_eq!(
+            result.materialize_complex_f64().unwrap(),
+            vec![(10., -10.), (30., -30.), (20., -20.)]
+        );
+        let sum = expect_sparse(
+            sparse_binary(
+                &Value::SparseTensor(sparse_a()),
+                &Value::SparseTensor(result),
+                SparseBinaryOp::Add,
+                "plus",
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            sum.materialize_complex_f64().unwrap(),
+            vec![(20., -10.), (60., -30.), (40., -20.)]
+        );
     }
 
     #[test]
