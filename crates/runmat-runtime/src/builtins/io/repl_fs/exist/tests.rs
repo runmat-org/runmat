@@ -260,6 +260,26 @@ fn exist_detects_class_files_and_packages() {
     futures::executor::block_on(vfs::create_dir_all_async("+pkg/@Gizmo"))
         .expect("create package class folder");
 
+    {
+        let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
+        for name in ["pwd", "fullfile", "table"] {
+            for (filter, expected) in [(None, 2.), (Some("file"), 2.), (Some("builtin"), 0.)] {
+                assert_eq!(
+                    exist_builtin(
+                        Value::from(name),
+                        filter.into_iter().map(Value::from).collect()
+                    )
+                    .unwrap(),
+                    Value::Num(expected),
+                    "{name} {filter:?}"
+                );
+            }
+        }
+        assert_eq!(
+            exist_builtin(Value::from("table"), vec![Value::from("class")]).unwrap(),
+            Value::Num(8.)
+        );
+    }
     let widget = exist_builtin(Value::from("Widget"), vec![Value::from("class")]).expect("exist");
     assert_eq!(widget, Value::Num(8.0));
 

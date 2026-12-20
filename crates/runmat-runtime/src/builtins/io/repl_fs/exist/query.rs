@@ -217,7 +217,7 @@ async fn evaluate_default(
     if variable_exists(name)? {
         return Ok(ExistResultKind::Variable);
     }
-    if constructor(name) {
+    if constructor(name) && !source_distribution(name) {
         return Ok(ExistResultKind::Class);
     }
     if builtin_exists(name) {
@@ -278,14 +278,25 @@ fn constructor(name: &str) -> bool {
         standard::DICTIONARY,
         standard::TIMETABLE,
         standard::TABLE,
+        runmat_types::StaticClassIdentity::new("matlab.net.http.RequestMessage"),
+        runmat_types::StaticClassIdentity::new("matlab.net.http.HeaderField"),
+        runmat_types::StaticClassIdentity::new("matlab.net.http.MessageBody"),
     ]
     .iter()
     .any(|id| id.display_name() == name)
         && builtin_name_is_known(name)
 }
 
+// MATLAB compatibility exposes the reference distribution's classification
+// even when the implementation here is native. Actual path entries win.
+fn source_distribution(name: &str) -> bool {
+    !crate::compatibility::runmat_extensions_enabled()
+        && matches!(name, "pwd" | "fullfile" | "table")
+        && builtin_name_is_known(name)
+}
+
 fn builtin_exists(name: &str) -> bool {
-    !constructor(name) && builtin_name_is_known(name)
+    !source_distribution(name) && !constructor(name) && builtin_name_is_known(name)
 }
 
 async fn class_exists(
@@ -390,7 +401,7 @@ async fn detect_file_kind(name: &str) -> BuiltinResult<Option<ExistResultKind>> 
     {
         return Ok(Some(ExistResultKind::File));
     }
-    Ok(None)
+    Ok(source_distribution(name).then_some(ExistResultKind::File))
 }
 
 pub(super) fn value_to_string(value: &Value) -> BuiltinResult<Option<String>> {
