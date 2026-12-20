@@ -200,8 +200,6 @@ fn calendar_shift(
         (month_values.len(), months.shape()),
     )?;
     let calendar = ZonedCivilCalendar::capture(base.time_zone(), None)?;
-    let out_of_range =
-        || datetime_error("datetime: result is outside the supported calendar range");
     let mut instants = Vec::with_capacity(count);
     for index in 0..count {
         let Some(instant) = base.at(pick(base.len(), index)).map_err(datetime_error)? else {
@@ -221,23 +219,151 @@ fn calendar_shift(
                 "datetime: calendar month components must be finite integers for datetime arithmetic",
             ));
         }
-        let local = calendar.at(instant).ok_or_else(out_of_range)?.naive_local();
-        let local = interval.method.shift(local, rounded_months as i64)?;
-        let local = add_fractional_days(local, signed_days)?;
-        let anchor = if rounded_months == 0. && signed_days == 0. {
-            instant
-        } else {
-            calendar.resolve_local(local).ok_or_else(out_of_range)?
-        };
-        let nanos = interval.elapsed(step_index) * sign * 1e9;
-        if !nanos.is_finite() {
-            return Err(out_of_range());
-        }
-        instants.push(Some(from_total_nanos(
-            total_nanos(anchor)
-                .checked_add(nanos.round() as i128)
-                .ok_or_else(out_of_range)?,
+        instants.push(Some(calendar_tick(
+            &calendar,
+            instant,
+            interval.method,
+            rounded_months,
+            signed_days,
+            interval.elapsed(step_index) * sign,
         )?));
     }
     Ok((shape.to_vec(), instants))
+}
+
+fn calendar_tick(
+    calendar: &ZonedCivilCalendar,
+    instant: PosixInstant,
+    method: Arithmetic,
+    rounded_months: f64,
+    signed_days: f64,
+    seconds: f64,
+) -> BuiltinResult<PosixInstant> {
+    let out_of_range =
+        || datetime_error("datetime: result is outside the supported calendar range");
+    let local = calendar.at(instant).ok_or_else(out_of_range)?.naive_local();
+    let local = method.shift(local, rounded_months as i64)?;
+    let local = add_fractional_days(local, signed_days)?;
+    let anchor = if rounded_months == 0. && signed_days == 0. {
+        instant
+    } else {
+        calendar.resolve_local(local).ok_or_else(out_of_range)?
+    };
+    let nanos = seconds * 1e9;
+    if !nanos.is_finite() {
+        return Err(out_of_range());
+    }
+    from_total_nanos(
+        total_nanos(anchor)
+            .checked_add(nanos.round() as i128)
+            .ok_or_else(out_of_range)?,
+    )
+}
+
+// Anchor every tick at the starting clock. Advancing from the previous
+// result would permanently lose the 31st after a short month.
+impl Interval {
+    pub(crate) async fn datetime_range(
+        &self,
+        runtime: Option<&RuntimeContext>,
+        start: &Value,
+        stop: &Value,
+    ) -> BuiltinResult<Value> {
+        if self.months.len() != 1 {
+            return Err(datetime_error("colon: expected a scalar calendar step"));
+        }
+        let months = tensor::tensor_value_f64(&self.months, 0);
+        let days = tensor::tensor_value_f64(&self.days, 0);
+        let seconds = self.elapsed(0);
+        if !months.is_finite() || months.fract() != 0. || !days.is_finite() || !seconds.is_finite()
+        {
+            return Err(datetime_error("colon: invalid calendar step"));
+        }
+        let format = datetime_format_from_value(start)?;
+        if let (Some(a), Some(b)) = (zoned(start)?, zoned(stop)?) {
+            let first = a
+                .at(0)
+                .map_err(datetime_error)?
+                .ok_or_else(|| datetime_error("colon: NaT endpoint"))?;
+            let last = b
+                .at(0)
+                .map_err(datetime_error)?
+                .ok_or_else(|| datetime_error("colon: NaT endpoint"))?;
+            let calendar = ZonedCivilCalendar::capture(a.time_zone(), None)?;
+            let instants = calendar_ticks(runtime, Some(first), Some(last), |n| {
+                calendar_tick(
+                    &calendar,
+                    first,
+                    self.method,
+                    months * n,
+                    days * n,
+                    seconds * n,
+                )
+                .map(Some)
+            })?;
+            return datetime_object_from_zoned_instants_shaped(
+                runtime,
+                a.zone(),
+                &[1, instants.len()],
+                &format,
+                &instants,
+            )
+            .await;
+        }
+        let first = tensor::tensor_value_f64(&serials_from_datetime_value(start)?, 0);
+        let last = tensor::tensor_value_f64(&serials_from_datetime_value(stop)?, 0);
+        let origin = naive_from_datenum(first)?;
+        let serials = calendar_ticks(runtime, first, last, |n| {
+            let clock = self.method.shift(origin, (months * n) as i64)?;
+            Ok(datenum_from_naive(add_fractional_days(
+                clock,
+                n * (days + seconds / 86400.),
+            )?))
+        })?;
+        let count = serials.len();
+        datetime_object_from_serial_tensor(
+            runtime,
+            Tensor::new(serials, vec![1, count]).map_err(datetime_error)?,
+            format,
+        )
+    }
+}
+
+fn calendar_ticks<T: Copy + PartialOrd>(
+    runtime: Option<&RuntimeContext>,
+    first: T,
+    last: T,
+    mut tick: impl FnMut(f64) -> BuiltinResult<T>,
+) -> BuiltinResult<Vec<T>> {
+    let owner = crate::indexing::plan::admission::Owner::new(runtime)?;
+    let mut values = Vec::new();
+    let ascending = first <= last;
+    let mut current = first;
+    loop {
+        if values.len() % 1024 == 0 {
+            owner.check()?;
+        }
+        values
+            .try_reserve(1)
+            .map_err(|_| datetime_error("colon: calendar range is too large"))?;
+        values.push(current);
+        if current == last {
+            break;
+        }
+        let next = tick(values.len() as f64)?;
+        if next == current || (next > current) != ascending {
+            if values.len() == 1 {
+                values.clear();
+                break;
+            }
+            return Err(datetime_error(
+                "colon: calendar step changed direction or stopped advancing",
+            ));
+        }
+        if (ascending && next > last) || (!ascending && next < last) {
+            break;
+        }
+        current = next;
+    }
+    Ok(values)
 }

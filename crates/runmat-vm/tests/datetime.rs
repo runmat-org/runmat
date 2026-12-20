@@ -79,6 +79,11 @@ fn datetime_addition_and_subtraction_return_day_deltas() {
          t1 = t0 + 7; \
          delta = t1 - t0; \
          assert(isduration(delta) && days(delta) == 7); \
+         assert(isequal(day(t0:t1), 9:16)); \
+         assert(isequal(day(datetime(2024,1,31):calmonths(1):datetime(2024,3,31)),[31 29 31])); \
+         edge = datetime(2024,2,29,23,59,59); \
+         assert(isequal(day(edge:seconds(1):(edge+seconds(2))), [29 1 1])); \
+         assert(isequal(seconds(seconds(3):seconds(-1):seconds(1)), [3 2 1])); \
          deltaDays = days(delta);",
     )
     .unwrap();

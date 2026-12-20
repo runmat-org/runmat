@@ -120,6 +120,11 @@ async fn colon_builtin(
         Some(stop) => (Some(&step_or_end), stop),
         None => (None, &step_or_end),
     };
+    if crate::builtins::datetime::is_datetime_object(&start)
+        || crate::builtins::duration::is_duration_object(&start)
+    {
+        return temporal_sequence(&start, integer_step, integer_stop).await;
+    }
     if let Some(result) = try_integer_sequence(&start, integer_step, integer_stop)? {
         return Ok(result);
     }
@@ -576,6 +581,107 @@ fn integer_progression_count(start: i128, step: i128, stop: i128) -> crate::Buil
         return Err(colon_error(&COLON_ERROR_SEQUENCE_LIMIT));
     }
     Ok(count)
+}
+
+fn scalar_days(days: Tensor) -> crate::BuiltinResult<f64> {
+    if days.len() != 1 {
+        return Err(colon_error(&COLON_ERROR_NON_SCALAR_INPUT));
+    }
+    let value = tensor::tensor_value_f64(&days, 0);
+    if !value.is_finite() {
+        return Err(colon_error(&COLON_ERROR_NON_FINITE_INPUT));
+    }
+    Ok(value)
+}
+
+async fn temporal_sequence(
+    start: &Value,
+    step: Option<&Value>,
+    stop: &Value,
+) -> crate::BuiltinResult<Value> {
+    use crate::builtins::{datetime as dt, duration as du};
+    use runmat_builtins::DatetimeBinaryOperation::{Minus, Plus};
+    use runmat_value::zoned_datetime::{elapsed_civil_days, shift_civil_days};
+    let runtime = crate::context::legacy::active();
+    let context = runtime.as_ref();
+    let date = dt::is_datetime_object(start);
+    let duration = |v: &Value| scalar_days(du::duration_tensor_from_duration_value(v)?);
+    let zoned = date && dt::is_zoned_datetime(start)?;
+    let (origin, span) = if date {
+        if !dt::is_datetime_object(stop) || zoned != dt::is_zoned_datetime(stop)? {
+            return Err(colon_error_with_message(
+                "colon: expected two compatible datetime endpoints",
+                &COLON_ERROR_SEQUENCE_RANGE,
+            ));
+        }
+        if zoned {
+            let delta = dt::zoned_datetime_arithmetic(context, stop, start, Minus)
+                .await?
+                .ok_or_else(|| colon_error(&COLON_ERROR_INTERNAL))?;
+            (0., duration(&delta)?)
+        } else {
+            let a = scalar_days(dt::serials_from_datetime_value(start)?)?;
+            let b = scalar_days(dt::serials_from_datetime_value(stop)?)?;
+            (a, elapsed_civil_days(b, a))
+        }
+    } else {
+        let a = duration(start)?;
+        (a, duration(stop)? - a)
+    };
+    if date && (step.is_some_and(dt::is_calendar_duration_object) || (step.is_none() && zoned)) {
+        let interval = match step {
+            Some(value) => dt::Interval::read(value)?,
+            None => dt::Interval::from_parts(
+                vec![0.],
+                vec![1.],
+                vec![0.],
+                vec![1, 1],
+                dt::Arithmetic::Default,
+            )?,
+        };
+        return interval.datetime_range(context, start, stop).await;
+    }
+    // A fixed duration measures elapsed time. Use offsets to avoid losing
+    // the last tick when the endpoints straddle a civil day boundary.
+    let stride = match step {
+        Some(v) if du::is_duration_object(v) => duration(v)?,
+        Some(v) => parse_real_scalar("colon", v.clone()).await?.value,
+        None => 1.,
+    };
+    if !stride.is_finite() {
+        return Err(colon_error(&COLON_ERROR_NON_FINITE_INPUT));
+    }
+    let mut values = if stride == 0. {
+        Vec::new()
+    } else {
+        let plan = plan_progression(0., stride, span)?;
+        materialize_progression(&plan, 0., stride)?
+    };
+    if !zoned {
+        for offset in &mut values {
+            *offset = if date {
+                shift_civil_days(origin, *offset)
+            } else {
+                origin + *offset
+            };
+        }
+    }
+    let count = values.len();
+    let days = Tensor::new(values, vec![1, count])
+        .map_err(|e| colon_error_with_message(e, &COLON_ERROR_INTERNAL))?;
+    if zoned {
+        dt::zoned_datetime_arithmetic(context, start, &Value::Tensor(days), Plus)
+            .await?
+            .ok_or_else(|| colon_error(&COLON_ERROR_INTERNAL))
+    } else if date {
+        dt::datetime_object_from_serial_tensor(
+            context,
+            days,
+            dt::datetime_format_from_value(start)?,
+        )
+    } else {
+        du::duration_object_from_days_tensor(context, days, du::duration_format_from_value(start)?)
+    }
 }
 
 fn build_sequence(
