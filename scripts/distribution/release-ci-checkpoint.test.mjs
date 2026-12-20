@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { BASELINE, CI_RUN, validateDelta, validateRun, requiredJobs, revertWindowsBuildRunner, revertEl9SlotMount } from "./release-ci-checkpoint.mjs";
 
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
-const names = requiredJobs(ci, 21);
+const matrix = readFileSync(new URL("../../.github/ci-test-matrix.json", import.meta.url), "utf8");
+const names = requiredJobs(ci, 21, matrix);
 const run = () => ({ id: CI_RUN, head_sha: BASELINE, head_repository: { full_name: "runmat-org/runmat" },
   head_branch: "main", event: "workflow_dispatch", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success" });
 const jobs = () => names.map(name => ({ name, status: "completed", conclusion: "success" }));

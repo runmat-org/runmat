@@ -104,10 +104,12 @@ export function validateDelta(changes, before, after) {
   }
 }
 
-// The baseline CI run's matrix has 21 groups; verifyCheckpoint() reads the
-// baseline's ci.yml. Tests pass the current workflow's group count.
-export function requiredJobs(ci, expectedGroups = 21) {
-  const groups = [...ci.matchAll(/^            name: ([a-z][a-z0-9-]+)\s*$/gm)].map(match => match[1]);
+// The baseline CI run's matrix has 21 groups. The groups are listed in
+// .github/ci-test-matrix.json, or inline in an older ci.yml; verifyCheckpoint()
+// reads both from the baseline. Tests pass the current files and group count.
+export function requiredJobs(ci, expectedGroups = 21, matrix = null) {
+  const inline = [...ci.matchAll(/^            name: ([a-z][a-z0-9-]+)\s*$/gm)].map(match => match[1]);
+  const groups = inline.length || matrix === null ? inline : JSON.parse(matrix).map(entry => entry.name);
   assert.equal(groups.length, expectedGroups, "Unexpected baseline test matrix");
   return [...groups, "changes", "distribution-contracts", "Verify committed scientific qualification", "docs-lint"];
 }
@@ -172,13 +174,15 @@ export function verifyCheckpoint() {
     .sort().map(name => ({ path: name, beforeMode: original[name]?.[0] ?? null, afterMode: current[name]?.[0] ?? null }));
   validateDelta(changed, name => git("show", `${BASELINE}:${name}`), name => git("show", `${source}:${name}`));
   const ci = git("show", `${BASELINE}:.github/workflows/ci.yml`);
+  let matrix = null;
+  try { matrix = git("show", `${BASELINE}:.github/ci-test-matrix.json`); } catch { matrix = null; }
   const run = api(`actions/runs/${CI_RUN}`), jobs = [];
   for (let page = 1; ; page++) {
     const response = api(`actions/runs/${CI_RUN}/jobs?filter=latest&per_page=100&page=${page}`);
     jobs.push(...response.jobs);
     if (response.jobs.length < 100) break;
   }
-  validateRun(run, jobs, requiredJobs(ci));
+  validateRun(run, jobs, requiredJobs(ci, 21, matrix));
   const accepted = dispatchedJobs(jobs);
   const proof = { schema_version: 1, source_revision: source, source_tree: git("rev-parse", "HEAD^{tree}").trim(),
     baseline_revision: BASELINE, ci_run: CI_RUN, ci_attempt: run.run_attempt, ci_url: run.html_url,
