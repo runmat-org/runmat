@@ -331,6 +331,7 @@ fn drawing() -> DrawingDocument {
                     reference: false,
                     condition: Default::default(),
                     occurrences: Vec::new(),
+                    basic: false,
                 },
                 at: [0.0, 0.0],
             },
