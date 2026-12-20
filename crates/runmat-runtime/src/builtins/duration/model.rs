@@ -634,3 +634,41 @@ pub(super) fn duration_nonmissing_text<'a>(
     text.as_str()
         .ok_or_else(|| duration_error(kind, format!("duration: {context} must not be missing")))
 }
+
+pub(crate) async fn scale_duration(
+    runtime: Option<&crate::context::RuntimeContext>,
+    lhs: &Value,
+    rhs: &Value,
+    divide: bool,
+) -> BuiltinResult<Value> {
+    let left = is_duration_object(lhs);
+    let right = is_duration_object(rhs);
+    if (divide && !left) || (!divide && left && right) {
+        return Err(duration_error(
+            DurationErrorKind::InvalidArgument,
+            "expected a duration scaled by a real number or a ratio of durations",
+        ));
+    }
+    validate_duration_operand(lhs, true)?;
+    validate_duration_operand(rhs, true)?;
+    preflight_operand_shapes(lhs, rhs, if divide { "rdivide" } else { "times" })?;
+    let a = duration_days_operand(lhs, true).await?;
+    let b = duration_days_operand(rhs, true).await?;
+    let (a, b, shape) = broadcast_duration_days(&a, &b)?;
+    let data = a
+        .iter()
+        .zip(b.iter())
+        .map(|(x, y)| if divide { x / y } else { x * y })
+        .collect::<Vec<_>>();
+    if left && right {
+        return Tensor::new(data, shape)
+            .map(Value::Tensor)
+            .map_err(|err| duration_error(DurationErrorKind::Internal, err));
+    }
+    duration_object_from_days(
+        runtime,
+        data,
+        shape,
+        duration_format_from_value(if left { lhs } else { rhs })?,
+    )
+}

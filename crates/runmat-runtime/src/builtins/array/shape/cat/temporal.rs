@@ -26,7 +26,9 @@ fn is_empty_placeholder(value: &Value) -> bool {
 }
 
 pub(super) fn is_temporal_operand(value: &Value) -> bool {
-    is_datetime_object(value) || is_calendar_duration_object(value)
+    is_datetime_object(value)
+        || is_calendar_duration_object(value)
+        || crate::builtins::duration::is_duration_object(value)
 }
 
 pub(super) async fn concatenate(
@@ -39,6 +41,27 @@ pub(super) async fn concatenate(
         .iter()
         .filter(|value| !is_empty_placeholder(value))
         .collect();
+    use crate::builtins::duration;
+    if operands.is_empty() {
+        return Err(cat_err("cat: expected a temporal operand"));
+    }
+    if operands
+        .iter()
+        .all(|value| duration::is_duration_object(value))
+    {
+        let format = duration::duration_format_from_value(operands[0])?;
+        let days = operands
+            .iter()
+            .map(|v| duration::duration_tensor_from_duration_value(v).map(Value::Tensor))
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        let args = BuiltinArguments::from_borrowed(&days, None)?;
+        let joined = cat_host_values(dim_zero, args, like, context)?;
+        return duration::duration_object_from_days_tensor(
+            context,
+            crate::builtins::common::tensor::value_into_tensor(joined).map_err(cat_err)?,
+            format,
+        );
+    }
     if operands.iter().all(|value| is_datetime_object(value)) {
         let mut zoned = 0usize;
         for value in &operands {

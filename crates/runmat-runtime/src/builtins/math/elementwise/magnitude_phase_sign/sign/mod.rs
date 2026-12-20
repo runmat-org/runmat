@@ -23,6 +23,11 @@ const BUILTIN_NAME: &str = OPERATION.name();
     builtin_path = "crate::builtins::math::elementwise::magnitude_phase_sign::sign"
 )]
 async fn sign_builtin(value: Value) -> BuiltinResult<Value> {
+    let value = if crate::builtins::duration::is_duration_object(&value) {
+        Value::Tensor(crate::builtins::duration::duration_tensor_from_duration_value(&value)?)
+    } else {
+        value
+    };
     OPERATION.reject_complex_integer(&value)?;
     match value {
         Value::GpuTensor(handle) => provider::evaluate(handle).await,

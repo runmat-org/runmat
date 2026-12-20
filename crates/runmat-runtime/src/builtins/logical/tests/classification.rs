@@ -46,6 +46,10 @@ impl ClassificationBoundary {
 
     pub(super) async fn execute(&self, value: Value) -> BuiltinResult<Value> {
         self.reject_excess_outputs()?;
+        use crate::builtins::array::shape::temporal;
+        if temporal::supported(&value) {
+            return self.classify_tensor(temporal::project(&value, false)?.0);
+        }
         if let Value::Object(object) = &value {
             if let Some(half) = object.half_array() {
                 return self.classify_half(half).await;

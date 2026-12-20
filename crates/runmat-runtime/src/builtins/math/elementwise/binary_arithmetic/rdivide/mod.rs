@@ -115,6 +115,14 @@ async fn rdivide_builtin(
     {
         return Err(builtin_error("complex integer arithmetic is not supported"));
     }
+    use crate::builtins::duration;
+    if duration::is_duration_object(&lhs) || duration::is_duration_object(&rhs) {
+        if !rest.is_empty() {
+            return Err(builtin_error("duration scaling takes two operands"));
+        }
+        let scaled = duration::scale_duration(runtime.as_ref(), &lhs, &rhs, true).await?;
+        return RootedValue::new(scaled).map_err(|cause| cause.into_runtime_error());
+    }
     reject_integer_logical_operands(&lhs, &rhs, BUILTIN_NAME).map_err(builtin_error)?;
     let template = parse_output_template(OUTPUT_PROTOTYPE_CONTEXT, rest.view())?;
     if matches!(template, OutputTemplate::Like(_)) {

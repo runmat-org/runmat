@@ -18,7 +18,7 @@ use model::*;
 pub(crate) use model::{
     duration_format_from_value, duration_host_component, duration_object_from_captured_days,
     duration_object_from_days_tensor, duration_tensor_from_duration_value,
-    duration_with_host_component, validate_duration_format,
+    duration_with_host_component, scale_duration, validate_duration_format,
 };
 use prelude::*;
 use runmat_builtins::DurationErrorKind;

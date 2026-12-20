@@ -122,6 +122,11 @@ async fn nnz_builtin(
             "too many input arguments",
         ));
     }
+    let value = if crate::builtins::duration::is_duration_object(&value) {
+        Value::Tensor(crate::builtins::duration::duration_tensor_from_duration_value(&value)?)
+    } else {
+        value
+    };
     // Scalar counts borrow native storage and require neither a mask nor output payload.
     let dim = match rest.first() {
         Some(control) => {
