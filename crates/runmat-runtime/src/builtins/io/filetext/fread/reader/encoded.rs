@@ -22,7 +22,7 @@ pub(super) async fn read_encoded_source(
     let mut values = StreamUnits::new(runtime)?;
     let target = size.element_limit().unwrap_or(usize::MAX);
     if target != 0 {
-        file.prepare_encoded_input(runtime)?;
+        file.prepare_encoded_input(runtime, "fread")?;
     }
     let mut count = 0usize;
     let mut eof = false;

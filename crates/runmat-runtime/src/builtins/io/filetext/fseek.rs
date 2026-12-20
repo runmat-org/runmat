@@ -12,7 +12,7 @@ fn invalid(message: &str) -> RuntimeError {
         .build()
 }
 
-fn integer(value: &Value) -> BuiltinResult<i64> {
+pub(super) fn integer(value: &Value) -> BuiltinResult<i64> {
     let n = match value {
         Value::Num(x) => *x,
         Value::Tensor(t) if t.len() == 1 && t.numeric_dtype() == NumericDType::F64 => t

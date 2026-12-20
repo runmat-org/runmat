@@ -165,6 +165,30 @@ fn frewind_rewinds_to_beginning() {
     }
 
     run_fclose(&[Value::Num(fid as f64)]).unwrap();
+    File::create(&path)
+        .unwrap()
+        .write_all(b"1 2 3 4 stop")
+        .unwrap();
+    let open = run_fopen(&[
+        Value::from(path.to_string_lossy().to_string()),
+        Value::from("r"),
+    ])
+    .unwrap();
+    let fid = open.as_open().unwrap().fid as i32;
+    let scan = |fmt, size| {
+        futures::executor::block_on(crate::builtins::io::filetext::fscanf::scan(
+            None, fid, fmt, size,
+        ))
+        .unwrap()
+    };
+    let first = scan("%f", Some(vec![2]));
+    assert_eq!(first.count, 2);
+    let second = scan("%f", None);
+    assert_eq!(second.count, 2);
+    assert!(matches!(second.value,Value::Tensor(t) if t.materialize_f64()==vec![3.,4.]));
+    let word = scan("%s", None);
+    assert_eq!(String::try_from(&word.value).unwrap(), "stop");
+    run_fclose(&[Value::Num(fid as f64)]).unwrap();
     test_support::fs::remove_file(path).unwrap();
 }
 

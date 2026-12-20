@@ -2,11 +2,11 @@ use super::*;
 use crate::builtins::strings::core::numeric_length::nonnegative_platform_usize;
 use runmat_value::{NumericStorage, Utf16CodeUnit};
 
-pub(super) struct SscanfResult {
-    pub(super) value: Value,
-    pub(super) count: usize,
-    pub(super) errmsg: String,
-    pub(super) next_index: usize,
+pub(crate) struct SscanfResult {
+    pub(crate) value: Value,
+    pub(crate) count: usize,
+    pub(crate) errmsg: String,
+    pub(crate) next_index: usize,
 }
 
 /// A borrowed UTF-8 input position measured in MATLAB UTF-16 code units.
@@ -115,7 +115,7 @@ enum ScanToken {
     },
 }
 
-pub(super) fn sscanf_scan(
+pub(crate) fn sscanf_scan(
     text: &str,
     format: &str,
     size: Option<Vec<usize>>,
@@ -710,7 +710,7 @@ fn skip_whitespace(text: &str, mut pos: ScanCursor) -> ScanCursor {
     pos
 }
 
-pub(super) fn scan_size_from_value(value: &Value) -> BuiltinResult<Vec<usize>> {
+pub(crate) fn scan_size_from_value(value: &Value) -> BuiltinResult<Vec<usize>> {
     match value {
         Value::Num(n) => Ok(vec![scan_size_dim(*n, true)?, 1]),
         Value::Int(value) => Ok(vec![

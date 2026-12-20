@@ -87,18 +87,19 @@ impl FileOperation {
     pub(crate) fn prepare_encoded_input(
         &mut self,
         runtime: Option<&RuntimeContext>,
+        builtin: &'static str,
     ) -> crate::BuiltinResult<()> {
         self.check_authority(runtime).map_err(|source| {
-            crate::build_runtime_error("fread: file authority rejected encoded input")
-                .with_builtin("fread")
+            crate::build_runtime_error(format!("{builtin}: file authority rejected encoded input"))
+                .with_builtin(builtin)
                 .with_source(source)
                 .build()
         })?;
         if self.text_input.is_none() {
             let encoding = super::super::encoding::TextEncoding::parse(&self.info.encoding)
                 .map_err(|detail| {
-                    crate::build_runtime_error(format!("fread: {detail}"))
-                        .with_builtin("fread")
+                    crate::build_runtime_error(format!("{builtin}: {detail}"))
+                        .with_builtin(builtin)
                         .build()
                 })?;
             let at_start = self
@@ -107,19 +108,23 @@ impl FileOperation {
                 .expect("operation retains file")
                 .stream_position()
                 .map_err(|source| {
-                    crate::build_runtime_error("fread: cannot inspect encoded source position")
-                        .with_builtin("fread")
-                        .with_source(source)
-                        .build()
+                    crate::build_runtime_error(format!(
+                        "{builtin}: cannot inspect encoded source position"
+                    ))
+                    .with_builtin(builtin)
+                    .with_source(source)
+                    .build()
                 })?
                 == 0;
             self.text_input = Some(
                 super::super::encoding::EncodedInput::allocate(runtime, encoding, at_start)
                     .map_err(|source| {
-                        crate::build_runtime_error("fread: encoded input control admission failed")
-                            .with_builtin("fread")
-                            .with_source(source)
-                            .build()
+                        crate::build_runtime_error(format!(
+                            "{builtin}: encoded input control admission failed"
+                        ))
+                        .with_builtin(builtin)
+                        .with_source(source)
+                        .build()
                     })?,
             );
         }

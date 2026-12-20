@@ -1149,7 +1149,7 @@ fn byte_vector_shape(value: &Value, fn_name: &str) -> BuiltinResult<Vec<usize>> 
     })
 }
 
-mod scan;
+pub(crate) mod scan;
 use self::scan::{scan_size_from_value, sscanf_scan};
 
 #[cfg(test)]
