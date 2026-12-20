@@ -32,6 +32,7 @@ fn labels(graph: &Value, field: &str, names: &[String], count: usize) -> Builtin
 
 struct Network {
     degree: Vec<(usize, usize)>,
+    adjacent: Vec<Vec<usize>>,
     arcs: HashMap<(usize, usize), Vec<usize>>,
     nodes: Labels,
     edges: Labels,
@@ -57,7 +58,18 @@ impl Network {
                 add(e.target, e.source);
             }
         }
+        let mut adjacent = vec![Vec::new(); graph.node_count];
+        for &(u, v) in arcs.keys() {
+            if u != v && (u < v || !arcs.contains_key(&(v, u))) {
+                adjacent[u].push(v);
+                adjacent[v].push(u);
+            }
+        }
+        for neighbors in &mut adjacent {
+            neighbors.sort_unstable();
+        }
         Ok(Self {
+            adjacent,
             degree,
             arcs,
             nodes: labels(value, "Nodes", nodes, graph.node_count)?,
@@ -154,26 +166,54 @@ pub(super) async fn isisomorphic_builtin(
     {
         return Ok(Value::Bool(false));
     }
-    let mut order: Vec<_> = (0..n).collect();
-    order.sort_by_key(|&i| by_degree.get(&a.degree[i]).map_or(0, Vec::len));
+    // Start components at a rare degree. Expand from mapped neighbors to
+    // avoid trying arbitrary permutations of a whole side of a bipartite graph.
+    let mut roots: Vec<_> = (0..n).collect();
+    roots.sort_by_key(|&i| by_degree.get(&a.degree[i]).map_or(0, Vec::len));
+    let mut parent = vec![None; n];
+    let mut order = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    for root in roots {
+        if seen[root] {
+            continue;
+        }
+        seen[root] = true;
+        let mut next = order.len();
+        order.push(root);
+        while next < order.len() {
+            let u = order[next];
+            next += 1;
+            for &v in &a.adjacent[u] {
+                if !seen[v] {
+                    seen[v] = true;
+                    parent[v] = Some(u);
+                    order.push(v);
+                }
+            }
+        }
+    }
     let mut used = vec![false; n];
-    let mut mapping = vec![0; n];
+    let mut mapping = vec![usize::MAX; n];
     let mut cursor = vec![0; n];
     let mut depth = 0;
     let mut budget = runtime
         .as_ref()
         .map(|r| CpuCooperationBudget::new(r.execution().clone(), r.cancellation()));
-    // Each extension checks the loop and both directions to all mapped vertices.
+    // Each extension checks the loop and both directions to mapped neighbors.
     // Explicit cursors allow long paths without recursion on the host stack.
     while depth < n {
         if let Some(budget) = budget.as_mut() {
             budget
-                .checkpoint(1 + depth as u64)
+                .checkpoint(1 + a.adjacent[order[depth]].len() as u64)
                 .await
                 .map_err(|e| e.into_runtime_error_in_context(runtime.as_ref()))?;
         }
         let i = order[depth];
-        let Some(group) = by_degree.get(&a.degree[i]) else {
+        let group = if let Some(p) = parent[i] {
+            &b.adjacent[mapping[p]]
+        } else if let Some(group) = by_degree.get(&a.degree[i]) {
+            group
+        } else {
             return Ok(Value::Bool(false));
         };
         let Some(&j) = group.get(cursor[depth]) else {
@@ -183,14 +223,24 @@ pub(super) async fn isisomorphic_builtin(
             cursor[depth] = 0;
             depth -= 1;
             used[mapping[order[depth]]] = false;
+            mapping[order[depth]] = usize::MAX;
             continue;
         };
         cursor[depth] += 1;
-        if used[j] || !equal_labels(&a.nodes, i, &b.nodes, j) || !a.compatible(&b, (i, i), (j, j)) {
+        if used[j]
+            || a.degree[i] != b.degree[j]
+            || a.adjacent[i].len() != b.adjacent[j].len()
+            || !equal_labels(&a.nodes, i, &b.nodes, j)
+            || !a.compatible(&b, (i, i), (j, j))
+        {
             continue;
         }
-        if order[..depth].iter().all(|&p| {
-            a.compatible(&b, (p, i), (mapping[p], j)) && a.compatible(&b, (i, p), (j, mapping[p]))
+        // A bijection preserving every arc and multiplicity also preserves
+        // nonedges because the edge counts are equal.
+        if a.adjacent[i].iter().all(|&p| {
+            mapping[p] == usize::MAX
+                || a.compatible(&b, (p, i), (mapping[p], j))
+                    && a.compatible(&b, (i, p), (j, mapping[p]))
         }) {
             mapping[i] = j;
             used[j] = true;
