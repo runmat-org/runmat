@@ -223,16 +223,24 @@ impl WgpuProvider {
 
         #[cfg(not(target_arch = "wasm32"))]
         let precision = {
-            if requested_precision == Some(NumericPrecision::F64) {
-                crate::backend::wgpu::shader_compilation::capabilities::validate_adapter(&adapter)?;
-            }
-            // Preserve the established default precision policy. Supporting
-            // complete binary64 math does not select a different default or
-            // authorize narrowing an explicitly requested binary64 route.
-            select_precision(
-                requested_precision,
-                adapter_features.contains(wgpu::Features::SHADER_F64),
-            )?
+            // Automatic dispatch must pass the same native shader and
+            // floating-point controls as an explicit double request.
+            let available = match requested_precision {
+                Some(NumericPrecision::F32) => false,
+                request => {
+                    let support =
+                        crate::backend::wgpu::shader_compilation::capabilities::validate_adapter(
+                            &adapter,
+                        );
+                    if request.is_some() {
+                        support?;
+                        true
+                    } else {
+                        support.is_ok()
+                    }
+                }
+            };
+            select_precision(requested_precision, available)?
         };
 
         if requested_precision.is_none() {
@@ -609,7 +617,7 @@ fn select_precision(
     requested: Option<NumericPrecision>,
     exact_f64_available: bool,
 ) -> Result<NumericPrecision> {
-    match requested.unwrap_or(NumericPrecision::F32) {
+    match requested.unwrap_or(if exact_f64_available {NumericPrecision::F64} else {NumericPrecision::F32}) {
         NumericPrecision::F64 if !exact_f64_available => Err(anyhow!(
             "exact f64 WGPU precision was requested, but the selected adapter does not expose SHADER_F64"
         )),
@@ -650,6 +658,10 @@ mod precision_tests {
         );
         assert_eq!(
             select_precision(None, true).expect("default precision with binary64 available"),
+            NumericPrecision::F64
+        );
+        assert_eq!(
+            select_precision(Some(NumericPrecision::F32), true).expect("explicit single precision"),
             NumericPrecision::F32
         );
     }
