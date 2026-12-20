@@ -51,7 +51,7 @@ pub(in crate::builtins::array::shape::cat) fn strings(
         .temporary_typed::<usize>(context, geometry.rank)
         .map_err(error)?;
     for axis in 0..geometry.rank {
-        shape.as_mut_slice()[axis] = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
+        shape.as_mut_slice()[axis] = geometry.extent_at(values, axis, dim_zero)?;
     }
     let result = receipt
         .with_output_construction(context, |permit| {

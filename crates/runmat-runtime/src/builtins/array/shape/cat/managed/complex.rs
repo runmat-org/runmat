@@ -125,7 +125,7 @@ pub(in super::super) fn complex(
         .temporary_typed::<usize>(context, geometry.rank)
         .map_err(|cause| admission_error(context, cause))?;
     for axis in 0..geometry.rank {
-        shape.as_mut_slice()[axis] = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
+        shape.as_mut_slice()[axis] = geometry.extent_at(values, axis, dim_zero)?;
     }
     let mut output = receipt
         .with_output_allocation(context, |permit| match integer {

@@ -20,6 +20,7 @@ pub(crate) async fn mapped_column_codes(
             output_rank: 2,
             len: 0,
             has_nonempty: false,
+            collapsed: true,
         }
     } else {
         inspect_geometry(0, values)?
@@ -28,11 +29,7 @@ pub(crate) async fn mapped_column_codes(
         .map_err(error)?;
     for axis in 0..geometry.rank {
         check()?;
-        let extent = if empty {
-            0
-        } else {
-            output_extent(values, axis, 0, geometry.has_nonempty)?
-        };
+        let extent = geometry.extent_at(values, axis, 0)?;
         shape
             .try_push(extent)
             .map_err(|_| cat_err("cat: mapped geometry changed"))?;
