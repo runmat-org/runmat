@@ -34,3 +34,33 @@ fn registered_conversions_reject_resident_complex_integers_before_provider_looku
         assert_eq!(allocation.probe.retirements(), 1);
     }
 }
+
+#[test]
+fn radian_functions_preserve_endpoints_and_handle_large_imaginary_angles() {
+    use std::f64::consts::{PI, TAU};
+    for (name, x, expected) in [
+        ("cot", PI / 4., 1.),
+        ("csc", PI / 6., 2.),
+        ("wrapToPi", 3. * PI, PI),
+        ("wrapToPi", -3. * PI, -PI),
+        ("wrapTo2Pi", TAU, TAU),
+        ("wrapTo2Pi", -TAU, 0.),
+    ] {
+        let Value::Num(y) = block_on(crate::call_builtin_async(name, &[Value::Num(x)])).unwrap()
+        else {
+            panic!()
+        };
+        assert!((y - expected).abs() < 1e-12);
+    }
+    let z = block_on(crate::call_builtin_async(
+        "cot",
+        &[Value::Complex(0., 800.)],
+    ))
+    .unwrap();
+    assert_eq!(z, Value::Complex(0., -1.));
+    assert!(block_on(crate::call_builtin_async(
+        "wrapToPi",
+        &[Value::Complex(1., 1.)]
+    ))
+    .is_err());
+}
