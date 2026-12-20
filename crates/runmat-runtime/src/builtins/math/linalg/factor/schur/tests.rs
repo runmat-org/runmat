@@ -161,6 +161,16 @@ fn matrix_functions_preserve_nondiagonal_identities() {
         (real_matrix(x, SCHUR).unwrap() - DMatrix::from_row_slice(2, 2, &[1., 2., 0., 1.])).norm()
             < 1e-12
     );
+    for cols in [[1., 0., 2., 1.], [-4., 0., 1., 9.], [0., 1., -1., 0.]] {
+        let a = input(cols.to_vec());
+        let log = block_on(functions::logm_builtin(a.clone())).unwrap();
+        let roundtrip = block_on(functions::expm_builtin(log)).unwrap();
+        assert!(
+            (complex_matrix(roundtrip, SCHUR).unwrap() - complex_matrix(a, SCHUR).unwrap()).norm()
+                < 1e-11
+        );
+    }
+    assert!(block_on(functions::logm_builtin(input(vec![0., 0., 0., 1.]))).is_err());
     let a = input(vec![-4., 0., 1., 9.]);
     let root = block_on(functions::sqrtm_builtin(a.clone())).unwrap();
     let r = complex_matrix(root, SCHUR).unwrap();

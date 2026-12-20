@@ -147,6 +147,79 @@ pub(super) const SQRTM: BuiltinCatalogEntry = super::entry::solve_entry(super::e
     residency: BuiltinResidencyPolicy::GatherToHost,
     maturity: BuiltinContractMaturity::Incomplete,
 });
+pub(super) const LOGM: BuiltinCatalogEntry = super::entry::solve_entry(super::entry::SolveEntrySpec {
+    name: "logm",
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("logm"),
+        slug: Some("logm"),
+        summary: "Compute a matrix logarithm.",
+        description: "Use logm(A) for a nonsingular square matrix. Negative eigenvalues can give a complex result.",
+
+        keywords: &["logm", "matrix"],
+        related: &["svd", "schur"],
+        sections: &[BuiltinDocumentationSection {
+            heading: "Input",
+            paragraphs: &["Use a finite dense single or double matrix. RunMat gathers resident inputs before computing the result."],
+        }],
+
+        examples: &[BuiltinExample {
+            id: "matrix",
+            title: "Compute a matrix logarithm.",
+            program: "A = diag([-4 9]); X = logm(A)",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::Portable,
+            fixture: BuiltinExampleFixture::None,
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source: "assert(norm(expm(X)-A)<1e-12);" },
+        }],
+
+        example_exemption: None,
+        faqs: &[],
+        links: &[],
+        media: &[],
+        evidence: BuiltinDocumentationEvidence {
+            implementation: &[BuiltinDocumentationLink {
+                label: "Matrix functions",
+                target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/linalg/factor/schur/functions.rs"),
+            }],
+            verification: &[BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Matrix identities",
+                location: "crates/runmat-runtime/src/builtins/math/linalg/factor/schur/tests.rs",
+            }],
+            notes: &[],
+        },
+        introduced: None,
+        status: Some(BuiltinDocumentationStatus::Stable),
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "X = logm(A)",
+            inputs: &super::INV_INPUTS,
+            outputs: &[BuiltinParamDescriptor {
+                description: "Compute a matrix logarithm.",
+                ..super::INV_OUTPUT[0]
+            }],
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.LOGM.INVALID_INPUT",
+            identifier: Some("RunMat:logm:InvalidInput"),
+            when: "Unsupported data or dimensions.",
+            message: "logm: invalid input",
+        }],
+    },
+    inference: IdentityInferenceRule::new(super::inference::infer_matrix_function),
+    extensions: &[],
+    integer_capabilities: &[],
+    residency: BuiltinResidencyPolicy::GatherToHost,
+    maturity: BuiltinContractMaturity::Incomplete,
+});
 pub(super) const ORTH: BuiltinCatalogEntry = super::entry::solve_entry(super::entry::SolveEntrySpec {
     name: "orth",
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),

@@ -14,6 +14,12 @@ const SQRTM: SchurContext = SchurContext {
     argument_identifier: "RunMat:sqrtm:InvalidArgument",
     numerical_identifier: "RunMat:sqrtm:Numerical",
 };
+const LOGM: SchurContext = SchurContext {
+    name: "logm",
+    invalid_identifier: "RunMat:logm:InvalidInput",
+    argument_identifier: "RunMat:logm:InvalidArgument",
+    numerical_identifier: "RunMat:logm:Numerical",
+};
 const ORTH: SchurContext = SchurContext {
     name: "orth",
     invalid_identifier: "RunMat:orth:InvalidInput",
@@ -39,7 +45,10 @@ pub(super) async fn expm_builtin(value: Value) -> BuiltinResult<Value> {
 
 // Solve R^2 = T in increasing superdiagonal order. Each entry then
 // depends only on already computed entries closer to the diagonal.
-fn triangular_root(mut t: DMatrix<Complex64>) -> BuiltinResult<DMatrix<Complex64>> {
+fn triangular_root(
+    ctx: SchurContext,
+    mut t: DMatrix<Complex64>,
+) -> BuiltinResult<DMatrix<Complex64>> {
     let n = t.nrows();
     for i in 0..n {
         let z = t[(i, i)];
@@ -59,7 +68,7 @@ fn triangular_root(mut t: DMatrix<Complex64>) -> BuiltinResult<DMatrix<Complex64
             if rhs != Complex64::default() {
                 let divisor = t[(i, i)] + t[(j, j)];
                 if divisor == Complex64::default() {
-                    return Err(failure(SQRTM, "singular triangular square root equation"));
+                    return Err(failure(ctx, "singular triangular square root equation"));
                 }
                 t[(i, j)] = rhs / divisor;
             } else {
@@ -76,30 +85,96 @@ fn triangular_root(mut t: DMatrix<Complex64>) -> BuiltinResult<DMatrix<Complex64
     builtin_path = "crate::builtins::math::linalg::factor::schur::functions"
 )]
 pub(super) async fn sqrtm_builtin(value: Value) -> BuiltinResult<Value> {
+    matrix_function(value, SQRTM, |t| triangular_root(SQRTM, t)).await
+}
+
+// Inverse scaling and squaring. Once ||T-I|| <= 1/4, the Cayley transform
+// has norm <= 1/7, so its odd power series converges even for Jordan blocks.
+fn triangular_log(mut t: DMatrix<Complex64>) -> BuiltinResult<DMatrix<Complex64>> {
+    let n = t.nrows();
+    let mut diagonal = t.diagonal();
+    for z in diagonal.iter_mut() {
+        if *z == Complex64::default() {
+            return Err(failure(
+                LOGM,
+                "matrix logarithm requires a nonsingular matrix",
+            ));
+        }
+        *z = if z.im == 0. && z.re < 0. {
+            Complex64::new((-z.re).ln(), std::f64::consts::PI)
+        } else {
+            z.ln()
+        };
+    }
+    let id = DMatrix::<Complex64>::identity(n, n);
+    let mut scale = 2.;
+    while (&t - &id).norm() > 0.25 {
+        if scale >= f64::MAX / 2. {
+            return Err(failure(LOGM, "matrix logarithm scaling did not converge"));
+        }
+        t = triangular_root(LOGM, t)?;
+        scale *= 2.;
+    }
+    let x = (&t + &id)
+        .solve_upper_triangular(&(&t - &id))
+        .ok_or_else(|| failure(LOGM, "singular logarithm transform"))?;
+    let square = &x * &x;
+    let mut power = x.clone();
+    let mut sum = x;
+    for k in 1..=12 {
+        power = &power * &square;
+        sum += power.scale(1. / (2 * k + 1) as f64);
+        if power.norm() <= f64::EPSILON * sum.norm() {
+            break;
+        }
+    }
+    sum.scale_mut(scale);
+    // The diagonal needs no scaling. Recover bits lost in repeated roots.
+    sum.set_diagonal(&diagonal);
+    if sum.iter().any(|z| !z.re.is_finite() || !z.im.is_finite()) {
+        return Err(failure(LOGM, "nonfinite logarithm result"));
+    }
+    Ok(sum)
+}
+
+#[runtime_builtin(
+    name = "logm",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::math::linalg::factor::schur::functions"
+)]
+pub(super) async fn logm_builtin(value: Value) -> BuiltinResult<Value> {
+    matrix_function(value, LOGM, triangular_log).await
+}
+
+async fn matrix_function(
+    value: Value,
+    ctx: SchurContext,
+    apply: fn(DMatrix<Complex64>) -> BuiltinResult<DMatrix<Complex64>>,
+) -> BuiltinResult<Value> {
     let value = gather_if_needed_async(&value).await?;
-    let dtype = precision(&value, SQRTM)?;
+    let dtype = precision(&value, ctx)?;
     let real = !matches!(value, Value::Complex(..) | Value::ComplexTensor(_));
-    let a = complex_matrix(value, SQRTM)?;
+    let a = complex_matrix(value, ctx)?;
     let x = if a.is_empty() {
         a
     } else {
         let SchurForm::Complex {
             vectors,
             triangular,
-        } = SchurForm::complex(a).map_err(|e| failure(SQRTM, e))?
+        } = SchurForm::complex(a).map_err(|e| failure(ctx, e))?
         else {
             unreachable!()
         };
-        &vectors * triangular_root(triangular)? * vectors.adjoint()
+        &vectors * apply(triangular)? * vectors.adjoint()
     };
     let limit = 32. * f64::EPSILON * x.iter().map(|z| z.re.abs()).fold(0., f64::max);
     if real
         && x.iter()
             .all(|z| z.im.abs() <= limit && (z.re != 0. || z.im == 0.))
     {
-        real_value(&x.map(|z| z.re), dtype, SQRTM)
+        real_value(&x.map(|z| z.re), dtype, ctx)
     } else {
-        complex_value(&x, dtype, SQRTM)
+        complex_value(&x, dtype, ctx)
     }
 }
 

@@ -36,6 +36,7 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
         &INV_CATALOG_ENTRY,
         &functions::EXPM,
         &functions::SQRTM,
+        &functions::LOGM,
         &functions::ORTH,
         &pages::PAGEINV,
         &pages::PAGEMLDIVIDE,

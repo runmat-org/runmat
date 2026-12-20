@@ -319,7 +319,7 @@ pub(super) fn infer_matrix_function(
         a.shape.clone()
     };
     let mut result = output(&a, dims, false, false);
-    if entry.identity.name == "sqrtm" {
+    if matches!(entry.identity.name, "sqrtm" | "logm") {
         result.kind = ValueKindFact::Unknown;
     }
     let mut errors = diagnostics(
