@@ -25,6 +25,17 @@ pub mod builtin {
 }
 
 pub mod call {
+    pub mod descriptor {
+        // These direct calls have no script location to attach to an arity error.
+        pub fn builtin_arity_error(
+            context: Option<&crate::context::RuntimeContext>,
+            message: String,
+        ) -> crate::RuntimeError {
+            assert!(context.is_none());
+            crate::RuntimeError::new(message)
+        }
+    }
+
     pub mod arguments {
         pub use runmat_runtime::call::arguments::adapt_legacy_builtin_result;
     }
