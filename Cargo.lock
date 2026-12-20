@@ -10306,6 +10306,7 @@ dependencies = [
  "runmat-meshing-core",
  "runmat-mex",
  "runmat-native-ffi",
+ "runmat-package",
  "runmat-plot",
  "runmat-process-host",
  "runmat-python",

@@ -34,6 +34,7 @@ impl PathEntry {
 
 #[derive(Debug, Clone)]
 pub(super) struct SessionPaths {
+    pub(super) packages: std::collections::BTreeMap<String, std::path::PathBuf>,
     pub(super) current: Vec<PathEntry>,
     pub(super) factory: Vec<PathEntry>,
     pub(super) user_revision: Option<u64>,
@@ -47,6 +48,7 @@ impl SessionPaths {
             .map(|path| PathEntry::new(path, PathOrigin::Manual))
             .collect::<Vec<_>>();
         Self {
+            packages: Default::default(),
             current: entries.clone(),
             factory: entries,
             user_revision: None,

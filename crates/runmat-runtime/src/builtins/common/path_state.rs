@@ -344,6 +344,34 @@ impl SearchPath {
         }
     }
 
+    pub(crate) fn package_roots(&self) -> std::collections::BTreeMap<String, std::path::PathBuf> {
+        self.paths
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .packages
+            .clone()
+    }
+
+    pub(crate) fn install_packages(
+        &self,
+        expected: u64,
+        packages: std::collections::BTreeMap<String, std::path::PathBuf>,
+        entries: Vec<PathEntry>,
+    ) -> crate::BuiltinResult<()> {
+        let mut paths = self.paths.write().unwrap_or_else(|e| e.into_inner());
+        if self.generation() != expected {
+            return Err(crate::build_runtime_error(
+                "The search path changed during package installation",
+            )
+            .build());
+        }
+        self.refresh_generation()
+            .map_err(|_| crate::build_runtime_error("Search path generation exhausted").build())?;
+        paths.packages = packages;
+        paths.current = entries;
+        Ok(())
+    }
+
     pub(crate) fn replace_entries(&self, entries: Vec<PathEntry>) {
         let mut guard = self
             .paths

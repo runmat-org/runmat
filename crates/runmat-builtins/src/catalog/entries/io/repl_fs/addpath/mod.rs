@@ -1,4 +1,6 @@
 mod contract;
+mod packages;
+pub use packages::*;
 mod documentation;
 pub(in crate::catalog::entries::io::repl_fs) mod inference;
 
@@ -54,4 +56,9 @@ pub const ADDPATH_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&ADDPATH_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &ADDPATH_CATALOG_ENTRY,
+    &MPMLIST_CATALOG_ENTRY,
+    &MPMCREATE_CATALOG_ENTRY,
+    &MPMINSTALL_CATALOG_ENTRY,
+];

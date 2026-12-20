@@ -18,6 +18,7 @@ exclude = [
 ]
 
 [dependencies]
+runmat-package = { workspace = true }
 uuid = { version = "1", default-features = false, features = ["serde", "v4"] }
 clarabel = { workspace = true }
 runmat-fea-source = { workspace = true }

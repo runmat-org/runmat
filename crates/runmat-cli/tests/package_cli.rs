@@ -406,6 +406,37 @@ fn local_package_install_resolves_its_dependency_after_restart() {
         "function y=geoAnswer(); y=vecAnswer(); end\n",
     )
     .unwrap();
+    fs::write(
+        base.join("activate.m"),
+        r#"
+        assert(isempty(mpmlist()));
+        rejected=false;
+        try
+            mpminstall('geometry');
+        catch
+            rejected=true;
+        end
+        assert(rejected && isempty(mpmlist()));
+        v=mpminstall('vectors');
+        assert(strcmp(v.Name,'vectors'));
+        g=mpminstall('geometry');
+        assert(geoAnswer()==42);
+        assert(numel(mpmlist())==2);
+        p=mpmcreate('example','work','Version','2.1.0','Summary','Vector operations');
+        assert(strcmp(p.Version,'2.1.0'));
+        assert(numel(mpmlist('operations'))==1);
+        rejected=false;
+        try
+            mpmcreate('example','work');
+        catch
+            rejected=true;
+        end
+        assert(rejected);
+    "#,
+    )
+    .unwrap();
+    let activate = runmat(base, &cache, &["run", "activate.m"]);
+    assert!(activate.status.success(), "{activate:?}");
     let project = base.join("installed");
     assert!(!runmat(
         base,
@@ -432,7 +463,7 @@ fn local_package_install_resolves_its_dependency_after_restart() {
         list.status.success() && String::from_utf8_lossy(&list.stdout).contains("geometry 1.0.0"),
         "{list:?}"
     );
-    fs::write(project.join("checkPackage.m"), "assert(geoAnswer()==42);\n").unwrap();
+    fs::write(project.join("checkPackage.m"), "assert(geoAnswer()==42); assert(numel(mpmlist())==2); p=mpmlist('Name','vectors'); assert(strcmp(p.Name,'vectors'));\n").unwrap();
     let check = runmat(&project, &cache, &["run", "checkPackage.m"]);
     assert!(check.status.success(), "{check:?}");
 }
