@@ -184,7 +184,7 @@ pub(super) fn infer(
         && source.numeric().is_some_and(|numeric| {
             numeric.domain == NumericDomain::Complex && numeric.class == NumericClass::Double
         })
-        && source.storage != StorageFact::Dense
+        && !matches!(source.storage, StorageFact::Dense | StorageFact::Sparse)
     {
         output.storage = match (source.storage, output.shape.element_count()) {
             (StorageFact::Scalar, Some(1)) => StorageFact::Scalar,
@@ -206,7 +206,10 @@ pub(super) fn infer(
 
 pub fn shape_transform_input_supported(source: &ValueFact, operation: ArrayShapeTransform) -> bool {
     if source.storage == StorageFact::Sparse {
-        return false;
+        return matches!(
+            operation,
+            ArrayShapeTransform::Reshape | ArrayShapeTransform::Tile
+        );
     }
     match &source.kind {
         ValueKindFact::Unknown

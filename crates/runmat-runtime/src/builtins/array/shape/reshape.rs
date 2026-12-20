@@ -47,11 +47,10 @@ async fn reshape_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    let nominal = matches!(&value, Value::Object(object)
-        if object.is_class(runmat_types::standard::NOMINAL));
+    let labeled = crate::builtins::table::is_categorical_operand(&value);
     if !rest.is_empty()
         && issued_half(&value).is_none()
-        && ((!nominal && matches!(value, Value::Object(_) | Value::HandleObject(_)))
+        && ((!labeled && matches!(value, Value::Object(_) | Value::HandleObject(_)))
             || !shape_transform_input_supported(
                 &crate::value_fact::value_fact(&value),
                 ArrayShapeTransform::Reshape,
@@ -88,8 +87,8 @@ async fn reshape_builtin(
         ));
     }
     let runtime = crate::context::legacy::active();
-    if nominal {
-        return reshape_nominal(value, rest.view(), runtime.as_ref()).await;
+    if labeled {
+        return reshape_labeled(value, rest.view(), runtime.as_ref()).await;
     }
     reshape_array(value, rest.view(), runtime.as_ref()).await
 }
@@ -154,6 +153,22 @@ async fn reshape_array(
         check_half()?;
         return Ok(result);
     }
+    if let Value::SparseTensor(sparse) = value {
+        if dims.iter().skip(2).any(|&d| d != 1) {
+            return Err(reshape_size_error(
+                "reshape: sparse arrays must be two-dimensional",
+            ));
+        }
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "reshape",
+            "sparse index allocation requires an unrestricted workspace",
+        )?;
+        return sparse
+            .into_reshaped(dims[0], dims[1])
+            .map(Value::SparseTensor)
+            .map_err(reshape_error);
+    }
     reshape_value(value, &dims)
 }
 
@@ -169,7 +184,7 @@ fn half_reshape_allocation_error(
     )
 }
 
-async fn reshape_nominal(
+async fn reshape_labeled(
     value: Value,
     dimensions: crate::call::FunctionArgumentView<'_>,
     runtime: Option<&RuntimeContext>,
@@ -187,18 +202,18 @@ async fn reshape_nominal(
         .transpose()
         .map_err(|cause| {
             allocation(
-                "reshape: nominal allocation authority is unavailable",
+                "reshape: categorical allocation authority is unavailable",
                 cause,
             )
         })?;
     RootedValue::in_optional_context(value, runtime)?
         .with_owned_async(|value| async move {
             let Value::Object(mut object) = value else {
-                unreachable!("nominal reshape has a validated object receiver")
+                unreachable!("categorical reshape has a validated object receiver")
             };
             let Some(Value::Tensor(codes)) = object.property("Codes") else {
                 return Err(reshape_size_error(
-                    "reshape: nominal observation codes are missing",
+                    "reshape: categorical observation codes are missing",
                 ));
             };
             let codes = reshape_array(Value::Tensor(codes.clone()), dimensions, runtime).await?;
@@ -726,7 +741,7 @@ pub(crate) mod tests {
             quote.retained_claims,
         )
         .unwrap();
-        let result = block_on(reshape_nominal(
+        let result = block_on(reshape_labeled(
             source.value().clone(),
             crate::call::FunctionArgumentView::from_slice(&controls),
             Some(&runtime),

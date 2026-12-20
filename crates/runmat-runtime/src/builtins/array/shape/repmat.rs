@@ -88,6 +88,38 @@ pub(super) async fn repmat_builtin(
     }
     let raw_reps = parse_replication_factors(rest.view()).await?;
     match value {
+        Value::SparseTensor(sparse) => {
+            if raw_reps.iter().skip(2).any(|&n| n != 1) {
+                return Err(repmat_invalid_factors(
+                    "repmat: sparse arrays must be two-dimensional",
+                ));
+            }
+            let runtime = crate::context::legacy::active();
+            crate::context::host_allocation::require_unbounded_workspace(
+                runtime.as_ref(),
+                "repmat",
+                "sparse replication requires an unrestricted workspace",
+            )?;
+            let vertical = raw_reps.first().copied().unwrap_or(1);
+            let horizontal = raw_reps.get(1).copied().unwrap_or(vertical);
+            sparse
+                .tiled(vertical, horizontal)
+                .map(Value::SparseTensor)
+                .map_err(repmat_invalid_factors)
+        }
+        Value::Object(object)
+            if crate::builtins::table::categorical_label_view(&object).is_ok() =>
+        {
+            let runtime = crate::context::legacy::active();
+            let view = crate::builtins::table::categorical_label_view(&object)?;
+            let codes = view.checked_code_component(runtime.as_ref()).await?;
+            let tiled = repmat_tensor(codes, &raw_reps)?;
+            Ok(view
+                .with_reduced_codes(runtime.as_ref(), tiled)
+                .await?
+                .value()
+                .clone())
+        }
         Value::Tensor(t) => {
             let tiled = repmat_tensor(&t, &raw_reps)?;
             Ok(tensor::tensor_into_value(tiled))

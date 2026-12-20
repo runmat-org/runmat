@@ -1255,6 +1255,112 @@ impl SparseTensor {
         }
     }
 
+    /// Preserve column-major value order. Only the compressed indices change.
+    pub fn into_reshaped(self, rows: usize, cols: usize) -> Result<Self, String> {
+        let count = self
+            .rows
+            .checked_mul(self.cols)
+            .ok_or("sparse shape overflow")?;
+        if rows.checked_mul(cols) != Some(count) {
+            return Err("sparse reshape changes element count".into());
+        }
+        if (rows, cols) == (self.rows, self.cols) {
+            return Ok(self);
+        }
+        let mut pointers = Vec::new();
+        pointers
+            .try_reserve_exact(cols.checked_add(1).ok_or("too many sparse columns")?)
+            .map_err(|e| e.to_string())?;
+        let mut indices = Vec::new();
+        indices
+            .try_reserve_exact(self.nnz())
+            .map_err(|e| e.to_string())?;
+        for col in 0..self.cols {
+            for i in self.col_ptrs[col]..self.col_ptrs[col + 1] {
+                let offset = col * self.rows + self.row_indices[i];
+                let column = offset / rows;
+                if column >= pointers.len() {
+                    pointers.resize(column + 1, i);
+                }
+                indices.push(offset % rows);
+            }
+        }
+        pointers.resize(cols + 1, self.nnz());
+        Ok(Self {
+            rows,
+            cols,
+            col_ptrs: pointers.into(),
+            row_indices: indices.into(),
+            storage: self.storage,
+        })
+    }
+
+    /// Repeat whole CSC column segments, retaining the original scalar class.
+    pub fn tiled(&self, vertical: usize, horizontal: usize) -> Result<Self, String> {
+        let rows = self
+            .rows
+            .checked_mul(vertical)
+            .ok_or("sparse row overflow")?;
+        let cols = self
+            .cols
+            .checked_mul(horizontal)
+            .ok_or("sparse column overflow")?;
+        rows.checked_mul(cols).ok_or("sparse shape overflow")?;
+        let nnz = self
+            .nnz()
+            .checked_mul(vertical)
+            .and_then(|n| n.checked_mul(horizontal))
+            .ok_or("sparse value count overflow")?;
+        let mut offsets = Vec::new();
+        offsets
+            .try_reserve_exact(cols.checked_add(1).ok_or("too many sparse columns")?)
+            .map_err(|e| e.to_string())?;
+        let mut indices = Vec::new();
+        indices.try_reserve_exact(nnz).map_err(|e| e.to_string())?;
+        let mut source = Vec::new();
+        source.try_reserve_exact(nnz).map_err(|e| e.to_string())?;
+        offsets.push(0);
+        for col in 0..cols {
+            let original = col % self.cols;
+            let range = self.col_ptrs[original]..self.col_ptrs[original + 1];
+            if !range.is_empty() {
+                for tile in 0..vertical {
+                    indices.extend(
+                        range
+                            .clone()
+                            .map(|i| self.row_indices[i] + tile * self.rows),
+                    );
+                    source.extend(range.clone());
+                }
+            }
+            offsets.push(indices.len());
+        }
+        match &self.storage {
+            SparseValueStorage::Logical => Self::new_logical(rows, cols, offsets, indices),
+            SparseValueStorage::Numeric(data) => {
+                let mut values = NumericStorage::zeros(data.numeric_dtype(), nnz);
+                for (i, j) in source.into_iter().enumerate() {
+                    values.set_value(i, data.value_at(j).ok_or("invalid sparse index")?)?;
+                }
+                Self::from_numeric_storage(rows, cols, offsets.into(), indices.into(), values)
+            }
+            SparseValueStorage::ComplexF64(data) => Self::new_complex(
+                rows,
+                cols,
+                offsets,
+                indices,
+                source.into_iter().map(|i| data[i].into()).collect(),
+            ),
+            SparseValueStorage::ComplexF32(data) => Self::new_complex_f32(
+                rows,
+                cols,
+                offsets,
+                indices,
+                source.into_iter().map(|i| data[i].into()).collect(),
+            ),
+        }
+    }
+
     /// Deletes complete sparse matrix columns without materializing dense storage.
     pub fn with_deleted_columns(&self, columns: &[usize]) -> Result<Self, String> {
         let columns = Self::checked_deletion_indices(columns, self.cols, "column")?;
@@ -1573,6 +1679,15 @@ mod sparse_tensor_tests {
         )
         .expect("sparse");
 
+        let flat = sparse.clone().into_reshaped(1, 9).unwrap();
+        assert_eq!(flat.col_ptrs, vec![0, 1, 1, 2, 2, 3, 3, 4, 4, 5]);
+        assert_eq!(flat.into_reshaped(3, 3).unwrap(), sparse);
+        let tiled = sparse.tiled(2, 3).unwrap();
+        assert_eq!(tiled.shape(), vec![6, 9]);
+        assert_eq!(tiled.integer_at(5, 6), sparse.integer_at(2, 0));
+        assert_eq!(tiled.nnz(), 30);
+        assert_eq!(sparse.tiled(0, 2).unwrap().col_ptrs, vec![0; 7]);
+        assert!(sparse.tiled(usize::MAX, 1).is_err());
         let without_middle_row = sparse.with_deleted_rows(&[1]).expect("delete row");
         assert_eq!(without_middle_row.shape(), vec![2, 3]);
         assert_eq!(without_middle_row.col_ptrs, vec![0, 2, 2, 4]);
