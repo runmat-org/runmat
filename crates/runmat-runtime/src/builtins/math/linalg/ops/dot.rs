@@ -349,8 +349,8 @@ fn value_into_complex_tensor(value: Value) -> BuiltinResult<ComplexTensor> {
             real_tensor_to_complex(&tensor)
         }
         other => Err(dot_invalid_input(format!(
-            "{DOT_NAME}: unsupported input type {:?}; expected numeric or logical values",
-            other
+            "{DOT_NAME}: unsupported input type {}; expected numeric or logical values",
+            crate::value_text!(other)
         ))),
     }
 }

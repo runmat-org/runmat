@@ -74,6 +74,19 @@ mod tests {
         let by_ref = &tensor;
         assert_eq!(crate::value_text!(by_ref), "1x3 double");
         assert_eq!(crate::value_text!(Value::Num(2.0)), "1x1 double");
+        let cells = Value::Cell(
+            runmat_value::CellArray::from_column_major(
+                vec![Value::from("first"), Value::from("second")],
+                vec![1, 2],
+            )
+            .unwrap(),
+        );
+        let message =
+            crate::builtins::common::tensor::value_into_tensor_for("sum", cells).unwrap_err();
+        assert_eq!(
+            message,
+            "sum: unsupported input type 1x2 cell; expected numeric or logical values"
+        );
         let shape = vec![2usize, 3];
         assert_eq!(crate::value_text!(shape), "[2, 3]");
     }

@@ -677,8 +677,8 @@ async fn coerce_numeric(value: Value) -> BuiltinResult<NumericInput> {
             Ok(NumericInput::Real(tensor))
         }
         other => Err(builtin_error(format!(
-            "{NAME}: unsupported input type {:?}; convert to numeric values first",
-            other
+            "{NAME}: unsupported input type {}; convert to numeric values first",
+            crate::value_text!(other)
         ))),
     }
 }

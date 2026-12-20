@@ -389,8 +389,8 @@ fn value_into_complex_tensor(value: Value) -> BuiltinResult<ComplexTensor> {
             real_tensor_to_complex(&tensor)
         }
         other => Err(cross_invalid_input(format!(
-            "{CROSS_NAME}: unsupported input type {:?}; expected numeric or logical values",
-            other
+            "{CROSS_NAME}: unsupported input type {}; expected numeric or logical values",
+            crate::value_text!(other)
         ))),
     }
 }

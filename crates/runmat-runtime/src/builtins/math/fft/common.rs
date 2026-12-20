@@ -452,8 +452,8 @@ pub fn value_to_complex_tensor(value: Value, builtin: &str) -> BuiltinResult<Com
         other => Err(builtin_error(
             builtin,
             format!(
-                "{builtin}: unsupported input type {:?}; expected numeric or complex data",
-                other
+                "{builtin}: unsupported input type {}; expected numeric or complex data",
+                crate::value_text!(other)
             ),
         )),
     }

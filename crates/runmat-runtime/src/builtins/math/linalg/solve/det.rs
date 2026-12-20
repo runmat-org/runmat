@@ -328,8 +328,8 @@ fn determinant_from_value(value: Value) -> BuiltinResult<Determinant> {
         Value::Int(int_value) => Ok(Determinant::Real(int_value.to_f64())),
         Value::Bool(flag) => Ok(Determinant::Real(if flag { 1.0 } else { 0.0 })),
         other => Err(builtin_error(format!(
-            "{NAME}: unsupported input type {:?}; expected numeric or logical values",
-            other
+            "{NAME}: unsupported input type {}; expected numeric or logical values",
+            crate::value_text!(other)
         ))),
     }
 }

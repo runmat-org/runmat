@@ -308,8 +308,8 @@ fn value_into_tensor_impl(name: &str, value: Value) -> Result<Tensor, String> {
         Value::Bool(b) => Tensor::new(vec![if b { 1.0 } else { 0.0 }], vec![1, 1])
             .map_err(|e| format!("tensor: {e}")),
         other => Err(format!(
-            "{name}: unsupported input type {:?}; expected numeric or logical values",
-            other
+            "{name}: unsupported input type {}; expected numeric or logical values",
+            crate::value_text!(other)
         )),
     }
 }
