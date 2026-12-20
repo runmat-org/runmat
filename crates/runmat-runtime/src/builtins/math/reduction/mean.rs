@@ -477,6 +477,7 @@ fn normalise_mean_call_args(
                 matches!(
                     v,
                     Value::Tensor(_)
+                        | Value::SparseTensor(_)
                         | Value::GpuTensor(_)
                         | Value::ComplexTensor(_)
                         | Value::LogicalArray(_)
@@ -507,17 +508,19 @@ fn normalise_mean_call_args(
 }
 
 fn is_data_like(v: &Value) -> bool {
-    matches!(
-        v,
-        Value::Tensor(_)
-            | Value::GpuTensor(_)
-            | Value::Num(_)
-            | Value::Int(_)
-            | Value::LogicalArray(_)
-            | Value::Bool(_)
-            | Value::Complex(_, _)
-            | Value::ComplexTensor(_)
-    )
+    crate::builtins::array::shape::temporal::supported(v)
+        || matches!(
+            v,
+            Value::Tensor(_)
+                | Value::SparseTensor(_)
+                | Value::GpuTensor(_)
+                | Value::Num(_)
+                | Value::Int(_)
+                | Value::LogicalArray(_)
+                | Value::Bool(_)
+                | Value::Complex(_, _)
+                | Value::ComplexTensor(_)
+        )
 }
 
 async fn parse_arguments(
@@ -2171,13 +2174,25 @@ pub(crate) mod tests {
         let sparse =
             runmat_value::SparseTensor::new(3, 2, vec![0, 2, 2], vec![0, 2], vec![1., 5.]).unwrap();
         let Value::SparseTensor(result) =
-            mean_builtin(Value::SparseTensor(sparse), Vec::new()).unwrap()
+            mean_builtin(Value::SparseTensor(sparse.clone()), Vec::new()).unwrap()
         else {
             panic!("sparse result")
         };
         let values = result.to_dense().unwrap().materialize_f64();
         assert_eq!(result.shape(), vec![1, 2]);
         assert!((values[0] - 2.).abs() < 1e-12 && values[1] == 0.);
+        let Value::SparseTensor(rows) = mean_builtin(
+            Value::SparseTensor(sparse),
+            vec![Value::Num(2.), Value::from("omitnan")],
+        )
+        .unwrap() else {
+            panic!("sparse row means")
+        };
+        assert_eq!(rows.shape(), vec![3, 1]);
+        assert_eq!(
+            rows.to_dense().unwrap().materialize_f64().as_slice(),
+            &[0.5, 0., 2.5]
+        );
 
         let empty = mean_builtin(
             Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
