@@ -17,6 +17,67 @@ use crate::builtins::common::tensor as tensor_utils;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod constructor;
+
+#[runtime_builtin(
+    name = "spfun",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::sparse"
+)]
+async fn spfun_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    function: Value,
+    input: Value,
+) -> BuiltinResult<Value> {
+    use crate::builtins::common::mapped_callable::{
+        split_outputs, CallableCallError, MappedCallable,
+    };
+    let invalid = |detail: &str| {
+        build_runtime_error(format!("spfun: {detail}"))
+            .with_builtin("spfun")
+            .with_identifier("RunMat:spfun:InvalidInput")
+            .build()
+    };
+    let func = MappedCallable::parse(function)
+        .map_err(|_| invalid("expected a function handle or name"))?;
+    let input = sparse_from_value(crate::gather_if_needed_async(&input).await?)?;
+    let column = [nonzeros_value(&Value::SparseTensor(input.clone()))?];
+    let args = crate::call::BuiltinArguments::from_borrowed(&column, runtime.as_ref())?;
+    let result = func
+        .invoke_retained(runtime.as_ref(), args, 1)
+        .await
+        .map_err(|err| match err {
+            CallableCallError::Runtime(e) => e,
+            CallableCallError::UndefinedExternal { identity } => invalid(
+                &crate::call::identity::undefined_callable_message(&identity),
+            ),
+            CallableCallError::SemanticUnavailable { function, .. } => {
+                invalid(&format!("unavailable function {function}"))
+            }
+        })?;
+    let outputs =
+        split_outputs(result, 1)?.ok_or_else(|| invalid("function must return one array"))?;
+    let mut mapped = sparse_from_value(crate::gather_if_needed_async(outputs[0].value()).await?)?;
+    if mapped.rows != input.nnz() || mapped.cols != 1 {
+        return Err(invalid("function must return one value per nonzero entry"));
+    }
+    // The callback may return zeros. Its surviving row indices are offsets
+    // into the original CSC data, already in column-major order.
+    let mut cols = vec![0usize; input.cols + 1];
+    let mut rows = Vec::with_capacity(mapped.nnz());
+    for (j, end) in cols.iter_mut().skip(1).enumerate() {
+        while rows.len() < mapped.nnz() && mapped.row_indices[rows.len()] < input.col_ptrs[j + 1] {
+            rows.push(input.row_indices[mapped.row_indices[rows.len()]]);
+        }
+        *end = rows.len();
+    }
+    mapped.rows = input.rows;
+    mapped.cols = input.cols;
+    mapped.row_indices = rows.into();
+    mapped.col_ptrs = cols.into();
+    Ok(Value::SparseTensor(mapped))
+}
+
 use runmat_builtins::{
     SPDIAGS_INTEGER_CONTROL_EXTENSION, SPDIAGS_INTEGER_DATA_EXTENSION,
     SPONES_INTEGER_INPUT_EXTENSION, SPRAND_INTEGER_CONTROL_EXTENSION,
@@ -505,6 +566,23 @@ fn nonzeros_value(value: &Value) -> BuiltinResult<Value> {
                     .map_err(|err| {
                         sparse_error(&SPARSE_ERROR_INTERNAL, format!("nonzeros: {err}"))
                     });
+            }
+            if sparse.is_complex() {
+                let values = sparse
+                    .materialize_complex_f64()
+                    .map_err(|e| sparse_error(&SPARSE_ERROR_INTERNAL, e))?;
+                let dtype = if sparse.as_complex_f32_slice().is_some() {
+                    NumericDType::F32
+                } else {
+                    NumericDType::F64
+                };
+                return ComplexTensor::from_f64_values_with_dtype(
+                    values,
+                    vec![sparse.nnz(), 1],
+                    dtype,
+                )
+                .map(Value::ComplexTensor)
+                .map_err(|e| sparse_error(&SPARSE_ERROR_INTERNAL, e));
             }
             if let Some(storage) = sparse.integer_storage() {
                 return integer_tensor_column(storage.clone(), "nonzeros");
@@ -3464,6 +3542,11 @@ pub(crate) mod tests {
             vec![3, 1],
         )
         .expect("single complex tensor");
+        let sparse = sparse_from_complex_tensor(&single).unwrap();
+        let out = nonzeros_builtin(Value::SparseTensor(sparse)).unwrap();
+        assert!(
+            matches!(out,Value::ComplexTensor(t) if t.shape()==[2,1] && t.materialize_f64()==vec![(1.5,0.),(0.,-2.5)] && t.numeric_dtype()==NumericDType::F32)
+        );
         let output =
             nonzeros_builtin(Value::ComplexTensor(single)).expect("single complex nonzeros");
         assert!(

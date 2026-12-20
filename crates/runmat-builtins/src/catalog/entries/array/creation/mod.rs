@@ -33,6 +33,7 @@ mod nonzeros;
 mod spdiags;
 mod speye;
 mod spalloc;
+mod spfun;
 mod spones;
 mod sprand;
 
@@ -93,6 +94,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(spdiags::ENTRIES.iter().copied());
     values.extend(speye::ENTRIES.iter().copied());
     values.push(&spalloc::SPALLOC_CATALOG_ENTRY);
+    values.push(&spfun::SPFUN_CATALOG_ENTRY);
     values.extend(spones::ENTRIES.iter().copied());
     values.extend(sprand::ENTRIES.iter().copied());
 }
