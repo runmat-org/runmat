@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "issue": "RM-1287",
-  "reviewed_commit": "98c2da0d1c03b75911a87fbb7c43979a194f59ed",
-  "architecture_inputs": "0282f0a1d566d1cb53c073fa87cba52d8b934d69",
+  "reviewed_commit": "c53ac6d6c636312afd0d3643ff798f46ae605c39",
+  "architecture_inputs": "fd7f68900519cd673c1a5106f2e4e87d2e22cab0",
   "rustc_version": "rustc 1.90.0 (1159e78c4 2025-09-14)",
   "diagnostics": [
     "architecture boundary check failed: crates/runmat-analysis/language/src/operations/output.rs exceeds the 600-line FEA module concentration limit",
@@ -21,7 +21,6 @@
     "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/identity/contract.rs contains an allow suppression in the FEA system",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/state.rs contains an allow suppression in the FEA system",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/acoustic/canonical/transient.rs contains an allow suppression in the FEA system",
-    "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical/jacobian.rs contains an allow suppression in the FEA system",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical/linear.rs contains an allow suppression in the FEA system",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical/momentum.rs contains an allow suppression in the FEA system",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/results/observation/publication.rs contains an allow suppression in the FEA system",
@@ -32,7 +31,7 @@
     "architecture boundary check failed: crates/runmat-analysis/core/src/study/authored_output.rs has 728 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/core/src/study/output.rs has 666 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/core/src/study/output/quantity.rs has 616 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/core/src/study/sequence.rs grew from its 726-line debt ceiling to 844 lines",
+    "architecture boundary check failed: crates/runmat-analysis/core/src/study/sequence.rs grew from its 726-line debt ceiling to 760 lines",
     "architecture boundary check failed: crates/runmat-analysis/core/src/validate_materials.rs has 637 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/adaptation/field_transfer.rs has 617 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/admission/structural.rs has 619 lines and adds untracked module-size debt",
@@ -44,24 +43,22 @@
     "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/explicit_elements.rs has 635 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/explicit_loads.rs has 605 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/mixed_structural.rs has 689 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/mod.rs grew from its 4390-line debt ceiling to 4750 lines",
+    "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/mod.rs grew from its 4390-line debt ceiling to 4613 lines",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/solver_solid.rs has 889 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/thermoelastic_load.rs has 830 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/constraints/algebra.rs grew from its 697-line debt ceiling to 725 lines",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/fluid/fields.rs has 700 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/fluid/profile.rs has 636 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/fluid/result.rs has 606 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/identity.rs has 622 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/state/thermal.rs has 614 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/transient_segment.rs grew from its 1125-line debt ceiling to 1230 lines",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/fixtures.rs grew from its 1647-line debt ceiling to 1789 lines",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/acoustic/canonical/transient.rs has 602 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical.rs has 692 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical/coupled.rs has 901 lines and adds untracked module-size debt",
+    "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical.rs has 679 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/conjugate_heat/assembly.rs has 630 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/electrical/cross_section/geometry.rs has 613 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/electrical/response.rs has 661 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/fluid_structure.rs has 832 lines and adds untracked module-size debt",
+    "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/fluid_structure.rs has 708 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/maxwell/system.rs has 666 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/thermal/assembly.rs has 789 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/fea/src/pipeline/linear_static.rs has 855 lines and adds untracked module-size debt",
@@ -93,19 +90,18 @@
     "architecture boundary check failed: crates/runmat-analysis/language/src/operations/output.rs has 637 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/expression/mod.rs has 643 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/geometry/mod.rs has 686 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/mesh.rs has 855 lines and adds untracked module-size debt",
+    "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/mesh.rs has 760 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/model/properties.rs has 629 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/model/signals.rs has 656 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/procedure/lower.rs has 769 lines and adds untracked module-size debt",
+    "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/procedure/lower.rs has 732 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/procedure/output.rs has 637 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/program.rs has 615 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/fea_run_admission/lifecycle.rs has 705 lines and adds untracked module-size debt",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/field_scene/volume.rs has 689 lines and adds untracked module-size debt",
-    "architecture boundary check failed: crates/runmat-runtime/src/analysis/mod.rs grew from its 3542-line debt ceiling to 3543 lines",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage.rs grew from its 850-line debt ceiling to 852 lines",
     "architecture boundary check failed: crates/runmat-runtime/src/analysis/storage/publication.rs has 741 lines and adds untracked module-size debt"
   ],
-  "conservation": "The current reviewed intake retains the 101 diagnostic identities listed here under RM-1287 (111 before the 0.7.2 candidate update and 103 before the Desktop 0.7.2 results-read update, both recorded in conservation_updates). The original 2026-11-09 integration review retained 107 findings after correcting the contracts.rs ceiling; later intake records added the other listed findings. Formatting commit 61159b5063 reduces procedure/lower.rs from 779 to 769 lines by joining two existing calls, without changing their arguments or control flow. This register updates that one diagnostic's line count; its other 110 identities and multiplicities remain unchanged. The exception covers structural/style debt in the listed FEA roots. Numerical failures and other architecture findings remain blocking. CI executes both original checkers and requires the exact diagnostic multiset and language ledger.",
+  "conservation": "The current reviewed intake retains the 95 diagnostic identities listed here under RM-1287 (111 before the 0.7.2 candidate update and 103 before the Desktop 0.7.2 results-read update, both recorded in conservation_updates). The original 2026-11-09 integration review retained 107 findings after correcting the contracts.rs ceiling; later intake records added the other listed findings. Formatting commit 61159b5063 reduces procedure/lower.rs from 779 to 769 lines by joining two existing calls, without changing their arguments or control flow. This register updates that one diagnostic's line count; its other 110 identities and multiplicities remain unchanged. The exception covers structural/style debt in the listed FEA roots. Numerical failures and other architecture findings remain blocking. CI executes both original checkers and requires the exact diagnostic multiset and language ledger.",
   "conservation_updates": [
     {
       "source_revision": "61159b5063003153525e707b5c06fd2403f51f6f",
@@ -158,7 +154,31 @@
     {
       "source_revision": "1506cddeed5f25e6d2b394ff6e71e41298772a1f",
       "reason": "0.7.5 release packaging moved the runtime's inline test modules into their own files (no production code change). Two retained findings are resolved: analysis/figures.rs is now 2302 lines and analysis/storage/frequency_sample.rs fell below 600 lines once their test modules left the file. The module-size debt ceilings for figures.rs (3724 to 2302) and contracts.rs (2442 to 2283) are lowered to the new sizes. 99 findings remain; no identity is added."
+    },
+    {
+      "source_revision": "c53ac6d6c636312afd0d3643ff798f46ae605c39",
+      "reason": "0.7.6 register re-anchored at c53ac6d6c6. Code moved into submodules with no behavior change: cfd/canonical.rs moves CanonicalFluidError to canonical/error.rs, the plan cache to canonical/plan_cache.rs and turbulence preparation into canonical/turbulence.rs (692 reviewed, now 679); execution/fluid/profile.rs moves the retained wire shapes to profile/retained_shape.rs and the time-block profile to profile/block.rs, falling below 600 lines; study/sequence.rs moves the procedure settings to sequence/settings.rs (844 reviewed, now 760); procedure/lower.rs moves the state-kind helpers to lower/state_kinds.rs (769 reviewed, now 732); assembly/mod.rs moves the thermomechanical profile helpers to assembly/thermomechanical_profile.rs (4750 reviewed, now 4613); fluid_structure.rs moves fluid-solid face classification to fluid_structure/interface_faces.rs (832 reviewed, now 708); runtime analysis/mod.rs moves the results-compare operation identifiers to operations/compare.rs and is back at its 3542-line ceiling. language/semantic/mesh.rs is 760 lines (855). The canonical/jacobian.rs allow and the coupled.rs finding no longer occur, and the redundant too_many_arguments allow on coupled/step.rs linear_step (seven arguments) is removed. Every retained finding is at or below its reviewed line count; no finding is new. Diagnostic count goes from 99 to 95.",
+      "resolved": [
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical/jacobian.rs contains an allow suppression in the FEA system",
+        "architecture boundary check failed: crates/runmat-analysis/core/src/study/sequence.rs grew from its 726-line debt ceiling to 844 lines",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/mod.rs grew from its 4390-line debt ceiling to 4750 lines",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/execution/fluid/profile.rs has 636 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical.rs has 692 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical/coupled.rs has 901 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/fluid_structure.rs has 832 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/mesh.rs has 855 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/procedure/lower.rs has 769 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-runtime/src/analysis/mod.rs grew from its 3542-line debt ceiling to 3543 lines"
+      ],
+      "added": [
+        "architecture boundary check failed: crates/runmat-analysis/core/src/study/sequence.rs grew from its 726-line debt ceiling to 760 lines",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/assembly/mod.rs grew from its 4390-line debt ceiling to 4613 lines",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/cfd/canonical.rs has 679 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/fea/src/physics/fluid_structure.rs has 708 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/mesh.rs has 760 lines and adds untracked module-size debt",
+        "architecture boundary check failed: crates/runmat-analysis/language/src/semantic/procedure/lower.rs has 732 lines and adds untracked module-size debt"
+      ]
     }
   ],
-  "diagnostic_count": 99
+  "diagnostic_count": 95
 }
