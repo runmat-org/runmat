@@ -211,6 +211,20 @@ fn statement_preserves_slice_pattern(
             }) && rvalue_preserves_slice_pattern(value, context, access)
         }
         MirStmtKind::SequenceAssign { .. } => false,
+        // A brace read in a call is captured before the call. Require the
+        // same loop-dependent slice as the write, just as for a direct read.
+        MirStmtKind::CaptureSequence {
+            source: crate::MirExpansionSource::CellContents { base, indexing },
+            ..
+        } if operand_is_local(base, context.local) => {
+            indexing.components.iter().all(|component| {
+                matches!(
+                    component,
+                    MirIndexComponent::Expr(_) | MirIndexComponent::Colon
+                )
+            }) && slice_access(context, indexing)
+                .is_some_and(|candidate| record_slice_access(access, candidate))
+        }
         MirStmtKind::CaptureSequence { .. } => false,
         MirStmtKind::Expr(value) => rvalue_preserves_slice_pattern(value, context, access),
         MirStmtKind::PlaceMutation(mutation) => {

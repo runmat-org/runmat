@@ -4675,6 +4675,8 @@ fn parfor_analysis_requires_safe_private_and_sliced_classification() {
         );
     }
     for source in [
+        "c = {-1,2}; parfor i = 1:2; c{i} = abs(c{1}); end;",
+        "c = {-1,2}; parfor i = 1:2; c{i} = abs(c{i+1}); end;",
         "a = ones(1, 2); parfor i = 1:2; a(1) = i; end;",
         "y = zeros(2, 2); parfor i = 1:2; y(i, 1) = i; y(1, i) = i; end;",
         "y = zeros(1, 2); parfor i = 1:2; y(i) = y(1) + i; end;",
@@ -4707,7 +4709,7 @@ fn parfor_analysis_requires_safe_private_and_sliced_classification() {
     assert_eq!(valid.parallel.parfor_regions.len(), 1);
 
     let valid_read_modify_write = analyze_assembly(&lower_mir(
-        "y = zeros(1, 2); parfor i = 1:2; y(i) = y(i) + 1; end;",
+        "y = zeros(1, 2); c = {-1,2}; parfor i = 1:2; y(i) = y(i) + 1; c{i} = abs(c{i}); end;",
     ));
     assert!(
         valid_read_modify_write

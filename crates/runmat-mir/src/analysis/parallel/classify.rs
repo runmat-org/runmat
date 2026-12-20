@@ -110,11 +110,7 @@ pub(super) fn classify_body(
                 *binding,
                 MirLocalId(local_index),
             ) {
-                let span = body
-                    .locals
-                    .get(local_index)
-                    .map(|local| local.span)
-                    .unwrap_or(header.terminator.span);
+                let span = header.terminator.span;
                 diagnostics.push(
                     MirDiagnostic::new(
                         "RM-MIR0019",
