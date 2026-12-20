@@ -2865,6 +2865,8 @@ fn imported_class_static_builtin_call_resolves_to_the_qualified_builtin() {
     for source in [
         "import matlab.buildtool.tasks.MexTask\ng = MexTask.forEachFile(\"x.c\", \"out\");",
         "import matlab.buildtool.tasks.*\ng = MexTask.forEachFile(\"x.c\", \"out\");",
+        "try\nimport matlab.buildtool.tasks.MexTask\ng = MexTask.forEachFile(\"x.c\", \"out\");\ncatch\nend",
+        "function g = makeTask\nif false\nimport matlab.buildtool.tasks.MexTask\nend\ng = MexTask.forEachFile(\"x.c\", \"out\");\nend",
         "function plan = buildfile\nimport matlab.buildtool.tasks.MexTask\nplan = buildplan;\nplan(\"mex\") = MexTask.forEachFile([\"x.c\" \"y.c\"], \"out\");\nend",
     ] {
         let result = lower_result(source);

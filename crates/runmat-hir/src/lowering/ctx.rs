@@ -506,17 +506,15 @@ impl LoweringCtx {
                 continue;
             }
             ctx.module = module_for(ordinal);
-            if let AstStmt::Import { path, wildcard, .. } = stmt {
-                let import = HirImport {
-                    path: qualified_name(path),
-                    wildcard: *wildcard,
-                    span: stmt.span(),
-                };
-                ctx.hir_index.imports.push(ImportResolution {
-                    import: import.clone(),
-                });
-                ctx.assembly.modules[ctx.module.0].imports.push(import);
-            }
+            let imports = &mut ctx.assembly.modules[ctx.module.0].imports;
+            let first = imports.len();
+            collect_scope_imports(std::slice::from_ref(stmt), imports);
+            ctx.hir_index.imports.extend(
+                imports[first..]
+                    .iter()
+                    .cloned()
+                    .map(|import| ImportResolution { import }),
+            );
         }
         for module in &ctx.assembly.modules {
             validate_semantic_imports(&module.imports)?;
@@ -1366,17 +1364,8 @@ impl LoweringCtx {
         let mut plan = arguments::plan(inputs, outputs, span)?;
         plan.entry.extend(checks);
         let inputs = &plan.inputs;
-        let mut imports = body
-            .iter()
-            .filter_map(|stmt| match stmt {
-                AstStmt::Import { path, wildcard, .. } => Some(HirImport {
-                    path: qualified_name(path),
-                    wildcard: *wildcard,
-                    span: stmt.span(),
-                }),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
+        let mut imports = Vec::new();
+        collect_scope_imports(body, &mut imports);
         validate_semantic_imports(&imports)?;
         self.hir_index.imports.extend(
             imports
@@ -4622,6 +4611,57 @@ fn def_path_for_import_path(path: &QualifiedName) -> DefPath {
         package: PackageName(package),
         module: path.clone(),
         item: vec![DefPathSegment::Function(item_name)],
+    }
+}
+
+// Control flow stays within the surrounding import scope. Nested
+// functions and class methods collect their own declarations separately.
+fn collect_scope_imports(body: &[AstStmt], imports: &mut Vec<HirImport>) {
+    for stmt in body {
+        match stmt {
+            AstStmt::Import { path, wildcard, .. } => imports.push(HirImport {
+                path: qualified_name(path),
+                wildcard: *wildcard,
+                span: stmt.span(),
+            }),
+            AstStmt::If {
+                then_body,
+                elseif_blocks,
+                else_body,
+                ..
+            } => {
+                collect_scope_imports(then_body, imports);
+                for (_, arm) in elseif_blocks {
+                    collect_scope_imports(arm, imports);
+                }
+                if let Some(arm) = else_body {
+                    collect_scope_imports(arm, imports);
+                }
+            }
+            AstStmt::While { body, .. }
+            | AstStmt::For { body, .. }
+            | AstStmt::ParFor { body, .. }
+            | AstStmt::Spmd { body, .. } => collect_scope_imports(body, imports),
+            AstStmt::Switch {
+                cases, otherwise, ..
+            } => {
+                for (_, arm) in cases {
+                    collect_scope_imports(arm, imports);
+                }
+                if let Some(arm) = otherwise {
+                    collect_scope_imports(arm, imports);
+                }
+            }
+            AstStmt::TryCatch {
+                try_body,
+                catch_body,
+                ..
+            } => {
+                collect_scope_imports(try_body, imports);
+                collect_scope_imports(catch_body, imports);
+            }
+            _ => {}
+        }
     }
 }
 
