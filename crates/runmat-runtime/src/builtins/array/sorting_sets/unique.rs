@@ -201,6 +201,11 @@ async fn evaluate_inner(
             result.values = metadata.restore(values).await?;
             Ok(result)
         }
+        Value::Object(object) if crate::builtins::table::is_tabular_object(&object) => {
+            let (rows, ia, ic) =
+                crate::builtins::table::builtins::unique_table_rows(&object, &opts)?;
+            Ok(UniqueEvaluation::new(rows, ia, ic))
+        }
         Value::SparseTensor(matrix) => sparse::elements(&matrix, &opts, inverse),
         Value::GpuTensor(handle) => unique_gpu(handle, &opts).await,
         Value::Object(object)

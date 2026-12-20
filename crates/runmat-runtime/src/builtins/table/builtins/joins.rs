@@ -436,6 +436,80 @@ fn column<'a>(source: &'a StructValue, name: &str) -> BuiltinResult<&'a Value> {
         .ok_or_else(|| invalid_variable(format!("unknown join variable '{name}'")))
 }
 
+/// Reuse join key ordering and retain the original table's typed columns and metadata.
+pub(crate) fn unique_table_rows(
+    object: &ObjectInstance,
+    opts: &runmat_accelerate_api::UniqueOptions,
+) -> BuiltinResult<(Value, Tensor, Tensor)> {
+    use runmat_accelerate_api::{UniqueOccurrence, UniqueOrder};
+    let height = table_height(object)?;
+    let names = table_variable_names_from_object(object)?;
+    let vars = table_variables_ref(object)?
+        .ok_or_else(|| invalid_variable("unique: missing variables"))?;
+    let mut columns = Vec::new();
+    if let Some(times) = timetable_row_times_ref(object)? {
+        columns.push(times);
+    }
+    for name in &names {
+        let col = column(vars, name)?;
+        let shape = crate::builtins::common::shape::value_dimensions_borrowed(col)?;
+        if !matches!(col, Value::CharArray(_) | Value::Object(_))
+            && shape.as_slice().iter().skip(1).any(|&n| n != 1)
+        {
+            return Err(invalid_variable(
+                "unique: expected one value per row of each variable",
+            ));
+        }
+        columns.push(col);
+    }
+    let mut groups = BTreeMap::new();
+    let mut selected = Vec::new();
+    let mut inverse = Vec::with_capacity(height);
+    for row in 0..height {
+        let key = columns
+            .iter()
+            .map(|col| cell_group_atom(col, row))
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        let distinct = (opts.treat_missing_as_distinct && key.iter().any(group_atom_is_missing))
+            .then_some(row);
+        let group = *groups.entry((key, distinct)).or_insert_with(|| {
+            selected.push(row);
+            selected.len() - 1
+        });
+        if opts.occurrence == UniqueOccurrence::Last {
+            selected[group] = row;
+        }
+        inverse.push(group);
+    }
+    if opts.order == UniqueOrder::Sorted {
+        let mut positions = vec![0; selected.len()];
+        let mut sorted = Vec::with_capacity(selected.len());
+        for group in groups.into_values() {
+            positions[group] = sorted.len();
+            sorted.push(selected[group]);
+        }
+        selected = sorted;
+        for i in &mut inverse {
+            *i = positions[*i];
+        }
+    }
+    let rows =
+        crate::builtins::table::object::table_select_observations_owned(None, object, &selected)?;
+    let index = |v: Vec<usize>| {
+        let len = v.len();
+        Tensor::new(
+            v.into_iter().map(|i| (i + 1) as f64).collect(),
+            vec![len, 1],
+        )
+        .map_err(invalid_variable)
+    };
+    Ok((
+        rows.into_value_and_lease().0,
+        index(selected)?,
+        index(inverse)?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
