@@ -135,13 +135,18 @@ async fn on_cleanup_cancel_builtin(
         "cancel",
     )
     .map_err(operation_error)?;
-    if matches!(&value, Value::Job(_)) {
+    let independent = crate::parallel::cluster::job_group::is_job(&value);
+    if independent || matches!(&value, Value::Job(_)) {
         let context = runtime.as_ref().ok_or_else(|| {
             cancel_error(
                 &CANCEL_ERROR_RUNTIME_CONTEXT,
                 CANCEL_ERROR_RUNTIME_CONTEXT.message,
             )
         })?;
+        if independent {
+            crate::parallel::cluster::job_group::cancel(context, &value).await?;
+            return Ok(Value::Num(0.0));
+        }
         context
             .execution()
             .cancel_in_context(&value, runmat_execution::CancellationReason::User, context)

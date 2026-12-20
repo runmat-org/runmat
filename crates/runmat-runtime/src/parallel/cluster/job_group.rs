@@ -391,6 +391,52 @@ fn task_jobs(
     Ok(submitted(&object).then(|| cell_values(object.property(TASK_JOBS))))
 }
 
+/// Cancel every unfinished task even if another task rejects cancellation.
+/// A pending group has no worker handles. Sealing it with an empty job list
+/// makes its terminal state visible through every alias without launching work.
+pub(crate) async fn cancel(runtime: &RuntimeContext, job: &Value) -> BuiltinResult<()> {
+    let Some(jobs) = task_jobs(runtime, "cancel", job)? else {
+        return record_submitted(runtime, job, Vec::new());
+    };
+    let mut first = None;
+    for task in &jobs {
+        let result = async {
+            let Value::Job(handle) = task else {
+                return Err(error(
+                    "RunMat:cancel:InvalidTask",
+                    "expected a submitted task job",
+                ));
+            };
+            let state = runtime
+                .execution()
+                .inspect_job_in_context(handle, runtime)
+                .map_err(|e| e.into_runtime_error())?
+                .await
+                .map_err(|e| e.into_runtime_error())?
+                .state;
+            if matches!(
+                state,
+                ExecutionHandleState::Queued
+                    | ExecutionHandleState::Running
+                    | ExecutionHandleState::Deferred
+            ) {
+                runtime
+                    .execution()
+                    .cancel_in_context(task, runmat_execution::CancellationReason::User, runtime)
+                    .map_err(|e| e.into_runtime_error())?
+                    .await
+                    .map_err(|e| e.into_runtime_error())?;
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(e) = result {
+            first.get_or_insert(e);
+        }
+    }
+    first.map_or(Ok(()), Err)
+}
+
 /// `job.State`: pending before submit; then queued, running or finished from
 /// the task jobs (MATLAB reports a job whose tasks errored as finished).
 pub(crate) async fn state(runtime: &RuntimeContext, job: &Value) -> BuiltinResult<Value> {
@@ -465,6 +511,12 @@ pub(crate) async fn wait(
 pub async fn fetch(runtime: &RuntimeContext, job: &Value) -> BuiltinResult<Value> {
     let jobs =
         task_jobs(runtime, "fetchOutputs", job)?.ok_or_else(|| not_submitted("fetchOutputs"))?;
+    if jobs.is_empty() {
+        return Err(error(
+            "RunMat:fetchOutputs:JobCancelled",
+            "the job was cancelled before submission",
+        ));
+    }
     let mut rows = Vec::with_capacity(jobs.len());
     for task in &jobs {
         let Value::Cell(outputs) = super::fetch(runtime, task.clone()).await? else {

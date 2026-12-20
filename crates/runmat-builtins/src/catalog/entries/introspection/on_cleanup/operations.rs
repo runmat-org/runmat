@@ -57,7 +57,7 @@ const STATUS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
 }];
 const CANCEL_INPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "target", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required,
-    default: None, description: "onCleanup handle, typed Future/Task/Job, parallel.FevalFuture scalar/array, or parallel.FevalOnAllFuture task aggregate.",
+    default: None, description: "onCleanup handle, independent job, typed Future/Task/Job, parallel.FevalFuture scalar/array, or parallel.FevalOnAllFuture task aggregate.",
 }];
 const DELETE_INPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "cleanupObj",
@@ -120,7 +120,9 @@ fn valid_target(value: &ValueFact, cancel: bool) -> bool {
             } else {
                 cancel
                     && (class.is(StaticClassIdentity::new("parallel.FevalFuture"))
-                        || (class.is(StaticClassIdentity::new("parallel.FevalOnAllFuture"))
+                        || ((class.is(StaticClassIdentity::new("parallel.FevalOnAllFuture"))
+                            || class
+                                .is(StaticClassIdentity::new("parallel.job.CJSIndependentJob")))
                             && value.shape.element_count().is_none_or(|count| count == 1)))
             }
         }

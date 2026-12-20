@@ -2287,6 +2287,27 @@ catch err
   caught = err.identifier;
 end
 assert(strcmp(caught, 'RunMat:createJob:InvalidCluster'), caught);
+cancel(job);
+assert(isequal(fetchOutputs(job),out));
+pending = createJob(c);
+alias = pending;
+createTask(pending, @plus, 1, {2, 3});
+cancel(alias);
+assert(strcmp(pending.State, 'finished'));
+caught = '';
+try
+  submit(pending);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:submit:JobNotPending'), caught);
+running = createJob(c);
+createTask(running, @pause, 0, {{30}, {30}});
+submit(running);
+cancel(running);
+wait(running);
+assert(strcmp(running.State, 'finished'));
+cancel(running);
 disp('independent jobs ok');
 "#,
     )
