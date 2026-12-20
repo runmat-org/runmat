@@ -437,6 +437,9 @@ pub mod standard {
             .iter()
             .any(|base| base.display_name() == name)
     }
+    pub const ON_OFF_SWITCH: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.lang.OnOffSwitchState");
+    pub const ON_OFF_MEMBERS: [&str; 2] = ["off", "on"];
     pub const UNIT_TEST_VERBOSITY: StaticClassIdentity =
         StaticClassIdentity::new("matlab.automation.Verbosity");
     pub const UNIT_TEST_VERBOSITY_MEMBERS: [&str; 5] =

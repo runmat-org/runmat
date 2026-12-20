@@ -1,4 +1,6 @@
 use crate::*;
+mod switch_state;
+pub use switch_state::*;
 mod contract;
 mod documentation;
 mod inference;
@@ -51,4 +53,5 @@ pub const CLASSREF_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&CLASSREF_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&CLASSREF_CATALOG_ENTRY, &ON_OFF_CATALOG_ENTRY];

@@ -749,6 +749,24 @@ fn set_membership(registry: &mut HashSet<ClassIdentity>, name: &ClassIdentity, p
     }
 }
 
+pub(crate) fn register_enumeration<const N: usize>(
+    class: runmat_types::StaticClassIdentity,
+    members: [&str; N],
+) {
+    crate::class_registry::register_builtin_class(
+        class,
+        crate::class_registry::RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: class.into(),
+            parent: None,
+            properties: Default::default(),
+            methods: Default::default(),
+        },
+    );
+    crate::class_registry::register_class_enumerations(&class.owned(), members.map(str::to_owned));
+}
+
 pub fn register_class_enumerations(
     class_name: &ClassIdentity,
     members: impl IntoIterator<Item = String>,

@@ -393,7 +393,9 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
-    let standard_members: Option<&[&str]> = if identity.is(standard::UNIT_TEST_VERBOSITY) {
+    let standard_members: Option<&[&str]> = if identity.is(standard::ON_OFF_SWITCH) {
+        Some(&standard::ON_OFF_MEMBERS)
+    } else if identity.is(standard::UNIT_TEST_VERBOSITY) {
         Some(&standard::UNIT_TEST_VERBOSITY_MEMBERS)
     } else if identity.is(standard::UNIT_TEST_SCOPE) {
         Some(&standard::UNIT_TEST_SCOPE_MEMBERS)

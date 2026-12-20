@@ -17,6 +17,9 @@ pub(crate) async fn execute(
     {
         return Ok(result);
     }
+    if let Some(flag) = crate::builtins::introspection::switch_state::state(&value) {
+        return crate::builtins::introspection::switch_state::member(runtime, !flag);
+    }
     let _input =
         RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error())?;
     if let Value::Object(object) = value {

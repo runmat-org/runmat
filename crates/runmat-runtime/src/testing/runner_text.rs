@@ -6,32 +6,21 @@ use runmat_types::standard::UNIT_TEST_VERBOSITY_MEMBERS;
 pub(crate) fn ensure_verbosity_class() {
     static REGISTRATION: crate::class_registry::ClassRegistration =
         crate::class_registry::ClassRegistration::new(TEST_VERBOSITY_CLASS);
-    REGISTRATION.ensure(|| register_enumeration(TEST_VERBOSITY_CLASS, UNIT_TEST_VERBOSITY_MEMBERS));
+    REGISTRATION.ensure(|| {
+        crate::class_registry::register_enumeration(
+            TEST_VERBOSITY_CLASS,
+            UNIT_TEST_VERBOSITY_MEMBERS,
+        )
+    });
 }
 
 pub(crate) fn ensure_scope_class() {
     use runmat_types::standard::{UNIT_TEST_SCOPE, UNIT_TEST_SCOPE_MEMBERS};
     static REGISTRATION: crate::class_registry::ClassRegistration =
         crate::class_registry::ClassRegistration::new(UNIT_TEST_SCOPE);
-    REGISTRATION.ensure(|| register_enumeration(UNIT_TEST_SCOPE, UNIT_TEST_SCOPE_MEMBERS));
-}
-
-fn register_enumeration<const N: usize>(
-    class: runmat_types::StaticClassIdentity,
-    members: [&str; N],
-) {
-    crate::class_registry::register_builtin_class(
-        class,
-        crate::class_registry::RuntimeClass {
-            display: None,
-            events: Default::default(),
-            name: class.into(),
-            parent: None,
-            properties: Default::default(),
-            methods: Default::default(),
-        },
-    );
-    crate::class_registry::register_class_enumerations(&class.owned(), members.map(str::to_owned));
+    REGISTRATION.ensure(|| {
+        crate::class_registry::register_enumeration(UNIT_TEST_SCOPE, UNIT_TEST_SCOPE_MEMBERS)
+    });
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

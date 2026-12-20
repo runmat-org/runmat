@@ -19,6 +19,8 @@ pub(crate) async fn execute(
     if let Some(result) = try_logical_overload(context, &lhs, Some(&rhs), contract.name).await? {
         return Ok(result);
     }
+    let lhs = crate::builtins::introspection::switch_state::logical(lhs);
+    let rhs = crate::builtins::introspection::switch_state::logical(rhs);
     let _inputs = RootedValueLease::for_values([&lhs, &rhs].into_iter())
         .map_err(|error| error.into_runtime_error())?;
     match crate::builtins::table::plan_binary(lhs, rhs)

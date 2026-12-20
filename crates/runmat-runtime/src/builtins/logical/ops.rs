@@ -95,6 +95,7 @@ async fn logical_builtin(
             &LOGICAL_ERROR_TOO_MANY_INPUTS,
         ));
     }
+    let value = crate::builtins::introspection::switch_state::logical(value);
     let value = match &value {
         Value::ObjectArray(array) => {
             crate::object::resolve::numeric_array_operand(array)?.unwrap_or(value)

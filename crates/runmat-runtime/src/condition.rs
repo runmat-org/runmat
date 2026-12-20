@@ -129,6 +129,9 @@ pub async fn logical_truth_from_value(value: &Value, label: &str) -> Result<bool
 }
 
 fn scalar_truth_from_host_value(value: &Value, label: &str) -> Result<bool, RuntimeError> {
+    if let Some(flag) = crate::builtins::introspection::switch_state::state(value) {
+        return Ok(flag);
+    }
     match value {
         Value::Bool(flag) => Ok(*flag),
         Value::Int(integer) => Ok(!integer.is_zero()),
