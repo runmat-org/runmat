@@ -1,12 +1,22 @@
 use crate::*;
 
-const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "A",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Value or container to inspect for missing entries.",
-}];
+const INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "A",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Value or container to inspect for missing entries.",
+    },
+    BuiltinParamDescriptor {
+        name: "indicator_and_options",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description:
+            "Optional replacement indicators and OutputFormat for table or timetable data.",
+    },
+];
 const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "TF",
     ty: BuiltinParamType::Any,
@@ -16,7 +26,7 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
 }];
 pub const ISMISSING_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
-        label: "TF = ismissing(A)",
+        label: "TF = ismissing(A, ...)",
         inputs: &INPUTS,
         outputs: &OUTPUTS,
     }],

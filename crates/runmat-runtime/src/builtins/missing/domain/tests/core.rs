@@ -3,7 +3,7 @@ use super::*;
 use runmat_value::ComplexTensor;
 
 async fn ismissing_builtin(value: Value) -> BuiltinResult<Value> {
-    super::super::entrypoints::ismissing_builtin(None, value).await
+    super::super::entrypoints::default_mask(None, value).await
 }
 
 fn categorical_missing_fixture(codes: Vec<f32>, shape: Vec<usize>) -> Value {
@@ -394,7 +394,7 @@ fn managed_standard_class_masks_retain_only_exact_output_and_refund_rejection() 
         .into_iter()
         .chain(public_container_fixtures())
     {
-        let result = block_on(super::super::entrypoints::ismissing_builtin(
+        let result = block_on(super::super::entrypoints::default_mask(
             Some(runtime.clone()),
             input,
         ))
@@ -436,7 +436,7 @@ fn managed_standard_class_masks_retain_only_exact_output_and_refund_rejection() 
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
     // A malformed code fails after initializing a prefix, retiring all backing.
-    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+    assert!(block_on(super::super::entrypoints::default_mask(
         Some(runtime.clone()),
         categorical_missing_fixture(vec![1., 9.], vec![1, 2]),
     ))
@@ -445,14 +445,14 @@ fn managed_standard_class_masks_retain_only_exact_output_and_refund_rejection() 
     let mut malformed =
         runmat_value::SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![f64::NAN]).unwrap();
     malformed.row_indices = vec![2].into();
-    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+    assert!(block_on(super::super::entrypoints::default_mask(
         Some(runtime.clone()),
         Value::SparseTensor(malformed),
     ))
     .is_err());
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     // A mixed-cell rejection must retire its partially initialized mask.
-    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+    assert!(block_on(super::super::entrypoints::default_mask(
         Some(runtime.clone()),
         Value::Cell(
             CellArray::new(
@@ -470,7 +470,7 @@ fn managed_standard_class_masks_retain_only_exact_output_and_refund_rejection() 
         let source =
             Tensor::new_integer(IntegerStorage::U64(vec![u64::MAX, 0]), vec![1, 2]).unwrap();
         let handle = gpu_helpers::upload_tensor(provider, &source).unwrap();
-        let result = block_on(super::super::entrypoints::ismissing_builtin(
+        let result = block_on(super::super::entrypoints::default_mask(
             Some(runtime.clone()),
             Value::GpuTensor(handle.clone()),
         ))
@@ -484,7 +484,7 @@ fn managed_standard_class_masks_retain_only_exact_output_and_refund_rejection() 
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         handle.release().unwrap();
     });
-    assert!(block_on(super::super::entrypoints::ismissing_builtin(
+    assert!(block_on(super::super::entrypoints::default_mask(
         Some(runtime),
         Value::output_list(vec![Value::Num(f64::NAN)]),
     ))
@@ -725,6 +725,13 @@ fn missing_rejects_unrepresentable_double_sizes_before_casting() {
 
 #[test]
 fn ismissing_detects_numeric_and_string_values() {
+    let result = block_on(super::super::entrypoints::ismissing_builtin(
+        None,
+        tensor(vec![1., f64::NAN, -99.], vec![1, 3]),
+        test_support::builtin_arguments(vec![Value::Num(-99.)]),
+    ))
+    .unwrap();
+    assert!(matches!(result,Value::LogicalArray(mask) if mask.data==vec![0,0,1]));
     let result = block_on(ismissing_builtin(tensor(
         vec![1.0, f64::NAN, 3.0],
         vec![1, 3],

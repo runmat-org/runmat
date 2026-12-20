@@ -57,18 +57,26 @@ fn mask_fact(input: &ValueFact) -> ValueFact {
 }
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let output = request.arguments.first().map_or_else(
+    let mut output = request.arguments.first().map_or_else(
         || ValueFact::unknown(DynamicReason::RuntimeValue),
         mask_fact,
     );
+    if request.arguments.len() >= 3
+        && matches!(
+            request.arguments.first().map(|arg| &arg.kind),
+            Some(ValueKindFact::Object(_))
+        )
+    {
+        output = ValueFact::unknown(DynamicReason::RuntimeValue);
+    }
     let mut contract = CallContract::fixed(vec![output]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
-    if request.arguments.len() != 1 {
+    if !(1..=4).contains(&request.arguments.len()) {
         result.diagnostics.push(InferenceDiagnostic::error(
             "RM.MISSING.INVALID_ARGUMENT",
-            "ismissing requires one input",
+            "ismissing requires one to four inputs",
         ));
     }
     result

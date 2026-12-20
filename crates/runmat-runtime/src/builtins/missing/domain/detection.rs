@@ -559,7 +559,7 @@ pub(super) fn ismissing_table_public(object: &ObjectInstance) -> BuiltinResult<V
     })
 }
 
-fn ismissing_table_with(
+pub(super) fn ismissing_table_with(
     object: &ObjectInstance,
     mut row_mask: impl FnMut(&Value, usize) -> BuiltinResult<Vec<u8>>,
 ) -> BuiltinResult<Value> {
@@ -627,7 +627,10 @@ pub(super) fn cleanup_row_mask(value: &Value, expected_rows: usize) -> BuiltinRe
     )
 }
 
-fn row_mask_from_value(mask_value: Value, expected_rows: usize) -> BuiltinResult<Vec<u8>> {
+pub(super) fn row_mask_from_value(
+    mask_value: Value,
+    expected_rows: usize,
+) -> BuiltinResult<Vec<u8>> {
     match mask_value {
         Value::Bool(flag) => Ok(vec![u8::from(flag); expected_rows]),
         Value::LogicalArray(mask) => logical_array_mask_for_rows(&mask, expected_rows),

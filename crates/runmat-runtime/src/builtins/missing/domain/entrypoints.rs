@@ -46,6 +46,87 @@ pub(super) async fn missing_builtin(args: crate::call::BuiltinArguments) -> Buil
 pub(super) async fn ismissing_builtin(
     runtime: Option<RuntimeContext>,
     value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    if rest.is_empty() {
+        return default_mask(runtime, value).await;
+    }
+    let tabular = match rest.len() {
+        1 => false,
+        2 | 3 => {
+            if !matches!(super::numeric::scalar_text(&rest[rest.len()-2])?, Some(key) if key.eq_ignore_ascii_case("OutputFormat"))
+                || !matches!(&value, Value::Object(obj) if is_tabular_object(obj))
+            {
+                return Err(invalid_argument(
+                    "ismissing: OutputFormat requires a table or timetable",
+                ));
+            }
+            match super::numeric::scalar_text(&rest[rest.len() - 1])?.as_deref() {
+                Some(fmt) if fmt.eq_ignore_ascii_case("logical") => false,
+                Some(fmt) if fmt.eq_ignore_ascii_case("tabular") => true,
+                _ => return Err(invalid_argument("ismissing: expected logical or tabular")),
+            }
+        }
+        _ => return Err(invalid_argument("ismissing: too many arguments")),
+    };
+    if rest.len() == 2 && !tabular {
+        return default_mask(runtime, value).await;
+    }
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        "ismissing",
+        "custom indicators and table outputs require unrestricted workspace",
+    )?;
+    let markers = if rest.len() == 2 {
+        None
+    } else {
+        Some(super::standardize::MaskIndicators::parse(&rest[0])?)
+    };
+    let detect = |v: &Value| match &markers {
+        Some(markers) => markers.mask(v),
+        None => match super::detection::public_container_mask(None, v)? {
+            Some(mask) => Ok(mask),
+            None => ismissing_value(v),
+        },
+    };
+    if let Value::Object(object) = &value {
+        if is_tabular_object(object) {
+            if !tabular {
+                return super::detection::ismissing_table_with(object, |column, rows| {
+                    super::detection::row_mask_from_value(detect(column)?, rows)
+                });
+            }
+            let names = table_variable_names_from_object(object)?;
+            let variables = table_variables(object)?;
+            let columns = names
+                .iter()
+                .map(|name| {
+                    detect(
+                        variables
+                            .fields
+                            .get(name)
+                            .ok_or_else(|| internal_error("ismissing: missing variable"))?,
+                    )
+                })
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            let row_names =
+                selected_row_names(object, &(0..table_height(object)?).collect::<Vec<_>>())?;
+            return table_from_columns_like(
+                runtime.as_ref(),
+                object,
+                names,
+                columns,
+                row_names,
+                None,
+            );
+        }
+    }
+    detect(&value)
+}
+
+pub(super) async fn default_mask(
+    runtime: Option<RuntimeContext>,
+    value: Value,
 ) -> BuiltinResult<Value> {
     if let Some(mask) = super::detection::public_container_mask(runtime.as_ref(), &value)? {
         return Ok(mask);

@@ -214,3 +214,133 @@ pub(super) fn numeric_tensor(value: Value, context: &str) -> BuiltinResult<Tenso
         ))),
     }
 }
+
+/// Replacement markers differ from standardizeMissing: an unlisted NaN
+/// must remain unmarked. Keep integer markers exact through comparison.
+#[derive(Default)]
+pub(super) struct MaskIndicators {
+    standard: bool,
+    double: Vec<f64>,
+    single: Vec<f64>,
+    logical: Vec<bool>,
+    integers: Vec<IntValue>,
+    text: Vec<runmat_value::StringElement>,
+}
+impl MaskIndicators {
+    pub(super) fn parse(value: &Value) -> BuiltinResult<Self> {
+        let mut set = Self::default();
+        set.add(value)?;
+        Ok(set)
+    }
+    fn add(&mut self, value: &Value) -> BuiltinResult<()> {
+        match value {
+            Value::Object(o) if o.is_class(runmat_types::standard::MISSING) => self.standard = true,
+            Value::Cell(c) => {
+                for v in c.data() {
+                    self.add(v)?;
+                }
+            }
+            Value::Bool(b) => self.logical.push(*b),
+            Value::LogicalArray(a) => self.logical.extend(a.data.iter().map(|v| *v != 0)),
+            _ => {
+                let markers = indicator_set(value)?;
+                self.text.extend(markers.text);
+                for marker in markers.numeric {
+                    match marker {
+                        NumericIndicator::Integer(i) => self.integers.push(i),
+                        NumericIndicator::Floating(n) if matches!(value,Value::Tensor(t) if t.numeric_dtype()==NumericDType::F32) => {
+                            self.single.push(n)
+                        }
+                        NumericIndicator::Floating(n) => self.double.push(n),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    fn float(&self, n: f64, double: bool) -> bool {
+        (self.standard && n.is_nan())
+            || self
+                .double
+                .iter()
+                .chain(&self.single)
+                .any(|x| numeric_indicator_matches(n, *x))
+            || (double
+                && (self.integers.iter().any(|i| i.to_exact_f64() == Some(n))
+                    || self.logical.iter().any(|b| n == u8::from(*b) as f64)))
+    }
+    fn integer(&self, i: &IntValue) -> bool {
+        self.integers
+            .iter()
+            .any(|x| x.integer_class() == i.integer_class() && x.to_i128() == i.to_i128())
+            || i.to_exact_f64().is_some_and(|x| self.double.contains(&x))
+    }
+    fn text(&self, s: Option<&str>) -> bool {
+        (self.standard && s.is_none()) || self.text.iter().any(|x| x.as_str() == s)
+    }
+    pub(super) fn mask(&self, value: &Value) -> BuiltinResult<Value> {
+        use super::detection::exact_mask;
+        match value {
+            Value::Num(n) => Ok(Value::Bool(self.float(*n, true))),
+            Value::Int(i) => Ok(Value::Bool(self.integer(i))),
+            Value::Bool(b) => Ok(Value::Bool(self.logical.contains(b))),
+            Value::LogicalArray(a) => exact_mask(None, &a.shape, |k| {
+                Ok(self.logical.contains(
+                    &(a.data
+                        .get(k)
+                        .copied()
+                        .ok_or_else(|| internal_error("ismissing: invalid logical layout"))?
+                        != 0),
+                ))
+            }),
+            Value::Tensor(t) => exact_mask(None, t.shape(), |k| {
+                if let Some(storage) = t.integer_storage() {
+                    return storage
+                        .value_at(k)
+                        .map(|i| self.integer(&i))
+                        .ok_or_else(|| internal_error("ismissing: invalid integer layout"));
+                }
+                t.numeric_value_at(k)
+                    .map(|x| {
+                        self.float(x.materialize_f64(), t.numeric_dtype() == NumericDType::F64)
+                    })
+                    .ok_or_else(|| internal_error("ismissing: invalid numeric layout"))
+            }),
+            Value::String(s) => Ok(Value::Bool(self.text(s.as_str()))),
+            Value::StringArray(a) => {
+                a.validate_layout().map_err(internal_error)?;
+                exact_mask(None, &a.shape, |k| Ok(self.text(a.data()[k].as_str())))
+            }
+            Value::Object(o) if o.is_class(runmat_types::standard::CATEGORICAL) => {
+                let view = crate::builtins::table::categorical_label_view(o)?;
+                exact_mask(None, view.shape(), |k| {
+                    Ok(self.text(view.observation_label_at(k)?))
+                })
+            }
+            Value::Cell(c) => exact_mask(None, c.shape(), |k| match c.get_column_major(k) {
+                Some(Value::CharArray(a)) => {
+                    if a.data().is_empty() {
+                        return Ok(self.standard || self.text(Some("")));
+                    }
+                    let s = runmat_value::decode_utf16_code_units(a.data())
+                        .map_err(|e| invalid_argument(e.to_string()))?;
+                    Ok(self.text(Some(&s)))
+                }
+                Some(_) => Ok(false),
+                None => Err(internal_error("ismissing: invalid cell layout")),
+            }),
+            _ if self.standard
+                && self.double.is_empty()
+                && self.single.is_empty()
+                && self.integers.is_empty()
+                && self.logical.is_empty()
+                && self.text.is_empty() =>
+            {
+                super::detection::ismissing_value(value)
+            }
+            _ => Err(unsupported_type(
+                "ismissing: unsupported input for custom indicators",
+            )),
+        }
+    }
+}
