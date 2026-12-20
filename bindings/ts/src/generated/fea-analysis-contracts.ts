@@ -43,6 +43,8 @@ export type FeaQualityPolicy = "strict" | "balanced" | "exploratory";
 
 export type FeaPressureVelocityCoupling = "coupled" | "segregated";
 
+export type FeaConvectionLimiter = "smooth_range" | "venkatakrishnan";
+
 export type FeaResultsProbeInterpolation = "shape_functions" | "nodal" | "element_constant" | "integration_point_mean";
 
 export type FeaProgressPhase = "geometry_load" | "region_resolution" | "mesh_prep" | "model_assembly" | "solve" | "postprocess" | "artifact_persistence" | "complete";
@@ -199,6 +201,14 @@ export interface FeaOperationEstimate {
   solveIterations: number | null;
 }
 
+export interface FeaMemoryNotice {
+  code: string;
+  message: string;
+  requiredBytes: number;
+  freeBytes: number;
+  budgetBytes: number;
+}
+
 export interface FeaExecutionCandidate {
   mode: FeaExecutionMode;
   cores: number | null;
@@ -211,6 +221,7 @@ export interface FeaExecutionCandidate {
   estimatedNodeCount: number | null;
   resourceLimit: FeaResourceLimit | null;
   estimatedOperations: FeaOperationEstimate | null;
+  memoryNotice?: FeaMemoryNotice;
 }
 
 export interface FeaExecutionChoices {
@@ -421,6 +432,7 @@ export interface FeaIncompressibleFlowOptions {
 
 export interface FeaCanonicalFluidPolicy {
   pressure_velocity_coupling: FeaPressureVelocityCoupling;
+  convection: FeaConvectionScheme;
   fixed_point_acceleration: FeaAndersonOnePolicy | null;
   maximum_outer_iterations: number;
   maximum_nonorthogonal_iterations: number;
@@ -433,6 +445,18 @@ export interface FeaCanonicalFluidPolicy {
   maximum_resident_bytes: number | null;
   maximum_operator_work: number | null;
   maximum_authority_items: number;
+}
+
+export interface FeaConvectionScheme {
+  limiter: FeaConvectionLimiter;
+  blend_continuation: FeaBlendContinuation | null;
+  limiter_freeze_orders?: number;
+}
+
+export interface FeaBlendContinuation {
+  initial_blend: number;
+  blend_increment: number;
+  stage_residual_reduction: number;
 }
 
 export interface FeaAndersonOnePolicy {

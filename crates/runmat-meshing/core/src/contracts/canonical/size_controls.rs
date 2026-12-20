@@ -129,14 +129,17 @@ pub struct AppliedSizeControl {
 impl MeshingRequest {
     /// Resolves the request's authored size controls against the materialized geometry: each
     /// control's named region must exist with the control's target kind, and becomes one isotropic
-    /// metric contribution per entity. A request without controls is returned unchanged.
+    /// metric contribution per entity. Boundary-layer controls resolve to wall layers on their
+    /// faces (see `boundary_layers`). A request without controls is returned unchanged.
     pub fn resolve_size_controls(
         &self,
         regions: &BTreeMap<String, NamedRegionEntities>,
         topology: &ExactBRepTopology,
     ) -> Result<(Self, Vec<AppliedSizeControl>), MeshingContractError> {
         if self.size_controls.is_empty() {
-            return Ok((self.clone(), Vec::new()));
+            let resolved = self.resolve_boundary_layers(regions)?;
+            resolved.validate()?;
+            return Ok((resolved, Vec::new()));
         }
         let region_of_solid = topology
             .regions
@@ -214,8 +217,8 @@ impl MeshingRequest {
                 scope_entities,
             });
         }
-        let mut resolved = self.clone();
-        resolved.metric = self
+        let mut resolved = self.resolve_boundary_layers(regions)?;
+        resolved.metric = resolved
             .metric
             .intersect_contributions(contributions)
             .map_err(|error| {

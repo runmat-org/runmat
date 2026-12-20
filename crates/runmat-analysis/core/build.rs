@@ -47,8 +47,16 @@ fn space(label: &str) -> &'static str {
 }
 
 fn main() {
-    let ledger = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../../docs/simulation/ledger.json");
+    // docs/simulation/ledger.json is the source. A published package has no workspace, so it
+    // reads the committed copy in `simulation/` (scripts/distribution/sync-analysis-crate-docs.py
+    // refreshes it; the release workflow checks it matches).
+    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let workspace_ledger = manifest_dir.join("../../../docs/simulation/ledger.json");
+    let ledger = if workspace_ledger.is_file() {
+        workspace_ledger
+    } else {
+        manifest_dir.join("simulation/ledger.json")
+    };
     println!("cargo:rerun-if-changed={}", ledger.display());
     let text = fs::read_to_string(&ledger).expect("docs/simulation/ledger.json");
     let ledger: serde_json::Value = serde_json::from_str(&text).expect("ledger.json is JSON");

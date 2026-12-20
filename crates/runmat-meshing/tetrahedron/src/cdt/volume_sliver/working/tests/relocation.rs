@@ -125,3 +125,48 @@ fn protected_and_inverted_relocation_reject_before_mutating_either_owner() {
     assert_eq!(actual, base);
     assert_eq!(actual_quality, reference);
 }
+
+#[test]
+fn coupled_relocation_uses_the_cluster_optimized_beside_the_point_moves() {
+    let (base, provenance) = interior_sliver_fixture();
+    let reference = quality(&base, &provenance);
+    let request = metric();
+    let prepared = PreparedLocalQuality::prepare(&request, &provenance, quality_options()).unwrap();
+    let mut state = WorkingState::new(
+        base.clone(),
+        reference.clone(),
+        quality_options(),
+        &prepared,
+        &[],
+        &NeverCancelled,
+    )
+    .unwrap();
+    let source = state
+        .quality()
+        .worst(QualityObjective::Shape)
+        .unwrap()
+        .clone();
+    let options = DelaunayVolumeSliverOptions::default();
+    let policy = SliverSearchPolicy {
+        options,
+        refinement: crate::cdt::volume_sliver::admission::CandidateRefinementPolicy::AllowForCoupledConvergence,
+        objective: QualityObjective::Shape,
+    };
+    let mut work = crate::cdt::volume_sliver::work::OptimizationWork::new(
+        options.maximum_candidate_evaluations_per_pass,
+        options.cancellation_check_interval,
+        &NeverCancelled,
+    );
+    let before = crate::cdt::volume_sliver::relocation::CLUSTER_REOPTIMIZATIONS.with(|c| c.get());
+    crate::cdt::volume_sliver::relocation::working::candidates(
+        &mut state,
+        &source,
+        &NeverCancelled,
+        &mut work,
+        policy,
+        &[],
+    )
+    .unwrap();
+    let after = crate::cdt::volume_sliver::relocation::CLUSTER_REOPTIMIZATIONS.with(|c| c.get());
+    assert_eq!(after, before, "the cluster optimized ahead must be reused");
+}

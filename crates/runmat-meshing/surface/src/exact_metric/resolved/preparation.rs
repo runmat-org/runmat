@@ -26,9 +26,30 @@ impl ResolvedFaceMetricField {
         Self::prepare(topology, request, Some(control))
     }
 
+    /// [`Self::new_with_control`] holding only the records of `faces`. Each record is the one the
+    /// whole field holds; evaluating any other face reports it unknown. A surface partition
+    /// meshes only its own faces, so it prepares only theirs.
+    pub fn new_for_faces_with_control(
+        topology: &ExactBRepTopology,
+        request: &MetricFieldRequest,
+        faces: &std::collections::BTreeSet<&runmat_geometry_core::PersistentEntityId>,
+        control: &dyn GeometryEvaluationControl,
+    ) -> Result<Self, ExactFaceMetricError> {
+        Self::prepare_faces(topology, request, Some(faces), Some(control))
+    }
+
     fn prepare(
         topology: &ExactBRepTopology,
         request: &MetricFieldRequest,
+        control: Option<&dyn GeometryEvaluationControl>,
+    ) -> Result<Self, ExactFaceMetricError> {
+        Self::prepare_faces(topology, request, None, control)
+    }
+
+    fn prepare_faces(
+        topology: &ExactBRepTopology,
+        request: &MetricFieldRequest,
+        only: Option<&std::collections::BTreeSet<&runmat_geometry_core::PersistentEntityId>>,
         control: Option<&dyn GeometryEvaluationControl>,
     ) -> Result<Self, ExactFaceMetricError> {
         checkpoint(control)?;
@@ -55,6 +76,9 @@ impl ResolvedFaceMetricField {
         let mut by_face = BTreeMap::new();
         for face in &topology.faces {
             checkpoint(control)?;
+            if only.is_some_and(|faces| !faces.contains(&face.id)) {
+                continue;
+            }
             let world_transform = topology.world_transform_for(&face.id).map_err(|error| {
                 ExactFaceMetricError::new(
                     ExactFaceMetricErrorKind::InvalidRequest,

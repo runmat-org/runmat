@@ -293,6 +293,7 @@ impl<'a> FluidTransientBlock<'a> {
                 signals: self.input.signals,
                 excitations: self.input.excitations,
                 policy: self.input.policy,
+                turbulence: None,
             },
             ProjectionSample::TimeSeconds {
                 value: self.schedule.points_s()[end],

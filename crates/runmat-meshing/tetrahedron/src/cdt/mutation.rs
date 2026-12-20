@@ -31,5 +31,5 @@ mod tests;
 pub(in crate::cdt) use storage::{
     MutableTetrahedron, TopologyMutation, TopologyMutationError, TopologyMutationErrorKind,
 };
-pub(in crate::cdt) use trace::{TopologyEdit, TopologyEdits};
+pub(in crate::cdt) use trace::{include_point, Bounds, TopologyEdit, TopologyEdits};
 pub(in crate::cdt) use trial::CavityTrial;

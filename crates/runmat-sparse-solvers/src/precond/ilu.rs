@@ -474,11 +474,13 @@ impl Default for IlutOptions {
 pub struct Ilut<T> {
     n: usize,
     l_ptr: Vec<usize>,
-    l_idx: Vec<usize>,
+    /// Column indices as `u32`: the triangular solves are bound by memory traffic, and
+    /// narrower indices move a quarter less of it per entry.
+    l_idx: Vec<u32>,
     l_val: Vec<T>,
     /// U rows with the diagonal stored first.
     u_ptr: Vec<usize>,
-    u_idx: Vec<usize>,
+    u_idx: Vec<u32>,
     u_val: Vec<T>,
     lower: LevelSchedule,
     upper: LevelSchedule,
@@ -656,15 +658,22 @@ impl<T: Scalar> Ilut<T> {
         }
         let lower = LevelSchedule::build(n, true, |i| &l_idx[l_ptr[i]..l_ptr[i + 1]]);
         let upper = LevelSchedule::build(n, false, |i| &u_idx[u_ptr[i] + 1..u_ptr[i + 1]]);
+        let narrow = |indices: Vec<usize>| {
+            indices
+                .into_iter()
+                .map(u32::try_from)
+                .collect::<Result<Vec<u32>, _>>()
+                .map_err(|_| SolverError::Unsupported("ILUT beyond u32 rows".into()))
+        };
         Ok(Self {
             lower,
             upper,
             n,
             l_ptr,
-            l_idx,
+            l_idx: narrow(l_idx)?,
             l_val,
             u_ptr,
-            u_idx,
+            u_idx: narrow(u_idx)?,
             u_val,
         })
     }
@@ -700,14 +709,14 @@ impl<T: Scalar> Preconditioner<T> for Ilut<T> {
                 self.lower.solve(z, |i, done| {
                     let mut sum = r[i];
                     for e in self.l_ptr[i]..self.l_ptr[i + 1] {
-                        sum -= self.l_val[e] * done.get(self.l_idx[e]);
+                        sum -= self.l_val[e] * done.get(self.l_idx[e] as usize);
                     }
                     sum
                 });
                 self.upper.solve(z, |i, done| {
                     let mut sum = done.get(i);
                     for e in self.u_ptr[i] + 1..self.u_ptr[i + 1] {
-                        sum -= self.u_val[e] * done.get(self.u_idx[e]);
+                        sum -= self.u_val[e] * done.get(self.u_idx[e] as usize);
                     }
                     sum / self.u_val[self.u_ptr[i]]
                 });
@@ -716,14 +725,14 @@ impl<T: Scalar> Preconditioner<T> for Ilut<T> {
             for i in 0..self.n {
                 let mut sum = r[i];
                 for e in self.l_ptr[i]..self.l_ptr[i + 1] {
-                    sum -= self.l_val[e] * z[self.l_idx[e]];
+                    sum -= self.l_val[e] * z[self.l_idx[e] as usize];
                 }
                 z[i] = sum;
             }
             for i in (0..self.n).rev() {
                 let mut sum = z[i];
                 for e in self.u_ptr[i] + 1..self.u_ptr[i + 1] {
-                    sum -= self.u_val[e] * z[self.u_idx[e]];
+                    sum -= self.u_val[e] * z[self.u_idx[e] as usize];
                 }
                 z[i] = sum / self.u_val[self.u_ptr[i]];
             }

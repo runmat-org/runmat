@@ -9,6 +9,7 @@ mod grading;
 mod output;
 mod ranking;
 mod resident;
+mod slots;
 mod trial;
 pub(in crate::cdt) use context::PreparedLocalQuality;
 pub(in crate::cdt) use frontier::QualityCursor;
@@ -33,6 +34,12 @@ pub(in crate::cdt) struct QualityPlan {
     removed: Vec<CellKey>,
     entries: Vec<(CellKey, Entry)>,
     scoped_update: Option<ScopedUpdate>,
+}
+#[cfg(test)]
+impl QualityPlan {
+    pub(in crate::cdt) fn same_records(&self, other: &Self) -> bool {
+        self.removed == other.removed && self.entries == other.entries
+    }
 }
 struct ScopedUpdate {
     work: (usize, usize),
@@ -82,9 +89,14 @@ pub(in crate::cdt) struct WorkingVolumeQuality {
     refinement: Ranking,
     journals: Vec<BTreeMap<CellKey, Option<Arc<Entry>>>>,
     baseline_originals: BTreeMap<CellKey, Option<Arc<Entry>>>,
+    /// Cells new since the comparison target whose record is an all-boundary refinement
+    /// violation; kept by `replace`, so progress checks need not walk the baseline.
+    new_all_boundary_violations: std::collections::BTreeSet<CellKey>,
     comparison_ready: bool,
     repair_floor: Option<u64>,
     last_scoped_update: Option<(usize, usize)>,
+    /// Each live cell's grading dependency by topology slot (see `slots`).
+    grading_slots: Vec<slots::SlotGrading>,
     /// Cells the last scoped update rewrote with an unchanged record (tests only).
     #[cfg(test)]
     last_scoped_identical_writes: usize,
@@ -113,9 +125,11 @@ impl WorkingVolumeQuality {
             refinement: Ranking::default(),
             journals: Vec::new(),
             baseline_originals: BTreeMap::new(),
+            new_all_boundary_violations: std::collections::BTreeSet::new(),
             comparison_ready: false,
             repair_floor: None,
             last_scoped_update: None,
+            grading_slots: Vec::new(),
             #[cfg(test)]
             last_scoped_identical_writes: 0,
         };
@@ -165,6 +179,7 @@ impl WorkingVolumeQuality {
         self.shape.delta.clear();
         self.refinement.delta.clear();
         self.baseline_originals.clear();
+        self.new_all_boundary_violations.clear();
         self.comparison_ready = true;
     }
 
@@ -274,6 +289,11 @@ impl WorkingVolumeQuality {
             .summarize(topology, options, cancellation)
     }
 
+    /// Writes a plan built against this unchanged owner, as the replacement that planned it.
+    pub(in crate::cdt) fn apply_planned(&mut self, plan: QualityPlan) {
+        self.apply_plan(plan);
+    }
+
     fn apply_plan(&mut self, plan: QualityPlan) {
         if let Some(update) = plan.scoped_update {
             self.last_scoped_update = Some(update.work);
@@ -341,14 +361,10 @@ impl WorkingVolumeQuality {
                 });
         }
         creates = creates
-            || self.baseline_originals.iter().any(|(key, original)| {
-                original.is_none()
-                    && !after.contains_key(key)
-                    && self.cells.get(key).is_some_and(|entry| {
-                        entry.quality.boundary_node_count == 4
-                            && entry.quality.requires_refinement()
-                    })
-            });
+            || self
+                .new_all_boundary_violations
+                .iter()
+                .any(|key| !after.contains_key(key));
         Some(PlannedProgress {
             after: delta,
             creates_all_boundary_refinement_violation: creates,
@@ -365,6 +381,7 @@ impl WorkingVolumeQuality {
     fn replace(&mut self, key: CellKey, entry: Option<Entry>) {
         let old = self.cells.remove(&key);
         if let Some(old) = &old {
+            self.unindex_grading(&key, old);
             self.shape.update(
                 old,
                 key,
@@ -411,6 +428,7 @@ impl WorkingVolumeQuality {
                 true,
                 self.comparison_ready,
             );
+            self.index_grading(&key, &entry);
             self.cells.insert(key, entry);
         }
         // Undo represents the difference from each live parent's start, not
@@ -430,6 +448,16 @@ impl WorkingVolumeQuality {
                 .is_some_and(|old| old.as_deref() == self.cells.get(&key))
         {
             self.baseline_originals.remove(&key);
+        }
+        let new_all_boundary_violation = self.comparison_ready
+            && matches!(self.baseline_originals.get(&key), Some(None))
+            && self.cells.get(&key).is_some_and(|entry| {
+                entry.quality.boundary_node_count == 4 && entry.quality.requires_refinement()
+            });
+        if new_all_boundary_violation {
+            self.new_all_boundary_violations.insert(key);
+        } else {
+            self.new_all_boundary_violations.remove(&key);
         }
     }
 

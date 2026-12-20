@@ -9,11 +9,10 @@
 //! the values, with the flux, the viscosity and the time history frozen, so the momentum
 //! block J = A − ∂b/∂u is one assembled operator with exactly the matrix-free action.
 use super::{
-    boundary::FaceBoundary, geometry_ops::*, momentum::MomentumMode, CanonicalFluidError as Error,
-    CanonicalFluidProblem,
+    boundary::FaceBoundary, geometry_ops::*, CanonicalFluidError as Error, CanonicalFluidProblem,
 };
 use crate::{algebra::RealSparseMatrix, topology::FiniteVolumeTopology};
-use runmat_sparse_solvers::csr::CsrRef;
+use runmat_sparse_solvers::csr::{ComponentCsr, ComponentPattern, CsrRef};
 
 /// T[k][j][d] = ∂(∂u_k/∂x_d)/∂u_j(m).
 type GradientTerm = [[V; 3]; 3];
@@ -26,6 +25,9 @@ pub(super) struct MomentumJacobianPattern {
     /// Scalar row offsets of the component-major 3n × 3n operator.
     row_ptr: Vec<usize>,
     col_idx: Vec<usize>,
+    /// Each cell's neighbour list shared by its nine component blocks, detected on the first
+    /// assembled values: products read it instead of a column index per entry.
+    nodes: std::sync::OnceLock<Option<ComponentPattern>>,
 }
 
 impl MomentumJacobianPattern {
@@ -77,7 +79,14 @@ impl MomentumJacobianPattern {
             rows,
             row_ptr,
             col_idx,
+            nodes: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Linear part of each cell's velocity gradient reconstruction
+    /// ([`super::velocity_gradient::linear_terms`]).
+    pub(super) fn gradient_terms(&self) -> &[Vec<(usize, GradientTerm)>] {
+        &self.gradient
     }
 
     /// Sum over cells of their block-row stencil sizes: the scalar operator holds nine
@@ -102,6 +111,96 @@ pub(super) struct MomentumJacobian {
     values: Vec<f64>,
 }
 
+impl MomentumJacobian {
+    /// Add `shift[c]` to the diagonal of cell `c`'s row on every velocity component.
+    pub(super) fn add_diagonal(
+        &mut self,
+        pattern: &MomentumJacobianPattern,
+        shift: &[f64],
+    ) -> Result<(), Error> {
+        for (c, s) in shift.iter().enumerate() {
+            if *s != 0.0 {
+                for k in 0..3 {
+                    self.values[pattern.position(k, c, k, c)?] += s;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Add `other`'s values entry by entry (both on the problem's pattern).
+    pub(super) fn add(&mut self, other: &MomentumJacobian) {
+        for (v, o) in self.values.iter_mut().zip(&other.values) {
+            *v += o;
+        }
+    }
+}
+
+/// Velocity part of the flux Newton term `ρ u_f δq_f` of the convection linearization, on the
+/// momentum pattern: `∂q_f/∂u` of the face flux's interpolated velocity trace, times the
+/// frozen upwind face velocity `u_f`. Added to `J`, it gives the coupled step's momentum block
+/// (its pressure part stays in the matrix-free operator). Velocity and symmetry faces carry a
+/// fixed flux and add nothing.
+pub(super) fn convection_newton(
+    p: &CanonicalFluidProblem<'_>,
+    upwind: &[V],
+) -> Result<MomentumJacobian, Error> {
+    let pattern = &p.momentum_jacobian;
+    let mut values = vec![0.0; pattern.col_idx.len()];
+    let mut derivative: Vec<(usize, V)> = Vec::new();
+    for (i, f) in p.topology.faces.iter().enumerate() {
+        let sources = match (f.neighbor, &p.boundaries[i]) {
+            (Some(other), _) => {
+                let (_, _, w) = face_geometry(p, f)?;
+                [(f.owner, w), (other, 1.0 - w)]
+            }
+            (None, FaceBoundary::PressureOutlet { .. }) => [(f.owner, 1.0), (f.owner, 0.0)],
+            _ => continue,
+        };
+        let force = scale(upwind[i], p.density);
+        if force.iter().all(|v| *v == 0.0) {
+            continue;
+        }
+        let area = f.owner_area_vector_m2;
+        derivative.clear();
+        let mut put = |m: usize, d: V| match derivative.iter_mut().find(|(cell, _)| *cell == m) {
+            Some((_, existing)) => *existing = add(*existing, d),
+            None => derivative.push((m, d)),
+        };
+        for (cell, lambda) in sources {
+            if lambda == 0.0 {
+                continue;
+            }
+            // trace_k = u_k(cell) + Σ_d (∂u_k/∂x_d)(cell) (x_f − x_cell)_d, and q = trace · A.
+            put(cell, scale(area, lambda));
+            let d = sub(f.centroid_m, p.topology.cells[cell].centroid_m);
+            for (m, term) in &pattern.gradient[cell] {
+                put(
+                    *m,
+                    std::array::from_fn(|j| {
+                        lambda * (0..3).map(|k| area[k] * dot(term[k][j], d)).sum::<f64>()
+                    }),
+                );
+            }
+        }
+        for (m, dq) in &derivative {
+            for k in 0..3 {
+                for j in 0..3 {
+                    let v = force[k] * dq[j];
+                    values[pattern.position(k, f.owner, j, *m)?] += v;
+                    if let Some(other) = f.neighbor {
+                        values[pattern.position(k, other, j, *m)?] -= v;
+                    }
+                }
+            }
+        }
+    }
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(Error::Invalid("nonfinite convection Newton block"));
+    }
+    Ok(MomentumJacobian { values })
+}
+
 /// One velocity component's preconditioning operator as an owned n × n CSR matrix.
 pub(super) struct ComponentBlock {
     n: usize,
@@ -113,6 +212,19 @@ pub(super) struct ComponentBlock {
 impl ComponentBlock {
     pub(super) fn view(&self) -> CsrRef<'_, f64> {
         CsrRef::new_unchecked(self.n, self.n, &self.row_ptr, &self.col_idx, &self.values)
+    }
+
+    /// Add `shift[r]` to each row's diagonal entry.
+    pub(super) fn add_diagonal(&mut self, shift: &[f64]) {
+        for (r, s) in shift.iter().enumerate() {
+            if *s == 0.0 {
+                continue;
+            }
+            let row = &self.col_idx[self.row_ptr[r]..self.row_ptr[r + 1]];
+            if let Ok(at) = row.binary_search(&r) {
+                self.values[self.row_ptr[r] + at] += s;
+            }
+        }
     }
 }
 
@@ -165,17 +277,64 @@ impl MomentumJacobian {
         let size = 3 * pattern.rows.len();
         CsrRef::new_unchecked(size, size, &pattern.row_ptr, &pattern.col_idx, &self.values)
     }
+
+    /// The block as an operator whose products read the shared node pattern (bitwise the
+    /// CSR products).
+    pub(super) fn operator<'a>(
+        &'a self,
+        pattern: &'a MomentumJacobianPattern,
+    ) -> MomentumOperator<'a> {
+        let view = self.view(pattern);
+        match pattern
+            .nodes
+            .get_or_init(|| ComponentPattern::detect(view, 3))
+        {
+            Some(nodes) => MomentumOperator::Nodes(nodes.view(view)),
+            None => MomentumOperator::Entries(view),
+        }
+    }
 }
 
-/// Fill J = A − ∂b/∂u at the frozen flux `q`, time history and face viscosity.
-#[allow(clippy::too_many_arguments)]
+/// A momentum block's product: through its node pattern, or entry by entry.
+pub(super) enum MomentumOperator<'a> {
+    Nodes(ComponentCsr<'a, f64>),
+    Entries(CsrRef<'a, f64>),
+}
+
+impl MomentumOperator<'_> {
+    pub(super) fn spmv(&self, x: &[f64], y: &mut [f64]) {
+        match self {
+            Self::Nodes(a) => a.spmv(x, y),
+            Self::Entries(a) => a.spmv(x, y),
+        }
+    }
+}
+
+impl runmat_sparse_solvers::LinearOperator<f64> for MomentumOperator<'_> {
+    fn nrows(&self) -> usize {
+        match self {
+            Self::Nodes(a) => a.matrix().nrows(),
+            Self::Entries(a) => a.nrows(),
+        }
+    }
+    fn ncols(&self) -> usize {
+        self.nrows()
+    }
+    fn apply(&self, x: &[f64], y: &mut [f64]) -> runmat_sparse_solvers::SolverResult<()> {
+        self.spmv(x, y);
+        Ok(())
+    }
+}
+
+/// Fill J = A − ∂b/∂u at the frozen flux `q`, time history and face viscosity. The convection
+/// trace holds the limiter factors `convection_factors` frozen ([`super::limiter`]).
 pub(super) fn assemble(
     p: &CanonicalFluidProblem<'_>,
     matrix: &RealSparseMatrix,
     q: &[f64],
-    mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
     viscosity_gradients: &[[V; 3]],
+    convection_factors: &[V],
 ) -> Result<MomentumJacobian, Error> {
     let pattern = &p.momentum_jacobian;
     let mut values = vec![0.0; pattern.col_idx.len()];
@@ -229,7 +388,7 @@ pub(super) fn assemble(
             } else {
                 viscosity_gradients[f.owner]
             };
-            face_viscosity(p, &g)
+            face_viscosity(p, i, &g)
         };
         let area = f.owner_area_vector_m2;
         // Face gradient = Σ λ · (cell gradient), λ = w and 1 − w on an interior face.
@@ -267,8 +426,9 @@ pub(super) fn assemble(
                 add_block(*m, block);
             }
         }
-        // Advection: the correction subtracts the linear-upwind remainder (or, for a trial
-        // outlet backflow, the full owner trace times the mass flux).
+        // Advection: the correction subtracts the linear-upwind remainder. Inflow through a
+        // pressure outlet carries the outlet's inflow velocity, a function of the face flux
+        // alone (`boundary::outlet`), so its remainder adds no velocity block.
         let transported = q[i] - time.map_or(0.0, |t| t.mesh_flux(i));
         let mass_flux = p.density * transported;
         let backflow =
@@ -278,22 +438,14 @@ pub(super) fn assemble(
             for (m, term) in &p.momentum_jacobian.gradient[cell] {
                 add_block(
                     *m,
-                    std::array::from_fn(|k| std::array::from_fn(|j| -factor * dot(term[k][j], d))),
+                    std::array::from_fn(|k| {
+                        let phi = convection_factors[cell][k];
+                        std::array::from_fn(|j| -factor * phi * dot(term[k][j], d))
+                    }),
                 );
             }
         };
-        if backflow {
-            if mode == MomentumMode::Original {
-                return Err(Error::Unsupported("pressure outlet backflow"));
-            }
-            add_block(
-                f.owner,
-                std::array::from_fn(|k| {
-                    std::array::from_fn(|j| -mass_flux * f64::from(u8::from(k == j)))
-                }),
-            );
-            trace(f.owner, mass_flux, &mut add_block);
-        } else {
+        if !backflow {
             let velocity_face =
                 f.neighbor.is_none() && matches!(p.boundaries[i], FaceBoundary::Velocity { .. });
             if velocity_face {

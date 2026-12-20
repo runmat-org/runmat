@@ -42,8 +42,6 @@ pub struct LocatedMetricSource {
     pub samples: Vec<LocatedMetricSample>,
 }
 
-pub(super) const MAXIMUM_LOCATED_SOURCES: usize = 1_000_000;
-
 impl LocatedMetricSource {
     pub fn validate(&self) -> Result<(), MetricContractError> {
         self.metric.validate()?;
@@ -79,13 +77,11 @@ impl LocatedMetricSource {
     }
 }
 
+/// The number of located sources has no fixed ceiling. The edge-gap producer charges each
+/// source to the run's admitted allocation budget as it emits it, the face-gap producer emits at
+/// most one per face boundary loop edge, and a decoded request is bounded by its decoder's byte
+/// limits.
 pub(super) fn validate_located(sources: &[LocatedMetricSource]) -> Result<(), MetricContractError> {
-    if sources.len() > MAXIMUM_LOCATED_SOURCES {
-        return Err(MetricContractError::invalid(
-            "located metric sources",
-            "must contain at most 1000000 entries",
-        ));
-    }
     for source in sources {
         source.validate()?;
     }

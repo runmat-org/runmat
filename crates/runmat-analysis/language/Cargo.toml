@@ -1,12 +1,16 @@
 [package]
 name = "runmat-analysis-language"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
-description = "Typed FEA source-to-domain compiler for RunMat"
-homepage = "https://runmat.com"
+description = "Compiler from typed .fea study source to the RunPhysics finite element analysis model"
+readme = "README.md"
+homepage = "https://runphysics.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-analysis-language"
+keywords = ["fea", "compiler", "finite-element", "simulation", "runmat"]
+categories = ["compilers", "science", "simulation"]
 
 [dependencies]
 runmat-analysis-core = { workspace = true }

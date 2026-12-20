@@ -130,8 +130,37 @@ pub struct DelaunayVolumeQualityOptions {
     pub maximum_metric_edge_length: f64,
     pub maximum_radius_edge_ratio: f64,
     pub minimum_metric_scaled_jacobian: f64,
+    /// Smallest Euclidean dihedral angle, in degrees, shape repair accepts in a tetrahedron.
+    ///
+    /// The scaled Jacobian floor above is measured under the sizing metric, so where the metric
+    /// is anisotropic (proximity sizing across a thin gap) a tetrahedron that is flat in space
+    /// passes it. A finite-volume solve reads Euclidean geometry: a near-zero dihedral angle
+    /// gives a sliver cell, a tiny volume and a face whose normal is nearly perpendicular to the
+    /// line joining the neighbouring cell centroids. This floor makes such a cell a shape defect
+    /// for every analysis. A dihedral angle along an edge where both adjacent faces of the cell
+    /// are published surface facets is fixed by the surface mesh and is not counted. Zero
+    /// disables the criterion.
+    #[serde(default = "default_minimum_dihedral_degrees")]
+    pub minimum_dihedral_degrees: f64,
+    /// Largest face non-orthogonality, in degrees, that the finished mesh is repaired towards
+    /// (`runmat_meshing_core::face_non_orthogonality_degrees`): after shape convergence, interior
+    /// vertices of faces over the cap are relocated while every shape bound above still holds.
+    /// The cap is a repair target, not an admission bound; faces the repair cannot bring under
+    /// it stay and are reported. `None` skips the repair and leaves the mesh unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_non_orthogonality_degrees: Option<f64>,
     pub cancellation_check_interval: u64,
     pub provenance: DelaunayVolumeProvenanceOptions,
+}
+
+/// The default dihedral floor. With an isotropic metric the scaled Jacobian floor of 0.1 (scaled
+/// so a regular tetrahedron has 1) already bounds every dihedral angle below by about 4.1
+/// degrees: a corner's unnormalized Jacobian is at most the sine of each dihedral angle along its
+/// edges, so sin(theta) >= 0.1 / sqrt(2). Five degrees keeps that bound for anisotropic sizing
+/// and raises it slightly, the lower end of the usual finite-volume floor.
+pub const DEFAULT_MINIMUM_DIHEDRAL_DEGREES: f64 = 5.0;
+fn default_minimum_dihedral_degrees() -> f64 {
+    DEFAULT_MINIMUM_DIHEDRAL_DEGREES
 }
 
 impl Default for DelaunayVolumeQualityOptions {
@@ -142,6 +171,8 @@ impl Default for DelaunayVolumeQualityOptions {
             maximum_metric_edge_length: 1.0,
             maximum_radius_edge_ratio: 2.0,
             minimum_metric_scaled_jacobian: 0.1,
+            minimum_dihedral_degrees: DEFAULT_MINIMUM_DIHEDRAL_DEGREES,
+            maximum_non_orthogonality_degrees: None,
             cancellation_check_interval: 1_024,
             provenance: DelaunayVolumeProvenanceOptions::default(),
         }
@@ -371,6 +402,73 @@ fn protected_edge_mask(tetrahedron: [StableDigest; 4], protected: &ProtectedFace
     mask
 }
 
+/// Bit `k` set when the face opposite corner `k` is a protected facet.
+fn protected_face_mask(tetrahedron: [StableDigest; 4], protected: &ProtectedFacets) -> u8 {
+    let mut mask = 0;
+    for opposite in 0..4 {
+        let mut facet = [StableDigest::ZERO; 3];
+        let mut cursor = 0;
+        for (index, identity) in tetrahedron.iter().copied().enumerate() {
+            if index != opposite {
+                facet[cursor] = identity;
+                cursor += 1;
+            }
+        }
+        facet.sort_unstable();
+        if protected.facets.contains(&facet) {
+            mask |= 1 << opposite;
+        }
+    }
+    mask
+}
+
+/// Smallest Euclidean dihedral angle of a tetrahedron in degrees, over the edges that do not
+/// join two faces in `protected_faces` (bit `k`: the face opposite corner `k`). The dihedral
+/// angle along the edge shared by the faces opposite corners `k` and `l` is the angle between
+/// their inward normals' supplement. 90 when every edge is excluded; zero when degenerate.
+pub(in crate::cdt) fn euclidean_minimum_dihedral_degrees(
+    points: [[f64; 3]; 4],
+    protected_faces: u8,
+) -> f64 {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut normals = [[0.0; 3]; 4];
+    for (opposite, normal) in normals.iter_mut().enumerate() {
+        let face = [(opposite + 1) % 4, (opposite + 2) % 4, (opposite + 3) % 4];
+        let u = sub(points[face[1]], points[face[0]]);
+        let v = sub(points[face[2]], points[face[0]]);
+        let mut n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        // Outward: away from the opposite corner.
+        if dot(n, sub(points[opposite], points[face[0]])) > 0.0 {
+            n = n.map(|value| -value);
+        }
+        let length = dot(n, n).sqrt();
+        if !(length > 0.0 && length.is_finite()) {
+            return 0.0;
+        }
+        *normal = n.map(|value| value / length);
+    }
+    // The interior dihedral angle is pi minus the angle between outward normals, so the
+    // smallest angle has the largest cosine -n_k . n_l.
+    let mut largest_cosine = f64::NEG_INFINITY;
+    for left in 0..4 {
+        for right in left + 1..4 {
+            if protected_faces & (1 << left) != 0 && protected_faces & (1 << right) != 0 {
+                continue;
+            }
+            largest_cosine = largest_cosine.max(-dot(normals[left], normals[right]));
+        }
+    }
+    if largest_cosine == f64::NEG_INFINITY {
+        return 90.0;
+    }
+    largest_cosine.clamp(-1.0, 1.0).acos().to_degrees()
+}
+
 fn protected_facet_count(tetrahedron: [StableDigest; 4], protected: &ProtectedFacets) -> u8 {
     let protected_facets = &protected.facets;
     (0..4)
@@ -479,11 +577,17 @@ fn validate_options(
         || !options.minimum_metric_scaled_jacobian.is_finite()
         || options.minimum_metric_scaled_jacobian <= 0.0
         || options.minimum_metric_scaled_jacobian > 1.0
+        || !options.minimum_dihedral_degrees.is_finite()
+        || options.minimum_dihedral_degrees < 0.0
+        || options.minimum_dihedral_degrees >= 70.0
+        || options
+            .maximum_non_orthogonality_degrees
+            .is_some_and(|cap| !(cap.is_finite() && (45.0..90.0).contains(&cap)))
     {
         return Err(error(
             DelaunayVolumeQualityErrorKind::InvalidOptions,
             None,
-            "inventory limits and cancellation interval must be nonzero; upper quality bounds must be finite and positive; minimum scaled Jacobian must be finite and in (0, 1]",
+            "inventory limits and cancellation interval must be nonzero; upper quality bounds must be finite and positive; minimum scaled Jacobian must be finite and in (0, 1]; minimum dihedral angle must be finite and in [0, 70) degrees; a non-orthogonality cap must be in [45, 90) degrees",
         ));
     }
     Ok(())

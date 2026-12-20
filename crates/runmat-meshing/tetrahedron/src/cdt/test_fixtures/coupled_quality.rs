@@ -141,6 +141,7 @@ pub(in crate::cdt) fn metric(
     scoped: bool,
 ) -> MetricFieldRequest {
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

@@ -20,6 +20,7 @@ pub use index::{
     BoundaryPairingError, BoundaryPairingPolicy, BoundarySurfaceIndex, BoundarySurfaceMatch,
 };
 mod chord;
+pub(crate) use chord::closest as closest_point_on_triangle;
 mod search;
 mod snapshot;
 

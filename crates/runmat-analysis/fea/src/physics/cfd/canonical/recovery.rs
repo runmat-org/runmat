@@ -103,6 +103,10 @@ pub(super) fn recover_with_time(
     }
     p.pressure_reference_plan
         .validate(p, original.pressure_fluctuation_pa.canonical_values())?;
+    let _frozen = match &original.convection_factors {
+        Some(factors) => Some(hold_frozen_factors(p, original, factors, time.is_some())?),
+        None => None,
+    };
     let r = evaluate_with_time(
         p,
         original.velocity_m_per_s.canonical_values(),
@@ -117,6 +121,41 @@ pub(super) fn recover_with_time(
         return Err(Error::Invalid("retained residual summary substitution"));
     }
     Ok(r)
+}
+
+/// Admits a result's frozen convection factors ([`super::ConvectionScheme::limiter_freeze_orders`]) and holds
+/// them for the evaluation: only a steady solve freezes, every factor lies in [0, 1] (γ = 1),
+/// and none differs from the limiter's own factor at the accepted velocity by more than
+/// [`super::limiter::FROZEN_DEVIATION`].
+fn hold_frozen_factors<'a>(
+    p: &'a CanonicalFluidProblem<'_>,
+    original: &CanonicalFluidResult,
+    factors: &[V],
+    timed: bool,
+) -> Result<super::convection_scheme::FreezeGuard<'a>, Error> {
+    if timed
+        || factors.len() != p.topology.cells.len()
+        || factors
+            .iter()
+            .flatten()
+            .any(|f| !f.is_finite() || !(0.0..=1.0).contains(f))
+    {
+        return Err(Error::Invalid("retained convection factors"));
+    }
+    let u = original.velocity_m_per_s.canonical_values();
+    let live = super::limiter::convection(p, u, &velocity_gradients(p, u)?)?.factors;
+    let deviation = live
+        .iter()
+        .flatten()
+        .zip(factors.iter().flatten())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f64, f64::max);
+    if deviation > super::limiter::FROZEN_DEVIATION {
+        return Err(Error::Invalid(
+            "retained convection factors far from the limiter",
+        ));
+    }
+    Ok(p.convection_blend.freeze(factors.to_vec()))
 }
 
 #[cfg(test)]
@@ -148,6 +187,8 @@ pub(super) fn evaluate_with_time(
     {
         return Err(Error::Invalid("retained field shape/value"));
     }
+    // The outlet law is evaluated at the flux under test, as the solver evaluated it.
+    p.outlet_inflow_pressure.bind(p, q);
     let m = momentum::assemble_with_time(
         p,
         u,

@@ -19,6 +19,15 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         ("p95_corner_aspect_ratio", double_scalar()),
         ("minimum_corner_volume_m3", double_scalar()),
         ("total_corner_volume_m3", double_scalar()),
+        ("maximum_non_orthogonality_degrees", double_scalar()),
+        ("p99_non_orthogonality_degrees", double_scalar()),
+        ("p999_non_orthogonality_degrees", double_scalar()),
+        ("faces_over_70_degrees_non_orthogonality", double_scalar()),
+        (
+            "maximum_boundary_non_orthogonality_degrees",
+            double_scalar(),
+        ),
+        ("p99_boundary_non_orthogonality_degrees", double_scalar()),
     ]);
     infer_inspection(request, entry, "QUALITY", output)
 }
@@ -47,13 +56,14 @@ const DOCUMENTATION: BuiltinDocumentation = documentation(MeshingDocumentation {
             paragraphs: &[
                 "`element_ids` is an E-by-1 `uint64` column, and `corner_scaled_jacobian`, `corner_aspect_ratio`, and `corner_volume_m3` are E-by-1 `double` columns aligned with it. Each value is computed from the element's four corner nodes. The scaled Jacobian lies in `[-1, 1]`; 1 is a regular tetrahedron and values near 0 are nearly flat. The edge aspect ratio is 1 for a regular tetrahedron and grows as elements degrade. Volume is in cubic meters.",
                 "Summary fields are `minimum_corner_scaled_jacobian`, `mean_corner_scaled_jacobian`, `p05_corner_scaled_jacobian`, `maximum_corner_aspect_ratio`, `mean_corner_aspect_ratio`, `p95_corner_aspect_ratio`, `minimum_corner_volume_m3`, and `total_corner_volume_m3`, plus `element_order`. Percentiles use the nearest rank `round((E - 1) * q)` of the sorted values.",
+                "Face non-orthogonality fields describe the mesh as a finite-volume flow solve reads it. For an interior face the angle is between the face normal and the line joining the two cell centroids; for a boundary face it is between the outward normal and the line from the cell centroid to the face centroid. Zero is an orthogonal face. `maximum_non_orthogonality_degrees`, `p99_non_orthogonality_degrees` and `p999_non_orthogonality_degrees` summarize interior faces, `faces_over_70_degrees_non_orthogonality` counts interior faces above 70 degrees, and `maximum_boundary_non_orthogonality_degrees` and `p99_boundary_non_orthogonality_degrees` summarize boundary faces. These percentiles use the nearest rank `ceil(F * q)` of the F sorted face angles.",
                 "For Tet4 the corner measures describe the element itself. For Tet10 they describe the straight-sided corner tetrahedron; certified curved Jacobians and achieved high-order geometry checks are in `meshing.evidence`. A mesh with no volume elements is rejected.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Use in a study",
             paragraphs: &[
-                "Check quality before a solve: a low minimum or 5th-percentile scaled Jacobian or a high 95th-percentile aspect ratio points to elements that can degrade stress accuracy. Compare `total_corner_volume_m3` with the CAD volume to confirm that the mesh fills the part. Compare quality together with evidence and solver convergence, not element counts alone, when assessing two meshes.",
+                "Check quality before a solve: a low minimum or 5th-percentile scaled Jacobian or a high 95th-percentile aspect ratio points to elements that can degrade stress accuracy. Before a flow solve, check `maximum_non_orthogonality_degrees` and `p99_non_orthogonality_degrees`: faces above about 70 degrees need non-orthogonal correction and slow or stall pressure convergence. Compare `total_corner_volume_m3` with the CAD volume to confirm that the mesh fills the part. Compare quality together with evidence and solver convergence, not element counts alone, when assessing two meshes.",
             ],
         },
         BuiltinDocumentationSection {

@@ -1,12 +1,16 @@
 [package]
 name = "runmat-process-host"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
 description = "Native child-process lifecycle and local IPC primitives for RunMat"
-homepage = "https://runmat.com"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-process-host"
+keywords = ["runmat", "process", "ipc", "subprocess", "shared-memory"]
+categories = ["os", "concurrency"]
 
 [features]
 desktop-portal = ["dep:futures", "dep:uuid", "dep:zbus"]

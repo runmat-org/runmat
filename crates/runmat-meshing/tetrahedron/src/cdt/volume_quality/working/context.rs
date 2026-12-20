@@ -3,6 +3,15 @@
 use super::*;
 use runmat_meshing_size::metric::{ResolvedMetricEvaluation, ResolvedMetricField};
 
+/// A cell prepared for evaluation: its key, metric entities, raw metric and geometry key.
+pub(super) struct PendingCell {
+    pub(super) key: CellKey,
+    pub(super) entities: Vec<PersistentEntityId>,
+    pub(super) raw: ResolvedMetricEvaluation,
+    pub(super) raw_length: f64,
+    pub(super) geometry: [[u64; 3]; 4],
+}
+
 pub(in crate::cdt) struct PreparedLocalQuality<'a> {
     request: &'a MetricFieldRequest,
     #[cfg(test)]
@@ -100,6 +109,28 @@ impl<'a> PreparedLocalQuality<'a> {
         topology: &(impl VolumeTopologyRead + ?Sized),
         index: u32,
     ) -> Result<Entry, DelaunayVolumeQualityError> {
+        let pending = self.prepare_cell(topology, index)?;
+        let quality = self.evaluate_metric(topology, index, pending.entities, pending.raw)?;
+        let grading = self.metric.is_none().then_some(super::grading::Dependency {
+            slot: index,
+            neighbors: topology.cell(index).neighbors,
+            raw_length: pending.raw_length,
+            cap: pending.raw_length,
+        });
+        Ok(Entry {
+            quality,
+            geometry: pending.geometry,
+            grading,
+        })
+    }
+
+    /// A cell's raw metric and identity, everything [`Self::evaluate`] reads before the shape
+    /// evaluation. Scoped grading evaluates a created cell once, under its final cap.
+    pub(super) fn prepare_cell(
+        &self,
+        topology: &(impl VolumeTopologyRead + ?Sized),
+        index: u32,
+    ) -> Result<PendingCell, DelaunayVolumeQualityError> {
         #[cfg(test)]
         self.cell_evaluations
             .set(self.cell_evaluations.get().saturating_add(1));
@@ -115,28 +146,23 @@ impl<'a> PreparedLocalQuality<'a> {
         let identities = nodes.map(|node| node.identity);
         let context = crate::cdt::volume_provenance::derive_metric_context_for_corners(
             identities,
-            region_id.clone(),
+            region_id,
             self.provenance,
         );
-        let metric = self.resolve_raw(&context.incident_entity_ids)?;
-        let raw_length = metric
+        let raw = self.resolve_raw(&context.incident_entity_ids)?;
+        let raw_length = raw
             .metric
             .conservative_minimum_length_m()
             .map_err(metric_error)?;
-        let quality = self.evaluate_metric(topology, index, context.incident_entity_ids, metric)?;
         let mut geometry =
             nodes.map(|node| node.coordinates_m.canonical_value().map(ordered_float_key));
         geometry.sort_unstable();
-        let grading = self.metric.is_none().then_some(super::grading::Dependency {
-            slot: index,
-            neighbors: cell.neighbors,
+        Ok(PendingCell {
+            key: cell_key(identities),
+            entities: context.incident_entity_ids,
+            raw,
             raw_length,
-            cap: raw_length,
-        });
-        Ok(Entry {
-            quality,
             geometry,
-            grading,
         })
     }
 
@@ -238,6 +264,10 @@ impl<'a> PreparedLocalQuality<'a> {
                     identities,
                     &self.protected_facets,
                 ),
+                protected_faces: super::super::protected_face_mask(
+                    identities,
+                    &self.protected_facets,
+                ),
             },
             self.options,
         )
@@ -254,6 +284,46 @@ impl<'a> PreparedLocalQuality<'a> {
         let plan = self.plan_quality(owner, removed, created, topology, cancellation)?;
         owner.apply_plan(plan);
         Ok(())
+    }
+
+    /// Whether a cell of `created` has a refinement violation ratio above `ceiling`, read before
+    /// the grading-cap closure. The ratio is the larger of the size ratio, which reads node sizes,
+    /// and the radius-edge ratio under the cell's metric. A grading cap multiplies that metric by
+    /// a positive scalar, which leaves the radius-edge ratio unchanged up to rounding, so the
+    /// record [`Self::plan_quality`] writes exceeds the ceiling as well. Callers keep a margin far
+    /// above that rounding. `topology` is the topology after the change.
+    pub(in crate::cdt) fn refinement_exceeds(
+        &self,
+        topology: &(impl VolumeTopologyRead + ?Sized),
+        created: &[u32],
+        ceiling: f64,
+        cancellation: &dyn MeshingCancellationSignal,
+    ) -> Result<bool, DelaunayVolumeQualityError> {
+        for (position, &slot) in created.iter().enumerate() {
+            checkpoint(position as u64, self.options, cancellation)?;
+            let cell = topology.cell(slot);
+            let region_id = cell.region_id.clone().ok_or_else(|| {
+                error(
+                    DelaunayVolumeQualityErrorKind::InvalidTopology,
+                    Some(slot as usize),
+                    "every working cell must have one assigned region",
+                )
+            })?;
+            let identities = cell
+                .vertex_indices
+                .map(|vertex| topology.node(vertex).identity);
+            let context = crate::cdt::volume_provenance::derive_metric_context_for_corners(
+                identities,
+                region_id,
+                self.provenance,
+            );
+            let raw = self.resolve_raw(&context.incident_entity_ids)?;
+            let quality = self.evaluate_metric(topology, slot, context.incident_entity_ids, raw)?;
+            if quality.refinement_violation_ratio > ceiling {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Every record [`Self::replace_quality`] would write for the same arguments, built without

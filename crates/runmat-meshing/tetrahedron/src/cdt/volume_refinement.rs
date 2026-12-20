@@ -16,6 +16,7 @@ pub(in crate::cdt) mod context;
 mod insertion;
 pub(in crate::cdt) mod iteration;
 mod metric_circumcenter;
+mod rejection_memo;
 mod validation;
 mod work;
 pub(in crate::cdt) mod working;

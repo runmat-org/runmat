@@ -1,5 +1,6 @@
 mod connected;
 mod cube;
+mod extruded;
 mod layered;
 mod solver_mesh;
 
@@ -7,6 +8,7 @@ pub use cube::{
     elevate_planar_tet4_fixture, quadratic_slab_bar_mesh, quadratic_slab_mesh, slab_bar_mesh,
     slab_mesh,
 };
+pub use extruded::{extruded_mesh, geometric_spacing, grid_section, pipe_section, PlanarSection};
 pub use layered::layered_box_mesh;
 
 pub use connected::{

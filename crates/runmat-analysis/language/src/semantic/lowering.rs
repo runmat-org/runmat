@@ -42,7 +42,7 @@ pub(super) fn lower_products<
     let geometries =
         super::lower_geometry_definitions(bound, declarations, &geometry_inspections, diagnostics);
     let materials = super::lower_materials(bound, declarations, &geometry_inspections, diagnostics);
-    let meshes = super::lower_mesh_definitions(bound, declarations, &geometries, diagnostics);
+    let mut meshes = super::lower_mesh_definitions(bound, declarations, &geometries, diagnostics);
     let models = super::lower_models(bound, declarations, diagnostics);
     let execution_policies =
         super::execution_policy::lower_execution_policies(catalog, declarations, diagnostics);
@@ -54,6 +54,7 @@ pub(super) fn lower_products<
         &meshes,
         diagnostics,
     );
+    super::mesh::cap_flow_mesh_non_orthogonality(&mut meshes, &studies);
     let sweeps = super::lower_sweeps(bound, declarations, &studies, diagnostics);
     let execution_bindings = super::execution_binding::bind_execution_policies(
         bound,

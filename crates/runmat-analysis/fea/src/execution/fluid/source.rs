@@ -287,6 +287,7 @@ impl PreparedFluidSource {
             signals: &model.signals,
             excitations: &self.excitations,
             policy,
+            turbulence: None,
         }
     }
 }
@@ -316,12 +317,10 @@ impl PreparedFluidSource {
             }
             _ => crate::excitation::ProjectionSample::Static,
         };
-        let problem = CanonicalFluidProblem::prepare_shared(
-            self.input(&workload.model, workload.policy),
-            sample,
-            &self.plans,
-        )
-        .map_err(invalid)?;
+        let mut input = self.input(&workload.model, workload.policy);
+        input.turbulence = workload.turbulence();
+        let problem =
+            CanonicalFluidProblem::prepare_shared(input, sample, &self.plans).map_err(invalid)?;
         require_bytes(
             self.resident_with(problem.reservation().resident_bytes_upper_bound)?,
             workload.resident_ceiling()?,

@@ -1,9 +1,15 @@
 [package]
 name = "runmat-node-agent"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 license-file = "../../LICENSE.md"
-description = "RunMat remote execution node service"
+description = "Execution node agent that joins a machine to a RunMat cluster and runs it as an OS service"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
+repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-node-agent"
+keywords = ["runmat", "cluster", "node-agent", "remote-execution", "service"]
+categories = ["concurrency", "network-programming"]
 
 [dependencies]
 anyhow = { workspace = true }

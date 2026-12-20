@@ -15,6 +15,7 @@ use super::*;
 
 fn request(order: ElementOrder) -> MeshingRequest {
     MeshingRequest {
+        boundary_layers: Vec::new(),
         schema_version: MESHING_REQUEST_SCHEMA_VERSION,
         element_order: order,
         dimension: runmat_meshing_core::MeshDimension::Solid,
@@ -36,6 +37,7 @@ fn request(order: ElementOrder) -> MeshingRequest {
             maximum_healing_displacement_m: runmat_types::physical::Length::new(1.0e-6),
         },
         metric: MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -62,6 +64,7 @@ fn request(order: ElementOrder) -> MeshingRequest {
                 maximum_radius_edge_ratio: 10.0,
                 minimum_scaled_jacobian: 0.01,
                 maximum_metric_edge_length: 2.0,
+                maximum_non_orthogonality_degrees: None,
             },
         },
         limits: MeshingSizeLimits {

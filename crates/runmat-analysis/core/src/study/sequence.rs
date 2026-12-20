@@ -119,6 +119,15 @@ pub enum ProcedureSettings {
     StructuralModalBasis(StructuralModalBasisSettings),
     /// Enrichment of the reduced space a modal-reduced frequency sweep solves in.
     StructuralModalFrequency(StructuralModalFrequencySettings),
+    /// A fluid step's turbulence closure (laminar when the step has no settings).
+    Fluid(FluidSettings),
+}
+
+/// Physics settings of a fluid step.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FluidSettings {
+    pub turbulence: Option<crate::FluidTurbulence>,
 }
 
 /// A modal extraction's eigensolver and its inertia residual-vector directions (modal_solver.rs).
@@ -186,6 +195,14 @@ impl ProcedureStep {
         match self.settings {
             ProcedureSettings::StructuralModalFrequency(settings) => settings.static_correction,
             _ => ModalStaticCorrection::None,
+        }
+    }
+
+    /// Turbulence closure of a fluid step; `None` is laminar flow.
+    pub fn fluid_turbulence(&self) -> Option<crate::FluidTurbulence> {
+        match self.settings {
+            ProcedureSettings::Fluid(settings) => settings.turbulence,
+            _ => None,
         }
     }
 

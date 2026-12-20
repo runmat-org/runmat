@@ -25,6 +25,8 @@ struct IndependentTetrahedronQuality {
     protected_facet_count: u8,
     /// Longest metric edge not on a protected facet: the size criterion's measure.
     refinement_metric_edge_length: f64,
+    /// The Euclidean dihedral floor's violation ratio (zero when the floor is off).
+    dihedral_violation_ratio: f64,
     values: [f64; 7],
 }
 
@@ -62,6 +64,7 @@ pub fn validate_delaunay_volume_quality(
         None::<(f64, [[u64; 3]; 4], [runmat_meshing_core::StableDigest; 4])>;
     let mut reported_refinement_value = None;
     let mut reported_optimization_jacobian = None;
+    let mut reported_optimization_value = None;
     let boundary_nodes = provenance
         .facets
         .iter()
@@ -133,6 +136,17 @@ pub fn validate_delaunay_volume_quality(
             saturated_ratio(radius_edge_ratio, options.maximum_radius_edge_ratio);
         let jacobian_violation_ratio =
             saturated_ratio(options.minimum_metric_scaled_jacobian, scaled_jacobian);
+        let dihedral_violation_ratio = if options.minimum_dihedral_degrees > 0.0 {
+            saturated_ratio(
+                options.minimum_dihedral_degrees,
+                super::euclidean_minimum_dihedral_degrees(
+                    points,
+                    super::protected_face_mask(identities, &protected_facets),
+                ),
+            )
+        } else {
+            0.0
+        };
         let violation_ratio = size_violation_ratio.max(
             if super::evaluation::radius_edge_is_refinement_owned(boundary_node_count) {
                 radius_edge_violation_ratio
@@ -140,7 +154,7 @@ pub fn validate_delaunay_volume_quality(
                 0.0
             },
         );
-        let optimization_violation_ratio = jacobian_violation_ratio;
+        let optimization_violation_ratio = jacobian_violation_ratio.max(dihedral_violation_ratio);
         let independent = IndependentTetrahedronQuality {
             identities,
             region_id,
@@ -153,6 +167,7 @@ pub fn validate_delaunay_volume_quality(
             boundary_node_count,
             protected_facet_count,
             refinement_metric_edge_length,
+            dihedral_violation_ratio,
             values: [
                 minimum_edge,
                 local_maximum_edge,
@@ -169,6 +184,7 @@ pub fn validate_delaunay_volume_quality(
         }
         if quality.worst_optimization_tetrahedron == Some(identities) {
             reported_optimization_jacobian = Some(scaled_jacobian);
+            reported_optimization_value = Some(optimization_violation_ratio);
         }
         if observed.requires_refinement() {
             let candidate = (
@@ -249,13 +265,20 @@ pub fn validate_delaunay_volume_quality(
         )
         || quality.worst_optimization_tetrahedron
             != observed_worst_optimization.map(|(_, _, identity)| identity)
-        || !comparison::reported_shape_extremum_matches(
+        // The worst shape defect is the smallest Jacobian, or, under the dihedral floor, the
+        // cell whose violation ratio is independently maximal.
+        || !(comparison::reported_shape_extremum_matches(
             quality.worst_optimization_tetrahedron,
             worst_optimization,
             reported_optimization_jacobian,
             minimum_scaled_jacobian,
             options.minimum_metric_scaled_jacobian,
-        )
+        ) || options.minimum_dihedral_degrees > 0.0
+            && reported_worst_is_independently_maximal(
+                quality.worst_optimization_tetrahedron,
+                worst_optimization,
+                reported_optimization_value,
+            ))
         || !approximately_equal(quality.maximum_metric_edge_length, maximum_edge)
         || !(if independent_shape_admissible {
             approximately_equal(quality.maximum_radius_edge_ratio, maximum_ratio)
@@ -406,7 +429,8 @@ fn validate_tetrahedron(
             0.0
         },
     );
-    let observed_optimization_violation = jacobian_violation;
+    let observed_optimization_violation =
+        jacobian_violation.max(independent.dihedral_violation_ratio);
     if !approximately_equal(observed.refinement_violation_ratio, observed_violation) {
         return Err(invalid(
             Some(index),

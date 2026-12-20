@@ -2,6 +2,7 @@ mod record_set;
 mod storage;
 pub use record_set::{
     decode_exact_face_partition_records, decode_exact_face_partition_records_admitted,
+    decode_exact_face_partition_records_admitted_with_boundary,
     decode_exact_face_partition_records_with_cancellation, encode_exact_face_partition_completion,
     profile_exact_face_partition_completion, EXACT_FACE_PARTITION_RECORD_SET_SCHEMA_VERSION,
 };
@@ -62,7 +63,7 @@ pub(crate) fn build_exact_face_partition_result_with_boundary(
         partition,
         outcome,
     };
-    validate_with_boundary(&result, topology, curves, boundary, cancellation)?;
+    validate_with_boundary(&result, topology, curves, Some(boundary), cancellation)?;
     Ok(result)
 }
 
@@ -103,14 +104,18 @@ fn validate_with_cancellation(
             invalid(error.to_string())
         }
     })?;
-    validate_with_boundary(result, topology, curves, &boundary, cancellation)
+    validate_with_boundary(result, topology, curves, Some(&boundary), cancellation)
 }
 
+/// Validates one partition result. `boundary` is `None` in a curve restart pass: the restart
+/// publishes only split demands and discards converged faces, so their meshes are not
+/// validated here (the round that joins them does that); their schema and partition
+/// descriptor still are.
 pub(super) fn validate_with_boundary(
     result: &ExactFacePartitionResult,
     topology: &ExactBRepTopology,
     curves: &SharedCurveMesh,
-    boundary: &crate::ExactSurfaceBoundary,
+    boundary: Option<&crate::ExactSurfaceBoundary>,
     cancellation: Option<&dyn MeshingCancellationSignal>,
 ) -> Result<(), ExactSurfaceMeshError> {
     checkpoint(cancellation)?;
@@ -119,6 +124,7 @@ pub(super) fn validate_with_boundary(
     }
     validate_face_partition_descriptor(&result.partition)?;
     match &result.outcome {
+        ExactFacePartitionOutcome::Converged { .. } if boundary.is_none() => Ok(()),
         ExactFacePartitionOutcome::Converged { faces } => {
             super::batch::validate_exact_face_mesh_batch_parts_with_cancellation(
                 EXACT_FACE_MESH_BATCH_SCHEMA_VERSION,
@@ -127,7 +133,13 @@ pub(super) fn validate_with_boundary(
                 topology,
                 cancellation,
             )?;
-            validate_curve_boundary(faces, boundary, topology, curves, cancellation)
+            validate_curve_boundary(
+                faces,
+                boundary.expect("checked above"),
+                topology,
+                curves,
+                cancellation,
+            )
         }
         ExactFacePartitionOutcome::RequiresCurveSplits { splits } => {
             validate_split_ownership(&result.partition, topology, splits, cancellation)?;

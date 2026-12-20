@@ -16,6 +16,8 @@ mod resources;
 mod solid_integration;
 pub(crate) mod storage;
 mod surface_search;
+mod wall_distance;
+pub use wall_distance::{WallDistanceError, WallDistanceField};
 #[cfg(test)]
 pub(crate) mod test_meshes;
 

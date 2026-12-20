@@ -111,15 +111,24 @@ impl ResolvedMetricField {
         &self,
         incident_entities: &BTreeSet<PersistentEntityId>,
     ) -> Result<ResolvedMetricEvaluation, MetricContractError> {
+        self.resolve_constant_with(incident_entities, true)
+    }
+
+    /// [`Self::resolve_constant`], with or without the first-layer size of wall faces.
+    pub(super) fn resolve_constant_with(
+        &self,
+        incident_entities: &BTreeSet<PersistentEntityId>,
+        wall_layers: bool,
+    ) -> Result<ResolvedMetricEvaluation, MetricContractError> {
         if self.request.entity_supports.is_empty() {
-            return self.resolve(incident_entities);
+            return self.resolve_with(incident_entities, wall_layers);
         }
         let constant = incident_entities
             .iter()
             .filter(|entity| !self.is_local(entity))
             .cloned()
             .collect();
-        self.resolve(&constant)
+        self.resolve_with(&constant, wall_layers)
     }
 
     /// Entity-local sources among `incident_entities`, in canonical entity order.
@@ -234,28 +243,16 @@ impl ResolvedMetricField {
             );
         };
         // Same result as `graded` over the chained sources: the tree only skips request-wide
-        // sources that the dominance test below would drop, and the candidates keep their
-        // canonical order ahead of the scope's own sources before the stable distance sort.
+        // sources that the dominance test would drop, and `graded_nearest_first` draws the rest
+        // in the same order: request-wide sources by canonical index ahead of the scope's own.
         if point_m.iter().any(|value| !value.is_finite()) {
             return Err(MetricContractError::invalid(
                 "graded metric query",
                 "point must be finite",
             ));
         }
-        let slope = self.request.maximum_grading_ratio - 1.0;
         let reach_length = coarsest_length_bound(constant)?;
-        let candidates = tree.candidates(point_m, reach_length);
-        let order = candidates
-            .into_iter()
-            .map(|index| &self.entity_local[index])
-            .chain(scope_sources)
-            .filter_map(|source| {
-                let lower_bound = bounds_distance(source.bounds, point_m);
-                (lower_size(source, slope, lower_bound) <= reach_length)
-                    .then_some((lower_bound, source))
-            })
-            .collect::<Vec<_>>();
-        self.graded_in_order(constant, reach_length, order, point_m)
+        self.graded_nearest_first(tree, constant, reach_length, scope_sources, point_m)
     }
 
     /// Evaluate `constant` intersected with every local source graded to `point_m`.
@@ -309,46 +306,41 @@ impl ResolvedMetricField {
         self.graded_in_order(constant, reach_length, order, point_m)
     }
 
-    /// Intersects `constant` with the admitted sources in `order`, nearest bounds first.
+    /// Intersects `constant` with the admitted sources in `order`, nearest bounds first (ties
+    /// in their order in `order`).
+    ///
+    /// The sources are drawn from a heap rather than sorted: a query near a field of repeated
+    /// features admits thousands of sources, and most are dominated once the nearest few have
+    /// tightened the metric. With a slope of at most one every source's graded size is at least
+    /// `slope` times its bound distance (see `lower_size`), so once `slope * distance` exceeds
+    /// the current reach every remaining source would be skipped, and the draw stops there.
     fn graded_in_order(
         &self,
         constant: MetricTensor3,
         mut reach_length: f64,
-        mut order: Vec<(f64, &LocalMetricSource)>,
+        order: Vec<(f64, &LocalMetricSource)>,
         point_m: [f64; 3],
     ) -> Result<MetricTensor3, MetricContractError> {
         let slope = self.request.maximum_grading_ratio - 1.0;
         let mut metric = constant;
-        order.sort_by(|left, right| left.0.total_cmp(&right.0));
-        for (lower_bound, source) in order {
-            if lower_size(source, slope, lower_bound) > reach_length {
-                continue;
+        let mut nearest = std::collections::BinaryHeap::from(
+            order
+                .iter()
+                .enumerate()
+                .map(|(position, (bound, _))| std::cmp::Reverse(NearestFirst(*bound, position)))
+                .collect::<Vec<_>>(),
+        );
+        while let Some(std::cmp::Reverse(NearestFirst(lower_bound, position))) = nearest.pop() {
+            if slope <= 1.0 && slope * lower_bound > reach_length {
+                break;
             }
-            // Full strength across the element layer touching the support: the volume applies
-            // an entity's sizing to every cell with a corner on it, so boundary facets touching
-            // the entity must already satisfy it. Grading starts one characteristic length out.
-            let size = match source.support {
-                SourceSupport::Entity(support) => {
-                    let distance =
-                        polyline_distance(&self.request.entity_supports[support].points_m, point_m);
-                    source.characteristic_length_m
-                        + slope * (distance - source.characteristic_length_m).max(0.0)
-                }
-                SourceSupport::Located { index, .. } => located::located_size_within(
-                    &self.request.located_sources[index].samples,
-                    &self.located_chunks[index],
-                    source.characteristic_length_m,
-                    slope,
-                    point_m,
-                    reach_length,
-                ),
-            };
-            if size > reach_length {
-                continue;
-            }
-            let graded = scaled(source.metric, size / source.characteristic_length_m)?;
-            let tightened = intersection::intersect(metric, graded)?;
-            if tightened != metric {
+            if let Some(tightened) = self.tighten(
+                metric,
+                reach_length,
+                order[position].1,
+                lower_bound,
+                point_m,
+            )? {
                 metric = tightened;
                 reach_length = coarsest_length_bound(metric)?;
             }
@@ -356,9 +348,185 @@ impl ResolvedMetricField {
         metric.validate()?;
         Ok(metric)
     }
+
+    /// [`Self::graded_in_order`] over the request-wide sources the tree may admit at `point_m`
+    /// followed by `scope_sources`, without gathering them first.
+    ///
+    /// One heap holds tree nodes and sources by bound distance; a node goes before a source at
+    /// the same distance, and sources keep their order in the gathered list (request-wide
+    /// indices ascending, then the scope's sources). Sources therefore leave the heap in exactly
+    /// the order `graded_in_order` draws them, and a node is opened only when a source below it
+    /// could be drawn next. It skips and stops by [`dominated_reach`], so it passes over only
+    /// sources whose intersection leaves the metric unchanged, and nodes beyond that reach are
+    /// never opened. Near a field of repeated features, gathering every source within the reach
+    /// of the uniform metric dominated a query.
+    fn graded_nearest_first(
+        &self,
+        tree: &source_tree::SourceTree,
+        constant: MetricTensor3,
+        admitted_reach: f64,
+        scope_sources: &[LocalMetricSource],
+        point_m: [f64; 3],
+    ) -> Result<MetricTensor3, MetricContractError> {
+        use source_tree::TreeEntry;
+        let slope = self.request.maximum_grading_ratio - 1.0;
+        let request_wide = self.entity_local.len();
+        // The draw may stop and skip by a tighter reach than `graded_in_order` uses, because
+        // the sources it then skips leave the metric unchanged there too (see `dominated_reach`).
+        let initial_reach = dominated_reach(constant, admitted_reach);
+        let admitted = |source: &LocalMetricSource, reach: f64| {
+            let lower_bound = bounds_distance(source.bounds, point_m);
+            (lower_size(source, slope, lower_bound) <= reach).then_some(lower_bound)
+        };
+        let mut pending = std::collections::BinaryHeap::new();
+        let push = |pending: &mut std::collections::BinaryHeap<_>, entry, reach: f64| match entry {
+            TreeEntry::Node(distance, node) => {
+                pending.push(std::cmp::Reverse(Pending(distance, false, node)));
+            }
+            TreeEntry::Source(index) => {
+                if let Some(bound) = admitted(&self.entity_local[index], reach) {
+                    pending.push(std::cmp::Reverse(Pending(bound, true, index)));
+                }
+            }
+        };
+        if let Some(root) = tree.root(point_m, initial_reach) {
+            push(&mut pending, root, initial_reach);
+        }
+        for (offset, source) in scope_sources.iter().enumerate() {
+            if let Some(bound) = admitted(source, initial_reach) {
+                pending.push(std::cmp::Reverse(Pending(
+                    bound,
+                    true,
+                    request_wide + offset,
+                )));
+            }
+        }
+        let mut metric = constant;
+        let mut reach_length = initial_reach;
+        while let Some(std::cmp::Reverse(Pending(lower_bound, is_source, key))) = pending.pop() {
+            // Every entry left is at least this far away, so every source left is dominated.
+            if slope <= 1.0 && slope * lower_bound > reach_length {
+                break;
+            }
+            if !is_source {
+                tree.expand(key, point_m, reach_length, &mut |entry| {
+                    push(&mut pending, entry, reach_length)
+                });
+                continue;
+            }
+            let source = match key.checked_sub(request_wide) {
+                None => &self.entity_local[key],
+                Some(offset) => &scope_sources[offset],
+            };
+            if let Some(tightened) =
+                self.tighten(metric, reach_length, source, lower_bound, point_m)?
+            {
+                metric = tightened;
+                reach_length = dominated_reach(metric, coarsest_length_bound(metric)?);
+            }
+        }
+        metric.validate()?;
+        Ok(metric)
+    }
+
+    /// `metric` intersected with `source` graded to `point_m`, when the source is within
+    /// `reach_length` there and tightens it.
+    fn tighten(
+        &self,
+        metric: MetricTensor3,
+        reach_length: f64,
+        source: &LocalMetricSource,
+        lower_bound: f64,
+        point_m: [f64; 3],
+    ) -> Result<Option<MetricTensor3>, MetricContractError> {
+        let slope = self.request.maximum_grading_ratio - 1.0;
+        if lower_size(source, slope, lower_bound) > reach_length {
+            return Ok(None);
+        }
+        // Full strength across the element layer touching the support: the volume applies
+        // an entity's sizing to every cell with a corner on it, so boundary facets touching
+        // the entity must already satisfy it. Grading starts one characteristic length out.
+        let size = match source.support {
+            SourceSupport::Entity(support) => {
+                let distance =
+                    polyline_distance(&self.request.entity_supports[support].points_m, point_m);
+                source.characteristic_length_m
+                    + slope * (distance - source.characteristic_length_m).max(0.0)
+            }
+            SourceSupport::Located { index, .. } => located::located_size_within(
+                &self.request.located_sources[index].samples,
+                &self.located_chunks[index],
+                source.characteristic_length_m,
+                slope,
+                point_m,
+                reach_length,
+            ),
+        };
+        if size > reach_length {
+            return Ok(None);
+        }
+        let graded = scaled(source.metric, size / source.characteristic_length_m)?;
+        let tightened = intersection::intersect(metric, graded)?;
+        Ok((tightened != metric).then_some(tightened))
+    }
 }
 
-/// A lower bound on a source's graded size from the distance to its support's bounds.
+/// Heap key of a nearest-first draw: bound distance, then nodes before sources, then the
+/// node index or the source's position in the gathered order.
+#[derive(Clone, Copy)]
+struct Pending(f64, bool, usize);
+
+impl PartialEq for Pending {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Pending {}
+
+impl PartialOrd for Pending {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Pending {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0
+            .total_cmp(&other.0)
+            .then(self.1.cmp(&other.1))
+            .then(self.2.cmp(&other.2))
+    }
+}
+
+/// Heap key: a source's bound distance, then its position in the admitted order.
+#[derive(Clone, Copy)]
+struct NearestFirst(f64, usize);
+
+impl PartialEq for NearestFirst {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for NearestFirst {}
+
+impl PartialOrd for NearestFirst {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for NearestFirst {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0).then(self.1.cmp(&other.1))
+    }
+}
+
+/// A lower bound on a source's graded size from the distance to its support's bounds. With a
+/// slope of at most one it is at least `slope * distance`: an entity support gives
+/// `(1 - slope) c + slope d` beyond its length `c` and `c > d` within it, and a located support
+/// gives at least `(1 - slope) c + slope d` for its narrowest size `c`.
 fn lower_size(source: &LocalMetricSource, slope: f64, distance: f64) -> f64 {
     match source.support {
         SourceSupport::Entity(_) => {
@@ -373,6 +541,55 @@ fn lower_size(source: &LocalMetricSource, slope: f64, distance: f64) -> f64 {
         ),
     }
 }
+
+/// A length beyond which every isotropic size leaves `metric` unchanged when intersected: the
+/// smaller of `bound` (from [`coarsest_length_bound`]) and the tensor's coarsest length from its
+/// smallest eigenvalue, widened by [`DOMINATED_REACH_MARGIN`].
+///
+/// A source whose graded size `h` exceeds the coarsest length `1 / sqrt(lambda_min)` grades to
+/// a tensor below `lambda_min * I`, which `metric` dominates, and `intersect` then returns
+/// `metric` itself. The margin keeps that dominance clear of rounding in `dominates`, so a
+/// source skipped here is one `graded_in_order` intersects without effect, and the result is
+/// unchanged bit for bit. The row-sum bound alone can exceed the coarsest length many times
+/// over for an anisotropic metric, which kept thousands of dominated sources in each draw.
+fn dominated_reach(metric: MetricTensor3, bound: f64) -> f64 {
+    let MetricTensor3 {
+        xx,
+        yy,
+        zz,
+        xy,
+        xz,
+        yz,
+    } = metric;
+    let trace = xx + yy + zz;
+    let off = xy * xy + xz * xz + yz * yz;
+    let mean = trace / 3.0;
+    let spread = (xx - mean).powi(2) + (yy - mean).powi(2) + (zz - mean).powi(2) + 2.0 * off;
+    let smallest = if spread == 0.0 {
+        mean
+    } else {
+        // Smallest eigenvalue of a symmetric 3x3 matrix by the trigonometric method.
+        let p = (spread / 6.0).sqrt();
+        let [bxx, byy, bzz, bxy, bxz, byz] =
+            [xx - mean, yy - mean, zz - mean, xy, xz, yz].map(|value| value / p);
+        let determinant = bxx * (byy * bzz - byz * byz) - bxy * (bxy * bzz - byz * bxz)
+            + bxz * (bxy * byz - byy * bxz);
+        let angle = (determinant / 2.0).clamp(-1.0, 1.0).acos() / 3.0;
+        mean + 2.0 * p * (angle + 2.0 * std::f64::consts::PI / 3.0).cos()
+    };
+    // Below the eigenvalue by far more than the method's rounding.
+    let lower = smallest - DOMINATED_EIGENVALUE_SLACK * trace.abs();
+    if !(lower.is_finite() && lower > 0.0) {
+        return bound;
+    }
+    bound.min(lower.sqrt().recip() * DOMINATED_REACH_MARGIN)
+}
+
+/// Relative widening of the eigenvalue reach in [`dominated_reach`].
+const DOMINATED_REACH_MARGIN: f64 = 1.0001;
+
+/// Absolute slack, relative to the trace, below the computed smallest eigenvalue.
+const DOMINATED_EIGENVALUE_SLACK: f64 = 1.0e-9;
 
 /// Upper bound on the coarsest directional length of a tensor: its smallest eigenvalue is at
 /// least `det / lambda_max^2`, and a row-sum bound dominates `lambda_max`.

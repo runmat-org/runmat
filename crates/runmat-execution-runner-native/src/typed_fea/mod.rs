@@ -293,8 +293,13 @@ async fn execute_checked_fea_in_study_span(
     let admitted = check.in_scope(|| {
         let root = source
             .resolve_root(options.root.as_ref())
-            .map_err(|error| error.to_string())?;
-        run_admission::admit_root(source, &root, options).map(|admitted| (root, admitted))
+            .map_err(|error| FeaExecutionError::from(error.to_string()))?;
+        if options.root.is_none() {
+            run_admission::refuse_unfit_memory(source)?;
+        }
+        run_admission::admit_root(source, &root, options)
+            .map(|admitted| (root, admitted))
+            .map_err(FeaExecutionError::from)
     });
     let errors = source
         .diagnostics()

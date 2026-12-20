@@ -159,6 +159,31 @@ pub fn ordered_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync 
     }
 }
 
+/// Offers `background` to the other admitted workers while `foreground` runs on the caller, and
+/// returns both results once both finished; the caller runs `background` itself if no worker took
+/// it. `foreground` may borrow caller state that cannot cross threads. Without a multi-thread
+/// grant both run on the caller, `background` first, so a caller that needs identical results
+/// across thread counts gives `background` no side effects.
+pub fn overlap<B: Send, F>(
+    background: impl FnOnce() -> B + Send,
+    foreground: impl FnOnce() -> F,
+) -> (B, F) {
+    if current_threads() == 1 {
+        let background = background();
+        return (background, foreground());
+    }
+    let mut slot = None;
+    let output = &mut slot;
+    let foreground = rayon::in_place_scope(|scope| {
+        scope.spawn(move |_| *output = Some(background()));
+        foreground()
+    });
+    (
+        slot.expect("the scope joined its background task"),
+        foreground,
+    )
+}
+
 /// Borrowed disjoint outputs; no model clone or full-sized intermediate result.
 pub fn for_each_mut<T: Send>(items: &mut [T], work: impl Fn(&mut T) + Sync + Send) {
     if current_threads() == 1 || items.len() < 2 {

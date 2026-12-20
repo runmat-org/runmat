@@ -10,6 +10,11 @@ use crate::cdt::DelaunayVolumeQuality;
 use runmat_meshing_core::MeshingCancellationSignal;
 use std::cmp::Ordering;
 
+/// The first progress clause; also the decision for a created cell above the refinement ceiling.
+pub(super) const REFINEMENT_REJECTION: &str = "refinement spectrum did not improve";
+/// The one rejection that reads the whole batch, not only the change's own defect delta.
+pub(super) const NONLOCAL_REJECTION: &str = "created an all-boundary refinement violation";
+
 /// Standalone subdivision preserves shape; the complete coupled scheduler may
 /// transfer a defect only while its shared size/shape spectrum strictly improves.
 #[derive(Clone, Copy, Default)]
@@ -27,7 +32,7 @@ impl RefinementProgressPolicy {
         parent: &SpectrumDelta,
     ) -> Option<&'static str> {
         if quality.compare_target(parent, QualityObjective::Refinement) != Ordering::Less {
-            return Some("refinement spectrum did not improve");
+            return Some(REFINEMENT_REJECTION);
         }
         match self {
             Self::PreserveShape => {
@@ -47,7 +52,7 @@ impl RefinementProgressPolicy {
         }
         quality
             .creates_all_boundary_refinement_violation()
-            .then_some("created an all-boundary refinement violation")
+            .then_some(NONLOCAL_REJECTION)
     }
 }
 

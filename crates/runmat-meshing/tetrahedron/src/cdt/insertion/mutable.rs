@@ -5,14 +5,18 @@ use runmat_meshing_core::{
 };
 
 use super::{
-    cavity::{circumsphere_relation, stable_face},
-    error, mutation_topology_error, prepare_insertion_from_hint,
+    cavity::stable_face, error, mutation_topology_error, prepare_insertion_from_hint,
     two_to_three_topology_is_admissible, validate_new_node, validate_options,
     DelaunayInsertionError, DelaunayInsertionErrorKind, DelaunayInsertionOptions,
     DelaunayVolumeNode, InsertionWork, PreparedInsertion, TopologyMutation,
 };
 use crate::cdt::topology::orient_materialized_volume_nodes as orient_volume_nodes;
 use crate::reconnect::two_to_three_geometry_is_admissible;
+mod link;
+pub(in crate::cdt) use link::plan_prepared_delaunay_volume_node_insertion;
+#[cfg(test)]
+pub(in crate::cdt) use link::planned_flips;
+use link::{link_face, LinkFace};
 
 pub(in crate::cdt) fn insert_delaunay_volume_node_into_mutation(
     topology: &mut TopologyMutation,
@@ -217,96 +221,6 @@ pub(in crate::cdt) fn check_prepared_delaunay_volume_node_insertion(
         prepared.boundary.len(),
         options,
     )
-}
-
-/// The cavity replacement that [`apply_prepared_delaunay_volume_node_insertion`] commits for
-/// `prepared`, planned on `topology` after the caller appended the node as `inserted` (and before
-/// any cell changed). Returns `None` when the application would do more than that replacement:
-/// a link face of the new star is unprotected, inside one region and has its outer apex strictly
-/// inside the created cell's circumsphere (a 2-3 flip may follow), or the admitted-repair step
-/// runs (no protected faces). Otherwise the legalization after the replacement finds no illegal
-/// face and the application commits exactly the planned cells. The scan makes the same work
-/// checkpoints and predicate calls as that legalization pass.
-pub(in crate::cdt) fn plan_prepared_delaunay_volume_node_insertion(
-    topology: &TopologyMutation,
-    prepared: &PreparedInsertion,
-    inserted: u32,
-    protected_faces: &BTreeSet<[StableDigest; 3]>,
-    protect_region_boundaries: bool,
-    options: DelaunayInsertionOptions,
-    cancellation: &dyn MeshingCancellationSignal,
-) -> Result<Option<crate::cdt::mutation::PlannedCavity>, DelaunayInsertionError> {
-    use super::topology_access::TetrahedralTopology;
-    if protected_faces.is_empty() {
-        return Ok(None);
-    }
-    let created = prepared
-        .boundary
-        .iter()
-        .map(|face| {
-            (
-                [face[0], face[1], face[2], inserted],
-                prepared.region_id.clone(),
-            )
-        })
-        .collect();
-    let planned = topology
-        .plan_cavity_replacement(&prepared.removed, created)
-        .map_err(mutation_topology_error)?;
-    let view = crate::cdt::mutation::PlannedTopology::new(topology, &planned);
-    let mut work = InsertionWork::new(options, cancellation);
-    // The inserted node's star after the replacement is exactly the created cells, which the
-    // legalization reads in slot order.
-    let mut star = planned.created().to_vec();
-    star.sort_unstable();
-    for left_index in star {
-        let left = view
-            .tetrahedron(left_index)
-            .expect("planned star cell is active");
-        let opposite = left
-            .vertex_indices
-            .iter()
-            .position(|vertex| *vertex == inserted)
-            .expect("planned star cell contains the inserted node");
-        let Some(right_index) = left.neighbors[opposite] else {
-            continue;
-        };
-        work.checkpoint()?;
-        let right = view.tetrahedron(right_index).ok_or_else(|| {
-            error(
-                DelaunayInsertionErrorKind::InvalidTopology,
-                "planned legalization neighbor is inactive",
-            )
-        })?;
-        let stable = stable_face(&view, left.vertex_indices, opposite);
-        if protected_faces.contains(&stable)
-            || protect_region_boundaries && left.region_id != right.region_id
-        {
-            continue;
-        }
-        let right_apex = right
-            .vertex_indices
-            .iter()
-            .copied()
-            .find(|vertex| !left.vertex_indices.contains(vertex))
-            .ok_or_else(|| {
-                error(
-                    DelaunayInsertionErrorKind::InvalidTopology,
-                    "planned legalization neighbors do not share one face",
-                )
-            })?;
-        if circumsphere_relation(
-            &view,
-            left.vertex_indices,
-            topology.nodes[right_apex as usize],
-            &mut work,
-        )? == PredicateSign::Positive
-        {
-            return Ok(None);
-        }
-    }
-    drop(view);
-    Ok(Some(planned))
 }
 
 pub(super) fn require_mutation_capacity(
@@ -876,86 +790,27 @@ fn first_illegal_inserted_face(
 ) -> Result<Option<LinkFlip>, DelaunayInsertionError> {
     let mut edge_flip = None;
     for left_index in topology.vertex_stars[inserted as usize].iter().copied() {
-        let left = topology
-            .tetrahedron(left_index)
-            .expect("inserted-node star references an active tetrahedron");
-        let opposite = left
-            .vertex_indices
-            .iter()
-            .position(|vertex| *vertex == inserted)
-            .expect("inserted-node star tetrahedron contains the inserted node");
-        let Some(right_index) = left.neighbors[opposite] else {
-            continue;
-        };
-        work.checkpoint()?;
-        let right = topology.tetrahedron(right_index).ok_or_else(|| {
-            error(
-                DelaunayInsertionErrorKind::InvalidTopology,
-                "mutable legalization neighbor is inactive",
-            )
-        })?;
-        let stable = stable_face(topology, left.vertex_indices, opposite);
-        if protected_faces.contains(&stable)
-            || protect_region_boundaries && left.region_id != right.region_id
-        {
-            continue;
-        }
-        let right_apex = right
-            .vertex_indices
-            .iter()
-            .copied()
-            .find(|vertex| !left.vertex_indices.contains(vertex))
-            .ok_or_else(|| {
-                error(
-                    DelaunayInsertionErrorKind::InvalidTopology,
-                    "mutable legalization neighbors do not share one face",
-                )
-            })?;
-        let mut face = [0; 3];
-        let mut cursor = 0;
-        for vertex in left.vertex_indices {
-            if right.vertex_indices.contains(&vertex) {
-                face[cursor] = vertex;
-                cursor += 1;
-            }
-        }
-        face.sort_unstable();
-        if circumsphere_relation(
-            topology,
-            left.vertex_indices,
-            topology.nodes[right_apex as usize],
-            work,
-        )? != PredicateSign::Positive
-        {
-            continue;
-        }
-        if two_to_three_topology_is_admissible(
+        let (right_index, right_apex, face) = match link_face(
             topology,
             left_index,
-            right_index,
             inserted,
-            right_apex,
-        ) && two_to_three_geometry_is_admissible(
-            left.vertex_indices,
-            right.vertex_indices,
-            |node| {
-                let node = topology.nodes[node as usize];
-                DelaunayVolumeNode::explicit(node.identity, node.coordinates_m.canonical_value())
-                    .predicate_point()
-            },
-        )
-        .map_err(super::predicate_error)?
-            && created_tetrahedra_are_exactly_nondegenerate(topology, inserted, right_apex, face)?
-        {
-            return Ok(Some(LinkFlip {
-                kind: LinkFlipKind::TwoToThree(TwoToThreeFlip {
-                    left: left_index,
-                    right: right_index,
-                    face,
-                }),
-                facet: None,
-            }));
-        }
+            |face| protected_faces.contains(face),
+            protect_region_boundaries,
+            work,
+        )? {
+            LinkFace::Legal => continue,
+            LinkFace::TwoToThree(flip) => {
+                return Ok(Some(LinkFlip {
+                    kind: LinkFlipKind::TwoToThree(flip),
+                    facet: None,
+                }))
+            }
+            LinkFace::Illegal {
+                right,
+                right_apex,
+                face,
+            } => (right, right_apex, face),
+        };
         // Prefer a 2-3 flip anywhere in the link; remember the first edge flip.
         if edge_flip.is_none() {
             if let LinkFlips::Complete {
@@ -1383,17 +1238,18 @@ fn edge_link_flip(
 }
 
 fn created_tetrahedra_are_exactly_nondegenerate(
-    topology: &TopologyMutation,
+    topology: &impl super::topology_access::TetrahedralTopology,
     left_apex: u32,
     right_apex: u32,
     face: [u32; 3],
 ) -> Result<bool, DelaunayInsertionError> {
     for edge in [[face[0], face[1]], [face[1], face[2]], [face[2], face[0]]] {
+        let nodes = topology.nodes();
         let sign = orient_volume_nodes([
-            topology.nodes[left_apex as usize],
-            topology.nodes[right_apex as usize],
-            topology.nodes[edge[0] as usize],
-            topology.nodes[edge[1] as usize],
+            nodes[left_apex as usize],
+            nodes[right_apex as usize],
+            nodes[edge[0] as usize],
+            nodes[edge[1] as usize],
         ])
         .map_err(super::predicate_error)?;
         if sign == PredicateSign::Zero {

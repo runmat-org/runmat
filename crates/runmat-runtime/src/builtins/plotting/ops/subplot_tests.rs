@@ -1,0 +1,266 @@
+use super::*;
+use crate::builtins::plotting::get::get_builtin;
+use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+use crate::builtins::plotting::{clear_figure, reset_hold_state_for_run};
+use runmat_value::IntValue;
+
+fn select(rows: f64, columns: f64, positions: Value) -> super::super::state::FigureAxesState {
+    subplot_builtin(Value::Num(rows), Value::Num(columns), positions).unwrap();
+    super::super::state::current_axes_state()
+}
+
+fn active_line() -> f64 {
+    use super::super::state;
+    let axes = state::current_axes_state();
+    state::append_active_plot(
+        "subplot-test",
+        state::PlotRenderOptions::default(),
+        |figure, index| {
+            figure.add_line_plot_on_axes(
+                runmat_plot::plots::LinePlot::new(vec![0., 1.], vec![1., 2.]).unwrap(),
+                index,
+            );
+            Ok(())
+        },
+    )
+    .unwrap();
+    let index = state::clone_figure(axes.handle)
+        .unwrap()
+        .plot_axes_indices()
+        .len()
+        - 1;
+    state::register_line_handle(axes.handle, axes.active_index, index)
+}
+
+#[test]
+fn spans_and_mixed_grids_preserve_existing_layout_and_receivers() {
+    use super::super::state;
+    let _guard = lock_plot_registry();
+    ensure_plot_test_env();
+    for mixed in [false, true] {
+        state::reset_plot_state();
+        let positions = if mixed {
+            Value::Num(1.)
+        } else {
+            Value::Tensor(runmat_value::Tensor::new(vec![1., 2., 4., 5.], vec![1, 4]).unwrap())
+        };
+        let (rows, columns) = if mixed { (1., 2.) } else { (2., 3.) };
+        let left = select(rows, columns, positions.clone());
+        let child = active_line();
+        let receiver = state::axes_graphics_receiver(left.handle, left.active_index)
+            .unwrap()
+            .unwrap();
+        let original = state::clone_figure(left.handle)
+            .unwrap()
+            .resolved_axes_grid_cell(left.active_index)
+            .unwrap();
+        let upper = select(
+            2.,
+            if mixed { 2. } else { 3. },
+            Value::Num(if mixed { 2. } else { 3. }),
+        );
+        let lower = select(
+            2.,
+            if mixed { 2. } else { 3. },
+            Value::Num(if mixed { 4. } else { 6. }),
+        );
+        assert_ne!(left.active_index, upper.active_index);
+        assert_ne!(left.active_index, lower.active_index);
+        assert_ne!(upper.active_index, lower.active_index);
+        let figure = state::clone_figure(left.handle).unwrap();
+        assert_eq!(
+            figure.resolved_axes_grid_cell(left.active_index),
+            Some(original)
+        );
+        assert_eq!(
+            figure
+                .axes_metadata
+                .iter()
+                .filter(|axes| !axes.retired)
+                .count(),
+            3
+        );
+        assert!(state::graphics_receiver_valid(&receiver));
+        assert!(state::plot_child_handle_snapshot(child).is_ok());
+        assert_eq!(
+            select(rows, columns, positions).active_index,
+            left.active_index
+        );
+        assert!(state::graphics_receiver_valid(&receiver));
+        assert!(state::plot_child_handle_snapshot(child).is_ok());
+    }
+}
+
+#[test]
+fn overlapping_subplot_retires_exact_handles_and_reuses_slots_without_rebasing_survivors() {
+    use super::super::state;
+    let _guard = lock_plot_registry();
+    ensure_plot_test_env();
+    state::reset_plot_state();
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    let _scope = runtime.enter();
+    let upper = select(2., 2., Value::Num(1.));
+    let upper_receiver = state::axes_graphics_receiver(upper.handle, upper.active_index)
+        .unwrap()
+        .unwrap();
+    let upper_child = active_line();
+    let upper_title = state::set_figure_title_for_axes(
+        upper.handle,
+        upper.active_index,
+        "old title",
+        Default::default(),
+    )
+    .unwrap();
+    let title_receiver = state::live_decoration_receiver(upper_title).unwrap();
+    state::app_data::store(
+        Some(&runtime),
+        Some(&title_receiver),
+        "state".into(),
+        Value::Num(7.0),
+    )
+    .unwrap();
+    assert_eq!(runtime.state().graphics_values.borrow().len(), 1);
+    let lower = select(2., 2., Value::Num(3.));
+    let lower_receiver = state::axes_graphics_receiver(lower.handle, lower.active_index)
+        .unwrap()
+        .unwrap();
+    let lower_child = active_line();
+    let right = select(1., 2., Value::Num(2.));
+    let right_receiver = state::axes_graphics_receiver(right.handle, right.active_index)
+        .unwrap()
+        .unwrap();
+    let right_child = active_line();
+    let merged = select(1., 2., Value::Num(1.));
+    assert_eq!(merged.active_index, upper.active_index);
+    // Observing the raw map cannot itself prune a revoked root.
+    assert!(runtime.state().graphics_values.borrow().is_empty());
+    assert!(!state::graphics_receiver_valid(&title_receiver));
+    assert!(state::app_data::load_all(Some(&runtime), Some(&title_receiver)).is_err());
+    let replacement_title = state::set_figure_title_for_axes(
+        merged.handle,
+        merged.active_index,
+        "new title",
+        Default::default(),
+    )
+    .unwrap();
+    assert_ne!(upper_title, replacement_title);
+    let replacement = state::live_decoration_receiver(replacement_title).unwrap();
+    assert_eq!(
+        state::app_data::load_named(Some(&runtime), Some(&replacement), "state").unwrap(),
+        None
+    );
+    assert!(!state::graphics_receiver_valid(&upper_receiver));
+    assert!(!state::graphics_receiver_valid(&lower_receiver));
+    assert!(state::plot_child_handle_snapshot(upper_child).is_err());
+    assert!(state::plot_child_handle_snapshot(lower_child).is_err());
+    assert!(state::graphics_receiver_valid(&right_receiver));
+    assert_eq!(
+        state::plot_child_handle_snapshot(right_child)
+            .unwrap()
+            .plot_index(),
+        Some(0)
+    );
+    assert!(
+        state::axes_graphics_receiver(lower.handle, lower.active_index)
+            .unwrap()
+            .is_none()
+    );
+    assert!(state::select_axes_for_figure(lower.handle, lower.active_index).is_err());
+    assert!(!state::axes_handle_exists(lower.handle, lower.active_index));
+    let handles = state::axes_handles_for_figure(merged.handle).unwrap();
+    assert_eq!(handles.len(), 2);
+    assert!(!handles.contains(&state::encode_axes_handle(lower.handle, lower.active_index)));
+    state::reset_zoom_baseline_for_figure(merged.handle).unwrap();
+    state::restore_zoom_baseline_for_figure(merged.handle).unwrap();
+    assert!(!state::axes_handle_exists(lower.handle, lower.active_index));
+    assert!(state::color_order_for_axes_for_property(
+        &state::PropertyMutationTarget::alias(),
+        lower.handle,
+        lower.active_index,
+    )
+    .is_err());
+    let figure = state::clone_figure(merged.handle).unwrap();
+    let restored = runmat_plot::event::FigureScene::capture(&figure)
+        .into_figure()
+        .unwrap();
+    assert!(!restored.axes_is_live(lower.active_index));
+    assert!(restored.axes_is_live(right.active_index));
+    select(2., 2., Value::Num(2.));
+    let reused = select(2., 2., Value::Num(4.));
+    assert_eq!(reused.active_index, lower.active_index);
+    assert_eq!(state::clone_figure(reused.handle).unwrap().axes_count(), 3);
+    assert!(!state::graphics_receiver_valid(&lower_receiver));
+}
+
+#[test]
+fn subplot_region_parser_keeps_exact_integer_slots_and_rejects_invalid_lists() {
+    use runmat_value::{IntegerStorage, Tensor};
+    let integer = Value::Tensor(
+        Tensor::new_integer(IntegerStorage::U64(vec![1, 2, 4, 5]), vec![1, 4]).unwrap(),
+    );
+    assert_eq!(
+        parse_subplot_region(2, 3, &integer).unwrap(),
+        AxesGridCell::from_slots(2, 3, [0, 1, 3, 4]).unwrap()
+    );
+    for invalid in [
+        Value::Tensor(Tensor::new(vec![1., 2., 3., 4.], vec![2, 2]).unwrap()),
+        Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap()),
+        Value::Tensor(Tensor::new(vec![1., 7.], vec![1, 2]).unwrap()),
+        Value::Tensor(Tensor::new(vec![1., 1.5], vec![1, 2]).unwrap()),
+        Value::Int(IntValue::U64(u64::MAX)),
+    ] {
+        assert!(parse_subplot_region(2, 3, &invalid).is_err());
+    }
+}
+
+#[test]
+fn subplot_returns_axes_handle() {
+    let _guard = lock_plot_registry();
+    ensure_plot_test_env();
+    reset_hold_state_for_run();
+    let _ = clear_figure(None);
+    let handle = subplot_builtin(Value::Num(1.0), Value::Num(2.0), Value::Num(2.0)).unwrap();
+    let props = get_builtin(vec![Value::Num(handle)]).unwrap();
+    assert!(matches!(props, Value::Struct(_)));
+}
+
+#[test]
+fn subplot_descriptor_signatures_cover_core_forms() {
+    let labels: Vec<&str> = SUBPLOT_DESCRIPTOR
+        .signatures
+        .iter()
+        .map(|sig| sig.label)
+        .collect();
+    assert!(labels.contains(&"ax = subplot(rows, cols, position)"));
+}
+
+#[test]
+fn subplot_typed_integer_grid_controls_are_explicitly_gated() {
+    let _guard = lock_plot_registry();
+    ensure_plot_test_env();
+    reset_hold_state_for_run();
+    let _ = clear_figure(None);
+    let strict = crate::compatibility::push_runmat_extensions_enabled(false);
+    let error = subplot_builtin(
+        Value::Int(IntValue::U8(1)),
+        Value::Int(IntValue::U16(2)),
+        Value::Int(IntValue::I32(2)),
+    )
+    .expect_err("strict mode rejects typed integer grid controls");
+    assert_eq!(
+        error.identifier(),
+        SUBPLOT_INTEGER_GRID_EXTENSION.error_identifier
+    );
+    drop(strict);
+
+    let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+    let handle = subplot_builtin(
+        Value::Int(IntValue::U8(1)),
+        Value::Int(IntValue::U16(2)),
+        Value::Int(IntValue::I32(2)),
+    )
+    .expect("extension mode accepts typed integer grid controls");
+    assert!(handle.is_finite());
+}

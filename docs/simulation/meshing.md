@@ -140,13 +140,14 @@ no element block meshes the solid with linear tetrahedra at those defaults:
 | `maximum_deviation` | 1/20 of the target size in use |
 | `maximum_grading_ratio` | 1.3 |
 | `deterministic_seed` | 0 |
-| `cells_across_gap` | 2 element layers |
+| `cells_across_gap` | 2 elements across edge gaps, 1 across face gaps, in meshed material only |
+| `maximum_non_orthogonality` | 70° for a mesh used by a flow study; no cap otherwise |
 
 The size defaults follow the part. `runmat check` measures the bounding box of the imported or
 design geometry and resolves the omitted sizes from it, so a part ten times larger gets ten times
 the default `target_size` and `maximum_deviation`. The diagonal gives about 20 elements along
-the part's longest dimension; proximity sizing adds element layers across thin walls and narrow
-gaps, so slender and thin parts need no separate correction. For example:
+the part's longest dimension; proximity sizing adds element layers across thin walls and thin
+layers of material, so slender and thin parts need no separate correction. For example:
 
 | Geometry | Bounding box | Default `target_size` | Default `maximum_deviation` |
 |---|---|---|---|
@@ -161,8 +162,8 @@ measured bounding box at check time, so its default `target_size` is 10 mm and i
 use the same resolved sizes.
 
 An explicit setting still passes the usual type, unit, and value checks. A `mesh` declaration
-accepts at most one `tetrahedra`, `triangles`, or `lines` block. `cells_across_gap` and `refine`
-blocks are optional local controls, described next.
+accepts at most one `tetrahedra`, `triangles`, or `lines` block. `cells_across_gap`, `refine`
+blocks and `boundary_layer` blocks are optional local controls, described next.
 
 ## Local sizing controls
 
@@ -201,20 +202,27 @@ and requests a local target edge length on it:
 Away from a refined region, the size grows back to the global `target_size` no faster than
 `maximum_grading_ratio` per element layer, so `maximum_grading_ratio` is the mesh's growth rate.
 
-`cells_across_gap = N` asks for N elements through every thin gap and thin wall narrower than N
-times the global `target_size`. Proximity sizing measures two kinds of gap:
+Proximity sizing adds element layers across thin gaps of meshed material: a thin wall or plate,
+a thin layer of a bonded region, a tube wall. A gap counts only when the straight segment between
+the two boundaries passes through material of the solid being meshed. Void slots, unmeshed
+cavities and the space outside the part are never measured, so a 1.5 mm slot cut into a solid, or
+the 2 mm space between two separate bodies, adds no refinement on either side.
+
+`cells_across_gap = N` sets how many elements go across each material gap narrower than N times
+the global `target_size`. Without it, edge gaps get two elements and face gaps get one. Proximity
+sizing measures two kinds of material gap:
 
 - between two boundary edges that share no vertex, where the size across the gap is the gap
-  divided by N, along the gap direction;
+  divided by N, along the gap direction. When a third edge lies inside the sphere whose diameter
+  joins the two edges' closest points, it splits the gap into two narrower gaps, and only those
+  are measured. In a pin or fin array each feature is then measured against its neighbors, and
+  the gaps that look past a neighbor add no sizing;
 - between two faces that share no vertex and face each other across the gap: the two sides of a
-  thin wall or plate, the inner and outer surfaces of a tube, or the two walls of a slot. Both faces
-  get an isotropic size of the gap divided by N, so their triangles and every cell touching them
+  thin wall or plate, or the inner and outer surfaces of a tube. Both faces get an isotropic
+  size that fits N elements across the gap, so their triangles and every cell touching them
   resolve the gap with N elements, and the volume grades from there. The gap is measured between
   the faces' boundary samples whose separation lies within about 25 degrees of both surface
   normals, so faces that meet through a blend or a chamfer are not a gap.
-
-Without `cells_across_gap`, edge proximity resolves two layers and faces are not measured, so a
-mesh's identity and output stay the same as before the setting existed.
 
 **Precedence.** Where controls meet, the smallest requested size wins. A face and the edges that
 bound it, a solid and its faces, and the global size all constrain the shared mesh entities, and
@@ -258,8 +266,112 @@ Elements through the thickness is the thickness divided by the mean edge length 
 middle half of the slab. Without `cells_across_gap`, the 10 mm slab fails volume quality
 refinement.
 
-The language does not currently expose boundary layers, hybrid element families, or
-user-selectable meshing algorithms.
+The language does not currently expose hybrid element families or user-selectable meshing
+algorithms.
+
+## Wall layers
+
+[Not yet in the current release](pending:language.mesh.boundary-layer). A `boundary_layer` block
+in a `tetrahedra` request grades the cells next to a wall: thin cells against it, each layer
+taller than the one below, until the mesh's own sizing takes over. Flow studies use it to place
+the first cell at a chosen wall distance (y⁺) for the turbulence wall treatment; any study can
+use it where a field changes steeply next to a face.
+
+```fea fragment
+mesh coolant on geometry.coolant {
+    tetrahedra {
+        order = linear
+        target_size = 1.5 mm
+
+        boundary_layer walls {
+            on = geometry.coolant.region.wetted_walls
+            first_height = 0.2 mm
+            growth = 1.2
+            layers = 6
+        }
+    }
+}
+```
+
+| Member | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `on` | face region of the meshed geometry | required | The wall faces |
+| `first_height` | length, smaller than `target_size` | required | Height of the cells against the wall |
+| `growth` | number from 1 to 2 | 1.2 | Ratio between the heights of consecutive layers |
+| `layers` | integer from 1 to 64 | required | Number of graded layers |
+
+The mesher realizes the layers with tetrahedra whose size depends on the distance `d` from the
+wall:
+
+- On the wall faces, and on the edges that bound them, the target edge length is
+  `first_height / 0.571`. The cells standing on the wall triangles are then `first_height` tall
+  on average: refinement leaves edges at about 0.76 of their target, and a wall cell stands about
+  0.755 of its edge length tall (a regular tetrahedron stands 0.816).
+- Within the layers, the size grows linearly with `d` at the rate that makes layer `k` start at
+  `first_height × (growth^k − 1) / (growth − 1)` with cells `growth^k` times the first. The layers
+  end at `T = first_height × (growth^layers − 1) / (growth − 1)`.
+- Beyond `T`, the size grows at `maximum_grading_ratio` per layer until the global `target_size`,
+  or a finer local control, governs.
+
+The cells are isotropic, so the wall faces' triangles are as fine as the first layer. A first
+height far below `target_size` therefore multiplies the element count on large walls; measure the
+count on a coarse run first (see [Practical guidance](#practical-guidance)). Faces that meet a
+layered wall, such as an inlet or outlet face, are not layered themselves. Their triangles start at
+the wall's edge length along the shared edge, and their nodes near the wall take the layers'
+sizing, so the volume grades the same way next to them.
+
+Where two `boundary_layer` blocks reach the same face, the thinner `first_height` wins. A `refine`
+on the same face still applies: the finer of the two sizes governs each point. The mesh's volume
+quality floors, including the 5° minimum dihedral angle, apply inside the layers as everywhere else.
+
+The checker rejects, with typed diagnostics:
+
+| Code | Cause |
+| --- | --- |
+| `fea.semantic.mesh.control_region` | `on` names a region of another geometry, an input, or a region that is not a face region |
+| `fea.semantic.mesh.boundary_layer` | A `first_height` that is zero, negative, or not smaller than the global `target_size`; a `growth` outside 1 to 2; a `layers` count outside 1 to 64 |
+| `fea.semantic.mesh.control_conflict` | Two `boundary_layer` blocks on the same region, or two with the same name |
+| `fea.semantic.mesh.control_setting` | A setting other than `on`, `first_height`, `growth` and `layers` inside `boundary_layer` |
+
+A `boundary_layer` block is part of the canonical meshing request and its identity. A mesh without
+one keeps the identity it had before the control existed. When the geometry is materialized, each
+block's region resolves to its faces, and each face carries one wall layer in the shared metric
+field that the curve, surface and volume stages read.
+
+## Face orthogonality for flow studies
+
+A finite-volume flow solve computes each face flux along the line joining the two cell
+centroids. The face non-orthogonality is the angle between that line and the face normal; for a
+boundary face, the line runs from the cell centroid to the face centroid. A face near 90° needs a
+large non-orthogonal correction, which slows or stalls pressure convergence.
+
+`maximum_non_orthogonality = <degrees>` [not yet in the current release](pending:language.mesh.non-orthogonality)
+in a `tetrahedra` block sets a cap from 45 to 89 degrees. A mesh used by a `fluid`,
+`conjugate_heat_transfer` or `fluid_structure_interaction` study gets a 70° cap when it sets none.
+Structural, thermal and other studies read no face orthogonality, so their meshes get no cap.
+
+```fea
+mesh coolant_mesh on geometry.manifold {
+    tetrahedra {
+        target_size = 2 mm
+        maximum_non_orthogonality = 65
+    }
+}
+```
+
+After the volume mesh meets its size and shape bounds, the mesher relocates interior vertices of
+faces over the cap, worst face first. Each move keeps every cell positively oriented, keeps the
+5° dihedral floor and does not lengthen the vertex's longest edge. The mesh is then checked
+against every size and shape bound again; a move that breaks one is undone. Vertices on the
+surface stay where the surface mesh put them, so a face whose vertices all lie on the surface
+keeps its angle. The cap is a repair target: faces the repair cannot bring under it remain, and
+`meshing.quality` reports them (`maximum_non_orthogonality_degrees`,
+`p99_non_orthogonality_degrees`, `faces_over_70_degrees_non_orthogonality`).
+
+The cap is part of the canonical meshing request and its identity. A mesh without a cap is
+unchanged by it.
+
+The checker rejects a cap outside 45 to 89 degrees with `fea.semantic.mesh.maximum_non_orthogonality`.
 
 ## Practical guidance
 

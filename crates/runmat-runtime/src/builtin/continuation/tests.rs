@@ -1,0 +1,71 @@
+use super::*;
+use crate::context::host_effect::HostEffectAllocationError;
+use crate::execution::ExecutionServiceError;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::execution::RootedValues;
+#[cfg(not(target_arch = "wasm32"))]
+use runmat_value::{HandleRef, Value, ValueSequence};
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn control_future_admission_preserves_typed_control_causes() {
+    for allocation_error in [
+        HostAllocationError::Cancelled,
+        HostAllocationError::Resource(HostEffectAllocationError::Cancelled),
+    ] {
+        let cancelled = builtin_control_error(None, "completion_test", allocation_error);
+        let cause = cancelled.source.as_deref().and_then(|source| {
+            (source as &dyn std::error::Error).downcast_ref::<ExecutionServiceError>()
+        });
+        assert!(matches!(cause, Some(ExecutionServiceError::Cancelled)));
+    }
+
+    for allocation_error in [
+        HostAllocationError::StaleAuthority,
+        HostAllocationError::MissingManagedOwner,
+        HostAllocationError::Resource(HostEffectAllocationError::Revoked),
+    ] {
+        let error = builtin_control_error(None, "completion_test", allocation_error);
+        let cause = error.source.as_deref().and_then(|source| {
+            (source as &dyn std::error::Error).downcast_ref::<ExecutionServiceError>()
+        });
+        assert!(matches!(
+            cause,
+            Some(ExecutionServiceError::Infrastructure(_))
+        ));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn unpolled_inputs_stay_rooted_until_completed_output_takes_over() {
+    runmat_gc::gc_test_context(|| {
+        let initial = runmat_gc::gc_allocate_rooted(Value::String("builtin".into()))
+            .expect("allocate rooted payload");
+        let handle = initial.handle();
+        let args = RootedValues::new(vec![Value::HandleObject(HandleRef {
+            class_name: "BuiltinHandle".into(),
+            target: handle,
+            valid: true,
+        })])
+        .expect("root builtin input");
+        initial.unroot().expect("transfer input root");
+
+        let pending = admitted_builtin_future_with(None, "completion_test", move |_| async move {
+            runmat_gc::gc_collect_major().expect("collect while builtin is pending");
+            assert!(runmat_gc::gc_clone_value(&handle).is_ok());
+            let sequence = ValueSequence::single(args.values()[0].clone())
+                .map_err(crate::sequence::sequence_error_to_runtime)?;
+            RootedValueSequence::new(sequence).map_err(ExecutionServiceError::into_runtime_error)
+        });
+        runmat_gc::gc_collect_major().expect("collect before first poll");
+        assert!(runmat_gc::gc_clone_value(&handle).is_ok());
+
+        let output = futures::executor::block_on(pending).expect("rooted builtin output");
+        runmat_gc::gc_collect_major().expect("collect after input root retires");
+        assert!(runmat_gc::gc_clone_value(&handle).is_ok());
+        drop(output);
+        runmat_gc::gc_collect_major().expect("collect after output discard");
+        assert!(runmat_gc::gc_clone_value(&handle).is_err());
+    });
+}

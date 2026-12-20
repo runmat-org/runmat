@@ -609,6 +609,7 @@ fn persisted_channel_case(path: &str, inlet_speed: f64) -> fixture::Fixture {
         },
         reference: ReferenceCase::Duct,
         rotated: false,
+        turbulence: None,
     }
 }
 
