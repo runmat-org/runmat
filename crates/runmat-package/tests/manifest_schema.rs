@@ -165,3 +165,19 @@ roots = ["src"]
         assert!(PackageManifest::try_from(&config).is_err());
     }
 }
+
+#[test]
+fn mpackage_checks_identity_versions_and_member_folders() {
+    use runmat_package::manifest::mpackage::{Definition, Language};
+    let manifest = r#"{"name":"Geometry","id":"73923bee-56ad-43e0-a0f0-c270503c8cd8","schemaVersion":"1.1.0","version":"1.2.0","folders":[{"path":"src"}],"dependencies":[{"name":"Vectors","id":"60fd35a9-d8bd-401f-a817-74f736f6982d","compatibleVersions":">=1.0.0 <2.0.0"}]}"#;
+    let package = Definition::parse(manifest.as_bytes()).unwrap();
+    assert_eq!(package.folders[0].languages, [Language::Matlab]);
+    let mut dep=Definition::parse(br#"{"name":"Vectors","id":"60fd35a9-d8bd-401f-a817-74f736f6982d","schemaVersion":"1.0.0","version":"1.5.0","dependencies":""}"#).unwrap();
+    assert!(package.dependencies[0].accepts(&dep).unwrap());
+    dep.version.major = 2;
+    assert!(!package.dependencies[0].accepts(&dep).unwrap());
+    for path in ["../src", "/src", r"C:\\src", r"dir\\..\\src"] {
+        assert!(Definition::parse(manifest.replace("src", path).as_bytes()).is_err());
+    }
+    assert!(Definition::parse(br#"{"name":"Geometry","version":"1.2.0"}"#).is_err());
+}

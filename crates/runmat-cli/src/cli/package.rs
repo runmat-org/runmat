@@ -3,6 +3,12 @@ use std::path::PathBuf;
 
 #[derive(Subcommand, Clone)]
 pub enum PackageCommand {
+    /// List a local MATLAB package definition and its declared dependencies
+    List {
+        /// Package root or path to resources/mpackage.json
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
     /// Resolve the project and update runmat.lock when needed
     Resolve(PackageProjectArgs),
     /// Fetch every selected immutable dependency into the shared cache
@@ -50,7 +56,8 @@ impl PackageCommand {
             Self::Cache {
                 command: PackageCacheCommand::Status { json },
             } => *json,
-            Self::Resolve(_)
+            Self::List { .. }
+            | Self::Resolve(_)
             | Self::Fetch(_)
             | Self::Update(_)
             | Self::Tree(_)

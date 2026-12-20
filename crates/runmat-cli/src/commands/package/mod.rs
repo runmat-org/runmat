@@ -28,6 +28,26 @@ use runmat_package::GitAcquisitionIntent;
 
 pub async fn execute(command: PackageCommand, cli: &Cli) -> Result<()> {
     match command {
+        PackageCommand::List { path } => {
+            use anyhow::Context;
+            use runmat_package::manifest::mpackage::Definition;
+            let manifest = if path.is_dir() {
+                path.join("resources/mpackage.json")
+            } else {
+                path
+            };
+            let bytes = std::fs::read(&manifest)
+                .with_context(|| format!("cannot read {}", manifest.display()))?;
+            let package = Definition::parse(&bytes)
+                .map_err(|e| anyhow::anyhow!("invalid {}: {e}", manifest.display()))?;
+            println!("{} {} ({})", package.name, package.version, package.id);
+            for dependency in package.dependencies {
+                println!(
+                    "  requires {} {} ({})",
+                    dependency.name, dependency.compatible_versions, dependency.id
+                );
+            }
+        }
         PackageCommand::Resolve(args) => {
             resolve::resolve(&args, cli, GitAcquisitionIntent::Execute).await?;
         }
