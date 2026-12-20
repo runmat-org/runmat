@@ -229,6 +229,9 @@ end"#;
 
 pub(crate) const DURATION_FORMS: &str = r#"h = hours(0:2)';
 assert(isduration(h) && isequal(size(h), [3 1]) && isequal(hours(h), [0; 1; 2]));
+assert(isequal(hours(cumsum([h h]*2)), [0 0; 2 2; 6 6]));
+assert(abs(hours(mean(h/2)) - 0.5) < 1e-12 && nnz(h) == 2);
+assert(isequal(size(reshape(repmat(h, 2, 1), 2, 3)), [2 3]));
 m = minutes([1 2; 3 4]).';
 assert(isequal(minutes(m), [1 3; 2 4]));
 d = datetime(2024, 1, 1) + days(0:2);
@@ -286,6 +289,12 @@ if ~(ischar(t.TimeZone) && isempty(datetime(2024, 1, 1).TimeZone) && ischar(date
 p = datetime(2024, 1, 1, 0, 0, 12.5, 'TimeZone', 'Europe/Paris');
 if ~(abs(second(p) - 12.5) < 1e-4), f{end+1} = 'fractional second'; end
 ns = datetime(1710000040.123456789, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC') + seconds(1e-9 * [0 1]);
+[latest, idx] = max(ns);
+assert(idx == 2 && latest == ns(2) && isequal(size(unique(ns)), [1 2]));
+fold = datetime([1730611800 1730615400], 'ConvertFrom', 'posixtime', 'TimeZone', 'America/New_York');
+assert(isequal(posixtime(flip(fold)), [1730615400 1730611800]));
+assert(posixtime(mean(fold)) == 1730613600);
+assert(isequal(cellstr(fold, 'HH:mm'), {'01:30' '01:30'}));
 if ~(abs(second(ns(1)) - 40.123456789) < 2e-7 && second(ns(2)) > second(ns(1))), f{end+1} = sprintf('nanosecond second %.9f', second(ns(1))); end
 if ~(abs(second(datetime(2024, 1, 1, 0, 0, 59.999999, 'TimeZone', 'UTC')) - 59.999999) < 1e-9), f{end+1} = 'microsecond second'; end
 if ~(weekday(t) == 1), f{end+1} = 'weekday'; end
