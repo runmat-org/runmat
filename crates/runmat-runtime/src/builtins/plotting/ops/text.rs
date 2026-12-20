@@ -497,8 +497,23 @@ mod tests {
             scalar(wide),
             scalar(wide + 1),
             Value::String("exact".into()),
+            Value::String("rotation".into()),
+            Value::Num(-22.5),
         ])
         .unwrap();
+        let angle =
+            || get_builtin(vec![Value::Num(handle), Value::String("Rotation".into())]).unwrap();
+        assert_eq!(angle(), Value::Num(-22.5));
+        let set_angle = |v| {
+            set_builtin(vec![
+                Value::Num(handle),
+                Value::String("Rotation".into()),
+                Value::Num(v),
+            ])
+        };
+        set_angle(90.).unwrap();
+        assert!(set_angle(f64::NAN).is_err());
+        assert_eq!(angle(), Value::Num(90.));
         let position = Tensor::try_from(
             &get_builtin(vec![Value::Num(handle), Value::String("Position".into())]).unwrap(),
         )

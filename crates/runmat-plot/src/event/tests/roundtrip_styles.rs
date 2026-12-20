@@ -547,6 +547,7 @@ fn figure_scene_roundtrip_preserves_axes_local_limits_and_colormap_state() {
         1,
         TextStyle {
             font_size: Some(14.0),
+            rotation: Some(-22.5),
             ..Default::default()
         },
     );
@@ -574,6 +575,7 @@ fn figure_scene_roundtrip_preserves_axes_local_limits_and_colormap_state() {
     assert_eq!(meta.x_tick_label_rotation, Some(30.0));
     assert_eq!(meta.y_tick_label_rotation, Some(-45.0));
     assert_eq!(meta.axes_style.font_size, Some(14.0));
+    assert_eq!(meta.axes_style.rotation, Some(-22.5));
 }
 
 #[test]

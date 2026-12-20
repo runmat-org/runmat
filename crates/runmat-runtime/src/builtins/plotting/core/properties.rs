@@ -451,7 +451,11 @@ pub fn parse_text_style_pairs(
     let mut text = None;
     for pair in args.chunks_exact(2) {
         let key = property_name(&pair[0], builtin)?;
-        apply_text_property(&mut text, &mut style, &key, &pair[1], builtin)?;
+        if builtin == "text" && key == "rotation" {
+            style.rotation = Some(finite_angle_from_value(&pair[1], builtin, "Rotation")?);
+        } else {
+            apply_text_property(&mut text, &mut style, &key, &pair[1], builtin)?;
+        }
     }
     Ok(style)
 }
@@ -2072,7 +2076,7 @@ fn apply_axes_property_with_runtime(
             Ok(())
         }
         "xticklabelrotation" => {
-            let angle = tick_angle_from_value(value, builtin, "XTickLabelRotation")?;
+            let angle = finite_angle_from_value(value, builtin, "XTickLabelRotation")?;
             let meta =
                 super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
                     .map_err(|err| map_figure_error(builtin, err))?;
@@ -2087,7 +2091,7 @@ fn apply_axes_property_with_runtime(
             Ok(())
         }
         "yticklabelrotation" => {
-            let angle = tick_angle_from_value(value, builtin, "YTickLabelRotation")?;
+            let angle = finite_angle_from_value(value, builtin, "YTickLabelRotation")?;
             let meta =
                 super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
                     .map_err(|err| map_figure_error(builtin, err))?;
@@ -2236,7 +2240,7 @@ fn apply_ruler_property(
             Ok(())
         }
         "ticklabelrotation" => {
-            let angle = tick_angle_from_value(value, builtin, "TickLabelRotation")?;
+            let angle = finite_angle_from_value(value, builtin, "TickLabelRotation")?;
             let meta =
                 super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
                     .map_err(|err| map_figure_error(builtin, err))?;
@@ -3012,12 +3016,17 @@ fn get_world_text_property(
                         .unwrap_or_else(|| "middle".to_string()),
                 ),
             );
+            st.insert(
+                "Rotation",
+                Value::Num(annotation.style.rotation.unwrap_or(0.)),
+            );
             st.insert("Visible", Value::Bool(annotation.style.visible));
             Ok(Value::Struct(st.finish()))
         }
         Some("type") => Ok(Value::String("text".into())),
         Some("parent") => Ok(child_parent_handle(handle.figure, handle.axes_index)),
         Some("children") => Ok(handles_value(Vec::new())),
+        Some("rotation") => Ok(Value::Num(annotation.style.rotation.unwrap_or(0.))),
         Some("string") => Ok(Value::string(annotation.text)),
         Some("position") => world_text_position_value(handle, annotation.position, builtin),
         Some("fontweight") => Ok(annotation
@@ -3110,6 +3119,7 @@ fn apply_world_text_property(
             ));
             position_source = Some(source);
         }
+        "rotation" => style.rotation = Some(finite_angle_from_value(value, builtin, "Rotation")?),
         other => apply_text_property(&mut text, &mut style, other, value, builtin)?,
     }
     super::state::set_text_annotation_properties_for_axes_for_property(
@@ -7740,7 +7750,7 @@ pub(super) fn tick_label_interpreter_from_value(
     )
 }
 
-fn tick_angle_from_value(
+fn finite_angle_from_value(
     value: &Value,
     builtin: &'static str,
     property: &'static str,

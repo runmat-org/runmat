@@ -3347,20 +3347,43 @@ impl PlotOverlay {
             return;
         }
 
-        let markup = crate::overlay::text_markup::parsed(ui.ctx(), &text, interpreter);
+        Self::paint_rotated_text(
+            ui.painter(),
+            pos,
+            anchor,
+            &text,
+            interpreter,
+            &base,
+            text_color,
+            angle_degrees,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_rotated_text(
+        painter: &egui::Painter,
+        pos: Pos2,
+        anchor: Align2,
+        text: &str,
+        interpreter: TextInterpreter,
+        base: &crate::overlay::text_markup::MarkupBase,
+        text_color: Color32,
+        angle_degrees: f64,
+    ) {
+        let markup = crate::overlay::text_markup::parsed(painter.ctx(), text, interpreter);
         // Left-aligned rows keep the galley origin at its top-left corner, so
         // the anchor math below places the rotated label exactly.
         let (galley, bold) = crate::overlay::text_markup::layout(
-            ui.ctx(),
+            painter.ctx(),
             &markup,
-            &base,
+            base,
             egui::Align::Min,
             f32::INFINITY,
         );
         let size = galley.size();
         let rect = anchor.anchor_size(pos, size);
         let local_anchor = pos - rect.min;
-        let radians = (angle_degrees as f32).to_radians();
+        let radians = (angle_degrees.rem_euclid(360.0) as f32).to_radians();
         let sin = radians.sin();
         let cos = radians.cos();
         let rotated_anchor = egui::vec2(
@@ -3380,7 +3403,7 @@ impl PlotOverlay {
             let mut shape =
                 egui::epaint::TextShape::new(pos - rotated_anchor + offset, galley, text_color);
             shape.angle = radians;
-            ui.painter().add(shape);
+            painter.add(shape);
         }
     }
 
@@ -4471,15 +4494,31 @@ impl PlotOverlay {
             // R2026a Text: HorizontalAlignment 'left' and VerticalAlignment
             // 'middle' by default, so the point sits at the left middle of the text.
             let anchor = Self::text_alignment_anchor(&style).unwrap_or(Align2::LEFT_CENTER);
-            Self::paint_styled_text(
-                &ui.painter().with_clip_rect(plot_rect),
-                screen,
-                anchor,
-                &text,
-                font_size,
-                color,
-                &style,
-            );
+            let painter = ui.painter().with_clip_rect(plot_rect);
+            if let Some(angle) = style
+                .rotation
+                .filter(|angle| angle.rem_euclid(360.0) != 0.0)
+            {
+                // Screen y increases downward. Negate counterclockwise angles for egui.
+                let base = Self::style_markup_base(
+                    &style,
+                    font_size,
+                    color,
+                    style.font_size.map_or(1.0, |points| font_size / points),
+                );
+                Self::paint_rotated_text(
+                    &painter,
+                    screen,
+                    anchor,
+                    &text,
+                    Self::style_interpreter(&style),
+                    &base,
+                    color,
+                    -angle,
+                );
+                continue;
+            }
+            Self::paint_styled_text(&painter, screen, anchor, &text, font_size, color, &style);
         }
     }
 

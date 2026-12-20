@@ -165,6 +165,8 @@ pub struct SerializedTextStyle {
     pub horizontal_alignment: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertical_alignment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
 }
 
 impl Default for SerializedTextStyle {
@@ -184,6 +186,7 @@ impl From<TextStyle> for SerializedTextStyle {
             visible: value.visible,
             horizontal_alignment: value.horizontal_alignment,
             vertical_alignment: value.vertical_alignment,
+            rotation: value.rotation,
         }
     }
 }
@@ -199,6 +202,7 @@ impl From<SerializedTextStyle> for TextStyle {
             visible: value.visible,
             horizontal_alignment: value.horizontal_alignment,
             vertical_alignment: value.vertical_alignment,
+            rotation: value.rotation,
         }
     }
 }

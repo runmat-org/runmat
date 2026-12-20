@@ -7,7 +7,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "Coordinates can use single, double, or any of the eight integer classes.",
             "The `Position` property retains the coordinate class, shape, and exact values. Rendering uses a separate floating-point geometry cache.",
             "A two-element `Position` value is stored with a third coordinate of zero in the same numeric class.",
-            "The returned graphics handle supports `get` and `set` for `String`, `Position`, `FontWeight`, `FontAngle`, `Interpreter`, `Color`, `FontSize`, and `Visible`.",
+            "The returned graphics handle supports `get` and `set` for `String`, `Position`, `Rotation` (counterclockwise degrees), `FontWeight`, `FontAngle`, `Interpreter`, `Color`, `FontSize`, and `Visible`.",
             "Typed-integer numeric axes aliases and explicit gpuArray coordinates are RunMat-mode extensions.",
         ],
     },

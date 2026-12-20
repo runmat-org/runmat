@@ -173,6 +173,8 @@ pub struct TextStyle {
     pub horizontal_alignment: Option<String>,
     /// MATLAB `VerticalAlignment` ("top", "middle", "bottom", ...) for text placed in the axes.
     pub vertical_alignment: Option<String>,
+    /// Counterclockwise rotation about the text anchor, in degrees.
+    pub rotation: Option<f64>,
 }
 
 impl Default for TextStyle {
@@ -186,6 +188,7 @@ impl Default for TextStyle {
             visible: true,
             horizontal_alignment: None,
             vertical_alignment: None,
+            rotation: None,
         }
     }
 }
