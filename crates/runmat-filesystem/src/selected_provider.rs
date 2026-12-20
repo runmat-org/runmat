@@ -201,6 +201,9 @@ impl FsProvider for SelectedFsProvider {
         // provider's ambient/default directory through this attenuated owner.
         None
     }
+    fn supports_live_datastore(&self) -> bool {
+        self.read && self.inner.supports_live_datastore()
+    }
     fn supports_read(&self) -> bool {
         self.read && self.inner.supports_read()
     }

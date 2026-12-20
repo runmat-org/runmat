@@ -1,5 +1,6 @@
 //! Resolve authored locations using only the original immutable inventory.
 //! A folder retains one page per active traversal frame, never a full file list.
+use super::FileInput;
 use super::{error, filesystem};
 use crate::builtins::table::builtins::tall::file_datastore::unsupported;
 use crate::context::RuntimeContext;
@@ -10,6 +11,98 @@ use runmat_filesystem::{
 };
 use runmat_value::{DeferredFileDatastoreLocation, ObjectInstance, Value};
 use std::path::{Path, PathBuf};
+
+struct ListingEntry {
+    path: PathBuf,
+    directory: bool,
+}
+
+impl From<PinnedEntry> for ListingEntry {
+    fn from(entry: PinnedEntry) -> Self {
+        Self {
+            path: entry.path.into(),
+            directory: matches!(entry.content, PinnedContent::Directory {}),
+        }
+    }
+}
+
+pub(in crate::builtins::table::builtins::tall) enum Listing<'a> {
+    Pinned(&'a SelectedPinnedInputView),
+    Live(&'a runmat_filesystem::LiveDatastoreScope),
+}
+
+impl<'a> From<&'a FileInput> for Listing<'a> {
+    fn from(value: &'a FileInput) -> Self {
+        match value {
+            FileInput::Live(scope) => Self::Live(scope),
+            FileInput::Pinned(scope) => Self::Pinned(scope),
+        }
+    }
+}
+
+impl Listing<'_> {
+    async fn entry(&self, path: &Path) -> std::io::Result<ListingEntry> {
+        match self {
+            Self::Pinned(view) => view.entry(path).await.map(Into::into),
+            Self::Live(scope) => {
+                let path = scope.resolve_path(path)?;
+                let metadata = scope
+                    .run_readonly(runmat_filesystem::metadata_async(&path))
+                    .await??;
+                if !metadata.is_file() && !metadata.is_dir() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "expected a regular file or directory",
+                    ));
+                }
+                Ok(ListingEntry {
+                    path,
+                    directory: metadata.is_dir(),
+                })
+            }
+        }
+    }
+
+    async fn children(
+        &self,
+        path: &Path,
+        after: Option<&str>,
+    ) -> std::io::Result<(Vec<ListingEntry>, Option<String>)> {
+        match self {
+            Self::Pinned(view) => {
+                let page = view.children(path, after).await?;
+                Ok((
+                    page.entries.into_iter().map(Into::into).collect(),
+                    page.next,
+                ))
+            }
+            Self::Live(scope) => {
+                let path = scope.resolve_path(path)?;
+                let files = scope
+                    .run_readonly(runmat_filesystem::read_dir_async(&path))
+                    .await??;
+                // Never descend through directory symlinks. A live provider
+                // has no guaranteed enumeration order.
+                let mut entries = files
+                    .into_iter()
+                    .filter(|file| {
+                        matches!(
+                            file.file_type(),
+                            runmat_filesystem::FsFileType::File
+                                | runmat_filesystem::FsFileType::Directory
+                        )
+                    })
+                    .map(|file| ListingEntry {
+                        path: file.path().to_owned(),
+                        directory: file.is_dir(),
+                    })
+                    .collect::<Vec<_>>();
+                entries.sort_by(|a, b| a.path.cmp(&b.path));
+                Ok((entries, None))
+            }
+        }
+    }
+}
 
 mod pattern;
 use pattern::{Match, Matcher};
@@ -184,7 +277,7 @@ impl<'a> Locations<'a> {
 /// retained. Directory enumeration is deferred to the shared input cursor.
 pub(super) fn select_file_location(
     path: &str,
-    input: &SelectedPinnedInputView,
+    input: &FileInput,
 ) -> BuiltinResult<DeferredFileDatastoreLocation> {
     if path.trim().is_empty() {
         return Err(unsupported("tall"));
@@ -225,7 +318,7 @@ pub(super) fn select_file_location(
 struct Directory {
     path: PathBuf,
     after: Option<String>,
-    entries: std::vec::IntoIter<PinnedEntry>,
+    entries: std::vec::IntoIter<ListingEntry>,
     complete: bool,
     matcher: Option<Matcher>,
 }
@@ -310,7 +403,7 @@ impl<'a> Cursor<'a> {
             self.file_set_position += 1;
             return Ok(Some(file));
         }
-        let Some(path) = self.next(input, runtime).await? else {
+        let Some(path) = self.next(Listing::Pinned(input), runtime).await? else {
             return Ok(None);
         };
         input
@@ -322,7 +415,7 @@ impl<'a> Cursor<'a> {
 
     pub(in crate::builtins::table::builtins::tall) async fn next(
         &mut self,
-        input: &SelectedPinnedInputView,
+        input: Listing<'_>,
         runtime: &RuntimeContext,
     ) -> BuiltinResult<Option<PathBuf>> {
         let mut cooperation = runtime.cpu_cooperation();
@@ -339,13 +432,13 @@ impl<'a> Cursor<'a> {
                     self.directories.pop();
                     continue;
                 } else {
-                    let page = input
+                    let (entries, next) = input
                         .children(&directory.path, directory.after.as_deref())
                         .await
                         .map_err(|err| filesystem("gather", err))?;
-                    directory.complete = page.next.is_none();
-                    directory.after = page.next;
-                    directory.entries = page.entries.into_iter();
+                    directory.complete = next.is_none();
+                    directory.after = next;
+                    directory.entries = entries.into_iter();
                     continue;
                 }
             } else if let Some(location) = self.locations.next(self.options.allow_patterns)? {
@@ -371,17 +464,17 @@ impl<'a> Cursor<'a> {
                 return Err(error(
                     "gather",
                     "RunMat:tall:NoMatchingFiles",
-                    "the selected immutable locations contain no matching datastore files",
+                    "the selected locations contain no matching datastore files",
                 ));
             };
 
-            let path = PathBuf::from(entry.path);
+            let path = entry.path;
             let pattern = match matcher {
                 Some(matcher) => match matcher.advance(&path) {
                     Match::Reject => continue,
                     Match::Complete => true,
                     Match::Descend(matcher) => {
-                        if matches!(entry.content, PinnedContent::Directory {}) {
+                        if entry.directory {
                             let mut directory = Directory::new(path);
                             directory.matcher = Some(matcher);
                             self.directories.push(directory);
@@ -391,13 +484,11 @@ impl<'a> Cursor<'a> {
                 },
                 None => false,
             };
-            match entry.content {
-                PinnedContent::Directory {}
-                    if is_location || pattern || self.options.include_subfolders =>
-                {
+            match entry.directory {
+                true if is_location || pattern || self.options.include_subfolders => {
                     self.directories.push(Directory::new(path));
                 }
-                PinnedContent::File { .. }
+                false
                     if (is_location && !self.options.match_explicit_files)
                         || self.options.includes(&path) =>
                 {

@@ -501,6 +501,78 @@ impl CapturedPinnedScope {
     }
 }
 
+/// Read live files only on the invocation's explicitly selected native
+/// provider. No filesystem capability can be obtained from a retained plan.
+pub struct LiveDatastoreScope {
+    read: CapturedReadScope,
+    directory: PathBuf,
+}
+
+impl LiveDatastoreScope {
+    pub fn capture() -> io::Result<Self> {
+        let Some(crate::invocation::InvocationFilesystemSelection::Selected(owner)) =
+            crate::invocation::selected()
+        else {
+            return Err(pinned_scope_required());
+        };
+        if !owner.provider().supports_live_datastore() {
+            return Err(pinned_scope_required());
+        }
+        let (read, _) = CapturedReadScope::capture(&[Path::new(".")], None)?;
+        if !read.original_selection || !Arc::ptr_eq(owner.provider(), &read.original) {
+            return Err(pinned_scope_required());
+        }
+        let view = Self {
+            read,
+            directory: owner.captured_dir(),
+        };
+        view.input_generation()?;
+        Ok(view)
+    }
+
+    pub fn input_generation(&self) -> io::Result<std::sync::Weak<()>> {
+        let owner = self
+            .read
+            .selected
+            .invocation_owner
+            .as_ref()
+            .ok_or_else(pinned_scope_required)?;
+        check_owner(&self.read.selected)?;
+        READ_SCOPE.with(|slot| {
+            if let Some(scope) = slot.borrow().as_ref() {
+                if scope.readonly
+                    || scope.isolated_directory
+                    || scope.pinned_inputs.is_some()
+                    || !Arc::ptr_eq(&scope.provider, owner.provider())
+                {
+                    return Err(pinned_scope_required());
+                }
+            }
+            Ok(Arc::downgrade(&owner.datastore_generation))
+        })
+    }
+
+    pub fn resolve_path(&self, path: &Path) -> io::Result<PathBuf> {
+        self.input_generation()?;
+        let (provider, _) = crate::capture_provider_for_paths(&[path])?;
+        if !Arc::ptr_eq(&provider, &self.read.original) {
+            return Err(pinned_scope_required());
+        }
+        Ok(self.directory.join(path))
+    }
+
+    pub async fn run_readonly<F: Future>(&self, future: F) -> io::Result<F::Output> {
+        let mut execution = std::pin::pin!(self.read.run(future));
+        poll_fn(|cx| {
+            self.input_generation()?;
+            let result = execution.as_mut().poll(cx);
+            self.input_generation()?;
+            result
+        })
+        .await
+    }
+}
+
 /// Retain one pinned input inventory and its original working directory.
 /// This never captures the process-global provider or inherits its outputs.
 pub struct SelectedPinnedInputView {

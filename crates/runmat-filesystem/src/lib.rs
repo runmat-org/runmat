@@ -49,8 +49,8 @@ pub use workspace_identity::{WorkspaceIdentity, WorkspaceToken};
 mod workspace_native;
 
 pub use captured_read::{
-    CapturedExecutionScope, CapturedPinnedScope, CapturedReadScope, PinnedRangeRevoker,
-    SelectedPinnedFile, SelectedPinnedFileIdentity, SelectedPinnedInputView,
+    CapturedExecutionScope, CapturedPinnedScope, CapturedReadScope, LiveDatastoreScope,
+    PinnedRangeRevoker, SelectedPinnedFile, SelectedPinnedFileIdentity, SelectedPinnedInputView,
     SelectedPinnedRangeGrant,
 };
 pub use dialog::*;
@@ -446,6 +446,12 @@ impl DirEntry {
 
 #[async_trait(?Send)]
 pub trait FsProvider: Send + Sync + 'static {
+    /// Opt in to live, read-only datastore enumeration on this provider.
+    /// Snapshot and overlay providers must leave this disabled.
+    fn supports_live_datastore(&self) -> bool {
+        false
+    }
+
     /// The workspace this provider serves, when other provider objects can
     /// serve the same workspace (a reinstalled host provider, or a view that
     /// adds read-only mounts). `None` identifies the workspace by this

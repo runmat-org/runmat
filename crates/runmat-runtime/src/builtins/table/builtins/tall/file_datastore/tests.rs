@@ -496,6 +496,7 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
         let selected = scope.pinned(pinned).unwrap();
         let (tail, extracted) = selected
             .run(async {
+                assert!(runmat_filesystem::LiveDatastoreScope::capture().is_err());
                 let paths = Value::StringArray(
                     StringArray::new(
                         vec!["first.txt".into(), "second.txt".into(), "last.txt".into()],

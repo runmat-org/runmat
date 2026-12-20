@@ -1,5 +1,6 @@
 //! Selected immutable inputs and rooted file or partial-file observations.
 
+use super::input::{FileInput, InputOwner};
 use super::{
     allocation_error, error,
     input::{filesystem, locations, resolve_file_locations, BatchAuthority},
@@ -12,7 +13,6 @@ use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
 use crate::execution::{RootedValue, RootedValueSequence, RootedValues};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_builtins::FileDatastoreReadMode;
-use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::{BuiltinId, EffectKind};
 use runmat_value::{
     CellArray, CharArray, DeferredFileDatastoreLocation, DeferredFileDatastoreOperation,
@@ -28,7 +28,7 @@ pub(super) fn capture(
     descriptor: ObjectInstance,
 ) -> BuiltinResult<DeferredTallPlan> {
     let _scope = runtime.enter();
-    let input = SelectedPinnedInputView::capture().map_err(|source| filesystem("tall", source))?;
+    let input = FileInput::capture().map_err(|source| filesystem("tall", source))?;
     let generation = input
         .input_generation()
         .map_err(|source| filesystem("tall", source))?;
@@ -75,7 +75,7 @@ pub(super) fn capture(
 }
 
 fn selected_source(
-    input: &SelectedPinnedInputView,
+    input: &FileInput,
     descriptor: &ObjectInstance,
     original: Option<&std::sync::Arc<runmat_value::ObservationSource>>,
     generation: &Weak<()>,
@@ -103,9 +103,12 @@ pub(in crate::builtins::table::builtins) async fn access(
     outputs: usize,
 ) -> BuiltinResult<Value> {
     let (runtime, allocation) = super::require_unbounded_session(runtime, caller)?;
+    runtime
+        .service_ports()
+        .require_selected_local_effect(EffectKind::FilesystemRead)?;
     let input = {
         let _scope = runtime.enter();
-        SelectedPinnedInputView::capture().map_err(|cause| filesystem(caller, cause))?
+        FileInput::capture().map_err(|cause| filesystem(caller, cause))?
     };
     let generation = input
         .input_generation()
@@ -131,12 +134,12 @@ pub(in crate::builtins::table::builtins) async fn access(
         transaction.position()
     };
     let result = {
-        let authority = BatchAuthority::selected(runtime, &allocation, &generation)?;
+        let authority = BatchAuthority::<FileInput>::capture(runtime, &allocation, &generation)?;
         let mut paths = locations::Cursor::file_datastore(&source.locations, read.sources);
         // Traverse metadata only. Earlier ReadFcn calls must never be replayed.
         for _ in 0..position {
             if authority
-                .guard(paths.next(&authority.input, runtime))
+                .guard(paths.next((&authority.input).into(), runtime))
                 .await?
                 .is_none()
             {
@@ -144,7 +147,7 @@ pub(in crate::builtins::table::builtins) async fn access(
             }
         }
         let next = authority
-            .guard(paths.next(&authority.input, runtime))
+            .guard(paths.next((&authority.input).into(), runtime))
             .await?;
         if caller == "hasdata" {
             Value::Bool(next.is_some())
@@ -275,9 +278,9 @@ fn select_reader(
 }
 
 /// Shared invocation cursor: each request validates and evaluates exactly one
-/// immutable input. Retaining or reducing its observations belongs to callers.
+/// selected file. Retaining or reducing its observations belongs to callers.
 struct SelectedFileBatches<'a> {
-    authority: BatchAuthority<'a>,
+    authority: BatchAuthority<'a, FileInput>,
     reader: RepeatableCallable,
     mode: FileDatastoreReadMode,
     paths: locations::Cursor<'a>,
@@ -314,7 +317,7 @@ impl SelectedFileBatches<'_> {
                 .authority
                 .guard(
                     self.paths
-                        .next(&self.authority.input, self.authority.runtime),
+                        .next((&self.authority.input).into(), self.authority.runtime),
                 )
                 .await?
             else {
@@ -427,7 +430,7 @@ pub(super) async fn evaluate(
         return Err(unsupported("gather"));
     };
     let selected_read = descriptor_reader(runtime, descriptor, "gather")?;
-    let authority = BatchAuthority::selected(runtime, allocation, generation)?;
+    let authority = BatchAuthority::<FileInput>::capture(runtime, allocation, generation)?;
     let reader = match builtin_reader {
         Some(builtin) => RepeatableCallable::from_compiled_builtin(runtime, builtin.clone())?,
         None => {

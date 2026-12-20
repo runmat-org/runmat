@@ -168,6 +168,10 @@ impl NativeFsProvider {
 
 #[async_trait(?Send)]
 impl FsProvider for NativeFsProvider {
+    fn supports_live_datastore(&self) -> bool {
+        true
+    }
+
     fn supports_workspace_transactions(&self) -> bool {
         true
     }

@@ -15,7 +15,7 @@ use std::{
 };
 
 pub(super) fn resolve_file_locations(
-    input: &SelectedPinnedInputView,
+    input: &FileInput,
     descriptor: &ObjectInstance,
 ) -> BuiltinResult<Vec<DeferredFileDatastoreLocation>> {
     let paths = super::super::super::parsing::string_list(
@@ -138,10 +138,61 @@ fn invalid_location() -> RuntimeError {
     )
 }
 
-pub(super) struct BatchAuthority<'a> {
+pub(super) enum FileInput {
+    Pinned(SelectedPinnedInputView),
+    Live(runmat_filesystem::LiveDatastoreScope),
+}
+
+impl FileInput {
+    pub(super) fn resolve_path(&self, path: &Path) -> std::io::Result<PathBuf> {
+        match self {
+            Self::Pinned(view) => view.resolve_path(path),
+            Self::Live(view) => view.resolve_path(path),
+        }
+    }
+
+    pub(super) async fn run_readonly<F: Future>(&self, future: F) -> std::io::Result<F::Output> {
+        match self {
+            Self::Pinned(view) => view.run_readonly(future).await,
+            Self::Live(view) => view.run_readonly(future).await,
+        }
+    }
+}
+
+pub(super) trait InputOwner: Sized {
+    fn capture() -> std::io::Result<Self>;
+    fn input_generation(&self) -> std::io::Result<Weak<()>>;
+}
+
+impl InputOwner for SelectedPinnedInputView {
+    fn capture() -> std::io::Result<Self> {
+        Self::capture()
+    }
+    fn input_generation(&self) -> std::io::Result<Weak<()>> {
+        self.input_generation()
+    }
+}
+impl InputOwner for FileInput {
+    fn capture() -> std::io::Result<Self> {
+        // The live path admits only selected native execution. A pinned,
+        // denied or read-only scope cannot issue a live selection.
+        if let Ok(view) = runmat_filesystem::LiveDatastoreScope::capture() {
+            return Ok(Self::Live(view));
+        }
+        SelectedPinnedInputView::capture().map(Self::Pinned)
+    }
+    fn input_generation(&self) -> std::io::Result<Weak<()>> {
+        match self {
+            Self::Pinned(view) => view.input_generation(),
+            Self::Live(view) => view.input_generation(),
+        }
+    }
+}
+
+pub(super) struct BatchAuthority<'a, I = SelectedPinnedInputView> {
     pub(super) runtime: &'a RuntimeContext,
     pub(super) allocation: &'a CapturedHostAllocation,
-    pub(super) input: SelectedPinnedInputView,
+    pub(super) input: I,
     original_generation: &'a Weak<()>,
     workspace: Option<std::rc::Rc<dyn crate::context::RuntimeWorkspaceService>>,
 }
@@ -152,8 +203,16 @@ impl<'a> BatchAuthority<'a> {
         allocation: &'a CapturedHostAllocation,
         generation: &'a Weak<()>,
     ) -> BuiltinResult<Self> {
-        let input =
-            SelectedPinnedInputView::capture().map_err(|source| filesystem("gather", source))?;
+        Self::capture(runtime, allocation, generation)
+    }
+}
+impl<'a, I: InputOwner> BatchAuthority<'a, I> {
+    pub(super) fn capture(
+        runtime: &'a RuntimeContext,
+        allocation: &'a CapturedHostAllocation,
+        generation: &'a Weak<()>,
+    ) -> BuiltinResult<Self> {
+        let input = I::capture().map_err(|source| filesystem("gather", source))?;
         let owner = Self {
             runtime,
             allocation,
@@ -211,12 +270,15 @@ impl<'a> BatchAuthority<'a> {
 }
 
 pub(super) fn filesystem(caller: &'static str, source: std::io::Error) -> RuntimeError {
-    crate::build_runtime_error(format!(
-        "{caller}: datastore requires its original immutable input scope"
-    ))
-    .with_builtin(caller)
-    .with_identifier("RunMat:tall:FileDatastoreInput")
-    .with_source(source)
-    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-    .build()
+    let message = match source.kind() {
+        std::io::ErrorKind::NotFound => "datastore input not found",
+        std::io::ErrorKind::InvalidInput => "invalid datastore input",
+        _ => "datastore requires its original input scope",
+    };
+    crate::build_runtime_error(format!("{caller}: {message}"))
+        .with_builtin(caller)
+        .with_identifier("RunMat:tall:FileDatastoreInput")
+        .with_source(source)
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
 }

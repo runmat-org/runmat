@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub struct InvocationFilesystem {
     provider: Arc<dyn FsProvider>,
     directory: Arc<Mutex<PathBuf>>,
+    pub(crate) datastore_generation: Arc<()>,
     environment_read: bool,
     environment_write: bool,
 }
@@ -25,6 +26,7 @@ impl InvocationFilesystem {
         Self {
             provider: Arc::clone(&self.provider),
             directory: Arc::new(Mutex::new(self.captured_dir())),
+            datastore_generation: Arc::new(()),
             environment_read: self.environment_read,
             environment_write: self.environment_write,
         }
@@ -45,6 +47,7 @@ impl InvocationFilesystem {
         Ok(Self {
             provider,
             directory: Arc::new(Mutex::new(directory)),
+            datastore_generation: Arc::new(()),
             environment_read,
             environment_write,
         })
