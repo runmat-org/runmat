@@ -71,6 +71,20 @@ pub(super) fn remove_missing_value(
     value: Value,
     options: RemoveOptions,
 ) -> BuiltinResult<(Value, LogicalArray)> {
+    let shape: &[usize] = match &value {
+        Value::Tensor(t) => t.shape(),
+        Value::StringArray(s) => s.shape(),
+        Value::LogicalArray(l) => &l.shape,
+        Value::Cell(c) => c.shape(),
+        Value::CharArray(c) => &c.shape,
+        Value::ComplexTensor(t) => t.shape(),
+        _ => &[],
+    };
+    if shape.iter().skip(2).any(|&length| length != 1) {
+        return Err(invalid_argument(
+            "rmmissing: input must be a vector, a matrix or a table",
+        ));
+    }
     match value {
         Value::Object(object) if is_tabular_object(&object) => {
             remove_missing_table(runtime, object, options)

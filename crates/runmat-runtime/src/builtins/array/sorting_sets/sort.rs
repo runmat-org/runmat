@@ -118,6 +118,12 @@ pub(super) async fn evaluate_view(
     value: Value,
     rest: FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<SortEvaluation> {
+    if matches!(&value, Value::Cell(_)) && !rest.is_empty() {
+        crate::compatibility::ensure_builtin_extension_enabled(
+            &runmat_builtins::SORT_CELL_OPTIONS_EXTENSION,
+            "sort",
+        )?;
+    }
     let args = SortArgs::parse(rest)?;
     match value {
         Value::GpuTensor(handle) => sort_gpu(handle, &args).await,
@@ -2100,6 +2106,23 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn sort_dimension_zero_errors() {
+        let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
+        let cell = Value::Cell(
+            runmat_value::CellArray::new(
+                vec![Value::CharArray(runmat_value::CharArray::new_row("a"))],
+                1,
+                1,
+            )
+            .unwrap(),
+        );
+        assert!(sort_builtin(cell.clone(), vec![]).is_ok());
+        for arg in [Value::Num(2.), Value::from("descend")] {
+            let error = sort_builtin(cell.clone(), vec![arg]).unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:compatibility:SortCellOptionsExtension")
+            );
+        }
         let err = sort_builtin(
             Value::Tensor(Tensor::new(vec![1.0], vec![1, 1]).unwrap()),
             vec![Value::Num(0.0)],

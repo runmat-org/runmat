@@ -86,6 +86,18 @@ fn jsonencode_convert_inf_and_nan_controls_null_output() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn jsonencode_cell_array() {
+    let duration = crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        runmat_value::Tensor::new(vec![1.0], vec![1, 1]).unwrap(),
+        "hh:mm:ss",
+    )
+    .unwrap();
+    let nested = CellArray::new(vec![duration], 1, 1).unwrap();
+    let error = block_on(jsonencode_builtin(None, Value::Cell(nested), Vec::new())).unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        runmat_builtins::JSONENCODE_ERROR_UNSUPPORTED_TYPE.identifier
+    );
     let elements = vec![Value::from(1.0), Value::from("two")];
     let cell = CellArray::new(elements, 1, 2).expect("cell");
     let encoded =

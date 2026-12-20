@@ -373,6 +373,9 @@ fn struct_fields_to_json<'a>(
 
 fn object_to_json(obj: &ObjectInstance, options: &JsonEncodeOptions) -> BuiltinResult<JsonValue> {
     let mut map = BTreeMap::new();
+    if obj.is_class(runmat_types::standard::DURATION) {
+        return Err(jsonencode_error(&JSONENCODE_ERROR_UNSUPPORTED_TYPE));
+    }
     for (key, value) in obj.properties() {
         map.insert(key.to_owned(), value_to_json(value, options)?);
     }

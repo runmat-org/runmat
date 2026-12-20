@@ -6,6 +6,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "Scalars remain unchanged; vectors are reordered into ascending or descending order.",
             "For matrices and higher-dimensional tensors, the sort operates along a specified dimension (default: first non-singleton). All other dimensions remain untouched.",
             "`[B, I] = sort(A, ...)` returns both the sorted values `B` and the permutation indices `I`, using MATLAB's one-based indexing.",
+            "For a cell array of character vectors, MATLAB mode sorts in ascending order along the first nonsingleton dimension. RunMat mode also accepts an explicit dimension or direction.",
             "Direction arguments accept `'ascend'` (default) or `'descend'`.",
             "Name-value pairs support `'ComparisonMethod'` with values `'auto'`, `'real'`, or `'abs'`. The `'abs'` option sorts by absolute value while breaking ties using the signed value.",
             "For complex inputs, the default `'ComparisonMethod'='auto'` behaves like `'abs'` (magnitude ordering) and `'real'` compares the real component first with the imaginary component used for tie-breaking.",

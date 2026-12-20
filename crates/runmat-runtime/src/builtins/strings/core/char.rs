@@ -220,7 +220,12 @@ fn value_to_char_rows(value: &Value) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
         Value::CharArray(ca) => Ok(char_array_rows(ca)),
         Value::String(s) => Ok(vec![match s.as_str() {
             Some(text) => text.encode_utf16().map(Utf16CodeUnit::from_raw).collect(),
-            None => Vec::new(),
+            None => {
+                return Err(char_error_with_message(
+                    "char: a missing string has no character representation",
+                    &CHAR_ERROR_INVALID_INPUT,
+                ))
+            }
         }]),
         Value::Symbolic(expr) => Ok(vec![expr
             .to_string()
@@ -306,6 +311,12 @@ fn char_array_rows(ca: &CharArray) -> Vec<Vec<Utf16CodeUnit>> {
 }
 
 fn string_array_rows(sa: &StringArray) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
+    if sa.data().iter().any(|s| s.as_str().is_none()) {
+        return Err(char_error_with_message(
+            "char: a missing string has no character representation",
+            &CHAR_ERROR_INVALID_INPUT,
+        ));
+    }
     Ok(sa
         .data()
         .iter()
@@ -408,8 +419,15 @@ fn logical_rows(la: &LogicalArray) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
 fn cell_rows(ca: &CellArray) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
     let mut rows = Vec::with_capacity(ca.data().len());
     for ptr in ca.data() {
-        let element = (ptr).clone();
-        let mut converted = value_to_char_rows(&element)?;
+        if !matches!(ptr, Value::CharArray(_) | Value::String(_))
+            && !matches!(ptr,Value::StringArray(s) if s.data().len()==1)
+        {
+            return Err(char_error_with_message(
+                "char: cell elements must be character vectors or string scalars",
+                &CHAR_ERROR_INVALID_INPUT,
+            ));
+        }
+        let mut converted = value_to_char_rows(ptr)?;
         match converted.len() {
             0 => rows.push(Vec::new()),
             1 => rows.push(converted.remove(0)),
@@ -752,6 +770,18 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn char_from_cell_array_of_strings() {
+        let mixed = CellArray::new(
+            vec![Value::CharArray(CharArray::new_row("a")), Value::Num(1.)],
+            1,
+            2,
+        )
+        .unwrap();
+        for input in [
+            Value::Cell(mixed),
+            Value::String(runmat_value::StringElement::Missing),
+        ] {
+            assert!(char_builtin(vec![input]).is_err());
+        }
         let cell = CellArray::new(
             vec![
                 Value::from("north"),

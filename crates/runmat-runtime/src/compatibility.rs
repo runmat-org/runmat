@@ -1762,6 +1762,7 @@ mod tests {
             ("splitapply", "splitapply-integer-group-vector"),
             ("spones", "spones-integer-input"),
             ("sprand", "sprand-integer-numeric-control"),
+            ("sort", "sort-cell-options"),
             ("sqrt", "sqrt-character-input"),
             ("sqrt", "sqrt-integer-input"),
             ("sqrt", "sqrt-logical-input"),

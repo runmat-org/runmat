@@ -2,6 +2,8 @@ use super::*;
 
 #[test]
 fn rmmissing_removes_rows_and_columns() {
+    let cube = tensor(vec![1.; 8], vec![2, 2, 2]);
+    assert!(block_on(rmmissing_builtin(None, cube, Vec::new())).is_err());
     let value = tensor(vec![1.0, 2.0, f64::NAN, 4.0, 5.0, 6.0], vec![3, 2]);
     let result = block_on(rmmissing_builtin(None, value, Vec::new())).unwrap();
     assert!(

@@ -806,6 +806,19 @@ pub(crate) fn mat2str_value(
     precision: Option<usize>,
     include_class: bool,
 ) -> BuiltinResult<String> {
+    if matches!(
+        value,
+        Value::Cell(_)
+            | Value::Object(_)
+            | Value::HandleObject(_)
+            | Value::Struct(_)
+            | Value::StructArray(_)
+    ) {
+        return Err(compat_error(
+            "mat2str",
+            "mat2str: expected a matrix, not a cell, structure or object",
+        ));
+    }
     let format_string = |text: &runmat_value::StringElement| match text.as_str() {
         Some(text) => format!("\"{}\"", text.replace('"', "\"\"")),
         None => "missing".to_owned(),
@@ -1267,6 +1280,8 @@ mod tests {
 
     #[test]
     fn mat2str_typed_precision_and_text_input_follow_extension_policy() {
+        let cell = Value::Cell(runmat_value::CellArray::new(vec![Value::Num(1.)], 1, 1).unwrap());
+        assert!(mat2str_value(&cell, None, false).is_err());
         let _strict = crate::compatibility::push_runmat_extensions_enabled(false);
         let error = block(mat2str_builtin(
             None,
