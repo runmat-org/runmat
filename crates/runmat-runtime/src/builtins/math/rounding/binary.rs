@@ -3,6 +3,36 @@ use runmat_value::{Tensor, Value};
 use crate::builtins::common::{binary::BinaryInputPlan, tensor};
 use crate::BuiltinResult;
 
+pub(super) fn sparse_remainder(
+    lhs: &Value,
+    rhs: &Value,
+    scalar: fn(&Value) -> Option<f64>,
+    kind: runmat_types::FloatingRemainderKind,
+    name: &'static str,
+) -> Option<BuiltinResult<Value>> {
+    let (matrix, value, left) = match (lhs, rhs) {
+        (Value::SparseTensor(s), other) => (s, scalar(other)?, true),
+        (other, Value::SparseTensor(s)) => (s, scalar(other)?, false),
+        _ => return None,
+    };
+    if matrix.is_complex() || matrix.integer_storage().is_some() {
+        return None;
+    }
+    let single = matrix.numeric_dtype() == Some(runmat_value::NumericDType::F32);
+    Some(
+        crate::builtins::math::elementwise::sparse::map_sparse_real_values(matrix, name, |x| {
+            let (a, b) = if left { (x, value) } else { (value, x) };
+            Ok(if single {
+                f64::from(super::floating_remainder::apply_f32(
+                    a as f32, b as f32, kind,
+                ))
+            } else {
+                super::floating_remainder::apply_f64(a, b, kind)
+            })
+        }),
+    )
+}
+
 pub(super) fn floating_pair_shape(
     left: &runmat_accelerate_api::GpuTensorHandle,
     right: &runmat_accelerate_api::GpuTensorHandle,

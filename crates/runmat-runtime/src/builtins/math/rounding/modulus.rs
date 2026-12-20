@@ -305,6 +305,15 @@ fn mod_host(lhs: Value, rhs: Value) -> BuiltinResult<Value> {
     {
         return Ok(result);
     }
+    if let Some(result) = super::binary::sparse_remainder(
+        &lhs,
+        &rhs,
+        scalar_real_value,
+        runmat_types::FloatingRemainderKind::Modulus,
+        BUILTIN_NAME,
+    ) {
+        return result;
+    }
     if let Some(result) = scalar_mod_value(&lhs, &rhs) {
         return Ok(result);
     }

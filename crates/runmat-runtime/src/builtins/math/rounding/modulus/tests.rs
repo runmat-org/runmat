@@ -162,6 +162,14 @@ fn mod_zero_divisor_returns_dividend() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn mod_matrix_scalar_broadcast() {
+    let s = runmat_value::SparseTensor::new(100000, 1, vec![0, 2], vec![0, 99999], vec![4., -5.])
+        .unwrap();
+    let Value::SparseTensor(out) = mod_builtin(Value::SparseTensor(s), Value::Num(4.)).unwrap()
+    else {
+        panic!("expected sparse output")
+    };
+    assert_eq!(out.row_indices, vec![99999]);
+    assert_eq!(out.as_f64_slice(), Some(&[3.][..]));
     let matrix = Tensor::new(vec![4.5, 7.1, -2.3, 0.4], vec![2, 2]).unwrap();
     let result = mod_builtin(Value::Tensor(matrix), Value::Num(2.0)).expect("broadcast");
     match result {
