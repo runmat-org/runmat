@@ -592,8 +592,8 @@ pub async fn perform_indexing(base: &Value, indices: &[f64]) -> Result<Value, Ru
                 )))
             }
         }
-        Value::Num(_) | Value::Int(_) => {
-            if indices.len() == 1 && indices[0] == 1.0 {
+        Value::Num(_) | Value::Int(_) | Value::Complex(..) => {
+            if !indices.is_empty() && indices.iter().all(|&index| index == 1.0) {
                 // Scalar indexing with A(1) returns the scalar itself
                 Ok(base.clone())
             } else {

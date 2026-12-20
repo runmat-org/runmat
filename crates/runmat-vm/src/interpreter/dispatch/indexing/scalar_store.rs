@@ -63,6 +63,25 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
+            let base = match base {
+                Value::Complex(re, im) => {
+                    Value::ComplexTensor(index_value::complex_scalar_tensor(re, im)?)
+                }
+                Value::Tensor(empty)
+                    if !delete && empty.shape() == [0, 0] && matches!(rhs, Value::Cell(_)) =>
+                {
+                    Value::Cell(runmat_value::CellArray::new(Vec::new(), 0, 0).map_err(
+                        |error| crate::interpreter::errors::mex("ShapeMismatch", &error),
+                    )?)
+                }
+                Value::Bool(flag) => Value::LogicalArray(
+                    runmat_value::LogicalArray::new(vec![u8::from(flag)], vec![1usize, 1usize])
+                        .map_err(|error| {
+                            crate::interpreter::errors::mex("ShapeMismatch", &error)
+                        })?,
+                ),
+                other => other,
+            };
             let base = if delete {
                 base
             } else {
@@ -198,6 +217,7 @@ pub(super) async fn dispatch(
                 }
                 base @ (Value::Tensor(_)
                 | Value::ComplexTensor(_)
+                | Value::LogicalArray(_)
                 | Value::Num(_)
                 | Value::Int(_)
                 | Value::GpuTensor(_)) => {
@@ -254,6 +274,15 @@ pub(super) async fn dispatch(
                             }
                             Value::ComplexTensor(t) => {
                                 idx_write_slice::delete_complex_with_plan(t, &plan, &rhs)?
+                            }
+                            Value::LogicalArray(l) => {
+                                idx_write_slice::delete_logical_with_plan(
+                                    Some(runtime),
+                                    l,
+                                    &plan,
+                                    &rhs,
+                                )
+                                .await?
                             }
                             value @ (Value::Num(_) | Value::Int(_)) => {
                                 let tensor = index_value::numeric_scalar_tensor_in_context(

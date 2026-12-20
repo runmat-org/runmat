@@ -212,6 +212,9 @@ pub(crate) fn resolve_cell_assignment_components_in_context(
     components: &[crate::object::indexing::ObjectIndexComponent],
 ) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
     use crate::object::indexing::ObjectIndexComponent;
+    if components.len() > 1 {
+        return resolve_cell_subscript_components_in_context(context, cell, components);
+    }
     let [component] = components else {
         return Err(mex("CellIndexType", "Unsupported cell index type"));
     };
@@ -229,6 +232,59 @@ pub(crate) fn resolve_cell_assignment_components_in_context(
             ObjectIndexComponent::Value(value) => cell_assignment_index_at(value, index),
         },
     )
+}
+
+/// Multi-subscript brace assignment within the current extent, as 1-based linear positions.
+fn resolve_cell_subscript_components_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    cell: &CellArray,
+    components: &[crate::object::indexing::ObjectIndexComponent],
+) -> Result<runmat_value::ExactArrayStorage<usize>, RuntimeError> {
+    use crate::object::indexing::ObjectIndexComponent;
+    let shape = cell.shape.to_vec();
+    let rank = components.len();
+    let mut dims = Vec::with_capacity(rank);
+    for k in 0..rank {
+        let dim = if k + 1 < rank {
+            shape.get(k).copied().unwrap_or(1)
+        } else {
+            shape[k.min(shape.len())..]
+                .iter()
+                .product::<usize>()
+                .max(if k < shape.len() { 0 } else { 1 })
+        };
+        dims.push(dim);
+    }
+    let mut lists: Vec<Vec<usize>> = Vec::with_capacity(rank);
+    for (k, component) in components.iter().enumerate() {
+        let list = match component {
+            ObjectIndexComponent::Colon => (1..=dims[k]).collect(),
+            ObjectIndexComponent::End => vec![dims[k]],
+            ObjectIndexComponent::Value(value) => (0..cell_assignment_index_count(value))
+                .map(|index| cell_assignment_index_at(value, index))
+                .collect::<Result<Vec<_>, _>>()?,
+        };
+        if list.iter().any(|&index| index == 0 || index > dims[k]) {
+            return Err(mex(
+                "CellIndexOutOfBounds",
+                "Cell index out of bounds (multi-subscript brace assignment cannot grow the cell)",
+            ));
+        }
+        lists.push(list);
+    }
+    let count = lists.iter().map(Vec::len).product::<usize>();
+    crate::context::host_allocation::initialize_host_array(context, count, |ordinal| {
+        let mut rest = ordinal;
+        let mut linear = 0usize;
+        let mut stride = 1usize;
+        for (k, list) in lists.iter().enumerate() {
+            let pick = rest % list.len();
+            rest /= list.len();
+            linear += (list[pick] - 1) * stride;
+            stride *= dims[k];
+        }
+        Ok(linear + 1)
+    })
 }
 
 fn decode_cell_end_plus(value: f64) -> Option<usize> {
