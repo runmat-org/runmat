@@ -47,7 +47,7 @@ pub(crate) fn element(source: &SparseTensor, entry: usize) -> Element {
         )
     }
 }
-fn class(source: &SparseTensor) -> ExactHostSparseClass {
+pub(in crate::indexing) fn class(source: &SparseTensor) -> ExactHostSparseClass {
     if source.is_logical() {
         ExactHostSparseClass::Logical
     } else if source.is_complex() {

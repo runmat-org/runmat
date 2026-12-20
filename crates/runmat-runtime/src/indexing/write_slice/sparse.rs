@@ -31,14 +31,19 @@ fn dimensions(source: &SparseTensor, plan: &IndexPlan) -> Result<(usize, usize),
     Ok((rows, cols))
 }
 
-fn rhs_element(source: &SparseTensor, view: &host_rhs::HostRhs<'_>, ordinal: usize) -> Element {
+fn rhs_element(
+    source: &SparseTensor,
+    complex: bool,
+    view: &host_rhs::HostRhs<'_>,
+    ordinal: usize,
+) -> Element {
     if source.is_logical() {
         Element::Logical(view.real_at(ordinal) != 0.0)
     } else if let Some(storage) = source.integer_storage() {
         Element::Numeric(
             integer_assignment::scalar_value(storage, &view.integer_at(ordinal)).into(),
         )
-    } else if source.is_complex() {
+    } else if complex {
         let (real, imaginary) = view.complex_at(ordinal);
         if source.numeric_dtype() == Some(NumericDType::F32) {
             Element::Complex32(ComplexElement(real as f32, imaginary as f32))
@@ -94,7 +99,14 @@ pub(super) fn assign_host(
     }
     // Preserve the sparse complex family's existing multidimensional RHS
     // interpretation and rejection of logical RHS, even for linear plans.
-    let view = if source.is_complex() {
+    let promote = !source.is_logical()
+        && source.integer_storage().is_none()
+        && !source.is_complex()
+        && (matches!(rhs, Value::Complex(..) | Value::ComplexTensor(_))
+            || matches!(rhs, Value::SparseTensor(s) if s.is_complex()));
+    let view = if promote {
+        host_rhs::HostRhs::complex_for_plan(rhs, plan)?
+    } else if source.is_complex() {
         host_rhs::HostRhs::complex(rhs, &plan.selection_lengths, false)?
     } else {
         host_rhs::HostRhs::for_plan(rhs, plan)?
@@ -116,7 +128,7 @@ pub(super) fn assign_host(
         rows,
         cols,
         order.as_slice(),
-        |source, ordinal| rhs_element(source, &view, ordinal),
+        |source, ordinal| rhs_element(source, promote || source.is_complex(), &view, ordinal),
     )
 }
 
@@ -131,6 +143,7 @@ pub(in crate::indexing) fn merge(
     let owner = Owner::new(context)?;
     let mut work = 0usize;
     let mut nnz = 0usize;
+    let mut class = output::class(&source);
     source.visit_merged_linear_updates(
         rows,
         cols,
@@ -138,7 +151,19 @@ pub(in crate::indexing) fn merge(
         |event| {
             let retained = match event {
                 SparseCscMergeEvent::Stored { .. } => true,
-                SparseCscMergeEvent::Update { ordinal, .. } => !updated(&source, ordinal).is_zero(),
+                SparseCscMergeEvent::Update { ordinal, .. } => {
+                    let element = updated(&source, ordinal);
+                    match element {
+                        Element::Complex32(_) => {
+                            class = runmat_value::ExactHostSparseClass::Complex(NumericDType::F32)
+                        }
+                        Element::Complex64(_) => {
+                            class = runmat_value::ExactHostSparseClass::Complex(NumericDType::F64)
+                        }
+                        _ => {}
+                    }
+                    !element.is_zero()
+                }
                 SparseCscMergeEvent::ColumnEnd { .. } => false,
             };
             if retained {
@@ -152,7 +177,7 @@ pub(in crate::indexing) fn merge(
         || output::step(&owner, &mut work),
     )?;
     owner.check()?;
-    let output = output::build(context, &source, rows, cols, nnz, |destination| {
+    let output = output::build_class(context, class, rows, cols, nnz, |destination| {
         destination.pointer(0, 0)?;
         let mut written = 0;
         source.visit_merged_linear_updates(
@@ -174,6 +199,17 @@ pub(in crate::indexing) fn merge(
                     }
                 };
                 if let Some((row, value)) = selected {
+                    let value = match (class, value) {
+                        (
+                            runmat_value::ExactHostSparseClass::Complex(NumericDType::F32),
+                            Element::Numeric(v),
+                        ) => Element::Complex32(ComplexElement(v.materialize_f32(), 0.)),
+                        (
+                            runmat_value::ExactHostSparseClass::Complex(NumericDType::F64),
+                            Element::Numeric(v),
+                        ) => Element::Complex64(ComplexElement(v.materialize_f64(), 0.)),
+                        (_, v) => v,
+                    };
                     destination.set(written, row, value)?;
                     written += 1;
                 }

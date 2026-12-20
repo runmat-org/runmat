@@ -2068,8 +2068,24 @@ mod tests {
         let sparse = SparseTensor::new(2, 2, vec![0, 2, 3], vec![0, 1, 0], vec![1.0, 2.0, 3.0])
             .expect("sparse");
         let plan = IndexPlan::new(vec![0, 1], vec![2, 1], vec![2, 1], 2, vec![2, 2]);
-        let result =
-            block_on(assign_sparse_with_plan(sparse, &plan, &Value::Num(0.0))).expect("assign");
+        let result = block_on(assign_sparse_with_plan(
+            sparse.clone(),
+            &plan,
+            &Value::Num(0.0),
+        ))
+        .expect("assign");
+        let Value::SparseTensor(promoted) = block_on(assign_sparse_with_plan(
+            sparse,
+            &plan,
+            &Value::Complex(0., 1.),
+        ))
+        .unwrap() else {
+            panic!("expected complex sparse")
+        };
+        assert_eq!(
+            promoted.materialize_complex_f64().unwrap(),
+            vec![(0., 1.), (0., 1.), (3., 0.)]
+        );
 
         let Value::SparseTensor(output) = result else {
             panic!("expected sparse output");

@@ -166,7 +166,7 @@ pub(super) async fn assign(
             )
             .into(),
         )
-    } else if source.is_complex() {
+    } else if source.is_complex() || matches!(rhs, Value::Complex(..) | Value::ComplexTensor(_)) {
         let (real, imaginary) = rhs_to_complex_numeric_scalar(context, rhs).await?;
         if source.numeric_dtype() == Some(NumericDType::F32) {
             Element::Complex32(ComplexElement(
