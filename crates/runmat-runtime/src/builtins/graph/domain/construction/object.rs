@@ -18,7 +18,7 @@ pub(in crate::builtins::graph::domain) fn graph_object(graph: GraphData) -> Buil
     )
 }
 
-fn graph_with_tables(
+pub(super) fn graph_with_tables(
     directed: bool,
     node_count: usize,
     edges: Value,

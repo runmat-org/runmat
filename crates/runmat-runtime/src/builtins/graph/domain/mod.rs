@@ -69,6 +69,7 @@ mod tests;
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use entrypoints::{
+    __runmat_wasm_register_builtin_addedge_builtin, __runmat_wasm_register_builtin_addnode_builtin,
     __runmat_wasm_register_builtin_adjacency_builtin,
     __runmat_wasm_register_builtin_bfsearch_builtin,
     __runmat_wasm_register_builtin_conncomp_builtin, __runmat_wasm_register_builtin_degree_builtin,

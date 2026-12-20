@@ -4,6 +4,7 @@ use super::{graph_error, BuiltinResult, Edge, GraphData, Value};
 
 mod adjacency;
 mod edge_lists;
+pub(super) mod edits;
 mod object;
 
 use adjacency::graph_from_adjacency;

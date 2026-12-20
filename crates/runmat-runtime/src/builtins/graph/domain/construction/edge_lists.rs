@@ -129,7 +129,7 @@ pub(in crate::builtins::graph::domain) fn node_tokens(
         .collect())
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(in crate::builtins::graph::domain) enum NodeToken {
     Index(usize),
     Name(String),

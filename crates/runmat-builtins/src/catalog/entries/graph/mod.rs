@@ -24,11 +24,15 @@ mod toposort;
 mod treelayout;
 mod incidence;
 mod isdag;
+mod addnode;
+mod addedge;
 mod rmnode;
 mod subgraph;
 mod rmedge;
 mod allcycles;
 
+pub use self::addedge::*;
+pub use self::addnode::*;
 pub use self::adjacency::*;
 pub use self::allcycles::*;
 pub use self::bfsearch::*;
@@ -77,6 +81,8 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(treelayout::ENTRIES.iter().copied());
     values.extend(incidence::ENTRIES.iter().copied());
     values.extend(isdag::ENTRIES.iter().copied());
+    values.extend(addnode::ENTRIES.iter().copied());
+    values.extend(addedge::ENTRIES.iter().copied());
     values.extend(rmnode::ENTRIES.iter().copied());
     values.extend(subgraph::ENTRIES.iter().copied());
     values.extend(rmedge::ENTRIES.iter().copied());

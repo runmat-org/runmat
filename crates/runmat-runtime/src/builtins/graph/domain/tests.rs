@@ -1435,6 +1435,21 @@ fn graph_table_attributes_follow_parallel_edges_and_reordered_nodes() {
     .unwrap();
     let nodes =
         table_from_columns(vec!["Score".into()], vec![numeric(vec![4., 5., 6.], 3, 1)]).unwrap();
+    let empty = block_on(graph_builtin(builtin_arguments(vec![]))).unwrap();
+    let with_nodes = block_on(super::entrypoints::addnode_builtin(empty, nodes.clone())).unwrap();
+    let graph = block_on(super::entrypoints::addedge_builtin(
+        with_nodes,
+        edges.clone(),
+        builtin_arguments(vec![]),
+    ))
+    .unwrap();
+    assert_eq!(
+        super::construction::graph_data(&graph, "graph")
+            .unwrap()
+            .edges
+            .len(),
+        3
+    );
     let graph = block_on(graph_builtin(builtin_arguments(vec![edges, nodes]))).unwrap();
     let graph = block_on(super::entrypoints::subgraph_builtin(
         graph,

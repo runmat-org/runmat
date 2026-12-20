@@ -565,6 +565,30 @@ pub(super) async fn incidence_builtin(graph: Value) -> BuiltinResult<Value> {
 }
 
 #[runtime_builtin(
+    name = "addnode",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn addnode_builtin(original: Value, nodes: Value) -> BuiltinResult<Value> {
+    let graph = graph_data_async(&original, "addnode").await?;
+    super::construction::edits::add_nodes(&original, graph, nodes).await
+}
+
+#[runtime_builtin(
+    name = "addedge",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn addedge_builtin(
+    original: Value,
+    source: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let graph = graph_data_async(&original, "addedge").await?;
+    super::construction::edits::add_edges(&original, graph, source, rest.view()).await
+}
+
+#[runtime_builtin(
     name = "rmnode",
     binding_variant = "default",
     builtin_path = "crate::builtins::graph"

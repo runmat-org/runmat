@@ -1,0 +1,19 @@
+//! Static inference for addnode.
+
+use super::super::shared::{arity, graph_operand};
+use crate::{catalog::inference::finish_fixed, BuiltinCatalogEntry};
+use runmat_types::{CallInference, CallRequest};
+
+pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    arity(request, &mut diagnostics, 2, 2);
+    graph_operand(request, &mut diagnostics, false);
+    let mut output = request.arguments.first().cloned().unwrap_or_else(|| {
+        runmat_types::ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue)
+    });
+    if let runmat_types::ValueKindFact::Object(ref mut object) = output.kind {
+        object.properties.clear();
+        object.properties_complete = false;
+    }
+    finish_fixed(entry, request, output, diagnostics)
+}
