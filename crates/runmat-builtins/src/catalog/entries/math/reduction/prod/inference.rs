@@ -45,13 +45,6 @@ fn infer_output(
         diagnostics.extend(infer_reduction(input, Some(0)).diagnostics);
         return ValueFact::unknown(DynamicReason::ConflictingControlFlow);
     }
-    if input.storage == StorageFact::Sparse {
-        diagnostics.push(InferenceDiagnostic::error(
-            "RM.PROD.INVALID_INPUT",
-            "sparse products are not supported",
-        ));
-        return ValueFact::unknown(DynamicReason::UnsupportedRepresentation);
-    }
     let (input_class, domain) = match input.kind {
         ValueKindFact::Numeric(numeric) if numeric.domain == NumericDomain::Complex => {
             diagnostics.push(InferenceDiagnostic::error(
@@ -111,7 +104,9 @@ fn infer_output(
         None | Some(LiteralReductionOutput::Default) => SumOutputClass::Default,
     };
     let class = output_policy.resolve_numeric_class(input_class);
-    let storage = if input.residency == ResidencyFact::Host {
+    let storage = if input.storage == StorageFact::Sparse {
+        StorageFact::Unknown
+    } else if input.residency == ResidencyFact::Host {
         match shape.element_count() {
             Some(1) if class == NumericClass::Double && domain == NumericDomain::Real => {
                 StorageFact::Scalar

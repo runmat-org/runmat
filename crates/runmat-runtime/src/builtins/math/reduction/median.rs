@@ -192,6 +192,34 @@ async fn median_with_nan_policy_in_context(
     }
     admission.before_effect()?;
     drop(admission);
+    let value = if let Value::SparseTensor(matrix) = value {
+        use super::numerical_execution::sparse::{reduce, Operation};
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "median",
+            "sparse column reduction requires host workspace",
+        )?;
+        if parsed.weights.is_none()
+            && !matrix.is_complex()
+            && matrix.integer_storage().is_none()
+            && !matrix.is_logical()
+        {
+            let axes = match &parsed.axes {
+                MedianAxes::Default if matrix.shape() == [0, 0] => vec![0, 1],
+                MedianAxes::Default => {
+                    vec![default_dimension_from_shape(&matrix.shape()).saturating_sub(1)]
+                }
+                MedianAxes::All => vec![0, 1],
+                MedianAxes::Dim(d) => vec![d.saturating_sub(1)],
+                MedianAxes::Vec(dims) => dims.iter().map(|d| d.saturating_sub(1)).collect(),
+            };
+            return reduce(&matrix, &axes, Operation::Median, parsed.nan_mode, false)
+                .map_err(median_invalid_input);
+        }
+        crate::builtins::array::creation::full::full_from_sparse(matrix)?
+    } else {
+        value
+    };
     if let Some(source) = categorical {
         return categorical::evaluate(runtime, source, &parsed).await;
     }
@@ -1731,6 +1759,17 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn median_matrix_default_dimension() {
+        let sparse =
+            runmat_value::SparseTensor::new(3, 2, vec![0, 2, 2], vec![0, 2], vec![1., 5.]).unwrap();
+        let Value::SparseTensor(result) =
+            median_builtin(Value::SparseTensor(sparse), Vec::new()).unwrap()
+        else {
+            panic!("sparse result")
+        };
+        let values = result.to_dense().unwrap().materialize_f64();
+        assert_eq!(result.shape(), vec![1, 2]);
+        assert!((values[0] - 1.).abs() < 1e-12 && values[1] == 0.);
+
         let tensor = Tensor::new(vec![1.0, 7.0, 2.0, 9.0, 5.0, 11.0], vec![3, 2]).expect("tensor");
         let result = median_builtin(Value::Tensor(tensor), Vec::new()).expect("median");
         match result {

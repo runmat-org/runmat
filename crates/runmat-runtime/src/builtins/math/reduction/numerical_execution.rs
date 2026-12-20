@@ -10,6 +10,7 @@ use runmat_accelerate_api::{ProviderExecutionFuture, ProviderExecutionResult};
 use runmat_builtins::NumericalReductionKind;
 use runmat_value::Value;
 mod call;
+pub(super) mod sparse;
 #[cfg(test)]
 mod tests;
 pub(super) use call::NumericalCall;

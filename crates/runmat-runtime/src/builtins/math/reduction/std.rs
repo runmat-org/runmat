@@ -148,6 +148,38 @@ pub(crate) async fn std_with_nan_policy(
     if let Some(mode) = imposed_nan_mode {
         parsed.nan_mode = mode;
     }
+    let value = if let Value::SparseTensor(matrix) = value {
+        use super::numerical_execution::sparse::{reduce, Operation};
+        let runtime = crate::context::legacy::active();
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            "std",
+            "sparse column reduction requires host workspace",
+        )?;
+        if matrix.integer_storage().is_some() {
+            return Err(std_invalid_input("std requires floating point data"));
+        }
+        if !matrix.is_complex() && parsed.weights.is_none() {
+            let axes = if matrix.shape() == [0, 0] && matches!(parsed.axes, StdAxes::Default) {
+                vec![0, 1]
+            } else {
+                resolve_axes(&matrix.shape(), &parsed.axes)?.0
+            };
+            return reduce(
+                &matrix,
+                &axes,
+                Operation::Std {
+                    sample: matches!(parsed.normalization, StdNormalization::Sample),
+                },
+                parsed.nan_mode,
+                false,
+            )
+            .map_err(std_invalid_input);
+        }
+        crate::builtins::array::creation::full::full_from_sparse(matrix)?
+    } else {
+        value
+    };
     Ok(match value {
         Value::GpuTensor(handle) => std_gpu(handle, &parsed).await?,
         Value::Complex(_, _) | Value::ComplexTensor(_) => {
@@ -1002,6 +1034,17 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn std_all_dimensions() {
+        let sparse =
+            runmat_value::SparseTensor::new(3, 2, vec![0, 2, 2], vec![0, 2], vec![1., 5.]).unwrap();
+        let Value::SparseTensor(result) =
+            std_builtin(Value::SparseTensor(sparse), Vec::new()).unwrap()
+        else {
+            panic!("sparse result")
+        };
+        let values = result.to_dense().unwrap().materialize_f64();
+        assert_eq!(result.shape(), vec![1, 2]);
+        assert!((values[0] - 7.0f64.sqrt()).abs() < 1e-12 && values[1] == 0.);
+
         let tensor = Tensor::new((1..=12).map(|v| v as f64).collect(), vec![3, 4]).unwrap();
         let result = std_builtin(Value::Tensor(tensor), vec![Value::from("all")]).expect("std");
         match result {

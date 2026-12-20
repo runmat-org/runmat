@@ -108,6 +108,36 @@ async fn prod_builtin(
         runmat_builtins::NumericalReductionKind::Product,
         runtime.as_ref(),
     )?;
+    if let Value::SparseTensor(matrix) = &value {
+        use super::numerical_execution::sparse::{reduce, Operation};
+        let parsed = arguments::parse(rest.view(), &call).await?;
+        if matrix.is_complex() {
+            return Err(prod_descriptor_error(&PROD_ERROR_COMPLEX_UNSUPPORTED));
+        }
+        call.host()?;
+        if parsed.output == OutputTemplate::Native
+            && (matrix.integer_storage().is_some() || matrix.is_logical())
+        {
+            let Value::SparseTensor(matrix) = value else {
+                unreachable!()
+            };
+            let dense = crate::builtins::array::creation::full::full_from_sparse(matrix)?;
+            return call.finish_value(host::execute(dense, &parsed));
+        }
+        let axes = ResolvedDims::resolve(&matrix.shape(), &parsed.selection)
+            .iter()
+            .collect::<Vec<_>>();
+        return call.finish_value(
+            reduce(
+                matrix,
+                &axes,
+                Operation::Product,
+                parsed.nan_mode,
+                parsed.output == OutputTemplate::Double,
+            )
+            .map_err(prod_internal_error),
+        );
+    }
     if matches!(value, Value::Complex(..) | Value::ComplexTensor(_))
         || matches!(&value,Value::GpuTensor(h) if runmat_accelerate_api::handle_storage(h)==runmat_accelerate_api::GpuTensorStorage::ComplexInterleaved)
     {

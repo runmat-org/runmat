@@ -338,6 +338,7 @@ pub(crate) async fn mean_with_nan_policy(
     if matches!(parsed.axes, MeanAxes::Default)
         && parsed.weights.is_none()
         && match &value {
+            Value::SparseTensor(t) => t.shape() == [0, 0],
             Value::Tensor(t) => t.shape() == [0, 0],
             Value::LogicalArray(t) => t.shape[..] == [0, 0],
             Value::ComplexTensor(t) => t.shape() == [0, 0],
@@ -353,6 +354,29 @@ pub(crate) async fn mean_with_nan_policy(
     if let Some(mode) = imposed_nan_mode {
         parsed.nan_mode = mode;
     }
+    let value = if let Value::SparseTensor(matrix) = value {
+        use super::numerical_execution::sparse::{reduce, Operation};
+        let runtime = crate::context::legacy::active();
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            "mean",
+            "sparse column reduction requires host workspace",
+        )?;
+        if parsed.weights.is_none() && !matrix.is_complex() && matrix.integer_storage().is_none() {
+            let axes = resolve_native_dims(&matrix.shape(), &parsed.axes)?;
+            return reduce(
+                &matrix,
+                &axes,
+                Operation::Mean,
+                parsed.nan_mode,
+                parsed.output == OutputTemplate::Double,
+            )
+            .map_err(mean_invalid_input);
+        }
+        crate::builtins::array::creation::full::full_from_sparse(matrix)?
+    } else {
+        value
+    };
     if matches!(parsed.output, OutputTemplate::Native) {
         if let Value::GpuTensor(handle) = &value {
             if runmat_accelerate_api::handle_integer_type(handle).is_some() {
@@ -2138,6 +2162,17 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn mean_matrix_default_dimension() {
+        let sparse =
+            runmat_value::SparseTensor::new(3, 2, vec![0, 2, 2], vec![0, 2], vec![1., 5.]).unwrap();
+        let Value::SparseTensor(result) =
+            mean_builtin(Value::SparseTensor(sparse), Vec::new()).unwrap()
+        else {
+            panic!("sparse result")
+        };
+        let values = result.to_dense().unwrap().materialize_f64();
+        assert_eq!(result.shape(), vec![1, 2]);
+        assert!((values[0] - 2.).abs() < 1e-12 && values[1] == 0.);
+
         let empty = mean_builtin(
             Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
             Vec::new(),

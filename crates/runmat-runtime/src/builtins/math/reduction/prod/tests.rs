@@ -70,6 +70,19 @@ fn prod_scalar_num() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn prod_matrix_default_dimension() {
+    let sparse =
+        runmat_value::SparseTensor::new(3, 2, vec![0, 2, 2], vec![0, 2], vec![1., 5.]).unwrap();
+    let Value::SparseTensor(result) = prod_builtin(
+        Value::SparseTensor(sparse),
+        crate::builtins::common::test_support::builtin_arguments(Vec::new()),
+    )
+    .unwrap() else {
+        panic!("sparse result")
+    };
+    let values = result.to_dense().unwrap().materialize_f64();
+    assert_eq!(result.shape(), vec![1, 2]);
+    assert!((values[0] - 0.).abs() < 1e-12 && values[1] == 0.);
+
     let empty = prod_builtin(
         Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
         crate::builtins::common::test_support::builtin_arguments(Vec::new()),

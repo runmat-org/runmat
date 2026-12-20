@@ -36,7 +36,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ),
             concat!(
             "Single default/native products multiply in single precision. Explicit double and ordinary integer/logical products multiply in double. Native integer ",
-            "products multiply with class-preserving saturation. Complex and sparse input are unsupported; character input is not numeric product data. Exactly one",
+            "products multiply with class-preserving saturation. Real sparse products include implicit zeros. Complex and character inputs are unsupported. Exactly one",
             " result slot is supported, including discarded calls.",
         ),
         ]},
