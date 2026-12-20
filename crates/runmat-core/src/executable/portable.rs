@@ -543,6 +543,17 @@ impl ExecutableUnit {
                 }
             }
         }
+        // A qualified constructor or static method may be the only
+        // reference to Java. Bound project functions keep their own owner.
+        if report.nodes.iter().any(|node| {
+            use runmat_mir::analysis::ReachabilityNodeKind;
+            matches!(
+                node.kind,
+                ReachabilityNodeKind::RuntimeCatalog | ReachabilityNodeKind::ExternalCallable
+            ) && (node.symbol.starts_with("java.") || node.symbol.starts_with("javax."))
+        }) {
+            families.insert(runmat_builtins::ForeignAdapterFamily::Java);
+        }
         let python = super::reachability_requires_python(report)
             || families.contains(&runmat_builtins::ForeignAdapterFamily::Python);
         if python {

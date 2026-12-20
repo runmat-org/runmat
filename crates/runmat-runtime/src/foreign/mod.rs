@@ -347,6 +347,14 @@ fn require_foreign_single(
     sequence.try_into_single()
 }
 
+fn unavailable_adapter_kind() -> ForeignErrorKind {
+    if cfg!(target_arch = "wasm32") {
+        ForeignErrorKind::UnsupportedOnWasm
+    } else {
+        ForeignErrorKind::AdapterUnavailable
+    }
+}
+
 /// Resolve the modern `clib.<interface>.<function>` namespace through the same
 /// session adapter used by the legacy shared-library builtins.
 pub async fn try_invoke_clib(
@@ -367,7 +375,7 @@ pub async fn try_invoke_clib(
     }
     let Some(service) = context.service_ports().foreign().cloned() else {
         return ForeignAttempt::Break(Err(foreign_error(
-            ForeignErrorKind::UnsupportedOnWasm,
+            unavailable_adapter_kind(),
             format!(
                 "native interface `{}` is unavailable on this host",
                 segments[1]
@@ -420,7 +428,7 @@ pub async fn try_invoke_java(
     let Some(service) = context.service_ports().foreign().cloned() else {
         return if name.starts_with("java.") || name.starts_with("javax.") {
             ForeignAttempt::Break(Err(foreign_error(
-                ForeignErrorKind::UnsupportedOnWasm,
+                unavailable_adapter_kind(),
                 format!("Java call `{name}` is unavailable on this host"),
             )))
         } else {
@@ -491,7 +499,7 @@ pub async fn try_invoke_python(
     }
     let Some(service) = context.service_ports().foreign().cloned() else {
         return ForeignAttempt::Break(Err(foreign_error(
-            ForeignErrorKind::UnsupportedOnWasm,
+            unavailable_adapter_kind(),
             format!("Python call `{name}` is unavailable on this host"),
         )));
     };

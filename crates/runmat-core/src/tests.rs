@@ -18587,7 +18587,7 @@ fn fetch_outputs_can_return_nonuniform_future_arrays_as_cells() {
 }
 
 #[test]
-fn portable_product_derives_python_runtime_and_browser_rejection_contracts() {
+fn portable_product_derives_qualified_runtime_and_browser_rejection_contracts() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let unit = block_on(session.compile_executable_unit(
         ExecutableSource::new(
@@ -18599,6 +18599,18 @@ fn portable_product_derives_python_runtime_and_browser_rejection_contracts() {
     ))
     .expect("compile Python-bearing unit");
     assert!(unit.requires_python_runtime());
+    let java = block_on(session.compile_executable_unit(
+        ExecutableSource::new(
+            "core-java-interop-test@1",
+            "java_interop.m",
+            "answer = java.lang.String('abc');\n",
+        ),
+        None,
+    ))
+    .expect("compile qualified Java call without javaMethod");
+    let manifest = java.inferred_interop_manifest();
+    assert_eq!(manifest.adapters.len(), 1);
+    assert_eq!(manifest.adapters[0].adapter.as_str(), "java");
     let envelope = unit.portable_envelope().expect("portable Python product");
     let python_type = envelope
         .manifest
