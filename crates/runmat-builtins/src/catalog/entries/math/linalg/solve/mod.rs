@@ -5,6 +5,7 @@ mod cond;
 mod det;
 mod inv;
 mod functions;
+mod pages;
 mod linsolve;
 mod norm;
 mod null;
@@ -36,6 +37,8 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
         &functions::EXPM,
         &functions::SQRTM,
         &functions::ORTH,
+        &pages::PAGEINV,
+        &pages::PAGEMLDIVIDE,
         &LINSOLVE_CATALOG_ENTRY,
         &NORM_CATALOG_ENTRY,
         &NULL_CATALOG_ENTRY,

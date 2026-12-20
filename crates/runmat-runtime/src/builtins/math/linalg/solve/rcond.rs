@@ -95,7 +95,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     binding_variant = "default",
     builtin_path = "crate::builtins::math::linalg::solve::rcond"
 )]
-async fn rcond_builtin(value: Value) -> BuiltinResult<Value> {
+pub(in crate::builtins::math::linalg) async fn rcond_builtin(value: Value) -> BuiltinResult<Value> {
     if crate::builtins::common::validation::value_has_native_integer_class(&value) {
         crate::compatibility::ensure_builtin_extension_enabled(
             &RCOND_INTEGER_INPUT_EXTENSION,

@@ -93,7 +93,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     binding_variant = "default",
     builtin_path = "crate::builtins::math::linalg::solve::inv"
 )]
-async fn inv_builtin(value: Value) -> BuiltinResult<Value> {
+pub(in crate::builtins::math::linalg) async fn inv_builtin(value: Value) -> BuiltinResult<Value> {
     if crate::builtins::common::validation::value_has_native_integer_class(&value) {
         crate::compatibility::ensure_builtin_extension_enabled(&INV_INTEGER_INPUT_EXTENSION, NAME)?;
         if !crate::builtins::common::validation::native_integer_value_is_exact_f64_async(&value)

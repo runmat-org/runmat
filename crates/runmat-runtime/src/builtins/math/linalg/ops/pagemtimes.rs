@@ -23,6 +23,7 @@ use crate::builtins::common::tensor;
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult, RuntimeError};
 
 const NAME: &str = "pagemtimes";
+pub(crate) mod division;
 
 #[runmat_macros::register_gpu_spec(builtin_path = "crate::builtins::math::linalg::ops::pagemtimes")]
 pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
@@ -734,6 +735,41 @@ fn handle_is_complex(value: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn page_division_broadcasts_and_returns_condition_estimates() {
+        use crate::builtins::common::test_support::builtin_arguments;
+        use futures::executor::block_on;
+        let a = Value::Tensor(
+            Tensor::new(vec![1., 0., 0., 1., 2., 0., 0., 4.], vec![2, 2, 2]).unwrap(),
+        );
+        let b = Value::Tensor(Tensor::new(vec![4., 8.], vec![2, 1]).unwrap());
+        let _scope = crate::output_count::push_output_count(Some(2)).unwrap();
+        let Value::OutputList(values) = block_on(division::pagemldivide_builtin(
+            a.clone(),
+            builtin_arguments(vec![b]),
+        ))
+        .unwrap() else {
+            panic!()
+        };
+        let Value::Tensor(x) = &values[0] else {
+            panic!()
+        };
+        let Value::Tensor(rc) = &values[1] else {
+            panic!()
+        };
+        assert_eq!(x.shape(), [2, 1, 2]);
+        assert_eq!(x.materialize_f64(), vec![4., 8., 2., 2.]);
+        assert_eq!(rc.shape(), [1, 1, 2]);
+        assert_eq!(rc.materialize_f64(), vec![1., 0.5]);
+        let Value::OutputList(values) = block_on(division::pageinv_builtin(a)).unwrap() else {
+            panic!()
+        };
+        let Value::Tensor(y) = &values[0] else {
+            panic!()
+        };
+        assert_eq!(y.materialize_f64(), vec![1., 0., 0., 1., 0.5, 0., 0., 0.25]);
+    }
+
     use super::*;
     use crate::builtins::common::test_support;
     use futures::executor::block_on;
