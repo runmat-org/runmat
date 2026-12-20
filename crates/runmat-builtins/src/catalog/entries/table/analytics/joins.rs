@@ -18,6 +18,21 @@ pub struct JoinOptions {
 }
 
 impl JoinOptions {
+    pub(crate) const LOOKUP: BuiltinSignatureDescriptor = BuiltinSignatureDescriptor {
+        label: "[T,iright] = join(Tleft,Tright,options)",
+        inputs: INPUTS,
+        outputs: &[
+            param("T", "Rows in left table order."),
+            param("iright", "Matching row in Tright."),
+        ],
+    };
+    pub(crate) fn infer_lookup(
+        request: &CallRequest,
+        entry: &BuiltinCatalogEntry,
+    ) -> CallInference {
+        infer_join(request, entry, true)
+    }
+
     /// Store value positions relative to the first option name. A dynamic
     /// option name postpones checks that require the whole option list.
     pub fn bind(
@@ -60,6 +75,9 @@ impl JoinOptions {
 }
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer_join(request, entry, false)
+}
+fn infer_join(request: &CallRequest, entry: &BuiltinCatalogEntry, lookup: bool) -> CallInference {
     let mut diagnostics = vec![];
     let outer = entry.identity.name == "outerjoin";
     if request.arguments.len() < 2 {
@@ -111,7 +129,11 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     finish_fixed_outputs(
         entry,
         request,
-        vec![result, index.clone(), index],
+        if lookup {
+            vec![result, index]
+        } else {
+            vec![result, index.clone(), index]
+        },
         diagnostics,
     )
 }

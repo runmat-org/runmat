@@ -5,6 +5,11 @@ use crate::{
 };
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    if matches!(request.arguments.first().map(|v|&v.kind),Some(ValueKindFact::Object(o))
+        if o.runtime_class.as_ref().is_some_and(|c| c==&standard::TABLE.owned() || c==&standard::TIMETABLE.owned()))
+    {
+        return crate::JoinOptions::infer_lookup(request, entry);
+    }
     let mut diagnostics = Vec::new();
     arity(request, 1, 3, &mut diagnostics);
     if request

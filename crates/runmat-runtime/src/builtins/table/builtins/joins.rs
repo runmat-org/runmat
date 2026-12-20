@@ -19,7 +19,7 @@ pub(crate) async fn innerjoin_builtin(
     right: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    join(runtime.as_ref(), left, right, rest.view(), false).await
+    join_tables(runtime.as_ref(), left, right, rest.view(), JoinKind::Inner).await
 }
 #[runtime_builtin(
     name = "outerjoin",
@@ -33,7 +33,7 @@ pub(crate) async fn outerjoin_builtin(
     right: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    join(runtime.as_ref(), left, right, rest.view(), true).await
+    join_tables(runtime.as_ref(), left, right, rest.view(), JoinKind::Outer).await
 }
 
 #[derive(Default)]
@@ -43,6 +43,33 @@ struct Matches {
 }
 
 impl Matches {
+    fn lookup(keys: [&[&Value]; 2], [lh, rh]: [usize; 2]) -> BuiltinResult<Self> {
+        let key = |side: usize, row| {
+            keys[side]
+                .iter()
+                .map(|col| cell_group_atom(col, row))
+                .collect::<BuiltinResult<Vec<_>>>()
+        };
+        let mut index = BTreeMap::new();
+        for row in 0..rh {
+            if index.insert(key(1, row)?, row).is_some() {
+                return Err(invalid_variable("join: right keys must be unique"));
+            }
+        }
+        let mut right = Vec::with_capacity(lh);
+        for row in 0..lh {
+            let k = key(0, row)?;
+            let source = index
+                .get(&k)
+                .filter(|_| !k.iter().any(group_atom_is_missing))
+                .ok_or_else(|| invalid_variable("join: each left key must match a right key"))?;
+            right.push(*source);
+        }
+        Ok(Self {
+            left: (0..lh).collect(),
+            right,
+        })
+    }
     // Keep the original encounter order inside each key. The sentinel is the
     // source height, outside all valid zero-based row indices.
     fn build(keys: [&[&Value]; 2], heights: [usize; 2], keep: [bool; 2]) -> BuiltinResult<Self> {
@@ -158,20 +185,36 @@ pub(super) fn indices(rows: &[usize], height: usize) -> BuiltinResult<Value> {
     .map_err(invalid_variable)
 }
 
-async fn join(
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum JoinKind {
+    Lookup,
+    Inner,
+    Outer,
+}
+
+pub(crate) async fn join_tables(
     runtime: Option<&RuntimeContext>,
     left: Value,
     right: Value,
     args: FunctionArgumentView<'_>,
-    outer: bool,
+    kind: JoinKind,
 ) -> BuiltinResult<Value> {
-    let op = if outer { "outerjoin" } else { "innerjoin" };
+    let outer = kind == JoinKind::Outer;
+    let lookup = kind == JoinKind::Lookup;
+    let op = match kind {
+        JoinKind::Inner => "innerjoin",
+        JoinKind::Outer => "outerjoin",
+        JoinKind::Lookup => "join",
+    };
     crate::context::host_allocation::require_unbounded_workspace(
         runtime,
         op,
         "join grouping requires an unrestricted workspace",
     )?;
     let count = crate::output_count::current_output_count().unwrap_or(1);
+    if lookup && count > 2 {
+        return Err(invalid_argument("join: expected at most two outputs"));
+    }
     if count > 3 {
         return Err(invalid_argument(format!(
             "{op}: expected at most three outputs"
@@ -310,7 +353,11 @@ async fn join(
                 .is_some_and(|i| lv.contains(&lk[i]))
         });
     }
-    let matched = Matches::build([&lc, &rc], [lh, rh], keep)?;
+    let matched = if lookup {
+        Matches::lookup([&lc, &rc], [lh, rh])?
+    } else {
+        Matches::build([&lc, &rc], [lh, rh], keep)?
+    };
     let suffix = |i: usize| {
         input_argument_name(i, args.len() + 2)
             .unwrap_or_else(|| "T".to_string() + &(i + 1).to_string())
@@ -369,7 +416,11 @@ async fn join(
     }
     let mut values = vec![result];
     if count >= 2 {
-        values.push(indices(&matched.left, lh)?)
+        values.push(if lookup {
+            indices(&matched.right, rh)?
+        } else {
+            indices(&matched.left, lh)?
+        })
     }
     if count == 3 {
         values.push(indices(&matched.right, rh)?)
@@ -396,6 +447,12 @@ mod tests {
         let l = [&left];
         let r = [&right];
         let input = [l.as_slice(), r.as_slice()];
+        assert!(Matches::lookup(input, [3, 3]).is_err());
+        let other = rows(vec![1., 3., 2.]);
+        assert!(Matches::lookup([&[&other], &[&other]], [3, 2]).is_err());
+        let found = Matches::lookup([&l, &[&other]], [3, 3]).unwrap();
+        assert_eq!(found.left, [0, 1, 2]);
+        assert_eq!(found.right, [2, 0, 2]);
         let full = Matches::build(input, [3, 3], [true, true]).unwrap();
         assert_eq!(full.left, [1, 0, 0, 2, 2, 3]);
         assert_eq!(full.right, [3, 1, 2, 1, 2, 0]);

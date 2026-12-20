@@ -123,7 +123,8 @@ pub const JOIN_INPUTS_DELIMITER_DIM: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-pub const JOIN_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+pub const JOIN_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
+    JoinOptions::LOOKUP,
     BuiltinSignatureDescriptor {
         label: "out = join(str)",
         inputs: &JOIN_INPUTS_BASE,
@@ -203,7 +204,7 @@ pub const JOIN_ERRORS: [BuiltinErrorDescriptor; 7] = [
 
 pub const JOIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &JOIN_SIGNATURES,
-    output_mode: BuiltinOutputMode::Fixed,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &JOIN_ERRORS,
 };

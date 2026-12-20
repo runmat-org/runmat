@@ -79,11 +79,17 @@ async fn join_builtin(
     text: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    crate::output_count::validate_fixed_outputs(
-        &runmat_builtins::JOIN_DESCRIPTOR,
-        &runmat_builtins::JOIN_ERROR_TOO_MANY_OUTPUTS,
-        "join",
-    )?;
+    if crate::builtins::table::is_table_value(&text) {
+        use crate::builtins::table::builtins::{join_tables, JoinKind};
+        let mut args = rest;
+        let right = args.pop_front().ok_or_else(|| {
+            join_error_with_message("join: expected two tables", &JOIN_ERROR_ARG_COUNT)
+        })?;
+        return join_tables(runtime.as_ref(), text, right, args.view(), JoinKind::Lookup).await;
+    }
+    if crate::output_count::current_output_count().unwrap_or(1) > 1 {
+        return Err(join_error(&runmat_builtins::JOIN_ERROR_TOO_MANY_OUTPUTS));
+    }
     preflight_join_extensions(&text, rest.view())?;
     if rest.is_empty() && matches!(&text,Value::CharArray(chars) if chars.rows==1) {
         return Ok(text);
