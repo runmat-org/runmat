@@ -15,6 +15,7 @@ mod min;
 mod max;
 mod movsum;
 mod movmean;
+mod smoothdata;
 mod movprod;
 mod movmin;
 mod movmax;
@@ -79,6 +80,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(max::ENTRIES.iter().copied());
     values.extend(movsum::ENTRIES.iter().copied());
     values.extend(movmean::ENTRIES.iter().copied());
+    values.push(&smoothdata::SMOOTHDATA_CATALOG_ENTRY);
     values.extend(movprod::ENTRIES.iter().copied());
     values.extend(movmin::ENTRIES.iter().copied());
     values.extend(movmax::ENTRIES.iter().copied());

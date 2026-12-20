@@ -22,6 +22,7 @@ use crate::builtins::common::tensor;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod admission;
+pub(crate) mod smoothdata;
 mod arguments;
 mod complex;
 mod dispatch;
@@ -1610,6 +1611,17 @@ mod tests {
 
     #[test]
     fn movmean_matrix_dimension_two() {
+        let smoothed = futures::executor::block_on(smoothdata::smoothdata_builtin(
+            None,
+            tensor(vec![1., 2., 3., 4., 5., 6.], vec![2, 3]),
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                Value::Num(2.),
+                Value::from("movmean"),
+                Value::Num(3.),
+            ]),
+        ))
+        .unwrap();
+
         let input = tensor(vec![1., 2., 3., 4., 5., 6.], vec![2, 3]);
         let result = call(
             "movmean",
@@ -1620,6 +1632,10 @@ mod tests {
         let out = expect_tensor(result);
         assert_eq!(out.shape(), [2, 3]);
         assert_eq!(out.materialize_f64(), vec![2.0, 3.0, 3.0, 4.0, 4.0, 5.0]);
+        assert_eq!(
+            expect_tensor(smoothed).materialize_f64(),
+            out.materialize_f64()
+        );
     }
 
     #[test]
