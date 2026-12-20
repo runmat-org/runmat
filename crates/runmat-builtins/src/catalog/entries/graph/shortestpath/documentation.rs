@@ -31,7 +31,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Graph values and results",
             paragraphs: &[
                 "The search uses breadth-first traversal for unit weights, Dijkstra for nonnegative weights, and Bellman–Ford for directed graphs with negative weights. Negative-weight cycles and negative weights on undirected graphs are rejected.",
-                "With one requested output, the result is a node column vector (or a string column for named graphs). With two outputs, the second is the double total distance. Unreachable targets return an empty path and infinite distance.",
+                "With one requested output, the result is a row of node indices for numeric endpoints or a row of names for named endpoints. With two outputs, the second is the double total distance. Unreachable targets return an empty path and infinite distance.",
             ],
         },
         BuiltinDocumentationSection {
@@ -53,7 +53,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,
             verification: BuiltinExampleVerification::Assertions {
-                source: "assert(isequal(path, [1;2;3])); assert(d == 2);",
+                source: "assert(isequal(path, [1 2 3])); assert(d == 2);",
             },
         },
     ],

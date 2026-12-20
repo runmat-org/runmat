@@ -6,6 +6,7 @@ mod domain;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::domain::{
     __runmat_wasm_register_builtin_adjacency_builtin,
+    __runmat_wasm_register_builtin_allcycles_builtin,
     __runmat_wasm_register_builtin_bfsearch_builtin,
     __runmat_wasm_register_builtin_conncomp_builtin, __runmat_wasm_register_builtin_degree_builtin,
     __runmat_wasm_register_builtin_dfsearch_builtin,

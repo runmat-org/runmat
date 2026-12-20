@@ -27,8 +27,10 @@ mod isdag;
 mod rmnode;
 mod subgraph;
 mod rmedge;
+mod allcycles;
 
 pub use self::adjacency::*;
+pub use self::allcycles::*;
 pub use self::bfsearch::*;
 pub use self::conncomp::*;
 pub use self::constructor::*;
@@ -78,4 +80,5 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(rmnode::ENTRIES.iter().copied());
     values.extend(subgraph::ENTRIES.iter().copied());
     values.extend(rmedge::ENTRIES.iter().copied());
+    values.extend(allcycles::ENTRIES.iter().copied());
 }

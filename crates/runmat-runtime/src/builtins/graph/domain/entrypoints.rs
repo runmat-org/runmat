@@ -235,6 +235,10 @@ pub(super) async fn shortestpath_builtin(
     target: Value,
 ) -> BuiltinResult<Value> {
     let output_count = checked_two_output_request("shortestpath")?;
+    let by_name = matches!(
+        &source,
+        Value::CharArray(_) | Value::String(_) | Value::StringArray(_) | Value::Cell(_)
+    );
     let selectors = admit_scalar_selectors(vec![source, target], "shortestpath")?;
     let graph = graph_data_async(&graph, "shortestpath").await?;
     let nodes = resolve_scalar_selectors(&graph, selectors, "shortestpath").await?;
@@ -248,7 +252,21 @@ pub(super) async fn shortestpath_builtin(
     )?;
     let labels = paths.from(source)?;
     let path = reconstruct_path(source, target, &labels.previous);
-    let path_value = node_list_value(&graph, &path, "shortestpath")?;
+    let path_value = if let Some(names) = graph.node_names.as_ref().filter(|_| by_name) {
+        Value::StringArray(
+            StringArray::new(
+                path.iter().map(|&i| names[i].clone()).collect(),
+                vec![1, path.len()],
+            )
+            .map_err(|e| internal_error("shortestpath", e))?,
+        )
+    } else {
+        tensor_value(
+            path.iter().map(|i| (i + 1) as f64).collect(),
+            vec![1, path.len()],
+            "shortestpath",
+        )?
+    };
     let distance = labels.distances[target];
     match output_count {
         TwoOutputRequest::Discarded => Ok(Value::output_list(Vec::new())),

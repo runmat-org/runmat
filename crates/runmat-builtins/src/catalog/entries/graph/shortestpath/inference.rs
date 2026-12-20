@@ -10,10 +10,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     graph_operand(request, &mut diagnostics, false);
     node_selector(request, &mut diagnostics, 1);
     node_selector(request, &mut diagnostics, 2);
+    let mut path = node_list_fact();
+    path.shape = ShapeFact::from(vec![Some(1), None]);
     finish_fixed_outputs(
         entry,
         request,
-        vec![node_list_fact(), double_fact(ShapeFact::Scalar)],
+        vec![path, double_fact(ShapeFact::Scalar)],
         diagnostics,
     )
 }

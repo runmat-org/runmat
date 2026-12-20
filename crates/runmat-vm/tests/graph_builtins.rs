@@ -29,7 +29,7 @@ fn compiled_undirected_graph_queries_preserve_values_shapes_and_disconnected_pat
         assert(selected(1,1) == 2 && isinf(selected(1,2)));
         assert(isinf(selected(2,1)) && selected(2,2) == 1);
         [path, distance] = shortestpath(G, 1, 3);
-        assert(isequal(path, [1;2;3]) && distance == 2);
+        assert(isequal(path, [1 2 3]) && distance == 2);
         [missing, no_distance] = shortestpath(G, 1, 5);
         assert(isempty(missing) && isinf(no_distance));
         "#,
@@ -43,7 +43,7 @@ fn compiled_directed_graph_queries_respect_direction_and_edge_weights() {
         r#"
         G = digraph([1 1 2], [2 3 3], [2 10 1]);
         assert(numnodes(G) == 3 && numedges(G) == 3);
-        A = adjacency(G);
+        A = adjacency(G, 'weighted');
         assert(A(1,2) == 2 && A(2,1) == 0);
         assert(A(1,3) == 10 && A(2,3) == 1);
         assert(isequal(indegree(G), [0;1;2]));
@@ -53,7 +53,7 @@ fn compiled_directed_graph_queries_respect_direction_and_edge_weights() {
         assert(isequal(predecessors(G, 3), [1;2]));
         assert(isequal(toposort(G), [1;2;3]));
         [path, distance] = shortestpath(G, 1, 3);
-        assert(isequal(path, [1;2;3]) && distance == 3);
+        assert(isequal(path, [1 2 3]) && distance == 3);
         D = distances(G, [1 2], 3);
         assert(isequal(size(D), [2 1]));
         assert(D(1) == 3 && D(2) == 1);
@@ -69,18 +69,24 @@ fn compiled_graph_options_parallel_edges_and_empty_forms_keep_documented_behavio
         parallel = graph([1 1], [2 2], [2 3]);
         assert(numedges(parallel) == 2);
         P = adjacency(parallel);
-        assert(P(1,2) == 5 && P(2,1) == 5);
+        assert(issparse(P) && P(1,2) == 1 && P(2,1) == 1);
 
         upper = graph([0 2; 9 0], 'upper');
         lower = graph([0 2; 9 0], 'lower');
-        U = adjacency(upper);
-        L = adjacency(lower);
+        U = adjacency(upper, 'weighted');
+        L = adjacency(lower, 'weighted');
         assert(U(1,2) == 2 && U(2,1) == 2);
         assert(L(1,2) == 9 && L(2,1) == 9);
 
         directed_parallel = digraph([1 1], [2 2]);
         assert(isequal(toposort(directed_parallel), [1;2]));
 
+        [cycles,edges] = allcycles(parallel);
+        assert(isequal(cycles,{[1 2]}) && isequal(edges,{[1 2]}));
+        H = digraph([1 1 2 3],[1 2 3 1]);
+        [cycles,edges] = allcycles(H,'MinCycleLength',2);
+        assert(isequal(cycles,{[1 2 3]}) && isequal(edges,{[2 3 4]}));
+        assert(isempty(allcycles(rmedge(H,[1 4]))));
         empty_graph = graph();
         assert(numnodes(empty_graph) == 0 && numedges(empty_graph) == 0);
         assert(isequal(size(adjacency(empty_graph)), [0 0]));
@@ -128,7 +134,7 @@ fn compiled_integer_nodes_are_structural_but_integer_weight_data_is_mode_gated()
         assert(isequal(neighbors(G, uint64(2)), [1;3]));
         assert(isequal(bfsearch(G, int64(1)), [1;2;3]));
         [path, distance] = shortestpath(G, uint64(1), int64(3));
-        assert(isequal(path, [1;2;3]) && distance == 2);
+        assert(isequal(path, [1 2 3]) && distance == 2);
         [x, y] = treelayout(uint16([0 1 1]));
         assert(isequal(size(x), [1 3]) && isequal(y, [0 -1 -1]));
         "#,
@@ -164,10 +170,10 @@ fn compiled_runmat_integer_graph_data_keeps_exactness_boundaries() {
     execute_source(
         r#"
         G = digraph(uint16([0 2; 0 0]));
-        A = adjacency(G);
+        A = adjacency(G, 'weighted');
         assert(A(1,2) == 2 && A(2,1) == 0);
         W = graph([1], [2], uint64(9223372036854775808));
-        B = adjacency(W);
+        B = adjacency(W, 'weighted');
         assert(B(1,2) == 9223372036854775808);
         "#,
     )
@@ -195,7 +201,7 @@ fn compiled_graph_calls_reject_invalid_arity_and_cycles_with_owning_errors() {
         );
     }
     for source in [
-        "G = graph([1], [2]); A = adjacency(G, 1);",
+        "G = graph([1], [2]); A = adjacency(G, 1, 2);",
         "G = graph([1], [2]); p = shortestpath(G, 1);",
     ] {
         execute_source(source).expect_err("fixed-arity graph binding");

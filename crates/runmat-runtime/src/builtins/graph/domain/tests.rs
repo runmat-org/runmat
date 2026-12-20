@@ -1116,6 +1116,37 @@ fn topological_order_counts_parallel_edges_without_false_cycle() {
         );
         assert_eq!(block_on(numnodes_builtin(edited)).unwrap(), Value::Num(2.));
     }
+    let args = crate::builtins::common::test_support::builtin_arguments;
+    let undirected = block_on(graph_builtin(args(vec![
+        numeric(vec![1., 1., 2., 3.], 1, 4),
+        numeric(vec![2., 2., 3., 1.], 1, 4),
+    ])))
+    .unwrap();
+    let Value::Cell(cycles) = block_on(super::cycles::allcycles_builtin(
+        None,
+        undirected.clone(),
+        args(vec![]),
+    ))
+    .unwrap() else {
+        panic!("expected cycles")
+    };
+    assert_eq!(cycles.data().len(), 3);
+    assert_eq!(tensor_data(cycles.data()[0].clone()), vec![1., 2.]);
+    let Value::Cell(cycles) = block_on(super::cycles::allcycles_builtin(
+        None,
+        undirected,
+        args(vec![
+            Value::String("MinCycleLength".into()),
+            Value::Num(3.),
+            Value::String("MaxNumCycles".into()),
+            Value::Num(1.),
+        ]),
+    ))
+    .unwrap() else {
+        panic!("expected one triangle")
+    };
+    assert_eq!(cycles.data().len(), 1);
+    assert_eq!(tensor_data(cycles.data()[0].clone()), vec![1., 2., 3.]);
     let incidence = block_on(super::entrypoints::incidence_builtin(graph.clone())).unwrap();
     let Value::SparseTensor(matrix) = incidence else {
         panic!("expected sparse incidence")

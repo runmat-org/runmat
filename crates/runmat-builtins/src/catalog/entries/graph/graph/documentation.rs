@@ -62,7 +62,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinExample {
             id: "integer-weights",
             title: "Use typed integer node ids and RunMat-only edge weights.",
-            program: "G = graph(uint16([1 2]), uint16([2 3]), uint16([4 5])); A = adjacency(G);",
+            program: "G = graph(uint16([1 2]), uint16([2 3]), uint16([4 5])); A = adjacency(G, 'weighted');",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::RunMat,
             harness: BuiltinExampleHarness::Portable,

@@ -61,7 +61,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinExample {
             id: "integer-adjacency",
             title: "Construct a directed graph from a typed integer adjacency matrix in RunMat mode.",
-            program: "G = digraph(uint16([0 2; 0 0])); A = adjacency(G);",
+            program: "G = digraph(uint16([0 2; 0 0])); A = adjacency(G, 'weighted');",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::RunMat,
             harness: BuiltinExampleHarness::Portable,
