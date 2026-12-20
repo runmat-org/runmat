@@ -149,3 +149,48 @@ fn pol2cart_error(
     }
     builder.build()
 }
+
+#[runtime_builtin(
+    name = "cart2sph",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::math::trigonometry::pol2cart"
+)]
+async fn cart2sph_builtin(
+    runtime: Option<RuntimeContext>,
+    x: Value,
+    y: Value,
+    z: Value,
+) -> BuiltinResult<Value> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        "cart2sph",
+        "broadcast coordinates require host storage",
+    )?;
+    let count = crate::output_count::current_output_count()
+        .unwrap_or(1)
+        .max(1);
+    if count > 3 {
+        return Err(build_runtime_error("cart2sph: at most three outputs")
+            .with_identifier("RunMat:cart2sph:TooManyOutputs")
+            .build());
+    }
+    async fn coordinate(v: Value) -> BuiltinResult<Tensor> {
+        let t = value_into_real_tensor(crate::gather_if_needed_async(&v).await?)
+            .ok()
+            .filter(|t| t.integer_storage().is_none());
+        t.ok_or_else(|| {
+            build_runtime_error("cart2sph: expected real single or double coordinates")
+                .with_identifier("RunMat:cart2sph:InvalidInput")
+                .build()
+        })
+    }
+    spherical(
+        [
+            coordinate(x).await?,
+            coordinate(y).await?,
+            coordinate(z).await?,
+        ],
+        count,
+    )
+}

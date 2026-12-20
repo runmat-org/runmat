@@ -22,7 +22,7 @@ const OUTPUT_Z: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Cartesian z coordinate.",
 };
 const OUTPUT_XY: [BuiltinParamDescriptor; 2] = [OUTPUT_X, OUTPUT_Y];
-const OUTPUT_XYZ: [BuiltinParamDescriptor; 3] = [OUTPUT_X, OUTPUT_Y, OUTPUT_Z];
+pub(super) const OUTPUT_XYZ: [BuiltinParamDescriptor; 3] = [OUTPUT_X, OUTPUT_Y, OUTPUT_Z];
 
 const INPUT_THETA: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "theta",

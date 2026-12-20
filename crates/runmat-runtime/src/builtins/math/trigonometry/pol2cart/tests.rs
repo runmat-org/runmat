@@ -184,6 +184,20 @@ fn polar_two_outputs_for_row_vectors() {
 
 #[test]
 fn cylindrical_expands_all_three_inputs() {
+    let xyz = spherical(
+        [
+            tensor(vec![0.], vec![1, 1]),
+            tensor(vec![1., -1.], vec![2, 1]),
+            tensor(vec![0., 1.], vec![1, 2]),
+        ],
+        3,
+    )
+    .unwrap();
+    let [a, e, r]: [Value; 3] = output_list(xyz).try_into().unwrap();
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
+    assert_close(&data(&a), &[FRAC_PI_2, -FRAC_PI_2, FRAC_PI_2, -FRAC_PI_2]);
+    assert_close(&data(&e), &[0., 0., FRAC_PI_4, FRAC_PI_4]);
+    assert_close(&data(&r), &[1., 1., SQRT_2, SQRT_2]);
     let theta = tensor(vec![0.0, std::f64::consts::FRAC_PI_2], vec![2, 1]);
     let rho = tensor(vec![1.0, 2.0, 3.0], vec![1, 3]);
     let _guard = crate::output_count::push_output_count(Some(3)).expect("output-count scope");

@@ -269,3 +269,61 @@ pub(super) fn value_into_real_tensor(value: Value) -> BuiltinResult<Tensor> {
         )),
     }
 }
+
+pub(super) fn spherical(inputs: [Tensor; 3], count: usize) -> BuiltinResult<Value> {
+    let invalid = |msg: &str| {
+        build_runtime_error(format!("cart2sph: {msg}"))
+            .with_builtin("cart2sph")
+            .with_identifier("RunMat:cart2sph:InvalidInput")
+            .build()
+    };
+    let mut shape = vec![1, 1];
+    for t in &inputs {
+        shape = matlab_broadcast_shape(&shape, t.shape())
+            .map_err(|_| invalid("incompatible coordinate dimensions"))?;
+    }
+    let len = shape
+        .iter()
+        .try_fold(1usize, |n, &d| n.checked_mul(d))
+        .ok_or_else(|| invalid("result too large"))?;
+    let single = inputs
+        .iter()
+        .any(|t| t.numeric_dtype() == runmat_value::NumericDType::F32);
+    let mut outputs = vec![Vec::new(); count];
+    for v in &mut outputs {
+        v.try_reserve_exact(len)
+            .map_err(|_| invalid("result too large"))?;
+    }
+    let plans = inputs
+        .iter()
+        .map(|t| MatlabBroadcastIndexPlan::new(t.shape(), &shape))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let values = inputs
+        .iter()
+        .map(tensor::tensor_values_f64_cow)
+        .collect::<Vec<_>>();
+    for i in 0..len {
+        let at = |j: usize| values[j][plans[j].index(i)];
+        let (x, y, z) = (at(0), at(1), at(2));
+        let xy = x.hypot(y);
+        for (v, n) in outputs
+            .iter_mut()
+            .zip([y.atan2(x), z.atan2(xy), xy.hypot(z)])
+        {
+            v.push(n);
+        }
+    }
+    let mut results = outputs
+        .into_iter()
+        .map(|v| {
+            floating_tensor(v, shape.clone(), single)
+                .map(tensor::tensor_into_value)
+                .map_err(|e| invalid(&e))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    Ok(if count == 1 {
+        results.remove(0)
+    } else {
+        Value::output_list(results)
+    })
+}

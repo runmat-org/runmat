@@ -1,3 +1,4 @@
+mod spherical;
 mod contract;
 mod documentation;
 mod inference;
@@ -65,4 +66,4 @@ pub const POL2CART_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&POL2CART_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&POL2CART_CATALOG_ENTRY, &spherical::ENTRY];
