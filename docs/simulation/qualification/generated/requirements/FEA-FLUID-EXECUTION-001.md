@@ -8,7 +8,7 @@ Evidence kind: ResourceAdmission. Criterion: Admit original projection, source/i
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::execution::fluid::tests::authored_resource_ceiling_and_original_wire_profile_are_enforced_before_expansion` (crates/runmat-analysis/fea/src/execution/fluid/tests.rs:483) - Original payload and authored requested ceilings before expansion; no measured RSS/GPU/distributed bound. |
+| incompressible_laminar_steady | canonical_tetrahedra | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::execution::fluid::tests::authored_resource_ceiling_and_original_wire_profile_are_enforced_before_expansion` (crates/runmat-analysis/fea/src/execution/fluid/tests.rs:484) - Original payload and authored requested ceilings before expansion; no measured RSS/GPU/distributed bound. |
 | incompressible_laminar_transient | canonical_tetrahedra | numerical_kernel | OPEN |  |
 | incompressible_laminar_steady | canonical_tetrahedra | native_process | OPEN |  |
 | incompressible_laminar_transient | canonical_tetrahedra | native_process | OPEN |  |

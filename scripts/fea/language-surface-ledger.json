@@ -377,7 +377,7 @@
           "target": "MeshingRequest.quality.volume.maximum_non_orthogonality_degrees, the volume mesher's non-orthogonality repair target",
           "validation": "validate_non_orthogonality_cap: 45 to 89 degrees",
           "positive_coverage": "language.tests.mesh_size_controls.maximum_non_orthogonality_lowers_to_the_volume_cap",
-          "negative_coverage": "language.tests.mesh_size_controls.maximum_non_orthogonality_lowers_to_the_volume_cap"
+          "negative_coverage": "language.tests.mesh_size_controls.maximum_non_orthogonality_outside_45_to_89_degrees_is_rejected"
         },
         "cancellation": {
           "disposition": "execution_policy",

@@ -10,7 +10,7 @@ Evidence kind: ExecutionEquivalence. Criterion: A canonical logical study identi
 |---|---|---|---|---|
 | shared_infrastructure | canonical_mixed_topology | numerical_kernel | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
-| shared_infrastructure | canonical_mixed_topology | native_process | PARTIAL | `runmat[test:check_cli]::a_script_running_the_same_study_twice_publishes_two_attempts` (crates/runmat-cli/tests/check_cli.rs:1233) - Two executions of one random-response study from a script keep one definition run id, publish distinct attempts, and the definition id resolves to the latest at... |
+| shared_infrastructure | canonical_mixed_topology | native_process | PARTIAL | `runmat[test:check_cli]::a_script_running_the_same_study_twice_publishes_two_attempts` (crates/runmat-cli/tests/check_cli.rs:1251) - Two executions of one random-response study from a script keep one definition run id, publish distinct attempts, and the definition id resolves to the latest at... |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | remote_execution | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | parallel_cpu | OPEN |  |
@@ -132,9 +132,9 @@ Evidence kind: ExecutionEquivalence. Criterion: A failed independent task may re
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | native_process | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |
-| shared_infrastructure | canonical_mixed_topology | remote_execution | PARTIAL | `runmat-execution-runner-native[lib]::remote::pool_tests::remote_rank_failure_releases_a_peer_blocked_in_a_collective` (crates/runmat-execution-runner-native/src/remote/pool_tests.rs:2186) - A remote rank failure releases a peer blocked in a collective within five seconds and surfaces the primary structured error with its source ordinal; SPMD runtim... |
+| shared_infrastructure | canonical_mixed_topology | remote_execution | PARTIAL | `runmat-execution-runner-native[lib]::remote::pool_tests::remote_rank_failure_releases_a_peer_blocked_in_a_collective` (crates/runmat-execution-runner-native/src/remote/pool_tests.rs:2224) - A remote rank failure releases a peer blocked in a collective within five seconds and surfaces the primary structured error with its source ordinal; SPMD runtim... |
 | shared_infrastructure | canonical_mixed_topology | parallel_cpu | OPEN |  |
-| shared_infrastructure | canonical_mixed_topology | domain_decomposed | PARTIAL | `runmat-execution-runner-native[lib]::driver::collective::tests::failure_before_submission_fences_a_late_collective_request` (crates/runmat-execution-runner-native/src/driver/collective.rs:314) - A collective request submitted after a rank failure is fenced and fails with the original reason; the gang then completes a later barrier. In-process broker onl... |
+| shared_infrastructure | canonical_mixed_topology | domain_decomposed | PARTIAL | `runmat-execution-runner-native[lib]::driver::collective::tests::failure_before_submission_fences_a_late_collective_request` (crates/runmat-execution-runner-native/src/driver/collective.rs:326) - A collective request submitted after a rank failure is fenced and fails with the original reason; the gang then completes a later barrier. In-process broker onl... |
 | shared_infrastructure | canonical_mixed_topology | claimed_accelerator | OPEN |  |
 
 ## exact_owned_and_ghost_partitions

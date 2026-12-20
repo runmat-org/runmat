@@ -281,7 +281,7 @@
     },
     {
       "capability": "Large deformation, adaptive analysis, acoustic modal and transient, transient or compressible flow",
-      "cells": 44,
+      "cells": 52,
       "fail": 0,
       "id": "SIM-20",
       "maps": [
@@ -291,7 +291,8 @@
         "FEA-ACOUSTIC-TRANSIENT-001/*",
         "FEA-FLUID-SOLVERS-001/second_order_time",
         "FEA-FLUID-PHYSICS-001/compressible_and_networks",
-        "excluded: turbulent flow and fatigue (owner 2026-10-21 and 2026-10-20)"
+        "FEA-FLUID-TURBULENCE-001/*",
+        "excluded: fatigue"
       ],
       "partial": 7,
       "pass": 0,
@@ -307,7 +308,7 @@
       "maps": [
         "FEA-EM-FREQUENCY-001/multi_frequency_study",
         "FEA-EM-TRANSIENT-001/*",
-        "excluded: antennas, waveguide ports and motors (outside the plan, SIM-21, owner 2026-10-20)"
+        "excluded: antennas, waveguide ports and motors (outside the supported surface)"
       ],
       "partial": 0,
       "pass": 0,
@@ -322,7 +323,7 @@
       "id": "SIM-22",
       "maps": [
         "FEA-MESH-DISCRETIZATION-001/sizing_controls",
-        "excluded: hexahedral, wedge and pyramid elements and prism boundary layers (owner 2026-10-20: hex dropped; no claim)"
+        "excluded: hexahedral, wedge and pyramid elements and prism boundary layers (no claim)"
       ],
       "partial": 0,
       "pass": 0,
@@ -2686,7 +2687,7 @@
       "fail": 0,
       "id": "PLAN-MATURITY",
       "maps": [
-        "excluded: maturity concept removed (owner 2026-10-20)"
+        "excluded: no maturity concept"
       ],
       "partial": 0,
       "pass": 0,
@@ -3112,14 +3113,15 @@
       "tagged": 0
     },
     {
-      "capability": "Turbulence, piezoelectric, induction transients, fracture (matrix 2026-10-13: not planned)",
-      "cells": 10,
+      "capability": "Turbulence, piezoelectric, induction transients, fracture (not planned)",
+      "cells": 18,
       "fail": 0,
       "id": "PM-EXCLUDED",
       "maps": [
         "FEA-FLUID-PHYSICS-001/compressible_and_networks",
         "FEA-EM-TRANSIENT-001/*",
-        "excluded: turbulence, piezoelectricity and fracture (owner)"
+        "FEA-FLUID-TURBULENCE-001/*",
+        "excluded: piezoelectricity and fracture"
       ],
       "partial": 0,
       "pass": 0,
@@ -3151,7 +3153,7 @@
       "fail": 0,
       "id": "PM-HEX",
       "maps": [
-        "excluded: owner 2026-10-20 dropped hexahedral meshing; no claim on the site"
+        "excluded: hexahedral meshing is not supported; no claim on the site"
       ],
       "partial": 0,
       "pass": 0,
@@ -3400,7 +3402,7 @@
       "fail": 0,
       "id": "VER-LADDER",
       "maps": [
-        "excluded: maturity concept removed (owner 2026-10-20)"
+        "excluded: no maturity concept"
       ],
       "partial": 0,
       "pass": 0,
@@ -3603,7 +3605,7 @@
       "fail": 0,
       "id": "LANG-MATURITY",
       "maps": [
-        "excluded: maturity concept removed (owner 2026-10-20)"
+        "excluded: no maturity concept"
       ],
       "partial": 0,
       "pass": 0,
@@ -3839,7 +3841,7 @@
       "fail": 0,
       "id": "AC-EXCLUDED",
       "maps": [
-        "excluded: owner 2026-10-21"
+        "excluded: perfectly matched layers, boundary elements and mean flow are outside the supported surface"
       ],
       "partial": 0,
       "pass": 0,
@@ -4132,17 +4134,18 @@
       "tagged": 0
     },
     {
-      "capability": "Turbulence (RANS, LES, DES)",
-      "cells": 0,
+      "capability": "Turbulence (RANS k-omega SST; LES and DES)",
+      "cells": 8,
       "fail": 0,
       "id": "FL-EXCLUDED",
       "maps": [
-        "excluded: owner 2026-10-21 (no RANS, LES or DES for now); the site does not mention turbulence"
+        "FEA-FLUID-TURBULENCE-001/*",
+        "excluded: LES and DES"
       ],
       "partial": 0,
       "pass": 0,
       "source": "internal:site-plan/physics/fluid-flow/end-state#50",
-      "status": "excluded",
+      "status": "open",
       "tagged": 0
     },
     {
@@ -4727,7 +4730,7 @@
       "maps": [
         "FEA-STRUCTURAL-PUBLIC-001/large_deformation",
         "FEA-STRUCTURAL-PUBLIC-001/shells_and_beams_run",
-        "excluded: hexahedral meshing and fatigue (owner 2026-10-20)"
+        "excluded: hexahedral meshing and fatigue"
       ],
       "partial": 0,
       "pass": 0,

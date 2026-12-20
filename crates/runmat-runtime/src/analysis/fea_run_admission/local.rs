@@ -1,6 +1,6 @@
 //! Local FEA admission: meshing and solving on this machine run offline.
 //!
-//! Local simulation is unmetered (nallana, 2026-12-11). A local root gets an unlimited operation
+//! Local simulation is unmetered. A local root gets an unlimited operation
 //! budget from this host without sign-in, an organization or a RunMat Server round trip. The usage
 //! ledger still counts operations so a host can show the work a run did; nothing refuses work on
 //! that count. Cluster runs install their own server-leased host and never reach this one.

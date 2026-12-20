@@ -83,6 +83,7 @@ fn every_planned_formulation_and_stage_has_standing_obligations() {
         Formulation::AcousticHarmonic,
         Formulation::IncompressibleLaminarSteady,
         Formulation::IncompressibleLaminarTransient,
+        Formulation::IncompressibleTurbulentSteady,
         Formulation::Thermoelastic,
         Formulation::Electrothermal,
         Formulation::ConjugateHeatTransfer,

@@ -7,7 +7,7 @@ use std::io;
 mod macos;
 
 /// The share of installed physical memory a run is admitted, as numerator over denominator:
-/// three quarters (nallana, 2026-12-17). The remaining quarter is left for the operating system.
+/// three quarters. The remaining quarter is left for the operating system.
 /// The memory this app itself holds is taken from the admitted share where a run's worker budget
 /// is derived (`worker_memory_bytes` in the native runner), from a reading of the process.
 pub const ADMITTED_SHARE: (u64, u64) = (3, 4);

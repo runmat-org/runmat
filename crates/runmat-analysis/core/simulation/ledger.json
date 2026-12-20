@@ -1002,7 +1002,7 @@
       "kind": "procedure",
       "area": "fluid",
       "status": "pending",
-      "acceptance": "`fluid steady { turbulence { model = k_omega_sst } }` checks and runs; the pipe friction, backward-facing step and laminar limit validation cases of FEA-FLUID-TURBULENCE-001 pass as committed regression tests. nallana 2026-12-16 lifted the 2026-10-21 turbulence exclusion for RANS k-omega SST.",
+      "acceptance": "`fluid steady { turbulence { model = k_omega_sst } }` checks and runs; the pipe friction, backward-facing step and laminar limit validation cases of FEA-FLUID-TURBULENCE-001 pass as committed regression tests. RANS k-omega SST is in scope; LES and DES are not.",
       "owner": "fea",
       "witness": [
         "runmat-analysis-fea physics::cfd turbulence tests",
@@ -2662,7 +2662,7 @@
         "cargo test -p runmat-analysis-fea --lib transmission_loss_of_a_layer_matches_the_plane_wave_reference (passed 2026-11-08, runmat-build-mac:~/logs/q-trace-impedance-2/fea_tl.log)",
         "evidence: runmat-build-mac:~/logs/q-trace-impedance-2/tl_plain.log (runmat run docs/simulation/examples/acoustic-interface-transmission-loss.fea completed, 2026-11-08)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2684,7 +2684,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_filter.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_cold-plate.fea.log, fluid-flow_cold-plate-sweep.fea.log, fluid-flow_filter.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2703,7 +2703,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_filter.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_filter.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "enforcement": "run-time / unverified: runmat check admits porous regions",
       "requirements": [
         "FEA-FLUID-MATERIALS-001"
@@ -2723,7 +2723,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_enclosure.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_enclosure.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2742,7 +2742,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_enclosure.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_enclosure.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2759,7 +2759,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_static-mixer.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_static-mixer.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [
         "FEA-FLUID-MATERIALS-001"
       ],
@@ -2778,7 +2778,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_carotid.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_carotid.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2795,7 +2795,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_carotid.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_carotid.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2812,7 +2812,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_carotid.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_carotid.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2829,7 +2829,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_carotid.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_carotid.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2846,7 +2846,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_static-mixer.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_static-mixer.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [
         "FEA-FLUID-MATERIALS-001"
       ],
@@ -2865,7 +2865,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_static-mixer.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_static-mixer.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -2884,7 +2884,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/fluid-flow_journal-bearing.fea.log",
         "runmat check and runmat run on the page study (fluid-flow_journal-bearing.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [
         "FEA-FLUID-PHYSICS-001"
       ],
@@ -2903,7 +2903,7 @@
         "evidence: runmat-build-mac:~/logs/q-site-examples/check/acoustics_speaker.fea.log",
         "runmat check and runmat run on the page study (acoustics_speaker.fea.log)"
       ],
-      "doc_less": "Website physics-page claim (q-site-examples-2, 2026-10-29); the repo doc that owns it gets the inline flag when it is trued up.",
+      "doc_less": "Website physics-page claim; the repo doc that owns it gets the inline flag when it is trued up.",
       "requirements": [],
       "docs": []
     },
@@ -3631,6 +3631,18 @@
       "citation": "(F. M. White, *Viscous Fluid Flow*, 3rd ed., McGraw-Hill, 2006.)"
     },
     {
+      "id": "hagen-poiseuille",
+      "area": "fluid",
+      "analysis": "Steady",
+      "capability": "fluid.static",
+      "title": "Hagen-Poiseuille pipe pressure drop",
+      "problem": "Fully developed laminar flow in a round tetrahedral pipe with a Poiseuille inlet, at two mesh densities in the kernel test.",
+      "reference": "Fully developed pressure drop $\\Delta p = 8\\mu\\bar UL/R^2$, with $R^2 = A/\\pi$ from the discrete inlet area.",
+      "quantity": "Difference of the face-mean pressure between inlet and outlet.",
+      "tolerance": "Relative error below 5 % on the finer mesh and smaller than on the coarser mesh. The developing-flow entrance loss is not part of this check.",
+      "citation": "(F. M. White, *Viscous Fluid Flow*, 3rd ed., McGraw-Hill, 2006.)"
+    },
+    {
       "id": "couette",
       "area": "fluid",
       "analysis": "Steady",
@@ -3894,19 +3906,19 @@
       "id": "SIM-20",
       "source": "internal:distilled/14-claim-dependencies/simulation#56",
       "capability": "Large deformation, adaptive analysis, acoustic modal and transient, transient or compressible flow",
-      "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-ADAPTATION-PUBLIC-001/*|FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*|FEA-FLUID-SOLVERS-001/second_order_time|FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-FLUID-TURBULENCE-001/*|excluded:fatigue (owner 2026-10-20)"
+      "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-ADAPTATION-PUBLIC-001/*|FEA-ACOUSTIC-MODAL-001/*|FEA-ACOUSTIC-TRANSIENT-001/*|FEA-FLUID-SOLVERS-001/second_order_time|FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-FLUID-TURBULENCE-001/*|excluded:fatigue"
     },
     {
       "id": "SIM-21",
       "source": "internal:distilled/14-claim-dependencies/simulation#57",
       "capability": "Electromagnetic frequency sweeps and eddy-current transients",
-      "maps": "FEA-EM-FREQUENCY-001/multi_frequency_study|FEA-EM-TRANSIENT-001/*|excluded:antennas, waveguide ports and motors (outside the plan, SIM-21, owner 2026-10-20)"
+      "maps": "FEA-EM-FREQUENCY-001/multi_frequency_study|FEA-EM-TRANSIENT-001/*|excluded:antennas, waveguide ports and motors (outside the supported surface)"
     },
     {
       "id": "SIM-22",
       "source": "internal:distilled/14-claim-dependencies/simulation#58",
       "capability": "Local mesh refinement; hex, wedge and pyramid elements; boundary layers",
-      "maps": "FEA-MESH-DISCRETIZATION-001/sizing_controls|excluded:hexahedral, wedge and pyramid elements and prism boundary layers (owner 2026-10-20: hex dropped; no claim)"
+      "maps": "FEA-MESH-DISCRETIZATION-001/sizing_controls|excluded:hexahedral, wedge and pyramid elements and prism boundary layers (no claim)"
     },
     {
       "id": "SIM-23",
@@ -4878,7 +4890,7 @@
       "id": "PLAN-MATURITY",
       "source": "internal:fea-plan#2870",
       "capability": "Maturity states (experimental/production ladder)",
-      "maps": "excluded:maturity concept removed (owner 2026-10-20)"
+      "maps": "excluded:no maturity concept"
     },
     {
       "id": "PLAN-CI",
@@ -5051,8 +5063,8 @@
     {
       "id": "PM-EXCLUDED",
       "source": "internal:distilled/04-fea/physics-matrix#52",
-      "capability": "Turbulence, piezoelectric, induction transients, fracture (matrix 2026-10-13: not planned)",
-      "maps": "FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-EM-TRANSIENT-001/*|FEA-FLUID-TURBULENCE-001/*|excluded:piezoelectricity and fracture (owner)"
+      "capability": "Turbulence, piezoelectric, induction transients, fracture (not planned)",
+      "maps": "FEA-FLUID-PHYSICS-001/compressible_and_networks|FEA-EM-TRANSIENT-001/*|FEA-FLUID-TURBULENCE-001/*|excluded:piezoelectricity and fracture"
     },
     {
       "id": "PM-ELEMENTS",
@@ -5064,7 +5076,7 @@
       "id": "PM-HEX",
       "source": "internal:distilled/04-fea/physics-matrix#81",
       "capability": "Hex8, wedge and pyramid elements",
-      "maps": "excluded:owner 2026-10-20 dropped hexahedral meshing; no claim on the site"
+      "maps": "excluded:hexahedral meshing is not supported; no claim on the site"
     },
     {
       "id": "SCALE-SOLVERS",
@@ -5166,7 +5178,7 @@
       "id": "VER-LADDER",
       "source": "internal:distilled/04-fea/verification#54",
       "capability": "Maturity ladder L0 to L5",
-      "maps": "excluded:maturity concept removed (owner 2026-10-20)"
+      "maps": "excluded:no maturity concept"
     },
     {
       "id": "VER-NAFEMS",
@@ -5250,7 +5262,7 @@
       "id": "LANG-MATURITY",
       "source": "internal:distilled/04-fea/fea-language#136",
       "capability": "study formulation maturity (`formulation = experimental`)",
-      "maps": "excluded:maturity concept removed (owner 2026-10-20)"
+      "maps": "excluded:no maturity concept"
     },
     {
       "id": "LANG-UNITS",
@@ -5346,7 +5358,7 @@
       "id": "AC-EXCLUDED",
       "source": "internal:site-plan/physics/acoustics/end-state#40",
       "capability": "Perfectly matched layers, boundary elements, mean flow",
-      "maps": "excluded:owner 2026-10-21"
+      "maps": "excluded:perfectly matched layers, boundary elements and mean flow are outside the supported surface"
     },
     {
       "id": "AC-PAGE-HERO",
@@ -5466,7 +5478,7 @@
       "id": "FL-EXCLUDED",
       "source": "internal:site-plan/physics/fluid-flow/end-state#50",
       "capability": "Turbulence (RANS k-omega SST; LES and DES)",
-      "maps": "FEA-FLUID-TURBULENCE-001/*|excluded:LES and DES (owner 2026-10-21); nallana 2026-12-16 lifted the 2026-10-21 turbulence exclusion for RANS k-omega SST"
+      "maps": "FEA-FLUID-TURBULENCE-001/*|excluded:LES and DES"
     },
     {
       "id": "FL-PAGE-HERO",
@@ -5700,7 +5712,7 @@
       "id": "PAGE-STRUCT-FAQ",
       "source": "internal:site-plan/physics/structural/index#55",
       "capability": "FAQ scope: nonlinear covers plasticity, large deformation, follower loads; hex and fatigue dropped; building-code limits as assessments",
-      "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-STRUCTURAL-PUBLIC-001/shells_and_beams_run|excluded:hexahedral meshing and fatigue (owner 2026-10-20)"
+      "maps": "FEA-STRUCTURAL-PUBLIC-001/large_deformation|FEA-STRUCTURAL-PUBLIC-001/shells_and_beams_run|excluded:hexahedral meshing and fatigue"
     },
     {
       "id": "PAGE-STRUCT-VIB",
@@ -19449,7 +19461,7 @@
         },
         {
           "id": "excluded_family_admission",
-          "criterion": "Large-eddy and detached-eddy turbulence (LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Advertising any of them requires a new requirement with its own envelope and independent qualification; a future extension seam grants no implemented capability. Reynolds-averaged k-omega SST turbulence left this list on nallana's 2026-12-16 decision and answers to FEA-FLUID-TURBULENCE-001.",
+          "criterion": "Large-eddy and detached-eddy turbulence (LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Advertising any of them requires a new requirement with its own envelope and independent qualification; a future extension seam grants no implemented capability. Reynolds-averaged k-omega SST turbulence is supported and answers to FEA-FLUID-TURBULENCE-001.",
           "evidence_kind": "accuracy_acceptance",
           "envelopes": [
             {
@@ -21244,7 +21256,7 @@
       "stages": [
         "fluid"
       ],
-      "acceptance": "Steady incompressible flow with `turbulence { model = k_omega_sst }` solves the Reynolds-averaged momentum and continuity equations with the Menter (2003) k-omega SST closure: wall distance from the wall regions, bounded transport of k and omega, eddy viscosity in the Newton momentum operator, automatic wall treatment for first-cell y+ from about 1 to 100, and inlet intensity and length scale. Every turbulent step meets the laminar acceptance contract (momentum and continuity at 1e-8 relative) plus the same relative rule on the k and omega residuals. nallana 2026-12-16 lifted the 2026-10-21 turbulence exclusion for RANS k-omega SST.",
+      "acceptance": "Steady incompressible flow with `turbulence { model = k_omega_sst }` solves the Reynolds-averaged momentum and continuity equations with the Menter (2003) k-omega SST closure: wall distance from the wall regions, bounded transport of k and omega, eddy viscosity in the Newton momentum operator, automatic wall treatment for first-cell y+ from about 1 to 100, and inlet intensity and length scale. Every turbulent step meets the laminar acceptance contract (momentum and continuity at 1e-8 relative) plus the same relative rule on the k and omega residuals. RANS k-omega SST is in scope; LES and DES are not.",
       "owners": [
         "crates/runmat-analysis/fea/src/physics/cfd/canonical.rs"
       ],

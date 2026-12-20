@@ -348,7 +348,7 @@ fn laminar_limit_re_40() {
 /// A small turbulent pipe converges to the acceptance tolerance with positive k and ω, a wall
 /// distance field and a y⁺ report. Ignored until the coupled flow solve converges reliably at
 /// Re above about 2 000 on graded pipe meshes: the laminar Re 2 000 pipe stalls in its first
-/// coupled linear step (1 000 Krylov iterations) on 2026-12-17.
+/// coupled linear step (1 000 Krylov iterations).
 #[test]
 #[ignore = "waits on coupled flow-solver robustness at Re > 2000; run by scripts/qualification/turbulence-validation.sh"]
 fn small_turbulent_pipe_converges_with_positive_k_and_omega() {

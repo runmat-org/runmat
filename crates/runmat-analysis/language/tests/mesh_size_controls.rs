@@ -200,6 +200,10 @@ fn maximum_non_orthogonality_lowers_to_the_volume_cap() {
     );
     let value = serde_json::to_value(settings_of("")).unwrap();
     assert!(value.get("maximum_non_orthogonality_degrees").is_none());
+}
+
+#[test]
+fn maximum_non_orthogonality_outside_45_to_89_degrees_is_rejected() {
     for degrees in ["30", "90"] {
         let program = check(&format!("maximum_non_orthogonality = {degrees}"));
         assert!(

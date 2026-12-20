@@ -505,7 +505,7 @@
           "target": "Library"
         },
         {
-          "line": 82,
+          "line": 83,
           "name": "acoustic::response::rigid_cube_cavity_modes_match_rectangular_room_frequencies",
           "package": "runmat",
           "result": "passed",
@@ -570,7 +570,7 @@
           "target": "Library"
         },
         {
-          "line": 1365,
+          "line": 1434,
           "name": "two_fluid_interface_example_publishes_the_plane_wave_transmission_loss",
           "package": "runmat",
           "result": "passed",
@@ -696,7 +696,7 @@
       "id": "plane-poiseuille",
       "tests": [
         {
-          "line": 180,
+          "line": 242,
           "name": "execution::fluid::tests::pressure_drop::pressure_drop_of_plane_poiseuille_flow_is_twelve_mu_u_l_over_h_squared",
           "package": "runmat-analysis-fea",
           "result": "passed",
@@ -705,7 +705,7 @@
           "target": "Library"
         },
         {
-          "line": 1349,
+          "line": 1418,
           "name": "plane_poiseuille_example_publishes_the_analytic_pressure_drop",
           "package": "runmat",
           "result": "passed",
@@ -716,10 +716,24 @@
       ]
     },
     {
+      "id": "hagen-poiseuille",
+      "tests": [
+        {
+          "line": 261,
+          "name": "execution::fluid::tests::pressure_drop::pressure_drop_of_a_tetrahedral_pipe_is_hagen_poiseuille",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-20",
+          "source": "crates/runmat-analysis/fea/src/execution/fluid/tests/pressure_drop.rs",
+          "target": "Library"
+        }
+      ]
+    },
+    {
       "id": "couette",
       "tests": [
         {
-          "line": 158,
+          "line": 139,
           "name": "physics::cfd::canonical::tests::affine_couette_uses_original_geometry_and_balanced_physical_fields",
           "package": "runmat-analysis-fea",
           "result": "passed",
@@ -728,7 +742,7 @@
           "target": "Library"
         },
         {
-          "line": 560,
+          "line": 541,
           "name": "physics::cfd::canonical::tests::couette_vorticity_and_wall_shear_match_the_linear_profile",
           "package": "runmat-analysis-fea",
           "result": "passed",
@@ -742,7 +756,7 @@
       "id": "rectangular-duct",
       "tests": [
         {
-          "line": 303,
+          "line": 284,
           "name": "physics::cfd::canonical::tests::rectangular_duct_compares_fourier_reference_with_controlled_tail",
           "package": "runmat-analysis-fea",
           "result": "passed",
@@ -896,7 +910,7 @@
               "tests": [
                 {
                   "boundary": "A derived geometry requires the exact declared source revision; the closed-form check that imported, constructed and generated forms are mutually exclusive is not asserted here.",
-                  "line": 435,
+                  "line": 469,
                   "name": "feature::tests::derived_geometry_requires_the_exact_declared_source",
                   "package": "runmat-geometry-ops",
                   "result": "passed",
@@ -1041,7 +1055,7 @@
               "tests": [
                 {
                   "boundary": "Generated geometry freezes imported-function provenance and typed arguments at check.",
-                  "line": 667,
+                  "line": 684,
                   "name": "generated_geometry_freezes_function_provenance_and_typed_arguments",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1051,7 +1065,7 @@
                 },
                 {
                   "boundary": "Generated geometry receives resolved arguments at the provider boundary; materialization of the function result is covered by the OCCT tests.",
-                  "line": 490,
+                  "line": 524,
                   "name": "feature::tests::generated_geometry_receives_resolved_arguments",
                   "package": "runmat-geometry-ops",
                   "result": "passed",
@@ -1270,7 +1284,7 @@
               "tests": [
                 {
                   "boundary": "A mesh request binds geometry and lowers its units into canonical settings; the reference-an-existing-mesh alternative is not asserted.",
-                  "line": 285,
+                  "line": 298,
                   "name": "mesh_request_binds_geometry_and_lowers_units_into_canonical_settings",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1295,7 +1309,7 @@
               "tests": [
                 {
                   "boundary": "Name selectors must match names the inspected source carries; tag and id selector forms are covered elsewhere.",
-                  "line": 463,
+                  "line": 480,
                   "name": "name_selectors_must_match_names_the_source_carries",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1305,7 +1319,7 @@
                 },
                 {
                   "boundary": "Edge and vertex name selectors are checked against the edge and vertex names the inspected source carries, like face and solid names.",
-                  "line": 507,
+                  "line": 524,
                   "name": "edge_and_vertex_name_selectors_must_match_names_the_source_carries",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1330,7 +1344,7 @@
               "tests": [
                 {
                   "boundary": "Selection by name resolves only against imported metadata; the interactive view exposure is not covered.",
-                  "line": 463,
+                  "line": 480,
                   "name": "name_selectors_must_match_names_the_source_carries",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1583,7 +1597,7 @@
               "tests": [
                 {
                   "boundary": "Parameterized model assignments remain strongly typed; section, layup and orientation forms are not covered.",
-                  "line": 84,
+                  "line": 93,
                   "name": "parameterized_model_assignments_remain_strongly_typed",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1622,7 +1636,7 @@
               "tests": [
                 {
                   "boundary": "Property roles and composite ownership fail closed; gaps, overlaps and stale revisions across a whole mesh are checked in the properties requirement.",
-                  "line": 267,
+                  "line": 276,
                   "name": "property_roles_and_composite_ownership_fail_closed",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1935,7 +1949,7 @@
               "tests": [
                 {
                   "boundary": "Modal residual vectors and modal-reduced static correction lower into the typed procedure settings; malformed values are rejected with a procedure diagnostic.",
-                  "line": 414,
+                  "line": 412,
                   "name": "modal_reduction_enrichment_lowers_into_typed_procedure_settings",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1945,7 +1959,7 @@
                 },
                 {
                   "boundary": "A transient procedure with no start_time is rejected with a located procedure diagnostic and no study is produced, so physical defaults are not invented; covers the transient requiredness case only, not every declaration kind or the three principles as a whole.",
-                  "line": 498,
+                  "line": 512,
                   "name": "procedure_requiredness_rejects_hidden_physical_defaults",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -1995,7 +2009,7 @@
               "tests": [
                 {
                   "boundary": "One required procedure member (start_time) is enforced for structural transient; the full required/optional member table for all declaration kinds is not exercised.",
-                  "line": 498,
+                  "line": 512,
                   "name": "procedure_requiredness_rejects_hidden_physical_defaults",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2045,7 +2059,7 @@
               "tests": [
                 {
                   "boundary": "Included models and material assignments retain their qualified source modules across imports; the full list of model members is not exercised.",
-                  "line": 11,
+                  "line": 21,
                   "name": "model_composition_and_material_assignments_retain_qualified_sources",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2055,7 +2069,7 @@
                 },
                 {
                   "boundary": "Composition cycles and conflicting assignments are rejected.",
-                  "line": 117,
+                  "line": 126,
                   "name": "model_composition_rejects_cycles_and_conflicting_assignments",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2140,7 +2154,7 @@
               "tests": [
                 {
                   "boundary": "A modal analysis retaining a basis feeds a modal transient through a named state reference lowered into the canonical sequence; other state kinds and the study-as-runnable-root rule are not covered.",
-                  "line": 360,
+                  "line": 358,
                   "name": "study_lowers_typed_modal_state_flow_into_the_canonical_sequence",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2351,7 +2365,7 @@
                 },
                 {
                   "boundary": "One formatter fixture and second formatting equality; no complete recovery or adversarial grammar credit.",
-                  "line": 300,
+                  "line": 430,
                   "name": "tests::formatter_is_canonical_and_idempotent",
                   "package": "runmat-language",
                   "result": "passed",
@@ -2801,7 +2815,7 @@
               "tests": [
                 {
                   "boundary": "An import that escapes the declared source root is rejected with fea.module.invalid_path; cycle and digest retention are covered by sibling tests.",
-                  "line": 109,
+                  "line": 206,
                   "name": "compiler_rejects_imports_outside_the_declared_source_root",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2876,7 +2890,7 @@
               "tests": [
                 {
                   "boundary": "Constructed and derived geometry lower parameterized feature graphs.",
-                  "line": 589,
+                  "line": 606,
                   "name": "constructed_and_derived_geometry_lower_parameterized_feature_graphs",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2886,7 +2900,7 @@
                 },
                 {
                   "boundary": "Generated geometry freezes imported-function provenance and typed arguments; constructed, derived and file-import lowering are other cases.",
-                  "line": 667,
+                  "line": 684,
                   "name": "generated_geometry_freezes_function_provenance_and_typed_arguments",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2911,7 +2925,7 @@
               "tests": [
                 {
                   "boundary": "Material lowering rejects unknown members instead of dropping them; loads, constraints, interfaces and signals lowering are not covered here.",
-                  "line": 255,
+                  "line": 260,
                   "name": "material_lowering_rejects_unknown_members_instead_of_dropping_them",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -2936,7 +2950,7 @@
               "tests": [
                 {
                   "boundary": "Mesh-lineage mismatch and out-of-bounds model constants are rejected when a study binds geometry and mesh; sweep lowering is covered elsewhere.",
-                  "line": 299,
+                  "line": 297,
                   "name": "study_rejects_mesh_lineage_mismatch_and_out_of_bounds_model_constants",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -3421,7 +3435,7 @@
                 },
                 {
                   "boundary": "Mock-host binding diagnostics identify cyclic imports, duplicate symbols and missing exports; no complete semantic or numerical qualification.",
-                  "line": 66,
+                  "line": 162,
                   "name": "compiler_reports_cycles_duplicates_and_missing_exports",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -4060,7 +4074,7 @@
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 }
@@ -4115,7 +4129,7 @@
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 }
@@ -4891,7 +4905,7 @@
               "tests": [
                 {
                   "boundary": "Solver-mesh material regions select the assigned solid materials; beam, shell and cell roles are not covered by this test.",
-                  "line": 2598,
+                  "line": 2599,
                   "name": "assembly::tests::solver_mesh_material_regions_select_assigned_solid_materials",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -8771,12 +8785,12 @@
                 },
                 {
                   "boundary": "A modal scene's displayed positions are invariant under eigenvector rescaling while its original field values and scalar range remain intact. Synthetic scene only; no modal accuracy, mesh convergence, publication closure, distributed evaluation or whole-task resource claim.",
-                  "line": 64,
+                  "line": 11,
                   "name": "analysis::field_scene::deformation::scene_tests::original_modal_vectors_keep_their_values_while_display_shape_is_normalization_invariant",
                   "package": "runmat-runtime",
                   "result": "passed",
                   "run_date": "2026-11-08",
-                  "source": "crates/runmat-runtime/src/analysis/field_scene/deformation.rs",
+                  "source": "crates/runmat-runtime/src/analysis/field_scene/deformation/scene_tests.rs",
                   "target": "Library"
                 }
               ]
@@ -8870,7 +8884,7 @@
               "tests": [
                 {
                   "boundary": "Two executions of one random-response study from a script keep one definition run id, publish distinct attempts, and the definition id resolves to the latest attempt. Remote placement and retry attempts inside one execution are not exercised.",
-                  "line": 1233,
+                  "line": 1251,
                   "name": "a_script_running_the_same_study_twice_publishes_two_attempts",
                   "package": "runmat",
                   "result": "passed",
@@ -9410,7 +9424,7 @@
               "tests": [
                 {
                   "boundary": "A remote rank failure releases a peer blocked in a collective within five seconds and surfaces the primary structured error with its source ordinal; SPMD runtime program, not a numerical solve.",
-                  "line": 2186,
+                  "line": 2224,
                   "name": "remote::pool_tests::remote_rank_failure_releases_a_peer_blocked_in_a_collective",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -9435,7 +9449,7 @@
               "tests": [
                 {
                   "boundary": "A collective request submitted after a rank failure is fenced and fails with the original reason; the gang then completes a later barrier. In-process broker only.",
-                  "line": 314,
+                  "line": 326,
                   "name": "driver::collective::tests::failure_before_submission_fences_a_late_collective_request",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -10441,7 +10455,7 @@
                 },
                 {
                   "boundary": "A noncoercive operator is rejected before preconditioner setup.",
-                  "line": 364,
+                  "line": 366,
                   "name": "solve::linear::tests::noncoercive_operator_is_rejected_before_preconditioner_setup",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -10772,7 +10786,7 @@
               "tests": [
                 {
                   "boundary": "A scoped pool solve equals the serial solve and nested pools are rejected; global pool independence and CPU resource accounting are covered in the resources requirement.",
-                  "line": 284,
+                  "line": 286,
                   "name": "solve::linear::tests::scoped_pcg_matches_serial_and_rejects_nested_execution",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -11085,7 +11099,7 @@
                 },
                 {
                   "boundary": "Two concurrent owners enter before either is released at admitted capacities one and two, and ordered kernels retain the declared capacity. This checks lease concurrency and pool ownership, not whole-machine saturation, native throughput, or measured stack residency.",
-                  "line": 82,
+                  "line": 104,
                   "name": "native::tests::same_capacity_owners_overlap_without_allocating_competing_pools",
                   "package": "runmat-cpu-execution",
                   "result": "passed",
@@ -11095,7 +11109,7 @@
                 },
                 {
                   "boundary": "An incompatible one-thread request cancels while a two-thread owner remains active; its body never executes, and the existing pool remains usable. This is controlled acquisition evidence, not cancellation latency for arbitrary native kernels.",
-                  "line": 126,
+                  "line": 148,
                   "name": "native::tests::incompatible_capacity_wait_observes_cancellation_before_the_owner_finishes",
                   "package": "runmat-cpu-execution",
                   "result": "passed",
@@ -11509,7 +11523,7 @@
                 },
                 {
                   "boundary": "The production metric cache encoder releases its temporary workspace across repeated writes of the same original metric. This does not independently establish native cache throughput.",
-                  "line": 138,
+                  "line": 207,
                   "name": "geometry_metric::tests::persistent::repeated_metric_encoding_releases_temporary_storage",
                   "package": "runmat-meshing-execution",
                   "result": "passed",
@@ -11519,7 +11533,7 @@
                 },
                 {
                   "boundary": "Fresh and cold prepared metrics retain only their reported carrier inventory without retaining construction scratch or hostile-decoder workspace. Their vector capacities can legitimately differ. This finite component witness does not establish whole-study memory or arbitrary CAD throughput.",
-                  "line": 178,
+                  "line": 247,
                   "name": "geometry_metric::tests::persistent::fresh_and_cold_metric_retention_excludes_preparation_scratch",
                   "package": "runmat-meshing-execution",
                   "result": "passed",
@@ -11655,6 +11669,16 @@
                   "result": "passed",
                   "run_date": "2026-11-08",
                   "source": "crates/runmat-meshing/surface/src/exact_metric/tests/ownership.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "A refinement-local memo replays each already sampled triangle; the report equals a fresh sampling, including the sample count and the first sample at each face maximum.",
+                  "line": 27,
+                  "name": "face_geometry::tests::acceptance_reuse::replayed_triangle_samples_reproduce_a_fresh_acceptance_report",
+                  "package": "runmat-meshing-surface",
+                  "result": "passed",
+                  "run_date": "2026-12-20",
+                  "source": "crates/runmat-meshing/surface/src/face_geometry/tests/acceptance_reuse.rs",
                   "target": "Library"
                 },
                 {
@@ -11799,12 +11823,12 @@
                 },
                 {
                   "boundary": "Two independently reserved temporary owners coexist with original input under a fixed ceiling. Failed growth preserves charges; consuming each reservation releases only that owner. Component bookkeeping only, without original fork completion, measured RSS or whole-task peak qualification.",
-                  "line": 85,
+                  "line": 27,
                   "name": "analysis::storage::publication::owned_storage::tests::independent_owner_phases_remain_charged_until_each_owner_is_released",
                   "package": "runmat-runtime",
                   "result": "passed",
                   "run_date": "2026-11-08",
-                  "source": "crates/runmat-runtime/src/analysis/storage/publication/owned_storage.rs",
+                  "source": "crates/runmat-runtime/src/analysis/storage/publication/owned_storage/tests.rs",
                   "target": "Library"
                 },
                 {
@@ -11849,7 +11873,7 @@
                 },
                 {
                   "boundary": "a thermal steady run with no observations, staged in a publication (its field chunks stream to the spill area), reads back through the staged-record reader with every temperature and heat-flux field unchanged; this is the read thermal observation binding uses.",
-                  "line": 4698,
+                  "line": 4809,
                   "name": "analysis::tests::staged_thermal_steady_run_reads_back_its_streamed_fields",
                   "package": "runmat-runtime",
                   "result": "passed",
@@ -11943,7 +11967,7 @@
                 },
                 {
                   "boundary": "Default numerical-cache placement is resolved before adding a transient scope, explicit host roots are preserved, and relative roots reject. Both native session constructors use this shared configuration operation. It does not independently establish payload admissibility, cross-process throughput or diagnostic replay success.",
-                  "line": 234,
+                  "line": 242,
                   "name": "config::tests::meshing_cache_grant_is_resolved_before_transient_scope_and_preserves_explicit_root",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -12058,6 +12082,16 @@
                   "package": "runmat-meshing-execution",
                   "result": "passed",
                   "run_date": "2026-11-08",
+                  "source": "crates/runmat-meshing/execution/src/geometry_metric/tests/persistent.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "A prepared sizing larger than one cache entry is retained in chunks behind its lookup key and a fresh worker restores it without preparing it again. Native filesystem persistence is not exercised.",
+                  "line": 128,
+                  "name": "geometry_metric::tests::persistent::sizing_larger_than_one_entry_is_retained_in_chunks_and_restored",
+                  "package": "runmat-meshing-execution",
+                  "result": "passed",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-meshing/execution/src/geometry_metric/tests/persistent.rs",
                   "target": "Library"
                 },
@@ -12387,7 +12421,7 @@
                 },
                 {
                   "boundary": "Three translated/rotated long-edge pairs retain half-separation resolution across a thin gap while preserving the long direction at the global baseline. Original contact and search-control cases remain separate. Sampled witnesses are not a closest-distance certificate or general local spatial-support qualification.",
-                  "line": 1402,
+                  "line": 1554,
                   "name": "shared::geometry_metric::proximity::tests::thin_extrusion_gap_resolution_preserves_long_direction_under_rotation_and_translation",
                   "package": "runmat-meshing-curve",
                   "result": "passed",
@@ -12437,7 +12471,7 @@
                 },
                 {
                   "boundary": "Graph edits compare exact caps with the complete indexed grading oracle across cycles, ties, raw-length increases/decreases, removal/reinsertion and ratios from one through the largest finite f64. The fixture family does not establish complete native mesh performance or original-study acceptance.",
-                  "line": 110,
+                  "line": 122,
                   "name": "grading::incremental::tests::graph_edits_match_full_reference_across_cycles_ties_increases_and_deletions",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -12447,7 +12481,7 @@
                 },
                 {
                   "boundary": "A fixed source-cap increase on connected chains of 16, 128 and4096 vertices retains at most five cap entries and reads fewer than40 neighbors while matching complete grading. Actual dependency changes can legitimately propagate across the full graph; this is no constant-work guarantee for arbitrary edits.",
-                  "line": 149,
+                  "line": 161,
                   "name": "grading::incremental::tests::changed_dependency_closure_does_not_scan_unrelated_connected_inventory",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -12457,11 +12491,21 @@
                 },
                 {
                   "boundary": "Cancellation interrupts a borrowed cap-update plan without modifying its admitted graph; invalid grading policy rejects, and an empty edit performs zero neighbor reads. Caller topology admission and atomic application remain separate contracts.",
-                  "line": 170,
+                  "line": 182,
                   "name": "grading::incremental::tests::cancellation_and_invalid_policy_leave_the_graph_unmodified",
                   "package": "runmat-meshing-size",
                   "result": "passed",
                   "run_date": "2026-11-08",
+                  "source": "crates/runmat-meshing/size/src/grading/incremental/tests.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "Random sparse graphs with several fine sources take edge, raw-length, deletion and reinsertion edits; support-aware invalidation, with and without retained vertices, matches the complete indexed grading exactly. It does not bound work for adversarial graphs.",
+                  "line": 213,
+                  "name": "grading::incremental::tests::support_aware_invalidation_matches_full_reference_on_random_graphs",
+                  "package": "runmat-meshing-size",
+                  "result": "passed",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-meshing/size/src/grading/incremental/tests.rs",
                   "target": "Library"
                 },
@@ -12507,7 +12551,7 @@
                 },
                 {
                   "boundary": "Up to4096 applicable scopes preserve every source count while repeated physical tensors leave density unchanged, for diagonal and non-diagonal inputs. This finite component family does not qualify arbitrary spatial metric fields or complete CAD/study cost.",
-                  "line": 188,
+                  "line": 192,
                   "name": "metric::tests::topology_multiplicity_preserves_density_and_all_constraint_provenance",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -12517,7 +12561,7 @@
                 },
                 {
                   "boundary": "Diagonal maxima with equal cross terms and conservative sums for distinct noncommuting tensors preserve sampled directional constraints and exact duplicate identity. This is not a minimum-volume anisotropic intersection or an arbitrary floating-point proof.",
-                  "line": 244,
+                  "line": 249,
                   "name": "metric::tests::tensor_intersection_preserves_each_direction_and_equal_cross_terms",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -12527,7 +12571,7 @@
                 },
                 {
                   "boundary": "Compact scope lookup matches exhaustive incident selection across source groups and sparse incident sets. This preserves canonical selection; whole-stage allocation, cancellation and native scaling require separate evidence.",
-                  "line": 296,
+                  "line": 301,
                   "name": "metric::tests::compact_scope_index_matches_exhaustive_incident_selection",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -12537,7 +12581,7 @@
                 },
                 {
                   "boundary": "A face that does not bound a supported edge receives that edge's sizing graded by distance through `evaluate_at`, the same size an interior volume point at that location receives, and keeps its own uniform size far from the support. This local fixture does not discharge original-model meshing, physical quality, resource or scientific gates.",
-                  "line": 447,
+                  "line": 454,
                   "name": "metric::tests::every_scope_receives_entity_local_sizing_graded_by_distance",
                   "package": "runmat-meshing-size",
                   "result": "passed",
@@ -13267,7 +13311,7 @@
                 },
                 {
                   "boundary": "The coupled protected-collar fixture rejects pre-cancelled execution and an insufficient original candidate-evaluation cap without returning a mesh. This covers these failure boundaries, not every interruption point or native process quiescence.",
-                  "line": 126,
+                  "line": 209,
                   "name": "cdt::volume_mesh::quality_convergence::tests::cancellation_and_original_candidate_budget_fail_without_a_mesh",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -13944,7 +13988,7 @@
                 },
                 {
                   "boundary": "Cold sizing rejects understated decoded inventory and a foreign embedded identity. Numerical accuracy and whole-task storage require their own evidence.",
-                  "line": 94,
+                  "line": 163,
                   "name": "geometry_metric::tests::persistent::stored_metric_must_fit_its_admitted_inventory_and_embedded_identity",
                   "package": "runmat-meshing-execution",
                   "result": "passed",
@@ -15102,7 +15146,7 @@
               "tests": [
                 {
                   "boundary": "Tet10 body-force quadrature preserves the integrated volume resultant.",
-                  "line": 3578,
+                  "line": 3579,
                   "name": "assembly::tests::tet10_body_force_quadrature_preserves_integrated_volume_resultant",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15120,7 +15164,7 @@
               "tests": [
                 {
                   "boundary": "An explicit body-force density integrates over beam and shell volumes.",
-                  "line": 4057,
+                  "line": 4058,
                   "name": "assembly::tests::explicit_body_force_density_integrates_beam_and_shell_volume",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15138,7 +15182,7 @@
               "tests": [
                 {
                   "boundary": "A shell assembles authored Rayleigh damping; solid damping is not asserted here.",
-                  "line": 3025,
+                  "line": 3026,
                   "name": "assembly::tests::shell_assembles_authored_rayleigh_damping",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15148,7 +15192,7 @@
                 },
                 {
                   "boundary": "An explicit body-force density integrates over beam and shell volumes.",
-                  "line": 4057,
+                  "line": 4058,
                   "name": "assembly::tests::explicit_body_force_density_integrates_beam_and_shell_volume",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15373,7 +15417,7 @@
               "tests": [
                 {
                   "boundary": "A large load sweep does not fabricate degrees of freedom from the excitation count; diagnostic completeness is not asserted.",
-                  "line": 4765,
+                  "line": 4776,
                   "name": "tests::large_load_sweep_does_not_fabricate_dofs_from_excitation_count",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15510,7 +15554,7 @@
                 },
                 {
                   "boundary": "Mixed beam and shell connectivity assembles one shared DOF system.",
-                  "line": 3861,
+                  "line": 3862,
                   "name": "assembly::tests::mixed_beam_shell_connectivity_assembles_one_shared_dof_system",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15548,7 +15592,7 @@
               "tests": [
                 {
                   "boundary": "Mixed beam and shell connectivity assembles one shared DOF system.",
-                  "line": 3861,
+                  "line": 3862,
                   "name": "assembly::tests::mixed_beam_shell_connectivity_assembles_one_shared_dof_system",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15810,7 +15854,7 @@
                 },
                 {
                   "boundary": "An unconstrained shell retains its physical rigid-body null space.",
-                  "line": 4660,
+                  "line": 4661,
                   "name": "assembly::tests::unconstrained_shell_retains_its_physical_rigid_body_nullspace",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16588,7 +16632,7 @@
               "tests": [
                 {
                   "boundary": "A homogeneous two-term multipoint equation reduces the modal operator of one Tet10 solid: every extracted mode satisfies the equation and no frequency drops. Distributing couplings, ties and nonhomogeneous equations in modal extraction are not exercised.",
-                  "line": 5318,
+                  "line": 5329,
                   "name": "tests::modal_extraction_reduces_a_homogeneous_equation_constraint",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16838,7 +16882,7 @@
               "tests": [
                 {
                   "boundary": "Explicit connectors assemble physical stiffness and damping operators on a beam fixture; only the connector kinds in that fixture are exercised.",
-                  "line": 2851,
+                  "line": 2852,
                   "name": "assembly::tests::explicit_connectors_assemble_physical_stiffness_and_damping_operators",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16848,7 +16892,7 @@
                 },
                 {
                   "boundary": "Connector targets and foundation semantics fail closed.",
-                  "line": 2951,
+                  "line": 2952,
                   "name": "assembly::tests::explicit_connector_targets_and_foundation_semantics_fail_closed",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -17490,7 +17534,7 @@
               "tests": [
                 {
                   "boundary": "Admitted parallel solid recovery matches the serial static fields exactly; assembly and solve parallelism and accelerator or remote placement are not covered.",
-                  "line": 4998,
+                  "line": 5009,
                   "name": "tests::admitted_parallel_solid_recovery_matches_serial_static_fields_exactly",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -24733,7 +24777,7 @@
                 },
                 {
                   "boundary": "The default structural-nonlinear accuracy plan (mandatory algebraic global-equilibrium residual bound) is decided by the achieved tangent-solve residual the receipt retains: allowed at the authored target, refused (not indeterminate) when the target is below the achieved value; one slab block, not contact or restart.",
-                  "line": 205,
+                  "line": 207,
                   "name": "execution::nonlinear_solid::tests::default_nonlinear_plan_is_decided_by_achieved_tangent_solve_residuals",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -27961,7 +28005,7 @@
               "tests": [
                 {
                   "boundary": "Independent affine skew-face flux and integrated nonzero advection; no general nonlinear field-convergence credit.",
-                  "line": 94,
+                  "line": 75,
                   "name": "physics::cfd::canonical::tests::affine_skew_face_velocity_and_nonzero_convection_are_consistent",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -28235,7 +28279,7 @@
                 },
                 {
                   "boundary": "A tangential moving wall is supported and normal wall motion is rejected unless an ALE formulation governs it; velocity components, symmetry, periodic and pressure-reference boundaries are other cases.",
-                  "line": 389,
+                  "line": 370,
                   "name": "physics::cfd::canonical::tests::tangential_moving_wall_supported_but_normal_motion_requires_ale",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -28728,7 +28772,7 @@
               "tests": [
                 {
                   "boundary": "Portable original field/traction/resource substitution rejection; no process termination.",
-                  "line": 521,
+                  "line": 522,
                   "name": "execution::fluid::tests::original_velocity_pressure_flux_traction_and_resource_substitution_reject",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -28897,7 +28941,7 @@
               "tests": [
                 {
                   "boundary": "Independent affine Couette velocity, wall shear and original balance; not cavity/backward-facing step.",
-                  "line": 158,
+                  "line": 139,
                   "name": "physics::cfd::canonical::tests::affine_couette_uses_original_geometry_and_balanced_physical_fields",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -28922,7 +28966,7 @@
               "tests": [
                 {
                   "boundary": "Controlled-tail non-affine Fourier duct: velocity, flow and wall shear refinement; not pressure/cavity/backward-facing-step envelope.",
-                  "line": 303,
+                  "line": 284,
                   "name": "physics::cfd::canonical::tests::rectangular_duct_compares_fourier_reference_with_controlled_tail",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -28947,7 +28991,7 @@
               "tests": [
                 {
                   "boundary": "The fluid accuracy source context accepts the original workload, mesh and result under the authored accuracy plan and rejects the same receipt under a re-identified plan or a loosened criterion; the context check only, on one steady fixture, not a full study run.",
-                  "line": 401,
+                  "line": 402,
                   "name": "fluid_steady_plan::tests::fluid_accuracy_context_binds_the_authored_accuracy_plan",
                   "package": "runmat-analysis-execution",
                   "result": "passed",
@@ -29018,7 +29062,7 @@
               "tests": [
                 {
                   "boundary": "Original payload and authored requested ceilings before expansion; no measured RSS/GPU/distributed bound.",
-                  "line": 483,
+                  "line": 484,
                   "name": "execution::fluid::tests::authored_resource_ceiling_and_original_wire_profile_are_enforced_before_expansion",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -29866,13 +29910,13 @@
               "tests": [
                 {
                   "boundary": "The CHT plate-channel example runs two-way from `runmat run` to a completed, numerically acceptable run; interface closure is the runtime gate, not asserted here.",
-                  "line": 1390,
+                  "line": 1459,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -29932,13 +29976,13 @@
               "tests": [
                 {
                   "boundary": "The compliant-tube example runs steady two-way FSI from `runmat run` to a completed, numerically acceptable run.",
-                  "line": 1410,
+                  "line": 1479,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -30765,7 +30809,7 @@
               "tests": []
             }
           ],
-          "criterion": "Turbulence (RANS, LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Advertising any of them requires a new requirement with its own envelope and independent qualification; a future extension seam grants no implemented capability.",
+          "criterion": "Large-eddy and detached-eddy turbulence (LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Advertising any of them requires a new requirement with its own envelope and independent qualification; a future extension seam grants no implemented capability. Reynolds-averaged k-omega SST turbulence is supported and answers to FEA-FLUID-TURBULENCE-001.",
           "evidence_kind": "AccuracyAcceptance",
           "id": "excluded_family_admission"
         },
@@ -31281,7 +31325,7 @@
               "tests": [
                 {
                   "boundary": "A rigid unit cube on a quadratic mesh run through the CLI returns a zero-frequency uniform mode and three axial modes within 2 percent of c/2L = 171.5 Hz; the first ten modes within 0.5 percent are not asserted.",
-                  "line": 82,
+                  "line": 83,
                   "name": "acoustic::response::rigid_cube_cavity_modes_match_rectangular_room_frequencies",
                   "package": "runmat",
                   "result": "passed",
@@ -31384,7 +31428,7 @@
               "tests": [
                 {
                   "boundary": "The modal run publishes modal.frequency_hz and five acoustic.pressure mode fields and is numerically acceptable; residuals and normalization are not asserted; a cabin-sized model is not run.",
-                  "line": 82,
+                  "line": 83,
                   "name": "acoustic::response::rigid_cube_cavity_modes_match_rectangular_room_frequencies",
                   "package": "runmat",
                   "result": "passed",
@@ -31476,7 +31520,7 @@
               "tests": [
                 {
                   "boundary": "A quadratic-mesh pulse study run through the CLI publishes 21 native pressure snapshots and the complete authored history on a 21-point time axis ending at 2 ms, all finite, with the prescribed surface carrying the pulse peak at 0.5 ms. The run is reopened from public storage before these assertions.",
-                  "line": 120,
+                  "line": 121,
                   "name": "acoustic::response::pressure_transient_publishes_its_complete_time_history",
                   "package": "runmat",
                   "result": "passed",
@@ -31603,7 +31647,7 @@
               "tests": [
                 {
                   "boundary": "transmission_loss on the public two-fluid interface example (m = 4) lies within 0.1 dB of 1.938 dB at 500, 1000 and 2000 Hz; no muffler or one-third-octave sweep.",
-                  "line": 1365,
+                  "line": 1434,
                   "name": "two_fluid_interface_example_publishes_the_plane_wave_transmission_loss",
                   "package": "runmat",
                   "result": "passed",
@@ -32075,7 +32119,7 @@
               "tests": [
                 {
                   "boundary": "The thermal-prestress example runs thermal steady, then thermomechanical preload, then prestressed modal from `runmat run`; no reference values.",
-                  "line": 1656,
+                  "line": 1731,
                   "name": "thermal_prestress_example_runs_its_three_step_chain",
                   "package": "runmat",
                   "result": "passed",
@@ -32666,13 +32710,13 @@
               "tests": [
                 {
                   "boundary": "The induction-gear example runs three authored frequencies with a current-driven coil terminal from `runmat run`, one case per frequency, to a completed, numerically acceptable run; no skin-depth reference is asserted here.",
-                  "line": 1671,
+                  "line": 1746,
                   "name": "induction_gear_example_runs_its_three_frequency_harmonic_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -33376,7 +33420,7 @@
                 },
                 {
                   "boundary": "the coupled Picard solve (FGMRES, SIMPLE block preconditioner) reaches the segregated solver's discrete solution in a fraction of the outer iterations; Newton linearization, pseudo-transient continuation and the Re 1000 cavity are not covered.",
-                  "line": 624,
+                  "line": 605,
                   "name": "physics::cfd::canonical::tests::coupled_solve_reaches_the_segregated_fixed_point_in_far_fewer_outer_iterations",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -33681,6 +33725,108 @@
       "pass": 0,
       "tagged": 0,
       "title": "Robust, scalable and accurate laminar flow solvers"
+    },
+    {
+      "fail": 0,
+      "id": "FEA-FLUID-TURBULENCE-001",
+      "obligations": [
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "shared_infrastructure",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            }
+          ],
+          "criterion": "The shared wall-distance field reproduces d = R - r in a circular pipe within 2 % of R away from the axis, and is exactly zero on wall faces.",
+          "evidence_kind": "IndependentReference",
+          "id": "wall_distance"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "incompressible_turbulent_steady",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            }
+          ],
+          "criterion": "The scalar transport assembly for k and omega keeps both fields positive on every cell from any positive start, with an M-matrix operator (upwind or bounded convection, sources linearised into a positive diagonal).",
+          "evidence_kind": "AccuracyAcceptance",
+          "id": "bounded_transport"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "incompressible_turbulent_steady",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            },
+            {
+              "execution": "public_study",
+              "formulation": "incompressible_turbulent_steady",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            }
+          ],
+          "criterion": "Fully developed pipe flow at Re 5,000, 10,000, 20,000 and 50,000 reproduces the Darcy friction factor of the Blasius (Re <= 1e5) and Petukhov/Gnielinski correlations within 10 %, with the first-cell y+ reported.",
+          "evidence_kind": "IndependentReference",
+          "id": "pipe_friction"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "incompressible_turbulent_steady",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            },
+            {
+              "execution": "public_study",
+              "formulation": "incompressible_turbulent_steady",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            }
+          ],
+          "criterion": "The Driver and Seegmiller backward-facing step (Re_h about 37,500, expansion ratio 1.125) reattaches at x_r/h = 6.26 within 10 %.",
+          "evidence_kind": "IndependentReference",
+          "id": "backward_facing_step"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "incompressible_turbulent_steady",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            },
+            {
+              "execution": "public_study",
+              "formulation": "incompressible_turbulent_steady",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            }
+          ],
+          "criterion": "With turbulence on, the Re 40 pipe reproduces the laminar pressure drop within 1 % and the eddy viscosity stays below 1 % of the molecular viscosity.",
+          "evidence_kind": "AccuracyAcceptance",
+          "id": "laminar_limit"
+        }
+      ],
+      "open": 8,
+      "partial": 0,
+      "pass": 0,
+      "tagged": 0,
+      "title": "Reynolds-averaged turbulent flow with the k-omega SST model"
     },
     {
       "fail": 0,
@@ -34106,13 +34252,13 @@
               "tests": [
                 {
                   "boundary": "One public two-way CHT example on a linear mesh converges.",
-                  "line": 1390,
+                  "line": 1459,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -34734,7 +34880,7 @@
               "tests": [
                 {
                   "boundary": "Couette vorticity and wall shear stress equal the linear profile's; time-averaged WSS and the oscillatory shear index are not covered.",
-                  "line": 560,
+                  "line": 541,
                   "name": "physics::cfd::canonical::tests::couette_vorticity_and_wall_shear_match_the_linear_profile",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -34836,11 +34982,21 @@
               "tests": [
                 {
                   "boundary": "the face-pressure mean difference between the inlet and outlet of plane Poiseuille flow approaches (−dp/dx)·L = 12 µ Ū L / h² under refinement; developing and three-dimensional flows are not referenced.",
-                  "line": 180,
+                  "line": 242,
                   "name": "execution::fluid::tests::pressure_drop::pressure_drop_of_plane_poiseuille_flow_is_twelve_mu_u_l_over_h_squared",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
                   "run_date": "2026-11-08",
+                  "source": "crates/runmat-analysis/fea/src/execution/fluid/tests/pressure_drop.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "the face-pressure mean difference between the inlet and outlet of a tetrahedral round pipe with a Poiseuille inlet approaches 8 µ Ū L / R² under refinement; the developing-flow entrance loss is not referenced here.",
+                  "line": 261,
+                  "name": "execution::fluid::tests::pressure_drop::pressure_drop_of_a_tetrahedral_pipe_is_hagen_poiseuille",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-analysis/fea/src/execution/fluid/tests/pressure_drop.rs",
                   "target": "Library"
                 }
@@ -34854,7 +35010,7 @@
               "tests": [
                 {
                   "boundary": "pressure_drop on the public plane Poiseuille example (L/h = 30, Re = 1) lies within 5% of the fully developed 12 mu U L / h^2 = 36 Pa; the uniform inlet's entrance loss (about 0.9 h of equivalent length, +3%) is inside the band.",
-                  "line": 1349,
+                  "line": 1418,
                   "name": "plane_poiseuille_example_publishes_the_analytic_pressure_drop",
                   "package": "runmat",
                   "result": "passed",
@@ -35237,13 +35393,13 @@
               "tests": [
                 {
                   "boundary": "Steady compliant tube only; no transient ALE run.",
-                  "line": 1410,
+                  "line": 1479,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -35567,7 +35723,7 @@
               "tests": [
                 {
                   "boundary": "A B-rep geometry without authored units fails closed at check with a located diagnostic naming the missing units.",
-                  "line": 108,
+                  "line": 184,
                   "name": "imported_geometry_without_units_names_the_missing_units",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -35577,7 +35733,7 @@
                 },
                 {
                   "boundary": "Omitted units resolve to the single unit the STEP file declares, without diagnostics.",
-                  "line": 145,
+                  "line": 221,
                   "name": "imported_geometry_without_units_uses_the_file_declared_unit",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -35587,7 +35743,7 @@
                 },
                 {
                   "boundary": "Authored `units = m` over a STEP file declaring millimetres resolves to metres and reports a located units-override warning; the check stays valid.",
-                  "line": 195,
+                  "line": 271,
                   "name": "select_name_resolves_only_names_authored_in_the_cad_file",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -35597,7 +35753,7 @@
                 },
                 {
                   "boundary": "`select name` resolves only names authored in the STEP file; a selections file under .runmat/geometry is never read.",
-                  "line": 260,
+                  "line": 283,
                   "name": "only_names_authored_in_the_cad_file_resolve",
                   "package": "runmat",
                   "result": "passed",
@@ -35756,7 +35912,7 @@
                 },
                 {
                   "boundary": "periodic chart coordinates within roundoff of partial-period trimmed bounds (hv-electrode rounded quarter torus)",
-                  "line": 463,
+                  "line": 556,
                   "name": "exact_metric::resolved::periodic_bounds_tests::roundoff_outside_partial_period_bounds_lands_on_the_bound",
                   "package": "runmat-meshing-surface",
                   "result": "passed",
@@ -35924,7 +36080,7 @@
                 },
                 {
                   "boundary": "Curve midpoints whose pcurve images a trim classifier reports outside (the pin fitting v1 STEP) are admitted by curve/surface agreement; concave-trim surface fallback is exercised by the site CAD runs.",
-                  "line": 405,
+                  "line": 408,
                   "name": "cdt::solver_topology::tests::tet10_curve_midpoints_do_not_trim_classify_their_own_pcurve_images",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -35944,7 +36100,7 @@
                 },
                 {
                   "boundary": "Exhausted insertion or repair pass budgets fail without publishing a mesh; convergence on the bracket, heat sink and fork within the authored time budget is not demonstrated here.",
-                  "line": 187,
+                  "line": 270,
                   "name": "cdt::volume_mesh::quality_convergence::tests::exhausted_insertion_or_repair_pass_budget_fails_without_a_mesh",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -35954,7 +36110,7 @@
                 },
                 {
                   "boundary": "The size-defect edge candidate splits only an edge with an interior endpoint and lies strictly inside its source; whole-part runtime is measured on the cantilever study.",
-                  "line": 451,
+                  "line": 453,
                   "name": "cdt::volume_refinement::tests::size_refinement_splits_the_longest_edge_with_an_interior_endpoint",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -36041,7 +36197,7 @@
                 },
                 {
                   "boundary": "Tet10 elevation is deterministic and shares exact boundary midpoints; the scaled-Jacobian floor on thin or curved real parts is not asserted.",
-                  "line": 300,
+                  "line": 303,
                   "name": "cdt::solver_topology::tests::deterministic_tet10_elevation_shares_exact_boundary_midpoints",
                   "package": "runmat-meshing-tetrahedron",
                   "result": "passed",
@@ -36136,7 +36292,7 @@
               "tests": [
                 {
                   "boundary": "A mesh artifact and its evidence round-trip with complete canonical topology; per-stage counters and quality distributions are asserted in sibling tests.",
-                  "line": 303,
+                  "line": 306,
                   "name": "contracts::canonical::artifact_tests::artifact_and_evidence_round_trip_with_complete_canonical_topology",
                   "package": "runmat-meshing-core",
                   "result": "passed",
@@ -36422,7 +36578,7 @@
               "tests": [
                 {
                   "boundary": "A detached job survives supervisor reopen and idempotent resubmission; meshing stages are not the workload here.",
-                  "line": 81,
+                  "line": 82,
                   "name": "supervisor::tests::detached_job_survives_supervisor_reopen_and_submission_is_idempotent",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -36432,7 +36588,7 @@
                 },
                 {
                   "boundary": "Cancellation is durable and corrupt metadata recovers as indeterminate.",
-                  "line": 143,
+                  "line": 144,
                   "name": "supervisor::tests::cancellation_is_durable_and_corrupt_metadata_recovers_indeterminate",
                   "package": "runmat-execution-runner-native",
                   "result": "passed",
@@ -36522,6 +36678,26 @@
               "status": "PARTIAL",
               "tests": [
                 {
+                  "boundary": "Partitions planned for four concurrent tasks each hold a quarter (or less) of the run's memory ceiling; barriers hold all of it; the published mesh equals the serial one.",
+                  "line": 156,
+                  "name": "serial_tests::partition_share::concurrent_partitions_publish_the_serial_mesh_under_memory_shares",
+                  "package": "runmat-meshing-execution",
+                  "result": "passed",
+                  "run_date": "2026-12-20",
+                  "source": "crates/runmat-meshing/execution/src/serial_tests/partition_share.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "A partition that exceeds its memory share reruns its batch under the run's whole memory ceiling instead of failing the run, and the mesh is unchanged.",
+                  "line": 204,
+                  "name": "serial_tests::partition_share::a_partition_over_its_memory_share_reruns_under_the_whole_ceiling",
+                  "package": "runmat-meshing-execution",
+                  "result": "passed",
+                  "run_date": "2026-12-20",
+                  "source": "crates/runmat-meshing/execution/src/serial_tests/partition_share.rs",
+                  "target": "Library"
+                },
+                {
                   "boundary": "Execution ceilings decide only whether a run completes; the same request meshed under 512 MiB and 8 GiB ceilings publishes the same artifact and digest.",
                   "line": 515,
                   "name": "serial_tests::volume::execution_ceilings_do_not_change_the_published_mesh",
@@ -36533,7 +36709,7 @@
                 },
                 {
                   "boundary": "A serial stage reports typed cancellation and search-budget failures.",
-                  "line": 810,
+                  "line": 811,
                   "name": "serial_tests::serial_stage_reports_typed_cancellation_and_search_budget_failures",
                   "package": "runmat-meshing-execution",
                   "result": "passed",
@@ -36718,7 +36894,7 @@
                 },
                 {
                   "boundary": "The response-spectrum documentation example runs its two-step study.",
-                  "line": 601,
+                  "line": 603,
                   "name": "response_spectrum_documentation_example_runs_its_two_step_study",
                   "package": "runmat",
                   "result": "passed",
@@ -36728,7 +36904,7 @@
                 },
                 {
                   "boundary": "The random-response documentation example runs and exposes paged statistical fields.",
-                  "line": 705,
+                  "line": 712,
                   "name": "random_response_documentation_example_exposes_paged_statistical_fields",
                   "package": "runmat",
                   "result": "passed",
@@ -36738,7 +36914,7 @@
                 },
                 {
                   "boundary": "The acoustic cavity harmonic example runs its frequency sweep to a completed, numerically acceptable run.",
-                  "line": 808,
+                  "line": 820,
                   "name": "acoustic_cavity_example_runs_its_certified_frequency_sweep",
                   "package": "runmat",
                   "result": "passed",
@@ -37106,7 +37282,7 @@
               "tests": [
                 {
                   "boundary": "Local public chained run only; remote execution is a separate case.",
-                  "line": 1656,
+                  "line": 1731,
                   "name": "thermal_prestress_example_runs_its_three_step_chain",
                   "package": "runmat",
                   "result": "passed",
@@ -37145,13 +37321,13 @@
               "tests": [
                 {
                   "boundary": "Local public CHT run only; remote execution is a separate case.",
-                  "line": 1390,
+                  "line": 1459,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -37172,13 +37348,13 @@
               "tests": [
                 {
                   "boundary": "Local public FSI run only; remote execution is a separate case.",
-                  "line": 1410,
+                  "line": 1479,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-11-19",
+                  "run_date": "2026-12-20",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -37343,7 +37519,7 @@
               "tests": [
                 {
                   "boundary": "Checking a study with a force given as a traction prints error[fea.semantic.model], the file:line:col arrow, the source line, a caret underline labeled with the expected unit (Pa) and the checked summary, with no cascade error; leading-indent trimming and the JSON form are not asserted here.",
-                  "line": 1159,
+                  "line": 1171,
                   "name": "fea_check_prints_located_diagnostics_like_m_files",
                   "package": "runmat",
                   "result": "passed",
@@ -37375,7 +37551,7 @@
               "tests": [
                 {
                   "boundary": "The same file with the unit corrected and no load_case checks cleanly, so the load joins the default case; multiple loads with an explicit case set are not compared.",
-                  "line": 1159,
+                  "line": 1171,
                   "name": "fea_check_prints_located_diagnostics_like_m_files",
                   "package": "runmat",
                   "result": "passed",
@@ -37407,7 +37583,7 @@
               "tests": [
                 {
                   "boundary": "kV/mm, kA, mT and MHz parse with the correct scale and dimension; kW, MW, mA, MN and mN are not asserted here.",
-                  "line": 328,
+                  "line": 413,
                   "name": "physical::parse::tests::electrical_prefixes_scale_to_si",
                   "package": "runmat-types",
                   "result": "passed",
@@ -37491,7 +37667,7 @@
                 },
                 {
                   "boundary": "pressure_drop checks on a fluid analysis and lowers to the mean difference of the finite-volume face pressure over the two named face regions, in from/to order.",
-                  "line": 61,
+                  "line": 74,
                   "name": "pressure_drop_lowers_to_a_paired_face_pressure_mean_difference",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -37501,7 +37677,7 @@
                 },
                 {
                   "boundary": "transmission_loss checks on an acoustic harmonic analysis and lowers to the paired dB ratio of the acoustic port intensity, incident region first.",
-                  "line": 85,
+                  "line": 98,
                   "name": "transmission_loss_lowers_to_the_paired_port_intensity_ratio",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -37511,7 +37687,7 @@
                 },
                 {
                   "boundary": "port outputs reject solid regions and analyses that do not produce their field.",
-                  "line": 108,
+                  "line": 121,
                   "name": "port_outputs_reject_solid_regions_and_other_physics",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -37521,7 +37697,7 @@
                 },
                 {
                   "boundary": "a heat generation authored in W lowers to a heat-rate signal with resultant- preserving distribution; one in W/m^3 stays a density.",
-                  "line": 137,
+                  "line": 150,
                   "name": "heat_generation_in_watts_is_a_total_heat_rate",
                   "package": "runmat-analysis-language",
                   "result": "passed",
@@ -37795,7 +37971,7 @@
               "tests": [
                 {
                   "boundary": "A loaded structural static study run through the CLI repeatedly and with explicit worker and thread counts (1x1, 4x1, 2x4) gives identical mesh identity, solver-state content digests and assessed scalar bits; one study, one platform.",
-                  "line": 138,
+                  "line": 143,
                   "name": "a_study_gives_identical_results_across_runs_workers_and_threads",
                   "package": "runmat",
                   "result": "passed",
@@ -38008,7 +38184,7 @@
               "tests": [
                 {
                   "boundary": "Every requirement's owning source files exist in the repository; duplicate, empty and unknown-name checks are in the sibling tests.",
-                  "line": 150,
+                  "line": 151,
                   "name": "owning_sources_exist",
                   "package": "runmat-analysis-qualification",
                   "result": "passed",
@@ -38018,7 +38194,7 @@
                 },
                 {
                   "boundary": "Every formulation, mesh order and execution name round-trips through its wire name and every required envelope is drawn from the declared vocabulary.",
-                  "line": 161,
+                  "line": 162,
                   "name": "every_declared_envelope_name_round_trips",
                   "package": "runmat-analysis-qualification",
                   "result": "passed",
@@ -38578,7 +38754,7 @@
                 },
                 {
                   "boundary": "A scoped PCG on a two-unknown SPD system equals the serial solution and repeats exactly; nested scoped execution is rejected. Tiny system, one preconditioner.",
-                  "line": 284,
+                  "line": 286,
                   "name": "solve::linear::tests::scoped_pcg_matches_serial_and_rejects_nested_execution",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -38613,7 +38789,7 @@
               "tests": [
                 {
                   "boundary": "The loaded static box study gives bit-identical state digests and assessed values at serial and host-admissible parallel layouts (up to 8 total threads) through the public command; other families are not run.",
-                  "line": 138,
+                  "line": 143,
                   "name": "a_study_gives_identical_results_across_runs_workers_and_threads",
                   "package": "runmat",
                   "result": "passed",
@@ -41051,7 +41227,7 @@
               "tests": [
                 {
                   "boundary": "a dense poster scene draws only its boundary triangles and, by default, feature edges (the cube's 12 creases) instead of the full mesh wireframe; rendering itself is not covered.",
-                  "line": 305,
+                  "line": 306,
                   "name": "analysis::field_scene::tests::dense_poster_scene_draws_boundary_triangles_and_feature_edges_only",
                   "package": "runmat-runtime",
                   "result": "passed",
@@ -41118,12 +41294,12 @@
               "tests": [
                 {
                   "boundary": "a time or one-based state sample resolves to the persisted transient snapshot the integrator retained and reports its exact time; the solve itself is not covered.",
-                  "line": 401,
+                  "line": 8,
                   "name": "analysis::storage::field_reader::transient_sample_tests::time_and_index_samples_select_the_retained_transient_state_and_report_its_time",
                   "package": "runmat-runtime",
                   "result": "passed",
                   "run_date": "2026-11-08",
-                  "source": "crates/runmat-runtime/src/analysis/storage/field_reader.rs",
+                  "source": "crates/runmat-runtime/src/analysis/storage/field_reader/transient_sample_tests.rs",
                   "target": "Library"
                 }
               ]
@@ -41625,13 +41801,13 @@
       "title": "Thermal studies the pages run"
     }
   ],
-  "run_date": "2026-11-19",
+  "run_date": "2026-12-20",
   "schema_version": 1,
   "tests_run": true,
   "totals": {
-    "cells": 3711,
+    "cells": 3719,
     "fail": 9,
-    "open": 3310,
+    "open": 3318,
     "partial": 392,
     "pass": 0,
     "tagged": 0
