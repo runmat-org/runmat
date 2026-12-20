@@ -247,15 +247,13 @@ fn preflight_data(value: &Value) -> BuiltinResult<()> {
         | Value::LogicalArray(_)
         | Value::CharArray(_)
         | Value::String(_)
-        | Value::StringArray(_) => Ok(()),
-        Value::GpuTensor(handle)
-            if handle.physical().storage() == runmat_accelerate_api::GpuTensorStorage::Real =>
-        {
-            Ok(())
-        }
+        | Value::StringArray(_)
+        | Value::Complex(..)
+        | Value::ComplexTensor(_)
+        | Value::GpuTensor(_) => Ok(()),
         _ => Err(fwrite_error_with_detail(
             &FWRITE_ERROR_INVALID_INPUT,
-            "data must be real numeric, logical, or text",
+            "data must be numeric, logical, or text",
         )),
     }
 }

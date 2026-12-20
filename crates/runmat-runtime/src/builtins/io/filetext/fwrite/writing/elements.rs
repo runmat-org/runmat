@@ -21,6 +21,10 @@ pub(in super::super) enum BorrowedElements<'a> {
         tensor: &'a runmat_value::Tensor,
         index: usize,
     },
+    Complex {
+        tensor: &'a runmat_value::ComplexTensor,
+        index: usize,
+    },
     Scalar(Option<WriteElement>),
     Logical(std::slice::Iter<'a, u8>),
     Characters {
@@ -63,9 +67,10 @@ pub(in super::super) fn borrow_elements(value: &Value) -> Result<BorrowedElement
             })
         }
         Value::GpuTensor(_) => Err("fwrite: expected host tensor data after gathering".to_string()),
-        Value::Complex(_, _) | Value::ComplexTensor(_) => {
-            Err("fwrite: complex values are not supported yet".to_string())
-        }
+        Value::Complex(real, _) => Ok(BorrowedElements::Scalar(Some(WriteElement::Floating(
+            *real,
+        )))),
+        Value::ComplexTensor(tensor) => Ok(BorrowedElements::Complex { tensor, index: 0 }),
         _ => Err(format!(
             "fwrite: unsupported data type {}",
             crate::value_text!(value)
@@ -78,6 +83,14 @@ impl<'a> Iterator for BorrowedElements<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
+            Self::Complex { tensor, index } => {
+                let (real, _) = tensor.numeric_value_at(*index)?;
+                *index += 1;
+                Some(real.into_int_value().map_or_else(
+                    || WriteElement::Floating(real.materialize_f64()),
+                    WriteElement::Integer,
+                ))
+            }
             Self::Tensor { tensor, index } => {
                 if *index >= tensor.len() {
                     return None;

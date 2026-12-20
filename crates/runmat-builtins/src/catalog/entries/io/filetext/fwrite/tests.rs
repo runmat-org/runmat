@@ -23,6 +23,14 @@ fn binary_write_infers_double_count_and_filesystem_effects() {
         &FWRITE_CATALOG_ENTRY,
     );
     assert!(inferred.diagnostics.is_empty());
+    let complex = inference::infer(
+        &request(vec![
+            numeric_scalar(NumericClass::Double, NumericDomain::Real),
+            numeric_scalar(NumericClass::Double, NumericDomain::Complex),
+        ]),
+        &FWRITE_CATALOG_ENTRY,
+    );
+    assert!(complex.diagnostics.is_empty());
     assert_eq!(
         inferred.outputs[0].kind,
         ValueKindFact::Numeric(NumericFact {
@@ -42,7 +50,10 @@ fn definite_bad_id_data_precision_and_arity_are_diagnosed() {
     let invalid = inference::infer(
         &request(vec![
             ValueFact::scalar(ValueKindFact::String),
-            numeric_scalar(NumericClass::Double, NumericDomain::Complex),
+            ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(
+                Default::default(),
+                true,
+            ))),
             ValueFact::scalar(ValueKindFact::Logical),
         ]),
         &FWRITE_CATALOG_ENTRY,

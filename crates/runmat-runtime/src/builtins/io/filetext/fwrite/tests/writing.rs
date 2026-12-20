@@ -198,14 +198,27 @@ fn fwrite_double_precision_writes_native_endian() {
         run_evaluate(&Value::Num(fid as f64), &Value::Tensor(tensor), &args).expect("fwrite");
     assert_eq!(eval.count(), 2);
 
+    let complex =
+        runmat_value::ComplexTensor::new(vec![(1.0, 2.0), (3.0, 0.0)], vec![1, 2]).unwrap();
+    for (value, count) in [
+        (Value::ComplexTensor(complex), 2),
+        (Value::Complex(-4.0, 9.0), 1),
+    ] {
+        assert_eq!(
+            run_evaluate(&Value::Num(fid as f64), &value, &args)
+                .unwrap()
+                .count(),
+            count
+        );
+    }
+
     run_fclose(&[Value::Num(fid as f64)]).unwrap();
 
     let bytes = test_support::fs::read(&path).expect("read");
-    let expected: Vec<u8> = if cfg!(target_endian = "little") {
-        [1.5f64.to_le_bytes(), (-2.25f64).to_le_bytes()].concat()
-    } else {
-        [1.5f64.to_be_bytes(), (-2.25f64).to_be_bytes()].concat()
-    };
+    let expected: Vec<u8> = [1.5f64, -2.25, 1.0, 3.0, -4.0]
+        .into_iter()
+        .flat_map(f64::to_ne_bytes)
+        .collect();
     assert_eq!(bytes, expected);
     test_support::fs::remove_file(path).unwrap();
 }

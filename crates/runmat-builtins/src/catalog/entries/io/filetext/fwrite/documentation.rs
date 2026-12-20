@@ -5,13 +5,13 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("fwrite"),
     slug: Some("fwrite"),
     summary: "Write binary data to file identifiers in MATLAB and RunMat.",
-    description: "`fwrite` converts real numeric, logical, or text data to a binary precision and writes it through a file identifier from `fopen`. Values are emitted in column-major order. The result is a double scalar count of elements, not bytes.",
+    description: "`fwrite` converts numeric, logical, or text data to a binary precision and writes it through a file identifier from `fopen`. Values are emitted in column-major order. The result is a double scalar count of elements, not bytes.",
     keywords: &["fwrite", "binary write", "io", "precision", "machine format", "skip"],
     related: &["fopen", "fclose", "fread", "fileread", "filewrite", "feof", "fgets", "fprintf", "frewind"],
     sections: &[
         BuiltinDocumentationSection { heading: "Data and precision", paragraphs: &[
             "`count = fwrite(fid, A)` writes one unsigned 8-bit value per element. A precision such as `'double'`, `'single'`, `'uint16'`, or `'int64'` chooses the target binary representation. `count` reports elements successfully written, so an empty input returns zero. Exact values from all eight integer input classes remain in integer storage through conversion, including int64 and uint64 values above binary64's exact-integer range. Integer narrowing rounds and saturates; NaN maps to zero for integer output and remains NaN for floating output, while infinities saturate at integer bounds.",
-            "Numeric and logical arrays traverse column-first. Character arrays emit Unicode scalar values; string arrays join elements with newline separators before emission. Complex values are not supported. File identifiers 0, 1, and 2 are reserved; use `fopen` for a writable file handle.",
+            "Numeric and logical arrays traverse column-first. Character arrays emit Unicode scalar values; string arrays join elements with newline separators before emission. For complex data, the file contains only the real component of each element. To preserve both components, write real(A) and imag(A) separately. File identifiers 0, 1, and 2 are reserved; use `fopen` for a writable file handle.",
         ] },
         BuiltinDocumentationSection { heading: "Skip, byte order, and residency", paragraphs: &[
             "`fwrite(fid, A, precision, skip)` seeks forward by `skip` bytes after each element. A seek beyond the end can leave a sparse region, commonly read back as zero-filled bytes. A machine-format argument overrides the format recorded by `fopen`: `'native'`, `'ieee-le'`, and `'ieee-be'` select native, little-endian, and big-endian byte ordering for multibyte values.",

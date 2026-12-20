@@ -36,7 +36,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-FWRITE-DATA",
-            "data must be real numeric, logical, or text",
+            "data must be numeric, logical, or text",
             1,
         ));
     }
@@ -67,8 +67,8 @@ fn definitely_invalid_fid(value: &ValueFact) -> bool {
 
 fn definitely_invalid_data(value: &ValueFact) -> bool {
     match &value.kind {
-        ValueKindFact::Numeric(fact) => fact.domain == NumericDomain::Complex,
-        ValueKindFact::Logical
+        ValueKindFact::Numeric(_)
+        | ValueKindFact::Logical
         | ValueKindFact::Character
         | ValueKindFact::String
         | ValueKindFact::Unknown => false,
