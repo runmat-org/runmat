@@ -30,6 +30,16 @@ fn arrayfun_maps_struct_fields_and_reassembles_nonuniform_outputs() {
         assert(isequal(one(true), one));
         a = [one, struct('x', 2); struct('x', 3), struct('x', 4)];
         assert(isequal(arrayfun(@(s) s.x, a), [1 2; 3 4]));
+        assert(isequal(arrayfun(@(x) struct("x",x), [1 2;3 4]), a));
+        assert(isequal(arrayfun(@(s) {s.x}, a), {1 2;3 4}));
+        assert(isequal(arrayfun(@(s) string(s.x), a), ["1" "2";"3" "4"]));
+        rejected = false;
+        try
+            invalid = arrayfun(@(s) {s.x,s.x}, a);
+        catch
+            rejected = true;
+        end
+        assert(rejected);
         parts = arrayfun(@(s) s, a, 'UniformOutput', false);
         assert(parts{1,2}.x == 2 && parts{2,1}.x == 3);
         assert(isequal(cell2mat({a(1,1),a(1,2);a(2,1),a(2,2)}), a));

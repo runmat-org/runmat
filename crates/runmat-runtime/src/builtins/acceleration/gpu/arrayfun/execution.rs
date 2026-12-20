@@ -100,7 +100,21 @@ pub(super) async fn execute(
         })?;
         for (collector, output) in collectors.iter_mut().zip(outputs) {
             let host_result = gather_if_needed_async(output.value()).await?;
+            if matches!(collector, Collector::Uniform(UniformCollector::Pending)) {
+                if let Some(kind) = AggregateKind::of(&host_result) {
+                    *collector =
+                        Collector::Aggregate(kind, RootedValuesBuilder::with_capacity(total_len));
+                }
+            }
             match collector {
+                Collector::Aggregate(kind, values) => {
+                    if AggregateKind::of(&host_result).as_ref() != Some(&*kind) {
+                        return Err(inconsistent_output());
+                    }
+                    values
+                        .push(host_result)
+                        .map_err(|error| error.into_runtime_error())?;
+                }
                 Collector::Uniform(collector) => collector.push(&host_result)?,
                 Collector::Cell(values) => values
                     .push(host_result)
@@ -119,6 +133,10 @@ pub(super) async fn execute(
             Collector::Uniform(collector) => {
                 maybe_upload_uniform(collector.finish(&base_shape)?, &resident_inputs)?
             }
+            Collector::Aggregate(kind, values) => values
+                .finish()
+                .map_err(|error| error.into_runtime_error())?
+                .with_unbounded_values(|values| kind.finish(values, &base_shape))??,
             Collector::Cell(values) => values
                 .finish()
                 .map_err(|error| error.into_runtime_error())?
@@ -155,4 +173,80 @@ pub(super) async fn execute(
 enum Collector {
     Uniform(UniformCollector),
     Cell(RootedValuesBuilder),
+    Aggregate(AggregateKind, RootedValuesBuilder),
+}
+
+#[derive(PartialEq)]
+enum AggregateKind {
+    Cell,
+    Structure,
+    Text,
+}
+
+fn inconsistent_output() -> crate::RuntimeError {
+    super::error::arrayfun_error_with_detail(
+        &runmat_builtins::ARRAYFUN_ERROR_UNIFORM_OUTPUT_TYPE,
+        "Expected scalar results of the same class and matching structure fields",
+    )
+}
+
+impl AggregateKind {
+    fn of(value: &Value) -> Option<Self> {
+        match value {
+            Value::Cell(c) if c.shape().iter().all(|&n| n == 1) => Some(Self::Cell),
+            Value::Struct(_) => Some(Self::Structure),
+            Value::String(_) => Some(Self::Text),
+            Value::StringArray(a) if a.data().len() == 1 => Some(Self::Text),
+            _ => None,
+        }
+    }
+
+    // Keep the original callback values rooted while building the shaped result.
+    fn finish(self, values: Vec<Value>, shape: &[usize]) -> BuiltinResult<Value> {
+        match self {
+            Self::Cell => {
+                let data = values
+                    .iter()
+                    .map(|v| match v {
+                        Value::Cell(c) => c
+                            .get_column_major(0)
+                            .cloned()
+                            .ok_or_else(inconsistent_output),
+                        _ => Err(inconsistent_output()),
+                    })
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                runmat_value::CellArray::from_column_major(data, shape.to_vec())
+                    .map(Value::Cell)
+                    .map_err(|e| arrayfun_flow(format!("arrayfun: {e}")))
+            }
+            Self::Structure => {
+                let elements = values
+                    .into_iter()
+                    .map(|v| match v {
+                        Value::Struct(s) => Ok(s),
+                        _ => Err(inconsistent_output()),
+                    })
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                let first = elements.first().ok_or_else(inconsistent_output)?;
+                let names = first.field_names().map(str::to_owned).collect();
+                runmat_value::StructArray::normalize(names, elements, shape.to_vec())
+                    .map_err(|_| inconsistent_output())
+            }
+            Self::Text => {
+                let data = values
+                    .into_iter()
+                    .map(|v| match v {
+                        Value::String(s) => Ok(s),
+                        Value::StringArray(a) => {
+                            a.data().first().cloned().ok_or_else(inconsistent_output)
+                        }
+                        _ => Err(inconsistent_output()),
+                    })
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                runmat_value::StringArray::from_elements_unbounded(data, shape.to_vec())
+                    .map(Value::StringArray)
+                    .map_err(|e| arrayfun_flow(format!("arrayfun: {e}")))
+            }
+        }
+    }
 }
