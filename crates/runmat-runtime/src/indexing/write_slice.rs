@@ -718,10 +718,10 @@ pub(crate) async fn download_integer_tensor_in_context(
 mod tests {
     use super::{
         assign_complex_with_plan, assign_gpu_slice_with_plan, assign_sparse_with_plan,
-        assign_tensor_with_plan, build_complex_rhs_view, build_string_rhs_view,
-        delete_complex_with_plan, delete_gpu_slice_with_plan, delete_sparse_with_plan,
-        delete_tensor_with_plan, integer_gpu_rhs_indices_for_plan, materialize_rhs_linear_real,
-        materialize_rhs_nd_real, validated_assignment_rhs_shape,
+        assign_sparse_with_plan_host, assign_tensor_with_plan, build_complex_rhs_view,
+        build_string_rhs_view, delete_complex_with_plan, delete_gpu_slice_with_plan,
+        delete_sparse_with_plan, delete_tensor_with_plan, integer_gpu_rhs_indices_for_plan,
+        materialize_rhs_linear_real, materialize_rhs_nd_real, validated_assignment_rhs_shape,
     };
     use crate::indexing::plan::{build_assignment_plan, build_sparse_assignment_plan, IndexPlan};
     use crate::indexing::selectors::SliceSelector;
@@ -2109,6 +2109,22 @@ mod tests {
         assert!(output.is_logical());
         assert_eq!(output.col_ptrs, vec![0, 1, 2]);
         assert_eq!(output.row_indices, vec![1, 1]);
+
+        let rhs =
+            Value::SparseTensor(SparseTensor::new_logical(1, 2, vec![0, 1, 1], vec![0]).unwrap());
+        let result = assign_sparse_with_plan_host(output.clone(), &plan, &rhs).unwrap();
+        let Value::SparseTensor(updated) = result else {
+            panic!("expected sparse output");
+        };
+        assert!(updated.is_logical());
+        assert_eq!(updated.row_indices, vec![0, 1]);
+        assert_eq!(updated.col_ptrs, vec![0, 1, 2]);
+        let empty = IndexPlan::new(vec![], vec![1, 0], vec![1, 0], 2, vec![2, 2]);
+        let err = assign_sparse_with_plan_host(output.clone(), &empty, &rhs).unwrap_err();
+        assert_eq!(err.identifier(), Some("RunMat:ShapeMismatch"));
+        let zeros = Value::SparseTensor(SparseTensor::zeros_logical(1, 0));
+        let unchanged = assign_sparse_with_plan_host(output.clone(), &empty, &zeros).unwrap();
+        assert_eq!(unchanged, Value::SparseTensor(output));
     }
 
     #[test]

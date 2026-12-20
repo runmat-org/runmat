@@ -8,6 +8,11 @@ fn validate_array_shape(shape: &[usize], len: usize, plan: &IndexPlan) -> Result
     validate_empty_selection_rhs_shape(shape, len, &plan.selection_lengths)
 }
 
+fn validate_sparse_shape(value: &SparseTensor, plan: &IndexPlan) -> Result<(), RuntimeError> {
+    let shape = [value.rows, value.cols];
+    validate_array_shape(&shape, checked_assignment_element_count(&shape)?, plan)
+}
+
 fn invalid_real_rhs(rhs: &Value) -> RuntimeError {
     mex(
         "InvalidSliceAssignmentRhs",
@@ -22,6 +27,7 @@ fn validate_real_rhs(rhs: &Value, plan: &IndexPlan) -> Result<(), RuntimeError> 
     match rhs {
         Value::Num(_) | Value::Int(_) | Value::Bool(_) => Ok(()),
         Value::Tensor(tensor) => validate_array_shape(tensor.shape(), tensor.len(), plan),
+        Value::SparseTensor(value) if !value.is_complex() => validate_sparse_shape(value, plan),
         Value::LogicalArray(logical) => {
             validate_array_shape(&logical.shape, logical.data.len(), plan)
         }
@@ -52,6 +58,7 @@ fn validate_complex_float_rhs(rhs: &Value, plan: &IndexPlan) -> Result<(), Runti
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(()),
         Value::Tensor(tensor) => validate_array_shape(tensor.shape(), tensor.len(), plan),
         Value::ComplexTensor(tensor) => validate_array_shape(tensor.shape(), tensor.len(), plan),
+        Value::SparseTensor(value) if !value.is_logical() => validate_sparse_shape(value, plan),
         _ => Err(mex(
             "InvalidSliceAssignmentRhs",
             "rhs must be numeric or tensor",

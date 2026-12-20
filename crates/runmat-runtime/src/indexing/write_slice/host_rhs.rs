@@ -2,12 +2,13 @@
 //! never a repeated payload, and exact integer components stay exact.
 use super::{mex, rhs_shape::AssignmentRhsLayout, RuntimeError};
 use crate::indexing::integer_assignment::{ComplexIntegerAssignmentValue, IntegerAssignmentValue};
-use runmat_value::{ComplexTensor, LogicalArray, NumericScalar, Tensor, Value};
+use runmat_value::{ComplexTensor, LogicalArray, NumericScalar, SparseTensor, Tensor, Value};
 
 enum Source<'a> {
     Scalar(NumericScalar),
     Tensor(&'a Tensor),
     Logical(&'a LogicalArray),
+    Sparse(&'a SparseTensor),
     Complex(f64, f64),
     ComplexTensor(&'a ComplexTensor),
 }
@@ -18,11 +19,15 @@ pub(super) struct HostRhs<'a> {
     layout: AssignmentRhsLayout,
 }
 impl<'a> HostRhs<'a> {
-    fn source(
+    fn source<'s>(
         rhs: &'a Value,
         complex: bool,
         logical: bool,
-    ) -> Result<(Source<'a>, &'a [usize], usize), RuntimeError> {
+        sparse_shape: &'s mut [usize; 2],
+    ) -> Result<(Source<'a>, &'s [usize], usize), RuntimeError>
+    where
+        'a: 's,
+    {
         Ok(match rhs {
             Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => {
                 (Source::Scalar(NumericScalar::F64(f64::NAN)), &[1, 1], 1)
@@ -38,6 +43,13 @@ impl<'a> HostRhs<'a> {
                 &[1, 1],
                 1,
             ),
+            Value::SparseTensor(value)
+                if (complex || !value.is_complex()) && (logical || !value.is_logical()) =>
+            {
+                *sparse_shape = [value.rows, value.cols];
+                let len = super::rhs_shape::checked_assignment_element_count(sparse_shape)?;
+                (Source::Sparse(value), sparse_shape, len)
+            }
             Value::Tensor(value) => (Source::Tensor(value), value.shape(), value.len()),
             Value::LogicalArray(value) if logical => {
                 (Source::Logical(value), &value.shape, value.data.len())
@@ -58,7 +70,8 @@ impl<'a> HostRhs<'a> {
         })
     }
     pub(super) fn linear(rhs: &'a Value, count: usize) -> Result<Self, RuntimeError> {
-        let (source, _, len) = Self::source(rhs, false, true)?;
+        let mut sparse_shape = [0; 2];
+        let (source, _, len) = Self::source(rhs, false, true, &mut sparse_shape)?;
         Ok(Self {
             source,
             layout: AssignmentRhsLayout::linear(len, count)?,
@@ -68,7 +81,8 @@ impl<'a> HostRhs<'a> {
         rhs: &'a Value,
         selection: &[usize],
     ) -> Result<Self, RuntimeError> {
-        let (source, shape, len) = Self::source(rhs, false, true)?;
+        let mut sparse_shape = [0; 2];
+        let (source, shape, len) = Self::source(rhs, false, true, &mut sparse_shape)?;
         Ok(Self {
             source,
             layout: AssignmentRhsLayout::multidimensional(shape, len, selection)?,
@@ -79,7 +93,8 @@ impl<'a> HostRhs<'a> {
         selection: &[usize],
         logical: bool,
     ) -> Result<Self, RuntimeError> {
-        let (source, shape, len) = Self::source(rhs, true, logical)
+        let mut sparse_shape = [0; 2];
+        let (source, shape, len) = Self::source(rhs, true, logical, &mut sparse_shape)
             .map_err(|_| mex("InvalidSliceAssignmentRhs", "rhs must be numeric or tensor"))?;
         Ok(Self {
             source,
@@ -97,7 +112,8 @@ impl<'a> HostRhs<'a> {
         rhs: &'a Value,
         plan: &super::IndexPlan,
     ) -> Result<Self, RuntimeError> {
-        let (source, shape, len) = Self::source(rhs, true, true)?;
+        let mut sparse_shape = [0; 2];
+        let (source, shape, len) = Self::source(rhs, true, true, &mut sparse_shape)?;
         let layout = if plan.dims == 1 {
             AssignmentRhsLayout::linear(len, plan.indices.len())?
         } else {
@@ -119,6 +135,19 @@ impl<'a> HostRhs<'a> {
                     .expect("validated native RHS storage"),
                 zero,
             ),
+            Source::Sparse(value) => {
+                let (row, col) = (index % value.rows, index / value.rows);
+                if value.is_complex() {
+                    let (re, im) = value.complex_at(row, col).unwrap_or_default();
+                    (NumericScalar::F64(re), NumericScalar::F64(im))
+                } else {
+                    let real = value
+                        .real_scalar_at(row, col)
+                        .expect("validated real sparse RHS")
+                        .unwrap_or(zero);
+                    (real, zero)
+                }
+            }
             Source::Logical(value) => (
                 NumericScalar::F64(if value.data[index] != 0 { 1.0 } else { 0.0 }),
                 zero,
