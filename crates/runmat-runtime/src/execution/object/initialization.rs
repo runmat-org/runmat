@@ -14,6 +14,7 @@ pub(crate) enum ObjectNativeInitialization<'a> {
     GraphicsReceiver(GraphicsReceiverRef),
     NumericFactor(&'a runmat_value::NumericFactorData),
     AnalyzerReport(runmat_value::AnalyzerReportEvidence),
+    ObservationCursor(runmat_value::ObservationCursor),
     ParquetDatastoreCursor(runmat_value::ParquetDatastoreCursor),
 }
 impl ObjectNativeInitialization<'_> {
@@ -29,6 +30,9 @@ impl ObjectNativeInitialization<'_> {
                 ExactObjectBuilder::analyzer_report_native_requested_bytes(report)?,
                 1,
             ),
+            Self::ObservationCursor(_) => {
+                (ExactObjectBuilder::observation_cursor_requested_bytes(), 1)
+            }
             Self::ParquetDatastoreCursor(_) => (
                 ExactObjectBuilder::parquet_datastore_cursor_requested_bytes(),
                 1,
@@ -55,6 +59,9 @@ impl ObjectNativeInitialization<'_> {
             Self::AnalyzerReport(report) => {
                 return builder.try_set_analyzer_report_evidence(report, permit)
             }
+            Self::ObservationCursor(cursor) => {
+                return builder.try_set_observation_cursor(cursor, permit)
+            }
             Self::ParquetDatastoreCursor(cursor) => {
                 return builder.try_set_parquet_datastore_cursor(cursor, permit)
             }
@@ -71,6 +78,7 @@ impl ObjectNativeInitialization<'_> {
             Self::GraphicsReceiver(value) => object.with_graphics_receiver(value),
             Self::NumericFactor(value) => object.with_numeric_factor_data(value.clone()),
             Self::AnalyzerReport(report) => object.with_analyzer_report_evidence(report),
+            Self::ObservationCursor(cursor) => object.with_observation_cursor(cursor),
             Self::ParquetDatastoreCursor(cursor) => object.with_parquet_datastore_cursor(cursor),
         }
     }

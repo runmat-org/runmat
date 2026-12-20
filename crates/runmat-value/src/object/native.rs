@@ -182,6 +182,17 @@ impl PartialEq for MatlabProjectInspection {
 }
 
 impl NativeObjectPayload {
+    pub(super) fn observation_cursor_requested_bytes() -> usize {
+        ExactShared::<SharedNativePayload<ObservationCursor>>::requested_bytes()
+    }
+
+    pub(super) fn observation_cursor_exact(
+        cursor: ObservationCursor,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<Self, ExactHostNumericAllocationError> {
+        SharedNativeState::try_new_exact(cursor, 0, permit).map(Self::Observation)
+    }
+
     pub(super) fn parquet_datastore_cursor_requested_bytes() -> usize {
         ExactShared::<SharedNativePayload<ParquetDatastoreCursor>>::requested_bytes()
     }

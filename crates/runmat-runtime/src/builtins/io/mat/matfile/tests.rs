@@ -476,7 +476,7 @@ fn matfile_writable_assignment_replaces_and_appends_variables() {
         })
         .expect("append B");
 
-    let entries = block_on(read_mat_file_for_builtin(&path, "matfile")).expect("read back");
+    let entries = block_on(read_mat_file_for_builtin(&path, "matfile", None)).expect("read back");
     let by_name: HashMap<_, _> = entries.value().0.iter().cloned().collect();
     assert_eq!(by_name.get("A"), Some(&tensor(&[9.0, 8.0], vec![1, 2])));
     assert_eq!(by_name.get("B"), Some(&Value::Num(42.0)));

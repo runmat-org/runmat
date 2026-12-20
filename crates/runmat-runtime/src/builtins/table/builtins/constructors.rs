@@ -615,26 +615,25 @@ fn construct_descriptor_object(
     class_name: runmat_types::StaticClassIdentity,
     fields: &[(&str, Value)],
 ) -> BuiltinResult<Value> {
-    let output = crate::execution::object::construct_object_from_borrowed_fields(
+    use crate::execution::object::{
+        construct_object_from_fields_with_native, ObjectNativeInitialization,
+    };
+    let native = if class_name == ARRAY_DATASTORE_CLASS || class_name == FILE_DATASTORE_CLASS {
+        runtime.map(|rt| {
+            ObjectNativeInitialization::ObservationCursor(runmat_value::ObservationCursor::new(
+                Some(rt.session_lease()),
+            ))
+        })
+    } else {
+        None
+    };
+    let output = construct_object_from_fields_with_native(
         runtime,
         class_name.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
+        native,
     )?;
-    let value = output.into_value_and_lease().0;
-    if class_name == ARRAY_DATASTORE_CLASS || class_name == FILE_DATASTORE_CLASS {
-        if let (Some(runtime), Value::Object(descriptor)) = (runtime, &value) {
-            let allocation =
-                crate::context::host_allocation::CapturedHostAllocation::capture(runtime)
-                    .map_err(|_| invalid_argument("datastore: allocation authority unavailable"))?;
-            if !allocation.is_managed() {
-                let cursor = runmat_value::ObservationCursor::new(Some(runtime.session_lease()));
-                return Ok(Value::Object(
-                    descriptor.clone().with_observation_cursor(cursor),
-                ));
-            }
-        }
-    }
-    Ok(value)
+    Ok(output.into_value_and_lease().0)
 }
 
 #[runtime_builtin(

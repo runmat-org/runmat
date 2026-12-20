@@ -8,18 +8,16 @@ use futures::future::LocalBoxFuture;
 pub(crate) async fn read_mat_file_for_builtin(
     path: &Path,
     builtin: &str,
+    runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<RootedMatEntries> {
-    match read_mat_file(path).await {
-        Ok(entries) => Ok(entries),
-        Err(err) => {
-            let message = err.message().replacen("load:", &format!("{builtin}:"), 1);
-            let mut builder = build_runtime_error(message).with_builtin(builtin);
-            if let Some(identifier) = err.identifier() {
-                builder = builder.with_identifier(identifier);
-            }
-            Err(builder.with_source(err).build())
-        }
-    }
+    let source = MatFsPath::capture(path.to_path_buf()).map_err(|err| {
+        load_error_with_source(
+            &LOAD_ERROR_IO,
+            format!("{builtin}: failed to resolve MAT path: {err}"),
+            err,
+        )
+    })?;
+    read_mat_file_for_builtin_on_with_resource_liveness(&source, builtin, runtime, None).await
 }
 
 pub(crate) async fn read_mat_file_for_builtin_on_with_resource_liveness(

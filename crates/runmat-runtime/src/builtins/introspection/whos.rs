@@ -18,13 +18,19 @@ use crate::{build_runtime_error, RuntimeError};
 #[runtime_builtin(
     name = "whos",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::introspection::whos"
 )]
-async fn whos_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+async fn whos_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
     let request = parse_request(args.view(), WorkspaceQueryOwner::Whos)?;
 
     let file_entries = match &request.source {
-        WorkspaceQuerySource::File(path) => Some(read_mat_file_for_builtin(path, "whos").await?),
+        WorkspaceQuerySource::File(path) => {
+            Some(read_mat_file_for_builtin(path, "whos", runtime.as_ref()).await?)
+        }
         WorkspaceQuerySource::Workspace => None,
     };
     let workspace_entries = if file_entries.is_none() {
@@ -111,6 +117,7 @@ pub(crate) mod tests {
 
     fn whos_builtin(args: Vec<Value>) -> BuiltinResult<Value> {
         block_on(super::whos_builtin(
+            None,
             crate::builtins::common::test_support::builtin_arguments(args),
         ))
     }

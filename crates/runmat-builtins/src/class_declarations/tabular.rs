@@ -36,6 +36,46 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
             array_shape: None,
         });
     }
+    if identity.is(crate::ARRAY_DATASTORE_CLASS)
+        || identity.is(StaticClassIdentity::new("fileDatastore"))
+    {
+        let fields: &[&str] = if identity.is(crate::ARRAY_DATASTORE_CLASS) {
+            &["Data", "ReadSize", "IterationDimension", "OutputType"]
+        } else {
+            &[
+                "Files",
+                "ReadFcn",
+                "FileExtensions",
+                "IncludeSubfolders",
+                "ReadMode",
+                "UniformRead",
+            ]
+        };
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: false,
+            array_shape: None,
+            properties: fields
+                .iter()
+                .map(|&name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes::default(),
+                })
+                .collect(),
+            methods: ["hasdata", "preview", "read", "readall", "reset"]
+                .into_iter()
+                .map(|method| {
+                    public_instance_method(
+                        StaticClassIdentity::new("datastore"),
+                        StaticMethodName::new(method),
+                    )
+                })
+                .collect(),
+        });
+    }
     if identity.is(crate::PARQUET_DATASTORE_CLASS) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
