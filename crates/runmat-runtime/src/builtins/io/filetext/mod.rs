@@ -12,6 +12,7 @@ pub mod fopen;
 pub mod fprintf;
 pub mod fread;
 pub mod frewind;
+pub mod fseek;
 pub mod fwrite;
 pub(crate) mod helpers;
 pub mod lines;

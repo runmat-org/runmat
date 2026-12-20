@@ -137,6 +137,24 @@ fn frewind_rewinds_to_beginning() {
     let first = run_fread(&Value::Num(fid as f64), &[Value::from("uint8")]).expect("fread");
     assert_eq!(first.count(), 3);
 
+    registry::mark_eof_encountered_in(fid, None);
+    let seek = |offset, origin: Value| {
+        futures::executor::block_on(crate::builtins::io::filetext::fseek::evaluate(
+            None,
+            &Value::Num(fid as f64),
+            &Value::Num(offset),
+            &origin,
+        ))
+        .unwrap()
+    };
+    assert_eq!(seek(-1.0, Value::from("bof")), Value::Num(-1.0));
+    assert_eq!(registry::eof_encountered_in(fid, None), Some(true));
+    assert_eq!(seek(-2.0, Value::from("eof")), Value::Num(0.0));
+    assert_eq!(registry::eof_encountered_in(fid, None), Some(false));
+    assert_eq!(seek(1.0, Value::Num(0.0)), Value::Num(0.0));
+    let last =
+        run_fread(&Value::Num(fid as f64), &[Value::from("uint8")]).expect("fread after seek");
+    assert_eq!(last.count(), 1);
     run_evaluate(&Value::Num(fid as f64)).expect("frewind");
 
     let second = run_fread(&Value::Num(fid as f64), &[Value::from("uint8")]).expect("fread");
