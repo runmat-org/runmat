@@ -271,6 +271,35 @@ where
     RootedValues::try_initialize_in_context(width, runtime, |_| next_value())
 }
 
+pub(crate) fn is_python_container(reference: &runmat_value::ForeignRef) -> bool {
+    reference.type_identity.family == "python"
+        && matches!(
+            reference.type_identity.name.as_str(),
+            "dict" | "list" | "tuple"
+        )
+}
+
+pub(crate) async fn python_brace_item(
+    reference: runmat_value::ForeignRef,
+    indices: &[Value],
+) -> Result<RootedValueSequence, RuntimeError> {
+    if indices.len() != 1 {
+        return Err(semantic_error(
+            "CellIndexType",
+            "Python container selection requires one key and produces one result",
+        ));
+    }
+    crate::foreign::index_foreign_resource(reference, indices.to_vec())
+        .await?
+        .try_map_owned(
+            |value| {
+                ValueSequence::comma_separated(vec![value])
+                    .map_err(crate::sequence::sequence_error_to_runtime)
+            },
+            |error| error.into_runtime_error(),
+        )
+}
+
 pub async fn materialize_expansion(
     runtime: &RuntimeContext,
     source: MaterializedExpansionSource,
@@ -310,6 +339,9 @@ pub async fn materialize_expansion(
                 }
             } else {
                 match (base, indices.len()) {
+                    (Value::Foreign(reference), _) if is_python_container(&reference) => {
+                        return python_brace_item(reference, &indices).await;
+                    }
                     (Value::Cell(cell), 1..) => {
                         crate::object::cell::expand_cell_indices(&cell, &indices)?
                     }

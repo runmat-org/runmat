@@ -96,6 +96,9 @@ items = py.list({int32(10), int32(20)});
 firstItem = items(1);
 items(2) = int32(42);
 secondItem = items(2);
+assert(isequal(items{2},secondItem));
+parts = py.str("a,b").split(pyargs("sep", ","));
+assert(strcmp(string(parts{1}), "a") && strcmp(string(parts{2}), "b"));
 mapped = py.list(py.map(@pythonCallback, {int64(40)}));
 callbackItem = mapped(1);
 
