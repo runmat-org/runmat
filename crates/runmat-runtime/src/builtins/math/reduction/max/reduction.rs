@@ -7,6 +7,26 @@ pub(super) async fn reduction_max(
     demand: super::extrema_provider::ExtremaDemand,
 ) -> BuiltinResult<super::extrema_provider::ExtremaResult> {
     match value {
+        Value::SparseTensor(matrix) => {
+            let dims =
+                geometry::resolve_reduction_dims(&[matrix.rows, matrix.cols], &args.selection)?;
+            crate::builtins::math::reduction::sparse_extrema::reduce(
+                &matrix,
+                &dims.reduced_dims,
+                args.linear_index || dims.reduce_all,
+                matches!(args.nan_mode, ReductionNaN::Omit),
+                demand,
+                |a, b| {
+                    if matrix.is_complex() {
+                        should_replace_complex(a, b, args.comparison)
+                    } else {
+                        should_replace_real(a.0, b.0, args.comparison)
+                    }
+                },
+            )
+            .map_err(max_internal_error)
+        }
+
         Value::GpuTensor(handle) => {
             if let Some(eval) = reduction_max_gpu(runtime, handle.clone(), &args, demand).await? {
                 return Ok(eval);

@@ -33,6 +33,7 @@ pub(crate) mod trapz;
 pub(crate) mod type_resolvers;
 pub(crate) mod var;
 mod extrema_provider;
+mod sparse_extrema;
 pub(crate) mod cumulative;
 mod numerical_execution;
 

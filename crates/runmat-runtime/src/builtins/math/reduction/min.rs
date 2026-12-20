@@ -551,6 +551,25 @@ async fn reduction_min(
     demand: super::extrema_provider::ExtremaDemand,
 ) -> BuiltinResult<super::extrema_provider::ExtremaResult> {
     match value {
+        Value::SparseTensor(matrix) => {
+            let dims = resolve_reduction_dims(&[matrix.rows, matrix.cols], &args.selection)?;
+            crate::builtins::math::reduction::sparse_extrema::reduce(
+                &matrix,
+                &dims.reduced_dims,
+                args.linear_index || dims.reduce_all,
+                matches!(args.nan_mode, ReductionNaN::Omit),
+                demand,
+                |a, b| {
+                    if matrix.is_complex() {
+                        should_replace_complex(a, b, args.comparison)
+                    } else {
+                        should_replace_real(a.0, b.0, args.comparison)
+                    }
+                },
+            )
+            .map_err(min_internal_error)
+        }
+
         Value::GpuTensor(handle) => {
             if let Some(eval) = reduction_min_gpu(runtime, handle.clone(), &args, demand).await? {
                 return Ok(eval);
@@ -2128,6 +2147,14 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn min_matrix_default_dimension() {
+        let s = runmat_value::SparseTensor::new(3, 3, vec![0, 1, 2, 2], vec![0, 0], vec![-2., 4.])
+            .unwrap();
+        let (v, i) = evaluate(Value::SparseTensor(s), &[]).unwrap().into_pair();
+        assert!(matches!(v,Value::SparseTensor(m) if m.nnz()==1 && m.rows==1 && m.cols==3));
+        let Value::Tensor(i) = i else {
+            panic!("expected indices")
+        };
+        assert_eq!(i.materialize_f64(), vec![1., 2., 1.]);
         let tensor = Tensor::new(vec![3.0, 4.0, 1.0, 2.0, 5.0, 6.0], vec![2, 3]).unwrap();
         let eval = evaluate(Value::Tensor(tensor), &[]).expect("evaluate");
         let (values, indices) = eval.into_pair();

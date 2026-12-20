@@ -169,6 +169,14 @@ fn max_registered_single_row_vector_reduces_across_columns() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn max_matrix_default_dimension() {
+    let s =
+        runmat_value::SparseTensor::new(3, 3, vec![0, 1, 2, 2], vec![0, 0], vec![-2., 4.]).unwrap();
+    let (v, i) = evaluate(Value::SparseTensor(s), &[]).unwrap().into_pair();
+    assert!(matches!(v,Value::SparseTensor(m) if m.nnz()==1 && m.rows==1 && m.cols==3));
+    let Value::Tensor(i) = i else {
+        panic!("expected indices")
+    };
+    assert_eq!(i.materialize_f64(), vec![2., 1., 1.]);
     let tensor = Tensor::new(vec![3.0, 4.0, 1.0, 2.0, 5.0, 6.0], vec![2, 3]).unwrap();
     let eval = evaluate(Value::Tensor(tensor), &[]).expect("evaluate");
     let (values, indices) = eval.into_pair();
