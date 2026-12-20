@@ -131,9 +131,12 @@ pub(super) fn face_pressure_offset(
     } else {
         match p.boundaries[i] {
             FaceBoundary::PressureOutlet { .. } => {
-                super::boundary::outlet::face_static_pressure(p, i)
-                    .ok_or(Error::Invalid("pressure outlet face law"))?
-                    - p.pressure_reference_pa.canonical_values()[f.owner]
+                super::boundary::outlet::face_static_gauge_pressure(
+                    p,
+                    i,
+                    p.pressure_reference_pa.canonical_values()[f.owner],
+                )
+                .ok_or(Error::Invalid("pressure outlet face law"))?
             }
             _ => {
                 pressure[f.owner]

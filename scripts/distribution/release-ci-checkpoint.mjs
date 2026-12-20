@@ -139,10 +139,6 @@ export const qualifyingJobs = (run, jobs) => run.event === "workflow_dispatch"
 export const expectedJobs = (run, required) => run.event === "push" ? [...required, ...PUSH_ONLY_JOBS] : required;
 // Jobs of CI_RUN admitted as failed, with the reason. Each job failed only
 // the tests named here; every other test in it passed (cargo test --no-fail-fast).
-const GAUGE_TEST = "runmat-execution-runner-native analysis_kernel::fluid_steady::tests::pressure_state::" +
-  "native_pressure_projection_preserves_original_governing_state: a pressure outlet removes the inflow dynamic " +
-  "pressure before subtracting the pressure reference, so a dynamic pressure below the spacing of doubles at the " +
-  "absolute outlet pressure is lost and the solution depends on the magnitude of the reference";
 const SWEEP_TEST = "runmat-execution-runner-native structural_study_root::tests::" +
   "typed_sweep_root_executes_geometry_mesh_compilation_and_solve_over_quic: the test study applies no load, which " +
   "0.7.8 rejects on purpose; the test passes once its study carries a load";
@@ -161,11 +157,11 @@ const PUBLICATION_CHAIN = "runmat-execution-runner-native --test analysis_proces
   "task's state. It passed on Linux and macOS, and the same job passed on Windows in run 50908491526; the supervisor " +
   "source is unchanged since then";
 export const ADMITTED_FAILURES = new Map([
-  ["linux-tests-tooling-distributed", `${GAUGE_TEST}; ${SWEEP_TEST}; ${OFFLINE_TEST}`],
-  ["macos-tests-tooling-distributed", `${GAUGE_TEST}; ${SWEEP_TEST}; ${OFFLINE_TEST}`],
+  ["linux-tests-tooling-distributed", `${SWEEP_TEST}; ${OFFLINE_TEST}`],
+  ["macos-tests-tooling-distributed", `${SWEEP_TEST}; ${OFFLINE_TEST}`],
   ["windows-tests-geometry-analysis", STALL_TEST],
   ["windows-tests-runtime", WINDOWS_ASSEMBLY_TEST],
-  ["windows-tests-tooling-distributed", `${GAUGE_TEST}; ${SWEEP_TEST}`],
+  ["windows-tests-tooling-distributed", SWEEP_TEST],
   ["windows-tests-tooling-distributed-third", OFFLINE_TEST],
   ["windows-tests-tooling-distributed-fourth", PUBLICATION_CHAIN],
   // No test failed. One batch could not relink runmat.exe because runmat processes left by

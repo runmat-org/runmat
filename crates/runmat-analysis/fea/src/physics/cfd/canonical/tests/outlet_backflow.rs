@@ -24,13 +24,15 @@ fn outlet_inflow_carries_normal_momentum_at_total_pressure() {
         boundary::FaceBoundary::PressureOutlet { pressure, .. } => pressure,
         _ => unreachable!(),
     };
+    let reference = p.pressure_reference_pa.canonical_values()[face.owner];
+    let gauge = authored - reference;
     // Outflow and zero flux see exactly the authored static pressure.
     for flux in [2e-5, 0.0] {
         q[outlet] = flux;
         p.outlet_inflow_pressure.bind(&p, &q);
         assert_eq!(
-            boundary::outlet::face_static_pressure(&p, outlet),
-            Some(authored)
+            boundary::outlet::face_static_gauge_pressure(&p, outlet, reference),
+            Some(gauge)
         );
     }
     let still =
@@ -41,8 +43,8 @@ fn outlet_inflow_carries_normal_momentum_at_total_pressure() {
     q[outlet] = inflow;
     p.outlet_inflow_pressure.bind(&p, &q);
     let un = inflow / area;
-    let expected = authored - 0.5 * p.density * un * un;
-    let bound = boundary::outlet::face_static_pressure(&p, outlet).unwrap();
+    let expected = gauge - 0.5 * p.density * un * un;
+    let bound = boundary::outlet::face_static_gauge_pressure(&p, outlet, reference).unwrap();
     assert!((bound - expected).abs() <= 1e-15 * expected.abs().max(1.0));
     p.outlet_inflow_pressure.bind(&p, &{
         let mut zero = q.clone();
@@ -72,7 +74,7 @@ fn outlet_inflow_carries_normal_momentum_at_total_pressure() {
     // matrix-free action at the reversed state.
     assert!(recovery::evaluate(&p, &u, &pressure, &q).is_ok());
     assert_eq!(
-        boundary::outlet::face_static_pressure(&p, outlet),
+        boundary::outlet::face_static_gauge_pressure(&p, outlet, reference),
         Some(expected)
     );
     let change = (0..u.len())
@@ -218,4 +220,33 @@ fn outlet_repair_is_offered_only_for_outlet_backflow() {
     ] {
         assert_eq!(record.repair("port_B"), None);
     }
+}
+
+#[test]
+fn outlet_static_pressure_keeps_inflow_below_the_resolution_of_an_absolute_reference() {
+    let mut f = case(2, ReferenceCase::Couette, false);
+    let authored = 101_325.0;
+    for b in &mut f.operators {
+        b.operator = BoundaryOperator::FluidOutletPressure {
+            value: PrescribedValue::Constant(Pressure::new(authored)),
+        };
+    }
+    let p = CanonicalFluidProblem::prepare(f.input()).unwrap();
+    let u = vec![[0.1, 0.0, 0.0]; f.topology.cells.len()];
+    let mut q = pressure::h_flux(&p, &u, &vec![[0.0; 3]; u.len()]).unwrap();
+    let outlet = first_outlet(&p);
+    let face = &p.topology.faces[outlet];
+    // The solver's own reference for this face is the authored outlet pressure.
+    let reference = p.pressure_reference_pa.canonical_values()[face.owner];
+    assert_eq!(reference, authored);
+    // A re-entering flux whose dynamic pressure is far below the spacing of doubles near
+    // 1e5 Pa: subtracted from the absolute pressure it would round away.
+    q[outlet] = -1e-9 * face.area_m2.canonical_value();
+    p.outlet_inflow_pressure.bind(&p, &q);
+    let dynamic = boundary::outlet::inflow_dynamic_pressure(&p, outlet, q[outlet]);
+    assert!(dynamic > 0.0 && authored - dynamic == authored);
+    assert_eq!(
+        boundary::outlet::face_static_gauge_pressure(&p, outlet, reference),
+        Some(-dynamic)
+    );
 }

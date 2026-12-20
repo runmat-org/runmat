@@ -81,12 +81,13 @@ pub(super) fn corrected_flux_with(
             match p.boundaries[i] {
                 FaceBoundary::Velocity { .. } | FaceBoundary::Symmetry { .. } => return Ok(qh[i]),
                 FaceBoundary::PressureOutlet { .. } => {
-                    let pb = super::boundary::outlet::face_static_pressure(p, i)
-                        .ok_or(Error::Invalid("pressure outlet face law"))?;
-                    alpha
-                        * ((pb - p.pressure_reference_pa.canonical_values()[f.owner])
-                            - pressure[f.owner])
-                        + dot(gp[f.owner], tangent)
+                    let pb = super::boundary::outlet::face_static_gauge_pressure(
+                        p,
+                        i,
+                        p.pressure_reference_pa.canonical_values()[f.owner],
+                    )
+                    .ok_or(Error::Invalid("pressure outlet face law"))?;
+                    alpha * (pb - pressure[f.owner]) + dot(gp[f.owner], tangent)
                 }
                 _ => return Err(Error::Invalid("missing face law")),
             }
@@ -149,12 +150,14 @@ pub(super) fn solve(
                         b[f.owner] -= qh[i]
                     }
                     FaceBoundary::PressureOutlet { .. } => {
-                        let pb = super::boundary::outlet::face_static_pressure(p, i)
-                            .ok_or(Error::Invalid("pressure outlet face law"))?;
+                        let pb = super::boundary::outlet::face_static_gauge_pressure(
+                            p,
+                            i,
+                            p.pressure_reference_pa.canonical_values()[f.owner],
+                        )
+                        .ok_or(Error::Invalid("pressure outlet face law"))?;
                         a.add(f.owner, f.owner, d);
-                        b[f.owner] += -qh[i]
-                            + d * (pb - p.pressure_reference_pa.canonical_values()[f.owner])
-                            + rf[i] * dot(gp[f.owner], tangent);
+                        b[f.owner] += -qh[i] + d * pb + rf[i] * dot(gp[f.owner], tangent);
                     }
                     _ => return Err(Error::Invalid("missing face law")),
                 }

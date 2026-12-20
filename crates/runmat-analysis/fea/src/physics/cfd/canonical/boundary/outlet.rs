@@ -71,15 +71,21 @@ pub(in crate::physics::cfd::canonical) fn inflow_dynamic_pressure(
     0.5 * p.density * inflow * inflow
 }
 
-/// Static pressure (absolute, Pa) on a pressure-outlet face at the bound flux, or `None` for
-/// any other face.
-pub(in crate::physics::cfd::canonical) fn face_static_pressure(
+/// Static pressure on a pressure-outlet face at the bound flux, relative to `reference_pa`
+/// (the component pressure reference the caller solves against), or `None` for any other
+/// face. The authored value is taken relative to the reference before the inflow dynamic
+/// pressure is removed. Where the authored pressure is near the reference, a dynamic pressure
+/// below the resolution of the absolute pressure is therefore kept. Where the two are far
+/// apart, as with outlets held at very different pressures, the difference is itself a large
+/// number and a dynamic pressure below its resolution still rounds away.
+pub(in crate::physics::cfd::canonical) fn face_static_gauge_pressure(
     p: &CanonicalFluidProblem<'_>,
     face: usize,
+    reference_pa: f64,
 ) -> Option<f64> {
     match p.boundaries[face] {
         FaceBoundary::PressureOutlet { pressure, .. } => {
-            Some(pressure - p.outlet_inflow_pressure.dynamic(face))
+            Some((pressure - reference_pa) - p.outlet_inflow_pressure.dynamic(face))
         }
         _ => None,
     }
