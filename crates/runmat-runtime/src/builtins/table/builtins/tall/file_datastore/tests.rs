@@ -95,6 +95,10 @@ async fn verify_pinned_folders(runtime: &RuntimeContext) {
         let gathered = call(runtime, "gather", &[suffix.value().clone()])
             .await
             .unwrap();
+        let all = call(runtime, "readall", &[descriptor.value().clone()])
+            .await
+            .unwrap();
+        assert_eq!(all.value(), gathered.value());
         let Value::Cell(result) = gathered.value() else {
             panic!("folder reader returns nonuniform cells");
         };

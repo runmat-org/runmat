@@ -13,7 +13,7 @@ const DATASTORE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Selected Parquet datastore over immutable files or folders.",
+    description: "Array, file or Parquet datastore.",
 };
 const OUTPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "data",
@@ -54,8 +54,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("readall"),
     slug: Some("readall"),
-    summary: "Read all selected rows from a pinned Parquet datastore.",
-    description: "`data = readall(ds)` returns the projected table or timetable for all selected immutable Parquet files in dataset order.",
+    summary: "Read all observations from an array, file or Parquet datastore.",
+    description: "`readall(ds)` reads an array as a column of cells or in its original row-wise layout with OutputType set to same. File datastores return a cell per read or concatenate uniform results vertically. Parquet sources return a table or timetable in dataset order. Parallel reads require a Parquet source.",
     keywords: &["datastore", "parquet", "read"],
     related: &["parquetDatastore", "tall", "gather"],
     sections: &[BuiltinDocumentationSection {
