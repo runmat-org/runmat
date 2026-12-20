@@ -20131,14 +20131,16 @@ fn forced_generic_native_executable_lane_matches_lexical_capture_calls_and_handl
         "core-native-captures-test@1",
         "nativeCaptures.m",
         r#"function [direct, sharedAfter, handled, anonymous, recursive, escaped, transit] = nativeCaptures(x)
+handle = @bump;
+early = @() bump(0);
 shared = x;
+early();
 function y = bump(delta)
 shared = shared + delta;
 y = shared;
 end
 direct = bump(2);
 sharedAfter = shared;
-handle = @bump;
 handled = feval(handle, 3);
 offset = 10;
 closure = @(value) value + offset;

@@ -89,6 +89,9 @@ pub struct VmFrameAbi {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VmCaptureSlot {
+    /// MIR added this slot solely to relay a nested callable's environment.
+    #[serde(default)]
+    pub environment_only: bool,
     pub binding: BindingId,
     pub from_function: FunctionId,
     pub slot: VmSlotId,
@@ -342,6 +345,7 @@ fn derive_function_layout(
                         binding: capture.binding,
                     })?;
             Ok(VmCaptureSlot {
+                environment_only: !function.captures.contains(capture),
                 binding: capture.binding,
                 from_function: capture.from_function,
                 slot,

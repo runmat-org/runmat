@@ -5191,10 +5191,7 @@ impl Compiler {
                             layout.source_role,
                         )
                     })?;
-                for capture in &captures {
-                    let slot = self.binding_slot(capture.binding)?;
-                    self.emit(Instr::LoadVar(slot));
-                }
+                self.emit_closure_captures(&captures, source_role)?;
                 self.emit(Instr::CreateSemanticClosure(
                     *function,
                     display_name,
@@ -5257,10 +5254,7 @@ impl Compiler {
                     ));
                     return Ok(());
                 }
-                for capture in &captures {
-                    let slot = self.binding_slot(capture.binding)?;
-                    self.emit(Instr::LoadVar(slot));
-                }
+                self.emit_closure_captures(&captures, source_role)?;
                 self.emit(Instr::CreateSemanticClosure(
                     *function,
                     display_name,
@@ -5270,6 +5264,24 @@ impl Compiler {
                 Ok(())
             }
         }
+    }
+
+    fn emit_closure_captures(
+        &mut self,
+        captures: &[crate::layout::VmCaptureSlot],
+        source_role: runmat_types::FunctionSourceRole,
+    ) -> Result<(), CompileError> {
+        for capture in captures {
+            if source_role == runmat_types::FunctionSourceRole::Nested || capture.environment_only {
+                // Preserve the capture ABI without reading an unassigned cell.
+                // Nested calls read the retained activation at invocation time.
+                self.emit(Instr::LoadConst(0.0));
+            } else {
+                let slot = self.binding_slot(capture.binding)?;
+                self.emit(Instr::LoadVar(slot));
+            }
+        }
+        Ok(())
     }
 
     fn semantic_capture_slots_for_call(
