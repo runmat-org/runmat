@@ -275,6 +275,84 @@ async fn collect_selected_entries(
     Ok(entries)
 }
 
+async fn categorical_array(
+    object: &runmat_value::ObjectInstance,
+    cooperation: &mut MatCodecCooperation<'_>,
+) -> BuiltinResult<super::format::MatArray> {
+    use super::format::{MatArray, MatClass, MatData};
+    use runmat_value::NumericStorage;
+    let view = crate::builtins::table::categorical_label_view(object)?;
+    let dictionary = view.checked_dictionary(cooperation.runtime()).await?;
+    let invalid = || {
+        save_error_with(
+            &SAVE_ERROR_IO,
+            "save: invalid MAT categorical dictionary or flags",
+        )
+    };
+    u32::try_from(dictionary.len()).map_err(|_| invalid())?;
+    let protected = match object.property("Protected") {
+        Some(Value::Bool(v)) if *v || !view.is_ordinal() => *v,
+        None => view.is_ordinal(),
+        _ => return Err(invalid()),
+    };
+    let mut elements = Vec::with_capacity(dictionary.len());
+    for label in dictionary {
+        let data: Vec<_> = label.as_str().ok_or_else(invalid)?.encode_utf16().collect();
+        cooperation
+            .completed(std::mem::size_of_val(data.as_slice()))
+            .await?;
+        elements.push(MatArray {
+            class: MatClass::Char,
+            dims: vec![1, data.len()],
+            data: MatData::Char { data },
+        });
+    }
+    // Codes are one-based with zero reserved for undefined observations.
+    let mut codes = Vec::with_capacity(view.len());
+    for start in (0..view.len()).step_by(2048) {
+        let end = start.saturating_add(2048).min(view.len());
+        for index in start..end {
+            codes.push(
+                view.observation_index_at(index)?
+                    .map_or(0, |i| (i + 1) as u32),
+            );
+        }
+        cooperation.completed((end - start) * 4).await?;
+    }
+    let flag = |value| MatArray {
+        class: MatClass::Logical,
+        dims: vec![1, 1],
+        data: MatData::Logical {
+            data: vec![u8::from(value)],
+        },
+    };
+    let fields = vec![
+        MatArray {
+            class: MatClass::Cell,
+            dims: vec![elements.len(), 1],
+            data: MatData::Cell { elements },
+        },
+        MatArray {
+            class: MatClass::UInt32,
+            dims: view.shape().to_vec(),
+            data: MatData::Numeric {
+                real: NumericStorage::U32(codes),
+                imag: None,
+            },
+        },
+        flag(view.is_ordinal()),
+        flag(protected),
+    ];
+    Ok(MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::McosProperties {
+            name: "categorical",
+            fields,
+        },
+    })
+}
+
 async fn time_array(
     days: runmat_value::Tensor,
     format: String,
@@ -356,6 +434,14 @@ async fn encode_selected_entries(
         use super::format::{MatArray, MatClass, MatData};
         use crate::builtins::{datetime, duration};
         let array = match value {
+            Value::Object(ref obj)
+                if obj.is_class(runmat_types::standard::CATEGORICAL)
+                    && obj.properties().len() == 4
+                    && obj.selected_class().is_none()
+                    && !obj.has_native_payload() =>
+            {
+                categorical_array(obj, cooperation).await?
+            }
             ref v if duration::is_duration_object(v) => {
                 time_array(
                     duration::duration_tensor_from_duration_value(v)?,

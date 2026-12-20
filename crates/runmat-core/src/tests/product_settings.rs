@@ -322,13 +322,16 @@ fn save_uses_matfile_settings_and_version_options() {
             elapsed = seconds([1, 0, -0.5]);
             stamp = datetime(2001, 2, 3, 11, 30, 0);
             other = seconds(9);
+            levels = categorical([2 NaN; 1 2], [1 2 3], {'red','blue','unused'}, 'Ordinal', true);
             for version = ["-v6", "-v7", "-v7.3"]
                 path = fullfile(dir, "objects" + version + ".mat");
-                save(path, 'elapsed', 'terms', 'stamp', 'other', char(version));
+                save(path, 'elapsed', 'terms', 'stamp', 'other', 'levels', char(version));
                 loaded = load(path);
                 assert(isequal(loaded.terms, terms));
                 assert(isduration(loaded.elapsed) && all(abs(seconds(loaded.elapsed)-[1 0 -0.5]) < 1e-10));
                 assert(isdatetime(loaded.stamp) && abs(seconds(loaded.stamp-stamp)) < 0.001);
+                assert(isordinal(loaded.levels) && isequal(categories(loaded.levels), categories(levels)));
+                assert(isequaln(double(loaded.levels), [2 NaN; 1 2]));
                 assert(abs(seconds(loaded.other)-9) < 1e-10);
             end
             "#

@@ -353,7 +353,7 @@ impl<'a> CategoricalLabelView<'a> {
             .map(|index| index.and_then(|index| self.categories[index].as_str()))
     }
 
-    pub(super) fn observation_index_at(&self, index: usize) -> BuiltinResult<Option<usize>> {
+    pub(crate) fn observation_index_at(&self, index: usize) -> BuiltinResult<Option<usize>> {
         let code = self
             .codes
             .numeric_value_at(index)
