@@ -24,15 +24,28 @@ pub(super) fn emit(
     Ok(())
 }
 pub(super) fn finish(
+    name: &str,
     runtime: Option<RuntimeContext>,
     display: OptimDisplay,
     result: LeastSquaresResult,
 ) -> BuiltinResult<LeastSquaresResult> {
-    emit(runtime.as_ref(), display, Event::Final, || {
+    // An equation solver must check the residual before announcing convergence.
+    if name != "fsolve" {
+        terminal(name, runtime.as_ref(), display, &result)?;
+    }
+    Ok(result)
+}
+
+pub(in crate::builtins::math::optim) fn terminal(
+    name: &str,
+    runtime: Option<&RuntimeContext>,
+    display: OptimDisplay,
+    result: &LeastSquaresResult,
+) -> BuiltinResult<()> {
+    emit(runtime, display, Event::Final, || {
         format!(
-            "lsqnonlin: {} iterations={} funcCount={}",
+            "{name}: {} iterations={} funcCount={}",
             result.message, result.iterations, result.func_count,
         )
-    })?;
-    Ok(result)
+    })
 }

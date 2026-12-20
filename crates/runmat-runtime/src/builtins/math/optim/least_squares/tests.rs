@@ -138,6 +138,7 @@ fn solve_stops_before_extra_callback_after_budget_exhausted() {
         vec![0.0, 0.0],
         &bounds,
         &options(2),
+        runmat_builtins::OptimDisplay::Off,
     ))
     .expect("result");
 
@@ -214,6 +215,7 @@ fn already_zero_residual_does_not_hide_final_jacobian_callback_failure() {
         vec![0.0],
         &LeastSquaresBounds::unbounded(1),
         &options,
+        runmat_builtins::OptimDisplay::Off,
     ))
     .expect_err("not a synthetic zero Jacobian");
     assert_eq!(error.identifier(), Some("RunMat:test:OriginalCallback"));

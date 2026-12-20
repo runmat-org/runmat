@@ -159,9 +159,16 @@ async fn lsqcurvefit_in_runtime(
         xdata,
         ydata,
     };
-    let result = solve_least_squares(NAME, &mut evaluator, guess.values, &bounds, &options.solver)
-        .await
-        .map_err(|err| map_error(err, &LSQCURVEFIT_ERROR_INVALID_INPUT))?;
+    let result = solve_least_squares(
+        NAME,
+        &mut evaluator,
+        guess.values,
+        &bounds,
+        &options.solver,
+        options.display,
+    )
+    .await
+    .map_err(|err| map_error(err, &LSQCURVEFIT_ERROR_INVALID_INPUT))?;
     finalize(
         result,
         &guess.shape,
@@ -358,6 +365,7 @@ impl ParsedArgs {
 }
 
 struct LsqOptions {
+    display: runmat_builtins::OptimDisplay,
     solver: LeastSquaresOptions,
     algorithm: String,
 }
@@ -366,20 +374,18 @@ impl LsqOptions {
     fn from_struct(options: Option<&StructValue>) -> BuiltinResult<Self> {
         let fields = crate::builtins::math::optim::common::ScalarOptionFields::from_struct(options);
         let display = fields.text(runmat_builtins::OptimOptionField::Display, "off")?;
-        if !matches!(
-            runmat_builtins::OptimDisplay::parse(&display),
-            Some(
-                runmat_builtins::OptimDisplay::Off
-                    | runmat_builtins::OptimDisplay::None
-                    | runmat_builtins::OptimDisplay::Final
-                    | runmat_builtins::OptimDisplay::Iter
-            )
-        ) {
+        let Some(
+            display @ (runmat_builtins::OptimDisplay::Off
+            | runmat_builtins::OptimDisplay::None
+            | runmat_builtins::OptimDisplay::Final
+            | runmat_builtins::OptimDisplay::Iter),
+        ) = runmat_builtins::OptimDisplay::parse(&display)
+        else {
             return Err(lsq_error_with_detail(
                 &LSQCURVEFIT_ERROR_INVALID_ARGUMENT,
                 "option Display must be 'off', 'none', 'final', or 'iter'",
             ));
-        }
+        };
         let algorithm = fields.text(runmat_builtins::OptimOptionField::Algorithm, ALGORITHM)?;
         let algorithm = algorithm.to_ascii_lowercase();
         if !matches!(
@@ -422,6 +428,7 @@ impl LsqOptions {
             )?
             .max(1);
         Ok(Self {
+            display,
             solver: LeastSquaresOptions {
                 criteria: None,
                 tol_x,

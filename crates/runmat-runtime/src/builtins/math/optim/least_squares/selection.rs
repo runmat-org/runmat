@@ -98,7 +98,7 @@ pub(crate) fn solve_controlled<'a, E: LeastSquaresEvaluator + 'a>(
                                 lm::solve(name, evaluator, seed, bounds, options, display),
                                 move |result| {
                                     std::future::ready(super::display::finish(
-                                        runtime, display, result,
+                                        name, runtime, display, result,
                                     ))
                                 },
                             ))

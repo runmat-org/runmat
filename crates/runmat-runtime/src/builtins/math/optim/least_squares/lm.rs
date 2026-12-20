@@ -25,7 +25,9 @@ pub(super) async fn solve<E: LeastSquaresEvaluator>(
         evaluator.cooperation().and_then(|c| c.runtime()),
         display,
         super::display::Event::Iteration,
-        || "lsqnonlin: iteration=0 funcCount=1 firstorderopt=NaN stepsize=0".to_owned(),
+        || {
+            format!("{name}\n Iteration  Func-count  First-order optimality     Step-size\n{:>10}  {:>10}  {:>22}  {:>12}", 0, 1, "-", 0)
+        },
     )?;
 
     if options.criteria.is_none()
@@ -131,7 +133,7 @@ pub(super) async fn solve<E: LeastSquaresEvaluator>(
             super::display::Event::Iteration,
             || {
                 format!(
-                    "lsqnonlin: iteration={} funcCount={} firstorderopt={:.6e} stepsize={:.6e}",
+                    "{:>10}  {:>10}  {:>22.6e}  {:>12.6e}",
                     iterations, func_count, optimality, last_step_size
                 )
             },

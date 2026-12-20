@@ -66,15 +66,30 @@ fn residual_shape_cannot_change_at_constant_element_count() {
 
 #[test]
 fn fsolve_scalar_builtin_handle() {
-    let root = block_on(fsolve_builtin(
-        Value::FunctionHandle("sin".into()),
-        Value::Num(3.0),
-        Vec::new(),
-    ))
-    .unwrap();
-    match root {
-        Value::Num(n) => assert!((n - std::f64::consts::PI).abs() < 1.0e-5),
-        other => panic!("unexpected value {other:?}"),
+    for mode in ["off", "iter", "final"] {
+        crate::console::reset_thread_buffer();
+        let mut options = runmat_value::UnboundedStructValueBuilder::new();
+        options.insert("Display", Value::from(mode));
+        let root = block_on(fsolve_builtin(
+            Value::FunctionHandle("sin".into()),
+            Value::Num(3.0),
+            vec![Value::Struct(options.finish())],
+        ))
+        .unwrap();
+        match root {
+            Value::Num(n) => assert!((n - std::f64::consts::PI).abs() < 1.0e-5),
+            other => panic!("unexpected value {other:?}"),
+        }
+        let lines = crate::console::take_thread_buffer();
+        assert_eq!(
+            lines.iter().any(|l| l.text.as_str().contains("Func-count")),
+            mode == "iter"
+        );
+        assert_eq!(
+            lines.iter().any(|l| l.text.as_str().contains("fsolve:")),
+            mode != "off"
+        );
+        assert_eq!(lines.is_empty(), mode == "off");
     }
 }
 

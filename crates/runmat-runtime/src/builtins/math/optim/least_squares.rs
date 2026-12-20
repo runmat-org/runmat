@@ -20,7 +20,7 @@ mod initial;
 mod lm;
 mod selection;
 mod reflective;
-mod display;
+pub(super) mod display;
 pub(crate) use selection::{solve_controlled, solve_selected, Method};
 pub(crate) use traversal::{
     bound_gradient, jacobian_value, original_derivative_columns, residual_norm_inf,
@@ -232,6 +232,7 @@ pub(crate) fn solve_least_squares<'a, E: LeastSquaresEvaluator + 'a>(
     x: Vec<f64>,
     bounds: &'a LeastSquaresBounds,
     options: &'a LeastSquaresOptions,
+    display: runmat_builtins::OptimDisplay,
 ) -> impl Future<Output = BuiltinResult<LeastSquaresResult>> + 'a {
     solve_selected(
         name,
@@ -240,7 +241,7 @@ pub(crate) fn solve_least_squares<'a, E: LeastSquaresEvaluator + 'a>(
         bounds,
         options,
         Method::LevenbergMarquardt,
-        runmat_builtins::OptimDisplay::Off,
+        display,
     )
 }
 

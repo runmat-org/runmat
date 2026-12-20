@@ -82,6 +82,7 @@ pub(in crate::builtins::math::optim) fn solve<'a, E: LeastSquaresEvaluator + 'a>
                     final_jacobian: false,
                     scaling: raw.scaling.clone(),
                 },
+                raw.display,
             )
             .await
             .map_err(no_replay)?;
@@ -91,6 +92,13 @@ pub(in crate::builtins::math::optim) fn solve<'a, E: LeastSquaresEvaluator + 'a>
                 evaluator.cooperation(),
             )
             .await
+            .map_err(no_replay)?;
+            crate::builtins::math::optim::least_squares::display::terminal(
+                NAME,
+                evaluator.cooperation().and_then(|c| c.runtime()),
+                raw.display,
+                &result,
+            )
             .map_err(no_replay)?;
             Ok(result)
         },

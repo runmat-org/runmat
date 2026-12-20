@@ -155,6 +155,7 @@ fn parse_options(value: Option<&Value>) -> BuiltinResult<Option<StructValue>> {
 
 #[derive(Clone)]
 struct FsolveOptions {
+    display: runmat_builtins::OptimDisplay,
     tol_x: f64,
     tol_fun: f64,
     max_iter: usize,
@@ -167,20 +168,18 @@ impl FsolveOptions {
     fn from_struct(options: Option<&StructValue>) -> BuiltinResult<Self> {
         let fields = crate::builtins::math::optim::common::ScalarOptionFields::from_struct(options);
         let display = fields.text(runmat_builtins::OptimOptionField::Display, "off")?;
-        if !matches!(
-            runmat_builtins::OptimDisplay::parse(&display),
-            Some(
-                runmat_builtins::OptimDisplay::Off
-                    | runmat_builtins::OptimDisplay::None
-                    | runmat_builtins::OptimDisplay::Final
-                    | runmat_builtins::OptimDisplay::Iter
-            )
-        ) {
+        let Some(
+            display @ (runmat_builtins::OptimDisplay::Off
+            | runmat_builtins::OptimDisplay::None
+            | runmat_builtins::OptimDisplay::Final
+            | runmat_builtins::OptimDisplay::Iter),
+        ) = runmat_builtins::OptimDisplay::parse(&display)
+        else {
             return Err(fsolve_error_with_detail(
                 &FSOLVE_ERROR_INVALID_ARGUMENT,
                 "option Display must be 'off', 'none', 'final', or 'iter'",
             ));
-        }
+        };
         let tol_x = fields.real(NAME, runmat_builtins::OptimOptionField::TolX, DEFAULT_TOL_X)?;
         let tol_fun = fields.real(
             NAME,
@@ -211,6 +210,7 @@ impl FsolveOptions {
             ));
         }
         Ok(Self {
+            display,
             tol_x,
             tol_fun,
             max_iter,
@@ -261,6 +261,7 @@ async fn solve(
             final_jacobian,
             scaling: options.scaling.clone(),
         },
+        options.display,
     )
     .await?;
     crate::builtins::math::optim::least_squares::equation::require_root(
@@ -269,6 +270,12 @@ async fn solve(
         Some(&mut *evaluator.cooperation),
     )
     .await?;
+    crate::builtins::math::optim::least_squares::display::terminal(
+        NAME,
+        evaluator.cooperation.runtime(),
+        options.display,
+        &result,
+    )?;
     Ok(FsolveOutcome {
         result,
         residual_shape: evaluator.residual_shape.unwrap_or_else(|| vec![1, 1]),
