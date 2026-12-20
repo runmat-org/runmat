@@ -36,6 +36,16 @@ framework_prefix = sysconfig.get_config_var("PYTHONFRAMEWORKPREFIX")
 if framework and framework_prefix:
     candidates.append(os.path.join(framework_prefix, framework + ".framework", "Versions", f"{major}.{minor}", framework))
 
+# Some distributions link the launcher statically but also ship a
+# matching shared runtime. Look only in the selected installation and
+# preserve ABI flags (including the free-threaded suffix).
+if os.name == "posix":
+    stem = f"libpython{major}.{minor}{sys.abiflags}"
+    suffixes = [".dylib"] if sys.platform == "darwin" else [".so.1.0", ".so"]
+    for directory in (library_dir, os.path.join(base_prefix, "lib"), os.path.join(base_prefix, "lib64")):
+        if directory and os.path.isabs(directory):
+            candidates.extend(os.path.join(directory, stem + suffix) for suffix in suffixes)
+
 if os.name == "nt":
     dll = f"python{major}{minor}.dll"
     candidates.extend([
@@ -47,7 +57,7 @@ if os.name == "nt":
 resolved = ""
 for candidate in candidates:
     candidate = os.path.realpath(candidate)
-    if os.path.isfile(candidate):
+    if not candidate.lower().endswith((".a", ".lib")) and os.path.isfile(candidate):
         resolved = candidate
         break
 
@@ -343,6 +353,36 @@ mod tests {
         assert!(installation.executable.is_file());
         assert!(installation.library.is_file());
         assert!(installation.home.is_dir());
+
+        #[cfg(unix)]
+        {
+            // Reproduce static launcher metadata in a child process. A real
+            // shared library is present alongside the advertised archive.
+            let setup = r#"
+import os, sys, sysconfig, tempfile
+tmp = tempfile.TemporaryDirectory()
+stem = "libpython%d.%d%s" % (*sys.version_info[:2], sys.abiflags)
+archive = stem + ".a"
+open(os.path.join(tmp.name, archive), "wb").close()
+suffix = ".dylib" if sys.platform == "darwin" else ".so.1.0"
+os.symlink(sys.argv[1], os.path.join(tmp.name, stem + suffix))
+sysconfig.get_config_vars().update(LIBDIR=tmp.name, LDLIBRARY=archive,
+    INSTSONAME=archive, Py_ENABLE_SHARED=0, PYTHONFRAMEWORK=None)
+"#;
+            let result = Command::new(&installation.executable)
+                .args(["-I", "-c"])
+                .arg(format!("{setup}{DISCOVERY_CODE}"))
+                .arg(&installation.library)
+                .output()
+                .expect("run isolated CPython discovery");
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let metadata: DiscoveryOutput = serde_json::from_slice(&result.stdout).unwrap();
+            assert_eq!(metadata.library, installation.library);
+        }
     }
 
     #[test]
