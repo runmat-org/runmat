@@ -95,6 +95,27 @@ const ERRORS: [BuiltinErrorDescriptor; 2] = [
     FINDOBJ_ERROR_INVALID_ARGUMENT,
     FINDOBJ_ERROR_PROPERTY_ACCESS,
 ];
+pub const FINDALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "h = findall()",
+            inputs: &[],
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "h = findall(filters...)",
+            inputs: &FILTERS,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "h = findall(objhandles,filters...)",
+            inputs: &ROOTS,
+            outputs: &ROOT_OUTPUT,
+        },
+    ],
+    ..FINDOBJ_DESCRIPTOR
+};
+
 pub const FINDOBJ_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,

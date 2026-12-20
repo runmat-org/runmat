@@ -55,4 +55,18 @@ pub const FINDOBJ_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&FINDOBJ_CATALOG_ENTRY];
+pub const FINDALL_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+    identity:BuiltinCatalogIdentity{name:"findall"},
+    provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
+    descriptor:&FINDALL_DESCRIPTOR,
+    documentation:BuiltinDocumentation{
+        authority:BuiltinDocumentationAuthority::Catalog,title:Some("findall"),
+        summary:"Search graphics objects including lines with hidden handles.",
+        description:"Use the same roots, depth controls and property filters as findobj. The search includes line handles whose HandleVisibility is off or callback. App control searches use the same discovery rules as findobj.",
+        status:Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    ..FINDOBJ_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&FINDOBJ_CATALOG_ENTRY, &FINDALL_CATALOG_ENTRY];

@@ -32,6 +32,22 @@ const BUILTIN_NAME: &str = "findobj";
 pub async fn findobj_builtin_async(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    search(args, false).await
+}
+
+#[runtime_builtin(
+    name = "findall",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::plotting::findobj"
+)]
+pub async fn findall_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    search(args, true).await
+}
+
+async fn search(
+    args: crate::call::BuiltinArguments,
+    include_hidden: bool,
+) -> crate::BuiltinResult<Value> {
     if let Some(root) = args.first() {
         match root {
             Value::HandleObject(_) => {
@@ -115,7 +131,14 @@ pub async fn findobj_builtin_async(
     }
     let mut matches = Vec::new();
     for root in request.roots {
-        collect_matches(root, request.max_depth, &request.expr, &mut matches).await?;
+        collect_matches(
+            root,
+            request.max_depth,
+            &request.expr,
+            include_hidden,
+            &mut matches,
+        )
+        .await?;
     }
     Ok(handle_array(matches))
 }
@@ -564,10 +587,30 @@ async fn collect_matches(
     root: f64,
     max_depth: Option<usize>,
     expr: &Expr,
+    include_hidden: bool,
     out: &mut Vec<f64>,
 ) -> crate::BuiltinResult<()> {
     let mut stack = vec![(root, 0usize)];
     while let Some((handle, depth)) = stack.pop() {
+        if !include_hidden
+            && depth > 0
+            && matches!(
+                state::plot_child_handle_snapshot(handle),
+                Ok(state::PlotChildHandleState::Line(_))
+            )
+        {
+            if let Some(value) = property_value_async(handle, "HandleVisibility").await? {
+                if let Some(mode) = text_scalar(&value)? {
+                    if mode.eq_ignore_ascii_case("off")
+                        || (mode.eq_ignore_ascii_case("callback")
+                            && !crate::context::legacy::active()
+                                .is_some_and(|r| r.graphics_callback_mutation().is_some()))
+                    {
+                        continue;
+                    }
+                }
+            }
+        }
         if expr.matches(handle).await? {
             out.push(handle);
         }
@@ -1143,6 +1186,19 @@ mod tests {
                     .unwrap()
                     .unwrap(),
             ]
+        );
+        set_builtin(vec![
+            Value::Num(line),
+            Value::from("HandleVisibility"),
+            Value::from("off"),
+        ])
+        .unwrap();
+        let filters = vec![Value::Num(ax), Value::from("Type"), Value::from("line")];
+        assert!(handles(findobj_builtin(filters.clone()).unwrap()).is_empty());
+        let args = crate::call::BuiltinArguments::from_borrowed(&filters, None).unwrap();
+        assert_eq!(
+            handles(block_on(findall_builtin(args)).unwrap()),
+            vec![line]
         );
     }
 
