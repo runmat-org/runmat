@@ -109,7 +109,29 @@ fn pointer_resources_keep_a_stable_typed_value_across_calls() {
         private_path.exists(),
         "retained library keeps its private root"
     );
-    for expected in [41, 42] {
+    let mut alias = prototype.clone();
+    let NativeType::Pointer { pointee, .. } = &mut alias.parameters[0].ty else {
+        unreachable!()
+    };
+    **pointee = NativeType::Scalar {
+        scalar: runmat_native_ffi::NativeScalar::UnsignedInt,
+    };
+    assert!(invoke_symbol_with_bindings(
+        &retained_library,
+        &alias,
+        &[Value::Int(IntValue::I32(0))],
+        &metadata,
+        &[],
+        &[PointerBinding::resource(0, &pointer)]
+    )
+    .is_err());
+    let NativeType::Pointer { pointee, .. } = &mut alias.parameters[0].ty else {
+        unreachable!()
+    };
+    **pointee = NativeType::Scalar {
+        scalar: runmat_native_ffi::NativeScalar::Int,
+    };
+    for (expected, prototype) in [(41, prototype), (42, &alias)] {
         invoke_symbol_with_bindings(
             &retained_library,
             prototype,

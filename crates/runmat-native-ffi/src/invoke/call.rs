@@ -11,6 +11,46 @@ use super::outputs::{decode_output_parameters, decode_return, return_slot, Retur
 use super::pointer::PointerBinding;
 use super::InvocationError;
 
+// Clang keeps C spellings such as int while libpointer uses fixed widths.
+// Compare the host ABI scalar types without conflating signed with unsigned,
+// boolean with byte, or arbitrary pointers with similarly sized storage.
+fn matching_pointee(expected: &NativeType, actual: &NativeType) -> bool {
+    if expected == actual {
+        return true;
+    }
+    let (NativeType::Scalar { scalar: left }, NativeType::Scalar { scalar: right }) =
+        (expected, actual)
+    else {
+        return false;
+    };
+    fn integer(scalar: crate::NativeScalar) -> Option<std::any::TypeId> {
+        use crate::NativeScalar::*;
+        use std::{any::TypeId, ffi::*};
+        Some(match scalar {
+            SignedChar => TypeId::of::<c_schar>(),
+            UnsignedChar => TypeId::of::<c_uchar>(),
+            Short => TypeId::of::<c_short>(),
+            UnsignedShort => TypeId::of::<c_ushort>(),
+            Int => TypeId::of::<c_int>(),
+            UnsignedInt => TypeId::of::<c_uint>(),
+            Long => TypeId::of::<c_long>(),
+            UnsignedLong => TypeId::of::<c_ulong>(),
+            LongLong => TypeId::of::<c_longlong>(),
+            UnsignedLongLong => TypeId::of::<c_ulonglong>(),
+            I8 => TypeId::of::<i8>(),
+            U8 => TypeId::of::<u8>(),
+            I16 => TypeId::of::<i16>(),
+            U16 => TypeId::of::<u16>(),
+            I32 => TypeId::of::<i32>(),
+            U32 => TypeId::of::<u32>(),
+            I64 => TypeId::of::<i64>(),
+            U64 => TypeId::of::<u64>(),
+            _ => return None,
+        })
+    }
+    integer(*left).is_some_and(|ty| Some(ty) == integer(*right))
+}
+
 /// Read-only invocation arguments. `get(i)` must return the same Value for
 /// every `i < len()` throughout one synchronous invocation. A missing
 /// declared argument receives an argument error before the foreign symbol is
@@ -194,7 +234,7 @@ pub fn invoke_symbol_with_bindings<A: InvocationArguments + ?Sized>(
                 message: "pointer binding points to a non-pointer argument".into(),
             });
         };
-        if pointee.as_ref() != binding.pointee() {
+        if !matching_pointee(pointee, binding.pointee()) {
             return Err(InvocationError::Argument {
                 symbol: prototype.name.clone(),
                 argument: binding.argument_index + 1,

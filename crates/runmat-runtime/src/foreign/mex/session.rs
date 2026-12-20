@@ -796,11 +796,26 @@ impl MexRuntimeSession {
         Some(match result {
             Ok(invocation) => decode_native_invocation(invocation, &values)
                 .and_then(|invocation| finish_invocation(invocation, requested_outputs)),
-            Err(error) => Err(native_runtime_error(
-                "MexInvocation",
-                error.to_string(),
-                error,
-            )),
+            Err(error) => {
+                if let runmat_mex::MexLoadError::Invocation {
+                    identifier,
+                    message,
+                    ..
+                } = &error
+                {
+                    if !identifier.is_empty() {
+                        return Some(Err(build_runtime_error(message.clone())
+                            .with_identifier(identifier.clone())
+                            .with_source(error)
+                            .build()));
+                    }
+                }
+                Err(native_runtime_error(
+                    "MexInvocation",
+                    error.to_string(),
+                    error,
+                ))
+            }
         })
     }
 

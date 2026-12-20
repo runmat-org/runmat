@@ -116,7 +116,7 @@ pub enum MexLoadError {
     InProcessOwnership { path: String },
     #[error("MEX input conversion failed: {0}")]
     Input(String),
-    #[error("MEX function failed{identifier}: {message}")]
+    #[error("MEX function failed{}: {message}", if .identifier.is_empty() { String::new() } else { format!(" ({})", .identifier) })]
     Invocation {
         identifier: String,
         message: String,
@@ -768,10 +768,7 @@ fn invocation_error(
     source: Option<std::sync::Arc<crate::MexInvocationFailure>>,
 ) -> MexLoadError {
     MexLoadError::Invocation {
-        identifier: error
-            .identifier
-            .map(|value| format!(" ({value})"))
-            .unwrap_or_default(),
+        identifier: error.identifier.unwrap_or_default(),
         message: error.message,
         source,
     }

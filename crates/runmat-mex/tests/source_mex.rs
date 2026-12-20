@@ -93,7 +93,7 @@ fn fortran_gateway_uses_native_handles_and_fortran_array_copy_routines() {
         matches!(
             error,
             MexLoadError::Invocation { ref identifier, ref message, .. }
-                if identifier == " (RunMat:test:arity)"
+                if identifier == "RunMat:test:arity"
                     && message == "expected one input and one output"
         ),
         "unexpected Fortran diagnostic: {error:?}"
