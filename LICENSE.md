@@ -4,9 +4,10 @@ Parameters
 
 Licensor:             Dystr, Inc.
 
-Licensed Work:        RunMat, version 0.7.0 and later, including the
-                      development versions that precede 0.7.0. The Licensed
-                      Work is (c) 2025-2026 Dystr, Inc.
+Licensed Work:        The source code published at
+                      github.com/runmat-org/runmat, version 0.7.0 and later,
+                      including the development versions that precede 0.7.0.
+                      The Licensed Work is (c) 2025-2026 Dystr, Inc.
 
 Additional Use Grant: The Additional Use Grant is set out in the FREE-USE.md
                       file distributed with the Licensed Work, which forms
