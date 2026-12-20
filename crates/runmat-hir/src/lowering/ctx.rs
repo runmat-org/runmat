@@ -221,6 +221,13 @@ impl LoweringCtx {
             .join(".")
     }
 
+    fn explicit_candidate_is_resolvable(&self, qualified: &QualifiedName) -> bool {
+        // An exact JVM import supplies a complete name for the adapter to
+        // resolve at execution. A wildcard alone cannot establish membership.
+        self.wildcard_candidate_is_resolvable(qualified)
+            || (qualified.0.len() >= 3 && matches!(qualified.0[0].0.as_str(), "java" | "javax"))
+    }
+
     fn wildcard_candidate_is_resolvable(&self, qualified: &QualifiedName) -> bool {
         qualified.display_name().as_deref().is_some_and(is_builtin)
             || self
@@ -4356,7 +4363,7 @@ impl LoweringCtx {
         let mut matches = self.scoped_imports().iter().filter(|import| {
             !import.wildcard
                 && import.path.0.last().map(|part| part.0.as_str()) == Some(name)
-                && self.wildcard_candidate_is_resolvable(&import.path)
+                && self.explicit_candidate_is_resolvable(&import.path)
         });
         let import = matches.next()?;
         matches
@@ -4376,7 +4383,7 @@ impl LoweringCtx {
             .filter(|import| {
                 !import.wildcard && import.path.0.last().map(|part| part.0.as_str()) == Some(name)
             })
-            .filter(|import| self.wildcard_candidate_is_resolvable(&import.path))
+            .filter(|import| self.explicit_candidate_is_resolvable(&import.path))
             .collect();
         if specific_matches.len() == 1 {
             return Ok(Some(def_path_for_import_path(&specific_matches[0].path)));
@@ -4503,7 +4510,7 @@ impl LoweringCtx {
             .filter(|import| {
                 !import.wildcard && import.path.0.last().map(|part| part.0.as_str()) == Some(name)
             })
-            .filter(|import| self.wildcard_candidate_is_resolvable(&import.path))
+            .filter(|import| self.explicit_candidate_is_resolvable(&import.path))
             .collect();
         if specific_matches.len() > 1 {
             return Err(HirError::new(format!(
