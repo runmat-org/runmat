@@ -323,7 +323,7 @@ impl Writer {
                 }
                 Ok(())
             }
-            MatData::Object { .. } => {
+            MatData::Object { .. } | MatData::Strings { .. } | MatData::StringReference { .. } => {
                 Err("objects are not written to version 7.3 MAT-files".into())
             }
         }

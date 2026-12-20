@@ -115,6 +115,13 @@ pub enum MatData {
     Logical {
         data: Vec<u8>,
     },
+    Strings {
+        values: Vec<runmat_value::StringElement>,
+    },
+    StringReference {
+        object: u32,
+        class: u32,
+    },
     StringRow {
         data: Vec<u16>,
     },

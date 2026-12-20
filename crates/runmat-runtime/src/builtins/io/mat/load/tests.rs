@@ -674,7 +674,18 @@ fn load_string_array_roundtrip() {
         ],
     ))
     .expect("text dictionary");
+    let mixed = StringArray::from_elements_unbounded(
+        vec![
+            "ab".into(),
+            "".into(),
+            runmat_value::StringElement::Missing,
+            "🍊".into(),
+        ],
+        vec![2, 2],
+    )
+    .unwrap();
     set_workspace(&[
+        ("mixed", Value::StringArray(mixed.clone())),
         ("labels", Value::StringArray(strings)),
         ("entries", dictionary.value().clone()),
     ]);
@@ -687,11 +698,15 @@ fn load_string_array_roundtrip() {
     ))
     .unwrap();
 
+    let bytes = crate::builtins::common::test_support::fs::read(&path).unwrap();
+    let subsystem = u64::from_le_bytes(bytes[116..124].try_into().unwrap()) as usize;
+    assert!((128..bytes.len()).contains(&subsystem));
     let eval = block_on(evaluate(&[Value::from(path.to_string_lossy().to_string())]))
         .expect("load strings");
     let struct_value = eval.first_output().unwrap();
     match struct_value.value() {
         Value::Struct(sv) => {
+            assert_eq!(sv.fields.get("mixed"), Some(&Value::StringArray(mixed)));
             let Some(Value::Object(entries)) = sv.fields.get("entries") else {
                 panic!("missing dictionary")
             };

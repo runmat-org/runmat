@@ -33,6 +33,9 @@ pub(super) fn parse_matrix(
     }
     let flags0 = endian.read_u32(&flags.data[0..4]);
     let class_code = flags0 & 0xFF;
+    if class_code == 17 {
+        return super::mcos::reference(cursor, endian);
+    }
     let mut class = MatClass::from_class_code(class_code)
         .ok_or_else(|| load_error("load: unsupported MATLAB class"))?;
     let is_logical = (flags0 & FLAG_LOGICAL) != 0;

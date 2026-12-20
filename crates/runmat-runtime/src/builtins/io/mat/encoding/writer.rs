@@ -65,7 +65,13 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
     bytes[125] = 0x01;
     bytes[126] = b'I';
     bytes[127] = b'M';
+    let mut object = 0;
     for (var, matrix_plan) in vars.iter().zip(&plan.matrices) {
+        if matches!(var.array.data, MatData::Strings { .. }) {
+            object += 1;
+            mcos::reference(&mut bytes, owner, &var.name, object)?;
+            continue;
+        }
         append_matrix(
             &mut bytes,
             &var.array,
@@ -83,6 +89,7 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
         ));
     }
     completed(&mut cooperation, 0).await?;
+    mcos::subsystem(&mut bytes, vars, owner, &mut cooperation).await?;
     Ok(bytes)
 }
 
@@ -99,6 +106,10 @@ pub(in crate::builtins::io::mat) fn compress_elements(
     out.extend_from_slice(bytes.get(..MAT_HEADER_LEN).ok_or_else(malformed)?);
     let mut offset = MAT_HEADER_LEN;
     while offset < bytes.len() {
+        if u64::from_le_bytes(bytes[116..124].try_into().unwrap()) == offset as u64 {
+            let pos = out.len() as u64;
+            out[116..124].copy_from_slice(&pos.to_le_bytes());
+        }
         let tag = bytes.get(offset..offset + 8).ok_or_else(malformed)?;
         let length = u32::from_le_bytes([tag[4], tag[5], tag[6], tag[7]]) as usize;
         let end = offset
@@ -132,6 +143,7 @@ fn write_mat_bytes(vars: &[MatVar]) -> BuiltinResult<Vec<u8>> {
 }
 
 mod buffer;
+mod mcos;
 mod plan;
 mod validation;
 use buffer::{
@@ -227,6 +239,9 @@ fn append_matrix<'a, 'b>(
                     cooperation,
                 )
                 .await?;
+            }
+            MatData::Strings { .. } | MatData::StringReference { .. } => {
+                return Err(owner.error(MatEncodingFailure::Io, "unexpected MAT object reference"))
             }
             MatData::Char { data } => {
                 append_scalars(bytes, MI_UINT16, data, u16::to_le_bytes, owner, cooperation)

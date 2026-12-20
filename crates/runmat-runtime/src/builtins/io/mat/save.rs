@@ -287,14 +287,31 @@ async fn encode_selected_entries(
     let mut mat_vars = Vec::with_capacity(entries.len());
     for (name, value) in entries {
         cooperation.completed(0).await?;
-        let array = convert_preflighted_value(
-            value,
-            MatEncodingOwner::Save,
-            Some(&mut *cooperation),
-            preflight,
-            &roots,
-        )
-        .await?;
+        use super::format::{MatArray, MatClass, MatData};
+        let array = match (&format, value) {
+            (SaveFormat::V5 { .. }, Value::String(s)) => MatArray {
+                class: MatClass::Object,
+                dims: vec![1, 1],
+                data: MatData::Strings { values: vec![s] },
+            },
+            (SaveFormat::V5 { .. }, Value::StringArray(a)) => MatArray {
+                class: MatClass::Object,
+                dims: a.shape.to_vec(),
+                data: MatData::Strings {
+                    values: a.data().to_vec(),
+                },
+            },
+            (_, value) => {
+                convert_preflighted_value(
+                    value,
+                    MatEncodingOwner::Save,
+                    Some(&mut *cooperation),
+                    preflight,
+                    &roots,
+                )
+                .await?
+            }
+        };
         mat_vars.push(MatVar { name, array });
         cooperation.completed(0).await?;
     }

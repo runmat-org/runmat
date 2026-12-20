@@ -85,7 +85,7 @@ pub(super) fn read_mat_reader<R: Read>(reader: &mut R) -> BuiltinResult<Vec<(Str
 
 pub(super) fn read_mat_arrays<R: Read>(reader: &mut R) -> BuiltinResult<Vec<(String, MatArray)>> {
     let (endian, text) = read_mat_header(reader)?;
-    read_variables_from_elements(reader, endian, text)
+    mcos::resolve(read_variables_from_elements(reader, endian, text)?, endian)
 }
 
 #[derive(Clone, Copy)]
@@ -207,9 +207,10 @@ pub(in crate::builtins::io::mat) async fn read_mat_arrays_cooperative<R: Read>(
             _ => cooperation.completed(tagged.data.len()).await?,
         }
     }
-    Ok(variables)
+    mcos::resolve(variables, endian)
 }
 
+mod mcos;
 mod arrays;
 use arrays::parse_matrix;
 mod numeric;

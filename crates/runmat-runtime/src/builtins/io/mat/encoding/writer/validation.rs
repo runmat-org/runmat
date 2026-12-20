@@ -52,6 +52,11 @@ pub(super) async fn validate_matrix(
         elements(&array.dims, owner)?
     };
     match &array.data {
+        MatData::Strings { values } if array.class == MatClass::Object && values.len() == count => {
+        }
+        MatData::Strings { .. } | MatData::StringReference { .. } => {
+            return Err(invalid(owner, "invalid MAT string payload"))
+        }
         MatData::Numeric { real, imag } => {
             if super::super::tensor_dtype_mat_class(real.numeric_dtype()) != array.class
                 || real.len() != count

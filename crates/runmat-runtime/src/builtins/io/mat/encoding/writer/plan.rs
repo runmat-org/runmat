@@ -109,6 +109,24 @@ fn plan_matrix<'a, 'b>(
     Box::pin(async move {
         super::completed(cooperation, 1).await?;
         validate_matrix(array, owner, cooperation).await?;
+        if let MatData::Strings { .. } = &array.data {
+            let name = name.ok_or_else(|| {
+                owner.error(
+                    MatEncodingFailure::Io,
+                    "nested string object without a workspace",
+                )
+            })?;
+            // Outer tag, flags, name, MCOS marker, class and six-word reference matrix.
+            let total_bytes = tagged_length(name.len(), owner)?
+                .checked_add(8 + 16 + 16 + 16 + 80)
+                .ok_or_else(|| overflow(owner))?;
+            return Ok(MatrixPlan {
+                total_bytes,
+                payload_bytes: u32::try_from(total_bytes - 8).map_err(|_| overflow(owner))?,
+                children: Vec::new(),
+                field_name_width: None,
+            });
+        }
         let mut payload = MatrixPayload::new();
         payload.add(tagged_length(8, owner)?, owner)?; // array flags
         payload.add(
@@ -133,6 +151,9 @@ fn plan_matrix<'a, 'b>(
                 }
             }
             MatData::Logical { data } => payload.add(tagged_length(data.len(), owner)?, owner)?,
+            MatData::Strings { .. } | MatData::StringReference { .. } => {
+                return Err(owner.error(MatEncodingFailure::Io, "unexpected MAT object reference"))
+            }
             MatData::Char { data } | MatData::StringRow { data } => {
                 payload.add(
                     tagged_length(

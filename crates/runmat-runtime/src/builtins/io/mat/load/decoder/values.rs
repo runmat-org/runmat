@@ -13,6 +13,16 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
     // tensors still carry physical axes used by typed values such as weights.
     let scalar_shape = array.dims.as_slice() == [1, 1];
     match array.data {
+        MatData::Strings { mut values } => {
+            if array.dims == [1, 1] && values.len() == 1 {
+                Ok(Value::String(values.remove(0)))
+            } else {
+                StringArray::from_elements_unbounded(values, array.dims)
+                    .map(Value::StringArray)
+                    .map_err(|e| load_error(format!("load: {e}")))
+            }
+        }
+        MatData::StringReference { .. } => Err(load_error("load: unresolved MAT string reference")),
         MatData::Numeric { real, imag } => {
             let len = real.len();
             if let Some(imag) = imag {
