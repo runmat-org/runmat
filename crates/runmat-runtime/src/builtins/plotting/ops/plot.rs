@@ -8,6 +8,8 @@ use runmat_plot::plots::NumericPlotData;
 use runmat_plot::plots::{LinePlot, LineStyle};
 use runmat_value::{Tensor, Value};
 
+#[path = "plot/function.rs"]
+pub(crate) mod function;
 #[path = "plot/matrix_series.rs"]
 mod matrix_series;
 pub(crate) use matrix_series::split_matrix_series;
@@ -711,6 +713,13 @@ pub(crate) mod tests {
     #[test]
     fn plot_builtin_produces_figure_even_without_backend() {
         let _guard = setup_plot_tests();
+        let invalid_interval = [
+            Value::FunctionHandle("sin".into()),
+            Value::Tensor(tensor_from(&[2., 1.])),
+        ];
+        let args = crate::call::BuiltinArguments::from_borrowed(&invalid_interval, None).unwrap();
+        let err = block_on(function::fplot_builtin(None, args)).unwrap_err();
+        assert_eq!(err.identifier(), Some("RunMat:fplot:InvalidInput"));
         let result = block_on(plot_builtin(vec![
             Value::Tensor(tensor_from(&[0.0, 1.0])),
             Value::Tensor(tensor_from(&[0.0, 1.0])),
