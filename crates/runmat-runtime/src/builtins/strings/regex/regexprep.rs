@@ -1041,7 +1041,7 @@ fn extract_string(value: &Value) -> BuiltinResult<Option<StringElement>> {
     Ok(match value {
         Value::String(s) => Some(s.clone()),
         Value::StringArray(sa) if sa.data().len() == 1 => Some(sa.data()[0].clone()),
-        Value::CharArray(ca) if ca.rows == 1 => {
+        Value::CharArray(ca) if ca.rows == 1 || (ca.rows == 0 && ca.cols == 0) => {
             Some(StringElement::text(decode_char_array(ca.data())?))
         }
         _ => None,
@@ -1533,8 +1533,14 @@ pub(crate) mod tests {
     #[test]
     fn regexprep_cell_subject_outputs_cell() {
         let cell = runmat_value::CellArray::new(
-            vec![Value::String("cat".into()), Value::String("dog".into())],
-            2,
+            vec![
+                Value::String("cat".into()),
+                Value::String("dog".into()),
+                Value::CharArray(
+                    runmat_value::CharArray::from_code_units(Vec::new(), 0, 0).unwrap(),
+                ),
+            ],
+            3,
             1,
         )
         .unwrap();
@@ -1547,7 +1553,8 @@ pub(crate) mod tests {
         .expect("regexprep");
         match result {
             Value::Cell(out) => {
-                assert_eq!(out.rows, 2);
+                assert_eq!(out.rows, 3);
+                assert_eq!(out.get(2, 0).expect("empty text"), Value::String("".into()));
                 assert_eq!(out.cols, 1);
                 let first = out.get(0, 0).expect("cell value");
                 let second = out.get(1, 0).expect("cell value");

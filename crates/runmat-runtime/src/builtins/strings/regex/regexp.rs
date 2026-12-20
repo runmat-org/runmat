@@ -375,10 +375,12 @@ fn extract_string(
     Ok(match value {
         Value::String(s) => Some(s.clone()),
         Value::StringArray(sa) if sa.data().len() == 1 => Some(sa.data()[0].clone()),
-        Value::CharArray(ca) if ca.rows == 1 => Some(runmat_value::StringElement::text(
-            runmat_value::decode_utf16_code_units(ca.data())
-                .map_err(|source| decode_error_for(builtin, source))?,
-        )),
+        Value::CharArray(ca) if ca.rows == 1 || (ca.rows == 0 && ca.cols == 0) => {
+            Some(runmat_value::StringElement::text(
+                runmat_value::decode_utf16_code_units(ca.data())
+                    .map_err(|source| decode_error_for(builtin, source))?,
+            ))
+        }
         _ => None,
     })
 }
@@ -1460,7 +1462,9 @@ pub(crate) mod tests {
                 Value::String("r0c0".into()),
                 Value::String("r0c1".into()),
                 Value::String("r1c0".into()),
-                Value::String("r1c1".into()),
+                Value::CharArray(
+                    runmat_value::CharArray::from_code_units(Vec::new(), 0, 0).unwrap(),
+                ),
             ],
             2,
             2,
