@@ -7,6 +7,13 @@ pub(super) async fn convert(
     mut borrowed: Vec<runmat_accelerate_api::GpuTensorHandle>,
     host_cast_output: Option<crate::context::preparation::PreparedHostNumericalOutput>,
 ) -> BuiltinResult<RootedValue> {
+    let value = match &value {
+        Value::Object(object) if crate::builtins::table::categorical_label_view(object).is_ok() => {
+            let view = crate::builtins::table::categorical_label_view(object)?;
+            Value::Tensor(view.checked_code_component(runtime).await?.clone())
+        }
+        _ => value,
+    };
     if let Value::Object(object) = &value {
         if let Some(half) = object.half_array() {
             if host_cast_output.is_some() || !matches!(template, OutputTemplate::Default) {

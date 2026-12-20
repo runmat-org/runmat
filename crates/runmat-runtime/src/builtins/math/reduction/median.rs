@@ -155,6 +155,10 @@ async fn median_with_nan_policy_in_context(
     rest: crate::call::BuiltinArguments,
     imposed_nan_mode: Option<ReductionNaN>,
 ) -> crate::BuiltinResult<Value> {
+    let value = crate::builtins::common::tensor::character_numeric::data_operand(
+        value,
+        median_invalid_input,
+    )?;
     let is_categorical = categorical::accepts(&value);
     let categorical = if is_categorical {
         if imposed_nan_mode.is_some() {

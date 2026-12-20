@@ -300,6 +300,7 @@ async fn sort_gpu(
 
 fn sort_host(value: Value, args: &SortArgs) -> crate::BuiltinResult<SortEvaluation> {
     match value {
+        Value::CharArray(chars) => text::sort_chars(chars, args),
         Value::Cell(cell) => text::sort_cellstr(cell, args),
         Value::StringArray(strings) => text::sort_string_array(strings, args),
         Value::String(element) => {

@@ -46,6 +46,10 @@ fn mode_internal_error(message: impl Into<String>) -> RuntimeError {
     builtin_path = "crate::builtins::stats::summary::mode"
 )]
 async fn mode_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    let value = crate::builtins::common::tensor::character_numeric::data_operand(
+        value,
+        mode_internal_error,
+    )?;
     let parsed = parse_arguments(rest.view()).await?;
     if crate::builtins::table::is_categorical_operand(&value) {
         use crate::builtins::table::{categorical_concat_codes, categorical_concat_finish};

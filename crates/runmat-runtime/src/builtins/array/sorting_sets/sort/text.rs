@@ -28,8 +28,8 @@ fn cellstr_keys(cell: &CellArray) -> Option<Vec<Option<Vec<u16>>>> {
 /// positions: `result[position]` is the source position whose element lands
 /// there, and `indices[position]` its 1-based place along the dimension.
 /// `None` keys are missing.
-fn text_permutation(
-    keys: &[Option<Vec<u16>>],
+fn text_permutation<T: Ord>(
+    keys: &[Option<T>],
     shape: &[usize],
     args: &SortArgs,
 ) -> (Vec<usize>, Vec<f64>) {
@@ -98,6 +98,24 @@ pub(super) fn sort_cellstr(
     })
 }
 
+pub(super) fn sort_chars(
+    chars: runmat_value::CharArray,
+    args: &SortArgs,
+) -> crate::BuiltinResult<SortEvaluation> {
+    chars.validate_layout().map_err(sort_invalid_argument)?;
+    let keys: Vec<_> = chars.data().iter().map(|u| Some(u.raw())).collect();
+    let shape = chars.shape.to_vec();
+    let (sources, indices) = text_permutation(&keys, &shape, args);
+    let sorted = runmat_value::CharArray::from_column_major(
+        sources.into_iter().map(|i| chars.data()[i]).collect(),
+        shape.clone(),
+    )
+    .map_err(sort_internal)?;
+    Ok(SortEvaluation {
+        sorted: Value::CharArray(sorted),
+        indices: Value::Tensor(Tensor::new(indices, shape).map_err(sort_internal)?),
+    })
+}
 pub(super) fn sort_string_array(
     strings: StringArray,
     args: &SortArgs,

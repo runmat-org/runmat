@@ -56,6 +56,11 @@ async fn flipud_builtin(value: Value) -> crate::BuiltinResult<Value> {
         BUILTIN_NAME,
     )?;
     match value {
+        Value::Object(object)
+            if crate::builtins::table::categorical_label_view(&object).is_ok() =>
+        {
+            super::flip::flip_categories(&object, "flipud", &UD_DIM).await
+        }
         Value::Tensor(tensor) => Ok(flip_tensor_with("flipud", tensor, &UD_DIM)
             .map(tensor::tensor_into_value)
             .map_err(remap_flipud_error)?),

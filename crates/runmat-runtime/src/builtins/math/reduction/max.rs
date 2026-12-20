@@ -95,6 +95,8 @@ async fn evaluate_for_missing(
     demand: super::extrema_provider::ExtremaDemand,
     missing: Option<ReductionNaN>,
 ) -> BuiltinResult<super::extrema_provider::ExtremaResult> {
+    let value =
+        crate::builtins::common::tensor::character_numeric::data_operand(value, max_invalid_input)?;
     if crate::builtins::common::validation::is_typed_complex_integer(&value) {
         return Err(max_invalid_input(
             "operations involving complex numbers with integer types are not supported",

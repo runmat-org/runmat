@@ -56,6 +56,11 @@ async fn fliplr_builtin(value: Value) -> crate::BuiltinResult<Value> {
         BUILTIN_NAME,
     )?;
     match value {
+        Value::Object(object)
+            if crate::builtins::table::categorical_label_view(&object).is_ok() =>
+        {
+            super::flip::flip_categories(&object, "fliplr", &LR_DIM).await
+        }
         Value::Tensor(tensor) => Ok(flip_tensor_with("fliplr", tensor, &LR_DIM)
             .map(tensor::tensor_into_value)
             .map_err(remap_fliplr_error)?),

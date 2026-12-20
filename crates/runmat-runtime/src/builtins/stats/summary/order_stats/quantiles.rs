@@ -380,6 +380,9 @@ pub(super) async fn parse_quantile_args(
         }
         idx += 1;
     }
+    let input = crate::builtins::common::tensor::character_numeric::data_operand(input, |s| {
+        order_error(name, s)
+    })?;
     let shape = input_shape_before_gather(name, &input)?;
     let axes = axes.unwrap_or_else(|| {
         if shape == [0, 0] {

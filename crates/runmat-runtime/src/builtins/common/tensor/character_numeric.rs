@@ -84,3 +84,17 @@ pub(crate) fn to_double(
         }
     }
 }
+
+/// Normalize only the data operand, leaving character options untouched.
+pub(crate) fn data_operand(
+    value: runmat_value::Value,
+    invalid: impl FnOnce(String) -> RuntimeError,
+) -> crate::BuiltinResult<runmat_value::Value> {
+    if let runmat_value::Value::CharArray(chars) = value {
+        let runtime = crate::context::legacy::active();
+        return to_double(runtime.as_ref(), &chars)
+            .map(runmat_value::Value::Tensor)
+            .map_err(|e| e.into_runtime_error(invalid));
+    }
+    Ok(value)
+}

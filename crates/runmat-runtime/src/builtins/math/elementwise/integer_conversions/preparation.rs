@@ -16,6 +16,13 @@ pub(super) async fn execute(
 ) -> BuiltinResult<RootedValue> {
     let _input = RootedValueLease::for_values(std::iter::once(&value))
         .map_err(|cause| cause.into_runtime_error())?;
+    let value = match &value {
+        Value::Object(object) if crate::builtins::table::categorical_label_view(object).is_ok() => {
+            let view = crate::builtins::table::categorical_label_view(object)?;
+            Value::Tensor(view.checked_code_component(runtime).await?.clone())
+        }
+        _ => value,
+    };
     if let Value::Object(object) = &value {
         if let Some(half) = object.half_array() {
             let output = super::half::convert(runtime, half, target).await?;

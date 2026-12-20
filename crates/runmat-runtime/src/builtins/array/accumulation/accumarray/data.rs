@@ -6,6 +6,8 @@ use crate::BuiltinResult;
 use super::error;
 
 pub(super) fn column(value: Value, rows: usize) -> BuiltinResult<Value> {
+    let value =
+        crate::builtins::common::tensor::character_numeric::data_operand(value, error::invalid)?;
     match value {
         Value::Num(value) => Tensor::new(vec![value; rows], vec![rows, 1])
             .map(Value::Tensor)

@@ -170,6 +170,8 @@ pub(crate) async fn min_reduction_with_nan_policy(
     rest: crate::call::BuiltinArguments,
     imposed_nan_mode: ReductionNaN,
 ) -> BuiltinResult<Value> {
+    let value =
+        crate::builtins::common::tensor::character_numeric::data_operand(value, min_invalid_input)?;
     if crate::builtins::common::validation::is_typed_complex_integer(&value) {
         return Err(min_invalid_input(
             "operations involving complex numbers with integer types are not supported",
@@ -236,6 +238,8 @@ pub(super) async fn evaluate_for_demand(
             "operations involving complex numbers with integer types are not supported",
         ));
     }
+    let value =
+        crate::builtins::common::tensor::character_numeric::data_operand(value, min_invalid_input)?;
     match parse_call(rest).await? {
         ParsedCall::Elementwise(args) => elementwise_min(value, args, demand).await,
         ParsedCall::Reduction(args) => reduction_min(runtime, value, args, demand).await,

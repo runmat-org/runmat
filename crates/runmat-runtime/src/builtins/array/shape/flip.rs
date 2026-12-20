@@ -419,6 +419,20 @@ fn default_flip_dim(shape: &[usize]) -> usize {
     1
 }
 
+pub(super) async fn flip_categories(
+    object: &runmat_value::ObjectInstance,
+    name: &'static str,
+    dims: &[usize],
+) -> crate::BuiltinResult<Value> {
+    let view = crate::builtins::table::categorical_label_view(object)?;
+    let codes = view.checked_code_component(None).await?;
+    let reversed = flip_tensor_with(name, codes.clone(), dims)?;
+    Ok(view
+        .with_reduced_codes(None, reversed)
+        .await?
+        .value()
+        .clone())
+}
 pub(crate) fn flip_tensor(tensor: Tensor, dims: &[usize]) -> crate::BuiltinResult<Tensor> {
     flip_tensor_with("flip", tensor, dims)
 }

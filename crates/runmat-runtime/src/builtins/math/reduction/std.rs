@@ -132,6 +132,8 @@ pub(crate) async fn std_with_nan_policy(
     if crate::output_count::current_output_count().is_some_and(|count| count > 2) {
         return Err(std_invalid_argument("std: expected at most two outputs"));
     }
+    let value =
+        crate::builtins::common::tensor::character_numeric::data_operand(value, std_invalid_input)?;
     reject_integer_data_input(&value)?;
     if rest.iter().any(is_real_typed_integer_value) {
         crate::compatibility::ensure_builtin_extension_enabled(
