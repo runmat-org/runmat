@@ -168,6 +168,9 @@ pub(in crate::builtins::table) fn table_paren_assign(
     payload: &Value,
     rhs: Value,
 ) -> BuiltinResult<Value> {
+    if matches!(&rhs, Value::Tensor(empty) if empty.shape() == [0, 0]) {
+        return table_paren_delete_rows(runtime, &object, payload);
+    }
     let rhs_table = into_table_object(rhs, "table paren assignment")?;
     let selectors = selector_values(payload)?;
     let rows = parse_row_selector_for_object(runtime, selectors.first(), &object)?;
@@ -203,6 +206,42 @@ pub(in crate::builtins::table) fn table_paren_assign(
         Value::Struct(variables),
     )?;
     Ok(Value::Object(object))
+}
+
+/// `T(rows,:) = []` removes the selected rows from every variable.
+fn table_paren_delete_rows(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    payload: &Value,
+) -> BuiltinResult<Value> {
+    let selectors = selector_values(payload)?;
+    let rows = parse_row_selector_for_object(runtime, selectors.first(), object)?;
+    let variable_names = table_variable_names_from_object(object)?;
+    let selected_names =
+        parse_variable_selector_for_object(selectors.get(1), object, &variable_names)?;
+    if selected_names.len() != variable_names.len() {
+        return Err(invalid_variable(
+            "table: deletion requires all variables to be selected, as in T(rows,:) = []",
+        ));
+    }
+    let height = table_height(object)?;
+    let mut removed = vec![false; height];
+    for &row in &rows {
+        if row < height {
+            removed[row] = true;
+        }
+    }
+    let kept = (0..height).filter(|&row| !removed[row]).collect::<Vec<_>>();
+    let variables = table_variables(object)?;
+    let mut columns = Vec::with_capacity(variable_names.len());
+    for name in &variable_names {
+        let value = variables
+            .fields
+            .get(name)
+            .ok_or_else(|| invalid_variable(format!("table: missing variable '{name}'")))?;
+        columns.push(select_rows(value, &kept)?);
+    }
+    subset_tabular_object_in_context(runtime, object, variable_names, columns, &kept)
 }
 
 pub(in crate::builtins::table) fn table_brace_assign(
