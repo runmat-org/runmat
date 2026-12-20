@@ -32,6 +32,17 @@ pub struct PoolHandle {
     pub generation: u64,
 }
 
+impl PoolHandle {
+    /// Namespace retained local SPMD values independently of any worker pool.
+    pub fn local_spmd(scope_id: ExecutionScopeId) -> Self {
+        Self {
+            id: PoolId::derive(&[b"local-spmd", scope_id.bytes()]),
+            scope_id,
+            generation: 1,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PoolBackend {

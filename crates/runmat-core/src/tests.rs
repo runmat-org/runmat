@@ -17114,6 +17114,9 @@ fn parfor_has_a_deterministic_serial_execution_fallback() {
 #[test]
 fn spmd_executes_in_an_isolated_rank_context_and_retains_composite_outputs() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
+    execute_text_request(&mut session,
+        "spmd(0); localValue = spmdIndex()+spmdSize(); end; assert(localValue{1}==2); assert(isempty(gcp('nocreate')));",
+    ).expect("local SPMD retains one entry without creating a pool");
     let unit = block_on(session.compile_executable_unit(
         ExecutableSource::new(
             "core-spmd-test@1",

@@ -16,22 +16,38 @@ pub(super) async fn execute(
     execution: &ExecutionContext,
     current_function_name: &str,
 ) -> Result<(), RuntimeError> {
-    let (pool, labs) = spmd_request(header, operands, execution)?;
-    let available_labs = runmat_types::LabCount(
-        execution
-            .runtime
-            .execution()
-            .current_pool()
-            .map_err(execution_error)?
-            .filter(|snapshot| snapshot.handle == pool)
-            .map(|snapshot| snapshot.workers)
-            .ok_or_else(|| {
-                crate::interpreter::errors::mex(
-                    "SpmdPoolUnavailable",
-                    "SPMD requires a live pool in the current execution scope",
-                )
-            })?,
-    );
+    let local = matches!(header, crate::BytecodeSpmdHeader::Exact)
+        && match operands.as_slice() {
+            [Value::Num(n)] => *n == 0.,
+            [Value::Int(n)] => n.try_to_u64() == Some(0),
+            _ => false,
+        };
+    let (pool, labs, available_labs) = if local {
+        let one = runmat_types::LabCount(1);
+        (
+            runmat_execution::PoolHandle::local_spmd(execution.runtime.execution().scope_id()),
+            runmat_types::SpmdLabRequirement::Exact { labs: one },
+            one,
+        )
+    } else {
+        let (pool, labs) = spmd_request(header, operands, execution)?;
+        let available_labs = runmat_types::LabCount(
+            execution
+                .runtime
+                .execution()
+                .current_pool()
+                .map_err(execution_error)?
+                .filter(|snapshot| snapshot.handle == pool)
+                .map(|snapshot| snapshot.workers)
+                .ok_or_else(|| {
+                    crate::interpreter::errors::mex(
+                        "SpmdPoolUnavailable",
+                        "SPMD requires a live pool in the current execution scope",
+                    )
+                })?,
+        );
+        (pool, labs, available_labs)
+    };
     let captures = executable
         .captures
         .iter()
@@ -63,7 +79,12 @@ pub(super) async fn execute(
     let lifetime = std::rc::Rc::clone(&admission.lifetime);
     let gang = admission.gang.handle.clone();
     let execution_result = async {
-        let rank_results = match execution.runtime.execution().spmd_execution_mode() {
+        let mode = if local {
+            runmat_runtime::execution::SpmdExecutionMode::Cooperative
+        } else {
+            execution.runtime.execution().spmd_execution_mode()
+        };
+        let rank_results = match mode {
             runmat_runtime::execution::SpmdExecutionMode::IsolatedWorkers => {
                 runmat_runtime::execution::validate_spawn_captures(&captures)?;
                 let program =

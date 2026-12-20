@@ -33,6 +33,9 @@ fn validate_pool(
         let admitted = &collective.context().gang.pool;
         return validate_exact_pool(admitted, pool, value_kind);
     }
+    if pool == &PoolHandle::local_spmd(context.execution().scope_id()) {
+        return Ok(());
+    }
     let active = context
         .execution()
         .current_pool()
