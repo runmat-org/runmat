@@ -1132,7 +1132,7 @@ pub(crate) mod tests {
             (vec![0.; 4], 0.),
         ] {
             let a = Value::Tensor(Tensor::new(cols, vec![2, 2]).unwrap());
-            let Value::Num(est) = block_on(crate::call_builtin_async(
+            let Value::Num(est) = *block_on(crate::call_builtin_async(
                 "normest",
                 &[a, Value::Num(1e-12)],
             ))

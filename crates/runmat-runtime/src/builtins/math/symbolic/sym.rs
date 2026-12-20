@@ -159,7 +159,7 @@ mod tests {
         };
         assert_eq!(p(1., value.clone()), value);
         assert_eq!(p(2., Value::Num(0.5)), Value::Num(-0.125));
-        let Value::Symbolic(expr) = p(2., Value::Symbolic(SymbolicExpr::rational(1, 2).unwrap()))
+        let Value::Symbolic(expr) = &*p(2., Value::Symbolic(SymbolicExpr::rational(1, 2).unwrap()))
         else {
             panic!()
         };

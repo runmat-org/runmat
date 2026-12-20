@@ -46,7 +46,7 @@ fn radian_functions_preserve_endpoints_and_handle_large_imaginary_angles() {
         ("wrapTo2Pi", TAU, TAU),
         ("wrapTo2Pi", -TAU, 0.),
     ] {
-        let Value::Num(y) = block_on(crate::call_builtin_async(name, &[Value::Num(x)])).unwrap()
+        let Value::Num(y) = *block_on(crate::call_builtin_async(name, &[Value::Num(x)])).unwrap()
         else {
             panic!()
         };
