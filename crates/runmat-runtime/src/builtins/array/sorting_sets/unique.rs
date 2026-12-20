@@ -105,7 +105,13 @@ async fn unique_builtin(value: Value, rest: BuiltinArguments) -> crate::BuiltinR
         ));
     }
     let provider = super::output_provider(&value);
-    let eval = evaluate_view(value, rest.view()).await?;
+    let eval = if matches!(&value, Value::SparseTensor(_))
+        && !matches!(crate::output_count::current_output_count(), Some(3))
+    {
+        evaluate_inner(value, rest.view(), false).await?
+    } else {
+        evaluate_view(value, rest.view()).await?
+    };
     if let Some(out_count) = crate::output_count::current_output_count() {
         if out_count == 0 {
             return Ok(Value::output_list(Vec::new()));
@@ -156,6 +162,15 @@ pub(super) async fn evaluate_view(
     value: Value,
     rest: FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<UniqueEvaluation> {
+    evaluate_inner(value, rest, true).await
+}
+
+mod sparse;
+async fn evaluate_inner(
+    value: Value,
+    rest: FunctionArgumentView<'_>,
+    inverse: bool,
+) -> crate::BuiltinResult<UniqueEvaluation> {
     crate::builtins::common::validation::reject_typed_complex_integer(&value, "unique")?;
     let (opts, legacy) = parse_options_view(rest)?;
     if legacy && matches!(value, Value::Object(_)) {
@@ -171,6 +186,7 @@ pub(super) async fn evaluate_view(
             _ => crate::builtins::common::validation::value_shape_2d(&value).0 == 1,
         };
     let mut result = match value {
+        Value::SparseTensor(matrix) => sparse::elements(&matrix, &opts, inverse),
         Value::GpuTensor(handle) => unique_gpu(handle, &opts).await,
         Value::Object(object)
             if crate::builtins::table::categorical_label_view(&object).is_ok() =>
@@ -2076,6 +2092,16 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn unique_stable_preserves_order() {
+        let s =
+            runmat_value::SparseTensor::new(3, 2, vec![0, 1, 3], vec![0, 0, 1], vec![4., 4., 2.])
+                .unwrap();
+        let eval = evaluate_sync(Value::SparseTensor(s), &[Value::from("stable")]).unwrap();
+        let (Value::Tensor(v), Value::Tensor(a), Value::Tensor(c)) = eval.into_triple() else {
+            panic!("expected vector outputs")
+        };
+        assert_eq!(v.materialize_f64(), vec![4., 0., 2.]);
+        assert_eq!(a.materialize_f64(), vec![1., 2., 5.]);
+        assert_eq!(c.materialize_f64(), vec![1., 2., 2., 1., 3., 2.]);
         let tensor = Tensor::new(vec![4.0, 2.0, 4.0, 1.0, 2.0], vec![5, 1]).unwrap();
         let eval = evaluate_sync(Value::Tensor(tensor), &[Value::from("stable")]).expect("unique");
         let (values, ia) = eval.into_pair();
