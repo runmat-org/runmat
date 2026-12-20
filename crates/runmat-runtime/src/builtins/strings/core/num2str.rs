@@ -201,7 +201,7 @@ async fn num2str_builtin(
             Value::Num(_) | Value::Int(_) | Value::Bool(_) => true,
             _ => false,
         };
-        if scalar && !custom.zero_pad && !custom.left_align {
+        if scalar && options.additional.is_empty() && !custom.zero_pad && !custom.left_align {
             custom.width = None;
         }
     }
@@ -245,8 +245,31 @@ fn num2str_allocation_error(runtime: &RuntimeContext, cause: HostAllocationError
 }
 
 struct FormatOptions {
+    additional: Vec<(usize, FormatOptions)>,
     spec: FormatSpec,
     decimal: char,
+}
+
+impl FormatOptions {
+    fn column(&self, col: usize) -> &Self {
+        match col % (1 + self.additional.len()) {
+            0 => self,
+            i => &self.additional[i - 1].1,
+        }
+    }
+
+    fn gap(&self, col: usize, default: usize) -> usize {
+        if col == 0 {
+            return 0;
+        }
+        if self.additional.is_empty() {
+            return default;
+        }
+        match col % (1 + self.additional.len()) {
+            0 => 0,
+            i => self.additional[i - 1].0,
+        }
+    }
 }
 
 fn default_digits(value: f64) -> usize {
@@ -349,12 +372,14 @@ async fn parse_options_validated(
 ) -> BuiltinResult<FormatOptions> {
     if args.is_empty() {
         return Ok(FormatOptions {
+            additional: Vec::new(),
             spec: FormatSpec::Auto,
             decimal: '.',
         });
     }
 
     let mut iter = args.into_iter();
+    let mut additional = Vec::new();
     let mut spec = FormatSpec::Auto;
     let mut decimal = '.';
 
@@ -370,13 +395,44 @@ async fn parse_options_validated(
                     &NUM2STR_ERROR_INVALID_OPTION,
                 ));
             }
-            return Ok(FormatOptions { spec, decimal });
+            return Ok(FormatOptions {
+                spec,
+                decimal,
+                additional,
+            });
         }
 
         spec = if let Some(digits) = try_extract_precision(&first)? {
             FormatSpec::General { digits }
         } else if let Some(text) = value_to_text(&first)? {
-            FormatSpec::Custom(parse_custom_format(&text)?)
+            if !text.starts_with('%') {
+                return Err(num2str_error(&NUM2STR_ERROR_INVALID_FORMAT));
+            }
+            let mut formats = text[1..].split('%').peekable();
+            let mut first = None;
+            let mut gap = 0;
+            while let Some(field) = formats.next() {
+                let conversion = if formats.peek().is_some() {
+                    field.trim_end_matches(' ')
+                } else {
+                    field
+                };
+                let spec = FormatSpec::Custom(parse_custom_format(&format!("%{conversion}"))?);
+                if first.is_none() {
+                    first = Some(spec);
+                } else {
+                    additional.push((
+                        gap,
+                        FormatOptions {
+                            spec,
+                            decimal,
+                            additional: Vec::new(),
+                        },
+                    ));
+                }
+                gap = field.len() - conversion.len();
+            }
+            first.ok_or_else(|| num2str_error(&NUM2STR_ERROR_INVALID_FORMAT))?
         } else {
             return Err(num2str_error_with_message(
                 "num2str: second argument must be a precision or format string",
@@ -398,7 +454,14 @@ async fn parse_options_validated(
         decimal = detect_decimal_separator(true);
     }
 
-    Ok(FormatOptions { spec, decimal })
+    for (_, field) in &mut additional {
+        field.decimal = decimal;
+    }
+    Ok(FormatOptions {
+        spec,
+        decimal,
+        additional,
+    })
 }
 
 fn is_local_token(value: &Value) -> BuiltinResult<bool> {
@@ -823,6 +886,7 @@ fn format_real_matrix(
     let mut col_widths = vec![0usize; cols];
 
     for (col, width) in col_widths.iter_mut().enumerate() {
+        let options = options.column(col);
         for (row, row_entries) in entries.iter_mut().enumerate() {
             let idx = row + col * rows;
             let value = data.get(idx).copied().unwrap_or(0.0);
@@ -840,9 +904,7 @@ fn format_real_matrix(
 
     if cols > 1 {
         for (idx, width) in col_widths.iter_mut().enumerate() {
-            if idx > 0 {
-                *width += 1;
-            }
+            *width += options.gap(idx, 2);
         }
     }
 
@@ -850,7 +912,7 @@ fn format_real_matrix(
         && data.iter().any(|x| x.is_finite() && x.fract() != 0.)
     {
         for width in col_widths.iter_mut().skip(1) {
-            *width = (*width).max(11);
+            *width = (*width).max(12);
         }
     }
     let rows_str = assemble_rows(entries, col_widths);
@@ -885,6 +947,7 @@ fn format_integer_matrix(
     let mut col_widths = vec![0usize; cols];
 
     for (col, width) in col_widths.iter_mut().enumerate() {
+        let options = options.column(col);
         for (row, row_entries) in entries.iter_mut().enumerate() {
             let text = format_integer(
                 integer_storage_decimal(storage, row + col * rows),
@@ -902,9 +965,7 @@ fn format_integer_matrix(
 
     if cols > 1 {
         for (idx, width) in col_widths.iter_mut().enumerate() {
-            if idx > 0 {
-                *width += 1;
-            }
+            *width += options.gap(idx, 2);
         }
     }
 
@@ -952,6 +1013,7 @@ fn format_integer_complex_matrix(
     let mut col_widths = vec![0usize; cols];
 
     for (col, width) in col_widths.iter_mut().enumerate() {
+        let options = options.column(col);
         for (row, row_entries) in entries.iter_mut().enumerate() {
             let text = format_integer_complex(storage, row + col * rows, options);
             let entry_width = text.encode_utf16().count();
@@ -965,9 +1027,7 @@ fn format_integer_complex_matrix(
 
     if cols > 1 {
         for (idx, width) in col_widths.iter_mut().enumerate() {
-            if idx > 0 {
-                *width += 1;
-            }
+            *width += options.gap(idx, 2);
         }
     }
 
@@ -1035,6 +1095,7 @@ fn format_complex_matrix(
     let mut col_widths = vec![0usize; cols];
 
     for (col, width) in col_widths.iter_mut().enumerate() {
+        let options = options.column(col);
         for (row, row_entries) in entries.iter_mut().enumerate() {
             let idx = row + col * rows;
             let (re, im) = data.get(idx).copied().unwrap_or((0.0, 0.0));
@@ -1052,9 +1113,7 @@ fn format_complex_matrix(
 
     if cols > 1 {
         for (idx, width) in col_widths.iter_mut().enumerate() {
-            if idx > 0 {
-                *width += 1;
-            }
+            *width += options.gap(idx, 2);
         }
     }
 
@@ -1070,9 +1129,6 @@ fn assemble_rows(entries: Vec<Vec<CellEntry>>, col_widths: Vec<usize>) -> Vec<St
                 .into_iter()
                 .enumerate()
                 .fold(String::new(), |mut acc, (col, entry)| {
-                    if col > 0 {
-                        acc.push(' ');
-                    }
                     let target = col_widths[col];
                     let pad = target.saturating_sub(entry.width);
                     acc.extend(std::iter::repeat_n(' ', pad));
@@ -1505,18 +1561,22 @@ pub(crate) mod tests {
     fn admitted_cell_formatter_matches_original_spelling() {
         let options = [
             FormatOptions {
+                additional: Vec::new(),
                 spec: FormatSpec::General { digits: 15 },
                 decimal: '.',
             },
             FormatOptions {
+                additional: Vec::new(),
                 spec: FormatSpec::General { digits: 3 },
                 decimal: ',',
             },
             FormatOptions {
+                additional: Vec::new(),
                 spec: FormatSpec::General { digits: 4 },
                 decimal: '🙂',
             },
             FormatOptions {
+                additional: Vec::new(),
                 spec: FormatSpec::Custom(CustomFormat {
                     kind: CustomKind::Fixed,
                     width: Some(32),
@@ -1529,6 +1589,7 @@ pub(crate) mod tests {
                 decimal: '.',
             },
             FormatOptions {
+                additional: Vec::new(),
                 spec: FormatSpec::Custom(CustomFormat {
                     kind: CustomKind::Exponent,
                     width: Some(20),
@@ -1541,6 +1602,7 @@ pub(crate) mod tests {
                 decimal: '.',
             },
             FormatOptions {
+                additional: Vec::new(),
                 spec: FormatSpec::Custom(CustomFormat {
                     kind: CustomKind::Fixed,
                     width: Some(20),
@@ -1604,6 +1666,7 @@ pub(crate) mod tests {
     fn managed_num2str_borrows_wide_integer_and_retains_exact_output() {
         let denied = ManagedHostEffectLedger::new(1);
         let denied_options = FormatOptions {
+            additional: Vec::new(),
             spec: FormatSpec::General { digits: 20 },
             decimal: '.',
         };
@@ -1621,6 +1684,7 @@ pub(crate) mod tests {
             Tensor::new_integer(IntegerStorage::U64(vec![u64::MAX]), vec![1, 1]).unwrap(),
         );
         let options = FormatOptions {
+            additional: Vec::new(),
             spec: FormatSpec::General { digits: 20 },
             decimal: '.',
         };
@@ -1641,6 +1705,7 @@ pub(crate) mod tests {
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
         let local = FormatOptions {
+            additional: Vec::new(),
             spec: FormatSpec::Custom(CustomFormat {
                 kind: CustomKind::Fixed,
                 width: None,
@@ -1780,6 +1845,18 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn num2str_custom_format() {
+        let input = Tensor::new(vec![1., 2., 3.], vec![1, 3]).unwrap();
+        let Value::CharArray(out) = num2str_builtin(
+            Value::Tensor(input),
+            vec![Value::String("%+.1e  %.2f %+.0f".into())],
+        )
+        .unwrap() else {
+            panic!("expected char array")
+        };
+        assert_eq!(
+            runmat_value::decode_utf16_code_units(out.data()).unwrap(),
+            "+1.0e+00  2.00 +3"
+        );
         let tensor = Tensor::new(vec![1.234, 5.678], vec![1, 2]).expect("tensor");
         let fmt = Value::String("%.2f".to_string().into());
         let out = num2str_builtin(Value::Tensor(tensor), vec![fmt]).expect("num2str");

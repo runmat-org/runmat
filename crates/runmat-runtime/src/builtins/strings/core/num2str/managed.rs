@@ -229,7 +229,7 @@ pub(super) async fn format_managed(
             let (first, second) = text_bytes.as_mut_slice().split_at_mut(CELL_TEXT_CAPACITY);
             let mut output = FormatBuffer::new(first);
             let mut secondary = FormatBuffer::new(second);
-            write_managed_cell(real, imag, options, &mut output, &mut secondary)
+            write_managed_cell(real, imag, options.column(col), &mut output, &mut secondary)
                 .map_err(|_| num2str_error(&NUM2STR_ERROR_INTERNAL))?;
             fractional |= imag.is_none()
                 && scalar_as_real(real).is_some_and(|x| x.is_finite() && x.fract() != 0.);
@@ -251,7 +251,7 @@ pub(super) async fn format_managed(
         .iter()
         .enumerate()
         .try_fold(0usize, |width, (col, &cell)| {
-            width.checked_add(cell)?.checked_add(usize::from(col > 0))
+            width.checked_add(cell)?.checked_add(options.gap(col, 1))
         })
         .ok_or_else(|| num2str_error(&NUM2STR_ERROR_INTERNAL))?;
     let output_len = rows
@@ -286,7 +286,7 @@ pub(super) async fn format_managed(
         .map_err(|cause| num2str_allocation_error(runtime, HostAllocationError::Numeric(cause)))?;
     for row in 0..rows {
         for (col, &cell_width) in widths.as_slice().iter().enumerate() {
-            if col > 0 {
+            for _ in 0..options.gap(col, 1) {
                 builder
                     .try_push(Utf16CodeUnit::from_raw(u16::from(b' ')))
                     .map_err(|_| num2str_error(&NUM2STR_ERROR_INTERNAL))?;
@@ -297,7 +297,7 @@ pub(super) async fn format_managed(
             let (first, second) = text_bytes.as_mut_slice().split_at_mut(CELL_TEXT_CAPACITY);
             let mut output = FormatBuffer::new(first);
             let mut secondary = FormatBuffer::new(second);
-            write_managed_cell(real, imag, options, &mut output, &mut secondary)
+            write_managed_cell(real, imag, options.column(col), &mut output, &mut secondary)
                 .map_err(|_| num2str_error(&NUM2STR_ERROR_INTERNAL))?;
             let text = output.as_str();
             let width = formatted_width(text, options.decimal);
