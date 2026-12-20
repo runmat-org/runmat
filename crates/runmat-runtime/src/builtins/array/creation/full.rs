@@ -118,7 +118,7 @@ async fn full_builtin(value: Value) -> BuiltinResult<Value> {
     }
 }
 
-fn full_from_sparse(sparse: SparseTensor) -> BuiltinResult<Value> {
+pub(crate) fn full_from_sparse(sparse: SparseTensor) -> BuiltinResult<Value> {
     if sparse.is_logical() {
         return sparse
             .to_dense_logical()

@@ -11,10 +11,40 @@ pub(super) fn evaluate(operation: LogarithmOperation, value: Value) -> BuiltinRe
             Ok(Value::Complex(real, imag))
         }
         Value::ComplexTensor(tensor) => evaluate_complex(operation, tensor),
-        Value::SparseTensor(_) => Err(super::errors::invalid(
-            operation,
-            "sparse input is not currently supported",
-        )),
+        Value::SparseTensor(matrix) => {
+            let runtime = crate::context::legacy::active();
+            crate::context::host_allocation::require_unbounded_workspace(
+                runtime.as_ref(),
+                operation.name(),
+                "sparse logarithms require host workspace",
+            )?;
+            if operation == LogarithmOperation::OnePlus {
+                return crate::builtins::common::elementwise::sparse::map_stored(
+                    &matrix,
+                    |r, j, complex, single| {
+                        let promote = complex || r < operation.real_boundary();
+                        if single {
+                            let (x, y) = if promote {
+                                operation.complex_f32(r as f32, j as f32)
+                            } else {
+                                (operation.real_f32(r as f32), 0.)
+                            };
+                            (f64::from(x), f64::from(y))
+                        } else if promote {
+                            operation.complex_f64(r, j)
+                        } else {
+                            (operation.real_f64(r), 0.)
+                        }
+                    },
+                )
+                .map_err(|e| super::errors::internal(operation, e));
+            }
+            // log(0) is -Inf, so all implicit coordinates need storage.
+            evaluate(
+                operation,
+                crate::builtins::array::creation::full::full_from_sparse(matrix)?,
+            )
+        }
         Value::CharArray(chars) => evaluate_characters(operation, chars),
         Value::String(_) | Value::StringArray(_) => {
             Err(super::errors::invalid(operation, "expected numeric input"))

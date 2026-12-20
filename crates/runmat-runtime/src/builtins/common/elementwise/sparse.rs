@@ -35,3 +35,67 @@ pub(crate) fn predicate(
     }
     SparseTensor::new_logical(rows, cols, ptrs, indices).map(Value::SparseTensor)
 }
+
+/// Transform stored entries for functions with f(0) = 0. Drop zeros
+/// after rounding to the output precision, including underflow to zero.
+pub(crate) fn map_stored(
+    matrix: &SparseTensor,
+    op: impl Fn(f64, f64, bool, bool) -> (f64, f64),
+) -> Result<Value, String> {
+    let single = matrix.numeric_dtype() == Some(runmat_value::NumericDType::F32);
+    let mut complex = matrix.is_complex();
+    let mut ptrs = vec![0];
+    let mut indices = Vec::new();
+    let mut data = Vec::new();
+    for col in 0..matrix.cols {
+        for i in matrix.col_ptrs[col]..matrix.col_ptrs[col + 1] {
+            let (r, j) = if let Some(z) = matrix.complex_value_at(i) {
+                (z.0, z.1)
+            } else {
+                (
+                    matrix
+                        .numeric_value_at(i)
+                        .ok_or("invalid sparse numeric storage")?
+                        .materialize_f64(),
+                    0.,
+                )
+            };
+            let (r, j) = op(r, j, matrix.is_complex(), single);
+            let (r, j) = if single {
+                (f64::from(r as f32), f64::from(j as f32))
+            } else {
+                (r, j)
+            };
+            complex |= j != 0.;
+            if r != 0. || j != 0. {
+                indices.push(matrix.row_indices[i]);
+                data.push((r, j));
+            }
+        }
+        ptrs.push(indices.len());
+    }
+    let (m, n) = (matrix.rows, matrix.cols);
+    match (complex, single) {
+        (true, true) => SparseTensor::new_complex_f32(
+            m,
+            n,
+            ptrs,
+            indices,
+            data.into_iter()
+                .map(|(r, j)| (r as f32, j as f32))
+                .collect(),
+        ),
+        (true, false) => SparseTensor::new_complex(m, n, ptrs, indices, data),
+        (false, true) => SparseTensor::new_f32(
+            m,
+            n,
+            ptrs,
+            indices,
+            data.into_iter().map(|z| z.0 as f32).collect(),
+        ),
+        (false, false) => {
+            SparseTensor::new(m, n, ptrs, indices, data.into_iter().map(|z| z.0).collect())
+        }
+    }
+    .map(Value::SparseTensor)
+}

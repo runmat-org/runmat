@@ -112,12 +112,10 @@ fn logical_character_sparse_and_table_contracts_are_distinct() {
     ));
 
     let sparse = SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![1.0]).expect("sparse");
-    assert_eq!(
-        call(Value::SparseTensor(sparse))
-            .expect_err("sparse input must fail")
-            .identifier(),
-        LOG1P_ERROR_INVALID_INPUT.identifier
-    );
+    let Value::SparseTensor(result) = call(Value::SparseTensor(sparse)).unwrap() else {
+        panic!("expected sparse result")
+    };
+    assert_eq!(result.materialize_real_f64().unwrap(), vec![1.0f64.ln_1p()]);
 
     let table = crate::builtins::table::table_from_columns(
         vec!["X".into()],

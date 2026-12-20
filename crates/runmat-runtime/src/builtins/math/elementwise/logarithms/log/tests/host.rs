@@ -8,6 +8,11 @@ use runmat_value::{
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn log_preserves_rank_zero_scalar_and_rank_one_positive_real_geometry() {
+    let sparse = runmat_value::SparseTensor::new(2, 1, vec![0, 1], vec![1], vec![1.]).unwrap();
+    let Value::Tensor(result) = call(Value::SparseTensor(sparse)).unwrap() else {
+        panic!("expected full result")
+    };
+    assert_eq!(result.materialize_f64(), vec![f64::NEG_INFINITY, 0.]);
     let scalar = call(Value::Tensor(
         Tensor::new(vec![1.0], Vec::new()).expect("rank-zero input"),
     ))

@@ -98,6 +98,15 @@ fn sqrt_logical_array_inputs() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn sqrt_tensor_with_negatives() {
+    let sparse =
+        runmat_value::SparseTensor::new(3, 1, vec![0, 2], vec![0, 2], vec![-1., 4.]).unwrap();
+    let Value::SparseTensor(result) = sqrt_builtin(Value::SparseTensor(sparse)).unwrap() else {
+        panic!("expected sparse output")
+    };
+    assert_eq!(
+        result.materialize_complex_f64().unwrap(),
+        vec![(0., 1.), (2., 0.)]
+    );
     let tensor = Tensor::new(vec![-1.0, 4.0], vec![1, 2]).unwrap();
     let result = sqrt_builtin(Value::Tensor(tensor)).expect("sqrt");
     match result {

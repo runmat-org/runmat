@@ -149,6 +149,35 @@ async fn round_builtin(
         ));
     }
     crate::builtins::common::validation::reject_typed_complex_integer(&value, BUILTIN_NAME)?;
+    if let Value::SparseTensor(matrix) = &value {
+        if matrix.integer_storage().is_some() {
+            if strategy != RoundStrategy::Integer {
+                return Err(builtin_error_with_detail(
+                    &ROUND_ERROR_INVALID_INPUT,
+                    "integer inputs support only the round(X) form",
+                ));
+            }
+            return super::unary::root_output(value);
+        }
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            "sparse rounding requires host workspace",
+        )?;
+        let result =
+            crate::builtins::common::elementwise::sparse::map_stored(matrix, |r, j, _, single| {
+                let round = |x: f64| {
+                    if single {
+                        f64::from(round_scalar_f32(x as f32, strategy))
+                    } else {
+                        round_scalar(x, strategy)
+                    }
+                };
+                (round(r), round(j))
+            })
+            .map_err(|e| builtin_error_with_detail(&ROUND_ERROR_INVALID_INPUT, e))?;
+        return super::unary::root_output(result);
+    }
     if matches!(strategy, RoundStrategy::Directed(..)) {
         return round_value(value, strategy).await;
     }
@@ -652,6 +681,20 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn round_scalar_defaults() {
+        let sparse =
+            runmat_value::SparseTensor::new_f32(3, 1, vec![0, 2], vec![0, 2], vec![-0.1, 1.5])
+                .unwrap();
+        let Value::SparseTensor(result) =
+            round_builtin(Value::SparseTensor(sparse), vec![]).unwrap()
+        else {
+            panic!("expected sparse output")
+        };
+        assert_eq!(result.nnz(), 1);
+        assert_eq!(result.row_indices[0], 2);
+        assert_eq!(
+            result.numeric_dtype(),
+            Some(runmat_value::NumericDType::F32)
+        );
         let result = round_builtin(Value::Num(1.7), Vec::new()).expect("round");
         match result {
             Value::Num(v) => assert_eq!(v, 2.0),
