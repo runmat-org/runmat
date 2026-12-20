@@ -209,6 +209,10 @@ fn double_complex_tensor_reads_typed_integer_storage_and_clears_class() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn double_sparse_tensor_preserves_sparsity_and_converts_storage() {
+    let z = SparseTensor::new_complex(1, 2, vec![0, 1, 2], vec![0, 0], vec![(1., 0.), (0., 2.)])
+        .unwrap();
+    let value = Value::SparseTensor(z);
+    assert_eq!(double_builtin(value.clone(), Vec::new()).unwrap(), value);
     let sparse = SparseTensor::new_f32(3, 2, vec![0, 1, 2], vec![1, 2], vec![4.0, -1.0]).unwrap();
     let result = double_builtin(Value::SparseTensor(sparse), Vec::new()).expect("double");
     let Value::SparseTensor(output) = result else {

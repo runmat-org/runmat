@@ -170,6 +170,18 @@ fn nnz_no_attempt_is_typed_and_unsupported_text_cannot_authorize_replay() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn nnz_sparse_ignores_explicit_stored_zeros() {
+    let complex = SparseTensor::new_complex(
+        2,
+        2,
+        vec![0, 2, 3],
+        vec![0, 1, 1],
+        vec![(0., 0.), (0., 2.), (f64::NAN, 0.)],
+    )
+    .unwrap();
+    assert_eq!(
+        nnz_host_value(Value::SparseTensor(complex), None).unwrap(),
+        Value::Num(2.)
+    );
     let sparse = SparseTensor::new(
         3,
         2,
