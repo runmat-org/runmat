@@ -2473,8 +2473,44 @@ fn sparse_from_parsed_triplets(
     }
 
     match values {
-        TripletValues::F64(values) => sparse_from_float_triplets(rows, cols, coordinates, values),
-        TripletValues::F32(values) => sparse_from_f32_triplets(rows, cols, coordinates, values),
+        TripletValues::F64(values) => floating_triplets(
+            rows,
+            cols,
+            coordinates,
+            values,
+            |a, b| *a += b,
+            SparseTensor::new,
+        ),
+        TripletValues::C64(values) => floating_triplets(
+            rows,
+            cols,
+            coordinates,
+            values,
+            |a, b| {
+                a.0 += b.0;
+                a.1 += b.1;
+            },
+            SparseTensor::new_complex,
+        ),
+        TripletValues::F32(values) => floating_triplets(
+            rows,
+            cols,
+            coordinates,
+            values,
+            |a, b| *a += b,
+            SparseTensor::new_f32,
+        ),
+        TripletValues::C32(values) => floating_triplets(
+            rows,
+            cols,
+            coordinates,
+            values,
+            |a, b| {
+                a.0 += b.0;
+                a.1 += b.1;
+            },
+            SparseTensor::new_complex_f32,
+        ),
         TripletValues::Logical(values) => {
             sparse_from_logical_triplets(rows, cols, coordinates, values)
         }
@@ -2522,6 +2558,8 @@ fn integer_subscript_class(value: &Value) -> Option<runmat_types::IntegerClass> 
 }
 
 enum TripletValues {
+    C32(Vec<(f32, f32)>),
+    C64(Vec<(f64, f64)>),
     F64(Vec<f64>),
     F32(Vec<f32>),
     Logical(Vec<u8>),
@@ -2532,6 +2570,8 @@ impl TripletValues {
     fn len(&self) -> usize {
         match self {
             Self::F64(values) => values.len(),
+            Self::C32(values) => values.len(),
+            Self::C64(values) => values.len(),
             Self::F32(values) => values.len(),
             Self::Logical(values) => values.len(),
             Self::Integer(values) => values.len(),
@@ -2544,6 +2584,8 @@ impl TripletValues {
         }
         match self {
             Self::F64(values) => Ok(Self::F64(vec![values[0]; len])),
+            Self::C32(values) => Ok(Self::C32(vec![values[0]; len])),
+            Self::C64(values) => Ok(Self::C64(vec![values[0]; len])),
             Self::F32(values) => Ok(Self::F32(vec![values[0]; len])),
             Self::Logical(values) => Ok(Self::Logical(vec![values[0]; len])),
             Self::Integer(storage) => {
@@ -2560,6 +2602,26 @@ impl TripletValues {
 
 fn triplet_values(value: &Value) -> BuiltinResult<TripletValues> {
     match value {
+        Value::Complex(r, i) => Ok(TripletValues::C64(vec![(*r, *i)])),
+        Value::ComplexTensor(t) => match t.complex_storage() {
+            ComplexStorage::F64(v) => Ok(TripletValues::C64(
+                v.iter().copied().map(Into::into).collect(),
+            )),
+            ComplexStorage::F32(v) => Ok(TripletValues::C32(
+                v.iter().copied().map(Into::into).collect(),
+            )),
+            ComplexStorage::Integer(_) => Err(sparse_error(
+                &SPARSE_ERROR_INVALID_INPUT,
+                "sparse: complex integer values are unsupported",
+            )),
+        },
+        Value::SparseTensor(t) if t.is_complex() => {
+            check_triplet_size(t, "v")?;
+            let dense = t
+                .to_dense_complex()
+                .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sparse: {err}")))?;
+            triplet_values(&Value::ComplexTensor(dense))
+        }
         Value::Bool(value) => Ok(TripletValues::Logical(vec![u8::from(*value)])),
         Value::LogicalArray(values) => Ok(TripletValues::Logical(values.data.to_vec())),
         Value::SparseTensor(sparse) if sparse.is_logical() => sparse
@@ -2640,84 +2702,40 @@ fn sparse_from_logical_triplets(
         .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sparse: {err}")))
 }
 
-fn sparse_from_float_triplets(
+// Coordinates have already been checked against the requested shape. Sum
+// duplicates in input order, then discard entries that cancelled exactly.
+fn floating_triplets<T: Default + PartialEq>(
     rows: usize,
     cols: usize,
     coordinates: Vec<(usize, usize)>,
-    values: Vec<f64>,
+    values: Vec<T>,
+    add: impl Fn(&mut T, T),
+    build: impl FnOnce(usize, usize, Vec<usize>, Vec<usize>, Vec<T>) -> Result<SparseTensor, String>,
 ) -> BuiltinResult<SparseTensor> {
-    let mut entries: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    let mut entries = BTreeMap::new();
     for (coordinate, value) in coordinates.into_iter().zip(values) {
-        if is_stored_value(value) {
-            let entry = entries.entry(coordinate).or_insert(0.0);
-            *entry += value;
+        if value != T::default() {
+            add(entries.entry(coordinate).or_default(), value);
         }
     }
-
-    let mut col_ptrs = Vec::with_capacity(cols.saturating_add(1));
-    let mut row_indices = Vec::new();
-    let mut values = Vec::new();
-    col_ptrs.push(0);
-    for col in 0..cols {
-        for (&(entry_col, row), value) in entries.range((col, 0)..=(col, usize::MAX)) {
-            if entry_col != col {
-                break;
-            }
-            if row >= rows {
-                return Err(sparse_error(
-                    &SPARSE_ERROR_INVALID_INDEX,
-                    "sparse: row index exceeds matrix dimensions",
-                ));
-            }
-            if is_stored_value(*value) {
-                row_indices.push(row);
-                values.push(*value);
-            }
-        }
-        col_ptrs.push(values.len());
-    }
-
-    SparseTensor::new(rows, cols, col_ptrs, row_indices, values)
-        .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sparse: {err}")))
-}
-
-fn sparse_from_f32_triplets(
-    rows: usize,
-    cols: usize,
-    coordinates: Vec<(usize, usize)>,
-    values: Vec<f32>,
-) -> BuiltinResult<SparseTensor> {
-    let mut entries: BTreeMap<(usize, usize), f32> = BTreeMap::new();
-    for (coordinate, value) in coordinates.into_iter().zip(values) {
-        if value != 0.0 {
-            *entries.entry(coordinate).or_insert(0.0) += value;
+    let mut pointers = Vec::new();
+    let count = cols
+        .checked_add(1)
+        .ok_or_else(|| sparse_error(&SPARSE_ERROR_INVALID_INPUT, "sparse: too many columns"))?;
+    pointers
+        .try_reserve_exact(count)
+        .map_err(|e| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sparse: {e}")))?;
+    let mut indices = Vec::new();
+    let mut data = Vec::new();
+    for ((col, row), value) in entries {
+        if value != T::default() {
+            pointers.resize(col + 1, data.len());
+            indices.push(row);
+            data.push(value);
         }
     }
-
-    let mut col_ptrs = Vec::with_capacity(cols.saturating_add(1));
-    let mut row_indices = Vec::new();
-    let mut values = Vec::new();
-    col_ptrs.push(0);
-    for col in 0..cols {
-        for (&(entry_col, row), value) in entries.range((col, 0)..=(col, usize::MAX)) {
-            if entry_col != col {
-                break;
-            }
-            if row >= rows {
-                return Err(sparse_error(
-                    &SPARSE_ERROR_INVALID_INDEX,
-                    "sparse: row index exceeds matrix dimensions",
-                ));
-            }
-            if *value != 0.0 {
-                row_indices.push(row);
-                values.push(*value);
-            }
-        }
-        col_ptrs.push(values.len());
-    }
-
-    SparseTensor::new_f32(rows, cols, col_ptrs, row_indices, values)
+    pointers.resize(count, data.len());
+    build(rows, cols, pointers, indices, data)
         .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sparse: {err}")))
 }
 
@@ -2849,7 +2867,7 @@ fn triplet_subscripts(value: &Value, name: &str) -> BuiltinResult<Vec<usize>> {
     }
 }
 
-fn dense_typed_triplet_sparse(sparse: &SparseTensor, name: &str) -> BuiltinResult<Tensor> {
+fn check_triplet_size(sparse: &SparseTensor, name: &str) -> BuiltinResult<()> {
     let total_elements = sparse.rows.checked_mul(sparse.cols).ok_or_else(|| {
         sparse_error(
             &SPARSE_ERROR_INVALID_INPUT,
@@ -2868,6 +2886,10 @@ fn dense_typed_triplet_sparse(sparse: &SparseTensor, name: &str) -> BuiltinResul
             ),
         ));
     }
+    Ok(())
+}
+fn dense_typed_triplet_sparse(sparse: &SparseTensor, name: &str) -> BuiltinResult<Tensor> {
+    check_triplet_size(sparse, name)?;
     sparse
         .to_dense()
         .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sparse: {err}")))
@@ -3571,6 +3593,18 @@ pub(crate) mod tests {
         let i = Tensor::new(vec![1.0, 2.0, 1.0, 2.0], vec![4, 1]).unwrap();
         let j = Tensor::new(vec![1.0, 1.0, 1.0, 3.0], vec![4, 1]).unwrap();
         let v = Tensor::new(vec![2.0, 0.0, 5.0, 9.0], vec![4, 1]).unwrap();
+        let z =
+            ComplexTensor::new(vec![(0., 2.), (0., 0.), (0., -2.), (1., 3.)], vec![4, 1]).unwrap();
+        let complex = expect_sparse(
+            sparse_builtin(vec![
+                Value::Tensor(i.clone()),
+                Value::Tensor(j.clone()),
+                Value::ComplexTensor(z),
+            ])
+            .unwrap(),
+        );
+        assert_eq!(complex.col_ptrs, vec![0, 0, 0, 1]);
+        assert_eq!(complex.materialize_complex_f64().unwrap(), vec![(1., 3.)]);
         let sparse = expect_sparse(
             sparse_builtin(vec![
                 Value::Tensor(i),
