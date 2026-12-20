@@ -440,10 +440,10 @@ impl AxesStoredProperty {
                 "YTickLabelFormat",
             )?)),
             Self::XTickLabelRotation => {
-                Number(tick_angle_from_value(value, NAME, "XTickLabelRotation")?)
+                Number(finite_angle_from_value(value, NAME, "XTickLabelRotation")?)
             }
             Self::YTickLabelRotation => {
-                Number(tick_angle_from_value(value, NAME, "YTickLabelRotation")?)
+                Number(finite_angle_from_value(value, NAME, "YTickLabelRotation")?)
             }
             Self::TickLabelInterpreter => {
                 Text(Cow::Owned(tick_label_interpreter_from_value(value, NAME)?))
