@@ -103,14 +103,22 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
 
-    if request.arguments.len() != 3 {
+    let tell = entry.identity.name == "ftell";
+    let expected = if tell { 1 } else { 3 };
+    if tell && request.arguments.len() != 1 {
+        result.diagnostics.push(argument_error(
+            "RM-CATALOG-FTELL-ARITY",
+            "ftell requires one file identifier",
+            0,
+        ));
+    } else if !tell && request.arguments.len() != 3 {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-FSEEK-ARITY",
             "fseek requires a file identifier, offset and origin",
             0,
         ));
     }
-    for (pos, arg) in request.arguments.iter().take(3).enumerate() {
+    for (pos, arg) in request.arguments.iter().take(expected).enumerate() {
         let invalid = match &arg.kind {
             ValueKindFact::Unknown => false,
             ValueKindFact::Character if pos == 2 => false,
@@ -124,8 +132,16 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         };
         if invalid {
             result.diagnostics.push(argument_error(
-                "RM-CATALOG-FSEEK-INPUT",
-                "Expected a real scalar or a text origin",
+                if tell {
+                    "RM-CATALOG-FTELL-INPUT"
+                } else {
+                    "RM-CATALOG-FSEEK-INPUT"
+                },
+                if tell {
+                    "Expected a scalar double file identifier"
+                } else {
+                    "Expected a real scalar or a text origin"
+                },
                 pos,
             ));
         }
@@ -163,4 +179,70 @@ const DOCUMENTATION:BuiltinDocumentation=BuiltinDocumentation{
     },
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Stable),
+};
+
+pub const FTELL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "ftell" },
+    contract: BuiltinContractDeclaration {
+        effects: &[
+            EffectKind::EnvironmentRead,
+            EffectKind::FilesystemRead,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+        ..FSEEK_CATALOG_ENTRY.contract
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "position = ftell(fileID)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "fileID",
+                ty: BuiltinParamType::NumericScalar,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Open file identifier.",
+            }],
+            outputs: &[BuiltinParamDescriptor {
+                name: "position",
+                ty: BuiltinParamType::NumericScalar,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Byte offset from the beginning, or -1 if unavailable.",
+            }],
+        }],
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.FTELL.INVALID_INPUT",
+            identifier: Some("RunMat:ftell:InvalidInput"),
+            when: "Invalid or closed file identifier.",
+            message: "ftell: expected an open file identifier",
+        }],
+        ..FSEEK_DESCRIPTOR
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("ftell"),
+        slug: Some("ftell"),
+        summary: "Read the byte position of an open file.",
+        description: "Offsets start at zero. A stream without a position returns -1.",
+        sections: &[BuiltinDocumentationSection {
+            heading: "Position",
+            paragraphs: &["Use fseek with 'bof' to return to this position."],
+        }],
+        keywords: &["file", "position", "offset"],
+        related: &["fopen", "fseek", "frewind", "feof", "fread"],
+        examples: &[BuiltinExample {
+            id: "binary-position",
+            title: "Read four bytes and check the position",
+            program: concat!(
+                "fid = fopen('payload.bin','rb');\n",
+                "first = fread(fid,4,'uint8');\n",
+                "position = ftell(fid);\nfclose(fid);"
+            ),
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(position == 4);",
+            },
+            ..DOCUMENTATION.examples[0]
+        }],
+        ..DOCUMENTATION
+    },
+    ..FSEEK_CATALOG_ENTRY
 };

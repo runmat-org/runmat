@@ -84,3 +84,41 @@ pub(super) async fn evaluate(
     }
     Ok(Value::Num(if moved { 0.0 } else { -1.0 }))
 }
+
+#[runtime_builtin(
+    name = "ftell",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::filetext::fseek"
+)]
+async fn ftell_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    fid: Value,
+) -> crate::BuiltinResult<Value> {
+    position(runtime.as_ref(), &fid).await
+}
+
+pub(super) async fn position(
+    runtime: Option<&crate::context::RuntimeContext>,
+    fid: &Value,
+) -> BuiltinResult<Value> {
+    let invalid = || {
+        build_runtime_error("ftell: expected an open file identifier")
+            .with_builtin("ftell")
+            .with_identifier("RunMat:ftell:InvalidInput")
+            .build()
+    };
+    let fid = integer(fid)
+        .ok()
+        .and_then(|id| i32::try_from(id).ok())
+        .ok_or_else(invalid)?;
+    if (0..=2).contains(&fid) {
+        return Ok(Value::Num(-1.0));
+    }
+    cooperation::checkpoint(runtime, "ftell").await?;
+    let mut operation = registry::acquire_file_in(fid, runtime).map_err(|_| invalid())?;
+    operation.check_authority(runtime).map_err(|_| invalid())?;
+    let result = operation.file_mut().stream_position();
+    operation.check_authority(runtime).map_err(|_| invalid())?;
+    Ok(Value::Num(result.map_or(-1.0, |n| n as f64)))
+}

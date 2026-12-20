@@ -66,5 +66,6 @@ pub const FREWIND_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &FREWIND_CATALOG_ENTRY,
     &FSEEK_CATALOG_ENTRY,
+    &fseek::FTELL_CATALOG_ENTRY,
     &FSCANF_CATALOG_ENTRY,
 ];
