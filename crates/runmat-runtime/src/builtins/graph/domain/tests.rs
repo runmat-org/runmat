@@ -1450,7 +1450,29 @@ fn graph_table_attributes_follow_parallel_edges_and_reordered_nodes() {
             .len(),
         3
     );
-    let graph = block_on(graph_builtin(builtin_arguments(vec![edges, nodes]))).unwrap();
+    let original = block_on(graph_builtin(builtin_arguments(vec![edges, nodes]))).unwrap();
+    let compare = |other: Value, args: Vec<Value>| {
+        block_on(super::isomorphism::isisomorphic_builtin(
+            None,
+            original.clone(),
+            other,
+            builtin_arguments(args),
+        ))
+        .unwrap()
+    };
+    assert_eq!(
+        compare(
+            graph,
+            vec![
+                Value::from("NodeVariables"),
+                Value::from("Score"),
+                Value::from("EdgeVariables"),
+                Value::from("Tag")
+            ]
+        ),
+        Value::Bool(true)
+    );
+    let graph = original;
     let graph = block_on(super::entrypoints::subgraph_builtin(
         graph,
         numeric(vec![2., 1.], 2, 1),

@@ -56,8 +56,11 @@ mod admission;
 mod class_registry;
 mod construction;
 mod cycles;
+mod isomorphism;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use cycles::__runmat_wasm_register_builtin_allcycles_builtin;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use isomorphism::__runmat_wasm_register_builtin_isisomorphic_builtin;
 mod entrypoints;
 mod nearest;
 mod parsing;

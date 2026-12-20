@@ -17,6 +17,7 @@ pub(crate) use self::domain::{
     __runmat_wasm_register_builtin_graph_builtin_context,
     __runmat_wasm_register_builtin_incidence_builtin,
     __runmat_wasm_register_builtin_indegree_builtin, __runmat_wasm_register_builtin_isdag_builtin,
+    __runmat_wasm_register_builtin_isisomorphic_builtin,
     __runmat_wasm_register_builtin_nearest_builtin,
     __runmat_wasm_register_builtin_neighbors_builtin,
     __runmat_wasm_register_builtin_numedges_builtin,

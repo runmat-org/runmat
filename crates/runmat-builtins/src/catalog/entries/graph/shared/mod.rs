@@ -28,6 +28,7 @@ mod facts;
 pub(crate) use facts::{
     adjacency_argument, arity, constructor_arguments, double_fact, graph_object_fact,
     graph_operand, node_list_fact, node_list_selector, node_selector, parent_vector,
+    possibly_graph_object,
 };
 mod integer;
 pub use integer::{

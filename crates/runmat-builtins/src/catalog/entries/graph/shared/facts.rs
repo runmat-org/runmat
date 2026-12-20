@@ -232,7 +232,7 @@ fn possibly_vector_shape(shape: &ShapeFact) -> bool {
             || dims[1].is_none())
 }
 
-fn possibly_graph_object(value: &ValueFact, directed_only: bool) -> bool {
+pub(crate) fn possibly_graph_object(value: &ValueFact, directed_only: bool) -> bool {
     if value.shape.element_count().is_some_and(|count| count != 1)
         || matches!(value.residency, ResidencyFact::Remote { .. })
     {
