@@ -285,9 +285,10 @@ impl JavaAdapter {
             (JavaOutput::Value, JavaLaneResult::Value(value)) => {
                 self.root_single(self.value_from_java(value)?)
             }
-            (JavaOutput::Assigned(reference), JavaLaneResult::Empty) => {
-                self.root_single(Value::Foreign(reference))
-            }
+            (
+                JavaOutput::Assigned(reference),
+                JavaLaneResult::Empty | JavaLaneResult::Value(JavaValue::Null),
+            ) => self.root_single(Value::Foreign(reference)),
             (JavaOutput::Empty, JavaLaneResult::Empty) => {
                 crate::execution::RootedValueSequence::new(runmat_value::ValueSequence::empty())
                     .map_err(|error| error.into_runtime_error())

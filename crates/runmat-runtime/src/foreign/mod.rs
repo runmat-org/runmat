@@ -37,7 +37,11 @@ pub(crate) fn dotted_member_role(
     member: &str,
 ) -> ForeignDottedMemberRole {
     #[cfg(not(target_arch = "wasm32"))]
-    if native_ffi::declared_pointer_method(&reference.type_identity, member).is_some() {
+    // Java resolves a parenthesized member as a method, even when a
+    // public field has the same name. Bare member reads still use get_member.
+    if reference.type_identity.family == runmat_java::JAVA_ADAPTER_ID
+        || native_ffi::declared_pointer_method(&reference.type_identity, member).is_some()
+    {
         return ForeignDottedMemberRole::ReservedMethod;
     }
     #[cfg(target_arch = "wasm32")]

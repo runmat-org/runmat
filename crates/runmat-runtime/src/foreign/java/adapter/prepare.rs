@@ -83,6 +83,51 @@ impl JavaAdapter {
                 let handle = self.resolve_java_handle(&reference)?;
                 (JavaLaneCall::Get { handle, field }, JavaOutput::Value)
             }
+            "get_item" | "set_item" => {
+                let reference = rooted_foreign_argument(arguments.next())?;
+                let receiver = JavaValue::Object {
+                    handle: self.resolve_java_handle(&reference)?,
+                    class_name: reference.type_identity.name.clone(),
+                };
+                let index =
+                    rooted_java_dimension(arguments.next().ok_or_else(|| {
+                        invalid_conversion("Java array selection needs an index")
+                    })?)?
+                    .checked_sub(1)
+                    .and_then(|n| i32::try_from(n).ok())
+                    .ok_or_else(|| {
+                        invalid_conversion("Java array indices must be positive and fit a Java int")
+                    })?;
+                let mut values = vec![receiver, JavaValue::Int(index)];
+                let (method, output) = if call.symbol == "set_item" {
+                    let value = arguments.next().ok_or_else(|| {
+                        invalid_conversion("Java array assignment requires a value")
+                    })?;
+                    if arguments.next().is_some() {
+                        return Err(invalid_conversion(
+                            "Java array assignment requires one scalar index",
+                        ));
+                    }
+                    values.push(self.argument_to_java(context, value)?);
+                    ("set", JavaOutput::Assigned(reference))
+                } else {
+                    if arguments.next().is_some() {
+                        return Err(invalid_conversion(
+                            "Java array selection requires one scalar index",
+                        ));
+                    }
+                    ("get", JavaOutput::Value)
+                };
+                (
+                    JavaLaneCall::Static {
+                        class: "java.lang.reflect.Array".into(),
+                        method: method.into(),
+                        values,
+                        edt: false,
+                    },
+                    output,
+                )
+            }
             "set_member" => {
                 let reference = rooted_foreign_argument(arguments.next())?;
                 let field = rooted_string_argument(arguments.next(), "Java field")?;
