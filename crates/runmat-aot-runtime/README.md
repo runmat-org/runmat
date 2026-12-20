@@ -1,9 +1,25 @@
 # runmat-aot-runtime
 
-`runmat-aot-runtime` is the process-image host linked into a standalone RunMat program. It decodes and verifies bounded Native IR, function-registry, and resume-point payloads emitted from the canonical executable product, binds the linked `runmat_aot_entry`, and executes it through `runmat-native-executor` and `runmat-runtime` semantics.
+`runmat-aot-runtime` is the runtime host linked into every standalone executable that `runmat compile` produces. At startup it decodes and verifies the program's Native IR, function-registry and resume-point payloads, binds the linked `runmat_aot_entry` symbol, and runs the program through `runmat-native-executor` with the same `runmat-runtime` semantics as the `runmat` CLI.
 
-The crate is built as both an `rlib` for tests and a `staticlib` for distribution. The static archive is an internal build product embedded into the matching `runmat` executable; it is not a public SDK or a separately installed runtime. Target, ABI, catalog, archive, and linker compatibility are validated by the AOT orchestration layer before linking.
+This crate is part of RunMat's native compilation toolchain; most users want `runmat compile` in the `runmat` CLI instead. It is not a public SDK or a separately installed runtime, and its API is not stable for outside use.
 
-Native-specialized executables use the archive's ordinary runtime discovery. Closed-world executables instead reference the exact stable symbols derived from reachable catalog binding identities and install those bindings as an invocation-scoped authority, so nested builtin calls cannot fall back to the process-global registry. The linker extracts only referenced archive members and dead-strips unused sections. Runtime Native IR decoding retains its portable HIR/MIR operation schema, but parser/lowering/static-analysis, Core, object-emission, VM, and JIT code are not part of the closed-world process image.
+## How it is built and linked
 
-This crate does not compile source, lower MIR, emit objects, select reachability, discover a linker, or own a second builtin/value/runtime implementation. Its exported C boundary copies and validates every bounded linked payload before decoding and catches panics before they can unwind into the generated launcher.
+The crate builds as an `rlib` for tests and a `staticlib` for distribution. The static archive is embedded in the matching `runmat` executable. The `runmat-aot` orchestration layer checks target, ABI, catalog, archive and linker compatibility before linking.
+
+Native-specialized executables use the archive's ordinary runtime discovery. Closed-world executables reference the exact stable symbols derived from the reachable builtin catalog bindings and install those bindings for each invocation, so nested builtin calls cannot fall back to the process-global registry. The linker extracts only referenced archive members and dead-strips unused sections. Runtime Native IR decoding keeps its portable HIR/MIR operation schema, but the parser, lowering, static analysis, Core, object emission, VM and JIT are not part of a closed-world executable.
+
+This crate does not compile source, lower MIR, emit objects, select reachability, discover a linker, or carry a second builtin, value or runtime implementation. Its exported C boundary copies and validates every linked payload before decoding and catches panics before they can unwind into the generated launcher.
+
+## Part of RunMat
+
+RunMat runs MATLAB-syntax code on CPUs and GPUs and compiles it into standalone executables.
+
+- Product page: https://runmat.com/runtime/compile
+- Docs: https://runmat.com/docs/runtime/getting-started/cli#compile
+- Repository: https://github.com/runmat-org/runmat
+
+## License
+
+RunMat is source-available under the Business Source License 1.1 (each release converts to Apache 2.0 three years after its release date). See https://runmat.com/license.

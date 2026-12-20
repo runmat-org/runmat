@@ -1,11 +1,15 @@
 [package]
 name = "runmat-lsp"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
-description = "Language Server Protocol implementation for RunMat editors and tooling"
+description = "Language server for RunMat: MATLAB-syntax code, .fea studies and CAD and circuit design files"
 license-file = "../../LICENSE.md"
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-lsp"
+keywords = ["lsp", "matlab", "language-server", "editor", "runmat"]
+categories = ["development-tools", "text-editors"]
 
 [lib]
 name = "runmat_lsp"
@@ -32,9 +36,9 @@ runmat-lexer = { workspace = true }
 runmat-language = { workspace = true }
 # The design compilers: `.part`, `.assembly`, `.drawing`, `.circuit` and `.circuit.layout` diagnostics,
 # hover values and completion come from their front ends and regeneration.
-runmat-cad = { path = "../runmat-cad", version = "=0.7.4" }
-runmat-circuit = { path = "../runmat-circuit", version = "=0.7.4" }
-runmat-design-tools = { path = "../runmat-design-tools", version = "=0.7.4", default-features = false }
+runmat-cad = { path = "../runmat-cad", version = "=0.7.5" }
+runmat-circuit = { path = "../runmat-circuit", version = "=0.7.5" }
+runmat-design-tools = { path = "../runmat-design-tools", version = "=0.7.5", default-features = false }
 runmat-vm = { workspace = true }
 runmat-config = { workspace = true }
 runmat-package = { workspace = true }

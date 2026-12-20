@@ -1,12 +1,16 @@
 [package]
 name = "runmat-constraint"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "2D sketch and 3D mate constraint solver for RunMat CAD: rigid-cluster construction and DM decomposition, Newton/Levenberg-Marquardt and dog leg with exact AD Jacobians, NURBS and ellipses, limits, DOF and redundancy diagnosis"
-homepage = "https://runmat.com"
+description = "2D sketch and 3D mate constraint solver with exact AD Jacobians and DOF and redundancy diagnosis, used by CompileCAD"
+readme = "README.md"
+homepage = "https://compilecad.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-constraint"
+keywords = ["constraint-solver", "sketch", "cad", "geometry", "newton"]
+categories = ["mathematics", "science", "algorithms"]
 
 # Deliberately dependency-light: the solver carries its own small sparse LDLᵀ, minimum-degree
 # ordering and Givens row QR so the crate builds in seconds and stays deterministic. serde

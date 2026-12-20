@@ -1,4 +1,10 @@
-# User-owned OpenTelemetry export
+# runmat-logging
+
+`runmat-logging` sets up logging and tracing for RunMat hosts. It installs a `tracing` subscriber with a reloadable level filter, bridges `log` records into it, forwards runtime log records and trace events to host hooks, writes an optional log file, and exports traces and logs over OTLP to a collector the user chooses: HTTP/protobuf or gRPC on native hosts (`otlp` feature) and HTTP/protobuf through Fetch in browsers and workers (`browser-otlp` feature). The `runmat` CLI, the native execution runner and the WebAssembly SDK use it.
+
+This crate is part of the RunMat runtime; most users want the `runmat` CLI or the `runmat` npm package and set collector export through the `logging` settings instead. Its API is not stable for outside use.
+
+## OpenTelemetry export to your collector
 
 This facility sends runtime logs and traces to the user's collector. It is
 independent of RunMat product telemetry (`[telemetry]`): changing either switch
@@ -187,3 +193,15 @@ project bundles or run manifests. Organization-level collector administration is
 future work. With no administrator collector configured, remote workers export
 neither user logs nor user traces. The caller is responsible for supplying that
 policy at its worker startup boundary.
+
+## Part of RunMat
+
+RunMat runs MATLAB-syntax code on CPUs and GPUs, natively and in the browser.
+
+- Product page: https://runmat.com
+- Docs: https://runmat.com/docs/runtime/getting-started/config
+- Repository: https://github.com/runmat-org/runmat
+
+## License
+
+RunMat is source-available under the Business Source License 1.1 (each release converts to Apache 2.0 three years after its release date). See https://runmat.com/license.

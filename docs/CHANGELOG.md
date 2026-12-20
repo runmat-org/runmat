@@ -2,13 +2,15 @@
 
 _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
 
-## v0.7.5 - Unreleased
+## v0.7.5 - December 2026
 
-### Engineering Model Language (EML)
+### Products and documentation
 
 #### Changed
 
-* RunMat Model Language (RML) is now called Engineering Model Language (EML). The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
+* Math, CAD and simulation now have their own product names, descriptions and pages: [RunMat](https://runmat.com) for math and code, [CompileCAD](https://compilecad.com) for mechanical and electrical CAD, and [RunPhysics](https://runphysics.com) for simulation. The three share one runtime: the same matrix and GPU math layer, the same parallel and distributed execution, and the same sign-in, so a model, a script and a study work together in one project. The documentation is organized by product to match.
+* RunMat Model Language (RML) is now called Engineering Model Language (EML) in the documentation and the product. The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
+* Every published crate now has a README and crates.io metadata, and crates.io publication resumes with this release.
 
 ### STEP import
 
@@ -18,6 +20,7 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * Picking a body selects that one body, not every body in the file.
 * Importing some STEP assemblies into a part no longer crashes the app. An imported body now keeps exactly the faces its file gives it; same-surface faces are no longer merged, so face numbers in such imports can change.
 * A part finds its STEP file whatever the extension's letter case (`.STEP`, `.stp`) and from another folder (`../geometry/part.STEP`).
+* Importing a STEP file into a part names the part after the file, capitals included: importing into `Housing.part` writes `part Housing`. Before, the part name was lower-cased and the new part failed its own name check.
 
 ### Simulation
 
@@ -32,15 +35,15 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 
 #### Added
 
-* `fluid_volume` turns the cavity that solids enclose into a solid body for a flow study. Cap each opening with a `surface.planar` or `surface.fill` body; the feature keeps the space inside the caps and outside the solids, names each cap's face as a port (`port_A`, `port_B`, …) and the rest as the wetted walls. A leak names the uncapped opening, several cavities ask for a seed point, and a cap that misses its opening or cuts through a solid says where. **Simulate › Fluid volume** writes the feature, an output for the fluid body and the port and wall regions, and reports the volume. See [Fluid volumes](https://runmat.com/docs/mcad/part/features#fluid-volumes).
+* **Preview:** `fluid_volume` turns the cavity that solids enclose into a solid body for a flow study. Cap each opening with a `surface.planar` or `surface.fill` body; the feature keeps the space inside the caps and outside the solids, names each cap's face as a port (`port_A`, `port_B`, …) and the rest as the wetted walls. A leak names the uncapped opening, several cavities ask for a seed point, and a cap that misses its opening or cuts through a solid says where. **Simulate › Fluid volume** writes the feature, an output for the fluid body and the port and wall regions, and reports the volume. See [Fluid volumes](https://compilecad.com/docs/mcad/part/features#fluid-volumes). Steady flow studies on large assemblies are not ready in this release; they land in a following 0.7.x release.
 
 #### Fixed
 
-* A part with one output exports its body under the output's name, or its `label`, as [Regions and publish](https://runmat.com/docs/mcad/part/regions-and-publish) describes. A study selects the body by that name. Before, the body took the part's name.
+* A part with one output exports its body under the output's name, or its `label`, as [Regions and publish](https://compilecad.com/docs/mcad/part/regions-and-publish) describes. A study selects the body by that name. Before, the body took the part's name.
 
 ### Documentation
 
-* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. Temperature-dependent property tables are planned.
+* A new guide, [Run a study on a STEP file](https://runphysics.com/docs/simulation/guides/run-a-study-on-a-step-file), takes a STEP file from import to results: import it into a part (**Edit as part** in the STEP viewer, the agent's `design_import`, or an `import` feature), name the faces the study loads and supports, write the materials into your own `.module` with their source cited, then mesh, pick the physics, run and read the results. Its worked example builds the fluid volume for an internal flow study (**Preview:** steady flow studies on large assemblies land in a following 0.7.x release). Temperature-dependent property tables are planned.
 * A face that a STEP file leaves unnamed is named in a RunMat part that imports the file; the geometry pages no longer send you to another CAD program to name it.
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.
 

@@ -72,7 +72,7 @@ fn a_host_without_an_authority_publishes_within_this_machines_memory() {
     let machine = with_cap(None, super::super::publication_staging_budget).unwrap();
     assert!(machine > 0);
     assert!(
-        machine <= runmat_cpu_execution::machine_memory::available_memory_bytes().unwrap(),
+        machine < runmat_cpu_execution::machine_memory::admissible_memory_bytes().unwrap(),
         "{machine}"
     );
     // A host cap still lowers the machine's budget and never raises it.

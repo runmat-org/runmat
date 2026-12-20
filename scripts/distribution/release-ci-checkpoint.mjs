@@ -4,11 +4,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// 0.7.3: the full CI run dispatched on dev at the release commit (nallana, 2026-12-07).
-// A dispatched run skips the push-only cross builds and runtime-artifacts-ready;
-// the Release workflow builds the four native products itself.
-export const BASELINE = "aa3530f1830831554b3a0566dbfe020fd0b0ab6c";
-export const CI_RUN = 47817606522;
+// 0.7.5: the full CI run dispatched on main at the release commit (2026-12-16). A
+// dispatched run skips the push-only cross builds and runtime-artifacts-ready; the Release
+// workflow builds the four native products itself.
+export const BASELINE = "ba6e847eba0940c74b7fd89e03b849def997c596";
+export const CI_RUN = 49754737282;
 const REPOSITORY = "runmat-org/runmat";
 const COHORTS = ["authored-cli-physics", "driver-recovery-physics", "circuit-large-board-performance", "cad-airliner-drawing-memory"];
 const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-design-tools/Cargo.toml"]);
@@ -115,14 +115,22 @@ export function requiredJobs(ci, expectedGroups = 21) {
 // Push-only jobs a dispatched run reports as skipped; nothing else may be skipped.
 const PUSH_ONLY = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
 export const dispatchedJobs = jobs => jobs.filter(job => !(PUSH_ONLY.has(job.name) && job.conclusion === "skipped"));
-// One job of CI_RUN admitted as failed, with the reason (nallana, 2026-12-07). Apple's
-// linker aborted linking one debug test binary ("compact unwind compressed
-// function offset doesn't fit in 24 bits") on both attempts, so that batch's four
-// macOS test targets (loading, local_endpoints, m_values, malformed_child) did not
-// run. They passed on Linux and Windows in CI_RUN, and on macOS in run 47771566678
-// on 6dafd44230, whose difference touches no macOS code path. Every other job passed.
-export const ADMITTED_FAILURES = new Map([["macos-tests-tooling-distributed",
-  "macOS linker abort on one debug test binary; its four test targets passed on Linux and Windows here and on macOS in run 47771566678"]]);
+// Jobs of CI_RUN admitted as failed, with the reason (nallana, 2026-12-16: ship 0.7.5 with
+// these tracked as FEA-owned 0.7.6 items in design-coord/076/LANES.md). Each job failed only
+// the test named here; every other test in it passed (cargo test --no-fail-fast).
+const RESTART_TEST = "check_cli a_server_restart_mid_run_keeps_the_lease_and_meters_the_same_operations: " +
+  "the test Server's outage never started (closed_for None); the run itself succeeded; failing since integration/075 run 49071693611";
+export const ADMITTED_FAILURES = new Map([
+  ["linux-tests-tooling-distributed", RESTART_TEST],
+  ["macos-tests-tooling-distributed", RESTART_TEST],
+  ["windows-tests-tooling-distributed-third", RESTART_TEST],
+  ["windows-tests-tooling-distributed-fourth",
+    "analysis_process_conformance publication_chain.rs:763 durable analysis completion timeout (Windows only)"],
+  // CI runner fault, not product code (nallana, 2026-12-16: skip it, fix for 0.7.6).
+  ["windows-tests-geometry-analysis",
+    "stale runner-slot paths compiled into cached test binaries (pub2 paths on pub8: cannot find the path); " +
+    "the same tests passed on Linux and macOS in this run"],
+]);
 
 export function validateRun(run, allJobs, expected) {
   const jobs = dispatchedJobs(allJobs);
@@ -130,7 +138,7 @@ export function validateRun(run, allJobs, expected) {
   assert.equal(run.head_sha, BASELINE, "CI source does not match the qualified checkpoint");
   assert.equal(run.head_repository?.full_name, REPOSITORY, "CI ran on a different repository");
   assert.equal(run.event, "workflow_dispatch", "CI was not the full dispatched qualification");
-  assert.equal(run.head_branch, "dev", "CI was not the dev qualification");
+  assert.equal(run.head_branch, "main", "CI was not the main qualification");
   assert.equal(run.path, ".github/workflows/ci.yml", "Unexpected CI workflow");
   assert.equal(run.status, "completed", "CI is not finished");
   assert(run.conclusion === "success" || (run.conclusion === "failure" && jobs.some(job => ADMITTED_FAILURES.has(job.name)

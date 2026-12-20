@@ -1,12 +1,16 @@
 [package]
 name = "runmat-builtins"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "RunMat built-in functions and standard library components"
-homepage = "https://runmat.com"
+description = "Catalog of RunMat built-in functions: signatures, inference rules, placement and documentation"
+homepage = "https://runmat.com/math"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-builtins"
+keywords = ["matlab", "builtins", "runtime", "runmat"]
+categories = ["science", "mathematics"]
 
 [dependencies]
 inventory = { workspace = true }
@@ -21,7 +25,9 @@ runmat-types = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
-runmat-macros = { workspace = true }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-macros = { path = "../runmat-macros" }
 syn = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

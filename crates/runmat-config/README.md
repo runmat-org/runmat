@@ -1,4 +1,10 @@
-# Runtime settings and host integration
+# runmat-config
+
+`runmat-config` defines RunMat's typed runtime settings and loads them. It resolves the effective configuration from built-in defaults, the user settings file, the project manifest, an explicit `RUNMAT_CONFIG` file and environment variables, records which source set each field, and edits user settings files without losing comments or unknown fields. The same schema covers execution and JIT, memory, GPU acceleration, language compatibility, simulation artifacts, Python, Java and native interop, logging and collector export, and plotting. It also carries the project manifest (`runmat.toml`) types and the policy that cluster workers apply. The `runmat` CLI, the language server, the package tools and the WebAssembly SDK use it to load and edit settings.
+
+This crate is part of the RunMat runtime; most users want the `runmat` CLI (`runmat config show`, `runmat config user set`) or the `runmat` npm package instead. Its API is not stable for outside use.
+
+## Loading settings
 
 `ConfigLoader::load()` is the native local adapter. `load_with_options` returns
 `ResolvedRuntimeConfig { config, sources }`; `source("runtime.jit.enabled")`
@@ -202,3 +208,15 @@ typed settings and sources without starting a session;
 store. Shared application settings keep durable preference-version validation:
 settings-only documents hydrate empty preferences, but preference fields require
 an explicit supported version; null typed fields and old/future versions fail.
+
+## Part of RunMat
+
+RunMat runs MATLAB-syntax code on CPUs and GPUs. The same settings schema also holds the simulation (`fea`) artifact settings that RunPhysics studies use.
+
+- Product page: https://runmat.com
+- Docs: https://runmat.com/docs/runtime/getting-started/config
+- Repository: https://github.com/runmat-org/runmat
+
+## License
+
+RunMat is source-available under the Business Source License 1.1 (each release converts to Apache 2.0 three years after its release date). See https://runmat.com/license.

@@ -28,11 +28,11 @@
 <table>
 <tr>
 <td width="50%"><a href="https://runmat.com/math"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/home-assets/download/app-demo-light.webp"><img src="https://runmat.com/home-assets/download/app-demo-dark.webp" alt="A MATLAB-syntax script in RunMat plotting four drones mapping terrain beside each drone's position error"></picture></a><br><a href="https://runmat.com/math"><strong>Math</strong></a>: MATLAB-syntax code on CPUs and GPUs, with interactive 2D and 3D plots.</td>
-<td width="50%"><a href="https://runmat.com/cad"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/airliner-rivet-app/airliner-rivet-app-light.webp"><img src="https://runmat.com/design-assets/airliner-rivet-app/airliner-rivet-app-dark.webp" alt="An airliner assembly modeled in RunMat MCAD"></picture></a><br><a href="https://runmat.com/cad"><strong>MCAD</strong></a>: parametric parts, assemblies and drawings.</td>
+<td width="50%"><a href="https://compilecad.com"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/airliner-rivet-app/airliner-rivet-app-light.webp"><img src="https://runmat.com/design-assets/airliner-rivet-app/airliner-rivet-app-dark.webp" alt="An airliner assembly modeled in CompileCAD"></picture></a><br><a href="https://compilecad.com"><strong>MCAD</strong></a>: parametric parts, assemblies and drawings.</td>
 </tr>
 <tr>
-<td width="50%"><a href="https://runmat.com/pcb-design"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/daq-board-r4-app/daq-board-r4-app-light.webp"><img src="https://runmat.com/design-assets/daq-board-r4-app/daq-board-r4-app-dark.webp" alt="A data-acquisition circuit board laid out in RunMat ECAD"></picture></a><br><a href="https://runmat.com/pcb-design"><strong>ECAD</strong></a>: schematics, board layouts and circuit simulation.</td>
-<td width="50%"><a href="https://runmat.com/simulation"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-light.webp"><img src="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-dark.webp" alt="A bracket's von Mises stress result in RunMat"></picture></a><br><a href="https://runmat.com/simulation"><strong>Simulation</strong></a>: stress, heat, vibration and flow on your parts.</td>
+<td width="50%"><a href="https://compilecad.com/#electrical"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/daq-board-r4-app/daq-board-r4-app-light.webp"><img src="https://runmat.com/design-assets/daq-board-r4-app/daq-board-r4-app-dark.webp" alt="A data-acquisition circuit board laid out in CompileCAD"></picture></a><br><a href="https://compilecad.com/#electrical"><strong>ECAD</strong></a>: schematics, board layouts and circuit simulation.</td>
+<td width="50%"><a href="https://runphysics.com"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-light.webp"><img src="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-dark.webp" alt="A bracket's von Mises stress result in RunPhysics"></picture></a><br><a href="https://runphysics.com"><strong>Simulation</strong></a>: stress, heat, vibration and flow on your parts.</td>
 </tr>
 </table>
 
@@ -133,13 +133,13 @@ File functions read and write `s3://`, `gs://`, `wasbs://` and `runmat-server://
 
 Cloud projects open in RunMat Desktop, the browser and the CLI. Sign in with `runmat login`, pick a project with `runmat project select`, and `runmat remote run` runs a script locally against the project's files. The CLI also covers file history, snapshots you can restore, and git-style project sync. See [the command-line guide](https://runmat.com/docs/runtime/getting-started/cli).
 
-## CAD, PCB design and FEA simulation
+## CAD, PCB design and simulation
 
-Projects also hold engineering models as text files in [EML](https://runmat.com/docs/eml), and those files can call your MATLAB-syntax functions:
+Projects also hold engineering models as text files in [EML](https://runmat.com/docs/eml), and those files can call your MATLAB-syntax functions. The same runtime powers three products:
 
-- **[MCAD](https://runmat.com/cad):** parametric parts, assemblies and drawings (`.part`, `.assembly`, `.drawing`).
-- **[ECAD](https://runmat.com/pcb-design):** schematics, board layouts and circuit simulation (`.circuit`, `.circuit.layout`).
-- **[Simulation](https://runmat.com/simulation):** stress, heat, vibration and flow studies on your parts (`.fea`).
+- **[RunMat](https://runmat.com):** math and code: MATLAB-syntax scripts, functions, plots and tests (`.m`).
+- **[CompileCAD](https://compilecad.com):** parametric parts, assemblies and drawings (`.part`, `.assembly`, `.drawing`), and schematics, board layouts and circuit simulation (`.circuit`, `.circuit.layout`).
+- **[RunPhysics](https://runphysics.com):** stress, heat, vibration and flow studies on your parts (`.fea`).
 
 A part is a short text file:
 

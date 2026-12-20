@@ -1,21 +1,40 @@
 # runmat-native-codegen
 
-`runmat-native-codegen` owns RunMat's deterministic generic Native IR, its verifier, MIR lowering, ABI compatibility binding, liveness, and deterministic textual form. It consumes canonical MIR, `AnalysisStore`, executable manifests, shared facts/contracts, and the runtime-owned native ABI. It never performs private type or builtin inference.
+`runmat-native-codegen` turns RunMat programs into machine code. It defines RunMat's deterministic Native IR, lowers canonical MIR into it, verifies it, and emits relocatable object files with Cranelift. The JIT (`runmat-jit`) and ahead-of-time compilation (`runmat-aot`, used by `runmat compile`) both use it, and `runmat-aot-runtime` and `runmat-native-executor` read its verified IR at run time.
 
-The default `compiler` feature owns MIR-to-Native-IR lowering and Cranelift object production. Runtime consumers disable that feature and retain only the versioned Native IR schema, decoder, and verifier; consequently a linked standalone runtime does not carry Cranelift or compiler-only lowering code.
+This crate is part of RunMat's compiler; most users want the `runmat` CLI instead. Its API is not stable for outside use.
 
-Decoded IR must pass all four relevant checks: `NativeAssembly::verify` for structural invariants, `verify_against_manifest` for executable identity and requirements, `verify_against_analysis` for the exact admitted operation-contract projection, and `verify_against_mir` for independent construct, local, binding, and canonical-name completeness. The analysis check is meaningful only alongside the manifest check that owns the AnalysisStore component digest. Target-specific cache keys bind the complete executable key to the Native IR schema and runtime ABI/layout. Region boundaries bind live values and guards to exact SSA/frame state, while conditionally embedded short-circuit constructs remain explicitly inventoried.
+## Native IR and verification
 
-Cranelift lowering and relocatable object emission consume that same verified assembly. An object manifest binds the host target and ABI, optimization policy, executable/native cache keys, exact entrypoint and function symbols, emitted bytes, and bounded embedded runtime data by digest. ELF, Mach-O, and COFF are selected from the validated host target; unsupported or unprobed cross-target layouts fail before emission. Hotness, tiering, entry cells, provider placement, executable-memory lifecycle, link policy, and runtime language semantics remain outside this crate.
+The crate owns the Native IR, its verifier, MIR lowering, ABI compatibility binding, liveness and a deterministic textual form. It consumes canonical MIR, the `AnalysisStore`, executable manifests, shared facts and contracts, and the runtime-owned native ABI. It never infers types or builtins on its own.
 
-The selected AOT entry uses the stable `runmat_aot_entry` symbol, while every additional function retains a deterministic identity-derived symbol. Optional embedded data is canonicalized by symbol, limited in count and aggregate size, and emitted through Cranelift's object module rather than platform-specific byte patching. The backend produces a relocatable user object only; it does not discover linkers, own a runtime archive, write output paths, or define artifact-distribution policy.
+Decoded IR must pass four checks: `NativeAssembly::verify` for structural invariants, `verify_against_manifest` for executable identity and requirements, `verify_against_analysis` for the exact admitted operation contracts, and `verify_against_mir` for construct, local, binding and canonical-name completeness. The analysis check is meaningful only together with the manifest check, which owns the `AnalysisStore` component digest. Target-specific cache keys bind the complete executable key to the Native IR schema version and the runtime ABI and layout.
 
-An AOT program manifest also binds its runtime binding mode. Closed-world objects contain an ordered exact builtin-binding manifest and a generated resolver whose data references name collision-free catalog symbols in the runtime archive. Dynamic objects contain no exact binding list. The object manifest carries the same mode so system-link orchestration cannot accidentally apply broad force-loading to a closed-world product or selective extraction to a dynamic one.
+Native IR keeps every ordered MIR local with its kind and optional semantic binding identity and name, so workspace, global, persistent and workspace-first name resolution never depend on executor-specific VM slots. It also keeps the argument default and validation contract for each fixed input, verified output-local identities, and a catalog of context-dependent indexing expressions, so hosts resolve `end` exactly once against the selected base shape.
 
-On native targets, generic Cranelift lowering compiles the verified Native IR block graph directly. Generated entrypoints use the runtime-owned ABI and identify semantic work with a typed, path-independent site request; a host adapter maps that identity back to immutable Native IR and shared runtime operations. Generated code does not embed MIR payload layouts, runtime `Value` storage, or an executor-private tagged value ABI. Web/WASM keeps the same verified Native IR product and does not compile host-native Cranelift modules.
+## Features
 
-Generated entrypoints dispatch through the exact runtime-owned resume block instead of assuming every entry begins at the function entry block. Invalid function/block resume identities fail closed before a semantic site executes. Position, phase, and ordinal remain explicit in the resume record for host-side exact-site continuation, exception transfer, and deoptimization; Native IR remains the authority that proves those sites exist.
+The default `compiler` feature adds MIR-to-Native-IR lowering and Cranelift object production. Runtime consumers disable it and keep only the versioned Native IR schema, decoder and verifier, so a linked standalone executable carries no Cranelift or compiler-only lowering code. Web and WASM hosts use the same verified Native IR and do not compile host-native Cranelift modules.
 
-Native IR function metadata retains every ordered MIR local together with its local kind and optional semantic binding identity/name. Bound locals must have a canonical HIR-derived name at lowering time. The verifier rejects incomplete metadata, so workspace, global, persistent, and workspace-first name resolution never depends on executor-specific VM slots. Native IR also retains the shared semantic default and validation contract for each fixed input, keyed by exact native local identity; decoded artifacts are checked both structurally and against canonical MIR before execution. Native IR schema version 2 introduced the serialized local catalog, and schema version 4 added the argument-validation catalog.
+## Object emission
 
-Schema version 3 adds verified output-local identities and a self-contained catalog of context-dependent scalar/range indexing expressions. Lowering derives this catalog from uniquely defined MIR temporaries; structural verification checks local references and expression shape, while canonical-MIR verification rejects omission or substitution. Hosts can defer those recipe temporaries and resolve `end` exactly once against the selected base shape without recovering provenance from placeholder values or bytecode.
+Cranelift lowering and object emission consume the same verified assembly. An object manifest binds the host target and ABI, optimization policy, executable and native cache keys, exact entrypoint and function symbols, emitted bytes, and bounded embedded runtime data by digest. ELF, Mach-O and COFF are selected from the validated host target; unsupported or unprobed cross-target layouts fail before emission.
+
+The selected AOT entry uses the stable `runmat_aot_entry` symbol; every other function gets a deterministic identity-derived symbol. Optional embedded data is canonicalized by symbol, limited in count and total size, and emitted through Cranelift's object module. The backend produces a relocatable user object only. It does not discover linkers, own a runtime archive, write output paths or set artifact-distribution policy. Hotness, tiering, entry cells, provider placement, executable-memory lifecycle, link policy and runtime language semantics live in other crates.
+
+An AOT program manifest records its runtime binding mode. Closed-world objects contain an ordered exact builtin-binding manifest and a generated resolver that references collision-free catalog symbols in the runtime archive. Dynamic objects contain no binding list. The object manifest carries the same mode, so system linking cannot apply broad force-loading to a closed-world product or selective extraction to a dynamic one.
+
+Generated entrypoints use the runtime-owned ABI and identify semantic work with a typed, path-independent site request that a host adapter maps back to Native IR and shared runtime operations. Generated code does not embed MIR payload layouts, runtime `Value` storage or an executor-private value ABI. Entrypoints dispatch through the exact runtime-owned resume block, and invalid function or block resume identities fail before a semantic site runs. Resume records keep position, phase and ordinal for exact-site continuation, exception transfer and deoptimization.
+
+## Part of RunMat
+
+RunMat runs MATLAB-syntax code on CPUs and GPUs, compiles hot code with its JIT, and compiles programs into standalone executables.
+
+- Product page: https://runmat.com/runtime/compile
+- JIT docs: https://runmat.com/docs/runtime/jit
+- Compile docs: https://runmat.com/docs/runtime/getting-started/cli#compile
+- Repository: https://github.com/runmat-org/runmat
+
+## License
+
+RunMat is source-available under the Business Source License 1.1 (each release converts to Apache 2.0 three years after its release date). See https://runmat.com/license.

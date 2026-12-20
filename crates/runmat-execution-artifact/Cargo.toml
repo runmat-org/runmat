@@ -1,12 +1,16 @@
 [package]
 name = "runmat-execution-artifact"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Canonical execution bundles and program artifacts for RunMat"
-homepage = "https://runmat.com"
+description = "Canonical execution bundles and exact program artifacts that carry RunMat programs to workers"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-execution-artifact"
+keywords = ["runmat", "matlab", "execution", "bundle", "artifact"]
+categories = ["concurrency", "encoding"]
 
 [dependencies]
 aes-gcm = { workspace = true }

@@ -1,12 +1,18 @@
 # runmat-jit
 
+`runmat-jit` compiles hot RunMat functions and loops to native machine code with [Cranelift](https://crates.io/crates/cranelift-codegen) while a session runs. It decides when to tier up from the interpreter to generic native code and then to guarded specialized versions, publishes stable entrypoints, enters running loops through on-stack replacement, and retires compiled code when a function it depends on is redefined. `runmat-core` drives it. Without Core's `jit` feature, programs run on the bytecode interpreter; WebAssembly builds use the browser's own executor.
+
+This crate is part of RunMat's execution layer; most users want the [`runmat`](https://crates.io/crates/runmat) CLI or [`runmat-core`](https://crates.io/crates/runmat-core) instead. Its API is not stable for outside use.
+
+## Design
+
 `runmat-jit` owns adaptive native compilation, tiering policy, runtime feedback, stable entry publication, invalidation, and executable-memory allocation. It consumes verified products from `runmat-native-codegen`, produces owned entrypoint sets, and binds them through `runmat-native-executor`. It does not own invocation semantics, lower MIR, define runtime value storage, own MATLAB semantics, or reconstruct bytecode control flow.
 
 The generic host is a separate crate and responsibility: `runmat-native-executor` retains executable ownership, each invocation owns an opaque generation-checked value arena and ABI frame, callbacks contain panics at the C boundary, and semantic-site execution consumes the immutable Native IR payload through shared runtime operations. Rust `Value` layouts never enter generated code or the native ABI. Unsupported semantic cohorts fail explicitly; they are never replayed through the bytecode interpreter after native entry.
 
 Executable-code ownership is pluggable without changing that host. JIT products retain their Cranelift module through an opaque executable owner; linked AOT products bind verified Native IR to typed entrypoints owned by the process image and report no reclaimable JIT bytes. AOT depends directly on `runmat-native-executor`, not on the adaptive JIT crate. Both paths use the same invocation, workspace, callback, cancellation, exception, async, and deoptimization machinery, and binding requires the executable and verified Native IR to contain the same exact function identities.
 
-Native ABI schema 3 removed the obsolete required `slow_call` callback: generated code uses the typed semantic-site dispatcher, while the host table retains only implemented lifetime, safepoint, source, and site services. Schema 4 makes resume identity exact to function, block, position, phase, and ordinal. ABI version/layout fingerprints and native cache keys change with either contract, so stale native objects cannot be loaded against a different host table or resume layout.
+Generated code calls Runtime through the typed semantic-site dispatcher, and the host callback table holds only lifetime, safepoint, source and site services. Resume identity is exact to function, block, position, phase and ordinal. ABI version and layout fingerprints are part of the native cache key, so a stale native object cannot load against a different host table or resume layout.
 
 Invocation lifecycle is separate from one generated-code entry. An invocation owns its value arena, locals, roots, arguments, result window, and exact resume state for its complete lifetime; short-lived C-compatible frame/call/vtable records borrow that stable state only while machine code is active. The arena is also a live RunMat GC root source: construction values remain scoped roots until transfer, every occupied generation-checked slot is traced throughout native execution and deoptimization, and teardown unregisters the scanner before releasing storage. Generated entry dispatch reads the validated resume block and can re-enter a verified block without replaying the function entry. Structured exception exits materialize Runtime's canonical `MException`, transfer exact edge locals to the innermost active catch, and resume at that verified catch block within the same invocation. Nested catches and `rethrow` retain outer handlers without replaying function entry or completed effects. Future creation and spawn use Runtime's execution handles and capture policy. Await publishes the exact post-await resume site and roots in the native exit, completes or polls the executor-owned work outside generated code, transfers the result or exception through its verified edge, and resumes the same invocation. No Rust future, `Value`, VM frame, or JIT object enters the native ABI.
 
@@ -41,3 +47,15 @@ HIR function ordinals remain dense and unit-local while lowering. At Core's publ
 Ordinary semantic callbacks remain deliberately synchronous and never start a nested futures executor. Each such runtime operation is polled once inside its `RuntimeContext`; an immediately ready result continues native execution, while an unexpected `Pending` result remains an explicit unsupported-site error. MIR `Future`, `Spawn`, and `Await` are the intentional exception: they use the invocation-owned continuation lifecycle, preserve exact program and runtime context, and resume without replaying completed sites. The synchronous `invoke` API therefore remains valid only for programs that do not suspend; async consumers use `invoke_async`.
 
 Host-native executable memory is unavailable in a web/WASM process. WASM consumers retain and verify the same portable executable and generic Native IR products; browser execution uses its platform executor rather than embedding a native Cranelift JIT.
+
+## Part of RunMat
+
+RunMat compiles and runs MATLAB-syntax code on CPUs and GPUs.
+
+- Product: https://runmat.com
+- Docs: https://runmat.com/docs/runtime/jit
+- Repository: https://github.com/runmat-org/runmat
+
+## License
+
+RunMat is source-available under the Business Source License 1.1 with the RunMat Free Use grant. Each version converts to the Apache License 2.0 three years after it is first published. See https://runmat.com/license.

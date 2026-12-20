@@ -383,7 +383,7 @@ impl FsProvider for SandboxFsProvider {
         if let Some(authority) = &self.captured_io {
             return authority.lookup_workspace_publication(request).await;
         }
-        crate::workspace_native::lookup(&self.root, request)
+        crate::workspace_native::lookup_scoped(&self.root, request)
     }
     async fn capture_workspace(
         &self,
@@ -392,7 +392,7 @@ impl FsProvider for SandboxFsProvider {
         if let Some(authority) = &self.captured_io {
             return authority.capture_workspace(request).await;
         }
-        crate::workspace_native::capture(&self.root, request)
+        crate::workspace_native::capture_scoped(&self.root, request)
     }
 
     async fn publish_workspace(
@@ -403,7 +403,7 @@ impl FsProvider for SandboxFsProvider {
         if let Some(authority) = &self.captured_io {
             return authority.publish_workspace(request, budget).await;
         }
-        crate::workspace_native::publish(&self.root, request, budget).await
+        crate::workspace_native::publish_scoped(&self.root, request, budget).await
     }
     fn path_namespace(&self) -> crate::FsPathNamespace {
         crate::FsPathNamespace::VirtualRooted

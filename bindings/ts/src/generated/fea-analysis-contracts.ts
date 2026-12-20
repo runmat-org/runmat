@@ -199,6 +199,14 @@ export interface FeaOperationEstimate {
   solveIterations: number | null;
 }
 
+export interface FeaMemoryNotice {
+  code: string;
+  message: string;
+  requiredBytes: number;
+  freeBytes: number;
+  budgetBytes: number;
+}
+
 export interface FeaExecutionCandidate {
   mode: FeaExecutionMode;
   cores: number | null;
@@ -211,6 +219,7 @@ export interface FeaExecutionCandidate {
   estimatedNodeCount: number | null;
   resourceLimit: FeaResourceLimit | null;
   estimatedOperations: FeaOperationEstimate | null;
+  memoryNotice?: FeaMemoryNotice;
 }
 
 export interface FeaExecutionChoices {

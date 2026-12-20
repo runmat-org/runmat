@@ -1,11 +1,15 @@
 [package]
 name = "runmat-extension-abi"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Versioned C ABI for native RunMat extensions"
-homepage = "https://runmat.com"
+description = "Versioned C ABI, with Rust types and a C header, for native RunMat extensions"
+homepage = "https://runmat.com/runtime/interop"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-extension-abi"
+keywords = ["abi", "ffi", "extension", "plugin", "runmat"]
+categories = ["development-tools::ffi"]
 
 [dependencies]

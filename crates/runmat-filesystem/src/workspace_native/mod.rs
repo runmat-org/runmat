@@ -7,6 +7,7 @@ mod execution;
 mod handle;
 mod journal;
 mod publish;
+mod scoped;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -20,6 +21,10 @@ pub(crate) use journal::recover_admitted as recover_locked_admitted;
 pub(crate) use journal::{guard, guard_admitted, protected, Guard};
 pub(crate) use publish::publish_locked;
 pub(crate) use publish::{lookup, publish, publish_with_lease};
+/// The sandbox's capture, publication and receipt lookup, for its root or a scope inside it.
+pub(crate) use scoped::{
+    capture as capture_scoped, lookup as lookup_scoped, publish as publish_scoped,
+};
 
 use std::{
     fs, io,

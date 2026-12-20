@@ -492,6 +492,15 @@ impl RunMatWasm {
             .borrow_mut()
             .take()
             .ok_or_else(|| js_error("The selected execution options are no longer available."))?;
+        // Refuse before any mesh when the estimated solve cannot fit this instance, with the
+        // budget statement and suggested mesh size the plan showed.
+        if let runmat_core::FeaMemoryAssessment::Refused(refusal) = fresh
+            .fea_memory_assessment(&runmat_core::FeaMemoryBudget::browser(&platform::measure()))
+            .map_err(|e| js_error(&e))?
+        {
+            return Err(crate::wire::json_contract_to_js(&refusal.diagnostic())
+                .unwrap_or_else(|_| js_error(&refusal.message())));
+        }
         // Await the installed host before the first mesh/solve effect.
         // The check-time operations estimate travels with the lease request: the host records
         // it, and admission refuses before any work when it exceeds the allowance left.

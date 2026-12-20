@@ -100,6 +100,7 @@ const analysisStructTypes = [
   ["AnalysisExecutionDuration", "FeaExecutionDuration", { renameAll: "camelCase" }],
   ["AnalysisResourceLimit", "FeaResourceLimit", { renameAll: "camelCase" }],
   ["AnalysisOperationEstimate", "FeaOperationEstimate", { renameAll: "camelCase" }],
+  ["AnalysisMemoryNotice", "FeaMemoryNotice", { renameAll: "camelCase" }],
   ["AnalysisExecutionCandidate", "FeaExecutionCandidate", { renameAll: "camelCase" }],
   ["AnalysisExecutionChoices", "FeaExecutionChoices", { renameAll: "camelCase" }],
   ["AnalysisRuntimeCapabilities", "FeaCapabilities", { renameAll: "camelCase" }],

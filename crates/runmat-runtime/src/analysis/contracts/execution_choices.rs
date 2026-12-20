@@ -60,6 +60,26 @@ pub struct AnalysisExecutionCandidate {
     /// left; admission refuses it too. Absent when the study type or geometry has no estimate.
     #[serde(default)]
     pub estimated_operations: Option<AnalysisOperationEstimate>,
+    /// Present when the estimate fits this target's memory budget but not the memory free now:
+    /// the candidate is ready, and the notice warns that the run may slow down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_notice: Option<AnalysisMemoryNotice>,
+}
+/// A heads-up that a run fits its memory budget but not the memory free now, so it may slow
+/// down while other programs hold memory. A warning: the run proceeds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnalysisMemoryNotice {
+    /// The diagnostic code, `RM.FEA.RUN_STUDY.MEMORY_HEADS_UP`.
+    pub code: String,
+    pub message: String,
+    /// The estimated solve memory and solve workspace together.
+    #[serde(with = "runmat_types::wire_integer")]
+    pub required_bytes: u64,
+    #[serde(with = "runmat_types::wire_integer")]
+    pub free_bytes: u64,
+    #[serde(with = "runmat_types::wire_integer")]
+    pub budget_bytes: u64,
 }
 /// Operations a run is estimated to charge, by the usage ledger's categories, as decimal
 /// counts. `total` is the figure compared with the remaining allowance.

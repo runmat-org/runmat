@@ -13,11 +13,14 @@ pub(in crate::api) fn browser_fea_plan(
     let preflight = source.fea_execution_preflight().map_err(|e| js_error(&e))?;
     // The owned numerical worker's budget; the planner chooses the solve path within it, and
     // the check refuses an estimate that cannot fit it whatever the path.
-    let limit = preflight
-        .estimate
-        .and_then(|estimate| estimate.browser_limit(instance_budget_bytes()));
+    let assessment = source
+        .fea_memory_assessment(&runmat_core::FeaMemoryBudget::browser(
+            &super::platform::measure(),
+        ))
+        .map_err(|e| js_error(&e))?;
+    let refusal = assessment.refusal().map(|refusal| refusal.message());
+    let limit = assessment.refusal().map(|refusal| refusal.limit.clone());
     let ready = preflight.browser_supported && publication_supported && limit.is_none();
-    let refusal = limit.as_ref().map(|limit| limit.message());
     let reason = if !preflight.browser_supported {
         preflight.desktop_reason
     } else if !publication_supported {
@@ -55,12 +58,13 @@ pub(in crate::api) fn browser_fea_plan(
                 reason: reason.map(str::to_owned),
                 estimated_element_count: preflight.estimate.map(|estimate| estimate.element_count),
                 estimated_node_count: preflight.estimate.map(|estimate| estimate.node_count),
-                resource_limit: limit.map(|limit| limit.resource_limit()),
+                resource_limit: limit,
                 estimated_operations: preflight
                     .estimate
                     .and_then(|estimate| estimate.operations(instance_budget_bytes()))
                     .as_ref()
                     .and_then(AnalysisOperationEstimate::from_estimate),
+                memory_notice: assessment.heads_up().map(|heads_up| heads_up.notice()),
             },
             AnalysisExecutionCandidate {
                 mode: AnalysisExecutionMode::MultiCore,
@@ -74,6 +78,7 @@ pub(in crate::api) fn browser_fea_plan(
                 estimated_node_count: None,
                 resource_limit: None,
                 estimated_operations: None,
+                memory_notice: None,
             },
         ],
     })

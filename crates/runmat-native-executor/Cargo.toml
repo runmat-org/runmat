@@ -1,12 +1,16 @@
 [package]
 name = "runmat-native-executor"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Native IR invocation lifecycle and semantic execution host for RunMat"
-homepage = "https://runmat.com"
+description = "Executes verified RunMat Native IR for JIT-compiled and AOT-compiled code"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/compile"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-native-executor"
+keywords = ["runmat", "matlab", "jit", "aot", "executor"]
+categories = ["compilers"]
 
 [dependencies]
 allocator-api2 = "=0.2.21"

@@ -134,8 +134,18 @@ When the estimate exceeds the target's admitted budget, min(authored
 term, `requiredBytes`, `maximumBytes` and the next action. In the browser the platform
 figure is one numerical worker's budget, the code is
 `RM.FEA.RUN_STUDY.BROWSER_RESOURCE_LIMIT` and the candidate is `desktop_required`. On
-the desktop it is the memory the machine admits a run, the code is
-`RM.FEA.RUN_STUDY.RESOURCE_LIMIT` and the candidate is `unavailable`.
+the desktop it is the analysis worker's share of the machine's memory budget: 3/4 of
+the installed physical memory (or the container's limit), less the memory the app
+holds and the worker process's baseline. The code is
+`RM.FEA.RUN_STUDY.RESOURCE_LIMIT` and the candidate is `unavailable`. Run refuses
+the same study before meshing with the same message, and suggests a coarser mesh
+the estimate says fits, or a run in the cloud or across several computers.
+
+On the desktop, a study within the budget whose estimated memory and workspace
+together exceed the memory free now is ready and carries a `memoryNotice` with code
+`RM.FEA.RUN_STUDY.MEMORY_HEADS_UP`: other programs are using memory, so the run may
+slow down. The study still runs. The browser reports no free memory, so its
+candidates carry no notice.
 
 The estimate is calibrated against meshes the production mesher made, and the
 factorization's fill is not estimated, so it is not an allocation certificate.

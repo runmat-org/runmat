@@ -1,11 +1,15 @@
 [package]
 name = "runmat-accelerate-api"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
-description = "Common API types for RunMat GPU acceleration backends"
+description = "Provider trait, GPU tensor handles and residency hooks shared by RunMat GPU acceleration backends"
 license-file = "../../LICENSE.md"
-homepage = "https://runmat.com"
+homepage = "https://runmat.com/runtime/gpu"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-accelerate-api"
+keywords = ["gpu", "accelerator", "tensor", "wgpu", "runmat"]
+categories = ["science"]
 
 [features]
 default = []

@@ -1,9 +1,15 @@
 [package]
 name = "runmat-workspace-contracts"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
-description = "Typed coherent workspace capture and conditional publication contracts"
 license-file = "../../LICENSE.md"
+description = "Typed contracts for coherent RunMat project capture and atomic multi-file publication"
+readme = "README.md"
+homepage = "https://runmat.com"
+repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-workspace-contracts"
+keywords = ["runmat", "workspace", "snapshot", "atomic", "matlab"]
+categories = ["filesystem", "data-structures"]
 
 [features]
 default = []

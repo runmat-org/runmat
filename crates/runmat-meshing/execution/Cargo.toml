@@ -1,12 +1,16 @@
 [package]
 name = "runmat-meshing-execution"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
-description = "Narrow execution and artifact bridge for deterministic RunMat meshing"
-homepage = "https://runmat.com"
+description = "Runs RunPhysics meshing stages on RunMat execution and artifact services"
+readme = "README.md"
+homepage = "https://runphysics.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-meshing-execution"
+keywords = ["meshing", "mesh", "fea", "execution", "runmat"]
+categories = ["science", "simulation"]
 
 [dependencies]
 runmat-time = { workspace = true }

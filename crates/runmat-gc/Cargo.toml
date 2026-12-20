@@ -1,12 +1,16 @@
 [package]
 name = "runmat-gc"
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
-description = "Generational garbage collector for RunMat with optional pointer compression"
+description = "Generational mark-sweep garbage collector for RunMat values, with optional 32-bit pointer compression"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-gc"
+keywords = ["gc", "garbage-collector", "generational", "memory", "runmat"]
+categories = ["memory-management"]
 
 [dependencies]
 runmat-value = { workspace = true }
