@@ -882,7 +882,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let got = selected::largest_sparse(&a, 2, 1, None).unwrap();
-        let values = dmatrix_from_value(&got);
+        let values = dmatrix_from_value(got);
         matrix_close(&values, &DMatrix::from_element(2, 1, 8.0), 1e-10);
     }
 
