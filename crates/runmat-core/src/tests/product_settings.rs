@@ -322,8 +322,8 @@ fn save_uses_matfile_settings_and_version_options() {
             elapsed = seconds([1, 0, -0.5]);
             stamp = datetime(2001, 2, 3, 11, 30, 0);
             other = seconds(9);
-            rates = table([1; 2], [0.25; NaN], 'VariableNames', {'Id','Rate'});
-            levels = categorical([2 NaN; 1 2], [1 2 3], {'red','blue','unused'}, 'Ordinal', true);
+            rates = table([1; 2], [0.25; NaN], 'VariableNames', {{'Id','Rate'}});
+            levels = categorical([2 NaN; 1 2], [1 2 3], {{'red','blue','unused'}}, 'Ordinal', true);
             for version = ["-v6", "-v7", "-v7.3"]
                 path = fullfile(dir, "objects" + version + ".mat");
                 save(path, 'elapsed', 'terms', 'stamp', 'other', 'levels', 'rates', char(version));
