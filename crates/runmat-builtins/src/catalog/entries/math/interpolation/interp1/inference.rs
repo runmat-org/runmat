@@ -13,6 +13,19 @@ enum Interp1Form {
     Dynamic,
 }
 
+fn temporal(value: &ValueFact) -> Option<runmat_types::StaticClassIdentity> {
+    let ValueKindFact::Object(o) = &value.kind else {
+        return None;
+    };
+    let class = o.runtime_class.as_ref()?;
+    [
+        runmat_types::standard::DATETIME,
+        runmat_types::standard::DURATION,
+    ]
+    .into_iter()
+    .find(|&kind| class.is(kind))
+}
+
 fn form(request: &CallRequest) -> Interp1Form {
     if request.arguments.len() == 2 {
         return Interp1Form::Implicit;
@@ -26,6 +39,9 @@ fn form(request: &CallRequest) -> Interp1Form {
     let Some(third) = request.arguments.get(2) else {
         return Interp1Form::Dynamic;
     };
+    if temporal(third).is_some() {
+        return Interp1Form::Explicit;
+    }
     match third.kind {
         ValueKindFact::Character | ValueKindFact::String => Interp1Form::Implicit,
         ValueKindFact::Numeric(_) | ValueKindFact::Logical => Interp1Form::Explicit,
@@ -65,8 +81,25 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
         }
     }
+    if query_index == Some(2) {
+        let x = &request.arguments[0];
+        let q = &request.arguments[2];
+        if temporal(x) != temporal(q)
+            && !matches!(x.kind, ValueKindFact::Unknown)
+            && !matches!(q.kind, ValueKindFact::Unknown)
+        {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-INTERP1-COORDINATES",
+                "sample and query coordinates must use matching temporal types",
+                2,
+            ));
+        }
+    }
     for index in [value_index, query_index].into_iter().flatten() {
         if let Some(value) = request.arguments.get(index) {
+            if index == 2 && temporal(value).is_some() {
+                continue;
+            }
             if !matches!(
                 value.kind,
                 ValueKindFact::Numeric(NumericFact {

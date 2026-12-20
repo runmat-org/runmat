@@ -103,6 +103,11 @@ async fn interp1_builtin_registered(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     let explicit = args.len() >= 3 && !third_arg_is_option(args.view())?;
+    let args = if explicit {
+        temporal_coordinates(args, runtime.as_ref())?
+    } else {
+        args
+    };
     if args.len() >= 2 {
         let data = [
             &args[0],
@@ -198,6 +203,102 @@ async fn interp1_builtin_registered(
 async fn interp1_builtin(args: Vec<Value>) -> crate::BuiltinResult<Value> {
     let args = crate::call::BuiltinArguments::from_borrowed(&args, None)?;
     interp1_builtin_registered(None, args).await
+}
+
+/// Reduce temporal coordinates against one origin before the regular
+/// ordering, duplicate and interpolation checks. For zoned axes, subtract
+/// integer timestamps before conversion so nearby samples stay distinct.
+fn temporal_coordinates(
+    args: crate::call::BuiltinArguments,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> crate::BuiltinResult<crate::call::BuiltinArguments> {
+    use crate::builtins::{datetime, duration};
+    use runmat_value::zoned_datetime::{elapsed_civil_days, PosixInstant, ZonedArray};
+    let is_date =
+        |v: &Value| matches!(v,Value::Object(o) if o.is_class(runmat_types::standard::DATETIME));
+    let mismatch = || {
+        interp1_invalid_argument("sample and query coordinates must use matching temporal types and compatible time zones")
+    };
+    let (x, q) = (&args[0], &args[2]);
+    let (axis, query) = if duration::is_duration_object(x) || duration::is_duration_object(q) {
+        if !duration::is_duration_object(x) || !duration::is_duration_object(q) {
+            return Err(mismatch());
+        }
+        (
+            duration::duration_tensor_from_duration_value(x)?,
+            duration::duration_tensor_from_duration_value(q)?,
+        )
+    } else if is_date(x) || is_date(q) {
+        if !is_date(x) || !is_date(q) {
+            return Err(mismatch());
+        }
+        let (Value::Object(x), Value::Object(q)) = (x, q) else {
+            return Err(mismatch());
+        };
+        match (
+            ZonedArray::from_object(x).map_err(interp1_invalid_argument)?,
+            ZonedArray::from_object(q).map_err(interp1_invalid_argument)?,
+        ) {
+            (Some(x), Some(q)) => {
+                let nanos = |t: PosixInstant| {
+                    let (s, ns) = t.parts();
+                    i128::from(s) * 1_000_000_000 + i128::from(ns)
+                };
+                if x.is_empty() {
+                    return Err(interp1_invalid_argument("expected sample points"));
+                }
+                let origin = x
+                    .at(0)
+                    .map_err(interp1_invalid_argument)?
+                    .map(nanos)
+                    .ok_or_else(|| interp1_invalid_argument("sample times must be finite"))?;
+                let translate = |a: ZonedArray<'_>| -> crate::BuiltinResult<runmat_value::Tensor> {
+                    let mut data = Vec::with_capacity(a.len());
+                    for i in 0..a.len() {
+                        data.push(
+                            a.at(i)
+                                .map_err(interp1_invalid_argument)?
+                                .map_or(f64::NAN, |t| (nanos(t) - origin) as f64 / 1e9),
+                        )
+                    }
+                    runmat_value::Tensor::new(data, a.shape().to_vec())
+                        .map_err(interp1_invalid_argument)
+                };
+                (translate(x)?, translate(q)?)
+            }
+            (None, None) => {
+                let x = datetime::serial_tensor_for_object(x)?;
+                let q = datetime::serial_tensor_for_object(q)?;
+                let origin = x
+                    .as_f64_slice()
+                    .and_then(|s| s.first())
+                    .copied()
+                    .ok_or_else(|| interp1_invalid_argument("expected sample points"))?;
+                let translate = |a: &runmat_value::Tensor| {
+                    let data = a
+                        .as_f64_slice()
+                        .ok_or_else(mismatch)?
+                        .iter()
+                        .map(|&v| elapsed_civil_days(v, origin) * 86400.)
+                        .collect::<Vec<_>>();
+                    runmat_value::Tensor::new(data, a.shape().to_vec())
+                        .map_err(interp1_invalid_argument)
+                };
+                (translate(&x)?, translate(&q)?)
+            }
+            _ => return Err(mismatch()),
+        }
+    } else {
+        return Ok(args);
+    };
+    let len = args.len();
+    args.try_map_preserving_roots(len, runtime, |i, args| {
+        Ok(match i {
+            0 => Value::Tensor(axis.clone()),
+            2 => Value::Tensor(query.clone()),
+            _ => args[i].clone(),
+        })
+    })
 }
 
 async fn preflight_interp1_explicit_x(value: &Value) -> crate::BuiltinResult<()> {
