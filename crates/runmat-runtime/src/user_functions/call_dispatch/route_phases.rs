@@ -192,6 +192,41 @@ pub(super) async fn try_registered_constructor_source(
     std::ops::ControlFlow::Continue(args)
 }
 
+/// A primitive class has no classdef to register its separate methods.
+/// Only consult visible definitions and distinguish @T from a +T namespace.
+fn primitive_method(name: &str, value: &Value) -> Option<String> {
+    let class = crate::builtins::introspection::class_identity::class_name_view(value);
+    if !matches!(
+        class,
+        "double"
+            | "single"
+            | "logical"
+            | "char"
+            | "string"
+            | "cell"
+            | "struct"
+            | "int8"
+            | "int16"
+            | "int32"
+            | "int64"
+            | "uint8"
+            | "uint16"
+            | "uint32"
+            | "uint64"
+    ) || name.contains('.')
+        || name == class
+    {
+        return None;
+    }
+    let qualified = format!("{class}.{name}");
+    let function = resolve_semantic_function_by_name(&qualified)?;
+    let source = crate::user_functions::source_function_for(function)?;
+    let mut parts = source.source_file.as_deref()?.rsplit(['/', '\\']);
+    let leaf = parts.next()?.rsplit_once('.')?.0;
+    let owner = parts.next()?.strip_prefix('@')?;
+    (leaf == name && owner == class && source.name == qualified).then_some(qualified)
+}
+
 #[inline(never)]
 pub(super) async fn try_named_fallback(
     identity: &CallableIdentity,
@@ -244,6 +279,27 @@ pub(super) async fn try_named_fallback(
                 Ok(Some(result)) => return std::ops::ControlFlow::Break(Ok(result)),
                 Err(error) => return std::ops::ControlFlow::Break(Err(error)),
                 Ok(None) => {}
+            }
+        }
+        if matches!(identity, CallableIdentity::DynamicName(_)) {
+            if let Some(method) = args
+                .first()
+                .and_then(|value| primitive_method(&name, value))
+            {
+                args = match try_call_rooted_semantic_name_with_callsite_in_context(
+                    selected_runtime,
+                    &method,
+                    args,
+                    requested_outputs,
+                    &mut function_input_callsite,
+                )
+                .await
+                {
+                    std::ops::ControlFlow::Break(result) => {
+                        return std::ops::ControlFlow::Break(result)
+                    }
+                    std::ops::ControlFlow::Continue(args) => args,
+                };
             }
         }
         args = match try_load_and_call_dynamic_function(

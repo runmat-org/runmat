@@ -6602,10 +6602,31 @@ end
         "function value=amount(obj)\nvalue=obj.x;\nend\n",
     )
     .unwrap();
+    for (folder, expression) in [
+        ("@double", "x+1"),
+        ("@cell", "x{1}"),
+        ("@struct", "x.value"),
+    ] {
+        let dir = root.join("src").join(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("extractValue.m"),
+            format!("function y=extractValue(x)\ny={expression};\nend\n"),
+        )
+        .unwrap();
+    }
+    std::fs::create_dir_all(root.join("src/+double")).unwrap();
+    std::fs::write(
+        root.join("src/+double/pkgOnly.m"),
+        "function y=pkgOnly(x)\ny=x;\nend\n",
+    )
+    .unwrap();
     let main = root.join("src/analyze_sales.m");
     std::fs::write(
         &main,
-        "report = Report(\"sales\", 42); label = report.title(); total = report.Total; old=Legacy(total); assert(isa(old,'Legacy')); assert(amount(old)==total);",
+        "report = Report(\"sales\", 42); label = report.title(); total = report.Total; old=Legacy(total); assert(isa(old,'Legacy')); assert(amount(old)==total);
+        assert(extractValue(4)==5 && extractValue({6})==6 && extractValue(struct('value',7))==7);
+        leaked=true; try, pkgOnly(4); catch, leaked=false; end; assert(~leaked);",
     )
     .expect("write entry source");
 
