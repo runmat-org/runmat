@@ -37,11 +37,7 @@ pub fn validate_shared_curve_geometry(
 ) -> Result<SharedCurveGeometryValidationReport, SharedCurveError> {
     validate_geometry(
         mesh,
-        topology,
-        curves,
-        pcurves,
-        metric_field,
-        control,
+        SharedCurveEvaluationContext::new(topology, curves, pcurves, metric_field, control),
         options,
         None,
     )
@@ -50,43 +46,22 @@ pub fn validate_shared_curve_geometry(
 /// [`validate_shared_curve_geometry`] for the curves of `edges` only; the mesh's structure is
 /// still checked whole. Each curve's geometric check depends only on that curve, so after
 /// refinement replaces some curves the others keep the validation they already passed.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn validate_shared_curve_geometry_of(
     mesh: &SharedCurveMesh,
-    topology: &ExactBRepTopology,
-    curves: &dyn ExactCurveEvaluator,
-    pcurves: &dyn ExactFacePcurveEvaluator,
-    metric_field: &dyn CurveMetricField,
-    control: &dyn GeometryEvaluationControl,
+    context: SharedCurveEvaluationContext<'_>,
     options: SharedCurveDiscretizationOptions,
     edges: &std::collections::BTreeSet<runmat_geometry_core::PersistentEntityId>,
 ) -> Result<SharedCurveGeometryValidationReport, SharedCurveError> {
-    validate_geometry(
-        mesh,
-        topology,
-        curves,
-        pcurves,
-        metric_field,
-        control,
-        options,
-        Some(edges),
-    )
+    validate_geometry(mesh, context, options, Some(edges))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn validate_geometry(
     mesh: &SharedCurveMesh,
-    topology: &ExactBRepTopology,
-    curves: &dyn ExactCurveEvaluator,
-    pcurves: &dyn ExactFacePcurveEvaluator,
-    metric_field: &dyn CurveMetricField,
-    control: &dyn GeometryEvaluationControl,
+    context: SharedCurveEvaluationContext<'_>,
     options: SharedCurveDiscretizationOptions,
     only: Option<&std::collections::BTreeSet<runmat_geometry_core::PersistentEntityId>>,
 ) -> Result<SharedCurveGeometryValidationReport, SharedCurveError> {
     validate_options(options)?;
-    let context =
-        SharedCurveEvaluationContext::new(topology, curves, pcurves, metric_field, control);
     mesh.validate_against(context.topology)?;
     let edge_by_id = context
         .topology

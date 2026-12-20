@@ -48,6 +48,7 @@ fn a_pipe_wall_takes_graded_layers_of_the_requested_first_height() {
         plain.topology.volume_elements.len(),
         topology.volume_elements.len()
     );
+    stats.assert_consistent();
     // Cells standing on the wall are the requested height, on average.
     let height_error = stats.mean_wall_height_m / FIRST_HEIGHT_M - 1.0;
     assert!(
@@ -112,6 +113,7 @@ fn a_non_orthogonality_cap_repairs_the_layered_pipe() {
         base.topology.volume_elements.len(),
         capped.topology.volume_elements.len(),
     );
+    layers.assert_consistent();
     assert_eq!(
         base.topology.volume_elements.len(),
         capped.topology.volume_elements.len()
@@ -273,7 +275,6 @@ fn wall_distance(point: Point) -> f64 {
 }
 
 #[derive(Debug)]
-#[allow(dead_code)]
 struct LayerStats {
     wall_cells: usize,
     mean_wall_height_m: f64,
@@ -292,6 +293,32 @@ struct LayerStats {
 }
 
 impl LayerStats {
+    /// Checks that the measured layer statistics describe one consistent layered mesh: cells
+    /// stand on the wall with positive heights bracketing the mean, every layer has a mean edge
+    /// and a growth ratio to the layer below, and the counts of steep layer faces nest.
+    fn assert_consistent(&self) {
+        assert!(self.wall_cells > 0, "no cells stand on the wall");
+        assert!(
+            0.0 < self.minimum_wall_height_m
+                && self.minimum_wall_height_m <= self.mean_wall_height_m
+                && self.mean_wall_height_m <= self.maximum_wall_height_m,
+            "wall heights {} <= {} <= {} m",
+            self.minimum_wall_height_m,
+            self.mean_wall_height_m,
+            self.maximum_wall_height_m
+        );
+        assert_eq!(self.layer_growth.len() + 1, self.layer_mean_edge_m.len());
+        assert!(self.layer_mean_edge_m.iter().all(|edge| *edge > 0.0));
+        assert!(self.layer_faces > 0, "no faces between two layer cells");
+        assert!(self.layer_faces_over_70 <= self.layer_faces_over_60);
+        assert!(self.layer_faces_over_60 <= self.layer_faces);
+        assert!(
+            (0.0..90.0).contains(&self.layer_maximum_non_orthogonality_degrees),
+            "layer non-orthogonality {} degrees",
+            self.layer_maximum_non_orthogonality_degrees
+        );
+    }
+
     fn measure(topology: &SolverMeshTopology, wall: &PersistentEntityId) -> Self {
         let position = topology
             .nodes

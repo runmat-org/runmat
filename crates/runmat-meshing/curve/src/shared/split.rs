@@ -140,14 +140,7 @@ pub fn apply_shared_curve_splits(
     }
     // Curves without a split are the existing, already validated curves.
     super::geometric_validation::validate_shared_curve_geometry_of(
-        &refined,
-        context.topology,
-        context.curves,
-        context.pcurves,
-        context.metric_field,
-        context.control,
-        options,
-        &changed,
+        &refined, context, options, &changed,
     )?;
     Ok(refined)
 }
