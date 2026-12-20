@@ -107,6 +107,9 @@ pub(crate) fn restore_categorical_mat(
         .fields
         .iter()
         .filter(|(name, _)| !canonical.iter().any(|(key, _)| name == key));
+    // A file may introduce the first category array in this session.
+    let _entry = runtime.map(crate::context::RuntimeContext::enter);
+    crate::builtins::table::ensure_table_class_registered();
     crate::execution::object::construct_object_from_borrowed_fields(
         runtime,
         class.display_name(),

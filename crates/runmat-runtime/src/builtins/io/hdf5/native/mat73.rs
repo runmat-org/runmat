@@ -277,6 +277,12 @@ impl Writer {
                 field_names,
                 field_values,
             } => {
+                // A fieldless group has no member from which a reader can
+                // recover the array dimensions, even for a scalar struct.
+                if field_names.is_empty() {
+                    self.empty(parent, name, &array.dims, "struct")?;
+                    return Ok(());
+                }
                 if count == 0 {
                     let dataset = self.empty(parent, name, &array.dims, "struct")?;
                     return write_fields(&dataset, field_names);

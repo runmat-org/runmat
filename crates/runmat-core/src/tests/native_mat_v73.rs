@@ -28,6 +28,7 @@ fn save_v73_writes_hdf5_mat_layout_and_load_reads_every_supported_class() {
             k = {{1, 'two'; [3 4], {{5}}}};
             s.alpha = 1;
             s.beta = 'text';
+            s.metadata = struct();
             s.gamma = {{2, 3}};
             sa = struct('x', {{1, 'b', [5 6]}});
             sp = sparse([1 3], [2 2], [4 5], 3, 2);
