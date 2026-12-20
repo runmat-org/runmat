@@ -189,20 +189,10 @@ fn register_dictionary_class() {
     let mut methods = HashMap::new();
     // keys, isKey and numEntries are callable as functions, as in
     // www.mathworks.com/help/matlab/ref/dictionary.html (Object Functions).
-    for method_name in [
-        OBJECT_SUBSREF_METHOD,
-        OBJECT_SUBSASGN_METHOD,
-        runmat_types::StaticMethodName::new("keys"),
-        runmat_types::StaticMethodName::new("isKey"),
-        runmat_types::StaticMethodName::new("numEntries"),
-        runmat_types::StaticMethodName::new("isConfigured"),
-        runmat_types::StaticMethodName::new("types"),
-        runmat_types::StaticMethodName::new("values"),
-        runmat_types::StaticMethodName::new("lookup"),
-        runmat_types::StaticMethodName::new("insert"),
-        runmat_types::StaticMethodName::new("remove"),
-        runmat_types::StaticMethodName::new("entries"),
-    ] {
+    for method_name in [OBJECT_SUBSREF_METHOD, OBJECT_SUBSASGN_METHOD]
+        .into_iter()
+        .chain(runmat_builtins::DICTIONARY_OBJECT_FUNCTIONS.iter().copied())
+    {
         methods.insert(
             method_name.into(),
             crate::class_registry::RuntimeMethod {

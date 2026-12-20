@@ -685,7 +685,10 @@ fn call_resolution_diagnostics(
             );
         } else if matches!(call.syntax, CallSyntax::Plain)
             && call.has_arguments
-            && runmat_builtins::standard_array_method_candidate(&name)
+            && (runmat_builtins::standard_array_method_candidate(&name)
+                || runmat_builtins::DICTIONARY_OBJECT_FUNCTIONS
+                    .iter()
+                    .any(|method| method.matches_text(&name)))
         {
             runtime_dependent = true;
             evidence.push(ResolutionEvidence {
@@ -693,7 +696,7 @@ fn call_resolution_diagnostics(
                 name,
                 span: call.span,
                 state: ResolutionState::RuntimeDependent,
-                reason: "a declared array method may be selected by the runtime argument class"
+                reason: "a declared instance method may be selected by the runtime argument class"
                     .into(),
                 definition: None,
             });
@@ -1189,7 +1192,11 @@ mod tests {
 
     #[test]
     fn builtins_do_not_produce_missing_function_diagnostics() {
-        let analysis = analyze("value = sin(1); mask = isundefined(categorical({'a'}));");
+        let analysis = analyze("value = sin(1); mask = isundefined(categorical({'a'})); d = configureDictionary('string','double'); ok = isConfigured(d);");
+        assert!(analysis
+            .resolution
+            .iter()
+            .any(|e| e.name == "isConfigured" && e.state == ResolutionState::RuntimeDependent));
         assert!(analysis
             .resolution
             .iter()

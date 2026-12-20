@@ -27,6 +27,20 @@ fn find(identity: &ClassIdentity) -> Option<&'static ExternalClassDeclaration> {
     declarations().get(identity)
 }
 
+/// Public dictionary methods callable with a receiver as the first input.
+pub const DICTIONARY_OBJECT_FUNCTIONS: &[StaticMethodName] = &[
+    StaticMethodName::new("keys"),
+    StaticMethodName::new("isKey"),
+    StaticMethodName::new("numEntries"),
+    StaticMethodName::new("isConfigured"),
+    StaticMethodName::new("types"),
+    StaticMethodName::new("values"),
+    StaticMethodName::new("lookup"),
+    StaticMethodName::new("insert"),
+    StaticMethodName::new("remove"),
+    StaticMethodName::new("entries"),
+];
+
 /// A plain function invocation can select a public instance method at runtime.
 /// This is a candidate lookup only. It does not create a global function alias.
 pub fn standard_array_method_candidate(name: &str) -> bool {

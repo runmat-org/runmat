@@ -50,6 +50,27 @@ pub(super) fn infer(
         ));
     }
     let mut output = source.clone();
+    // A categorical object is a scalar carrier. Reshape and tile act on
+    // its code array, leaving the shared label dictionary unchanged.
+    if matches!(
+        operation,
+        ArrayShapeTransform::Reshape | ArrayShapeTransform::Tile
+    ) {
+        if let ValueKindFact::Object(object) = &mut output.kind {
+            if object
+                .runtime_class
+                .as_ref()
+                .is_some_and(|id| id.is(standard::CATEGORICAL) || id.is(standard::NOMINAL))
+            {
+                if let Some(codes) = object.properties.get_mut("Codes") {
+                    codes.shape = controls_shape(request, codes, operation, &mut diagnostics);
+                    codes.alias = AliasFact::Unknown;
+                }
+                output.alias = AliasFact::Unknown;
+                return finish_fixed(entry, request, output, diagnostics);
+            }
+        }
+    }
     let shape = if operation == ArrayShapeTransform::Squeeze {
         squeeze_shape(&source.shape)
     } else {

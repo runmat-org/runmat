@@ -13,7 +13,8 @@ pub use class_declarations::{
     standard_array_method_candidate, standard_class_array_shape, standard_class_declaration,
     standard_class_is_subclass, CALENDAR_DAYS_PROPERTY, CALENDAR_METHOD_PROPERTY,
     CALENDAR_MONTHS_PROPERTY, CALENDAR_SECONDS_PROPERTY, DATETIME_SERIAL_PROPERTY,
-    DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY, NNET_LAYER_PROPERTIES,
+    DICTIONARY_OBJECT_FUNCTIONS, DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
+    NNET_LAYER_PROPERTIES,
 };
 #[doc(hidden)]
 pub use class_declarations::{
