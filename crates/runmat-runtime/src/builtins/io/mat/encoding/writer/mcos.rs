@@ -46,7 +46,7 @@ impl Encoder<'_> {
     fn class_defaults(&mut self) -> BuiltinResult<()> {
         let cells = self.matrix(1, 2, 1)?;
         for _ in 0..2 {
-            let empty = self.matrix(2, 1, 1)?;
+            let empty = self.matrix(2, 1, 0)?;
             self.words(&[MI_INT32, 4, 1, 0, MI_INT8, 0])?;
             self.end(empty)?;
         }

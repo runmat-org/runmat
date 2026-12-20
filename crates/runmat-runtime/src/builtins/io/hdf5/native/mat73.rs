@@ -467,7 +467,7 @@ fn write_strings(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
             elements: (0..2)
                 .map(|_| MatArray {
                     class: MatClass::Struct,
-                    dims: vec![0, 0],
+                    dims: vec![1, 0],
                     data: MatData::Struct {
                         field_names: vec![],
                         field_values: vec![],
