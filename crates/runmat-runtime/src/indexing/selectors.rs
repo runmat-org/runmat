@@ -456,6 +456,22 @@ fn linear_assignment_selector_from_host(
     }
 }
 
+// During the first multidimensional write there is no existing row or
+// column extent. Select the true positions and let the growth plan size
+// each axis to its last selected subscript. Linear masks remain bounded.
+pub(super) fn dimensional_mask_extent(
+    assignment: bool,
+    shape: &[usize],
+    extent: usize,
+    len: usize,
+) -> usize {
+    if assignment && shape == [0, 0] && extent == 0 {
+        len
+    } else {
+        extent
+    }
+}
+
 pub(crate) fn selector_from_host_value_dim(
     context: Option<&crate::context::RuntimeContext>,
     value: &Value,
@@ -852,7 +868,11 @@ fn selectors_from_host<B: Borrow<Value>>(
                     .map(SliceSelector::Indices),
             };
         }
-        let bounded = !assignment || matches!(value, Value::Bool(_) | Value::LogicalArray(_));
+        if let Value::LogicalArray(mask) = value {
+            let limit = dimensional_mask_extent(assignment, base_shape, extent, mask.data.len());
+            return selector_from_host_value_dim(context, value, limit, true);
+        }
+        let bounded = !assignment || matches!(value, Value::Bool(_));
         selector_from_host_value_dim(context, value, extent, bounded)
     })
 }

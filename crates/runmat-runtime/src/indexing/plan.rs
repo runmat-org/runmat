@@ -1333,6 +1333,16 @@ where
                         ExprSel::Indices(values)
                     }
                     Value::LogicalArray(value) => {
+                        let extent = if spec.dims > 1 {
+                            super::selectors::dimensional_mask_extent(
+                                allow_growth,
+                                spec.shape,
+                                extent,
+                                value.data.len(),
+                            )
+                        } else {
+                            extent
+                        };
                         if spec.dims != 1 && value.data.len() != extent {
                             return Err(mex(
                                 "IndexShape",

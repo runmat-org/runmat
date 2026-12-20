@@ -4002,7 +4002,11 @@ fn indexed_cell_member_vector_store_back_lowers_to_slice_instruction() {
 #[test]
 fn indexed_cell_member_logical_store_back_lowers_to_slice_instruction() {
     let source =
-        "C = {struct('a', [1 2 3 4])}; mask = logical([1 0 1 0]); C{1}.a(mask) = 0; y = C{1}.a(3);";
+        "C = {struct('a', [1 2 3 4])}; mask = logical([1 0 1 0]); C{1}.a(mask) = 0; y = C{1}.a(3);\n\
+        s = struct(); s.names(mask,1) = {'a';'b'};\n\
+        assert(isequal(size(s.names),[3 1]) && isempty(s.names{2}));\n\
+        assert(strcmp(s.names{1},'a') && strcmp(s.names{3},'b'));\n\
+        s.single(true,1) = {'x'}; assert(strcmp(s.single{1},'x'));";
     let bytecode = compile_source(source).expect("compile indexed cell member logical store");
     assert_prepared_indexed_store(&bytecode);
     assert!(

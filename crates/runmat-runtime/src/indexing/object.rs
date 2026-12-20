@@ -291,7 +291,7 @@ async fn default_object(
 
 /// `p(k) = obj` where `p` is undefined or `[]`. MATLAB treats a 0-by-0 double
 /// receiver as an empty array of the right-hand side's class, so the
-/// assignment creates an object or structure array with the RHS schema.
+/// assignment creates a cell, object or structure array with the RHS schema.
 pub fn empty_receiver_for_object_rhs(
     context: Option<&crate::context::RuntimeContext>,
     base: Value,
@@ -303,6 +303,7 @@ pub fn empty_receiver_for_object_rhs(
         return Ok(base);
     }
     let output = match rhs {
+        Value::Cell(_) => return crate::object::cell::create_cell_2d(Vec::new(), 0, 0),
         Value::Struct(_) | Value::StructArray(_) => {
             return crate::aggregate::structure::operations::empty_like_in_context(
                 context,
