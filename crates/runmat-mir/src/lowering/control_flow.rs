@@ -509,8 +509,20 @@ impl ControlFlowBuilder {
                 body: loop_body,
             } = &stmt.kind
             {
-                let iterable =
-                    lower_expr_with_replacements(ctx, range, &mut statements, await_replacements)?;
+                // A computed iterable may consume a captured comma-separated
+                // list. Finish that evaluation before the back edge so every
+                // entry to the header has the same capture state. Keep colon
+                // ranges as plans to avoid materializing all their elements.
+                let iterable = if matches!(range.kind, HirExprKind::Range(..)) {
+                    lower_expr_with_replacements(ctx, range, &mut statements, await_replacements)?
+                } else {
+                    crate::MirRvalue::Use(lower_operand_with_replacements(
+                        ctx,
+                        range,
+                        &mut statements,
+                        await_replacements,
+                    )?)
+                };
                 let header_id = if statements.is_empty() {
                     id
                 } else {

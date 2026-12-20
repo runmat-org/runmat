@@ -216,6 +216,15 @@ fn for_loop_over_matrix_iterates_columns() {
     let vars = execute_source(
         r#"
             A = [1 2 3; 10 20 30];
+            r.a = [1 1 2 3 3];
+            r.c = {1, [], 2};
+            hits = 0;
+            for n = unique(r.a)
+                if nnz(r.a == n) > 1 && any(ismember(1, r.c{n}))
+                    hits = hits + 1;
+                end
+            end
+            assert(hits == 1);
             top_sum = 0;
             bottom_sum = 0;
             for col = A;
