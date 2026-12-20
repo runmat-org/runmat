@@ -107,13 +107,14 @@ fn qualified_external_static_methods_share_access_checks() {
     class.methods.truncate(1);
     class.methods[0].name = StaticMethodName::new("make").owned();
     for access in [MemberAccess::Public, MemberAccess::Private] {
+        let should_resolve = access == MemberAccess::Public;
         class.methods[0].attributes.access = access;
         let declarations = [class.clone()];
         let context = LoweringContext::empty().with_external_class_declarations(&declarations);
         for suffix in ["", "()"] {
             let ast = runmat_parser::parse(&format!("A = pkg.Factory.make{suffix};")).unwrap();
             let result = lower(&ast, &context);
-            assert_eq!(result.is_ok(), access == MemberAccess::Public);
+            assert_eq!(result.is_ok(), should_resolve);
         }
     }
 }
