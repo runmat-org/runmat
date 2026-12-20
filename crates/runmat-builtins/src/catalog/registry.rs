@@ -127,7 +127,19 @@ pub fn builtin_catalog_entry_for_class_method(
     method: &runmat_types::MethodName,
 ) -> Option<&'static BuiltinCatalogEntry> {
     let qualified = format!("{}.{}", class.display_name(), method.0);
-    builtin_catalog_entry_by_name(&qualified)
+    builtin_catalog_entry_by_name(&qualified).or_else(|| {
+        // Several concrete receivers share one implementation. Resolve
+        // the declared callable before falling back to a free function.
+        let declaration = crate::standard_class_declaration(class)?;
+        let member = declaration
+            .methods
+            .iter()
+            .find(|item| !item.is_static && &item.name == method)?;
+        let runmat_types::CallableIdentity::ExternalName(target) = &member.callable else {
+            return None;
+        };
+        builtin_catalog_entry_by_name(&target.display_name()?)
+    })
 }
 
 #[cfg(test)]

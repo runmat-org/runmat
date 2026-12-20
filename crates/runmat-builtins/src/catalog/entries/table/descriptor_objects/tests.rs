@@ -252,6 +252,15 @@ fn array_datastore_preserves_resident_integer_nd_data_and_checks_option_roles() 
     );
     data.residency = ResidencyFact::Device { provider: None };
     let result = check(&ARRAY_DATASTORE_ENTRY, vec![data.clone()], Vec::new());
+    let ValueKindFact::Object(receiver) = &result.outputs[0].kind else {
+        panic!("expected datastore")
+    };
+    let method = crate::builtin_catalog_entry_for_class_method(
+        receiver.runtime_class.as_ref().unwrap(),
+        &"read".into(),
+    )
+    .unwrap();
+    assert_eq!(method.identity.name, "datastore.read");
     let stored = property(&result.outputs[0], "Data");
     assert_eq!(stored.kind, data.kind);
     assert_eq!(stored.shape, data.shape);

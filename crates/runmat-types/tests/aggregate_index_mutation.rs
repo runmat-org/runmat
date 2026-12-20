@@ -317,7 +317,20 @@ fn empty_tensor_and_cell_literals_keep_distinct_container_kinds() {
         })
     );
     assert_eq!(tensor.shape, ShapeFact::from(vec![Some(0), Some(0)]));
+    let scalar = numeric(NumericClass::Double, ShapeFact::Scalar);
+    let grown = infer_concatenate(1, &[tensor, scalar]);
+    assert!(grown.diagnostics.is_empty());
+    assert_eq!(grown.fact.shape.element_count(), Some(1));
     let cell = infer_cell_aggregate(&[]).fact;
+    let mut column = cell.clone();
+    column.shape = ShapeFact::from(vec![Some(0), Some(1)]);
+    let mixed = infer_concatenate(1, &[column.clone(), cell.clone()]);
+    assert!(mixed.diagnostics.is_empty());
+    assert_eq!(mixed.fact.shape, cell.shape);
+    assert_eq!(
+        infer_concatenate(2, &[column.clone(), column]).fact.shape,
+        ShapeFact::from(vec![Some(0), Some(2)])
+    );
     assert!(matches!(cell.kind, ValueKindFact::Cell(_)));
     assert_eq!(cell.shape, ShapeFact::from(vec![Some(0), Some(0)]));
 }

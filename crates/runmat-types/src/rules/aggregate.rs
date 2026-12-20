@@ -64,6 +64,21 @@ pub fn infer_concatenate(dimension: usize, values: &[ValueFact]) -> FactInferenc
             StorageFact::Dense,
         ));
     }
+    // The literal [] is neutral for growth. Keep typed empty arrays
+    // in the shape checks, since their other dimensions can matter.
+    let neutral = |value: &ValueFact| {
+        matches!(
+            value.kind,
+            ValueKindFact::Numeric(crate::NumericFact {
+                class: crate::NumericClass::Double,
+                domain: crate::NumericDomain::Real
+            })
+        ) && value.shape == ShapeFact::from(vec![Some(0), Some(0)])
+    };
+    if values.iter().any(neutral) && values.iter().any(|v| !neutral(v)) {
+        let remaining: Vec<_> = values.iter().filter(|v| !neutral(v)).cloned().collect();
+        return infer_concatenate(dimension, &remaining);
+    }
     let rank = values
         .iter()
         .filter_map(|value| value.shape.rank())
@@ -89,6 +104,12 @@ pub fn infer_concatenate(dimension: usize, values: &[ValueFact]) -> FactInferenc
                 if let (DimensionFact::Known(left), DimensionFact::Known(right)) =
                     (&output[index], &dims[index])
                 {
+                    if values.iter().all(|v| {
+                        matches!(v.kind, ValueKindFact::Cell(_))
+                            && v.shape.element_count() == Some(0)
+                    }) {
+                        return infer_cell_aggregate(&[]);
+                    }
                     return FactInference {
                         fact: ValueFact::unknown(DynamicReason::ConflictingControlFlow),
                         diagnostics: vec![InferenceDiagnostic::error(
