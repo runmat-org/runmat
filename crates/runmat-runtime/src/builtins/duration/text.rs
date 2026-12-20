@@ -126,7 +126,7 @@ pub(super) fn from_text(
                     )
                 })
                 .collect::<BuiltinResult<Vec<_>>>()?;
-            (days, array.shape.clone())
+            (days, array.shape.to_vec())
         }
         Value::Cell(cells) => {
             let days = cells
