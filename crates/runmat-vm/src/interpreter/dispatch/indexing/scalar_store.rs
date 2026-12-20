@@ -63,6 +63,20 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
+            let rhs = if matches!(
+                base,
+                Value::SparseTensor(_)
+                    | Value::Cell(_)
+                    | Value::Object(_)
+                    | Value::ObjectArray(_)
+                    | Value::HandleObject(_)
+                    | Value::Struct(_)
+                    | Value::StructArray(_)
+            ) {
+                rhs
+            } else {
+                idx_write_slice::densify_sparse_rhs(rhs)?
+            };
             let base = match base {
                 Value::Complex(re, im) => {
                     Value::ComplexTensor(index_value::complex_scalar_tensor(re, im)?)
@@ -434,7 +448,12 @@ pub(super) async fn dispatch(
                         )?,
                     )?;
                 }
-                Value::SparseTensor(sparse) => stack.try_push(
+                Value::SparseTensor(sparse) => stack.try_push({
+                    let (sparse, rhs) = if delete {
+                        (sparse, rhs)
+                    } else {
+                        idx_write_slice::prepare_sparse_assignment(sparse, rhs)?
+                    };
                     idx_write_linear::assign_sparse_scalar_in_context(
                         Some(runtime),
                         sparse,
@@ -442,8 +461,8 @@ pub(super) async fn dispatch(
                         &rhs,
                         delete,
                     )
-                    .await?,
-                )?,
+                    .await?
+                })?,
                 _ => {
                     if std::env::var("RUNMAT_DEBUG_INDEX").as_deref() == Ok("1") {
                         let kind = |v: &Value| match v {

@@ -281,6 +281,16 @@ async fn cat_builtin(
         return Ok(operand.clone());
     }
 
+    if dim_zero <= 1
+        && inputs
+            .iter()
+            .any(|value| matches!(value, Value::SparseTensor(_)))
+    {
+        if let Some(result) = sparse_concatenate(dim_zero, inputs.iter()) {
+            return result.map_err(|message| cat_err(format!("cat: {message}")));
+        }
+    }
+
     if inputs
         .iter()
         .any(|value| matches!(value, Value::Struct(_) | Value::StructArray(_)))
@@ -1595,6 +1605,130 @@ async fn finalize_gpu_value(
         return Ok(value);
     }
     Ok(Value::GpuTensor(handle))
+}
+
+type SparseTriplets = (usize, usize, Vec<(usize, usize, f64, f64)>, bool);
+
+/// Triplets of one numeric operand; None when the operand is outside the sparse path.
+fn sparse_operand_triplets(value: &Value) -> Option<Result<SparseTriplets, String>> {
+    let dense = |rows: usize, cols: usize, values: Vec<(f64, f64)>, complex: bool| {
+        let mut out = Vec::new();
+        for (index, (re, im)) in values.into_iter().enumerate() {
+            if re != 0.0 || im != 0.0 {
+                out.push((index % rows.max(1), index / rows.max(1), re, im));
+            }
+        }
+        Ok((rows, cols, out, complex))
+    };
+    match value {
+        Value::SparseTensor(sparse) => {
+            let values: Vec<(f64, f64)> = if sparse.is_complex() {
+                match sparse.materialize_complex_f64() {
+                    Ok(values) => values,
+                    Err(error) => return Some(Err(error)),
+                }
+            } else if sparse.is_logical() {
+                vec![(1.0, 0.0); sparse.nnz()]
+            } else {
+                match sparse.materialize_real_f64() {
+                    Ok(values) => values.into_iter().map(|re| (re, 0.0)).collect(),
+                    Err(error) => return Some(Err(error)),
+                }
+            };
+            let col_ptrs: &[usize] = &sparse.col_ptrs;
+            let row_indices: &[usize] = &sparse.row_indices;
+            let mut out = Vec::with_capacity(values.len());
+            for col in 0..sparse.cols {
+                for k in col_ptrs[col]..col_ptrs[col + 1] {
+                    let (re, im) = values[k];
+                    out.push((row_indices[k], col, re, im));
+                }
+            }
+            Some(Ok((sparse.rows, sparse.cols, out, sparse.is_complex())))
+        }
+        Value::Tensor(tensor) if tensor.shape().len() <= 2 => {
+            let values = tensor
+                .materialize_f64()
+                .into_iter()
+                .map(|re| (re, 0.0))
+                .collect();
+            Some(dense(tensor.rows(), tensor.cols(), values, false))
+        }
+        Value::ComplexTensor(tensor) if tensor.shape().len() <= 2 => Some(dense(
+            tensor.rows(),
+            tensor.cols(),
+            tensor.materialize_f64(),
+            true,
+        )),
+        Value::Num(re) => Some(dense(1, 1, vec![(*re, 0.0)], false)),
+        Value::Complex(re, im) => Some(dense(1, 1, vec![(*re, *im)], true)),
+        Value::Bool(flag) => Some(dense(1, 1, vec![(f64::from(u8::from(*flag)), 0.0)], false)),
+        _ => None,
+    }
+}
+
+/// `[A B]` and `[A; B]` with a sparse operand give a sparse result, as in MATLAB.
+fn sparse_concatenate<'a>(
+    dim_zero: usize,
+    inputs: impl Iterator<Item = &'a Value>,
+) -> Option<Result<Value, String>> {
+    let mut parts = Vec::new();
+    for value in inputs {
+        match sparse_operand_triplets(value)? {
+            Ok(part) => parts.push(part),
+            Err(error) => return Some(Err(error)),
+        }
+    }
+    parts.retain(|(rows, cols, _, _)| !(*rows == 0 && *cols == 0));
+    let complex = parts.iter().any(|part| part.3);
+    let (mut rows, mut cols) = (0usize, 0usize);
+    let mut triplets = Vec::new();
+    for (index, (r, c, values, _)) in parts.into_iter().enumerate() {
+        if dim_zero == 0 {
+            if index > 0 && c != cols {
+                return Some(Err(
+                    "dimensions of arrays being concatenated are not consistent".into(),
+                ));
+            }
+            cols = c;
+            triplets.extend(
+                values
+                    .into_iter()
+                    .map(|(i, j, re, im)| (i + rows, j, re, im)),
+            );
+            rows += r;
+        } else {
+            if index > 0 && r != rows {
+                return Some(Err(
+                    "dimensions of arrays being concatenated are not consistent".into(),
+                ));
+            }
+            rows = r;
+            triplets.extend(
+                values
+                    .into_iter()
+                    .map(|(i, j, re, im)| (i, j + cols, re, im)),
+            );
+            cols += c;
+        }
+    }
+    triplets.sort_unstable_by_key(|&(i, j, _, _)| (j, i));
+    let mut col_ptrs = vec![0usize; cols + 1];
+    for &(_, j, _, _) in &triplets {
+        col_ptrs[j + 1] += 1;
+    }
+    for j in 0..cols {
+        col_ptrs[j + 1] += col_ptrs[j];
+    }
+    let row_indices: Vec<usize> = triplets.iter().map(|t| t.0).collect();
+    let result = if complex {
+        let values = triplets.iter().map(|t| (t.2, t.3)).collect();
+        runmat_value::SparseTensor::new_complex(rows, cols, col_ptrs, row_indices, values)
+    } else {
+        let values = triplets.iter().map(|t| t.2).collect();
+        runmat_value::SparseTensor::new(rows, cols, col_ptrs, row_indices, values)
+    };
+    Some(result.map(Value::SparseTensor))
 }
 
 #[cfg(test)]
