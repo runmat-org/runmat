@@ -265,7 +265,7 @@ pub(in crate::builtins::table) async fn table_cell_assign(
         &[Value::from("VariableNames"), labels],
         runtime,
     )?;
-    let rhs = crate::builtins::table::builtins::cell2table_builtin(
+    let rhs = crate::builtins::table::builtins::conversions::constructors::cell2table_builtin(
         runtime.cloned(),
         Value::Cell(cells),
         options,
