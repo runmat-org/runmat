@@ -77,6 +77,8 @@ fn constructor_with_cells_lookup() {
     )
     .expect("lookup");
     assert_eq!(apple, Value::Num(5.0));
+    let dotted = containers_map_subsref(map.clone(), ".".into(), Value::from("keys")).unwrap();
+    assert_eq!(dotted, containers_map_keys(map).unwrap());
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

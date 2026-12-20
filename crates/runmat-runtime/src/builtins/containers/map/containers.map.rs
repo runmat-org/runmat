@@ -315,6 +315,54 @@ async fn containers_map_subsref(
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {
     let _root = root_map_receiver(&map, BUILTIN_SUBSREF)?;
     let path = crate::object::indexing::parse_standard_substruct(&subscript)?;
+    use crate::object::indexing::{ObjectIndexKind, ObjectSubscriptPath};
+    let steps = path.steps();
+    if steps[0].kind() == ObjectIndexKind::Member {
+        let name = string_from_value(
+            &steps[0].selector_value()?,
+            "containers.Map: expected a member name",
+            BUILTIN_SUBSREF,
+        )?;
+        if matches!(name.as_str(), "keys" | "values" | "isKey" | "remove") {
+            // A method consumes its argument list before indexing the returned value.
+            let parens = steps.get(1).filter(|s| s.kind() == ObjectIndexKind::Paren);
+            let mut args = match parens {
+                Some(p) => extract_key_arguments(&p.selector_value()?, BUILTIN_SUBSREF)?,
+                None => Vec::new(),
+            };
+            let consumed = 1 + usize::from(parens.is_some());
+            let value = match (name.as_str(), args.len()) {
+                ("keys", 0) => containers_map_keys(map).await?,
+                ("values", _) => {
+                    let args = crate::execution::RootedValues::new(args)
+                        .map_err(|e| e.into_runtime_error())?;
+                    containers_map_values(map, args.into()).await?
+                }
+                ("isKey", 1) => containers_map_is_key(map, args.remove(0)).await?,
+                ("remove", 1) => containers_map_remove(map, args.remove(0)).await?,
+                _ => {
+                    return Err(map_error(
+                        format!("containers.Map: wrong number of arguments to {name}"),
+                        BUILTIN_SUBSREF,
+                    ))
+                }
+            };
+            let value =
+                crate::execution::RootedValue::new(value).map_err(|e| e.into_runtime_error())?;
+            if consumed == steps.len() {
+                return Ok(value);
+            }
+            let mut remaining = path.into_steps_in_context(None)?.into_iter();
+            remaining.nth(consumed - 1);
+            let suffix = ObjectSubscriptPath::from_remaining_in_context(None, remaining)?;
+            return crate::object::protocol::read_subscript_path(
+                value.value().clone(),
+                suffix,
+                None,
+            )
+            .await;
+        }
+    }
     crate::object::protocol::execute_owned_subsref(map, path, containers_map_read_step, None).await
 }
 
