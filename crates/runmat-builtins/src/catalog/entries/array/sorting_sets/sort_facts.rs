@@ -140,7 +140,7 @@ pub(super) fn infer(
                 0,
             ));
         }
-    } else {
+    } else if form != SortForm::Values || !sparse_elements(&input) {
         accepted_data(
             &input,
             form != SortForm::Indices,

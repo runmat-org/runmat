@@ -24,19 +24,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     };
     let mut diagnostics = prepared.diagnostics;
-    if matches!(prepared.fact.storage, StorageFact::Sparse) {
-        diagnostics.push(crate::catalog::inference::argument_error(
-            "RM-CATALOG-SQRT-SPARSE",
-            "sqrt does not currently accept sparse input",
-            0,
-        ));
-        return finish_fixed(
-            entry,
-            request,
-            ValueFact::unknown(DynamicReason::UnsupportedRepresentation),
-            diagnostics,
-        );
-    }
     let mut output = prepared.fact.clone();
     infer_output(
         prepared.fact,
@@ -44,6 +31,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         &mut output,
         &mut diagnostics,
     );
+    if prepared.fact.storage == StorageFact::Sparse {
+        output.storage = StorageFact::Sparse;
+        output.residency = ResidencyFact::Host;
+    }
     finish_fixed(entry, request, output, diagnostics)
 }
 

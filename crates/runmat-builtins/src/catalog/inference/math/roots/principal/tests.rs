@@ -80,7 +80,7 @@ fn preserves_floating_classes_and_promotes_extension_inputs() {
 }
 
 #[test]
-fn rejects_sparse_and_complex_integer_inputs() {
+fn preserves_sparse_storage_and_rejects_complex_integer_inputs() {
     let sparse = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,
@@ -89,7 +89,9 @@ fn rejects_sparse_and_complex_integer_inputs() {
         ShapeFact::from(vec![Some(2), Some(2)]),
         StorageFact::Sparse,
     );
-    assert!(!infer(sparse).diagnostics.is_empty());
+    let result = infer(sparse);
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(result.outputs[0].storage, StorageFact::Sparse);
     let complex_integer = ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
         class: NumericClass::Int32,
         domain: NumericDomain::Complex,

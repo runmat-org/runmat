@@ -80,14 +80,17 @@ fn numeric_output(input: &ValueFact, shape: ShapeFact) -> ValueFact {
 }
 
 fn dense_samples(input: &ValueFact) -> bool {
-    input.storage != StorageFact::Sparse
-        && match input.kind {
-            ValueKindFact::Numeric(n) => {
-                n.domain != NumericDomain::Complex || n.class.integer_class().is_none()
-            }
-            ValueKindFact::Logical => true,
-            _ => false,
+    input.storage != StorageFact::Sparse && numeric_samples(input)
+}
+
+fn numeric_samples(input: &ValueFact) -> bool {
+    match input.kind {
+        ValueKindFact::Numeric(n) => {
+            n.domain != NumericDomain::Complex || n.class.integer_class().is_none()
         }
+        ValueKindFact::Logical => true,
+        _ => false,
+    }
 }
 
 fn literal(request: &CallRequest, position: usize) -> Option<&LiteralValue> {

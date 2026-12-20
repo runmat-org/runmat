@@ -57,6 +57,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             output = ValueFact::unknown(DynamicReason::UnsupportedRepresentation);
         }
         ValueKindFact::Numeric(_) => materialize(&mut output),
+        ValueKindFact::Object(_) if crate::catalog::inference::is_duration(input) => {
+            output.kind = numeric_kind(NumericClass::Double, NumericDomain::Real);
+            changes_class = true;
+            materialize(&mut output);
+        }
         ValueKindFact::Logical | ValueKindFact::Character => {
             output.kind = numeric_kind(NumericClass::Double, NumericDomain::Real);
             changes_class = true;

@@ -54,7 +54,9 @@ pub(super) fn infer(
                 | ValueKindFact::Character
                 | ValueKindFact::String
                 | ValueKindFact::Struct(_)
-        ) || categorical
+        ) || (matches!(operation, Reorder::Flip)
+            && crate::catalog::inference::is_temporal(source))
+            || categorical
             || cell_allowed && matches!(source.kind, ValueKindFact::Cell(_)));
     if !supported {
         diagnostics.push(argument_error(

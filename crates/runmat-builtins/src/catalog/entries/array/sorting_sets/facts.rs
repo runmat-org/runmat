@@ -110,6 +110,15 @@ pub(super) fn text_option(
         .literal_string_at(index)
         .map(|text| text.trim().to_owned())
 }
+pub(super) fn sparse_elements(value: &ValueFact) -> bool {
+    value.storage == StorageFact::Sparse
+        && match value.kind {
+            ValueKindFact::Numeric(n) => n.class.integer_class().is_none(),
+            ValueKindFact::Logical | ValueKindFact::Unknown => true,
+            _ => false,
+        }
+}
+
 pub(super) fn accepted_data(
     value: &ValueFact,
     text: bool,

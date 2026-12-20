@@ -20,6 +20,14 @@ mod stats_random;
 mod support;
 mod unary_logical_scalar;
 
+pub(crate) fn is_duration(value: &runmat_types::ValueFact) -> bool {
+    matches!(&value.kind,runmat_types::ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class|class.is(runmat_types::standard::DURATION)))
+}
+pub(crate) fn is_temporal(value: &runmat_types::ValueFact) -> bool {
+    is_duration(value)
+        || matches!(&value.kind,runmat_types::ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class|class.is(runmat_types::standard::DATETIME)))
+}
+
 pub use distributed::infer_partition_local_call;
 pub use routing::infer as infer_catalog_call;
 pub use routing::{finite_fusion_fact_route, infer_fusion_numeric_fact};

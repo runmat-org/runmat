@@ -20,7 +20,20 @@ pub(super) fn infer(
     }
     controls(request, entry, &mut diagnostics);
     let output = match request.arguments.first() {
-        Some(input) if input.storage != StorageFact::Sparse => {
+        Some(input)
+            if match kind {
+                CumulativeKind::Sum => crate::catalog::inference::is_duration(input),
+                CumulativeKind::Minimum | CumulativeKind::Maximum => {
+                    crate::catalog::inference::is_temporal(input)
+                }
+                CumulativeKind::Product => false,
+            } =>
+        {
+            input.clone()
+        }
+        Some(input)
+            if input.storage != StorageFact::Sparse || matches!(kind, CumulativeKind::Sum) =>
+        {
             let numeric = match input.kind {
                 ValueKindFact::Numeric(value)
                     if !(value.class.integer_class().is_some()
@@ -34,7 +47,10 @@ pub(super) fn infer(
                 }),
                 ValueKindFact::Unknown => None,
                 _ => {
-                    diagnostics.push(InferenceDiagnostic::error(entry.descriptor.errors[1].code,"cumulative input must be a dense numeric or logical array, not complex-integer storage"));
+                    diagnostics.push(InferenceDiagnostic::error(
+                        entry.descriptor.errors[1].code,
+                        "expected a numeric or logical array without complex integer storage",
+                    ));
                     None
                 }
             };
@@ -42,7 +58,9 @@ pub(super) fn infer(
                 Some(numeric) => {
                     let mut result = input.clone();
                     result.kind = ValueKindFact::Numeric(numeric);
-                    crate::catalog::inference::materialize(&mut result);
+                    if input.storage != StorageFact::Sparse {
+                        crate::catalog::inference::materialize(&mut result);
+                    }
                     result.alias = AliasFact::Unknown;
                     if !matches!(input.residency, ResidencyFact::Host) {
                         result.residency = ResidencyFact::Unknown;

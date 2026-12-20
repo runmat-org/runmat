@@ -3400,10 +3400,9 @@ fn root_contracts_preserve_only_supported_storage_and_classes() {
     assert_eq!(preserved.outputs[0].residency, ResidencyFact::Host);
 
     let sparse_principal = infer_catalog_call(sqrt, &request(sparse_single));
-    assert!(sparse_principal
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code == "RM-CATALOG-SQRT-SPARSE"));
+    assert!(sparse_principal.diagnostics.is_empty());
+    assert_eq!(sparse_principal.outputs[0].storage, StorageFact::Sparse);
+    assert_eq!(sparse_principal.outputs[0].residency, ResidencyFact::Host);
 
     let integer_real = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {

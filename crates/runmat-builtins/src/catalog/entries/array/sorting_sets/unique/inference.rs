@@ -11,7 +11,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     count(request, 1, &mut diagnostics);
     let input = argument(request, 0);
     let categorical = matches!(&input.kind, ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class|class.is(standard::CATEGORICAL)));
-    if !categorical {
+    if !categorical && !crate::catalog::inference::is_temporal(&input) && !sparse_elements(&input) {
         accepted_data(&input, true, false, &mut diagnostics, 0);
     }
     let mut flags = super::UniqueSelection::default();
@@ -80,6 +80,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         matrix(&input, 0, &mut diagnostics);
     }
     let mut values = input.clone();
+    if sparse_elements(&input) {
+        if flags.rows {
+            diagnostics.push(argument_error(
+                "RM-SORTING-INPUT",
+                "unique requires element selection for sparse inputs",
+                0,
+            ));
+        }
+        values.storage = StorageFact::Dense;
+        values.residency = ResidencyFact::Host;
+    }
     values.shape = output_shape(&input, None, rows, ElementShape::PreserveVector);
     let mapping_length = match rows {
         RecordMode::Rows => dimension(&input.shape, 0),

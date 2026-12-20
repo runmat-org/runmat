@@ -73,11 +73,12 @@ pub(crate) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 }
 
 fn accepted(input: &ValueFact) -> bool {
-    matches!(
-        input.kind,
-        ValueKindFact::Numeric(_)
-            | ValueKindFact::Logical
-            | ValueKindFact::Character
-            | ValueKindFact::Unknown
-    )
+    crate::catalog::inference::is_duration(input)
+        || matches!(
+            input.kind,
+            ValueKindFact::Numeric(_)
+                | ValueKindFact::Logical
+                | ValueKindFact::Character
+                | ValueKindFact::Unknown
+        )
 }

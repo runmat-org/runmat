@@ -12,7 +12,8 @@ const CUMSUM_PARAM_A: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Dense real or complex single/double, real integer, or logical scalar or N-D array; sparse, distributed and complex-integer inputs are unsupported.",
+    description:
+        "Real or complex floating-point, real integer or logical arrays, including sparse matrices.",
 };
 
 const CUMSUM_PARAM_DIM: BuiltinParamDescriptor = BuiltinParamDescriptor {

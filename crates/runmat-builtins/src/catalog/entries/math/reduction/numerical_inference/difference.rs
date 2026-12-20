@@ -44,29 +44,8 @@ fn numerical(
         })
     };
     let temporal = matches!(&input.kind,ValueKindFact::Object(o) if o.runtime_class.as_ref().is_some_and(|class|class.is(runmat_types::standard::DATETIME)||class.is(runmat_types::standard::DURATION)));
-    if input.storage == StorageFact::Sparse
-        || !temporal
-            && !matches!(
-                input.kind,
-                ValueKindFact::Numeric(_)
-                    | ValueKindFact::Logical
-                    | ValueKindFact::Character
-                    | ValueKindFact::Unknown
-            )
-    {
-        diagnostics.push(invalid_input(
-            crate::NumericalReductionKind::Difference,
-            "expected dense numeric, logical, or character data",
-        ));
-        return ValueFact::unknown(DynamicReason::UnsupportedRepresentation);
-    }
-    if order == Some(0) {
-        let mut identity = input.clone();
-        identity.alias = runmat_types::AliasFact::Identity;
-        return identity;
-    }
     if !temporal
-        && !dense_samples(input)
+        && !numeric_samples(input)
         && !matches!(
             input.kind,
             ValueKindFact::Character | ValueKindFact::Unknown
@@ -74,9 +53,14 @@ fn numerical(
     {
         diagnostics.push(invalid_input(
             crate::NumericalReductionKind::Difference,
-            "expected dense numeric, logical, or character data",
+            "expected numeric, logical, or character data",
         ));
         return ValueFact::unknown(DynamicReason::UnsupportedRepresentation);
+    }
+    if order == Some(0) {
+        let mut identity = input.clone();
+        identity.alias = runmat_types::AliasFact::Identity;
+        return identity;
     }
     for position in 1..request.arguments.len().min(3) {
         let control = &request.arguments[position];
@@ -149,7 +133,9 @@ fn numerical(
     let mut output = input.clone();
     output.shape = shape;
     output.alias = runmat_types::AliasFact::Unique;
-    output.storage = StorageFact::Dense;
+    if input.storage != StorageFact::Sparse {
+        output.storage = StorageFact::Dense;
+    }
     if matches!(
         input.kind,
         ValueKindFact::Character | ValueKindFact::Logical

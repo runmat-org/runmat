@@ -8,7 +8,7 @@ use runmat_types::{
 pub(super) fn infer(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
-    _predicate: NumericClassificationPredicate,
+    predicate: NumericClassificationPredicate,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     if request.arguments.len() != 1 {
@@ -26,20 +26,8 @@ pub(super) fn infer(
             diagnostics,
         );
     };
-    if matches!(input.storage, StorageFact::Sparse) {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-NUMERIC-CLASSIFICATION-SPARSE",
-            format!("{} does not accept sparse input", entry.identity.name),
-            0,
-        ));
-        return finish_fixed(
-            entry,
-            request,
-            ValueFact::unknown(DynamicReason::UnsupportedRepresentation),
-            diagnostics,
-        );
-    }
     match input.kind {
+        ValueKindFact::Object(_) if super::is_temporal(input) => {}
         ValueKindFact::Numeric(_)
         | ValueKindFact::Logical
         | ValueKindFact::Character
@@ -72,6 +60,14 @@ pub(super) fn infer(
 
     let mut output = input.clone();
     output.kind = ValueKindFact::Logical;
+    if input.storage == StorageFact::Sparse
+        && !matches!(predicate, NumericClassificationPredicate::Finite)
+    {
+        output.residency = ResidencyFact::Host;
+        output.alias = AliasFact::Unique;
+        output.mutation = MutationFact::ValueSemantics;
+        return finish_fixed(entry, request, output, diagnostics);
+    }
     output.storage = if input.is_scalar() {
         StorageFact::Scalar
     } else {
@@ -141,14 +137,21 @@ mod tests {
     }
 
     #[test]
-    fn classification_rejects_sparse_and_container_inputs() {
+    fn classification_preserves_implicit_false_and_rejects_containers() {
         let entry = test_entry();
         let mut sparse = ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,
             domain: NumericDomain::Real,
         }));
         sparse.storage = StorageFact::Sparse;
-        assert!(!infer(
+        let mask = infer(
+            &request(sparse.clone()),
+            &entry,
+            NumericClassificationPredicate::Nan,
+        );
+        assert!(mask.diagnostics.is_empty());
+        assert_eq!(mask.outputs[0].storage, StorageFact::Sparse);
+        assert!(infer(
             &request(sparse),
             &entry,
             NumericClassificationPredicate::Finite,
