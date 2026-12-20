@@ -5,7 +5,7 @@
   "measured": {
     "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
     "target": "linux-x86_64",
-    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int)",
+    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
     "command": [
       "cargo",
@@ -29,7 +29,7 @@
       "rust_test_nocapture": true
     },
     "log_sha256": "d74219eeac8cf17c89619dd874ab7a04c72c8ec3c348f2d2187b75bea1ca8022",
-    "log_location": "design-073-int:/home/nallana/runs/r076c/cad-airliner-drawing-memory.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-efddd10cb4/int)",
+    "log_location": "cad-airliner-drawing-memory.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -47,7 +47,7 @@
     "artifacts": [
       {
         "sha256": "1a85ae6fad4bc4e0fc54c081fb20ba038ab503c8611a5d2deb400bf90acecf4e",
-        "location": "design-073-int:/home/nallana/targets/r073-receipts/release/deps/cad_airliner_drawing-bcecea5a93c02bbb"
+        "location": "release/deps/cad_airliner_drawing-bcecea5a93c02bbb"
       }
     ],
     "test_seconds": 166.51,
@@ -59,7 +59,7 @@
       "checks": [
         {
           "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
-          "host": "design-073-int",
+          "host": "the measuring host",
           "tracked_files": 30451,
           "differing": 0,
           "diff_lines": [],
@@ -69,5 +69,5 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-int))."
+  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }

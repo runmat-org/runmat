@@ -5,7 +5,7 @@
   "measured": {
     "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
     "target": "linux-x86_64",
-    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)",
+    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
     "command": [
       "cargo",
@@ -28,7 +28,7 @@
       "rust_test_nocapture": true
     },
     "log_sha256": "a9b610fb0688d94fadcb759fb8e3ec90e8c1597984dc1dd3c477692288db2fa2",
-    "log_location": "design-073-numerics:/home/nallana/runs/r076c/driver-recovery-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-efddd10cb4/numerics)",
+    "log_location": "driver-recovery-physics.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 18,
     "failed": 0,
     "ignored": 0,
@@ -63,7 +63,7 @@
     "artifacts": [
       {
         "sha256": "f8da60e3b6c58f25844311b7dc0d00d55f1b4441bbcbf5d81f2778e8f922d364",
-        "location": "design-073-numerics:/home/nallana/targets/solvepref/release/deps/runmat_execution_runner_native-6672a8eda517b185"
+        "location": "release/deps/runmat_execution_runner_native-6672a8eda517b185"
       }
     ],
     "test_seconds": 1060.9,
@@ -75,7 +75,7 @@
       "checks": [
         {
           "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
-          "host": "design-073-numerics",
+          "host": "the measuring host",
           "tracked_files": 30451,
           "differing": 0,
           "diff_lines": [],
@@ -85,5 +85,5 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics))."
+  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }

@@ -5,7 +5,7 @@
   "measured": {
     "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
     "target": "macos-aarch64",
-    "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)",
+    "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
     "command": [
       "cargo",
@@ -28,7 +28,7 @@
       "rust_test_nocapture": true
     },
     "log_sha256": "327b53f7f7299ff9e251ec9015ee27a5922b872c165bff3c4c94b2238fa1035e",
-    "log_location": "runmat-build-mac:/Users/runmat/runs/r076c-circuit/circuit-large-board-performance.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-efddd10cb4/mac)",
+    "log_location": "circuit-large-board-performance.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 1,
     "failed": 0,
     "ignored": 0,
@@ -46,7 +46,7 @@
     "artifacts": [
       {
         "sha256": "30a996e6912ba977135818795e33062a8d368105998b5e364de0380c0f0dd62d",
-        "location": "runmat-build-mac:/Users/runmat/targets/r073-receipts/release/deps/runtime_scale-50f0f8ad596c42d4"
+        "location": "release/deps/runtime_scale-50f0f8ad596c42d4"
       }
     ],
     "test_seconds": 65.97,
@@ -58,7 +58,7 @@
       "checks": [
         {
           "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
-          "host": "runmat-build-mac",
+          "host": "the measuring host",
           "tracked_files": 30451,
           "differing": 0,
           "diff_lines": [],
@@ -68,5 +68,5 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (Apple M4 Max, 14 cores, 36 GiB RAM (runmat-build-mac)). The timed run waited for a quiet machine (qual073/quiet-strict.sh: 1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is load.txt beside the test log."
+  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is kept with the test log."
 }

@@ -5,7 +5,7 @@
   "measured": {
     "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
     "target": "linux-x86_64",
-    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)",
+    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
     "command": [
       "cargo",
@@ -28,7 +28,7 @@
       "rust_test_nocapture": true
     },
     "log_sha256": "8aa69ea5a9a904583e4e31dc5aaec93a6389c9d158fdd26ab3ea5760ce36b2f4",
-    "log_location": "design-073-numerics:/home/nallana/runs/r076c/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-efddd10cb4/numerics)",
+    "log_location": "authored-cli-physics.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 12,
     "failed": 0,
     "ignored": 0,
@@ -57,13 +57,13 @@
     "artifacts": [
       {
         "sha256": "0be8d803d43f22e695e24cf143772c6de778ba0e8c6dcb2598ca2153f917c52a",
-        "location": "design-073-numerics:/home/nallana/targets/solvepref/release/deps/typed_fea_geometry_cli-8045f892fdbb0a16"
+        "location": "release/deps/typed_fea_geometry_cli-8045f892fdbb0a16"
       },
       {
         "sha256": "b6c5295e4b368e0f902e1f0b246703c5719e40ee49006fb43fcf3c312b8b57cd",
         "bytes": 1016692080,
-        "location": "design-073-numerics:/home/nallana/runs/r076c/authored-cli-physics.runmat-cli.bin (hard link)",
-        "executed_path": "/home/nallana/targets/solvepref/release/runmat"
+        "location": "authored-cli-physics.runmat-cli.bin (hard link)",
+        "executed_path": "release/runmat"
       }
     ],
     "test_seconds": 1097.19,
@@ -75,7 +75,7 @@
       "checks": [
         {
           "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
-          "host": "design-073-numerics",
+          "host": "the measuring host",
           "tracked_files": 30451,
           "differing": 0,
           "diff_lines": [],
@@ -85,5 +85,5 @@
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics))."
+  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }
