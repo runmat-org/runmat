@@ -48,26 +48,86 @@ const fn entry(name: &'static str, descriptor: &'static BuiltinDescriptor) -> Bu
 }
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     use super::facts::*;
+    use crate::catalog::inference::argument_error;
+    use runmat_types::{NumericClass, NumericDomain, NumericFact, ValueFact, ValueKindFact};
     let mut diagnostics = Vec::new();
+    if let Some(location) = request.arguments.first() {
+        if !matches!(
+            location.kind,
+            ValueKindFact::Unknown
+                | ValueKindFact::String
+                | ValueKindFact::Character
+                | ValueKindFact::Cell(_)
+        ) || request
+            .literals
+            .literal_string_at(0)
+            .is_some_and(|s| s.trim().is_empty() || s.contains('\0'))
+        {
+            diagnostics.push(argument_error(
+                "RM-DATASTORE-LOCATION",
+                "Expected text file or folder names",
+                0,
+            ));
+        }
+    }
+    let mut size = double();
     option_pairs(request, &mut diagnostics);
     for i in (1..request.arguments.len().saturating_sub(1)).step_by(2) {
         text(request, i, &mut diagnostics);
         if let Some(key) = request.literals.literal_string_at(i) {
             if key.eq_ignore_ascii_case("ReadSize") {
-                if !request
-                    .literals
-                    .literal_string_at(i + 1)
-                    .is_some_and(|v| v.eq_ignore_ascii_case("file"))
+                let value = &request.arguments[i + 1];
+                if matches!(value.kind, ValueKindFact::String | ValueKindFact::Character)
+                    || request.literals.literal_string_at(i + 1).is_some()
                 {
+                    text(request, i + 1, &mut diagnostics);
+                    if request
+                        .literals
+                        .literal_string_at(i + 1)
+                        .is_some_and(|s| !s.eq_ignore_ascii_case("file"))
+                    {
+                        diagnostics.push(argument_error(
+                            "RM-DATASTORE-READSIZE",
+                            "ReadSize must be a positive integer or 'file'",
+                            i + 1,
+                        ));
+                    }
+                    size = string();
+                } else {
                     positive_double(request, i + 1, &mut diagnostics);
+                    size = retained(request, i + 1);
                 }
-            } else if !key.eq_ignore_ascii_case("IncludeSubfolders") {
+            } else if key.eq_ignore_ascii_case("IncludeSubfolders") {
+                let value = &request.arguments[i + 1];
+                if !matches!(
+                    value.kind,
+                    ValueKindFact::Unknown
+                        | ValueKindFact::Logical
+                        | ValueKindFact::Numeric(NumericFact {
+                            class: NumericClass::Double,
+                            domain: NumericDomain::Real
+                        })
+                ) || value.shape.element_count().is_some_and(|n| n != 1)
+                    || request
+                        .literals
+                        .numeric_at(i + 1)
+                        .is_some_and(|n| n != 0. && n != 1.)
+                {
+                    diagnostics.push(argument_error(
+                        "RM-DATASTORE-SUBFOLDERS",
+                        "IncludeSubfolders must be true or false",
+                        i + 1,
+                    ));
+                }
+            } else {
                 diagnostics.push(crate::catalog::inference::argument_error(
                     "RM-DATASTORE-OPTION",
                     "Unsupported text datastore option",
                     i,
                 ));
             }
+        } else {
+            size = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
         }
     }
     crate::catalog::inference::finish_fixed(
@@ -77,13 +137,10 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             TEXT_DATASTORE_CLASS,
             &[
                 ("Files", retained(request, 0)),
-                (
-                    "ReadSize",
-                    runmat_types::ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
-                ),
+                ("ReadSize", size),
                 (
                     "IncludeSubfolders",
-                    runmat_types::ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+                    ValueFact::scalar(ValueKindFact::Logical),
                 ),
             ],
         ),

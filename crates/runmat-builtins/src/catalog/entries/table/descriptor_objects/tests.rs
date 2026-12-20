@@ -40,12 +40,13 @@ fn text_literal(value: &str) -> LiteralValue {
 }
 
 #[test]
-fn six_identities_have_host_scalar_classes_without_invented_services() {
+fn descriptors_have_host_scalar_classes_without_invented_services() {
     for (entry, count) in [
         (&TIMERANGE_ENTRY, 2),
         (&VARTYPE_ENTRY, 1),
         (&ROWFILTER_ENTRY, 0),
         (&ARRAY_DATASTORE_ENTRY, 1),
+        (&TEXT_DATASTORE_ENTRY, 1),
         (&PARQUET_DATASTORE_ENTRY, 1),
         (&UITABLE_ENTRY, 0),
     ] {
@@ -325,7 +326,34 @@ fn array_datastore_preserves_resident_integer_nd_data_and_checks_option_roles() 
 }
 
 #[test]
-fn parquet_read_size_is_option_dependent_and_sparse_integer_payloads_reject() {
+fn datastore_read_sizes_follow_option_contracts_and_sparse_integer_payloads_reject() {
+    for entry in [&DATASTORE_ENTRY, &TEXT_DATASTORE_ENTRY] {
+        let text = ValueFact::scalar(ValueKindFact::String);
+        let number = numeric(NumericClass::Double, ShapeFact::Scalar);
+        assert!(!check(entry, vec![number.clone()], vec![])
+            .diagnostics
+            .is_empty());
+        for (key, value, literal, valid) in [
+            ("ReadSize", text.clone(), text_literal("file"), true),
+            ("ReadSize", text.clone(), text_literal("rowgroup"), false),
+            ("ReadSize", number.clone(), LiteralValue::Number(0.), false),
+            ("ReadSize", number.clone(), LiteralValue::Number(2.), true),
+            (
+                "IncludeSubfolders",
+                number.clone(),
+                LiteralValue::Number(2.),
+                false,
+            ),
+            ("IncludeSubfolders", number, LiteralValue::Number(1.), true),
+        ] {
+            let result = check(
+                entry,
+                vec![text.clone(), text.clone(), value],
+                vec![text_literal("records.csv"), text_literal(key), literal],
+            );
+            assert_eq!(result.diagnostics.is_empty(), valid, "{key}");
+        }
+    }
     let default = check(&PARQUET_DATASTORE_ENTRY, vec![unknown()], Vec::new());
     assert_eq!(
         property(&default.outputs[0], "ReadSize").kind,
