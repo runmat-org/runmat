@@ -9,15 +9,10 @@ use super::solver::BoxR;
 use super::views::ViewPlan;
 use super::{floats, Ctx, Prim, Std, Xy};
 
-/// The arc dimension of angular annotation `aid` on view `v`, with the box its figure takes;
-/// `None` when its faces aren't both planes seen edge-on, or their lines are parallel.
-pub fn arc(
-    ctx: &Ctx<'_>,
-    v: &ViewPlan,
-    id: &str,
-    aid: &str,
-    figure: &str,
-) -> Option<(Vec<Prim>, BoxR)> {
+/// Where an angular annotation's faces meet on the sheet: the vertex, the rays from it toward
+/// each face's anchor, and each anchor's distance from it. `None` when its faces aren't both
+/// planes seen edge-on, or their lines are parallel.
+fn corner(ctx: &Ctx<'_>, v: &ViewPlan, aid: &str) -> Option<(Xy, [Xy; 2], [f64; 2])> {
     let anchors: Vec<Xy> = ctx.data["anchors"][aid]
         .as_array()?
         .iter()
@@ -66,9 +61,51 @@ pub fn arc(
         }
     };
     let rays = [toward(p, dirs[0]), toward(q, dirs[1])];
+    let reach = [super::marks::len(vertex, p), super::marks::len(vertex, q)];
+    Some((vertex, rays, reach))
+}
+
+/// The arc between `r` (the faces' rays, or their continuations past the vertex when
+/// `outward`) at `radius`, with extension lines carrying each face's line to the arc where the
+/// arc runs past it.
+#[allow(clippy::too_many_arguments)]
+fn arc_with_extensions(
+    st: &Std,
+    id: &str,
+    vertex: Xy,
+    r: [Xy; 2],
+    reach: [f64; 2],
+    outward: bool,
+    radius: f64,
+    figure: &str,
+) -> (Vec<Prim>, BoxR, Xy) {
+    let (mut prims, b, mid) = arc_dimension(st, id, vertex, r[0], r[1], radius, figure);
+    for k in 0..2 {
+        let from = if outward { st.gap } else { reach[k] + st.gap };
+        let to = radius + st.over;
+        if to > from {
+            let (s, e) = (
+                [vertex[0] + r[k][0] * from, vertex[1] + r[k][1] * from],
+                [vertex[0] + r[k][0] * to, vertex[1] + r[k][1] * to],
+            );
+            prims.push(mark(id, "dimink", line(vec![s[0], s[1], e[0], e[1]])));
+        }
+    }
+    (prims, b, mid)
+}
+
+/// The arc dimension of angular annotation `aid` on view `v`, with the box its figure takes;
+/// `None` when its faces aren't both planes seen edge-on, or their lines are parallel.
+pub fn arc(
+    ctx: &Ctx<'_>,
+    v: &ViewPlan,
+    id: &str,
+    aid: &str,
+    figure: &str,
+) -> Option<(Vec<Prim>, BoxR)> {
+    let (vertex, rays, reach) = corner(ctx, v, aid)?;
     let st = &ctx.std;
     let g = v.geom_box();
-    let reach = [super::marks::len(vertex, p), super::marks::len(vertex, q)];
     let mut best: Option<(Vec<Prim>, BoxR)> = None;
     // The arc between the faces' rays, or between their continuations past the vertex (the
     // vertical angle, the same size), whichever lies clear of the view; out from the vertex
@@ -81,23 +118,11 @@ pub fn arc(
         };
         for step in 0..8 {
             let radius = st.first + 2.0 + step as f64 * st.step;
-            let (prims, b, mid) = arc_dimension(st, id, vertex, r[0], r[1], radius, figure);
+            let (prims, b, mid) =
+                arc_with_extensions(st, id, vertex, r, reach, outward, radius, figure);
             let clear_of_view = !g.hits(&BoxR::new(mid[0], mid[1], mid[0], mid[1]));
             if !clear_of_view {
                 break;
-            }
-            let mut prims = prims;
-            // Extension lines carry each face's line to the arc when the arc runs past it.
-            for k in 0..2 {
-                let from = if outward { st.gap } else { reach[k] + st.gap };
-                let to = radius + st.over;
-                if to > from {
-                    let (s, e) = (
-                        [vertex[0] + r[k][0] * from, vertex[1] + r[k][1] * from],
-                        [vertex[0] + r[k][0] * to, vertex[1] + r[k][1] * to],
-                    );
-                    prims.push(mark(id, "dimink", line(vec![s[0], s[1], e[0], e[1]])));
-                }
             }
             let free = ctx.occ.free(&b, id, 0.5, &[]);
             if free {
@@ -109,6 +134,33 @@ pub fn arc(
         }
     }
     best
+}
+
+/// The arc dimension of angular annotation `aid` placed at sheet point `at`: the arc passes
+/// through it, on the side of the vertex it lies (between the faces' rays or between their
+/// continuations, whichever opens toward it). Same `None` cases as [`arc`].
+pub fn arc_through(
+    ctx: &Ctx<'_>,
+    v: &ViewPlan,
+    id: &str,
+    aid: &str,
+    figure: &str,
+    at: Xy,
+) -> Option<(Vec<Prim>, BoxR)> {
+    let (vertex, rays, reach) = corner(ctx, v, aid)?;
+    let st = &ctx.std;
+    let to = [at[0] - vertex[0], at[1] - vertex[1]];
+    let radius = super::marks::len(vertex, at).max(st.first);
+    // The side whose bisector points nearer the placed point.
+    let bisector = [rays[0][0] + rays[1][0], rays[0][1] + rays[1][1]];
+    let outward = bisector[0] * to[0] + bisector[1] * to[1] < 0.0;
+    let r = if outward {
+        [[-rays[0][0], -rays[0][1]], [-rays[1][0], -rays[1][1]]]
+    } else {
+        rays
+    };
+    let (prims, b, _) = arc_with_extensions(st, id, vertex, r, reach, outward, radius, figure);
+    Some((prims, b))
 }
 
 /// An arc of `radius` about `c` from ray `a` to ray `b` (the shorter way), arrowheads at both

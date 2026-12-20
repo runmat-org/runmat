@@ -171,7 +171,7 @@ The panel starts with the view's current values, and the sheet previews the edit
 
 | Kind | Parameters | Draws |
 |---|---|---|
-| `dimension` | `style`, `references`, `pmi`, `group`, `reference`, `condition` | a dimension: `linear`, `aligned`, `angular`, `radius`, `diameter`, `ordinate`, `baseline` or `chain`. `pmi` names a `size` in the part, whose tolerance the dimension shows; `reference` makes it a driven dimension in parentheses. |
+| `dimension` | `style`, `references`, `pmi`, `group`, `reference`, `basic`, `condition` | a dimension: `linear`, `aligned`, `angular`, `radius`, `diameter`, `ordinate`, `baseline` or `chain`. `pmi` names a `size` in the part, whose tolerance the dimension shows; `reference` makes it a driven dimension in parentheses; `basic = true` draws its value in a box, as a basic (theoretically exact) dimension that locates a GD&T tolerance zone. |
 | `hole_callout` | `hole` | the hole's size, depth and form from the hole feature |
 | `gdt` | `tolerance` | the feature control frame of a tolerance in the part's PMI |
 | `datum_symbol`, `datum_target` | `label` | a datum symbol or target from the part's PMI |

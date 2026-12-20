@@ -60,7 +60,20 @@ fn shown<'v>(faces: &[&'v Value], depth: P3) -> Option<&'v str> {
 
 /// One pick per model edge seen in the view: its reference and its points (view mm).
 pub fn picks(display: &Value, axes: &Axes) -> Value {
+    picks_beyond(display, axes, None)
+}
+
+/// A section view's picks: the edges, or their parts, on the side of the cut it keeps (at or
+/// beyond `cut` along the view's depth, in mm). The material cut away has nothing to click.
+pub fn section_picks(display: &Value, axes: &Axes, cut: P3) -> Value {
+    picks_beyond(display, axes, Some(cut))
+}
+
+fn picks_beyond(display: &Value, axes: &Axes, cut: Option<P3>) -> Value {
     let project = |p: P3| [dot(p, axes.u), dot(p, axes.v)];
+    let kept = |p: P3| {
+        cut.is_none_or(|c| dot([p[0] - c[0], p[1] - c[1], p[2] - c[2]], axes.depth) >= -1e-6)
+    };
     let mut out = Vec::new();
     let mut part = |bodies: &Value, t: Option<&[f64]>, occurrence: Option<&str>| {
         for body in bodies.as_array().into_iter().flatten() {
@@ -72,7 +85,7 @@ pub fn picks(display: &Value, axes: &Axes) -> Value {
                 let pts = floats(&e["points"]);
                 let points: Vec<f64> = pts
                     .chunks_exact(3)
-                    .flat_map(|c| {
+                    .filter_map(|c| {
                         let mut p = [c[0], c[1], c[2]];
                         if let Some(t) = t.filter(|t| t.len() >= 12) {
                             p = [0, 1, 2].map(|i| {
@@ -82,8 +95,10 @@ pub fn picks(display: &Value, axes: &Axes) -> Value {
                                     + t[9 + i]
                             });
                         }
-                        project(p.map(|x| x * 1000.0))
+                        let mm = p.map(|x| x * 1000.0);
+                        kept(mm).then(|| project(mm))
                     })
+                    .flatten()
                     .collect();
                 if points.len() < 4 {
                     continue;

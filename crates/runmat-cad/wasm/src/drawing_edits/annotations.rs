@@ -175,6 +175,7 @@ fn dimension(
             pmi,
             group: None,
             reference: false,
+            basic: false,
             condition: ArcCondition::Center,
             occurrences: Vec::new(),
         },
