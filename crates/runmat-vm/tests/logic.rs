@@ -1457,7 +1457,7 @@ fn typed_complex_integer_cell2mat_preserves_exact_components() {
 #[test]
 fn typed_complex_integer_mat2cell_preserves_exact_components() {
     let vars = execute_source(
-        "z = complex(uint64([18446744073709551615 9223372036854775808]), uint64([5 6])); c = mat2cell(z, [1], [1 1]); item = c{1,2}; item_real = real(item); item_imag = imag(item); out = cell2mat(c); out_real = real(out); out_imag = imag(out);",
+        "z = complex(uint64([18446744073709551615 9223372036854775808]), uint64([5 6])); s = sparse([1 2 3],[3 1 2],[2 -4 6]); blocks = mat2cell(s,[1 2],[2 1]); assert(issparse(blocks{2,1})); joined = cell2mat(blocks); assert(issparse(joined) && isequal(full(joined),full(s))); c = mat2cell(z, [1], [1 1]); item = c{1,2}; item_real = real(item); item_imag = imag(item); out = cell2mat(c); out_real = real(out); out_imag = imag(out);",
     )
     .expect("mat2cell should preserve typed complex integer storage");
 
