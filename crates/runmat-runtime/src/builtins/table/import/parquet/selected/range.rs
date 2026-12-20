@@ -11,13 +11,46 @@ use std::ops::Range;
 pub(super) async fn read_range(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
-    file: &SelectedPinnedFile<'_>,
+    file: &DatastoreFile<'_>,
     range: &Range<u64>,
     check: &impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<Bytes> {
     // Bytes/Arrow can allocate their own owners independently of the payload.
     require_ordinary(runtime, allocation)?;
     check()?;
+    let file = match file {
+        DatastoreFile::Pinned(file) => file,
+        DatastoreFile::Native { handle, size, .. } => {
+            use std::io::{Read, Seek, SeekFrom};
+            let extent = checked_extent(*size, range)?;
+            let mut result = runmat_value::exact_capacity_vec(extent)
+                .map_err(|cause| admission(runtime, cause.into()))?;
+            let mut cooperation = runtime.cpu_cooperation();
+            while result.len() < extent {
+                check()?;
+                let offset = result.len();
+                let count = (extent - offset).min(MAX_WORKSPACE_HOST_PART_BYTES);
+                result.resize(offset + count, 0u8);
+                {
+                    let mut reader = handle
+                        .lock()
+                        .map_err(|_| decode("Parquet file lock poisoned"))?;
+                    reader
+                        .seek(SeekFrom::Start(range.start + offset as u64))
+                        .map_err(range_error)?;
+                    reader
+                        .read_exact(&mut result[offset..])
+                        .map_err(range_error)?;
+                }
+                cooperation
+                    .checkpoint(count as u64)
+                    .await
+                    .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
+            }
+            check()?;
+            return Ok(Bytes::from(result));
+        }
+    };
     if file.supports_range_into().map_err(range_error)? {
         let bytes = read_admitted_range(runtime, allocation, file, range, check).await?;
         check()?;
@@ -26,7 +59,7 @@ pub(super) async fn read_range(
             .map(Bytes::from)
             .ok_or_else(|| decode("Arrow cannot own managed Parquet range backing"));
     }
-    let extent = checked_extent(file, range)?;
+    let extent = checked_extent(file.size(), range)?;
     let (mut grant, _revoker) = file.range_grant(range.clone()).map_err(range_error)?;
     let mut cursor = range.start;
     if extent <= MAX_WORKSPACE_HOST_PART_BYTES {
@@ -67,7 +100,7 @@ pub(in crate::builtins::table) async fn read_admitted_range(
         check()
     };
     checkpoint()?;
-    let extent = checked_extent(file, range)?;
+    let extent = checked_extent(file.size(), range)?;
     if !file.supports_range_into().map_err(range_error)? {
         return Err(range_error(std::io::ErrorKind::Unsupported.into()));
     }
@@ -94,19 +127,19 @@ pub(in crate::builtins::table) async fn read_admitted_range(
     Ok(result)
 }
 
-fn checked_extent(file: &SelectedPinnedFile<'_>, range: &Range<u64>) -> BuiltinResult<usize> {
+fn checked_extent(size: u64, range: &Range<u64>) -> BuiltinResult<usize> {
     range
         .end
         .checked_sub(range.start)
-        .filter(|extent| *extent != 0 && range.end <= file.size())
+        .filter(|extent| *extent != 0 && range.end <= size)
         .and_then(|extent| usize::try_from(extent).ok())
-        .ok_or_else(|| decode("Parquet range is outside the immutable file"))
+        .ok_or_else(|| decode("Parquet range is outside the selected file"))
 }
 
 fn range_error(source: std::io::Error) -> crate::RuntimeError {
     table_error_with_source(
         &TABLE_ERROR_UNSUPPORTED_FILE,
-        format!("parquetDatastore: cannot read the exact immutable range: {source}"),
+        format!("parquetDatastore: cannot read the exact selected range: {source}"),
         source,
     )
 }
@@ -115,7 +148,7 @@ fn admission(runtime: &RuntimeContext, source: HostAllocationError) -> crate::Ru
     host_allocation_runtime_error(
         Some(runtime),
         "RunMat:parquetDatastore:RangeAllocation",
-        "parquetDatastore: exact immutable input range",
+        "parquetDatastore: exact selected input range",
         source,
     )
 }

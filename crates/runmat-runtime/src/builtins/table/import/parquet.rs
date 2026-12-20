@@ -15,7 +15,8 @@ mod selected;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::builtins::table) use selected::read_admitted_range;
 pub(in crate::builtins::table) use selected::{
-    ParquetParallelFile, PinnedParquetBatches, PreparedParquetInput, ReadSelection, ReadUnit,
+    DatastoreFile, ParquetParallelFile, PinnedParquetBatches, PreparedParquetInput, ReadSelection,
+    ReadUnit,
 };
 mod timetable;
 mod write_axis;

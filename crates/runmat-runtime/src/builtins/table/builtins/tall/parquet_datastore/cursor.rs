@@ -54,7 +54,7 @@ pub(super) fn begin<'a>(
         .ok_or_else(|| invalid(caller))?
         .begin(&runtime.session_lease())
         .map_err(|cause| owner_error(caller, cause))?;
-    let input = SelectedPinnedInputView::capture().map_err(|source| filesystem(caller, source))?;
+    let input = FileInput::capture().map_err(|source| filesystem(caller, source))?;
     let generation = input
         .input_generation()
         .map_err(|source| filesystem(caller, source))?;
@@ -81,7 +81,7 @@ pub(super) fn begin<'a>(
 }
 
 pub(super) fn before_publication(
-    authority: &BatchAuthority<'_>,
+    authority: &BatchAuthority<'_, FileInput>,
     receiver: &Value,
     descriptor: &ObjectInstance,
     caller: &'static str,
@@ -127,7 +127,7 @@ pub(super) fn owner_error(
 }
 
 pub(super) async fn first_unit<'input>(
-    authority: &'input BatchAuthority<'_>,
+    authority: &'input BatchAuthority<'_, FileInput>,
     paths: &[PathBuf],
     options: locations::Options,
     position: ParquetDatastorePosition,

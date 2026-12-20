@@ -379,10 +379,10 @@ impl<'a> Cursor<'a> {
     /// projection alone cannot confer a new input version.
     pub(in crate::builtins::table::builtins::tall) async fn next_file<'input>(
         &mut self,
-        input: &'input SelectedPinnedInputView,
+        input: &'input FileInput,
         runtime: &RuntimeContext,
         caller: &'static str,
-    ) -> BuiltinResult<Option<runmat_filesystem::SelectedPinnedFile<'input>>> {
+    ) -> BuiltinResult<Option<crate::builtins::table::import::DatastoreFile<'input>>> {
         if let Some(file_set) = &self.options.file_set {
             let stale = || {
                 error(
@@ -390,6 +390,9 @@ impl<'a> Cursor<'a> {
                     "RunMat:tall:StaleInput",
                     "the selected file no longer matches its original FileSet revision or extent",
                 )
+            };
+            let FileInput::Pinned(input) = input else {
+                return Err(stale());
             };
             let generation = input
                 .input_generation()
@@ -415,9 +418,11 @@ impl<'a> Cursor<'a> {
                 return Err(stale());
             }
             self.file_set_position += 1;
-            return Ok(Some(file));
+            return Ok(Some(crate::builtins::table::import::DatastoreFile::Pinned(
+                file,
+            )));
         }
-        let Some(path) = self.next(Listing::Pinned(input), runtime).await? else {
+        let Some(path) = self.next(input.into(), runtime).await? else {
             return Ok(None);
         };
         input

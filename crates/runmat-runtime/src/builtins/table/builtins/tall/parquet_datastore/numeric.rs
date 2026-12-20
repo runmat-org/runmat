@@ -17,7 +17,7 @@ pub(super) fn admit_mode(
 }
 
 pub(super) async fn read(
-    authority: &BatchAuthority<'_>,
+    authority: &BatchAuthority<'_, FileInput>,
     paths: &[PathBuf],
     descriptor: &ObjectInstance,
     controls: &DatastoreProjectionOptions,

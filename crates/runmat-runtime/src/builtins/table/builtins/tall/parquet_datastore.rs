@@ -1,4 +1,5 @@
 //! Evaluate built-in Parquet datastore plans through the shared Arrow importer.
+use super::input::{FileInput, InputOwner};
 use super::{
     allocation_error, error,
     input::{filesystem, locations, BatchAuthority},
@@ -12,7 +13,6 @@ use crate::builtins::table::{
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
 use crate::execution::RootedValue;
 use crate::BuiltinResult;
-use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::EffectKind;
 use runmat_value::{DeferredTallPlan, ObjectInstance, Value};
 use std::{path::PathBuf, sync::Weak};
@@ -55,7 +55,8 @@ async fn projected_variable_names<T>(
             let descriptor = cursor::snapshot(receiver.value(), caller)?;
             let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
             let (transaction, source) = cursor::begin(runtime, &allocation, &descriptor, caller)?;
-            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let authority =
+                BatchAuthority::<FileInput>::capture(runtime, &allocation, &source.generation)?;
             let mut paths = locations::Cursor::new(
                 &source.paths,
                 locations::Options::parquet(&descriptor, caller)?,
@@ -130,7 +131,7 @@ pub(super) fn capture(
     let _batch_size = descriptor_batch_rows(runtime, &descriptor, "tall")?;
     let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
     let (transaction, source) = cursor::begin(runtime, allocation, &descriptor, "tall")?;
-    let authority = BatchAuthority::selected(runtime, allocation, &source.generation)?;
+    let authority = BatchAuthority::<FileInput>::capture(runtime, allocation, &source.generation)?;
     let retained = Value::Object(descriptor.clone());
     runmat_value::validate_no_transient_sequence(&retained).map_err(|source| {
         crate::runtime_error::semantic_error_with_source(
@@ -196,7 +197,7 @@ async fn scan(
         .require_selected_local_effect(EffectKind::FilesystemRead)?;
     let batch_size = descriptor_batch_rows(runtime, descriptor, caller)?;
     let controls = DatastoreProjectionOptions::from_descriptor(descriptor)?;
-    let authority = BatchAuthority::selected(runtime, allocation, generation)?;
+    let authority = BatchAuthority::<FileInput>::capture(runtime, allocation, generation)?;
     let check = || authority.check();
     let (mut prefix, suffix_rows) = match selection {
         ScanSelection::Suffix(rows) => (None, rows),
@@ -259,7 +260,8 @@ pub(super) async fn read_all(
     let descriptor = cursor::snapshot(source.value(), "readall")?;
     descriptor_batch_rows(runtime, &descriptor, "readall")?;
     let (transaction, captured) = cursor::begin(runtime, allocation, &descriptor, "readall")?;
-    let authority = BatchAuthority::selected(runtime, allocation, &captured.generation)?;
+    let authority =
+        BatchAuthority::<FileInput>::capture(runtime, allocation, &captured.generation)?;
     let table = if parallel {
         parallel_read::scan(
             runtime,

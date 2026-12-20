@@ -11,6 +11,34 @@ use crate::execution::{
 use ::parquet::{arrow::push_decoder::ParquetPushDecoderBuilder, file::metadata::ParquetMetaData};
 use arrow_array::RecordBatch;
 use runmat_filesystem::SelectedPinnedFile;
+
+/// Serial reads hold one open file for both footer and column ranges.
+/// Only immutable inputs can be delegated to parallel workers.
+pub(in crate::builtins::table) enum DatastoreFile<'a> {
+    Pinned(SelectedPinnedFile<'a>),
+    Native {
+        path: std::path::PathBuf,
+        size: u64,
+        handle: std::sync::Mutex<runmat_filesystem::File>,
+    },
+}
+
+impl DatastoreFile<'_> {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Pinned(file) => file.size(),
+            Self::Native { size, .. } => *size,
+        }
+    }
+
+    pub(in crate::builtins::table) fn metadata(&self) -> std::io::Result<(&std::path::Path, u64)> {
+        match self {
+            Self::Pinned(file) => file.metadata(),
+            Self::Native { path, size, .. } => Ok((path, *size)),
+        }
+    }
+}
+
 use std::sync::Arc;
 
 mod window;
@@ -32,7 +60,7 @@ pub(in crate::builtins::table) enum ReadUnit {
 /// The exact selected file and the footer read through its immutable grant.
 /// Cursor discovery transfers both to the decoder for the chosen unit.
 pub(in crate::builtins::table) struct PreparedParquetInput<'a> {
-    file: SelectedPinnedFile<'a>,
+    file: DatastoreFile<'a>,
     metadata: ParquetMetaData,
 }
 
@@ -40,7 +68,7 @@ impl<'a> PreparedParquetInput<'a> {
     pub(in crate::builtins::table) async fn open(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
-        file: SelectedPinnedFile<'a>,
+        file: DatastoreFile<'a>,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Self> {
         require_ordinary(runtime, allocation)?;
@@ -84,7 +112,7 @@ impl<'a> PreparedParquetInput<'a> {
 }
 
 pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
-    file: SelectedPinnedFile<'a>,
+    file: DatastoreFile<'a>,
     options: ParquetReadOptions,
     projection: projection::TableProjection,
     decoder: ParquetArrowReader,
@@ -96,7 +124,7 @@ impl<'a> PinnedParquetBatches<'a> {
     pub(in crate::builtins::table) async fn prepare_binding(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
-        file: &SelectedPinnedFile<'_>,
+        file: &DatastoreFile<'_>,
         controls: &DatastoreProjectionOptions,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<ParquetDatastoreBinding> {
@@ -111,7 +139,7 @@ impl<'a> PinnedParquetBatches<'a> {
     pub(in crate::builtins::table) async fn variable_names(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
-        file: &SelectedPinnedFile<'_>,
+        file: &DatastoreFile<'_>,
         controls: &DatastoreProjectionOptions,
         selected_only: bool,
         check: &impl Fn() -> BuiltinResult<()>,
@@ -131,7 +159,7 @@ impl<'a> PinnedParquetBatches<'a> {
     pub(in crate::builtins::table) async fn open(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
-        file: SelectedPinnedFile<'a>,
+        file: DatastoreFile<'a>,
         controls: &DatastoreProjectionOptions,
         binding: &mut Option<ParquetDatastoreBinding>,
         batch_rows: Option<usize>,
@@ -328,7 +356,7 @@ async fn project_batch(
 async fn footer(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
-    file: &SelectedPinnedFile<'_>,
+    file: &DatastoreFile<'_>,
     check: &impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<ParquetMetaData> {
     let plan = ParquetFooter::new(file.size()).map_err(decode)?;

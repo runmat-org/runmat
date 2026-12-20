@@ -98,18 +98,18 @@ pub(super) fn resolve_authored_locations(
     input: &SelectedPinnedInputView,
     locations: &[String],
 ) -> BuiltinResult<Vec<PathBuf>> {
-    resolve_specs(input, locations, false)
+    resolve_specs(|path| input.resolve_path(path), locations, false)
 }
 
 pub(super) fn resolve_parquet_locations(
-    input: &SelectedPinnedInputView,
+    input: &FileInput,
     locations: &[String],
 ) -> BuiltinResult<Vec<PathBuf>> {
-    resolve_specs(input, locations, true)
+    resolve_specs(|path| input.resolve_path(path), locations, true)
 }
 
 fn resolve_specs(
-    input: &SelectedPinnedInputView,
+    resolve: impl Fn(&Path) -> std::io::Result<PathBuf>,
     locations: &[String],
     allow_patterns: bool,
 ) -> BuiltinResult<Vec<PathBuf>> {
@@ -119,9 +119,7 @@ fn resolve_specs(
             if location.trim().is_empty() || (!allow_patterns && location.contains('*')) {
                 return Err(invalid_location());
             }
-            let path = input
-                .resolve_path(Path::new(location))
-                .map_err(|source| filesystem("tall", source))?;
+            let path = resolve(Path::new(location)).map_err(|source| filesystem("tall", source))?;
             if path.to_str().is_none() {
                 return Err(invalid_location());
             }
@@ -144,6 +142,33 @@ pub(super) enum FileInput {
 }
 
 impl FileInput {
+    pub(super) async fn file(
+        &self,
+        path: &Path,
+    ) -> std::io::Result<crate::builtins::table::import::DatastoreFile<'_>> {
+        use crate::builtins::table::import::DatastoreFile;
+        match self {
+            Self::Pinned(input) => input.file(path).await.map(DatastoreFile::Pinned),
+            Self::Live(scope) => {
+                let path = scope.resolve_path(path)?;
+                scope
+                    .run_readonly(async move {
+                        let handle = runmat_filesystem::File::open_async(&path).await?;
+                        let metadata = handle.metadata_async().await?;
+                        if !metadata.is_file() {
+                            return Err(std::io::ErrorKind::InvalidInput.into());
+                        }
+                        Ok(DatastoreFile::Native {
+                            path,
+                            size: metadata.len(),
+                            handle: std::sync::Mutex::new(handle),
+                        })
+                    })
+                    .await?
+            }
+        }
+    }
+
     pub(super) fn resolve_path(&self, path: &Path) -> std::io::Result<PathBuf> {
         match self {
             Self::Pinned(view) => view.resolve_path(path),

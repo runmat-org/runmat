@@ -18,7 +18,7 @@ impl ParquetParallelFile {
     pub(in crate::builtins::table) async fn prepare(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
-        file: &SelectedPinnedFile<'_>,
+        file: &DatastoreFile<'_>,
         controls: &DatastoreProjectionOptions,
         binding: &mut Option<ParquetDatastoreBinding>,
         check: &impl Fn() -> BuiltinResult<()>,

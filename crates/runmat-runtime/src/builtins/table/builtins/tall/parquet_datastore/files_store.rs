@@ -42,8 +42,8 @@ pub(in crate::builtins::table::builtins::tall) async fn read_property(
     runtime
         .scope(async {
             let descriptor = cursor::snapshot(receiver.value(), CALLER)?;
-            SelectedPinnedInputView::capture().map_err(|cause| {
-                crate::build_runtime_error("Files and Folders require a pinned input inventory")
+            FileInput::capture().map_err(|cause| {
+                crate::build_runtime_error("Files and Folders require a selected datastore input")
                     .with_builtin(CALLER)
                     .with_identifier("RunMat:parquetDatastore:InventoryUnavailable")
                     .with_source(cause)
@@ -51,7 +51,8 @@ pub(in crate::builtins::table::builtins::tall) async fn read_property(
                     .build()
             })?;
             let (transaction, source) = cursor::begin(runtime, &allocation, &descriptor, CALLER)?;
-            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let authority =
+                BatchAuthority::<FileInput>::capture(runtime, &allocation, &source.generation)?;
             let mut cursor = locations::Cursor::new(
                 &source.paths,
                 locations::Options::parquet(&descriptor, CALLER)?,
@@ -95,7 +96,8 @@ pub(crate) struct MetadataStoreFence<'a> {
 impl MetadataStoreFence<'_> {
     pub(crate) fn check(&self) -> BuiltinResult<()> {
         let _scope = self.runtime.enter();
-        BatchAuthority::selected(self.runtime, &self.allocation, &self.generation)?.check()
+        BatchAuthority::<FileInput>::capture(self.runtime, &self.allocation, &self.generation)?
+            .check()
     }
 }
 
@@ -121,7 +123,8 @@ pub(crate) async fn prepare_metadata_store<'a>(
         .scope(async {
             descriptor_batch_rows(runtime, original, CALLER)?;
             let (transaction, source) = cursor::begin(runtime, &allocation, original, CALLER)?;
-            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let authority =
+                BatchAuthority::<FileInput>::capture(runtime, &allocation, &source.generation)?;
             let replacement = if field == "Files" {
                 prepare_inventory(&authority, original, value, source.generation.clone()).await?
             } else {
@@ -155,7 +158,7 @@ pub(crate) async fn prepare_metadata_store<'a>(
 }
 
 async fn prepare_inventory(
-    authority: &BatchAuthority<'_>,
+    authority: &BatchAuthority<'_, FileInput>,
     original: &ObjectInstance,
     value: &Value,
     generation: Weak<()>,
@@ -241,7 +244,7 @@ async fn prepare_inventory(
 }
 
 async fn prepare_variable_metadata(
-    authority: &BatchAuthority<'_>,
+    authority: &BatchAuthority<'_, FileInput>,
     original: &ObjectInstance,
     field: &str,
     value: &Value,
@@ -298,7 +301,7 @@ async fn prepare_variable_metadata(
 }
 
 fn replace_metadata<'a>(
-    authority: &BatchAuthority<'_>,
+    authority: &BatchAuthority<'_, FileInput>,
     original: &ObjectInstance,
     updates: impl Iterator<Item = (&'a str, &'a Value)> + Clone,
 ) -> BuiltinResult<ObjectInstance> {

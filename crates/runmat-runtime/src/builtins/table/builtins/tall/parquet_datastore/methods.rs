@@ -24,7 +24,8 @@ pub(in crate::builtins::table::builtins::tall) async fn preview(
                 ));
             }
             let (transaction, source) = begin(runtime, &allocation, &descriptor, CALLER)?;
-            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let authority =
+                BatchAuthority::<FileInput>::capture(runtime, &allocation, &source.generation)?;
             let output = scan(
                 runtime,
                 &allocation,
@@ -64,7 +65,8 @@ pub(in crate::builtins::table::builtins::tall) async fn has_data(
             let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
             let mode = read_size(&descriptor, CALLER)?;
             numeric::admit_mode(mode, &controls, CALLER)?;
-            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let authority =
+                BatchAuthority::<FileInput>::capture(runtime, &allocation, &source.generation)?;
             // A physical unit can still be read even when its accepted result
             // is empty. Availability never consumes or materializes it.
             let available = first_unit(
@@ -99,7 +101,8 @@ pub(in crate::builtins::table::builtins::tall) async fn reset(
         .scope(async {
             let descriptor = snapshot(receiver.value(), CALLER)?;
             let (transaction, source) = begin(runtime, &allocation, &descriptor, CALLER)?;
-            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let authority =
+                BatchAuthority::<FileInput>::capture(runtime, &allocation, &source.generation)?;
             before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
             drop(authority);
             transaction
@@ -178,7 +181,8 @@ async fn read_selected<T>(
             let descriptor_controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
             numeric::admit_mode(mode, &descriptor_controls, CALLER)?;
             let (transaction, source) = begin(runtime, allocation, &descriptor, CALLER)?;
-            let authority = BatchAuthority::selected(runtime, allocation, &source.generation)?;
+            let authority =
+                BatchAuthority::<FileInput>::capture(runtime, allocation, &source.generation)?;
             let original = transaction.position();
             let (output, position) = if let ReadSize::Rows(rows) = mode {
                 numeric::read(
@@ -215,7 +219,7 @@ async fn read_selected<T>(
 }
 
 async fn read_unit(
-    authority: &BatchAuthority<'_>,
+    authority: &BatchAuthority<'_, FileInput>,
     paths: &[PathBuf],
     descriptor: &ObjectInstance,
     controls: &DatastoreProjectionOptions,

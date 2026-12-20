@@ -15,7 +15,7 @@ struct FileScan<'input> {
 }
 
 struct ProjectOnOrigin<'a, 'selection> {
-    authority: &'a BatchAuthority<'selection>,
+    authority: &'a BatchAuthority<'selection, FileInput>,
     projection: Rc<ParquetParallelFile>,
 }
 
@@ -48,7 +48,7 @@ pub(super) async fn scan(
     allocation: &CapturedHostAllocation,
     descriptor: &ObjectInstance,
     paths: &[PathBuf],
-    authority: &BatchAuthority<'_>,
+    authority: &BatchAuthority<'_, FileInput>,
 ) -> BuiltinResult<RootedValue> {
     let execution = runtime.execution();
     let pool = execution.selected_parquet_pool().map_err(|cause| {
@@ -105,6 +105,13 @@ pub(super) async fn scan(
     let mut suffix = Suffix::new(None);
     let mut binding = None;
     let mut file_ordinal = 0_u64;
+    if matches!(&authority.input, FileInput::Live(_)) {
+        return Err(error(
+            "readall",
+            "RunMat:parquetDatastore:ParallelInput",
+            "parallel reads require an immutable input inventory",
+        ));
+    }
     let mut current: Option<FileScan<'_>> = None;
     let mut locations =
         locations::Cursor::new(paths, locations::Options::parquet(descriptor, "readall")?);
@@ -130,6 +137,9 @@ pub(super) async fn scan(
                         &check,
                     ))
                     .await?;
+                let crate::builtins::table::import::DatastoreFile::Pinned(file) = file else {
+                    return Err(invalid("readall"));
+                };
                 let ordinal = file_ordinal;
                 file_ordinal = ordinal.checked_add(1).ok_or_else(|| invalid("readall"))?;
                 current = Some(FileScan {
