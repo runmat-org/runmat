@@ -135,6 +135,19 @@ pub(crate) async fn build_component_selectors_with_context(
                             tensor.len(),
                         )?,
                     },
+                    Value::SparseTensor(mask) if mask.is_logical() => {
+                        let values = sparse_mask_indices(context, mask, extent)?;
+                        let output_shape = logical_linear_output_shape_in_context(
+                            context,
+                            base_shape,
+                            &[mask.rows, mask.cols],
+                            values.len(),
+                        )?;
+                        SliceSelector::LinearIndices {
+                            values,
+                            output_shape,
+                        }
+                    }
                     value @ (Value::Bool(_) | Value::LogicalArray(_)) => {
                         let values =
                             indices_from_host_value_linear_in_context(context, value, extent)?;
@@ -164,6 +177,12 @@ pub(crate) async fn build_component_selectors_with_context(
                     Value::LogicalArray(mask) => {
                         dimensional_mask_extent(assignment, base_shape, extent, mask.data.len())
                     }
+                    Value::SparseTensor(mask) if mask.is_logical() => dimensional_mask_extent(
+                        assignment,
+                        base_shape,
+                        extent,
+                        sparse_mask_length(mask)?,
+                    ),
                     _ => extent,
                 };
                 let bounded =
@@ -334,6 +353,40 @@ pub(super) async fn materialize_index_value_in_context<'a>(
     }
 }
 
+// CSC entries of a logical matrix are precisely its true positions.
+// Emit one-based indices without allocating a mask the size of the target.
+pub(super) fn sparse_mask_indices(
+    context: Option<&crate::context::RuntimeContext>,
+    mask: &runmat_value::SparseTensor,
+    extent: usize,
+) -> VmResult<ExactArrayStorage<usize>> {
+    use crate::indexing::plan::admission;
+    let mut col = 0;
+    admission::array(context, mask.nnz(), |entry| {
+        while mask.col_ptrs[col + 1] <= entry {
+            admission::checkpoint(context)?;
+            col += 1;
+        }
+        let index = col
+            .checked_mul(mask.rows)
+            .and_then(|offset| offset.checked_add(mask.row_indices[entry]))
+            .ok_or_else(admission::geometry)?;
+        if index >= extent {
+            return Err(mex(
+                "IndexOutOfBounds",
+                "Logical index exceeds array bounds",
+            ));
+        }
+        Ok(index + 1)
+    })
+}
+
+fn sparse_mask_length(mask: &runmat_value::SparseTensor) -> VmResult<usize> {
+    mask.rows
+        .checked_mul(mask.cols)
+        .ok_or_else(crate::indexing::plan::admission::geometry)
+}
+
 pub(crate) fn logical_indices_linear_in_context(
     context: Option<&crate::context::RuntimeContext>,
     array: &LogicalArray,
@@ -436,6 +489,9 @@ fn indices_from_host_value_linear_in_context(
     match value {
         Value::Tensor(value) => numeric_tensor_indices_in_context(context, value, Some(total_len)),
         Value::LogicalArray(value) => logical_indices_linear_in_context(context, value, total_len),
+        Value::SparseTensor(mask) if mask.is_logical() => {
+            sparse_mask_indices(context, mask, total_len)
+        }
         _ => Err(mex(
             "UnsupportedIndexType",
             "Unsupported index type for linear indexing",
@@ -451,7 +507,9 @@ fn linear_assignment_selector_from_host(
     value: &Value,
     extent: usize,
 ) -> VmResult<SliceSelector> {
-    if matches!(value, Value::Bool(_) | Value::LogicalArray(_)) {
+    if matches!(value, Value::Bool(_) | Value::LogicalArray(_))
+        || matches!(value,Value::SparseTensor(m) if m.is_logical())
+    {
         let indices = indices_from_host_value_linear_in_context(context, value, extent)?;
         if indices.iter().any(|index| *index > extent) {
             return Err(mex("IndexOutOfBounds", "Index out of bounds"));
@@ -495,6 +553,20 @@ pub(crate) fn selector_from_host_value_dim(
     if let Some(index) = index_scalar_from_host_value(value) {
         return checked_positive_index(index, require_in_bounds.then_some(dim_len))
             .map(SliceSelector::Scalar);
+    }
+    if let Value::SparseTensor(mask) = value {
+        if mask.is_logical() {
+            if sparse_mask_length(mask)? == 1 {
+                return truth_indices(context, mask.nnz() == 1).map(SliceSelector::Indices);
+            }
+            if sparse_mask_length(mask)? != dim_len {
+                return Err(mex(
+                    "IndexShape",
+                    "Logical mask length mismatch for dimension",
+                ));
+            }
+            return sparse_mask_indices(context, mask, dim_len).map(SliceSelector::Indices);
+        }
     }
     match value {
         Value::Tensor(value) => {
@@ -852,6 +924,19 @@ fn selectors_from_host<B: Borrow<Value>>(
                         tensor.len(),
                     )?,
                 }),
+                Value::SparseTensor(mask) if mask.is_logical() => {
+                    let values = sparse_mask_indices(context, mask, extent)?;
+                    let output_shape = logical_linear_output_shape_in_context(
+                        context,
+                        base_shape,
+                        &[mask.rows, mask.cols],
+                        values.len(),
+                    )?;
+                    Ok(SliceSelector::LinearIndices {
+                        values,
+                        output_shape,
+                    })
+                }
                 value @ (Value::Bool(_) | Value::LogicalArray(_)) => {
                     let values = indices_from_host_value_linear_in_context(context, value, extent)?;
                     let mask_shape: &[usize] = match value {
@@ -877,6 +962,17 @@ fn selectors_from_host<B: Borrow<Value>>(
         if let Value::LogicalArray(mask) = value {
             let limit = dimensional_mask_extent(assignment, base_shape, extent, mask.data.len());
             return selector_from_host_value_dim(context, value, limit, true);
+        }
+        if let Value::SparseTensor(mask) = value {
+            if mask.is_logical() {
+                let limit = dimensional_mask_extent(
+                    assignment,
+                    base_shape,
+                    extent,
+                    sparse_mask_length(mask)?,
+                );
+                return selector_from_host_value_dim(context, value, limit, true);
+            }
         }
         let bounded = !assignment || matches!(value, Value::Bool(_));
         selector_from_host_value_dim(context, value, extent, bounded)
@@ -978,28 +1074,38 @@ mod tests {
         ] {
             let mask =
                 Value::LogicalArray(LogicalArray::new(bits.clone(), vec![1, bits.len()]).unwrap());
-            let numeric = [mask.clone()];
-            let host = super::build_assignment_selectors_host(1, 0, 0, &numeric, &[1, 3])
-                .map(|selectors| selectors.expect("host selector"));
-            let asynchronous = futures::executor::block_on(super::build_assignment_selectors(
-                1,
-                0,
-                0,
-                &numeric,
-                &[1, 3],
-            ));
-            let components = [crate::object::indexing::ObjectIndexComponent::Value(mask)];
-            let object =
-                futures::executor::block_on(build_component_selectors(&components, &[1, 3], true));
-            for result in [host, asynchronous, object] {
-                if accepted {
-                    let selectors = result.expect("prefix/false-overhang assignment");
-                    assert_eq!(selectors[0].iter_indices(3).collect::<Vec<_>>(), vec![2]);
-                } else {
-                    assert_eq!(
-                        result.unwrap_err().identifier(),
-                        Some("RunMat:IndexOutOfBounds")
-                    );
+            let pos = bits.iter().position(|x| *x != 0).unwrap();
+            let sparse = Value::SparseTensor(
+                runmat_value::SparseTensor::new_logical(bits.len(), 1, vec![0, 1], vec![pos])
+                    .unwrap(),
+            );
+            for mask in [mask, sparse] {
+                let numeric = [mask.clone()];
+                let host = super::build_assignment_selectors_host(1, 0, 0, &numeric, &[1, 3])
+                    .map(|selectors| selectors.expect("host selector"));
+                let asynchronous = futures::executor::block_on(super::build_assignment_selectors(
+                    1,
+                    0,
+                    0,
+                    &numeric,
+                    &[1, 3],
+                ));
+                let components = [crate::object::indexing::ObjectIndexComponent::Value(mask)];
+                let object = futures::executor::block_on(build_component_selectors(
+                    &components,
+                    &[1, 3],
+                    true,
+                ));
+                for result in [host, asynchronous, object] {
+                    if accepted {
+                        let selectors = result.expect("prefix/false-overhang assignment");
+                        assert_eq!(selectors[0].iter_indices(3).collect::<Vec<_>>(), vec![2]);
+                    } else {
+                        assert_eq!(
+                            result.unwrap_err().identifier(),
+                            Some("RunMat:IndexOutOfBounds")
+                        );
+                    }
                 }
             }
         }

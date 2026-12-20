@@ -1318,6 +1318,38 @@ where
                         }
                         ExprSel::Indices(values)
                     }
+                    Value::SparseTensor(mask) if mask.is_logical() => {
+                        let len = mask
+                            .rows
+                            .checked_mul(mask.cols)
+                            .ok_or_else(admission::geometry)?;
+                        let limit = if spec.dims == 1 {
+                            extent
+                        } else {
+                            super::selectors::dimensional_mask_extent(
+                                allow_growth,
+                                spec.shape,
+                                extent,
+                                len,
+                            )
+                        };
+                        if spec.dims != 1 && len != 1 && len != limit {
+                            return Err(mex(
+                                "IndexShape",
+                                "Logical mask length mismatch for dimension",
+                            ));
+                        }
+                        let values = super::selectors::sparse_mask_indices(context, mask, limit)?;
+                        if spec.dims == 1 {
+                            linear_output_shape = Some(logical_linear_output_shape_in_context(
+                                context,
+                                spec.shape,
+                                &[mask.rows, mask.cols],
+                                values.len(),
+                            )?);
+                        }
+                        ExprSel::Indices(values)
+                    }
                     Value::LogicalArray(value)
                         if value.data.len() == 1 && is_scalar_shape(&value.shape) =>
                     {
