@@ -86,7 +86,7 @@ async fn save_builtin(
             })
         })
         .collect::<BuiltinResult<_>>()?;
-    let path = normalise_path(&path_value)?;
+    let path = normalise_path(&path_value, !request.ascii && !request.explicit_mat)?;
     let destination = MatFsPath::capture(path).map_err(|err| {
         save_error_with_source(
             &SAVE_ERROR_IO,
@@ -142,7 +142,7 @@ async fn save_builtin(
         )
         .await?;
         let mut unique_entries = deduplicate_entries(entries);
-        if request.append {
+        if request.append && !request.ascii {
             inspect_deferred_values(&unique_entries, &mut cooperation, &deferred_preflight).await?;
             unique_entries = append_existing_entries(
                 &destination,
@@ -155,7 +155,8 @@ async fn save_builtin(
         }
 
         // `-append` without a version option keeps an existing file's version.
-        let format = if request.append
+        let format = if !request.ascii
+            && request.append
             && request.version.is_none()
             && existing_is_v73(&destination, &mut cooperation).await?
         {
@@ -512,6 +513,11 @@ async fn encode_selected_entries(
     }
     preflight.check_current()?;
     match format {
+        SaveFormat::Ascii {
+            tabs,
+            double,
+            append,
+        } => ascii::write(destination, &mat_vars, cooperation, tabs, double, append).await,
         SaveFormat::V5 { compress } => {
             write_mat_file_with(
                 destination,
@@ -556,6 +562,11 @@ enum SaveFormat {
     V5 { compress: bool },
     /// HDF5-based version 7.3, written through the HDF5 owner.
     V73,
+    Ascii {
+        tabs: bool,
+        double: bool,
+        append: bool,
+    },
 }
 
 /// Version and compression: explicit `-v6`/`-v7`/`-v7.3` and
@@ -566,6 +577,13 @@ async fn selected_format(
     runtime: Option<&crate::context::RuntimeContext>,
     request: &controls::SaveRequest,
 ) -> BuiltinResult<SaveFormat> {
+    if request.ascii {
+        return Ok(SaveFormat::Ascii {
+            tabs: request.tabs,
+            double: request.double,
+            append: request.append,
+        });
+    }
     let (version, compression) = match request.version {
         Some(version) => (version.to_owned(), !request.nocompression),
         None => {
@@ -605,6 +623,7 @@ async fn inspect_deferred_values(
     Ok(())
 }
 
+mod ascii;
 mod controls;
 use controls::{normalise_path, option_token, parse_arguments, preflight_known_options};
 

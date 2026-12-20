@@ -7,7 +7,7 @@ pub(super) fn preflight_known_options(
         let Some(token) = value_to_string_scalar(value)? else {
             continue;
         };
-        if !token.starts_with('-') || version_option(&token).is_some() {
+        if !token.starts_with('-') {
             continue;
         }
         match runmat_builtins::MatSaveOption::parse(&token) {
@@ -57,22 +57,10 @@ pub(super) struct SaveRequest {
     /// Explicit `-v6`, `-v7` or `-v7.3`.
     pub(super) version: Option<&'static str>,
     pub(super) nocompression: bool,
-}
-
-/// MAT-file version and compression options of `save`.
-pub(super) enum VersionOption {
-    Version(&'static str),
-    NoCompression,
-}
-
-pub(super) fn version_option(token: &str) -> Option<VersionOption> {
-    Some(match token.to_ascii_lowercase().as_str() {
-        "-v6" => VersionOption::Version("v6"),
-        "-v7" => VersionOption::Version("v7"),
-        "-v7.3" => VersionOption::Version("v7.3"),
-        "-nocompression" => VersionOption::NoCompression,
-        _ => return None,
-    })
+    pub(super) ascii: bool,
+    pub(super) tabs: bool,
+    pub(super) double: bool,
+    pub(super) explicit_mat: bool,
 }
 
 pub(super) async fn parse_arguments(
@@ -84,24 +72,19 @@ pub(super) async fn parse_arguments(
     let mut append = false;
     let mut version = None;
     let mut nocompression = false;
+    let (mut ascii, mut tabs, mut double, mut explicit_mat) = (false, false, false, false);
+    use runmat_builtins::MatSaveOption;
 
     let mut idx = 0;
     while idx < values.len() {
         if let Some(flag) = option_token(&values[idx])? {
-            match version_option(&flag) {
-                Some(VersionOption::Version(selected)) => {
-                    version = Some(selected);
-                    idx += 1;
-                    continue;
-                }
-                Some(VersionOption::NoCompression) => {
-                    nocompression = true;
-                    idx += 1;
-                    continue;
-                }
-                None => {}
-            }
-            match runmat_builtins::MatSaveOption::parse(&flag) {
+            match MatSaveOption::parse(&flag) {
+                Some(MatSaveOption::Version(selected)) => version = Some(selected),
+                Some(MatSaveOption::NoCompression) => nocompression = true,
+                Some(MatSaveOption::Ascii) => ascii = true,
+                Some(MatSaveOption::Tabs) => tabs = true,
+                Some(MatSaveOption::Double) => double = true,
+                Some(MatSaveOption::Mat) => explicit_mat = true,
                 Some(runmat_builtins::MatSaveOption::Append) => append = true,
                 Some(runmat_builtins::MatSaveOption::Struct) => {
                     idx += 1;
@@ -186,7 +169,19 @@ pub(super) async fn parse_arguments(
         idx += 1;
     }
 
+    if (ascii && (explicit_mat || version.is_some() || nocompression))
+        || (!ascii && (tabs || double))
+    {
+        return Err(save_error_with(
+            &SAVE_ERROR_INVALID_OPTION,
+            "save: -tabs and -double require -ascii, which cannot be combined with MAT options",
+        ));
+    }
     Ok(SaveRequest {
+        ascii,
+        tabs,
+        double,
+        explicit_mat,
         variables,
         structs,
         regex_patterns,
@@ -289,7 +284,7 @@ fn char_array_rows_as_strings(ca: &CharArray) -> BuiltinResult<Vec<String>> {
     Ok(rows)
 }
 
-pub(super) fn normalise_path(path: &Value) -> BuiltinResult<PathBuf> {
+pub(super) fn normalise_path(path: &Value, add_extension: bool) -> BuiltinResult<PathBuf> {
     let raw = value_to_string_scalar(path)?.ok_or_else(|| {
         save_error_with(
             &SAVE_ERROR_FILENAME,
@@ -297,7 +292,7 @@ pub(super) fn normalise_path(path: &Value) -> BuiltinResult<PathBuf> {
         )
     })?;
     let mut path = PathBuf::from(raw);
-    if path.extension().is_none() {
+    if add_extension && path.extension().is_none() {
         path.set_extension("mat");
     }
     Ok(path)

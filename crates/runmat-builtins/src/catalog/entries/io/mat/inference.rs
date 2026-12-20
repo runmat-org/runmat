@@ -148,14 +148,22 @@ pub(super) fn save(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallIn
     for index in 1..request.arguments.len() {
         check_selector_text(request, index, &mut diagnostics);
     }
+    use super::MatSaveOption;
+    let (mut ascii, mut modifier, mut binary, mut dynamic) = (false, None, None, false);
     for index in 0..request.arguments.len() {
         let Some(token) = request.literals.literal_string_at(index) else {
+            dynamic = true;
             continue;
         };
         if !token.starts_with('-') {
             continue;
         }
-        match super::MatSaveOption::parse(&token) {
+        match MatSaveOption::parse(&token) {
+            Some(MatSaveOption::Ascii) => ascii = true,
+            Some(MatSaveOption::Double | MatSaveOption::Tabs) => modifier = Some(index),
+            Some(MatSaveOption::Mat | MatSaveOption::Version(_) | MatSaveOption::NoCompression) => {
+                binary = Some(index)
+            }
             Some(super::MatSaveOption::Struct | super::MatSaveOption::Regexp)
                 if index + 1 == request.arguments.len() =>
             {
@@ -184,6 +192,19 @@ pub(super) fn save(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallIn
             )),
             _ => {}
         }
+    }
+    if let Some(index) = if ascii {
+        binary
+    } else if !dynamic {
+        modifier
+    } else {
+        None
+    } {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-SAVE-FORMAT",
+            "-tabs and -double require -ascii, which cannot be combined with MAT options",
+            index,
+        ));
     }
     if request
         .literals

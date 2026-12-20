@@ -917,16 +917,55 @@ fn save_append_preserves_existing_and_replaces_duplicates() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn save_unsupported_option_errors() {
+fn save_ascii_precision_append_and_invalid_options() {
     let _state = crate::builtins::io::mat::tests::state_guard();
     ensure_test_resolver();
-    set_workspace(&[("foo", Value::Num(1.0))]);
-    let result = block_on(save_builtin(vec![
-        Value::from("text.mat"),
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("numbers");
+    let read = || {
+        use std::io::Read;
+        let mut text = String::new();
+        File::open(&path)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    let file = Value::from(path.to_string_lossy().to_string());
+    set_workspace(&[(
+        "foo",
+        Value::Tensor(Tensor::new(vec![1., 3., 2., 4.], vec![2, 2]).unwrap()),
+    )]);
+    block_on(save_builtin(vec![
+        file.clone(),
         Value::from("-ascii"),
         Value::from("foo"),
-    ]));
-    assert_error_contains(result, "unsupported option '-ascii'");
+        Value::from("-tabs"),
+    ]))
+    .unwrap();
+    let first = "1.0000000e+000\t2.0000000e+000\n3.0000000e+000\t4.0000000e+000\n";
+    assert_eq!(read(), first);
+    set_workspace(&[("foo", Value::Num(-0.5))]);
+    block_on(save_builtin(vec![
+        file.clone(),
+        Value::from("-append"),
+        Value::from("-ascii"),
+        Value::from("-double"),
+        Value::from("foo"),
+    ]))
+    .unwrap();
+    let expected = format!("{first}-5.0000000000000000e-001\n");
+    assert_eq!(read(), expected);
+    assert!(block_on(save_builtin(vec![file.clone(), Value::from("-tabs")])).is_err());
+    assert!(block_on(save_builtin(vec![
+        file.clone(),
+        Value::from("-ascii"),
+        Value::from("-v7")
+    ]))
+    .is_err());
+    let result = block_on(save_builtin(vec![file, Value::from("-bogus")]));
+    assert_error_contains(result, "unsupported option '-bogus'");
+    assert_eq!(read(), expected);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
