@@ -328,6 +328,19 @@ pub(super) async fn fillmissing_builtin(
     let value = gather_if_needed_async(&value)
         .await
         .map_err(|err| gather_error("fillmissing", "input", err))?;
+    if let Value::SparseTensor(matrix) = value {
+        let demand = crate::output_count::current_output_count();
+        if !matches!(demand, Some(2)) {
+            let (result, _) = super::filling::fill_sparse(matrix, &options, false)?;
+            return Ok(match demand {
+                Some(0) => Value::output_list(Vec::new()),
+                Some(_) => Value::output_list(vec![result]),
+                None => result,
+            });
+        }
+        return fill_missing_value(runtime.as_ref(), Value::SparseTensor(matrix), &options)
+            .map(|(v, m)| Value::output_list(vec![v, Value::LogicalArray(m)]));
+    }
     let (result, mask) = fill_missing_value(runtime.as_ref(), value, &options)?;
     if matches!(result, Value::StringArray(_)) {
         return super::text_output::fill_outputs(runtime.as_ref(), result, mask);

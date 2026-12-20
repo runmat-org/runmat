@@ -664,7 +664,7 @@ fn fillmissing_nested_resident_integer_is_gated_before_provider_access() {
 }
 
 #[test]
-fn fillmissing_rejects_complex_and_sparse_arrays_instead_of_aggregate_replacement() {
+fn fillmissing_rejects_complex_and_replaces_only_stored_sparse_nan() {
     let complex = Value::ComplexTensor(
         runmat_value::ComplexTensor::new(vec![(f64::NAN, 0.0)], vec![1, 1]).unwrap(),
     );
@@ -680,9 +680,10 @@ fn fillmissing_rejects_complex_and_sparse_arrays_instead_of_aggregate_replacemen
     let sparse = Value::SparseTensor(
         runmat_value::SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![f64::NAN]).unwrap(),
     );
-    let error =
-        fill_missing_value(None, sparse, &options).expect_err("sparse arrays are unsupported");
-    assert!(error.message().contains("sparse arrays are not supported"));
+    options.preflight(&sparse).unwrap();
+    let (filled, mask) = fill_missing_value(None, sparse, &options).unwrap();
+    assert!(matches!(filled,Value::SparseTensor(s) if s.nnz()==0 && s.rows==2 && s.cols==1));
+    assert_eq!(mask.data, vec![1u8, 0]);
 }
 
 #[test]

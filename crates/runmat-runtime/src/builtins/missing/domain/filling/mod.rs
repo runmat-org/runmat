@@ -7,6 +7,8 @@ use runmat_accelerate_api::{
 use runmat_builtins::{FillMissingMethodKind, FillMissingOptionKind};
 
 mod lines;
+mod sparse;
+pub(super) use sparse::fill as fill_sparse;
 mod managed_text;
 pub(super) mod numeric;
 mod runs;
@@ -154,9 +156,13 @@ impl FillOptions {
             Value::ComplexTensor(_) => Err(unsupported_type(
                 "fillmissing: complex arrays are not supported yet",
             )),
-            Value::SparseTensor(_) => Err(unsupported_type(
-                "fillmissing: sparse arrays are not supported yet",
+            Value::SparseTensor(matrix) if matrix.is_complex() => Err(unsupported_type(
+                "fillmissing: complex arrays are not supported yet",
             )),
+            Value::SparseTensor(matrix) => self.preflight_numeric(
+                &[matrix.rows, matrix.cols],
+                matrix.is_logical() || matrix.integer_storage().is_some(),
+            ),
             other => {
                 if !matches!(&self.method, FillMethod::Constant(_)) && cleanup_has_missing(other)? {
                     return Err(unsupported_type(
@@ -201,9 +207,13 @@ pub(super) fn fill_missing_value(
         Value::ComplexTensor(_) => Err(unsupported_type(
             "fillmissing: complex arrays are not supported yet",
         )),
-        Value::SparseTensor(_) => Err(unsupported_type(
-            "fillmissing: sparse arrays are not supported yet",
-        )),
+        Value::SparseTensor(matrix) => {
+            let (result, mask) = fill_sparse(matrix, options, true)?;
+            Ok((
+                result,
+                mask.ok_or_else(|| internal_error("missing fill mask"))?,
+            ))
+        }
         other => {
             let missing = cleanup_has_missing(&other)?;
             let mask =
