@@ -121,10 +121,29 @@ pub(super) fn infer(
                     .unwrap_or(ShapeFact::Unknown);
             }
         }
+    } else if let (SortForm::Values, ValueKindFact::Cell(cell)) = (form, &input.kind) {
+        // Cellstr content may be dynamic. Reject proven non-character entries
+        // and matrices. Option availability depends on the execution profile.
+        let invalid = |element: &ValueFact| match element.kind {
+            ValueKindFact::Unknown => false,
+            ValueKindFact::Character => {
+                dimension(&element.shape, 0).is_some_and(|rows| rows > 1)
+                    || element.shape.rank().is_some_and(|rank| rank > 2)
+            }
+            _ => true,
+        };
+        if cell.elements.iter().any(invalid) || (!cell.elements_complete && invalid(&cell.element))
+        {
+            diagnostics.push(argument_error(
+                "RM-SORTING-INPUT",
+                "sort requires a cell array of character vectors",
+                0,
+            ));
+        }
     } else {
         accepted_data(
             &input,
-            form == SortForm::Predicate,
+            form != SortForm::Indices,
             false,
             &mut diagnostics,
             0,
