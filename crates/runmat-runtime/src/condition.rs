@@ -141,6 +141,15 @@ fn scalar_truth_from_host_value(value: &Value, label: &str) -> Result<bool, Runt
             label,
             format!("logical array with {} elements", array.data.len()),
         )),
+        Value::SparseTensor(tensor)
+            if tensor.rows == 1 && tensor.cols == 1 && !tensor.is_complex() =>
+        {
+            match tensor.numeric_value_at(0) {
+                Some(x) if x.is_nan() => Err(logical_nan_error()),
+                Some(x) => Ok(!x.is_zero()),
+                None => Ok(false), // An unstored element is zero.
+            }
+        }
         Value::Tensor(tensor) if is_scalar_tensor(tensor) => {
             numeric_truth(tensor_value_f64(tensor, 0))
         }
@@ -245,6 +254,25 @@ mod tests {
             "condition"
         ))
         .unwrap());
+        for (indices, expected) in [(vec![], false), (vec![0], true)] {
+            let x = Value::SparseTensor(
+                runmat_value::SparseTensor::new_logical(1, 1, vec![0, indices.len()], indices)
+                    .unwrap(),
+            );
+            assert_eq!(
+                block_on(logical_truth_from_value(&x, "condition")).unwrap(),
+                expected
+            );
+        }
+        let nan = Value::SparseTensor(
+            runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![f64::NAN]).unwrap(),
+        );
+        assert_eq!(
+            block_on(logical_truth_from_value(&nan, "condition"))
+                .unwrap_err()
+                .identifier(),
+            Some("MATLAB:nologicalnan")
+        );
     }
 
     #[test]
