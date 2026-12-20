@@ -101,6 +101,20 @@ fn statement_char_row_shows_quoted_below_its_name_and_string_scalar_uses_double_
     let array =
         Value::StringArray(runmat_value::StringArray::new(vec!["abc".into()], vec![1, 1]).unwrap());
     assert_eq!(scalar.to_string(), array.to_string());
+    runtime.set_runmat_extensions_enabled(false);
+    let pair = Value::StringArray(
+        runmat_value::StringArray::new(vec!["a".into(), "b".into()], vec![1, 2]).unwrap(),
+    );
+    for (value, expected) in [
+        (scalar, "x =\n    \"abc\"\n"),
+        (array, "x =\n    \"abc\"\n"),
+        (pair, "x =\n  1×2 string array\n    \"a\"    \"b\"\n"),
+        (Value::Num(1.0), "x =\n     1\n"),
+    ] {
+        reset_thread_buffer();
+        record_value_output(Some("x"), &value).unwrap();
+        assert_eq!(take_thread_buffer()[0].text.as_str(), expected);
+    }
 }
 
 #[test]

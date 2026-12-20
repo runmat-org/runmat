@@ -132,8 +132,20 @@ pub(super) fn format_string_array(array: &StringArray, mode: RenderMode) -> Vec<
     if shape.len() > 2 {
         return vec![format!("{} string array", dims_to_string(&shape))];
     }
-    rows.grid()
-        .lines(&|out, row, column| rows.write_cell(out, row, column))
+    string_lines(&rows, 0, 2)
+}
+
+pub(crate) fn statement_strings(array: &StringArray) -> Vec<String> {
+    string_lines(&StringRows::from_array(array), 4, 4)
+}
+
+fn string_lines(rows: &StringRows<'_>, indent: usize, gap: usize) -> Vec<String> {
+    LeftGrid {
+        indent,
+        gap,
+        ..rows.grid()
+    }
+    .lines(&|out, row, column| rows.write_cell(out, row, column))
 }
 
 pub(crate) enum TextPreview<'a> {

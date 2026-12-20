@@ -52,5 +52,7 @@ pub(super) fn emit(records: &[Record]) -> BuiltinResult<()> {
 }
 
 pub(super) fn should_emit_stdout() -> bool {
-    requested_output_count().is_none_or(|count| count == 0)
+    requested_output_count()
+        .or_else(crate::output_count::current_output_count)
+        .is_none_or(|count| count == 0)
 }

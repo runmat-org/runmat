@@ -204,7 +204,8 @@ fn write_fixed_or_scientific(
     if v.fract() == 0.0 && abs < 1e15 {
         return write!(out, "{}", v as i64);
     }
-    if (0.001..10000.0).contains(&abs) {
+    let lower = if fixed == 4 { 0.01 } else { 0.001 };
+    if (lower..10000.0).contains(&abs) {
         write!(out, "{v:.fixed$}")
     } else {
         write_scientific(out, v, scientific)
@@ -657,6 +658,9 @@ mod display_tests {
         assert_eq!(format_number(f64::from_bits(1)), "4.9407e-324");
         owner.set(FormatMode::LongEng);
         assert_eq!(format_number(12_345.0), "12.3450000000000e+003");
+        owner.set(FormatMode::Short);
+        assert_eq!(format_number(0.001), "1.0000e-03");
+        assert_eq!(format_number(0.01), "0.0100");
         owner.set(FormatMode::Bank);
         assert_eq!(format_number(-3.125), "-3.12");
         assert_eq!(format_number(-0.0), "0.00");

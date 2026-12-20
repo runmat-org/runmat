@@ -442,7 +442,61 @@ fn struct_statement_display(no_fields: bool, value: &Value) -> String {
     lines.join("\n")
 }
 
+fn statement_header(shape: &[usize], class: &str) -> String {
+    let kind = match shape {
+        [1, 1] => return class.to_owned(),
+        [1, _] => "row vector",
+        [_, 1] => "column vector",
+        [_, _] => "matrix",
+        _ => "array",
+    };
+    let dims = shape
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join("×");
+    format!("{dims} {class} {kind}")
+}
+
 pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), crate::RuntimeError> {
+    // Keep the concise scalar prompt in native sessions. Both the command
+    // window and evalc route named MATLAB statements through this path.
+    if label.is_some() && !crate::compatibility::runmat_extensions_enabled() {
+        use crate::builtins::io::disp;
+        let body = || disp::format_for_display(value).join("\n");
+        let header = match value {
+            Value::Num(_) | Value::Complex(..) => {
+                return record_value_text(label, value, format!("\n{}", body()))
+            }
+            Value::Bool(_) => Some("logical".to_owned()),
+            Value::Int(n) => Some(n.class_name().to_owned()),
+            Value::String(_) => return record_value_text(label, value, format!("\n    {value}")),
+            Value::StringArray(a) if a.data().len() == 1 => {
+                return record_value_text(label, value, format!("\n    {value}"))
+            }
+            Value::StringArray(a) if a.shape.len() == 2 && !a.data().is_empty() => {
+                let lines = disp::render::statement_strings(a).join("\n");
+                let title = format!("{}×{} string array", a.shape[0], a.shape[1]);
+                return record_value_text(label, value, format!("\n  {title}\n{lines}"));
+            }
+            Value::LogicalArray(a) if !a.shape.contains(&0) => {
+                Some(statement_header(&a.shape, "logical"))
+            }
+            Value::Tensor(a)
+                if !a.shape().contains(&0)
+                    && a.numeric_dtype() != runmat_value::NumericDType::F64 =>
+            {
+                Some(statement_header(a.shape(), a.numeric_dtype().class_name()))
+            }
+            Value::Tensor(a) if a.shape() == [1, 1] => {
+                return record_value_text(label, value, format!("\n{}", body()))
+            }
+            _ => None,
+        };
+        if let Some(header) = header {
+            return record_value_text(label, value, format!("\n  {header}\n{}", body()));
+        }
+    }
     let value_text = match value {
         Value::Struct(fields) => struct_statement_display(fields.fields.is_empty(), value),
         Value::Cell(cell) => {
@@ -521,6 +575,10 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| value.to_string())
+        }
+        Value::Tensor(a) if a.shape().contains(&0) => {
+            let text = crate::builtins::io::disp::format_for_display(value).join("\n");
+            return record_value_text(label, value, format!("\n  {text}"));
         }
         Value::Tensor(_) | Value::ComplexTensor(_) | Value::LogicalArray(_) => {
             // An array with more than one element shows below its name, as

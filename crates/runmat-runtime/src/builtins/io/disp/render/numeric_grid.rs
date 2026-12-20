@@ -405,7 +405,7 @@ impl FloatLayout {
                 _ if single => (10.0, 7),
                 _ => (10.0, 15),
             };
-            if !whole && max_abs < limit && max_abs >= 0.001 {
+            if !whole && max_abs < limit && max_abs >= if decimals == 4 { 0.01 } else { 0.001 } {
                 FloatLayoutKind::Fixed(decimals)
             } else {
                 FloatLayoutKind::Free
