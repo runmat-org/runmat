@@ -93,6 +93,7 @@ pub fn read_with_plan_in_context(
         }
         Value::ComplexTensor(value) => {
             super::read_slice::read_complex_slice_from_plan_in_context(context, &value, plan)
+                .and_then(narrow_zero_imaginary)
         }
         Value::SparseTensor(value) => {
             super::read_slice::read_sparse_slice_from_plan_in_context(context, &value, plan)
@@ -226,4 +227,24 @@ fn invalid_base() -> RuntimeError {
         "InvalidObjectSubscriptBase",
         "value does not support this subscript",
     )
+}
+
+/// MATLAB returns a real array when every selected element has a zero imaginary part.
+pub fn narrow_zero_imaginary(value: Value) -> Result<Value, RuntimeError> {
+    match value {
+        Value::Complex(re, im) if im == 0.0 => Ok(Value::Num(re)),
+        Value::ComplexTensor(tensor) => {
+            let Some(data) = tensor.as_f64_slice() else {
+                return Ok(Value::ComplexTensor(tensor));
+            };
+            if !data.iter().all(|element| element.1 == 0.0) {
+                return Ok(Value::ComplexTensor(tensor));
+            }
+            let real = data.iter().map(|element| element.0).collect::<Vec<_>>();
+            Ok(Tensor::new(real, tensor.shape().to_vec())
+                .map(Value::Tensor)
+                .unwrap_or(Value::ComplexTensor(tensor)))
+        }
+        other => Ok(other),
+    }
 }
