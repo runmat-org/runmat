@@ -130,6 +130,7 @@ async fn diff_builtin(
         && !matches!(
             value,
             Value::Tensor(_)
+                | Value::SparseTensor(_)
                 | Value::LogicalArray(_)
                 | Value::Num(_)
                 | Value::Int(_)
@@ -181,6 +182,16 @@ async fn diff_builtin(
         return call.finish_value(temporal_diff(runtime.as_ref(), &value, order, dim));
     }
     let result = match value {
+        Value::SparseTensor(matrix) => {
+            let axis = dim.unwrap_or_else(|| default_dimension(&[matrix.rows, matrix.cols]));
+            if axis > 2 {
+                return Err(diff_invalid_argument(
+                    "sparse output requires two dimensions",
+                ));
+            }
+            super::sparse_scan::apply(&matrix, axis, super::sparse_scan::Scan::Difference(order))
+                .map_err(diff_invalid_input)
+        }
         Value::Tensor(tensor) => {
             diff_tensor_host(tensor, order, dim).map(tensor::tensor_into_value)
         }

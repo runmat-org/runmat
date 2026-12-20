@@ -74,7 +74,25 @@ pub(crate) fn map_stored(
         }
         ptrs.push(indices.len());
     }
-    let (m, n) = (matrix.rows, matrix.cols);
+    assemble(
+        matrix.rows,
+        matrix.cols,
+        ptrs,
+        indices,
+        data,
+        complex,
+        single,
+    )
+}
+pub(crate) fn assemble(
+    m: usize,
+    n: usize,
+    ptrs: Vec<usize>,
+    indices: Vec<usize>,
+    data: Vec<(f64, f64)>,
+    complex: bool,
+    single: bool,
+) -> Result<Value, String> {
     match (complex, single) {
         (true, true) => SparseTensor::new_complex_f32(
             m,

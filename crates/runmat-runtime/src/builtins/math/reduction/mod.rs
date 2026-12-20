@@ -9,6 +9,7 @@ pub(crate) mod cummax;
 pub(crate) mod cummin;
 pub(crate) mod cumprod;
 pub(crate) mod cumsum;
+mod sparse_scan;
 pub(crate) mod cumtrapz;
 pub(crate) mod diff;
 pub(crate) mod floating_cumulative_arithmetic;

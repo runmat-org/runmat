@@ -98,6 +98,32 @@ async fn cumsum_builtin(
         .map_err(|e| cumsum_error_with_detail(&CUMSUM_ERROR_INVALID_ARGUMENT, e))?;
 
     match value {
+        Value::SparseTensor(matrix) => {
+            super::cumulative::admission::host(CumulativeKind::Sum, runtime.as_ref())?;
+            let axis = parsed
+                .dimension
+                .unwrap_or_else(|| default_dimension_from_shape(&[matrix.rows, matrix.cols]));
+            let omit = parsed.missing == CumsumNanMode::Omit;
+            let result = if axis > 2 {
+                crate::builtins::common::elementwise::sparse::map_stored(&matrix, |r, i, _, _| {
+                    if omit && (r.is_nan() || i.is_nan()) {
+                        (0., 0.)
+                    } else {
+                        (r, i)
+                    }
+                })
+            } else {
+                super::sparse_scan::apply(
+                    &matrix,
+                    axis,
+                    super::sparse_scan::Scan::Sum {
+                        reverse: parsed.direction == CumsumDirection::Reverse,
+                        omit,
+                    },
+                )
+            };
+            result.map_err(|e| cumsum_error_with_detail(&CUMSUM_ERROR_INVALID_INPUT, e))
+        }
         Value::GpuTensor(handle) => {
             cumsum_gpu(
                 handle,

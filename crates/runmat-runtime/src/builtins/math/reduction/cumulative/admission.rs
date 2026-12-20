@@ -58,6 +58,9 @@ pub(in crate::builtins::math::reduction) fn input(
     kind: CumulativeKind,
     value: &Value,
 ) -> BuiltinResult<()> {
+    if matches!(kind, CumulativeKind::Sum) && matches!(value, Value::SparseTensor(_)) {
+        return Ok(());
+    }
     if matches!(
         value,
         Value::Num(_)
