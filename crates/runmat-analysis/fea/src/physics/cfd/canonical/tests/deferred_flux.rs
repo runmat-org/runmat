@@ -39,9 +39,17 @@ fn pressure_step_flux_balances_every_cell_after_one_nonorthogonal_corrector() {
         cell.iter().fold(0.0f64, |m, v| m.max(v.abs())) / scale
     };
     // The returned flux is the one the solve balanced: each cell closes to the linear residual.
-    assert!(imbalance(&q) < 1e-10, "returned flux imbalance {:e}", imbalance(&q));
+    assert!(
+        imbalance(&q) < 1e-10,
+        "returned flux imbalance {:e}",
+        imbalance(&q)
+    );
     // Re-evaluating the deferred part at the solved pressure leaves the corrector's change in
     // the cells, so the fixture does exercise an unconverged non-orthogonal correction.
     let lagged = pressure::corrected_flux(&p, &qh, &rf, &pressure).unwrap();
-    assert!(imbalance(&lagged) > 1e-4, "lagged flux imbalance {:e}", imbalance(&lagged));
+    assert!(
+        imbalance(&lagged) > 1e-4,
+        "lagged flux imbalance {:e}",
+        imbalance(&lagged)
+    );
 }

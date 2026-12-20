@@ -61,7 +61,11 @@ impl ComponentPattern {
                     return None;
                 }
                 for (j, block) in columns.chunks_exact(len.max(1)).enumerate() {
-                    if len > 0 && block.iter().zip(neighbours).any(|(&c, &m)| c != j * nodes + m)
+                    if len > 0
+                        && block
+                            .iter()
+                            .zip(neighbours)
+                            .any(|(&c, &m)| c != j * nodes + m)
                     {
                         return None;
                     }
@@ -141,7 +145,11 @@ impl<T: Scalar> ComponentCsr<'_, T> {
     /// `y = b − A x`, bitwise `CsrRef::spmv_scaled(-1, x, 1, y)` with `y = b`.
     pub fn defect(&self, x: &[T], b: &[T], y: &mut [T]) {
         assert_eq!(x.len(), self.matrix.ncols(), "defect input length");
-        assert_eq!(b.len(), self.matrix.nrows(), "defect right-hand side length");
+        assert_eq!(
+            b.len(),
+            self.matrix.nrows(),
+            "defect right-hand side length"
+        );
         assert_eq!(y.len(), self.matrix.nrows(), "defect output length");
         // `(-1)·Σ + 1·b`, the arithmetic of `spmv_scaled(-1, x, 1, ·)`.
         let minus_one = T::zero() - T::one();
@@ -206,8 +214,14 @@ mod tests {
                 fast.spmv(&x, &mut y);
                 fast.defect(&x, &b, &mut d);
             });
-            assert!(y.iter().zip(&reference).all(|(a, b)| a.to_bits() == b.to_bits()));
-            assert!(d.iter().zip(&defect_reference).all(|(a, b)| a.to_bits() == b.to_bits()));
+            assert!(y
+                .iter()
+                .zip(&reference)
+                .all(|(a, b)| a.to_bits() == b.to_bits()));
+            assert!(d
+                .iter()
+                .zip(&defect_reference)
+                .all(|(a, b)| a.to_bits() == b.to_bits()));
         }
     }
 

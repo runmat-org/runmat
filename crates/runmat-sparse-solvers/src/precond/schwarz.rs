@@ -388,10 +388,7 @@ impl<T: crate::scalar::Scalar> Preconditioner<T> for AdditiveSchwarz<T> {
         // count.
         super::usage::measured(
             UsageCategory::Solve,
-            super::usage::count(
-                self.contributions.len(),
-                if T::IS_COMPLEX { 2 } else { 1 },
-            )?,
+            super::usage::count(self.contributions.len(), if T::IS_COMPLEX { 2 } else { 1 })?,
             || {
                 par::for_each_chunk_mut(z, |start, chunk| {
                     for (offset, value) in chunk.iter_mut().enumerate() {
@@ -515,7 +512,10 @@ mod tests {
             for threads in [2, 5, 8] {
                 let mut z = vec![0.0; r.len()];
                 crate::par::with_threads(threads, || schwarz.apply(&r, &mut z)).unwrap();
-                assert!(z.iter().zip(&serial).all(|(a, b)| a.to_bits() == b.to_bits()));
+                assert!(z
+                    .iter()
+                    .zip(&serial)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()));
             }
         }
     }

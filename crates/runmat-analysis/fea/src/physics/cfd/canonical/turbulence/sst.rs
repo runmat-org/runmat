@@ -334,7 +334,10 @@ pub(super) fn advance(
             .cell_eddy
             .iter()
             .enumerate()
-            .fold((0, 0.0f64), |(i, m), (c, v)| if *v > m { (c, *v) } else { (i, m) });
+            .fold(
+                (0, 0.0f64),
+                |(i, m), (c, v)| if *v > m { (c, *v) } else { (i, m) },
+            );
         tracing::debug!(
             k = ?span(&state.k),
             omega = ?span(&state.omega),

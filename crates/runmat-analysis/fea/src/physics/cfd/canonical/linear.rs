@@ -265,7 +265,10 @@ pub(super) fn solve(
     system: LinearSystem,
 ) -> Result<(Vec<f64>, u64), Error> {
     let (mut solved, iterations) = solve_many(p, a, &[b], &[current], system)?;
-    Ok((solved.pop().ok_or(Error::Invalid("linear solve count"))?, iterations))
+    Ok((
+        solved.pop().ok_or(Error::Invalid("linear solve count"))?,
+        iterations,
+    ))
 }
 
 /// Solves `A x_k = b_k` for every right-hand side `b_k`, starting each from `current_k`, with
@@ -346,7 +349,9 @@ pub(super) fn solve_many(
             let mut correction = vec![0.0; defect.len()];
             let report = gmres(
                 &view,
-                preconditioner.as_ref().map(|m| m as &dyn Preconditioner<f64>),
+                preconditioner
+                    .as_ref()
+                    .map(|m| m as &dyn Preconditioner<f64>),
                 defect,
                 &mut correction,
                 &KrylovOptions {

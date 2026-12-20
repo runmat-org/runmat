@@ -332,8 +332,7 @@ impl<'a> AggregationMultigrid<'a> {
         let mut correction = vec![0.0; coarse];
         self.cycle(level + 1, &coarse_rhs, &mut correction)?;
         if self.cycle == MultigridCycle::W && level + 1 < self.levels.len() {
-            let coarse_residual =
-                self.residual(level + 1, &coarse_rhs, &correction)?;
+            let coarse_residual = self.residual(level + 1, &coarse_rhs, &correction)?;
             let mut second = vec![0.0; coarse];
             self.cycle(level + 1, &coarse_residual, &mut second)?;
             par::axpy(1.0, &second, &mut correction);

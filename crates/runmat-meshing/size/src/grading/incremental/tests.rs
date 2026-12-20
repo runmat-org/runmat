@@ -264,8 +264,7 @@ fn support_aware_invalidation_matches_full_reference_on_random_graphs() {
                     _ => {
                         let a = next() % count;
                         let raw = [0.2, 10.0][next() % 2];
-                        if let std::collections::btree_map::Entry::Vacant(slot) = new.raw.entry(a)
-                        {
+                        if let std::collections::btree_map::Entry::Vacant(slot) = new.raw.entry(a) {
                             slot.insert(raw);
                             let live = new
                                 .raw
