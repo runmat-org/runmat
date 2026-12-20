@@ -321,3 +321,108 @@ fn boundary_facet_flip_repairs_an_illegal_face_through_the_inserted_node() {
     assert_eq!(flip.off_plane, identities[4]);
     assert_eq!(delaunay_violation(&topology), None);
 }
+
+/// Insertions whose cavity leaves out one cell whose circumsphere holds the new node, as a
+/// cavity cut to stay star-shaped in a non-Delaunay mesh does: legalization then flips link faces.
+/// Every exact plan, including those that follow the flips, reads every slot exactly as the
+/// applied insertion leaves it.
+#[test]
+fn planned_insertions_with_link_flips_equal_applied_insertions() {
+    let canonical = build_delaunay_volume_point_set(
+        pseudo_random_nodes(48),
+        DelaunayPointSetOptions::default(),
+        &NeverCancelled,
+    )
+    .unwrap();
+    let base = TopologyMutation::from_canonical(canonical);
+    let protected = base
+        .boundary_faces
+        .keys()
+        .map(|face| {
+            let mut stable = face.map(|vertex| base.nodes[vertex as usize].identity);
+            stable.sort_unstable();
+            stable
+        })
+        .collect::<BTreeSet<_>>();
+    let options = DelaunayInsertionOptions::default();
+    let (mut planned_count, mut flipped) = (0, 0);
+    super::planned_flips::take();
+    for (rank, mut node) in pseudo_random_nodes(160).into_iter().enumerate().skip(48) {
+        let mut identity = [0xee_u8; 32];
+        identity[..4].copy_from_slice(&(rank as u32).to_be_bytes());
+        node.identity = StableDigest::from_bytes(identity);
+        let Ok(full) = crate::cdt::insertion::prepare_delaunay_volume_node_insertion_with_prepared_barriers_from_hint(
+            &base, node, &protected, true, None, options, &NeverCancelled,
+        ) else {
+            continue;
+        };
+        for dropped in full.removed.iter() {
+            let mut removed = full.removed.clone();
+            removed.remove(dropped);
+            let mut work = InsertionWork::new(options, &NeverCancelled);
+            if removed.is_empty()
+                || !super::super::cavity_is_star_shaped(&base, &removed, node, &mut work).unwrap()
+            {
+                continue;
+            }
+            let Ok(boundary) = super::super::cavity_boundary(&base, &removed, node, &mut work)
+            else {
+                continue;
+            };
+            let prepared = PreparedInsertion {
+                node,
+                removed,
+                boundary,
+                region_id: full.region_id.clone(),
+            };
+            let mut probe = base.clone();
+            let inserted = probe.append_node(node).unwrap();
+            let Ok(Some(planned)) = plan_prepared_delaunay_volume_node_insertion(
+                &probe,
+                &prepared,
+                inserted,
+                &protected,
+                true,
+                options,
+                &NeverCancelled,
+            ) else {
+                super::planned_flips::take();
+                continue;
+            };
+            let flips = super::planned_flips::take();
+            let mut applied = base.clone();
+            apply_prepared_delaunay_volume_node_insertion(
+                &mut applied,
+                prepared,
+                &protected,
+                true,
+                options,
+                &NeverCancelled,
+            )
+            .unwrap();
+            let view = crate::cdt::mutation::PlannedTopology::new(&probe, &planned);
+            assert_eq!(
+                view.tetrahedron_slot_count(),
+                applied.tetrahedron_slot_count()
+            );
+            for slot in 0..applied.tetrahedron_slot_count() as u32 {
+                let expected = TetrahedralTopology::tetrahedron(&applied, slot)
+                    .map(|cell| (cell.vertex_indices, cell.neighbors, cell.region_id.clone()));
+                let actual = view
+                    .tetrahedron(slot)
+                    .map(|cell| (cell.vertex_indices, cell.neighbors, cell.region_id.clone()));
+                assert_eq!(
+                    actual, expected,
+                    "slot {slot} differs after {flips} planned flips"
+                );
+            }
+            assert_eq!(view.vertex_star(inserted), applied.vertex_star(inserted));
+            planned_count += 1;
+            flipped += usize::from(flips > 0);
+        }
+    }
+    assert!(
+        planned_count > 50 && flipped > 10,
+        "{planned_count} plans, {flipped} with flips"
+    );
+}

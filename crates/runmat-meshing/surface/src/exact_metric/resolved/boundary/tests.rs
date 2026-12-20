@@ -39,6 +39,7 @@ fn boundary_support_preserves_edge_local_tensors_instead_of_using_the_face_envel
         yz: 3.995,
     };
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

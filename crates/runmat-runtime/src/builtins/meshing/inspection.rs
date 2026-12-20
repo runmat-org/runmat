@@ -318,7 +318,64 @@ pub(super) fn quality_value(mesh: &SolverMeshArtifact) -> BuiltinResult<Value> {
         Value::Num(volumes.iter().copied().fold(f64::INFINITY, f64::min)),
     );
     value.insert("total_corner_volume_m3", Value::Num(volumes.iter().sum()));
+    let faces = face_orthogonality(mesh);
+    value.insert(
+        "maximum_non_orthogonality_degrees",
+        Value::Num(faces.maximum_degrees),
+    );
+    value.insert(
+        "p99_non_orthogonality_degrees",
+        Value::Num(faces.p99_degrees),
+    );
+    value.insert(
+        "p999_non_orthogonality_degrees",
+        Value::Num(faces.p999_degrees),
+    );
+    value.insert(
+        "faces_over_70_degrees_non_orthogonality",
+        Value::Num(faces.faces_over_70_degrees as f64),
+    );
+    value.insert(
+        "maximum_boundary_non_orthogonality_degrees",
+        Value::Num(faces.maximum_boundary_degrees),
+    );
+    value.insert(
+        "p99_boundary_non_orthogonality_degrees",
+        Value::Num(faces.p99_boundary_degrees),
+    );
     Ok(Value::Struct(value.finish()))
+}
+
+/// Face non-orthogonality over the corner tetrahedra, from the meshing crate's one definition.
+fn face_orthogonality(mesh: &SolverMeshArtifact) -> runmat_meshing_core::FaceOrthogonalityReport {
+    let index = mesh
+        .topology
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(position, node)| (node.node_id, position as u32))
+        .collect::<HashMap<_, _>>();
+    let points = mesh
+        .topology
+        .nodes
+        .iter()
+        .map(|node| node.coordinates_m.canonical_value())
+        .collect::<Vec<_>>();
+    let cells = mesh
+        .topology
+        .volume_elements
+        .iter()
+        .filter_map(|element| {
+            let corners = element.node_ids.get(..4)?;
+            Some([
+                *index.get(&corners[0])?,
+                *index.get(&corners[1])?,
+                *index.get(&corners[2])?,
+                *index.get(&corners[3])?,
+            ])
+        })
+        .collect::<Vec<_>>();
+    runmat_meshing_core::tetrahedron_face_orthogonality(&points, &cells)
 }
 
 fn persistent_entity_value(id: &PersistentEntityId) -> BuiltinResult<Value> {

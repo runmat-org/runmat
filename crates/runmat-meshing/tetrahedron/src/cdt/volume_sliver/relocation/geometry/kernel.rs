@@ -1,44 +1,4 @@
 use super::*;
-pub(in crate::cdt::volume_sliver) fn point_is_in_vertex_star_kernel(
-    topology: &(impl crate::cdt::topology::VolumeTopologyRead + ?Sized),
-    star: &[u32],
-    source_index: usize,
-    point: [f64; 3],
-) -> Result<bool, DelaunayVolumeSliverError> {
-    let source = topology.node(source_index as u32);
-    let probe = DelaunayVolumeNode::explicit(replacement_identity(source.identity), point);
-    for tetrahedron in star {
-        let face = topology
-            .cell(*tetrahedron)
-            .vertex_indices
-            .into_iter()
-            .filter(|vertex| *vertex as usize != source_index)
-            .map(|vertex| topology.node(vertex))
-            .collect::<Vec<_>>();
-        let face: [DelaunayVolumeNode; 3] = face
-            .try_into()
-            .expect("vertex-star tetrahedron has one source vertex");
-        let expected =
-            orient_volume_nodes([face[0], face[1], face[2], source]).map_err(|failure| {
-                error(
-                    DelaunayVolumeSliverErrorKind::InvalidTopology,
-                    format!("vertex-star smoothing predicate failed: {failure:?}"),
-                )
-            })?;
-        let observed =
-            orient_volume_nodes([face[0], face[1], face[2], probe]).map_err(|failure| {
-                error(
-                    DelaunayVolumeSliverErrorKind::InvalidTopology,
-                    format!("vertex-star candidate predicate failed: {failure:?}"),
-                )
-            })?;
-        if observed != expected {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 #[cfg(test)]
 fn relocated_star_minimum_jacobian_with_metrics(
     topology: &(impl crate::cdt::topology::VolumeTopologyRead + ?Sized),

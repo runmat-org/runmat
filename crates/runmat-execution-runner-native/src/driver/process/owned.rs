@@ -530,16 +530,17 @@ pub(super) async fn run_process(
         NATIVE_OBJECT_STORE_ROOT_ENV.into(),
         driver.objects.root().to_string_lossy().into_owned(),
     );
-    command.environment.insert(
-        NATIVE_MESHING_SUBTASK_CACHE_ROOT_ENV.into(),
-        driver
-            .config
-            .meshing_subtask_cache_root
-            .clone()
-            .unwrap_or_else(|| driver.config.store_root.join("meshing-subtask-cache/v1"))
-            .to_string_lossy()
-            .into_owned(),
-    );
+    let subtask_cache_root = driver
+        .config
+        .meshing_subtask_cache_root
+        .clone()
+        .unwrap_or_else(|| driver.config.store_root.join("meshing-subtask-cache/v1"));
+    command
+        .environment
+        .extend(crate::meshing_subtask_cache::worker_environment(
+            &subtask_cache_root,
+            &driver.config.store_root,
+        ));
     if requires_scratch {
         command.environment.insert(
             NATIVE_ARTIFACT_STORE_ROOT_ENV.into(),

@@ -44,6 +44,7 @@ pub(super) fn edge_star_choices_prepared(
                 continue;
             }
             let prepared = PreparedEdgeStar::prepare(topology, &star, edge, metrics)?;
+            let kernel = EdgeStarKernel::capture(topology, &star, edge);
             let endpoint_nodes = edge.map(|vertex| topology.node(vertex));
             let mut edge_identities = edge_identities;
             edge_identities.sort_unstable();
@@ -106,13 +107,7 @@ pub(super) fn edge_star_choices_prepared(
                     ) else {
                         continue;
                     };
-                    if !point_is_in_edge_star_kernel(
-                        topology,
-                        &star,
-                        edge,
-                        coordinates_m,
-                        construction,
-                    )? {
+                    if !kernel.contains(coordinates_m, construction)? {
                         continue;
                     }
                     choices.push(EdgeStarChoice {
@@ -130,17 +125,15 @@ pub(super) fn edge_star_choices_prepared(
                     });
                 }
             }
+            // The descents, and then the pattern searches, are independent and read only the
+            // captured star; they run on the admitted workers and are joined in order, so the
+            // choices and any error match a sequential search.
+            let descents = runmat_cpu_execution::ordered_map(&CAVITY_SMOOTHING_STEPS, |step| {
+                kernel.descend(midpoint, &prepared, *step, cancellation)
+            });
             let mut smoothing_starts = vec![midpoint];
-            for (search_index, step) in CAVITY_SMOOTHING_STEPS.into_iter().enumerate() {
-                if let Some(coordinates_m) = smooth_edge_star_point(
-                    topology,
-                    &star,
-                    edge,
-                    midpoint,
-                    &prepared,
-                    step,
-                    cancellation,
-                )? {
+            for (search_index, descent) in descents.into_iter().enumerate() {
+                if let Some(coordinates_m) = descent? {
                     smoothing_starts.push(coordinates_m);
                     choices.push(EdgeStarChoice {
                         edge_identities,
@@ -157,10 +150,11 @@ pub(super) fn edge_star_choices_prepared(
             }
             smoothing_starts.sort_by_key(|point| point.map(f64::to_bits));
             smoothing_starts.dedup();
-            for (search_index, start) in smoothing_starts.into_iter().enumerate() {
-                if let Some(coordinates_m) =
-                    pattern_search_edge_star(topology, &star, edge, start, &prepared, cancellation)?
-                {
+            let searches = runmat_cpu_execution::ordered_map(&smoothing_starts, |start| {
+                kernel.pattern_search(*start, &prepared, cancellation)
+            });
+            for (search_index, search) in searches.into_iter().enumerate() {
+                if let Some(coordinates_m) = search? {
                     choices.push(EdgeStarChoice {
                         edge_identities,
                         index: 2_000 + search_index as u16,

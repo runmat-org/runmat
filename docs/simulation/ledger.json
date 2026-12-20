@@ -2486,6 +2486,44 @@
       ]
     },
     {
+      "id": "language.mesh.non-orthogonality",
+      "title": "Face non-orthogonality cap in a tetrahedral mesh (`maximum_non_orthogonality` in a `tetrahedra` block; 70 degrees for flow studies)",
+      "kind": "language",
+      "area": "language",
+      "status": "pending",
+      "acceptance": "A `maximum_non_orthogonality` setting checks and lowers into the canonical meshing request; a mesh used by a flow study gets 70 degrees when it sets none; the mesher relocates interior vertices of faces over the cap with every size and shape bound held, meshes stay identical without a cap, and `meshing.quality` reports the maximum and 99th-percentile face angle.",
+      "owner": "q-meshqual",
+      "gaps": [],
+      "witness": [
+        "language.tests.mesh_size_controls.maximum_non_orthogonality_lowers_to_the_volume_cap",
+        "runmat run <flow study>.fea"
+      ],
+      "requirements": [],
+      "docs": [
+        "meshing.md",
+        "language/reference/declarations.md"
+      ]
+    },
+    {
+      "id": "language.mesh.boundary-layer",
+      "title": "Graded wall layers in a tetrahedral mesh (`boundary_layer` in a `tetrahedra` block)",
+      "kind": "language",
+      "area": "language",
+      "status": "pending",
+      "acceptance": "A `boundary_layer` control on a face region checks, lowers into the canonical meshing request, and meshes a pipe whose wall-adjacent cells average the requested first height within 20 % and grow by the requested ratio per layer, with the 5 degree dihedral floor held.",
+      "owner": "q-meshqual",
+      "gaps": [],
+      "witness": [
+        "occt_boundary_layers::a_pipe_wall_takes_graded_layers_of_the_requested_first_height",
+        "runmat check <study with a boundary_layer control>.fea"
+      ],
+      "requirements": [],
+      "docs": [
+        "meshing.md",
+        "language/reference/declarations.md"
+      ]
+    },
+    {
       "id": "geometry.fluid-volume",
       "title": "Fluid volume extracted from a capped assembly",
       "kind": "geometry",

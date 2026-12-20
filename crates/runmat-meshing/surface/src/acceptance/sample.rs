@@ -203,7 +203,7 @@ fn sample_reusing(
                     )
                 })?;
                 let evaluation = field
-                    .evaluate_parameterized(
+                    .evaluate_surface_parameterized(
                         &mesh.geometry.source_face_id,
                         uv,
                         parameterization,

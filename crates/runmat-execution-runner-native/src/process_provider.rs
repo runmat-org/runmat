@@ -366,16 +366,17 @@ async fn run_process(
         NATIVE_OBJECT_STORE_ROOT_ENV.into(),
         provider.objects.root().to_string_lossy().into_owned(),
     );
-    command.environment.insert(
-        NATIVE_MESHING_SUBTASK_CACHE_ROOT_ENV.into(),
-        provider
-            .config
-            .meshing_subtask_cache_root
-            .clone()
-            .unwrap_or_else(|| provider.config.store_root.join("meshing-subtask-cache/v1"))
-            .to_string_lossy()
-            .into_owned(),
-    );
+    let subtask_cache_root = provider
+        .config
+        .meshing_subtask_cache_root
+        .clone()
+        .unwrap_or_else(|| provider.config.store_root.join("meshing-subtask-cache/v1"));
+    command
+        .environment
+        .extend(crate::meshing_subtask_cache::worker_environment(
+            &subtask_cache_root,
+            &provider.config.store_root,
+        ));
     command.max_stderr_bytes = provider.config.max_stderr_bytes;
     // Spawn can fail after creating a child (for example during containment).
     // Until the complete tree retires, even an error leaves launch unconfirmed.

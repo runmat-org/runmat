@@ -76,6 +76,7 @@ fn representative_grid_preserves_complete_topology_and_quality_through_working_t
         provenance.facets.len()
     );
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

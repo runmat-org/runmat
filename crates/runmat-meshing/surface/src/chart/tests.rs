@@ -229,6 +229,7 @@ fn periodic_seam_images_lift_into_one_canonical_chart() {
     )
     .unwrap();
     let metric_request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -1082,6 +1083,7 @@ fn singular_spherical_wedge_uses_an_exact_bounded_polar_chart() {
     )
     .unwrap();
     let metric_request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

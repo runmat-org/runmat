@@ -151,6 +151,7 @@ fn resolved_face_metric_rejects_unknown_scopes_and_queries() {
 
 fn request(face_id: &PersistentEntityId) -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

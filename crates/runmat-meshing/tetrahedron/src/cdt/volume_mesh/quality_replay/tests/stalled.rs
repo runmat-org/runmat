@@ -85,6 +85,7 @@ fn stalled_state_reaches_the_host_observer_without_replacing_the_verdict() {
         facets,
     };
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

@@ -28,6 +28,12 @@ pub(super) const FACE: Protocol = Protocol {
     prefix: b"runmat-meshing-face-manifest/v1\0",
     contract_domain: "meshing-face-chunks/v1",
 };
+pub(super) const SIZING: Protocol = Protocol {
+    payload_domain: b"runmat-meshing-sizing-chunks/v1\0",
+    manifest_key_domain: b"runmat-meshing-sizing-manifest-key/v1\0",
+    prefix: b"runmat-meshing-sizing-manifest/v1\0",
+    contract_domain: "meshing-sizing-chunks/v1",
+};
 pub(super) const LIMITS: runmat_canonical_codec::CanonicalLimits =
     runmat_canonical_codec::CanonicalLimits::new(64 * 1024, 16_384, 4096, 16);
 
