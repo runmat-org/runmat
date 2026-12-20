@@ -148,6 +148,11 @@ fn conversion_cost(argument: &JavaArgumentType, parameter: &JavaParameterType) -
         (A::Object(actual), P::Object(expected)) if actual == expected => Some(0),
         (A::Object(_), P::Object(expected)) if expected == "java.lang.Object" => Some(4),
         (A::Array(actual), P::Array(expected)) => {
+            // A primitive array cannot be widened or boxed element by element
+            // by passing its existing JNI reference.
+            if primitive_wrapper(actual).is_some() {
+                return (conversion_cost(actual, expected) == Some(0)).then_some(1);
+            }
             conversion_cost(actual, expected).map(|cost| cost + 1)
         }
         (A::Array(_), P::Object(expected))
@@ -155,14 +160,49 @@ fn conversion_cost(argument: &JavaArgumentType, parameter: &JavaParameterType) -
         {
             Some(5)
         }
+        (actual, P::Object(expected)) => {
+            let wrapper = primitive_wrapper(actual)?;
+            if expected == wrapper {
+                Some(6)
+            } else if expected == "java.lang.Number" && !matches!(actual, A::Char | A::Boolean) {
+                Some(7)
+            } else if expected == "java.lang.Object" {
+                Some(8)
+            } else {
+                None
+            }
+        }
         _ => numeric_widening_cost(argument, parameter),
     }
+}
+
+fn primitive_wrapper(argument: &JavaArgumentType) -> Option<&'static str> {
+    use JavaArgumentType as A;
+    Some(match argument {
+        A::Boolean => "java.lang.Boolean",
+        A::Char => "java.lang.Character",
+        A::Byte => "java.lang.Byte",
+        A::Short => "java.lang.Short",
+        A::Int => "java.lang.Integer",
+        A::Long => "java.lang.Long",
+        A::Float => "java.lang.Float",
+        A::Double => "java.lang.Double",
+        _ => return None,
+    })
 }
 
 fn numeric_widening_cost(
     argument: &JavaArgumentType,
     parameter: &JavaParameterType,
 ) -> Option<u32> {
+    if matches!(parameter, JavaParameterType::Char)
+        || matches!(
+            (argument, parameter),
+            (JavaArgumentType::Char, JavaParameterType::Short)
+        )
+    {
+        return None;
+    }
     let argument_rank = numeric_rank_argument(argument)?;
     let parameter_rank = numeric_rank_parameter(parameter)?;
     match argument_rank.cmp(&parameter_rank) {
@@ -217,6 +257,51 @@ mod tests {
         ];
         let selected = select_overload(&candidates, &[JavaArgumentType::Int]).unwrap();
         assert_eq!(selected.identity, "fixture(int)");
+        use JavaParameterType as P;
+        let boxed = |name: &str| JavaCallableCandidate {
+            identity: name.into(),
+            parameters: vec![P::Object(name.into())],
+            varargs: false,
+        };
+        let mut options = vec![
+            boxed("java.lang.Object"),
+            boxed("java.lang.Number"),
+            boxed("java.lang.Double"),
+        ];
+        assert_eq!(
+            select_overload(&options, &[JavaArgumentType::Double])
+                .unwrap()
+                .identity,
+            "java.lang.Double"
+        );
+        assert_eq!(
+            select_overload(&options, &[JavaArgumentType::Int])
+                .unwrap()
+                .identity,
+            "java.lang.Number"
+        );
+        assert_eq!(
+            select_overload(&options, &[JavaArgumentType::Boolean])
+                .unwrap()
+                .identity,
+            "java.lang.Object"
+        );
+        options.push(candidates[1].clone());
+        assert_eq!(
+            select_overload(&options, &[JavaArgumentType::Int])
+                .unwrap()
+                .identity,
+            "fixture(long)"
+        );
+        assert_eq!(conversion_cost(&JavaArgumentType::Char, &P::Short), None);
+        assert_eq!(conversion_cost(&JavaArgumentType::Byte, &P::Char), None);
+        assert_eq!(
+            conversion_cost(
+                &JavaArgumentType::Array(Box::new(JavaArgumentType::Int)),
+                &P::Array(Box::new(P::Long))
+            ),
+            None
+        );
     }
 
     #[test]

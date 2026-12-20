@@ -48,6 +48,27 @@ impl WellKnownJavaClass {
     }
 }
 
+// JNI requires the resolved primitive width, even when Java source would
+// perform the conversion implicitly. Convert directly to avoid double rounding.
+fn widen(value: &JavaValue, target: &crate::JavaParameterType) -> Option<JavaValue> {
+    use crate::JavaParameterType as P;
+    use JavaValue as V;
+    macro_rules! convert {
+        ($x:expr,$($param:ident => $ty:ty),+) => {
+            match target {$(P::$param=>Some(V::$param(*$x as $ty)),)+_=>None}
+        };
+    }
+    match value {
+        V::Byte(x) => convert!(x,Short=>i16,Int=>i32,Long=>i64,Float=>f32,Double=>f64),
+        V::Short(x) => convert!(x,Int=>i32,Long=>i64,Float=>f32,Double=>f64),
+        V::Char(x) => convert!(x,Int=>i32,Long=>i64,Float=>f32,Double=>f64),
+        V::Int(x) => convert!(x,Long=>i64,Float=>f32,Double=>f64),
+        V::Long(x) => convert!(x,Float=>f32,Double=>f64),
+        V::Float(x) => convert!(x,Double=>f64),
+        _ => None,
+    }
+}
+
 impl JavaSession {
     pub(super) fn prepare_arguments<'local>(
         &self,
@@ -74,7 +95,10 @@ impl JavaSession {
                 .cloned()
                 .chain(std::iter::once(JavaValue::Array {
                     component: (**component).clone(),
-                    elements: arguments[fixed..].to_vec(),
+                    elements: arguments[fixed..]
+                        .iter()
+                        .map(|v| widen(v, component).unwrap_or_else(|| v.clone()))
+                        .collect(),
                 }))
                 .collect::<Vec<_>>();
             expanded.as_slice()
@@ -85,6 +109,26 @@ impl JavaSession {
         let mut objects = Vec::new();
         let mut callback_objects = std::collections::BTreeMap::new();
         for (index, argument) in arguments.iter().enumerate() {
+            let parameter = parameters.and_then(|p| p.get(index));
+            if matches!(parameter, Some(crate::JavaParameterType::Object(_)))
+                && matches!(
+                    argument,
+                    JavaValue::Byte(_)
+                        | JavaValue::Short(_)
+                        | JavaValue::Int(_)
+                        | JavaValue::Long(_)
+                        | JavaValue::Float(_)
+                        | JavaValue::Double(_)
+                        | JavaValue::Char(_)
+                        | JavaValue::Boolean(_)
+                )
+            {
+                objects.push(self.value_as_object(environment, argument)?);
+                prepared.push(PreparedValue::Object(objects.len() - 1));
+                continue;
+            }
+            let converted = parameter.and_then(|target| widen(argument, target));
+            let argument = converted.as_ref().unwrap_or(argument);
             let value = match argument {
                 JavaValue::Null => PreparedValue::Null,
                 JavaValue::Boolean(value) => PreparedValue::Boolean(*value),

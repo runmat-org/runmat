@@ -189,11 +189,21 @@ fn invokes_standard_library_and_preserves_object_identity() {
     session
         .call_method_resolved(list, "add", &[JavaValue::String("fixture-b".into())])
         .unwrap();
+    session
+        .call_method_resolved(list, "add", &[JavaValue::Double(5.)])
+        .unwrap();
+    assert_eq!(
+        session
+            .call_static_resolved("java.lang.Math", "sqrt", &[JavaValue::Int(25)])
+            .unwrap(),
+        JavaValue::Double(5.)
+    );
     assert_eq!(
         session.collection_elements(list).unwrap(),
         vec![
             JavaValue::String("fixture-a".into()),
             JavaValue::String("fixture-b".into()),
+            JavaValue::Double(5.),
         ]
     );
     let view = session
