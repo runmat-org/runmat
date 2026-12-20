@@ -340,6 +340,8 @@ pub(crate) mod tests {
                     panic!("expected text and diagnostic")
                 };
                 let outputs = values.try_into_owned().unwrap();
+                let outputs = outputs.as_slice();
+                assert_eq!(outputs.len(), 2);
                 assert_eq!(outputs[0], Value::String(expected.into()));
                 assert!(
                     matches!(&outputs[1],Value::CharArray(chars) if chars.data().is_empty() == success)

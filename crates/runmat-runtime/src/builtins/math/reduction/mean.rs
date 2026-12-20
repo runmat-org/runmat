@@ -2178,9 +2178,9 @@ pub(crate) mod tests {
         else {
             panic!("sparse result")
         };
-        let values = result.to_dense().unwrap().materialize_f64();
+        let sparse_values = result.to_dense().unwrap().materialize_f64();
         assert_eq!(result.shape(), vec![1, 2]);
-        assert!((values[0] - 2.).abs() < 1e-12 && values[1] == 0.);
+        assert!((sparse_values[0] - 2.).abs() < 1e-12 && sparse_values[1] == 0.);
         let Value::SparseTensor(rows) = mean_builtin(
             Value::SparseTensor(sparse),
             vec![Value::Num(2.), Value::from("omitnan")],
