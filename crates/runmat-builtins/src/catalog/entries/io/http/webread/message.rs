@@ -9,7 +9,13 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         .iter()
         .filter(|p| matches!(p.arity, BuiltinParamArity::Required))
         .count();
-    if !(minimum..=signature.inputs.len()).contains(&request.arguments.len()) {
+    let variadic = signature
+        .inputs
+        .last()
+        .is_some_and(|p| matches!(p.arity, BuiltinParamArity::Variadic));
+    if request.arguments.len() < minimum
+        || (!variadic && request.arguments.len() > signature.inputs.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-HTTP-MESSAGE",
             "Incorrect number of HTTP message arguments",
@@ -62,8 +68,9 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
     },
 ];
 use BuiltinParamArity::{Optional, Required};
+const HTTP_DESCRIPTION:&str="Use a text HTTP method, an optional scalar HeaderField and a text or byte-vector MessageBody. Pass an absolute HTTP or HTTPS URL to send. RunMat returns a numeric StatusCode and converts JSON, text and binary response bodies into Body.Data. Multiple headers, streaming providers and additional send outputs are unavailable.";
 macro_rules! message {
-    ($id:ident,$name:literal,$summary:literal,$base:ident,$label:literal,[$($arg:expr),*])=>{
+    ($id:ident,$name:literal,$summary:literal,$description:expr,$base:ident,$label:literal,[$($arg:expr),*])=>{
         pub const $id:BuiltinCatalogEntry=BuiltinCatalogEntry{
             identity:BuiltinCatalogIdentity{name:$name},
             provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
@@ -73,7 +80,7 @@ macro_rules! message {
             extensions:&[],integer_capabilities:&[],
             documentation:BuiltinDocumentation{
                 authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),summary:$summary,
-                description:"Use a text HTTP method, an optional scalar HeaderField and a text or byte-vector MessageBody. Pass an absolute HTTP or HTTPS URL to send. RunMat returns a numeric StatusCode and converts JSON, text and binary response bodies into Body.Data. Multiple headers, streaming providers and additional send outputs are unavailable.",
+                description:$description,
                 status:Some(BuiltinDocumentationStatus::Partial),
                 ..BuiltinDocumentation::EMPTY},
             ..$base
@@ -84,6 +91,7 @@ message!(
     HTTP_REQUEST_CATALOG_ENTRY,
     "matlab.net.http.RequestMessage",
     "Construct an HTTP request without sending it.",
+    HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
     "request = matlab.net.http.RequestMessage(method,header,body)",
     [
@@ -100,6 +108,7 @@ message!(
     HTTP_FIELD_CATALOG_ENTRY,
     "matlab.net.http.HeaderField",
     "Create a single HTTP header.",
+    HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
     "header = matlab.net.http.HeaderField(name,value)",
     [
@@ -111,6 +120,7 @@ message!(
     HTTP_BODY_CATALOG_ENTRY,
     "matlab.net.http.MessageBody",
     "Wrap the payload of an HTTP message.",
+    HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
     "body = matlab.net.http.MessageBody(data)",
     [param("data", "Text or byte values.", Optional)]
@@ -119,10 +129,21 @@ message!(
     HTTP_SEND_CATALOG_ENTRY,
     "matlab.net.http.RequestMessage.send",
     "Send a request and return a response message.",
+    HTTP_DESCRIPTION,
     WEBWRITE_CATALOG_ENTRY,
     "response = send(request,uri)",
     [
         param("request", "The HTTP request.", Required),
         param("uri", "An absolute HTTP or HTTPS URL.", Required)
     ]
+);
+
+message!(
+    HTTP_URI_CATALOG_ENTRY,
+    "matlab.net.URI",
+    "Build a URI and encode query values for an HTTP request.",
+    "Construct a URI from a destination, optional scalar name and value pairs, and an optional trailing literal flag for pre-encoded text. Read EncodedURI or pass the object to send. Property assignment and QueryParameter objects are unavailable.",
+    URLENCODE_CATALOG_ENTRY,
+    "uri = matlab.net.URI(destination,Name,Value,...)",
+    [param("destination","URI text or another URI.",Optional),param("options","Query pairs and optional literal flag.",BuiltinParamArity::Variadic)]
 );

@@ -4,6 +4,7 @@
 mod options;
 #[path = "webread/preflight.rs"]
 mod preflight;
+pub(super) use options::value_to_query_string as query_text;
 use options::*;
 use preflight::*;
 

@@ -122,7 +122,10 @@ pub(super) fn expect_string_scalar(value: &Value, context: &str) -> BuiltinResul
     }
 }
 
-pub(super) fn value_to_query_string(value: &Value, name: &str) -> BuiltinResult<String> {
+pub(in crate::builtins::io::http) fn value_to_query_string(
+    value: &Value,
+    name: &str,
+) -> BuiltinResult<String> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(s.as_str().to_owned()),
         Value::CharArray(ca) if ca.rows == 1 => {

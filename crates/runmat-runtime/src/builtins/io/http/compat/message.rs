@@ -4,6 +4,8 @@ use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeMethod, Runt
 use runmat_types::{MemberAccess, StaticClassIdentity as Class, StaticMethodName};
 use runmat_value::{ObjectInstance, Tensor, UnboundedObjectBuilder};
 
+const URI: Class = Class::new("matlab.net.URI");
+static URI_REG: ClassRegistration = ClassRegistration::new(URI);
 const REQUEST: Class = Class::new("matlab.net.http.RequestMessage");
 const RESPONSE: Class = Class::new("matlab.net.http.ResponseMessage");
 const BODY: Class = Class::new("matlab.net.http.MessageBody");
@@ -30,7 +32,7 @@ fn object<const N: usize>(
                     is_constant: false,
                     is_dependent: false,
                     get_access: MemberAccess::Public,
-                    set_access: if class == RESPONSE || name == "Completed" {
+                    set_access: if class == URI || class == RESPONSE || name == "Completed" {
                         MemberAccess::Private
                     } else {
                         MemberAccess::Public
@@ -147,6 +149,144 @@ fn headers(value: &Value) -> BuiltinResult<Vec<(String, String)>> {
 }
 
 #[runtime_builtin(
+    name = "matlab.net.URI",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::io::http::compat::message"
+)]
+async fn uri_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    validate(&runmat_builtins::HTTP_URI_CATALOG_ENTRY)?;
+    if let Some(Value::Object(o)) = args.first() {
+        if args.len() == 1 && o.is_class(URI) {
+            return Ok(Value::Object(o.clone()));
+        }
+        return Err(invalid("A URI copy requires exactly one URI"));
+    }
+    let raw = args
+        .first()
+        .map(|v| text(v, "destination"))
+        .transpose()?
+        .unwrap_or_default();
+    let literal = args.len() > 1 && args.len() % 2 == 0;
+    let end = args.len() - usize::from(literal);
+    if literal && !text(&args[end], "format")?.eq_ignore_ascii_case("literal") {
+        return Err(invalid(
+            "Expected query name/value pairs or a trailing literal flag",
+        ));
+    }
+    let destination = if literal {
+        raw
+    } else {
+        raw.replace('%', "%25")
+    };
+    let (head, fragment) = destination
+        .split_once('#')
+        .map_or((destination.as_str(), None), |(a, b)| (a, Some(b)));
+    let (head, query) = head
+        .split_once('?')
+        .map_or((head, None), |(a, b)| (a, Some(b)));
+    let (scheme, rest) = match head.split_once(':') {
+        Some((prefix, path)) if !prefix.contains('/') => {
+            if !prefix.starts_with(|c: char| c.is_ascii_alphabetic())
+                || !prefix
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            {
+                return Err(invalid("Invalid URI scheme"));
+            }
+            (prefix, path)
+        }
+        _ => ("", head),
+    };
+    let mut encoded = String::new();
+    if !scheme.is_empty() {
+        encoded.push_str(scheme);
+        encoded.push(':');
+    }
+    let mut host = String::new();
+    let mut port = empty()?;
+    let path = if let Some(authority) = rest.strip_prefix("//") {
+        let (authority, path) = authority.split_at(authority.find('/').unwrap_or(authority.len()));
+        let parsed = Url::parse(&format!("http://{authority}"))
+            .map_err(|_| invalid("Invalid URI authority"))?;
+        if authority.contains('\\') || authority.is_empty() {
+            return Err(invalid("Invalid URI authority"));
+        }
+        host = parsed.host_str().unwrap_or_default().to_owned();
+        if let Some(n) = authority
+            .rsplit('@')
+            .next()
+            .and_then(|s| s.rsplit_once(':'))
+            .and_then(|(_, s)| s.parse::<u16>().ok())
+        {
+            port = Value::Int(runmat_value::IntValue::U16(n));
+        }
+        encoded.push_str("//");
+        encoded.push_str(authority);
+        path
+    } else {
+        rest
+    };
+    let encode = |v: &str| {
+        use std::fmt::Write;
+        let mut output = String::with_capacity(v.len());
+        for b in v.bytes() {
+            if b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@/?%".contains(&b) {
+                output.push(char::from(b));
+            } else {
+                write!(output, "%{b:02X}").expect("string write");
+            }
+        }
+        output
+    };
+    let path = encode(path);
+    let parts = path
+        .split('/')
+        .map(|v| percent_decode(&v.replace('+', "%2B")))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let count = parts.len();
+    let segments = runmat_value::StringArray::new(parts, vec![1, count]).map_err(invalid)?;
+    encoded.push_str(&path);
+    let mut q = query.map(encode).unwrap_or_default();
+    for i in (1..end).step_by(2) {
+        let key = text(&args[i], "query name")?;
+        let value = super::super::webread::query_text(&args[i + 1], &key)?;
+        if !q.is_empty() {
+            q.push('&');
+        }
+        q.push_str(&percent_encode(&key));
+        q.push('=');
+        q.push_str(&percent_encode(&value));
+    }
+    if query.is_some() || !q.is_empty() {
+        encoded.push('?');
+        encoded.push_str(&q);
+    }
+    if let Some(f) = fragment {
+        encoded.push('#');
+        encoded.push_str(&encode(f));
+    }
+    Ok(object(
+        URI,
+        &URI_REG,
+        [
+            ("Scheme", Value::String(scheme.into())),
+            ("Host", Value::String(host.into())),
+            ("Port", port),
+            ("Path", Value::StringArray(segments)),
+            ("EncodedPath", Value::String(path.into())),
+            ("EncodedQuery", Value::String(q.into())),
+            (
+                "Fragment",
+                Value::String(
+                    percent_decode(&fragment.unwrap_or_default().replace('+', "%2B"))?.into(),
+                ),
+            ),
+            ("EncodedURI", Value::String(encoded.into())),
+        ],
+    ))
+}
+
+#[runtime_builtin(
     name = "matlab.net.http.HeaderField",
     binding_variant = "default",
     builtin_path = "crate::builtins::io::http::compat::message"
@@ -221,7 +361,11 @@ async fn message_send_builtin(
     if !o.is_class(REQUEST) {
         return Err(invalid("Expected a RequestMessage"));
     }
-    let url = Url::parse(&text(&uri, "URI")?)
+    let destination = match &uri {
+        Value::Object(u) if u.is_class(URI) => property(u, "EncodedURI")?,
+        value => value,
+    };
+    let url = Url::parse(&text(destination, "URI")?)
         .map_err(|_| invalid("Expected an absolute HTTP or HTTPS URL"))?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err(invalid("Expected an HTTP or HTTPS URL"));
@@ -303,6 +447,21 @@ mod tests {
     use super::*;
     #[test]
     fn construct_and_validate_message_before_dispatch() {
+        let args = crate::execution::RootedValues::new(vec![
+            Value::from("https://example.invalid:8000/a%20b?q=x#frag"),
+            Value::from("k"),
+            Value::from("a&b +"),
+            Value::from("literal"),
+        ])
+        .unwrap();
+        let Value::Object(uri) = futures::executor::block_on(uri_builtin(args.into())).unwrap()
+        else {
+            panic!("missing URI")
+        };
+        assert_eq!(
+            text(property(&uri, "EncodedURI").unwrap(), "URI").unwrap(),
+            "https://example.invalid:8000/a%20b?q=x&k=a%26b%20%2B#frag"
+        );
         let field = futures::executor::block_on(header_field_builtin(
             Value::from("X-Test"),
             Value::from("one"),
