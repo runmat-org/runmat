@@ -7,9 +7,9 @@ use runmat_builtins::HDF5_ERROR_PROVIDER as ERR_PROVIDER;
 #[cfg(target_arch = "wasm32")]
 use runmat_builtins::HDF5_ERROR_WASM as ERR_WASM;
 use runmat_builtins::{
-    BuiltinDescriptor, BuiltinErrorDescriptor, H5DISP_CAPTURE_EXTENSION, H5DISP_DESCRIPTOR,
-    H5INFO_DESCRIPTOR, H5READ_DESCRIPTOR, H5WRITEATT_DESCRIPTOR, H5WRITE_DESCRIPTOR,
-    HDF5INFO_DESCRIPTOR, HDF5READ_DESCRIPTOR, HDF5WRITE_DESCRIPTOR,
+    BuiltinDescriptor, BuiltinErrorDescriptor, H5CREATE_DESCRIPTOR, H5DISP_CAPTURE_EXTENSION,
+    H5DISP_DESCRIPTOR, H5INFO_DESCRIPTOR, H5READ_DESCRIPTOR, H5WRITEATT_DESCRIPTOR,
+    H5WRITE_DESCRIPTOR, HDF5INFO_DESCRIPTOR, HDF5READ_DESCRIPTOR, HDF5WRITE_DESCRIPTOR,
     HDF5_ERROR_ARGUMENT as ERR_ARGUMENT, HDF5_ERROR_IO as ERR_IO,
     HDF5_ERROR_UNSUPPORTED as ERR_UNSUPPORTED,
 };
@@ -405,6 +405,57 @@ fn optional_location(
     }
 }
 
+const CREATE: &str = "h5create";
+#[runtime_builtin(
+    name = "h5create",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::io::hdf5"
+)]
+async fn h5create_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    filename: Value,
+    dataset: Value,
+    sz: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    admit_output_count(CREATE, &H5CREATE_DESCRIPTOR)?;
+    let filename = resolve_path(&filename, CREATE)?;
+    let dataset = hdf5_path(&dataset, CREATE, "dataset")?;
+    if dataset[1..]
+        .split('/')
+        .any(|s| s.is_empty() || s == "." || s.contains(char::from(0)))
+    {
+        return Err(hdf5_error(
+            CREATE,
+            &ERR_ARGUMENT,
+            "h5create: invalid dataset path",
+        ));
+    }
+    let path = path::capture(filename, NativePathIntent::ReadWriteCreate, CREATE)?;
+    let gather = async {
+        let size = gather_if_needed_async(&sz)
+            .await
+            .map_err(|e| map_control_flow(CREATE, e))?;
+        let options = rest
+            .try_map_preserving_roots_async(rest.len(), runtime.as_ref(), async |i| {
+                gather_if_needed_async(&rest[i])
+                    .await
+                    .map_err(|e| map_control_flow(CREATE, e))
+            })
+            .await?;
+        Ok::<_, RuntimeError>((size, options))
+    };
+    let (size, options) = match runtime.as_ref() {
+        Some(rt) => rt.scope(gather).await?,
+        None => gather.await?,
+    };
+    path::check(&path, CREATE)?;
+    imp::create_dataset(&path, &dataset, &size, options.view())?;
+    path::finish(path, CREATE)?;
+    Ok(Value::output_list(Vec::new()))
+}
+
 mod geometry;
 use geometry::*;
 
@@ -412,6 +463,14 @@ use geometry::*;
 mod imp {
     use super::*;
 
+    pub fn create_dataset(
+        _: &Hdf5PathLease,
+        _: &str,
+        _: &Value,
+        _: crate::call::FunctionArgumentView<'_>,
+    ) -> BuiltinResult<()> {
+        Err(hdf5_error(CREATE, &ERR_WASM, ERR_WASM.message))
+    }
     pub fn read_dataset(
         builtin: &'static str,
         _path: &Hdf5PathLease,

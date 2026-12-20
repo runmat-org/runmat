@@ -13,6 +13,17 @@ fn h5write_and_h5read_round_trip_column_major_numeric() {
     let path = dir.path().join("roundtrip.h5");
     let tensor = Tensor::new(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0], vec![2, 3]).unwrap();
 
+    let create = || {
+        block_on(h5create_builtin(
+            None,
+            Value::String(path.display().to_string().into()),
+            Value::String("/group/data".into()),
+            Value::Tensor(Tensor::new(vec![2., 3.], vec![1, 2]).unwrap()),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ))
+    };
+    create().expect("create dataset");
+    assert!(create().is_err());
     block_on(h5write_builtin(
         None,
         Value::String(path.display().to_string().into()),

@@ -8,6 +8,7 @@ mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Hdf5Form {
+    Create,
     Display,
     Info,
     Read,
@@ -22,6 +23,7 @@ pub(super) fn infer(
 ) -> CallInference {
     let count = request.arguments.len();
     let valid_arity = match form {
+        Hdf5Form::Create => count >= 3 && count % 2 == 1,
         Hdf5Form::Display => (1..=5).contains(&count),
         Hdf5Form::Info => matches!(count, 1 | 2),
         Hdf5Form::Read => matches!(count, 2 | 4 | 5),
@@ -72,6 +74,18 @@ pub(super) fn infer(
             }
         }
     }
+    if form == Hdf5Form::Create
+        && request
+            .arguments
+            .get(2)
+            .is_some_and(known_invalid_selection)
+    {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-HDF5-SIZE",
+            "Dataset size must be a real numeric vector",
+            2,
+        ));
+    }
     let control_start = match form {
         Hdf5Form::Read => Some(2),
         Hdf5Form::Write => Some(3),
@@ -96,7 +110,7 @@ pub(super) fn infer(
         Hdf5Form::Display => vec![ValueFact::scalar(ValueKindFact::String)],
         Hdf5Form::Info => vec![metadata(request)],
         Hdf5Form::Read => vec![dataset_value()],
-        Hdf5Form::Write | Hdf5Form::Attribute => Vec::new(),
+        Hdf5Form::Create | Hdf5Form::Write | Hdf5Form::Attribute => Vec::new(),
     };
     let mut contract = CallContract::fixed(outputs);
     contract.effects = entry.contract.effect_set();
@@ -108,6 +122,7 @@ pub(super) fn infer(
 
 fn text_positions(form: Hdf5Form, count: usize) -> Vec<usize> {
     match form {
+        Hdf5Form::Create => (0..count.min(2)).chain((3..count).step_by(2)).collect(),
         Hdf5Form::Display => (0..count).collect(),
         Hdf5Form::Info => (0..count.min(2)).collect(),
         Hdf5Form::Read | Hdf5Form::Write => (0..count.min(2)).collect(),

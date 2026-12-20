@@ -24,6 +24,8 @@ impl MatlabSelection {
     }
 }
 
+mod create;
+pub(super) use create::create_dataset;
 mod entrypoints;
 pub(super) use entrypoints::{disp, info, read_dataset, write_attribute, write_dataset};
 pub(in crate::builtins) mod descriptors;
