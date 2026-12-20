@@ -22,6 +22,15 @@ impl Interpreter {
         match call {
             PythonCall::GetQualified { name } => {
                 let object = self.resolve_qualified(&name)?;
+                // Explicit attribute reads can be passed back to Python. Preserve
+                // None's identity here while a void method still produces no data.
+                if object == self.builtins.none {
+                    let retained = self.retain_object(object);
+                    if retained.is_err() {
+                        self.decref(object);
+                    }
+                    return retained.map(|value| vec![value]);
+                }
                 self.convert_owned(object).map(|value| vec![value])
             }
             PythonCall::InvokeQualified { name, arguments } => {

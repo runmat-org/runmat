@@ -119,7 +119,7 @@ pub struct PythonAdapter {
     nested_isolated_calls: NestedPythonQueue,
     configuration: Rc<RefCell<PythonRuntimeConfiguration>>,
     released: Arc<ReleaseQueue>,
-    resources: RefCell<BTreeMap<u64, PythonObjectHandle>>,
+    resources: RefCell<BTreeMap<u64, (PythonObjectHandle, bool)>>,
     python_to_foreign: RefCell<BTreeMap<PythonObjectHandle, WeakForeignRef>>,
     callbacks: RefCell<BTreeMap<u64, PythonCallbackRegistration>>,
     next_callback: Cell<u64>,
@@ -773,7 +773,9 @@ impl PythonAdapter {
                 lifetime: ForeignLifetime::Session,
             },
         )?;
-        self.resources.borrow_mut().insert(reference.handle, handle);
+        self.resources
+            .borrow_mut()
+            .insert(reference.handle, (handle, metadata.callable));
         if let Some(weak) = reference.downgrade() {
             self.python_to_foreign.borrow_mut().insert(handle, weak);
         }
@@ -785,7 +787,7 @@ impl PythonAdapter {
         self.resources
             .borrow()
             .get(&resolved.key.handle)
-            .copied()
+            .map(|(handle, _)| *handle)
             .ok_or_else(|| {
                 foreign_error(
                     ForeignErrorKind::StaleHandle,

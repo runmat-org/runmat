@@ -814,7 +814,20 @@ mod tests {
                 name: "py.None".into(),
             })
             .unwrap();
-        assert!(matches!(&none[..], [PythonValue::None]));
+        let [PythonValue::Object(handle)] = none.as_slice() else {
+            panic!("qualified None lost its Python identity")
+        };
+        assert!(session.metadata(*handle).unwrap().none);
+        let identity = session
+            .invoke(PythonCall::InvokeQualified {
+                name: "py.operator.is_".into(),
+                arguments: vec![PythonValue::Object(*handle), PythonValue::None],
+            })
+            .unwrap();
+        assert!(matches!(identity.as_slice(), [PythonValue::Bool(true)]));
+        session
+            .invoke(PythonCall::Release { handle: *handle })
+            .unwrap();
         assert!(session
             .invoke(PythonCall::InvokeQualified {
                 name: "py.sys.version".into(),

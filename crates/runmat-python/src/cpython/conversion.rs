@@ -278,6 +278,10 @@ impl Interpreter {
         if let Some(array) = self.array_from_python(object)? {
             return Ok(PythonValue::Array(array));
         }
+        self.retain_object(object)
+    }
+
+    pub(super) fn retain_object(&self, object: *mut PyObject) -> Result<PythonValue, PythonError> {
         let handle = PythonObjectHandle(self.next_handle.get());
         self.next_handle
             .set(self.next_handle.get().checked_add(1).ok_or_else(|| {

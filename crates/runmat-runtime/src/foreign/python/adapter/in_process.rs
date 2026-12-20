@@ -31,7 +31,7 @@ impl PythonAdapter {
         };
         while let Some(&foreign_handle) = pending.remaining.front() {
             let python_handle = { self.resources.borrow().get(&foreign_handle).copied() };
-            if let Some(python_handle) = python_handle {
+            if let Some((python_handle, _)) = python_handle {
                 session
                     .invoke_with_async_callback(
                         PythonCall::Release {
@@ -69,7 +69,12 @@ impl PythonAdapter {
             .map_err(|error| error.into_runtime_error())?;
         let cancellation = context.cancellation();
         let operation = async {
-            let prepared = prepare_python_call(&call.symbol, call.arguments)?;
+            let prepared = prepare_python_call(&call.symbol, call.arguments, |receiver| {
+                self.resources
+                    .borrow()
+                    .get(&receiver.handle)
+                    .is_some_and(|(_, callable)| *callable)
+            })?;
             let session = self.ensure_session()?;
             self.drain_releases_async(&session, &context).await?;
             let (python_call, assigned_receiver) = self.prepare_invocation(&context, prepared)?;

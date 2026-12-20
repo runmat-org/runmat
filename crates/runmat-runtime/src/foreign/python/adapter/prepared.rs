@@ -52,6 +52,7 @@ pub(super) enum PreparedPythonCall {
 pub(super) fn prepare_python_call(
     symbol: &str,
     arguments: crate::call::RootedFunctionArguments,
+    is_callable: impl FnOnce(&ForeignRef) -> bool,
 ) -> Result<PreparedPythonCall, RuntimeError> {
     let mut arguments = arguments.try_into_values()?;
     let prepared = match symbol {
@@ -82,10 +83,23 @@ pub(super) fn prepare_python_call(
             name: rooted_string_argument(arguments.next(), "Python method")?,
             arguments: arguments.collect(),
         },
-        "get_item" => PreparedPythonCall::GetItem {
-            receiver: rooted_foreign_argument(arguments.next())?,
-            index: rooted_python_indices(arguments.collect())?,
-        },
+        "get_item" => {
+            let receiver = rooted_foreign_argument(arguments.next())?;
+            // A bound method selected by a dotted expression receives the
+            // original arguments, without one-based index conversion.
+            if is_callable(&receiver) {
+                PreparedPythonCall::InvokeMember {
+                    receiver,
+                    name: "__call__".into(),
+                    arguments: arguments.collect(),
+                }
+            } else {
+                PreparedPythonCall::GetItem {
+                    receiver,
+                    index: rooted_python_indices(arguments.collect())?,
+                }
+            }
+        }
         "set_item" => {
             let receiver = rooted_foreign_argument(arguments.next())?;
             let mut remaining = arguments.collect::<Vec<_>>();
