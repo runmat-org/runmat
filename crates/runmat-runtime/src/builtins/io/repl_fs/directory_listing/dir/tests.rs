@@ -78,7 +78,7 @@ fn wildcard_and_folder_pattern_select_entries() {
         use std::os::unix::fs::PermissionsExt;
         let path = folder.path();
         let original = path.metadata().unwrap().permissions();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
         let denied = std::fs::read_dir(path)
             .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
         let listing = denied.then(|| run(vec![Value::from(path.to_string_lossy().into_owned())]));
