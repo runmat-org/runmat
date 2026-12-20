@@ -208,13 +208,52 @@ impl Interpreter {
                 "resolved Python object is not callable",
             ));
         }
-        let keywords = match arguments.last() {
+        let mut keywords = match arguments.last() {
             Some(PythonValue::Keywords(_)) => match arguments.pop() {
                 Some(PythonValue::Keywords(values)) => values,
                 _ => unreachable!(),
             },
             _ => Vec::new(),
         };
+        // Adapt only the actual CPython constructors. User functions with
+        // similar names must still receive floating-point scalars and views.
+        if callable == self.builtins.datetime {
+            fn integer_component(value: &mut PythonValue) {
+                if let PythonValue::Float(n) = value {
+                    if n.fract() == 0.0 && (i32::MIN as f64..=i32::MAX as f64).contains(n) {
+                        *value = PythonValue::Signed(*n as i64);
+                    }
+                }
+            }
+            for value in arguments.iter_mut().take(7) {
+                integer_component(value);
+            }
+            for (name, value) in &mut keywords {
+                if matches!(
+                    name.as_str(),
+                    "year"
+                        | "month"
+                        | "day"
+                        | "hour"
+                        | "minute"
+                        | "second"
+                        | "microsecond"
+                        | "fold"
+                ) {
+                    integer_component(value);
+                }
+            }
+        } else if callable == self.builtins.bytes {
+            if let [value] = arguments.as_mut_slice() {
+                if let PythonValue::Array(array) = value {
+                    if array.dtype == crate::PythonDType::Uint8
+                        && array.shape.iter().filter(|&&n| n != 1).count() <= 1
+                    {
+                        *value = PythonValue::Bytes(array.owner.copy_bytes());
+                    }
+                }
+            }
+        }
         let positional = self.values_to_tuple(arguments)?;
         let keyword_dict = self.keywords_to_dict(keywords)?;
         // SAFETY: call arguments are live owned containers. A null keyword
@@ -231,6 +270,21 @@ impl Interpreter {
             self.decref(keyword_dict);
         }
         let result = unsafe { checked(&self.api, result, "call Python object")? };
+        // Explicit construction preserves the Python receiver for chained
+        // operations. Ordinary function results still use value conversion.
+        if [
+            self.builtins.str_,
+            self.builtins.bytes,
+            self.builtins.datetime,
+        ]
+        .contains(&callable)
+        {
+            let retained = self.retain_object(result);
+            if retained.is_err() {
+                self.decref(result);
+            }
+            return retained;
+        }
         self.convert_owned(result)
     }
 }
