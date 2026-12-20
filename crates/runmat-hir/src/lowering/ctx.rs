@@ -3669,11 +3669,14 @@ impl LoweringCtx {
                 // A package function named without parentheses
                 // (`parallel.defaultProfile`) is a call with no arguments, as
                 // the parenthesized form is.
-                if let AstExpr::Ident(package, _) = &**base {
+                if let Some(package) = self.unbound_qualified_member_base(base) {
                     let qualified_name = format!("{package}.{name}");
-                    if self.lookup_binding(package).is_none()
-                        && self.class_id_for_unqualified_name(package).is_none()
-                        && is_builtin(&qualified_name)
+                    if self.class_id_for_name(&package).is_none()
+                        && self.external_class_declaration(&package).is_none()
+                        && (is_builtin(&qualified_name)
+                            || self.external_function_names.contains_key(&qualified_name)
+                            || self.known_project_symbols.contains(&qualified_name)
+                            || self.resolve_scoped_function_name(&qualified_name).is_some())
                     {
                         return Ok(HirExpr {
                             id: self.alloc_expr_id(),

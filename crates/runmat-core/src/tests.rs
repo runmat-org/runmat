@@ -1981,6 +1981,8 @@ roots = ["."]
         r#"
         [private_name, private_full] = private_where();
         [package_name, package_full] = pkg.whereami();
+        bare_name = pkg.whereami;
+        assert(strcmp(bare_name,package_name));
         [class_name, class_full] = C.whereami();
         "#,
     )
