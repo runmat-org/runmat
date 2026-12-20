@@ -105,6 +105,12 @@ async fn ishermitian_builtin(
     let (mode, tol) = parse_optional_args(rest.view())?;
     crate::builtins::common::validation::reject_typed_complex_integer(&value, "ishermitian")?;
     match value {
+        Value::SparseTensor(s) => Ok(Value::Bool(super::sparse_symmetry::check(
+            &s,
+            true,
+            matches!(mode, HermitianMode::Skew),
+            tol,
+        ))),
         Value::GpuTensor(handle) => ishermitian_gpu(handle, mode, tol).await,
         other => {
             let matrix = MatrixInput::from_value(other)?;
@@ -735,6 +741,19 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn hermitian_complex_matrix_returns_true() {
+        let a = runmat_value::SparseTensor::new_complex(
+            2,
+            2,
+            vec![0, 1, 2],
+            vec![1, 0],
+            vec![(2., 3.), (2., -3.)],
+        )
+        .unwrap();
+        assert_eq!(
+            ishermitian_builtin(Value::SparseTensor(a), Vec::new()).unwrap(),
+            Value::Bool(true)
+        );
+
         let tensor = ComplexTensor::new(
             vec![(2.0, 0.0), (1.0, 3.0), (1.0, -3.0), (5.0, 0.0)],
             vec![2, 2],

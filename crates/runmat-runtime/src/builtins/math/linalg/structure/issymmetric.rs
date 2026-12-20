@@ -105,6 +105,12 @@ async fn issymmetric_builtin(
     let (mode, tol) = parse_optional_args(rest.view())?;
     crate::builtins::common::validation::reject_typed_complex_integer(&value, "issymmetric")?;
     match value {
+        Value::SparseTensor(s) => Ok(Value::Bool(super::sparse_symmetry::check(
+            &s,
+            false,
+            matches!(mode, SymmetryMode::Skew),
+            tol,
+        ))),
         Value::GpuTensor(handle) => issymmetric_gpu(handle, mode, tol).await,
         other => {
             let matrix = MatrixInput::from_value(other).await?;
@@ -563,7 +569,7 @@ fn real_within(value: f64, reference: f64, tol: f64) -> bool {
     diff <= tol
 }
 
-fn complex_within(re: f64, im: f64, ref_re: f64, ref_im: f64, tol: f64) -> bool {
+pub(super) fn complex_within(re: f64, im: f64, ref_re: f64, ref_im: f64, tol: f64) -> bool {
     if re == ref_re && im == ref_im {
         return true;
     }
@@ -658,6 +664,19 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn symmetric_matrix_returns_true() {
+        let a = runmat_value::SparseTensor::new_complex(
+            2,
+            2,
+            vec![0, 1, 2],
+            vec![1, 0],
+            vec![(2., 3.), (2., -3.)],
+        )
+        .unwrap();
+        assert_eq!(
+            issymmetric_builtin(Value::SparseTensor(a), Vec::new()).unwrap(),
+            Value::Bool(false)
+        );
+
         let tensor = Tensor::new(
             vec![2.0, 1.0, 1.0, 1.0, 3.0, 4.0, 1.0, 4.0, 5.0],
             vec![3, 3],
