@@ -2,12 +2,13 @@ use crate::*;
 pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  authority: BuiltinDocumentationAuthority::Catalog,
  title: Some("writetable"), slug: Some("writetable"),
- summary: "Write a table to a delimited text file.", description: "`writetable(T, filename)` writes table variables to a delimited text file.",
+ summary: "Write a table to delimited text or XLSX.", description: "`writetable(T, filename)` writes table variables to delimited text or XLSX.",
  keywords: &["writetable", "table", "csv", "delimited text", "WriteVariableNames"], related: &[],
  sections: &[
 BuiltinDocumentationSection {
  heading: "Behavior",
  paragraphs: &[
+"Use FileType text for delimited data or FileType spreadsheet for XLSX. RunMat writes from A1 and preserves cells outside the table. Updates require a single Sheet1 workbook that RunMat can reproduce exactly. For other workbooks, choose a new filename. With an explicit FileType and no filename extension, RunMat adds .txt or .xlsx. Delimiter applies only to text files.",
 "`\"Delimiter\"` controls the field separator and defaults to comma.",
 "`\"WriteVariableNames\"` controls header emission and defaults to true.",
 "Fields containing delimiters, quotes, or newlines are CSV-quoted.",

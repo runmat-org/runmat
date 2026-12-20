@@ -18,6 +18,7 @@ mod complex;
 mod layers;
 mod mapped;
 mod strings;
+pub(super) mod sparse;
 mod testing_objects;
 pub(super) use authored_objects::{authored_object_class, authored_objects};
 pub(super) use build_tasks::{build_tasks, is_build_task_value};

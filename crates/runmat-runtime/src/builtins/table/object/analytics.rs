@@ -5,6 +5,7 @@ use super::*;
 mod heatmap;
 #[cfg(feature = "plot-core")]
 pub(crate) use heatmap::{aggregate_heatmap_table, HeatmapAggregation};
+use runmat_builtins::GroupComputation;
 use runmat_value::IntValue;
 
 mod grpstats;
@@ -528,7 +529,7 @@ pub(in crate::builtins::table) fn groupsummary_impl(
     let methods = methods
         .iter()
         .map(|name| {
-            SummaryMethod::parse(name).ok_or_else(|| {
+            GroupComputation::parse(name).ok_or_else(|| {
                 invalid_argument(format!("groupsummary: unsupported method '{name}'"))
             })
         })
@@ -569,6 +570,8 @@ pub(in crate::builtins::table) fn groupsummary_impl(
         }
         rest_index += 2;
     }
+    let variables = table_variables(&object)?;
+    let height = table_height(&object)?;
     let data_names = if let Some(value) = data_selector {
         parse_variable_selector_for_object(Some(value), &object, &names)?
     } else {
@@ -576,17 +579,17 @@ pub(in crate::builtins::table) fn groupsummary_impl(
             .iter()
             .filter(|name| !group_names.contains(name))
             .filter(|name| {
-                table_variables(&object)
-                    .ok()
-                    .and_then(|vars| vars.fields.get(name).cloned())
-                    .map(|value| matches!(value, Value::Tensor(_)))
-                    .unwrap_or(false)
+                variables.fields.get(*name).is_some_and(|v| {
+                    matches!(v, Value::Tensor(_))
+                        || (methods
+                            .iter()
+                            .all(|m| !matches!(m, GroupComputation::Numeric(_)))
+                            && grpstats::grouping_vector_len(v) == Some(height))
+                })
             })
             .cloned()
             .collect()
     };
-    let variables = table_variables(&object)?;
-    let height = table_height(&object)?;
     let mut groups: BTreeMap<Vec<GroupAtom>, Vec<usize>> = BTreeMap::new();
     for row in 0..height {
         let key = group_names
@@ -627,7 +630,34 @@ pub(in crate::builtins::table) fn groupsummary_impl(
             let value = variables.fields.get(name).ok_or_else(|| {
                 invalid_variable(format!("groupsummary: missing data variable '{name}'"))
             })?;
-            let summary = summarize_groups_value(value, &grouped_rows, *method)?;
+            let summary = match method {
+                GroupComputation::Numeric(operation) => {
+                    summarize_groups_value(value, &grouped_rows, *operation)?
+                }
+                GroupComputation::NumUnique | GroupComputation::NumMissing => {
+                    if grpstats::grouping_vector_len(value) != Some(height) {
+                        return Err(invalid_variable("groupsummary: expected one value per row"));
+                    }
+                    let atoms = grpstats::grouping_atoms(value, height)?;
+                    let counts = grouped_rows
+                        .iter()
+                        .map(|rows| {
+                            let values = rows.iter().map(|&row| &atoms[row]);
+                            if *method == GroupComputation::NumMissing {
+                                values.filter(|v| matches!(v, GroupAtom::Missing)).count() as f64
+                            } else {
+                                values
+                                    .filter(|v| !matches!(v, GroupAtom::Missing))
+                                    .collect::<std::collections::BTreeSet<_>>()
+                                    .len() as f64
+                            }
+                        })
+                        .collect();
+                    Value::Tensor(
+                        Tensor::new(counts, vec![groups.len(), 1]).map_err(invalid_variable)?,
+                    )
+                }
+            };
             out_names.push(format!("{}_{}", method.output_prefix(), name));
             out_columns.push(summary);
         }

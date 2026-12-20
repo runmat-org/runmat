@@ -55,6 +55,20 @@ fn dynamic_uniform_output_keeps_result_dynamic() {
 
 #[test]
 fn reports_unknown_options_and_invalid_controls() {
+    use crate::{resolve_option_name, OptionNameError};
+    let names = [("InputFormat", 0), ("Input", 1), ("Index", 2)];
+    assert_eq!(resolve_option_name("input", &names), Ok(1));
+    assert_eq!(resolve_option_name("INPUTF", &names), Ok(0));
+    assert_eq!(
+        resolve_option_name("i", &names),
+        Err(OptionNameError::Ambiguous)
+    );
+    for bad in ["", "unknown", "inputz", "é"] {
+        assert_eq!(
+            resolve_option_name(bad, &names),
+            Err(OptionNameError::Unknown)
+        );
+    }
     let input = numeric(NumericClass::Double, vec![Some(1), Some(3)]);
     let unknown_literals = LiteralContext::new(vec![
         LiteralValue::Unknown,

@@ -29,7 +29,7 @@ fn datetime_is_one_canonical_identity_with_clock_and_host_contract() {
         DATETIME_CATALOG_ENTRY.placement.residency,
         BuiltinResidencyPolicy::GatherToHost
     );
-    assert_eq!(DATETIME_DESCRIPTOR.signatures.len(), 12);
+    assert_eq!(DATETIME_DESCRIPTOR.signatures.len(), 14);
     assert_eq!(DATETIME_CATALOG_ENTRY.documentation.examples.len(), 10);
     assert!(DATETIME_CATALOG_ENTRY
         .documentation
@@ -318,7 +318,7 @@ fn datetime_option_forms_and_errors_are_explicit() {
     );
     assert_eq!(conversion.outputs[0].shape, shape(2, 1));
     assert!(conversion.diagnostics.is_empty());
-    let unsupported = inference::infer(
+    let posix = inference::infer(
         &request(
             vec![
                 number(shape(2, 1)),
@@ -334,10 +334,8 @@ fn datetime_option_forms_and_errors_are_explicit() {
         ),
         &DATETIME_CATALOG_ENTRY,
     );
-    assert!(unsupported
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code == "RM-DATETIME-CONVERSION-TIMEZONE"));
+    assert!(posix.diagnostics.is_empty());
+    assert_eq!(posix.outputs[0].shape, shape(2, 1));
     let invalid_complex = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,

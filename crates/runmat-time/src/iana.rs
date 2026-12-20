@@ -16,6 +16,15 @@ impl IanaTimeZone {
     /// The longest supported bundled names fit in this ASCII byte limit.
     pub const MAX_NAME_LEN: usize = 64;
 
+    pub const VERSION: &'static str = TZDB_VERSION;
+
+    pub fn available() -> impl Iterator<Item = Self> {
+        IANA_NAMES.iter().map(|&(name, index)| Self {
+            name,
+            rules: &IANA_RULES[index],
+        })
+    }
+
     pub fn find(name: &str) -> Option<Self> {
         let zone = Self::lookup(name)?;
         (zone.name == name).then_some(zone)

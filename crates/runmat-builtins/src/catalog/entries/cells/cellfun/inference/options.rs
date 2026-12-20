@@ -1,4 +1,5 @@
 use crate::catalog::inference::{argument_error, literal_text};
+use crate::MappingOption;
 use runmat_types::{CallRequest, InferenceDiagnostic, LiteralContext, LiteralValue};
 
 pub(super) struct Options {
@@ -26,16 +27,20 @@ impl Options {
                 uniform_output = None;
                 continue;
             };
-            if name.trim().eq_ignore_ascii_case("UniformOutput") {
-                uniform_output = parse_uniform_output(request, index + 1, &mut diagnostics);
-            } else if name.trim().eq_ignore_ascii_case("ErrorHandler") {
-                validate_error_handler(request, index + 1, &mut diagnostics);
-            } else {
-                diagnostics.push(argument_error(
-                    "RM-CATALOG-CELLFUN-OPTION",
-                    "cellfun supports only UniformOutput and ErrorHandler options",
-                    index,
-                ));
+            match MappingOption::parse(&name) {
+                Ok(MappingOption::UniformOutput) => {
+                    uniform_output = parse_uniform_output(request, index + 1, &mut diagnostics)
+                }
+                Ok(MappingOption::ErrorHandler) => {
+                    validate_error_handler(request, index + 1, &mut diagnostics)
+                }
+                Err(_) => {
+                    diagnostics.push(argument_error(
+                        "RM-CATALOG-CELLFUN-OPTION",
+                        "cellfun supports only UniformOutput and ErrorHandler options",
+                        index,
+                    ));
+                }
             }
         }
         Self {

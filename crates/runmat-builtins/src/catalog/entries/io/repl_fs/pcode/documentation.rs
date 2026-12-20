@@ -26,7 +26,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "`pcode(item)` accepts a source name, `.m` path, folder, or wildcard pattern and writes `.p` files in the current folder.",
                 "When `item` names a folder, RunMat encodes the `.m` files directly in that folder. Folder processing is nonrecursive, matching the common MATLAB `pcode(folder)` behavior.",
                 "`pcode(item, '-inplace')` writes each generated `.p` beside its source `.m` file.",
-                "`pcode(item, '-R2007b')` and `pcode(item, '-R2022a')` select RunMat's compatibility-labeled obfuscation algorithms. The default is `-R2007b`.",
+                "`pcode(item, '-R2007b')` and `pcode(item, '-R2022a')` select a RunMat obfuscation format. Both require RunMat to run the file. The default is `-R2007b`.",
                 "Multiple items are accepted in one call, including command syntax such as `pcode src/*.m -R2022a -inplace`.",
                 "Wildcard items only encode matching `.m` files and ignore non-source files.",
                 "When source files live in package or class folders, non-inplace output preserves the trailing `+package` and `@class` folder structure under the current folder.",
@@ -34,7 +34,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Live scripts (`.mlx`) and non-`.m` source files are not supported and raise `RunMat:pcode:UnsupportedExtension`.",
                 "All input options and text shapes are validated before resolving sources or writing output. Character rows may carry trailing singleton dimensions; genuine pages and numeric resident inputs are invalid text and do not trigger provider access.",
                 "Packaging is a sequence of file writes, not a multi-file transaction. Files already produced remain if a later write fails. Existing destination files follow the active filesystem provider's write semantics.",
-                "The R2007b/R2022a labels select RunMat container algorithms; they do not claim compatibility with proprietary MATLAB P-code bytes or cryptographic confidentiality.",
+                "RunMat gives a same-name .p file precedence over .m source. If you have MATLAB P-code and the original source, copy the .m file to a separate folder or generate a RunMat .p file from it.",
             ]
         },
         BuiltinDocumentationSection {

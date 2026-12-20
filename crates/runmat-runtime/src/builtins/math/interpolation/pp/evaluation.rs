@@ -1,9 +1,10 @@
 use super::*;
+use runmat_builtins::Interp1Method;
 
-pub fn evaluate_linear_or_nearest(
+pub fn evaluate_direct_interp1(
     series: &NumericSeries,
     query: &QueryPoints,
-    method: InterpMethod,
+    method: Interp1Method,
     extrap: &Extrapolation,
     name: &'static str,
 ) -> BuiltinResult<Value> {
@@ -18,8 +19,10 @@ pub fn evaluate_linear_or_nearest(
         let y = &series.y[s * series.x.len()..(s + 1) * series.x.len()];
         for (q_index, &xq) in query.values.iter().enumerate() {
             out[q_index + s * query.values.len()] = match method {
-                InterpMethod::Linear => eval_linear(&series.x, y, xq, extrap),
-                InterpMethod::Nearest => eval_nearest(&series.x, y, xq, extrap),
+                Interp1Method::Linear => eval_linear(&series.x, y, xq, extrap),
+                Interp1Method::Nearest | Interp1Method::Next | Interp1Method::Previous => {
+                    eval_sample(&series.x, y, xq, extrap, method)
+                }
                 _ => unreachable!("only direct methods are accepted here"),
             };
         }
@@ -136,7 +139,13 @@ fn eval_linear(x: &[f64], y: &[f64], xq: f64, extrap: &Extrapolation) -> f64 {
     y[piece] + t * (y[piece + 1] - y[piece])
 }
 
-fn eval_nearest(x: &[f64], y: &[f64], xq: f64, extrap: &Extrapolation) -> f64 {
+fn eval_sample(
+    x: &[f64],
+    y: &[f64],
+    xq: f64,
+    extrap: &Extrapolation,
+    method: Interp1Method,
+) -> f64 {
     if !xq.is_finite() {
         return f64::NAN;
     }
@@ -157,7 +166,10 @@ fn eval_nearest(x: &[f64], y: &[f64], xq: f64, extrap: &Extrapolation) -> f64 {
         Err(index) => {
             let left = index.saturating_sub(1);
             let right = index.min(x.len() - 1);
-            if (xq - x[left]).abs() < (x[right] - xq).abs() {
+            if method == Interp1Method::Previous
+                || (method == Interp1Method::Nearest
+                    && (xq - x[left]).abs() < (x[right] - xq).abs())
+            {
                 y[left]
             } else {
                 y[right]

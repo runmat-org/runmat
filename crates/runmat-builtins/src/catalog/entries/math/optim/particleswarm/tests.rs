@@ -33,7 +33,8 @@ fn canonical_forms_controls_and_helper_grammars_are_distinct() {
         F::MaxIter.name_for_solver(S::Particleswarm),
         "MaxIterations"
     );
-    assert_eq!(F::MaxIter.name_for_solver(S::Fmincon), "MaxIter");
+    assert_eq!(F::MaxIter.name_for_solver(S::Fmincon), "MaxIterations");
+    assert_eq!(F::MaxIter.name(), "MaxIter");
     for effect in [
         EffectKind::Randomness,
         EffectKind::Clock,

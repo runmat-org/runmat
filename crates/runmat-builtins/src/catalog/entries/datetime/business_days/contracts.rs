@@ -207,3 +207,25 @@ pub(super) const ISBUSDAY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[],
 };
+
+pub(super) const BUSDATE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "Busday = busdate(Date, DirFlag, Holiday, Weekend)",
+        inputs: &[
+            DATE,
+            BuiltinParamDescriptor {
+                name: "DirFlag",
+                description: "Search direction or business-day convention.",
+                arity: BuiltinParamArity::Optional,
+                default: None,
+                ty: BuiltinParamType::Any,
+            },
+            HOLIDAY,
+            WEEKEND,
+        ],
+        outputs: &DATES,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};

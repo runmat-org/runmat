@@ -77,6 +77,16 @@ async fn ceil_builtin(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     super::unary::reject_excess_outputs(BUILTIN_NAME, &CEIL_ERROR_TOO_MANY_OUTPUTS)?;
+    if crate::builtins::duration::is_duration_object(&value) {
+        return super::unary::round_duration(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            &CEIL_ERROR_INVALID_ARGUMENT,
+            &value,
+            rest.view(),
+            f64::ceil,
+        );
+    }
     if !rest.is_empty() {
         return Err(builtin_error_with_detail(
             &CEIL_ERROR_INVALID_ARGUMENT,
@@ -315,7 +325,7 @@ pub(crate) mod tests {
             .iter()
             .map(|sig| sig.label)
             .collect();
-        assert_eq!(labels, vec!["Y = ceil(X)"]);
+        assert_eq!(labels, vec!["Y = ceil(X)", "Y = ceil(t, unit)"]);
         assert_eq!(CEIL_INTEGER_CAPABILITIES.len(), 1);
         let capability = &CEIL_INTEGER_CAPABILITIES[0];
         assert_eq!(capability.inputs[0].classes.len(), 8);

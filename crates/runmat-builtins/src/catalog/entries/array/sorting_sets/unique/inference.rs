@@ -10,41 +10,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut diagnostics = Vec::new();
     count(request, 1, &mut diagnostics);
     let input = argument(request, 0);
-    accepted_data(&input, true, false, &mut diagnostics, 0);
-    let mut rows = RecordMode::Elements;
-    let mut order = None;
-    let mut occurrence = None;
+    let categorical = matches!(&input.kind, ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class|class.is(standard::CATEGORICAL)));
+    if !categorical {
+        accepted_data(&input, true, false, &mut diagnostics, 0);
+    }
+    let mut flags = super::UniqueSelection::default();
+    let mut dynamic = false;
     let mut index = 1;
     while index < request.arguments.len() {
-        match text_option(request, index, &mut diagnostics).as_deref() {
-            Some("rows") => rows = RecordMode::Rows,
-            Some(option @ ("sorted" | "stable")) => {
-                if order
-                    .as_ref()
-                    .is_some_and(|previous: &String| previous != option)
-                {
-                    diagnostics.push(argument_error(
-                        "RM-UNIQUE-ORDER",
-                        "conflicting unique order flags",
-                        index,
-                    ));
-                }
-                order = request.literals.literal_string_at(index);
+        let option = text_option(request, index, &mut diagnostics);
+        if let Some(word) = option {
+            let flag = super::unique_option(word.trim()).unwrap_or(&word);
+            if let Err(error) = flags.push(flag) {
+                diagnostics.push(argument_error(error.code, error.message, index));
             }
-            Some(option @ ("first" | "last")) => {
-                if occurrence
-                    .as_ref()
-                    .is_some_and(|previous: &String| previous != option)
-                {
-                    diagnostics.push(argument_error(
-                        "RM-UNIQUE-OCCURRENCE",
-                        "conflicting first/last flags",
-                        index,
-                    ));
-                }
-                occurrence = Some(option.to_owned());
-            }
-            Some("treatmissingasdistinct") => {
+            if flag == "treatmissingasdistinct" {
                 index += 1;
                 if index == request.arguments.len() {
                     diagnostics.push(argument_error(
@@ -77,16 +57,25 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     ));
                 }
             }
-            Some(_) => diagnostics.push(argument_error(
-                "RM-UNIQUE-OPTION",
-                "unsupported unique option",
-                index,
-            )),
-            None if rows != RecordMode::Rows => rows = RecordMode::Unknown,
-            None => {}
+        } else {
+            dynamic = true;
         }
         index += 1;
     }
+    if categorical && flags.legacy {
+        diagnostics.push(argument_error(
+            "RM-UNIQUE-OPTION",
+            "categorical arrays do not support legacy",
+            0,
+        ));
+    }
+    let rows = if flags.rows {
+        RecordMode::Rows
+    } else if dynamic {
+        RecordMode::Unknown
+    } else {
+        RecordMode::Elements
+    };
     if rows == RecordMode::Rows {
         matrix(&input, 0, &mut diagnostics);
     }
@@ -97,17 +86,29 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         RecordMode::Elements => input.shape.element_count(),
         RecordMode::Unknown => None,
     };
+    let shape = |length| {
+        if dynamic && !flags.rows {
+            return ShapeFact::Unknown;
+        }
+        if flags.legacy && !flags.rows {
+            match dimension(&input.shape, 0) {
+                Some(1) if input.shape.rank() == Some(2) => {
+                    return ShapeFact::from(vec![Some(1), length])
+                }
+                Some(1) | None => return ShapeFact::Unknown,
+                _ => {}
+            }
+        }
+        column(length)
+    };
     finish_fixed_outputs(
         entry,
         request,
         vec![
             values,
-            index_fact(&input),
-            super::super::facts::index(column(mapping_length), input.residency.clone()),
+            super::super::facts::index(shape(None), input.residency.clone()),
+            super::super::facts::index(shape(mapping_length), input.residency.clone()),
         ],
         diagnostics,
     )
-}
-fn index_fact(input: &ValueFact) -> ValueFact {
-    index(column(None), input.residency.clone())
 }

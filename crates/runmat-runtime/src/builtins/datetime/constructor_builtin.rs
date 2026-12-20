@@ -4,6 +4,7 @@ use super::capabilities::{
     DATETIME_RAW_DATENUM_EXTENSION, DEFAULT_DATETIME_FORMAT, FORMAT_FIELD,
 };
 use super::*;
+use runmat_builtins::DatetimeEncoding;
 
 #[path = "constructor_builtin/not_a_time.rs"]
 mod not_a_time;
@@ -11,12 +12,18 @@ mod not_a_time;
 pub(crate) use not_a_time::__runmat_wasm_register_builtin_nat_builtin;
 #[path = "constructor_builtin/zoned.rs"]
 pub(super) mod zoned;
+pub(crate) use zoned::{
+    datetime_clock_in_zone, datetime_object_from_zoned_instants,
+    datetime_object_from_zoned_instants_shaped,
+};
 
 #[derive(Default)]
 struct DatetimeOptions<'a> {
     format: Option<zoned::OptionText<'a>>,
     convert_from: Option<zoned::OptionText<'a>>,
     input_format: Option<zoned::OptionText<'a>>,
+    epoch: Option<&'a Value>,
+    ticks: Option<f64>,
     time_zone: Option<zoned::OptionText<'a>>,
 }
 
@@ -40,6 +47,38 @@ fn parse_trailing_options<'a>(
             break;
         };
         let name = name.trim();
+        let value = args.get(positional_end - 1).expect("option value");
+        if name.eq_ignore_ascii_case("epoch") {
+            if options.epoch.replace(value).is_some() {
+                return Err(datetime_argument_error("datetime: duplicate Epoch"));
+            }
+            positional_end -= 2;
+            continue;
+        }
+        if name.eq_ignore_ascii_case("tickspersecond") {
+            if options.ticks.is_some() {
+                return Err(datetime_argument_error(
+                    "datetime: duplicate TicksPerSecond",
+                ));
+            }
+            let ticks = serial_tensor_from_value(value.clone(), "datetime")?;
+            if ticks.len() != 1
+                || !matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_))
+            {
+                return Err(datetime_argument_error(
+                    "datetime: TicksPerSecond requires a numeric scalar",
+                ));
+            }
+            let rate = ticks.materialize_f64()[0];
+            if !rate.is_finite() || rate <= 0.0 || rate >= i64::MAX as f64 || rate.fract() != 0.0 {
+                return Err(datetime_argument_error(
+                    "datetime: TicksPerSecond must be a positive integer",
+                ));
+            }
+            options.ticks = Some(rate);
+            positional_end -= 2;
+            continue;
+        }
         let slot = if name.eq_ignore_ascii_case("format") {
             &mut options.format
         } else if name.eq_ignore_ascii_case("convertfrom") {
@@ -68,6 +107,16 @@ fn parse_trailing_options<'a>(
                 })?,
         );
         positional_end -= 2;
+    }
+    if (options.epoch.is_some() || options.ticks.is_some())
+        && !options
+            .convert_from
+            .as_deref()
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("epochtime"))
+    {
+        return Err(datetime_argument_error(
+            "datetime: Epoch and TicksPerSecond require ConvertFrom='epochtime'",
+        ));
     }
     Ok((positional_end, options))
 }
@@ -125,21 +174,34 @@ pub(super) async fn datetime_builtin(
             return zoned::rezone(&mut work, &positional_inputs[0], &options).await;
         }
     }
-    if options
+    let encoding = options
         .convert_from
         .as_deref()
-        .is_some_and(|kind| kind.eq_ignore_ascii_case("posixtime"))
-        && options
+        .map(|name| {
+            DatetimeEncoding::parse(name).ok_or_else(|| {
+                datetime_argument_error(format!(
+                    "datetime: unsupported ConvertFrom value '{}'",
+                    option_preview(name)
+                ))
+            })
+        })
+        .transpose()?;
+    let scale = encoding
+        .filter(|kind| kind.uses_instant())
+        .map(|kind| zoned::Epoch::resolve(kind, &options, &work))
+        .transpose()?;
+    if let Some(epoch) = scale.filter(|_| {
+        options
             .time_zone
             .as_deref()
             .is_some_and(|zone| !zone.is_empty())
-    {
+    }) {
         if options.input_format.is_some() || positional_inputs.len() != 1 {
             return Err(datetime_argument_error(
-                "datetime: zoned POSIX conversion expects one numeric input and no InputFormat",
+                "datetime: zoned instant conversion expects one numeric input and no InputFormat",
             ));
         }
-        return zoned::from_posix(&mut work, &positional_inputs[0], &options)
+        return zoned::from_epoch(epoch, &mut work, &positional_inputs[0], &options)
             .await
             .map_err(|mut error| {
                 error.gpu_gather_retry = crate::GpuGatherRetry::Never;
@@ -235,16 +297,10 @@ pub(super) async fn datetime_builtin(
 
     // Reject malformed call structure and host-only options before a resident
     // operand can trigger provider lookup or an upload/gather failure.
-    if let Some(convert_from) = options.convert_from.as_deref() {
-        if !convert_from.eq_ignore_ascii_case("datenum") {
-            return Err(datetime_argument_error(format!(
-                "datetime: unsupported ConvertFrom value '{}'",
-                option_preview(convert_from)
-            )));
-        }
+    if encoding.is_some() {
         if positional_inputs.len() != 1 {
             return Err(datetime_argument_error(
-                "datetime: ConvertFrom='datenum' expects exactly one numeric input",
+                "datetime: ConvertFrom expects exactly one numeric input",
             ));
         }
     } else if !matches!(positional_inputs.len(), 0 | 1 | 3..=7) {
@@ -326,6 +382,63 @@ pub(super) async fn datetime_builtin(
         })
         .await?;
 
+    if let Some(kind) = encoding.filter(|kind| *kind != DatetimeEncoding::Datenum) {
+        let input = &positional[0];
+        let (shape, count) = match input {
+            Value::Tensor(t) => (
+                if t.shape().is_empty() {
+                    vec![1, 1]
+                } else {
+                    t.shape().to_vec()
+                },
+                t.len(),
+            ),
+            Value::Num(_) | Value::Int(_) => (vec![1, 1], 1),
+            _ => {
+                return Err(datetime_argument_error(
+                    "datetime: conversion requires real numeric input",
+                ))
+            }
+        };
+        if shape.iter().try_fold(1usize, |n, d| n.checked_mul(*d)) != Some(count) {
+            return Err(datetime_argument_error(
+                "datetime: input shape and payload disagree",
+            ));
+        }
+        let mut dates = Vec::new();
+        dates
+            .try_reserve_exact(count)
+            .map_err(|_| datetime_error("datetime: cannot allocate date array"))?;
+        for index in 0..count {
+            let number = match input {
+                Value::Tensor(t) => t
+                    .numeric_value_at(index)
+                    .ok_or_else(|| datetime_error("datetime: invalid numeric backing"))?,
+                Value::Num(n) => runmat_value::NumericScalar::F64(*n),
+                Value::Int(n) => n.clone().into(),
+                _ => unreachable!(),
+            };
+            let date = if let Some(epoch) = scale {
+                epoch.instant(number)?.map_or(f64::NAN, |instant| {
+                    let (sec, ns) = instant.parts();
+                    capabilities::UNIX_DATENUM
+                        + (sec as f64 + f64::from(ns) / 1e9) / capabilities::SECONDS_PER_DAY
+                })
+            } else {
+                civil_serial(kind, number.materialize_f64())?
+            };
+            dates.push(date);
+            if (index + 1) % 256 == 0 || index + 1 == count {
+                work.cooperate((index % 256 + 1) as u64).await?;
+            }
+        }
+        return datetime_object_from_serials_with_format_value(
+            runtime.as_ref(),
+            dates,
+            shape,
+            format.unwrap_or_else(|| Value::from(DEFAULT_DATETIME_FORMAT)),
+        );
+    }
     if has_convert_from {
         return numeric_value_to_datetime(runtime.as_ref(), positional[0].clone(), format);
     }
@@ -417,4 +530,48 @@ pub(crate) async fn datetime_builtin_source(
 ) -> crate::BuiltinResult<Value> {
     let retained = crate::call::BuiltinArguments::from_borrowed(&args, runtime.as_ref())?;
     datetime_builtin(runtime, retained).await
+}
+
+fn civil_serial(kind: DatetimeEncoding, value: f64) -> BuiltinResult<f64> {
+    if value.is_nan() {
+        return Ok(f64::NAN);
+    }
+    if !value.is_finite() {
+        return Err(datetime_argument_error("datetime: expected a finite date"));
+    }
+    match kind {
+        DatetimeEncoding::Excel | DatetimeEncoding::Excel1904 => {
+            // The 1900 system counts a fictitious leap day before March 1.
+            let unix_day = if kind == DatetimeEncoding::Excel1904 {
+                24107.0
+            } else if value < 60.0 {
+                25568.0
+            } else {
+                25569.0
+            };
+            let micros = capabilities::SECONDS_PER_DAY * 1e6;
+            Ok(capabilities::UNIX_DATENUM
+                + (value.trunc() - unix_day)
+                + (value.fract() * micros).round() / micros)
+        }
+        DatetimeEncoding::Ymd => {
+            let invalid = || datetime_argument_error("datetime: invalid yyyymmdd date");
+            if value.fract() != 0.0 || !(0.0..=99991231.0).contains(&value) {
+                return Err(invalid());
+            }
+            let packed = value as u32;
+            let date = NaiveDate::from_ymd_opt(
+                (packed / 10000) as i32,
+                (packed / 100) % 100,
+                packed % 100,
+            )
+            .ok_or_else(invalid)?;
+            Ok(datenum_from_naive(
+                date.and_hms_opt(0, 0, 0).ok_or_else(invalid)?,
+            ))
+        }
+        _ => Err(datetime_argument_error(
+            "datetime: expected a civil date encoding",
+        )),
+    }
 }

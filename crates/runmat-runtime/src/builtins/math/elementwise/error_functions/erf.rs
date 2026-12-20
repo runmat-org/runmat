@@ -1,14 +1,9 @@
-//! Real `erf` execution for RunMat.
-//!
-//! Provides element-wise error-function evaluation for real inputs. MATLAB documents `erf`
-//! for real single and double arrays and rejects sparse inputs, so complex and sparse values
-//! are reported as input errors instead of silently applying an analytic continuation.
+//! Real Gaussian error functions for dense floating-point arrays.
 
 use runmat_accelerate_api::GpuTensorHandle;
-use runmat_builtins::{
-    BuiltinErrorDescriptor, ERF_ERROR_INTERNAL, ERF_ERROR_INVALID_ARGUMENT,
-    ERF_ERROR_INVALID_INPUT, ERF_ERROR_TOO_MANY_OUTPUTS,
-};
+use runmat_builtins::BuiltinErrorDescriptor;
+#[cfg(test)]
+use runmat_builtins::ERF_ERROR_INVALID_INPUT;
 use runmat_macros::runtime_builtin;
 use runmat_value::{NumericDType, NumericScalar, NumericStorage, Tensor, Value};
 
@@ -55,22 +50,54 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     notes: "Fusion planner currently falls back to provider or host elementwise erf evaluation.",
 };
 
-fn builtin_error(message: impl Into<String>) -> RuntimeError {
-    build_runtime_error(message)
-        .with_builtin(BUILTIN_NAME)
-        .build()
+struct Operation {
+    name: &'static str,
+    errors: &'static [BuiltinErrorDescriptor],
+    evaluate: fn(f64) -> f64,
+    direct_erf: bool,
 }
 
-fn erf_error_with_detail(
-    error: &'static BuiltinErrorDescriptor,
-    detail: impl AsRef<str>,
-) -> RuntimeError {
-    let mut builder = build_runtime_error(format!("{}: {}", error.message, detail.as_ref()))
-        .with_builtin(BUILTIN_NAME);
-    if let Some(identifier) = error.identifier {
-        builder = builder.with_identifier(identifier);
+const ERF: Operation = Operation {
+    name: BUILTIN_NAME,
+    errors: runmat_builtins::ERF_DESCRIPTOR.errors,
+    evaluate: erf_real_scalar,
+    direct_erf: true,
+};
+const ERFC: Operation = Operation {
+    name: "erfc",
+    errors: runmat_builtins::ERFC_CATALOG_ENTRY.descriptor.errors,
+    evaluate: libm::erfc,
+    direct_erf: false,
+};
+const ERFCX: Operation = Operation {
+    name: "erfcx",
+    errors: runmat_builtins::ERFCX_CATALOG_ENTRY.descriptor.errors,
+    evaluate: scaled_complement,
+    direct_erf: false,
+};
+
+fn scaled_complement(x: f64) -> f64 {
+    if x < 8.0 {
+        let square = x * x;
+        if !square.is_finite() {
+            return f64::INFINITY;
+        }
+        // Retain the rounding residual of x² in the exponent.
+        return libm::exp(square) * (libm::exp(x.mul_add(x, -square)) * libm::erfc(x));
     }
-    builder.build()
+    // Integrating the Gaussian tail by parts gives terms with ratio
+    // -(2k-1)/(2x²). For x >= 8 the first 20 decrease to below roundoff.
+    let factor = -0.5 / x / x;
+    let mut term = 1.0;
+    let mut sum = 1.0;
+    for k in 1..=20 {
+        term *= f64::from(2 * k - 1) * factor;
+        sum += term;
+        if term.abs() < f64::EPSILON * 0.5 {
+            break;
+        }
+    }
+    (0.5 * std::f64::consts::FRAC_2_SQRT_PI * sum) / x
 }
 
 #[runtime_builtin(
@@ -79,133 +106,155 @@ fn erf_error_with_detail(
     builtin_path = "crate::builtins::math::elementwise::error_functions::erf"
 )]
 async fn erf_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
-    reject_excess_outputs()?;
-    if !rest.is_empty() {
-        return Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_ARGUMENT,
-            "erf accepts exactly one input",
-        ));
-    }
-    match value {
-        Value::GpuTensor(handle) => erf_gpu(handle).await,
-        Value::Complex(_, _) | Value::ComplexTensor(_) => Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_INPUT,
-            "complex inputs are not supported",
-        )),
-        Value::String(_) | Value::StringArray(_) => Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_INPUT,
-            "expected real numeric input, got string",
-        )),
-        Value::SparseTensor(_) => Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_INPUT,
-            "sparse inputs are not supported",
-        )),
-        Value::Bool(_) | Value::LogicalArray(_) => Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_INPUT,
-            "logical inputs are not supported",
-        )),
-        Value::Int(_) => Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_INPUT,
-            "integer-class inputs are not supported",
-        )),
-        Value::CharArray(_) => Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_INPUT,
-            "char inputs are not supported",
-        )),
-        other => erf_real(other),
-    }
+    ERF.apply(value, rest).await
 }
 
-fn reject_excess_outputs() -> BuiltinResult<()> {
-    if matches!(crate::output_count::current_output_count(), Some(count) if count > 1) {
-        return Err(erf_error_with_detail(
-            &ERF_ERROR_TOO_MANY_OUTPUTS,
-            "only one output is defined",
-        ));
+#[runtime_builtin(
+    name = "erfc",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::math::elementwise::error_functions::erf"
+)]
+async fn erfc_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    ERFC.apply(value, rest).await
+}
+
+#[runtime_builtin(
+    name = "erfcx",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::math::elementwise::error_functions::erf"
+)]
+async fn erfcx_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    ERFCX.apply(value, rest).await
+}
+
+impl Operation {
+    fn error(&self, error: &BuiltinErrorDescriptor, detail: impl AsRef<str>) -> RuntimeError {
+        let mut builder = build_runtime_error(format!("{}: {}", error.message, detail.as_ref()))
+            .with_builtin(self.name);
+        if let Some(identifier) = error.identifier {
+            builder = builder.with_identifier(identifier);
+        }
+        builder.build()
     }
-    Ok(())
-}
 
-async fn erf_gpu(handle: GpuTensorHandle) -> BuiltinResult<Value> {
-    if let Err(reason) = real_unary::validate_input(&handle) {
-        return Err(erf_error_with_detail(
-            &ERF_ERROR_INVALID_INPUT,
-            reason.detail(),
-        ));
-    }
-
-    let provider = real_unary::exact_owner(&handle, || {
-        erf_error_with_detail(&ERF_ERROR_INTERNAL, "GPU provider unavailable for input")
-    })?;
-    match provider.unary_erf(&handle).await {
-        Ok(mut out) if real_unary::output_matches(&out, &handle, provider) => {
-            real_unary::preserve_residency_intent(&mut out, &handle)?;
-            return gpu_helpers::resident_gpu_value(out);
+    async fn apply(
+        &self,
+        value: Value,
+        rest: crate::call::BuiltinArguments,
+    ) -> BuiltinResult<Value> {
+        self.reject_excess_outputs()?;
+        if !rest.is_empty() {
+            return Err(self.error(&self.errors[0], "expected exactly one input"));
         }
-        Ok(out) => {
-            return Err(real_unary::reject_output(
-                out,
-                erf_error_with_detail(
-                    &ERF_ERROR_INTERNAL,
-                    "provider unary_erf returned malformed output",
-                ),
-            ));
-        }
-        Err(err) if real_unary::hook_allows_host_fallback(&err) => {}
-        Err(err) => {
-            let mut error = erf_error_with_detail(
-                &ERF_ERROR_INTERNAL,
-                format!("provider unary_erf failed: {err}"),
-            );
-            error = crate::runtime_error::with_provider_execution_source(error, err.into());
-            error.gpu_gather_retry = crate::GpuGatherRetry::Never;
-            return Err(error);
+        match value {
+            Value::GpuTensor(handle) => self.gpu(handle).await,
+            Value::Complex(_, _) | Value::ComplexTensor(_) => {
+                Err(self.error(&self.errors[1], "complex inputs are not supported"))
+            }
+            Value::String(_) | Value::StringArray(_) => {
+                Err(self.error(&self.errors[1], "expected real numeric input, got string"))
+            }
+            Value::SparseTensor(_) => {
+                Err(self.error(&self.errors[1], "sparse inputs are not supported"))
+            }
+            Value::Bool(_) | Value::LogicalArray(_) => {
+                Err(self.error(&self.errors[1], "logical inputs are not supported"))
+            }
+            Value::Int(_) => {
+                Err(self.error(&self.errors[1], "integer-class inputs are not supported"))
+            }
+            Value::CharArray(_) => {
+                Err(self.error(&self.errors[1], "char inputs are not supported"))
+            }
+            other => self.host(other),
         }
     }
-    let tensor = gpu_helpers::gather_tensor_async(&handle)
-        .await
-        .map_err(|flow| map_control_flow_with_builtin(flow, BUILTIN_NAME))?;
-    let result = erf_tensor(tensor)?;
-    let out = real_unary::restore_fallback(&result, &handle, provider).map_err(|err| {
-        erf_error_with_detail(
-            &ERF_ERROR_INTERNAL,
-            format!("failed to restore fallback result to input provider: {err}"),
-        )
-    })?;
-    gpu_helpers::resident_gpu_value(out)
-}
 
-fn erf_real(value: Value) -> BuiltinResult<Value> {
-    let tensor = tensor::value_into_tensor_for(BUILTIN_NAME, value)
-        .map_err(|e| erf_error_with_detail(&ERF_ERROR_INVALID_INPUT, e))?;
-    Ok(erf_tensor_into_value(erf_tensor(tensor)?))
-}
-
-fn erf_tensor(tensor: Tensor) -> BuiltinResult<Tensor> {
-    let shape = tensor.shape().to_vec();
-    let storage = tensor
-        .into_numeric_storage()
-        .map_err(|e| builtin_error(format!("erf: {e}")))?;
-    let output = match storage {
-        NumericStorage::F64(values) => {
-            NumericStorage::F64(values.into_iter().map(erf_real_scalar).collect())
+    fn reject_excess_outputs(&self) -> BuiltinResult<()> {
+        if matches!(crate::output_count::current_output_count(), Some(count) if count > 1) {
+            return Err(self.error(&self.errors[3], "only one output is defined"));
         }
-        NumericStorage::F32(values) => NumericStorage::F32(
-            values
-                .into_iter()
-                .map(|value| erf_real_scalar(f64::from(value)) as f32)
-                .collect(),
-        ),
-        storage => {
-            return Err(erf_error_with_detail(
-                &ERF_ERROR_INVALID_INPUT,
-                format!("{} inputs are not supported", storage.class_name()),
-            ))
-        }
-    };
-    Tensor::from_numeric_storage(output, shape).map_err(|e| builtin_error(format!("erf: {e}")))
-}
+        Ok(())
+    }
 
+    async fn gpu(&self, handle: GpuTensorHandle) -> BuiltinResult<Value> {
+        if let Err(reason) = real_unary::validate_input(&handle) {
+            return Err(self.error(&self.errors[1], reason.detail()));
+        }
+
+        let provider = real_unary::exact_owner(&handle, || {
+            self.error(&self.errors[2], "GPU provider unavailable for input")
+        })?;
+        if self.direct_erf {
+            match provider.unary_erf(&handle).await {
+                Ok(mut out) if real_unary::output_matches(&out, &handle, provider) => {
+                    real_unary::preserve_residency_intent(&mut out, &handle)?;
+                    return gpu_helpers::resident_gpu_value(out);
+                }
+                Ok(out) => {
+                    return Err(real_unary::reject_output(
+                        out,
+                        self.error(
+                            &self.errors[2],
+                            "provider unary_erf returned malformed output",
+                        ),
+                    ));
+                }
+                Err(err) if real_unary::hook_allows_host_fallback(&err) => {}
+                Err(err) => {
+                    let mut error =
+                        self.error(&self.errors[2], format!("provider unary_erf failed: {err}"));
+                    error = crate::runtime_error::with_provider_execution_source(error, err.into());
+                    error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+                    return Err(error);
+                }
+            }
+        }
+        let tensor = gpu_helpers::gather_tensor_async(&handle)
+            .await
+            .map_err(|flow| map_control_flow_with_builtin(flow, self.name))?;
+        let result = self.map_tensor(tensor)?;
+        let out = real_unary::restore_fallback(&result, &handle, provider).map_err(|err| {
+            self.error(
+                &self.errors[2],
+                format!("failed to restore fallback result to input provider: {err}"),
+            )
+        })?;
+        gpu_helpers::resident_gpu_value(out)
+    }
+
+    fn host(&self, value: Value) -> BuiltinResult<Value> {
+        let tensor = tensor::value_into_tensor_for(self.name, value)
+            .map_err(|e| self.error(&self.errors[1], e))?;
+        Ok(erf_tensor_into_value(self.map_tensor(tensor)?))
+    }
+
+    fn map_tensor(&self, tensor: Tensor) -> BuiltinResult<Tensor> {
+        let shape = tensor.shape().to_vec();
+        let storage = tensor
+            .into_numeric_storage()
+            .map_err(|e| self.error(&self.errors[2], e.to_string()))?;
+        let output = match storage {
+            NumericStorage::F64(values) => {
+                NumericStorage::F64(values.into_iter().map(self.evaluate).collect())
+            }
+            NumericStorage::F32(values) => NumericStorage::F32(
+                values
+                    .into_iter()
+                    .map(|value| (self.evaluate)(f64::from(value)) as f32)
+                    .collect(),
+            ),
+            storage => {
+                return Err(self.error(
+                    &self.errors[1],
+                    format!("{} inputs are not supported", storage.class_name()),
+                ))
+            }
+        };
+        Tensor::from_numeric_storage(output, shape)
+            .map_err(|e| self.error(&self.errors[2], e.to_string()))
+    }
+}
 fn erf_tensor_into_value(tensor: Tensor) -> Value {
     if tensor.len() == 1 && tensor.numeric_dtype() == NumericDType::F64 {
         if let Some(NumericScalar::F64(value)) = tensor.numeric_value_at(0) {
@@ -250,6 +299,24 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn erf_scalar_values() {
+        for (operation, x, expected) in [
+            (&ERFC, 8.0, 1.1224297172982927e-29),
+            (&ERFC, f64::NEG_INFINITY, 2.0),
+            (&ERFCX, -1.0, 5.008980080762283),
+            (&ERFCX, 0.0, 1.0),
+            (&ERFCX, 8.0, 0.06998516620088093),
+            (&ERFCX, 30.0, 0.01879588886141675),
+            (&ERFCX, 100.0, 0.005641613782989433),
+        ] {
+            let Value::Num(result) = operation.host(Value::Num(x)).unwrap() else {
+                panic!()
+            };
+            approx_eq(result / expected, 1.0, 2e-15);
+        }
+        assert!(scaled_complement(f64::MAX) > 0.0);
+        assert_eq!(scaled_complement(f64::INFINITY), 0.0);
+        assert_eq!(scaled_complement(f64::NEG_INFINITY), f64::INFINITY);
+        assert!(scaled_complement(f64::NAN).is_nan());
         match erf_builtin(Value::Num(1.0)).expect("erf") {
             Value::Num(v) => approx_eq(v, 0.842_700_792_949_714_9, 1e-15),
             other => panic!("expected scalar result, got {other:?}"),
@@ -286,6 +353,13 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn erf_single_tensor_preserves_single_dtype() {
+        for op in [&ERFC, &ERFCX] {
+            let input = Tensor::from_f32(vec![0.0, 1.0], vec![2, 1]).unwrap();
+            let output = op.map_tensor(input).unwrap();
+            assert_eq!(output.numeric_dtype(), NumericDType::F32);
+            assert_eq!(output.shape(), &[2, 1]);
+            assert_eq!(values_f64(&output)[0], 1.0);
+        }
         let tensor = Tensor::new_with_dtype(vec![0.5, 1.0], vec![1, 2], NumericDType::F32).unwrap();
         let result = erf_builtin(Value::Tensor(tensor)).expect("erf");
         match result {
@@ -464,7 +538,7 @@ pub(crate) mod tests {
             return;
         }
         let tensor = Tensor::new(vec![-3.0, -1.0, -0.25, 0.0, 0.25, 1.0, 3.0], vec![1, 7]).unwrap();
-        let cpu = erf_tensor(tensor.clone()).expect("cpu erf");
+        let cpu = ERF.map_tensor(tensor.clone()).expect("cpu erf");
         let Some(provider) = runmat_accelerate_api::provider() else {
             return;
         };
@@ -473,7 +547,7 @@ pub(crate) mod tests {
             shape: tensor.shape(),
         };
         let handle = provider.upload(&view).expect("upload");
-        let gpu_value = block_on(erf_gpu(handle)).expect("gpu erf");
+        let gpu_value = block_on(ERF.gpu(handle)).expect("gpu erf");
         let gathered = test_support::gather(gpu_value).expect("gather");
         assert_eq!(gathered.shape(), cpu.shape());
         let tol = match provider.precision() {

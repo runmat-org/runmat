@@ -1,12 +1,21 @@
 use crate::*;
 
-const SPRINTF_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "txt",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "String scalar for a string format, character row for a character format.",
-}];
+const SPRINTF_OUTPUT: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "txt",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "String scalar for a string format, character row for a character format.",
+    },
+    BuiltinParamDescriptor {
+        name: "errmsg",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Character vector describing a format error, empty on success.",
+    },
+];
 
 const SPRINTF_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
@@ -26,7 +35,7 @@ const SPRINTF_INPUTS: [BuiltinParamDescriptor; 2] = [
 ];
 
 const SPRINTF_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "txt = sprintf(formatSpec, A...)",
+    label: "[txt, errmsg] = sprintf(formatSpec, A...)",
     inputs: &SPRINTF_INPUTS,
     outputs: &SPRINTF_OUTPUT,
 }];
@@ -62,13 +71,13 @@ const SPRINTF_ERRORS: [BuiltinErrorDescriptor; 4] = [
 pub const SPRINTF_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.SPRINTF.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:sprintf:TooManyOutputs"),
-    when: "More than one output is requested.",
+    when: "More than two outputs are requested.",
     message: "sprintf: too many output arguments",
 };
 
 pub const SPRINTF_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SPRINTF_SIGNATURES,
-    output_mode: BuiltinOutputMode::Fixed,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &SPRINTF_ERRORS,
 };

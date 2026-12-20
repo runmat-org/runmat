@@ -24,12 +24,12 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Queries and return codes",
             paragraphs: &[
                 "The documented return codes are 0 not found or inaccessible, 1 variable, 2 general file, 3 MEX file, 4 loaded or on-path Simulink model, 5 builtin, 6 P-code, 7 folder, and 8 class.",
-                "Without searchType, variables and builtins have highest precedence; folders then precede classes and files; remaining file kinds follow function precedence within search-path order.",
+                "Without searchType, variables and builtins have highest precedence; folders then precede files. A class definition in an ordinary .m file returns 2 by default and 8 with the class filter.",
                 "`exist(name,'file')` searches files and folders and can therefore return 2, 3, 4, 6, 7, or 0.",
                 "`name` and documented searchType values are host string scalars or character vectors. Integer and logical inputs are inapplicable and reject without conversion.",
                 "RunMat supports additional selector aliases and specialized selectors for its own runtime. They are an explicit RunMat-only extension and reject in MATLAB compatibility mode.",
                 "`exist(handleObject,'handle')` with a nontext first argument is a separate RunMat-only extension.",
-                "Arbitrary unauthenticated HTTP and HTTPS URL lookup, JVM class discovery, and loaded Simulink runtime state remain environment-level gaps. Local and configured RunMat search-path lookup is supported.",
+                "On native hosts, Java and javax classes require an available JVM. Project packages are searchable once the session starts Java. Arbitrary HTTP and HTTPS URL lookup and loaded Simulink runtime state remain environment-level gaps. Local and configured RunMat search-path lookup is supported.",
             ],
         },
         BuiltinDocumentationSection {

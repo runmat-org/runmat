@@ -88,6 +88,51 @@ pub(in crate::builtins) fn resolve(
 ) -> BuiltinResult<TabularFsPath> {
     owner.path(path).map_err(|source| io(writer.into(), source))
 }
+pub(in crate::builtins) enum TableOutput {
+    Text(Vec<u8>),
+    Sheet {
+        rows: usize,
+        cols: usize,
+        cells: Vec<CellValue>,
+    },
+}
+
+pub(in crate::builtins) async fn publish_table(
+    runtime: Option<&RuntimeContext>,
+    kind: TabularWriteKind,
+    selected: &TabularFsPath,
+    output: TableOutput,
+) -> BuiltinResult<usize> {
+    let writer = WriterIdentity::from(kind);
+    let lock = await_io(
+        runtime,
+        writer.name,
+        write_owner::write_lock_for_path(selected),
+    )
+    .await?
+    .map_err(|source| io(writer, source))?;
+    let _guard = await_io(runtime, writer.name, lock.lock()).await?;
+    let mut cooperation = TabularCooperation::new(runtime, writer.name);
+    let bytes = match output {
+        TableOutput::Text(bytes) => bytes,
+        TableOutput::Sheet { rows, cols, cells } => await_io(
+            runtime,
+            writer.name,
+            super::xlswrite::overlay_table(selected, &mut cooperation, rows, cols, cells),
+        )
+        .await?
+        .map_err(|source| io(writer, source))?,
+    };
+    if bytes.len() as u128 > (1u128 << 53) {
+        return Err(io(
+            writer,
+            std::io::Error::other("bytes-written output exceeds exact double range"),
+        ));
+    }
+    replace(runtime, writer, selected, &bytes, &mut cooperation).await?;
+    Ok(bytes.len())
+}
+
 pub(in crate::builtins) async fn publish(
     runtime: Option<&RuntimeContext>,
     writer: impl Into<WriterIdentity>,
@@ -121,9 +166,18 @@ pub(in crate::builtins) async fn publish(
         }
     }
     let mut cooperation = TabularCooperation::new(runtime, writer.name);
+    replace(runtime, writer, selected, bytes, &mut cooperation).await
+}
+
+async fn replace(
+    runtime: Option<&RuntimeContext>,
+    writer: WriterIdentity,
+    selected: &TabularFsPath,
+    bytes: &[u8],
+    cooperation: &mut TabularCooperation<'_>,
+) -> BuiltinResult<()> {
     let result =
-        write_owner::safe_replace_file(runtime, &mut cooperation, writer.name, selected, bytes)
-            .await;
+        write_owner::safe_replace_file(runtime, cooperation, writer.name, selected, bytes).await;
     result.map_err(|source| {
         let mut error = match source {
             write_owner::StagedWriteError::Control(error) => error,

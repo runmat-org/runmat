@@ -345,3 +345,7 @@ pub(super) const ISUNDEFINED_ENTRY: BuiltinCatalogEntry = super::entry(
     false,
     &[],
 );
+
+#[path = "dictionary_methods.rs"]
+mod dictionary_methods;
+pub(super) use dictionary_methods::*;

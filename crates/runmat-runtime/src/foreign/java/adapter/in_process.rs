@@ -49,6 +49,27 @@ impl JavaAdapter {
                     if self.retirement_requested.get() || self.project_retirement.is_pending() {
                         return Err(invalid_conversion("Java selected adapter is retiring"));
                     }
+                    if call.symbol == "class_exists" {
+                        let name = string_argument_ref(call.arguments.first(), "Java class")?;
+                        // Avoid starting the JVM for arbitrary filenames. Once a project
+                        // has started Java, its own package names are searchable too.
+                        if !self.is_running()
+                            && (!(name.starts_with("java.") || name.starts_with("javax."))
+                                || !matches!(
+                                    self.usejava_value(vec![Value::from("jvm")])?,
+                                    Value::Bool(true)
+                                ))
+                        {
+                            return self.root_single(Value::Bool(false));
+                        }
+                        let session = self.started_lane()?;
+                        let exists = self
+                            .run_lane(&session, &context, move |owner| {
+                                owner.session().class_exists(&name)
+                            })
+                            .await?;
+                        return self.root_single(Value::Bool(exists));
+                    }
                     if call.symbol == "usejava" {
                         let feature = string_argument_ref(call.arguments.first(), "Java feature")?;
                         let parsed =

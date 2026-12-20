@@ -465,6 +465,16 @@ pub(crate) fn table_from_columns_like(
             set_timetable_row_times(runtime, object, row_times, Some(row_dimension))?;
         }
     }
+    if let Value::Object(ref mut target) = out {
+        if custom::has_properties(source) {
+            let old = table_variable_names_from_object(source)?;
+            let order = table_variable_names_from_object(target)?
+                .iter()
+                .map(|n| old.iter().position(|v| v == n))
+                .collect::<Vec<_>>();
+            custom::project(runtime, source, target, &order)?;
+        }
+    }
     Ok(out)
 }
 

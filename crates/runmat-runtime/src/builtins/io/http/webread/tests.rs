@@ -135,6 +135,22 @@ fn request_names_are_prepared_once_across_option_and_query_overloads() {
             Some(RequestOptionName::Query("KeyName".into())),
         ]
     );
+    let mut trailing = args.to_vec();
+    let mut opts = runmat_value::UnboundedStructValueBuilder::new();
+    opts.fields.insert("Timeout".to_string(), Value::Num(8.0));
+    trailing.push(Value::Struct(opts.finish()));
+    let names = preflight_host_arguments(
+        crate::call::FunctionArgumentView::from_slice(&trailing),
+        None,
+    )
+    .unwrap();
+    assert_eq!(names.pair_fields, prepared.pair_fields);
+    let mut owned = crate::execution::RootedValues::new(trailing)
+        .unwrap()
+        .into();
+    let (opts, pairs) = parse_arguments(&mut owned, None, &names).unwrap();
+    assert_eq!(opts.timeout.as_secs(), 8);
+    assert_eq!(pairs, vec![("KeyName".into(), "ordinary-query".into())]);
     let mut owned = crate::execution::RootedValues::new(args.to_vec())
         .unwrap()
         .into();

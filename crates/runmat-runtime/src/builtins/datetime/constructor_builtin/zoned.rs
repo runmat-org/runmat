@@ -82,7 +82,7 @@ impl<'a> ZonedWork<'a> {
             .map_err(|cause| datetime_allocation_error(self.runtime, cause))
     }
 
-    async fn cooperate(&mut self, amount: u64) -> BuiltinResult<()> {
+    pub(super) async fn cooperate(&mut self, amount: u64) -> BuiltinResult<()> {
         self.check()?;
         if let Some(budget) = &mut self.budget {
             budget
@@ -403,7 +403,107 @@ pub(super) async fn rezone(
     .await
 }
 
-pub(super) async fn from_posix(
+#[derive(Clone, Copy)]
+pub(super) struct Epoch {
+    origin: (i64, u32),
+    rate: i64,
+    days: Option<f64>,
+}
+
+impl Epoch {
+    pub(super) fn resolve(
+        encoding: DatetimeEncoding,
+        options: &DatetimeOptions<'_>,
+        work: &ZonedWork<'_>,
+    ) -> BuiltinResult<Self> {
+        let mut scale = Self {
+            origin: (0, 0),
+            rate: 1,
+            days: None,
+        };
+        match encoding {
+            DatetimeEncoding::Julian => scale.days = Some(2440587.5),
+            DatetimeEncoding::ModifiedJulian => scale.days = Some(40587.0),
+            DatetimeEncoding::Ntfs => {
+                scale.origin = (-11644473600, 0);
+                scale.rate = 10000000;
+            }
+            DatetimeEncoding::Epoch => {
+                scale.rate = options.ticks.unwrap_or(1.0) as i64;
+                let invalid = || {
+                    datetime_argument_error(
+                        "datetime: Epoch requires a valid scalar datetime or date text",
+                    )
+                };
+                if let Some(value) = options.epoch {
+                    let naive = if let Value::Object(object) = value {
+                        if let Some(zoned) =
+                            runmat_value::zoned_datetime::ZonedArray::from_object(object)
+                                .map_err(datetime_error)?
+                        {
+                            if zoned.len() != 1 {
+                                return Err(invalid());
+                            }
+                            scale.origin = zoned
+                                .at(0)
+                                .map_err(datetime_error)?
+                                .ok_or_else(invalid)?
+                                .parts();
+                            return Ok(scale);
+                        }
+                        let dates = serials_from_datetime_value(value)?;
+                        if dates.len() != 1 {
+                            return Err(invalid());
+                        }
+                        naive_from_datenum(dates.materialize_f64()[0])?
+                    } else {
+                        let text = work.option_text(value)?.ok_or_else(invalid)?;
+                        parse_datetime_text(&text).ok_or_else(invalid)?.0
+                    };
+                    let utc = naive.and_utc();
+                    scale.origin = (utc.timestamp(), utc.timestamp_subsec_nanos());
+                }
+            }
+            DatetimeEncoding::Posix => {}
+            _ => {
+                return Err(datetime_argument_error(
+                    "datetime: expected an instant encoding",
+                ))
+            }
+        }
+        Ok(scale)
+    }
+
+    pub(super) fn instant(self, value: NumericScalar) -> BuiltinResult<Option<PosixInstant>> {
+        if let Some(day) = self.days {
+            return convert(NumericScalar::F64(
+                (value.materialize_f64() - day) * capabilities::SECONDS_PER_DAY,
+            ));
+        }
+        if self.rate == 1 && self.origin == (0, 0) {
+            return convert(value);
+        }
+        let billion = i128::from(NANOS_PER_SECOND);
+        let offset = if let Some(integer) = value.into_int_value() {
+            // Preserve all integral ticks, including NTFS values above flintmax.
+            let ticks = integer.to_i128() * billion;
+            let rate = i128::from(self.rate);
+            (ticks + ticks.signum() * (rate / 2)) / rate
+        } else {
+            let Some((sec, ns)) = float_seconds(value.materialize_f64() / self.rate as f64)? else {
+                return Ok(None);
+            };
+            i128::from(sec) * billion + i128::from(ns)
+        };
+        let total = i128::from(self.origin.0) * billion + i128::from(self.origin.1) + offset;
+        let seconds = i64::try_from(total.div_euclid(billion))
+            .map_err(|_| datetime_argument_error("datetime: instant out of range"))?;
+        Ok(PosixInstant::new(seconds, total.rem_euclid(billion) as u32))
+    }
+}
+
+pub(super) async fn from_epoch(
+    epoch: Epoch,
     work: &mut ZonedWork<'_>,
     input: &Value,
     options: &DatetimeOptions<'_>,
@@ -451,7 +551,7 @@ pub(super) async fn from_posix(
                     .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
                 _ => unreachable!("validated POSIX input"),
             };
-            convert(numeric)
+            epoch.instant(numeric)
         },
     )
     .await

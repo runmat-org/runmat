@@ -326,8 +326,15 @@ pub(super) fn combine_calendar_durations(
     sign: f64,
     context: &str,
 ) -> BuiltinResult<Value> {
-    let (lhs_months, lhs_days) = calendar_duration_tensors_from_value(lhs)?;
-    let (rhs_months, rhs_days) = calendar_duration_tensors_from_value(rhs)?;
+    let a = Interval::read(lhs)?;
+    let b = Interval::read(rhs)?;
+    if a.method != b.method {
+        return Err(datetime_error(
+            "calendarDuration: arithmetic methods must agree",
+        ));
+    }
+    let (lhs_months, lhs_days) = (a.months.clone(), a.days.clone());
+    let (rhs_months, rhs_days) = (b.months.clone(), b.days.clone());
     let (left_months, right_months, shape) =
         tensor::binary_numeric_tensors(&lhs_months, &rhs_months, context, BUILTIN_NAME)?;
     let lhs_days_shape =
@@ -355,7 +362,13 @@ pub(super) fn combine_calendar_durations(
         .zip(right_days.iter())
         .map(|(left, right)| left + sign * right)
         .collect::<Vec<_>>();
-    calendar_duration_object_from_components(runtime, months, days, shape)
+    let seconds = (0..left_months.len())
+        .map(|i| {
+            a.elapsed(if a.months.len() == 1 { 0 } else { i })
+                + sign * b.elapsed(if b.months.len() == 1 { 0 } else { i })
+        })
+        .collect();
+    Interval::from_parts(months, days, seconds, shape, a.method)?.publish(runtime)
 }
 
 #[path = "operators/remaining.rs"]
@@ -474,9 +487,14 @@ async fn calendar_duration_read_step(
         crate::object::indexing::ObjectIndexKind::Paren => {
             calendar_duration_indexing(runtime, obj, step).await
         }
-        crate::object::indexing::ObjectIndexKind::Member => Err(datetime_error(
-            "calendarDuration.subsref: calendarDuration arrays have no public properties",
-        )),
+        crate::object::indexing::ObjectIndexKind::Member => {
+            let field = scalar_text(&step.selector_value()?, "field selector")?;
+            if field != runmat_builtins::CALENDAR_METHOD_PROPERTY {
+                return Err(datetime_error("calendarDuration: unknown property"));
+            }
+            RootedValue::new(Value::string(Interval::read(&obj)?.method.name()))
+                .map_err(|e| e.into_runtime_error())
+        }
         crate::object::indexing::ObjectIndexKind::Brace => Err(datetime_error(
             "calendarDuration.subsref: brace indexing is not supported",
         )),

@@ -74,6 +74,7 @@ fn unique_class_name(prefix: &str) -> String {
 
 fn exist_builtin(name: Value, rest: Vec<Value>) -> BuiltinResult<Value> {
     futures::executor::block_on(super::exist_builtin(
+        None,
         name,
         crate::builtins::common::test_support::builtin_arguments(rest),
     ))
@@ -262,6 +263,28 @@ fn exist_detects_class_files_and_packages() {
     let widget = exist_builtin(Value::from("Widget"), vec![Value::from("class")]).expect("exist");
     assert_eq!(widget, Value::Num(8.0));
 
+    assert_eq!(
+        exist_builtin(Value::from("Widget"), vec![]).unwrap(),
+        Value::Num(2.)
+    );
+    assert_eq!(
+        exist_builtin(Value::from("Widget"), vec![Value::from("file")]).unwrap(),
+        Value::Num(2.)
+    );
+    for (filter, want) in [(None, 8.), (Some("class"), 8.), (Some("builtin"), 0.)] {
+        assert_eq!(
+            exist_builtin(
+                Value::from("containers.Map"),
+                filter.into_iter().map(Value::from).collect()
+            )
+            .unwrap(),
+            Value::Num(want)
+        );
+    }
+    assert_eq!(
+        exist_builtin(Value::from("java.lang.String"), vec![Value::from("class")]).unwrap(),
+        Value::Num(0.)
+    );
     futures::executor::block_on(vfs::create_dir_async("Widget")).expect("create colliding folder");
     let default_widget =
         exist_builtin(Value::from("Widget"), Vec::new()).expect("folder wins over class file");

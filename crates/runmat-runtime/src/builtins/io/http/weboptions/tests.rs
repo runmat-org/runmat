@@ -242,6 +242,33 @@ fn weboptions_runmat_only_forms_are_independently_gated() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn weboptions_overrides_timeout_and_headers() {
+    let matrix = |shape| {
+        Value::StringArray(
+            runmat_value::StringArray::new(
+                vec![
+                    "Accept".into(),
+                    "X-Test".into(),
+                    "application/json".into(),
+                    "v1".into(),
+                ],
+                shape,
+            )
+            .unwrap(),
+        )
+    };
+    let options = run_weboptions(vec![Value::from("HeaderFields"), matrix(vec![2, 2])]).unwrap();
+    let Value::Struct(fields) = options.value() else {
+        panic!("expected options")
+    };
+    let Some(Value::Struct(headers)) = fields.fields.get("HeaderFields") else {
+        panic!("expected headers")
+    };
+    assert_eq!(
+        headers.fields.get("Accept"),
+        Some(&Value::from("application/json"))
+    );
+    assert_eq!(headers.fields.get("X-Test"), Some(&Value::from("v1")));
+    assert!(run_weboptions(vec![Value::from("HeaderFields"), matrix(vec![1, 4])]).is_err());
     let mut headers = runmat_value::UnboundedStructValueBuilder::new();
     headers
         .fields

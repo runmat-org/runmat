@@ -55,11 +55,7 @@ fn normalization_literal(
         LiteralValue::Vector(values) if values.len() == 1 => {
             normalization_literal(&values[0], grammar)
         }
-        LiteralValue::Vector(_)
-            if matches!(grammar, NormalizationGrammar::RequiredNormalization) =>
-        {
-            NormalizationLiteral::Invalid
-        }
+        LiteralValue::Vector(_) => NormalizationLiteral::Value,
         LiteralValue::Bool(_) => NormalizationLiteral::Value,
         LiteralValue::Number(value) => floating_normalization(*value, grammar),
         LiteralValue::Real { .. } => LiteralContext::numeric_from_literal(literal)

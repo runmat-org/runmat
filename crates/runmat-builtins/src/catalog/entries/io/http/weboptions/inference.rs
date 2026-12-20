@@ -110,6 +110,16 @@ fn invalid_value_class(field: WebOptionField, value: &ValueFact) -> bool {
                 ValueKindFact::Numeric(_) | ValueKindFact::Logical
             ) || value.shape.element_count().is_some_and(|count| count != 1)
         }
+        Field::HeaderFields
+            if matches!(value.kind, ValueKindFact::String | ValueKindFact::Cell(_)) =>
+        {
+            value.shape.rank().is_some_and(|rank| rank != 2)
+                || value
+                    .shape
+                    .known_dims()
+                    .and_then(|dims| dims.get(1).copied().flatten())
+                    .is_some_and(|cols| cols != 2)
+        }
         Field::HeaderFields | Field::QueryParameters => !matches!(
             value.kind,
             ValueKindFact::Struct(_) | ValueKindFact::Cell(_)

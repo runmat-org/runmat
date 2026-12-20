@@ -9,6 +9,7 @@ use super::super::argument_error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Operation {
     Atan2,
+    NthRoot,
     Remainder(RemainderFunction),
 }
 
@@ -22,7 +23,7 @@ pub(super) fn infer(
         return Some(output);
     }
     match operation {
-        Operation::Atan2 => None,
+        Operation::Atan2 | Operation::NthRoot => None,
         Operation::Remainder(function) => infer_duration(function, left, right, diagnostics),
     }
 }
@@ -128,6 +129,7 @@ impl Operation {
     fn name(self) -> &'static str {
         match self {
             Self::Atan2 => "atan2",
+            Self::NthRoot => "nthroot",
             Self::Remainder(function) => remainder_name(function),
         }
     }

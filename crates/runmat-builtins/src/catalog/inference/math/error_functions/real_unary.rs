@@ -19,6 +19,16 @@ const fn spec(rule: ErrorFunctionInferenceRule) -> ErrorFunctionSpec {
             arity_code: "RM-CATALOG-ERF-ARITY",
             input_code: "RM-CATALOG-ERF-INPUT",
         },
+        ErrorFunctionInferenceRule::Complementary => ErrorFunctionSpec {
+            name: "erfc",
+            arity_code: "RM-CATALOG-ERFC-ARITY",
+            input_code: "RM-CATALOG-ERFC-INPUT",
+        },
+        ErrorFunctionInferenceRule::ScaledComplementary => ErrorFunctionSpec {
+            name: "erfcx",
+            arity_code: "RM-CATALOG-ERFCX-ARITY",
+            input_code: "RM-CATALOG-ERFCX-INPUT",
+        },
         ErrorFunctionInferenceRule::InverseComplementary => ErrorFunctionSpec {
             name: "erfcinv",
             arity_code: "RM-CATALOG-ERFCINV-ARITY",
@@ -132,6 +142,8 @@ mod tests {
     fn error_functions_preserve_float_facts_and_reject_other_domains() {
         for (name, rule) in [
             ("erf", ErrorFunctionInferenceRule::Erf),
+            ("erfc", ErrorFunctionInferenceRule::Complementary),
+            ("erfcx", ErrorFunctionInferenceRule::ScaledComplementary),
             ("erfcinv", ErrorFunctionInferenceRule::InverseComplementary),
         ] {
             let entry = builtin_catalog_entry_by_name(name).expect("catalog entry");

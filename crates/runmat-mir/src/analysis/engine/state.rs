@@ -61,6 +61,7 @@ impl LocalState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FlowState {
+    pub(crate) forwards_anonymous_outputs: bool,
     pub locals: Vec<LocalState>,
     current_workspace_bindings: Arc<[MirLocalId]>,
     pub effects: EffectSet,
@@ -96,6 +97,12 @@ impl FlowState {
         constructor_instance: Option<MirLocalId>,
     ) -> Self {
         let mut state = Self {
+            // Anonymous functions share one binding for their fixed result and
+            // varargout. Named functions have separate output bindings.
+            forwards_anonymous_outputs: body
+                .abi
+                .varargout
+                .is_some_and(|id| body.abi.fixed_outputs == [id]),
             locals: vec![LocalState::unassigned(); body.locals.len()],
             current_workspace_bindings: current_scope_bindings(body).into(),
             effects: EffectSet::default(),

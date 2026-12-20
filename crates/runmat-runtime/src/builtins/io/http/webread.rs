@@ -128,7 +128,12 @@ async fn webread_builtin(
             "webread: URL must not be empty",
         ));
     }
-    let prepared_api_key = match rest.first() {
+    let option_value = if trailing_options(rest.view()) {
+        rest.last()
+    } else {
+        rest.first()
+    };
+    let prepared_api_key = match option_value {
         Some(Value::Struct(source)) => Some(super::api_key::PreparedApiKey::parse(source)),
         _ => None,
     };
@@ -170,6 +175,11 @@ fn parse_arguments(
     let mut options = WebReadOptions::default();
     let mut query_params = Vec::new();
 
+    let trailing = if trailing_options(queue.view()) {
+        queue.pop()
+    } else {
+        None
+    };
     if matches!(queue.first(), Some(Value::Struct(_))) {
         if let Some(Value::Struct(struct_value)) = queue.pop_front() {
             process_struct_fields(
@@ -209,6 +219,15 @@ fn parse_arguments(
         process_name_value_pair(&field, &value, &mut options, &mut query_params)?;
     }
 
+    if let Some(Value::Struct(fields)) = trailing {
+        process_struct_fields(
+            &fields,
+            prepared_api_key,
+            prepared_names,
+            &mut options,
+            &mut query_params,
+        )?;
+    }
     Ok((options, query_params))
 }
 

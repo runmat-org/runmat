@@ -8,7 +8,7 @@ use runmat_builtins::{
     VAR_ERROR_INVALID_INPUT, VAR_TYPED_INTEGER_CONTROL_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{Tensor, Value};
+use runmat_value::Value;
 
 use crate::builtins::common::random_args::{extract_dims, keyword_of};
 use crate::builtins::common::spec::{
@@ -58,7 +58,7 @@ fn var_error_with_descriptor(
     builder.build()
 }
 
-fn var_invalid_argument(message: impl Into<String>) -> RuntimeError {
+pub(super) fn var_invalid_argument(message: impl Into<String>) -> RuntimeError {
     var_error_with_descriptor(message, &VAR_ERROR_INVALID_ARGUMENT)
 }
 
@@ -98,6 +98,7 @@ enum VarAxes {
 
 #[derive(Clone)]
 struct ParsedArguments {
+    weights: Option<Vec<f64>>,
     axes: VarAxes,
     normalization: VarNormalization,
     nan_mode: ReductionNaN,
@@ -127,6 +128,9 @@ pub(crate) async fn var_with_nan_policy(
     rest: crate::call::BuiltinArguments,
     imposed_nan_mode: Option<ReductionNaN>,
 ) -> crate::BuiltinResult<Value> {
+    if crate::output_count::current_output_count().is_some_and(|count| count > 2) {
+        return Err(var_invalid_argument("var: expected at most two outputs"));
+    }
     reject_integer_data_input(&value)?;
     if rest.iter().any(is_real_typed_integer_value) {
         crate::compatibility::ensure_builtin_extension_enabled(
@@ -135,6 +139,9 @@ pub(crate) async fn var_with_nan_policy(
         )?;
     }
     let mut parsed = parse_arguments(rest.view()).await?;
+    if parsed.weights.is_some() && matches!(parsed.axes, VarAxes::Vec(_) | VarAxes::All) {
+        return Err(var_invalid_argument("weights require a single dimension"));
+    }
     if let Some(mode) = imposed_nan_mode {
         parsed.nan_mode = mode;
     }
@@ -177,6 +184,7 @@ async fn parse_arguments(
     let mut axes_set = false;
     let mut normalization = VarNormalization::Sample;
     let mut normalization_consumed = false;
+    let mut weights = None;
     let mut nan_mode = ReductionNaN::Include;
     let mut idx = 0;
     while idx < args.len() {
@@ -209,6 +217,21 @@ async fn parse_arguments(
         }
 
         if !normalization_consumed {
+            if let Value::Tensor(w) = arg {
+                if w.len() > 1 {
+                    if w.shape().iter().filter(|&&n| n > 1).count() > 1
+                        || w.integer_storage().is_some()
+                    {
+                        return Err(var_invalid_argument(
+                            "expected floating-point vector weights",
+                        ));
+                    }
+                    weights = Some(tensor::tensor_values_f64(w));
+                    normalization_consumed = true;
+                    idx += 1;
+                    continue;
+                }
+            }
             match parse_normalization(arg)? {
                 NormParse::Value(norm) => {
                     normalization = norm;
@@ -223,7 +246,7 @@ async fn parse_arguments(
                 }
                 NormParse::Weighted => {
                     return Err(var_invalid_argument(
-                        "var: weighted variance is not implemented yet",
+                        "var: weights must be a real floating-point vector",
                     ));
                 }
                 NormParse::NotMatched => {}
@@ -263,6 +286,7 @@ async fn parse_arguments(
     }
 
     Ok(ParsedArguments {
+        weights,
         axes,
         normalization,
         nan_mode,
@@ -360,128 +384,15 @@ async fn parse_axes(value: &Value) -> BuiltinResult<Option<VarAxes>> {
 
 fn var_host(value: Value, args: &ParsedArguments) -> BuiltinResult<Value> {
     let tensor = tensor::value_into_tensor_for("var", value).map_err(var_invalid_input)?;
-    let reduced = var_tensor(tensor, &args.axes, args.normalization, args.nan_mode)?;
-    Ok(tensor::tensor_into_value(reduced))
-}
-
-fn var_tensor(
-    tensor: Tensor,
-    axes: &VarAxes,
-    normalization: VarNormalization,
-    nan_mode: ReductionNaN,
-) -> BuiltinResult<Tensor> {
-    let (dims, _) = resolve_axes(tensor.shape(), axes)?;
-    if dims.is_empty() {
-        if tensor::is_scalar_tensor(&tensor) {
-            return var_scalar_tensor(&tensor, nan_mode);
-        }
-        if !matches!(axes, VarAxes::Default) {
-            return tensor::zeros_with_dtype(tensor.shape(), tensor.numeric_dtype())
-                .map_err(|error| var_internal_error(format!("var: {error}")));
-        }
-        return Ok(tensor);
-    }
-    var_tensor_reduce(&tensor, &dims, normalization, nan_mode)
-}
-
-fn var_scalar_tensor(tensor: &Tensor, nan_mode: ReductionNaN) -> BuiltinResult<Tensor> {
-    let value = tensor::tensor_values_f64(tensor)
-        .into_iter()
-        .next()
-        .unwrap_or(f64::NAN);
-    let result = if !value.is_finite() {
-        f64::NAN
-    } else {
-        match nan_mode {
-            ReductionNaN::Include | ReductionNaN::Omit => 0.0,
-        }
-    };
-    Tensor::new_with_dtype(vec![result], vec![1, 1], tensor.numeric_dtype())
-        .map_err(|e| var_internal_error(format!("var: {e}")))
-}
-
-fn var_tensor_reduce(
-    tensor: &Tensor,
-    dims: &[usize],
-    normalization: VarNormalization,
-    nan_mode: ReductionNaN,
-) -> BuiltinResult<Tensor> {
-    let mut dims_sorted = dims.to_vec();
-    dims_sorted.sort_unstable();
-    dims_sorted.dedup();
-    if dims_sorted.is_empty() {
-        return Ok(tensor.clone());
-    }
-
-    let output_shape = reduced_shape(tensor.shape(), &dims_sorted);
-    let out_len = tensor::element_count(&output_shape);
-    let values = tensor::tensor_values_f64(tensor);
-    if values.is_empty() {
-        let fill = vec![f64::NAN; out_len];
-        return Tensor::new_with_dtype(fill, output_shape, tensor.numeric_dtype())
-            .map_err(|e| var_internal_error(format!("var: {e}")));
-    }
-
-    let mut counts = vec![0usize; out_len];
-    let mut means = vec![0.0f64; out_len];
-    let mut m2 = vec![0.0f64; out_len];
-    let mut saw_nan = vec![false; out_len];
-    let mut coords = vec![0usize; tensor.shape().len()];
-    let mut out_coords = vec![0usize; tensor.shape().len()];
-    let mut reduce_mask = vec![false; tensor.shape().len()];
-    for &dim in &dims_sorted {
-        if dim < reduce_mask.len() {
-            reduce_mask[dim] = true;
-        }
-    }
-
-    for (linear, value) in values.into_iter().enumerate() {
-        linear_to_multi(linear, tensor.shape(), &mut coords);
-        for (i, coord) in coords.iter().enumerate() {
-            out_coords[i] = if reduce_mask[i] { 0 } else { *coord };
-        }
-        let out_idx = multi_to_linear(&out_coords, &output_shape);
-        if value.is_nan() {
-            if matches!(nan_mode, ReductionNaN::Include) {
-                saw_nan[out_idx] = true;
-            }
-            continue;
-        }
-
-        let mean = &mut means[out_idx];
-        let m2_slot = &mut m2[out_idx];
-        counts[out_idx] += 1;
-        let count = counts[out_idx];
-        let delta = value - *mean;
-        *mean += delta / (count as f64);
-        let delta2 = value - *mean;
-        *m2_slot += delta * delta2;
-    }
-
-    let mut output = vec![0.0f64; out_len];
-    for idx in 0..out_len {
-        output[idx] = if (saw_nan[idx] && matches!(nan_mode, ReductionNaN::Include))
-            || counts[idx] == 0
-            || m2[idx].is_nan()
-        {
-            f64::NAN
-        } else {
-            let count = counts[idx];
-            match normalization {
-                VarNormalization::Sample => {
-                    if count > 1 {
-                        (m2[idx] / (count - 1) as f64).max(0.0)
-                    } else {
-                        0.0
-                    }
-                }
-                VarNormalization::Population => (m2[idx] / (count as f64)).max(0.0),
-            }
-        };
-    }
-
-    Tensor::new_with_dtype(output, output_shape, tensor.numeric_dtype())
-        .map_err(|e| var_internal_error(format!("var: {e}")))
+    let (dims, _) = resolve_axes(tensor.shape(), &args.axes)?;
+    super::std::moments::reduce(
+        tensor,
+        &dims,
+        args.normalization,
+        args.nan_mode,
+        args.weights.as_deref(),
+        false,
+    )
 }
 
 fn resolve_axes(shape: &[usize], axes: &VarAxes) -> BuiltinResult<(Vec<usize>, bool)> {
@@ -551,35 +462,13 @@ fn reduced_shape(shape: &[usize], dims: &[usize]) -> Vec<usize> {
     out
 }
 
-fn linear_to_multi(index: usize, shape: &[usize], out: &mut [usize]) {
-    let mut remainder = index;
-    for (dim, &size) in shape.iter().enumerate() {
-        if size == 0 {
-            out[dim] = 0;
-        } else {
-            out[dim] = remainder % size;
-            remainder /= size;
-        }
-    }
-}
-
-fn multi_to_linear(coords: &[usize], shape: &[usize]) -> usize {
-    let mut idx = 0usize;
-    let mut stride = 1usize;
-    for (coord, &extent) in coords.iter().zip(shape.iter()) {
-        if extent == 0 {
-            return 0;
-        }
-        idx += coord * stride;
-        stride *= extent;
-    }
-    idx
-}
-
 async fn var_gpu(handle: GpuTensorHandle, args: &ParsedArguments) -> BuiltinResult<Value> {
     gpu_helpers::require_resident_compute_owner(&handle, || {
         var_internal_error("var: resident input has no exact owning provider")
     })?;
+    if args.weights.is_some() || crate::output_count::current_output_count() == Some(2) {
+        return var_gpu_fallback(&handle, args).await;
+    }
     if let Some(provider) = gpu_helpers::exact_provider_for_handle(&handle) {
         handle
             .allocation_lease()
@@ -726,8 +615,7 @@ async fn var_gpu_fallback(
     args: &ParsedArguments,
 ) -> BuiltinResult<Value> {
     let tensor = gpu_helpers::gather_tensor_async(handle).await?;
-    let reduced = var_tensor(tensor, &args.axes, args.normalization, args.nan_mode)?;
-    Ok(tensor::tensor_into_value(reduced))
+    var_host(Value::Tensor(tensor), args)
 }
 
 fn default_dimension_from_shape(shape: &[usize]) -> usize {
@@ -1116,13 +1004,25 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
-    fn var_weighted_flag_not_supported() {
+    fn var_weighted_mean_and_length_validation() {
         let tensor = Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap();
         let weights = Tensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap();
         let err = var_builtin(Value::Tensor(tensor), vec![Value::Tensor(weights)])
-            .expect_err("var should reject weighted inputs");
+            .expect_err("var should reject mismatched weights");
         assert_eq!(err.identifier(), VAR_ERROR_INVALID_ARGUMENT.identifier);
-        assert!(err.message().contains("weighted variance"));
+        assert!(err.message().contains("weights must match"));
+        let _guard = crate::output_count::push_output_count(Some(2)).unwrap();
+        let data = Tensor::new(vec![1., f64::NAN, 5.], vec![3, 1]).unwrap();
+        let weights = Tensor::new(vec![1., 2., 3.], vec![3, 1]).unwrap();
+        let result = var_builtin(
+            Value::Tensor(data),
+            vec![Value::Tensor(weights), Value::from("omitnan")],
+        )
+        .unwrap();
+        assert_eq!(
+            result,
+            Value::output_list(vec![Value::Num(3.), Value::Num(4.)])
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1293,6 +1193,7 @@ pub(crate) mod tests {
             let cpu = var_host(
                 Value::Tensor(tensor),
                 &ParsedArguments {
+                    weights: None,
                     axes: VarAxes::Default,
                     normalization: VarNormalization::Sample,
                     nan_mode: ReductionNaN::Omit,

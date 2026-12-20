@@ -1,4 +1,4 @@
-//! Read nominal dictionaries and aggregate their physical observation codes.
+//! Read categorical and nominal dictionaries and aggregate their physical observation codes.
 
 use super::dictionary::selected_categorical_dictionary;
 use super::level_queries::{LevelQueries, LevelQuery};
@@ -36,12 +36,14 @@ pub(in crate::builtins::table) async fn nominal_levels(
     work.publish_codes(object, codes)
 }
 
-pub(in crate::builtins::table) async fn nominal_level_counts(
+pub(in crate::builtins::table) async fn category_level_counts(
     runtime: Option<&RuntimeContext>,
+    family: runmat_types::StaticClassIdentity,
     value: Value,
     dimension: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
     let mut work = LevelRead::capture(runtime)?;
+    work.family = family;
     let source = work.root(value)?;
     let (_, labels) = work.view(&source, "levelcounts").await?;
     let dimensions = labels.shape();
@@ -58,7 +60,8 @@ pub(in crate::builtins::table) async fn nominal_level_counts(
     let rank = dimensions.len().max(2);
     let dim = match dimension {
         Some(dimension) => {
-            if !matches!(dimension, Value::Num(_))
+            if family == NOMINAL_CLASS
+                && !matches!(dimension, Value::Num(_))
                 && !matches!(dimension, Value::Tensor(tensor) if matches!(tensor.numeric_dtype(), NumericDType::F32 | NumericDType::F64))
             {
                 return Err(invalid_argument(
@@ -165,12 +168,14 @@ pub(in crate::builtins::table) async fn nominal_is_level(
     work.root(Value::LogicalArray(mask))
 }
 
-pub(in crate::builtins::table) async fn nominal_drop_levels(
+pub(in crate::builtins::table) async fn category_drop_levels(
     runtime: Option<&RuntimeContext>,
+    family: runmat_types::StaticClassIdentity,
     value: Value,
     old_levels: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
     let mut work = LevelRead::capture(runtime)?;
+    work.family = family;
     let source = work.root(value)?;
     let (object, labels) = work.mutation_view(&source, "droplevels").await?;
     let dictionary = dictionary(object)?;
@@ -233,18 +238,26 @@ pub(in crate::builtins::table) async fn nominal_drop_levels(
         .remap_codes(&labels, |level| mapping[level].checked_sub(1))
         .await?;
     drop(mapping);
-    work.publish_nominal(codes, dictionary)
+    work.publish_categories(codes, dictionary)
 }
 
-pub(in crate::builtins::table) async fn nominal_add_levels(
+pub(in crate::builtins::table) async fn category_add_levels(
     runtime: Option<&RuntimeContext>,
+    family: runmat_types::StaticClassIdentity,
     value: Value,
     new_levels: Value,
+    position: Option<(bool, &Value)>,
 ) -> BuiltinResult<RootedValue> {
     let mut work = LevelRead::capture(runtime)?;
+    work.family = family;
     let source = work.root(value)?;
     let new_levels = work.root(new_levels)?;
     let (object, labels) = work.mutation_view(&source, "addlevels").await?;
+    if work.ordinal && position.is_none() {
+        return Err(invalid_argument(
+            "addcats: ordinal arrays require Before or After",
+        ));
+    }
     let queries = LevelQueries::from_value(new_levels.value())?;
     if queries.len() == 0 {
         return Ok(source);
@@ -274,24 +287,61 @@ pub(in crate::builtins::table) async fn nominal_add_levels(
             .map_err(|_| invalid_variable("nominal label count changed"))?;
         work.completed().await?;
     }
+    let split = match position {
+        Some((after, target)) => {
+            let query = LevelQueries::from_value(target)?;
+            if query.len() != 1 {
+                return Err(invalid_argument("addcats: expected one reference category"));
+            }
+            work.locate(original, &query.at(0)?)
+                .await?
+                .ok_or_else(|| invalid_argument("addcats: unknown reference category"))?
+                + usize::from(after)
+        }
+        None => original.len(),
+    };
     let result = selected_categorical_dictionary(
         runtime,
         work.captured.as_ref(),
         count,
-        original.iter().map(dictionary_text).chain(additions.iter()),
+        original[..split]
+            .iter()
+            .map(dictionary_text)
+            .chain(additions.iter())
+            .chain(original[split..].iter().map(dictionary_text)),
     )
     .await?;
+    if split != original.len() {
+        CategoricalLabelView::validate_dictionary_values_captured(
+            result.data(),
+            runtime,
+            work.captured.as_ref(),
+        )
+        .await?;
+        let codes = work
+            .remap_codes(&labels, |level| {
+                Some(if level < split {
+                    level
+                } else {
+                    level + additions.len()
+                })
+            })
+            .await?;
+        return work.publish_categories(codes, result);
+    }
     drop(additions);
     work.finish_dictionary_edit(&labels, result).await
 }
 
-pub(in crate::builtins::table) async fn nominal_set_labels(
+pub(in crate::builtins::table) async fn category_set_labels(
     runtime: Option<&RuntimeContext>,
+    family: runmat_types::StaticClassIdentity,
     value: Value,
     new_labels: Value,
     selected: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
     let mut work = LevelRead::capture(runtime)?;
+    work.family = family;
     let source = work.root(value)?;
     let new_labels = work.root(new_labels)?;
     let (object, labels) = work.mutation_view(&source, "setlabels").await?;
@@ -362,13 +412,15 @@ pub(in crate::builtins::table) async fn nominal_set_labels(
 /// `mergelevels(A, oldlevels, newlevel)` (stats/nominal.mergelevels.html):
 /// the listed levels become one level at the position of the earliest of them,
 /// labelled `newlevel` or, when it is omitted, the first label in `oldlevels`.
-pub(in crate::builtins::table) async fn nominal_merge_levels(
+pub(in crate::builtins::table) async fn category_merge_levels(
     runtime: Option<&RuntimeContext>,
+    family: runmat_types::StaticClassIdentity,
     value: Value,
     old_levels: Value,
     new_level: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
     let mut work = LevelRead::capture(runtime)?;
+    work.family = family;
     let source = work.root(value)?;
     let old_levels = work.root(old_levels)?;
     let (object, labels) = work.mutation_view(&source, "mergelevels").await?;
@@ -405,6 +457,16 @@ pub(in crate::builtins::table) async fn nominal_merge_levels(
         .iter()
         .position(|&entry| entry)
         .expect("at least one merged level");
+    if work.ordinal
+        && merged[target..]
+            .iter()
+            .skip_while(|&&flag| flag)
+            .any(|&flag| flag)
+    {
+        return Err(invalid_argument(
+            "mergecats: ordinal categories must be consecutive",
+        ));
+    }
     let new_label = match new_level {
         Some(new_level) => {
             let names = LevelQueries::from_value(new_level)?;
@@ -469,17 +531,19 @@ pub(in crate::builtins::table) async fn nominal_merge_levels(
     let codes = work.remap_codes(&labels, |level| mapping[level]).await?;
     drop(mapping);
     drop(merged);
-    work.publish_nominal(codes, result)
+    work.publish_categories(codes, result)
 }
 
 /// `reorderlevels(A, newlevels)` (stats/nominal.reorderlevels.html):
 /// `newlevels` lists every level of A exactly once, in the new order.
-pub(in crate::builtins::table) async fn nominal_reorder_levels(
+pub(in crate::builtins::table) async fn category_reorder_levels(
     runtime: Option<&RuntimeContext>,
+    family: runmat_types::StaticClassIdentity,
     value: Value,
     new_order: Value,
 ) -> BuiltinResult<RootedValue> {
     let mut work = LevelRead::capture(runtime)?;
+    work.family = family;
     let source = work.root(value)?;
     let new_order = work.root(new_order)?;
     let (object, labels) = work.mutation_view(&source, "reorderlevels").await?;
@@ -530,7 +594,7 @@ pub(in crate::builtins::table) async fn nominal_reorder_levels(
     let codes = work.remap_codes(&labels, |level| mapping[level]).await?;
     drop(mapping);
     drop(order);
-    work.publish_nominal(codes, result)
+    work.publish_categories(codes, result)
 }
 
 fn dictionary_text(element: &StringElement) -> &Utf8Text {
@@ -545,6 +609,9 @@ fn dictionary(object: &ObjectInstance) -> BuiltinResult<&[StringElement]> {
 }
 
 struct LevelRead<'a> {
+    family: runmat_types::StaticClassIdentity,
+    ordinal: bool,
+    protected: bool,
     runtime: Option<&'a RuntimeContext>,
     captured: Option<CapturedHostAllocation>,
     cpu: Option<CpuCooperationBudget>,
@@ -560,6 +627,9 @@ impl<'a> LevelRead<'a> {
             CpuCooperationBudget::new(runtime.execution().clone(), owner.cancellation_token())
         });
         let work = Self {
+            family: NOMINAL_CLASS,
+            ordinal: false,
+            protected: false,
             runtime,
             captured,
             cpu,
@@ -574,10 +644,18 @@ impl<'a> LevelRead<'a> {
         name: &str,
     ) -> BuiltinResult<(&'value ObjectInstance, CategoricalLabelView<'value>)> {
         let Value::Object(object) = source.value() else {
-            return Err(invalid_argument(format!("{name} requires a nominal array")));
+            return Err(invalid_argument(format!(
+                "{name} requires a {} array",
+                self.family.display_name()
+            )));
         };
-        if !object.is_class(NOMINAL_CLASS) || categorical_is_ordinal(object) {
-            return Err(invalid_argument(format!("{name} requires a nominal array")));
+        if !object.is_class(self.family)
+            || (self.family == NOMINAL_CLASS && categorical_is_ordinal(object))
+        {
+            return Err(invalid_argument(format!(
+                "{name} requires a {} array",
+                self.family.display_name()
+            )));
         }
         let view = categorical_label_view(object)?;
         match self.runtime.zip(self.captured.as_ref()) {
@@ -593,24 +671,28 @@ impl<'a> LevelRead<'a> {
     }
 
     async fn mutation_view<'value>(
-        &self,
+        &mut self,
         source: &'value RootedValue,
         name: &str,
     ) -> BuiltinResult<(&'value ObjectInstance, CategoricalLabelView<'value>)> {
         let (object, labels) = self.view(source, name).await?;
-        // Fresh nominal values have these four canonical fields. Preserve
+        // Fresh category values have these four canonical fields. Preserve
         // the plain class and reject forged state this edit cannot keep.
         if object.property_count() != 4
             || object.dynamic_property_count() != 0
             || object.selected_class().is_some()
             || object.has_native_payload()
-            || !matches!(object.property("Ordinal"), Some(Value::Bool(false)))
-            || !matches!(object.property("Protected"), Some(Value::Bool(false)))
+            || !matches!(object.property("Ordinal"), Some(Value::Bool(_)))
+            || !matches!(object.property("Protected"), Some(Value::Bool(_)))
+            || (self.family == NOMINAL_CLASS
+                && matches!(object.property("Protected"), Some(Value::Bool(true))))
         {
             return Err(invalid_variable(format!(
-                "{name} requires canonical nominal storage"
+                "{name} requires canonical category storage"
             )));
         }
+        self.ordinal = categorical_is_ordinal(object);
+        self.protected = matches!(object.property("Protected"), Some(Value::Bool(true)));
         Ok((object, labels))
     }
 
@@ -634,7 +716,7 @@ impl<'a> LevelRead<'a> {
         } else {
             labels.checked_code_component(self.runtime).await?.clone()
         };
-        self.publish_nominal(codes, dictionary)
+        self.publish_categories(codes, dictionary)
     }
 
     async fn remap_codes(
@@ -661,20 +743,20 @@ impl<'a> LevelRead<'a> {
         .await
     }
 
-    fn publish_nominal(
+    fn publish_categories(
         &self,
         codes: Tensor,
         dictionary: StringArray,
     ) -> BuiltinResult<RootedValue> {
         // Fresh metadata cannot leave claims on still-live source aliases.
-        let fields = categorical_code_fields(codes, dictionary, false, false);
+        let fields = categorical_code_fields(codes, dictionary, self.ordinal, self.protected);
         let fields = fields.iter().map(|(name, value)| (*name, value));
         let output = match self.runtime.zip(self.captured.as_ref()) {
             Some((runtime, captured)) => {
                 crate::execution::object::construct_object_with_metadata_in_captured_context(
                     runtime,
                     captured,
-                    NOMINAL_CLASS.display_name(),
+                    self.family.display_name(),
                     fields,
                     None,
                     None,
@@ -682,7 +764,7 @@ impl<'a> LevelRead<'a> {
             }
             None => crate::execution::object::construct_object_from_borrowed_fields(
                 None,
-                NOMINAL_CLASS.display_name(),
+                self.family.display_name(),
                 fields,
             )?,
         };

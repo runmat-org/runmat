@@ -70,7 +70,7 @@ const INTERP1_INPUTS_Y_XQ_METHOD: [BuiltinParamDescriptor; 3] = [
         arity: BuiltinParamArity::Optional,
         default: Some("\"linear\""),
         description:
-            "Interpolation method: \"linear\", \"nearest\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
+            "Interpolation method: \"linear\", \"nearest\", \"previous\", \"next\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
     },
 ];
 
@@ -95,7 +95,7 @@ const INTERP1_INPUTS_Y_XQ_METHOD_EXTRAP: [BuiltinParamDescriptor; 4] = [
         arity: BuiltinParamArity::Optional,
         default: Some("\"linear\""),
         description:
-            "Interpolation method: \"linear\", \"nearest\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
+            "Interpolation method: \"linear\", \"nearest\", \"previous\", \"next\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
     },
     BuiltinParamDescriptor {
         name: "extrap",
@@ -134,7 +134,7 @@ const INTERP1_INPUTS_X_Y_XQ_METHOD: [BuiltinParamDescriptor; 4] = [
         arity: BuiltinParamArity::Optional,
         default: Some("\"linear\""),
         description:
-            "Interpolation method: \"linear\", \"nearest\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
+            "Interpolation method: \"linear\", \"nearest\", \"previous\", \"next\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
     },
 ];
 
@@ -166,7 +166,7 @@ const INTERP1_INPUTS_X_Y_XQ_METHOD_EXTRAP: [BuiltinParamDescriptor; 5] = [
         arity: BuiltinParamArity::Optional,
         default: Some("\"linear\""),
         description:
-            "Interpolation method: \"linear\", \"nearest\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
+            "Interpolation method: \"linear\", \"nearest\", \"previous\", \"next\", \"spline\", \"pchip\", \"cubic\", or \"makima\".",
     },
     BuiltinParamDescriptor {
         name: "extrap",

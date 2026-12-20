@@ -2068,6 +2068,129 @@ fn table_properties_variable_names_rename_columns() {
         table_variable_names_from_object(&nonlexical).unwrap(),
         vec!["First".to_string(), "Second".to_string()]
     );
+    use runmat_builtins::VariableEdit::*;
+    let edit = |source: &ObjectInstance, operation, arguments: &[Value]| {
+        super::builtins::edit_variables(
+            None,
+            operation,
+            Value::Object(source.clone()),
+            crate::call::FunctionArgumentView::from_slice(arguments),
+        )
+    };
+    use crate::builtins::common::test_support::replace_struct_field_unbounded as replace;
+    let custom = |obj: &ObjectInstance| {
+        let props = table_public_properties(obj).unwrap();
+        let Some(Value::Struct(v)) = props.fields.get("CustomProperties") else {
+            panic!("custom properties")
+        };
+        v.clone()
+    };
+    let scopes = cellstr_value(&["variable", "table"], [1, 2]);
+    let keys = cellstr_value(&["Precision", "Source"], [1, 2]);
+    let update = |obj: &ObjectInstance, types: Option<&Value>| {
+        super::builtins::edit_custom_properties(
+            None,
+            Value::Object(obj.clone()),
+            keys.clone(),
+            types,
+        )
+    };
+    let mut annotated = object(update(&nonlexical, Some(&scopes)).unwrap());
+    assert!(!table_public_properties(&nonlexical)
+        .unwrap()
+        .fields
+        .contains_key("CustomProperties"));
+    assert!(update(&annotated, Some(&scopes)).is_err());
+    let mut props = table_public_properties(&annotated).unwrap();
+    let mut fields = custom(&annotated);
+    replace(&mut fields, "Source", "sensor".into());
+    replace(&mut fields, "Precision", Value::Num(2.));
+    replace(
+        &mut props,
+        "CustomProperties",
+        Value::Struct(fields.clone()),
+    );
+    assert!(table_member_set(
+        None,
+        &mut annotated,
+        PROPERTIES_MEMBER,
+        Value::Struct(props.clone())
+    )
+    .is_err());
+    replace(
+        &mut fields,
+        "Precision",
+        Value::Tensor(Tensor::new(vec![2., 5.], vec![1, 2]).unwrap()),
+    );
+    replace(&mut props, "CustomProperties", Value::Struct(fields));
+    replace(
+        &mut props,
+        VARIABLE_UNITS,
+        cellstr_value(&["kg", "m"], [1, 2]),
+    );
+    table_member_set(
+        None,
+        &mut annotated,
+        PROPERTIES_MEMBER,
+        Value::Struct(props),
+    )
+    .unwrap();
+    let moved = object(edit(&annotated, Move, &[Value::from("First")]).unwrap());
+    assert_eq!(
+        custom(&moved).fields.get("Precision"),
+        Some(&Value::Tensor(
+            Tensor::new(vec![5., 2.], vec![1, 2]).unwrap()
+        ))
+    );
+    assert_eq!(
+        custom(&moved).fields.get("Source"),
+        Some(&Value::from("sensor"))
+    );
+    assert!(custom(&object(update(&moved, None).unwrap()))
+        .fields
+        .is_empty());
+    assert_eq!(
+        table_variable_names_from_object(&moved).unwrap(),
+        ["Second", "First"]
+    );
+    let props = table_public_properties(&moved).unwrap();
+    assert_eq!(
+        text_list_strings(props.fields.get(VARIABLE_UNITS).unwrap()).0,
+        ["m", "kg"]
+    );
+    let renamed = object(edit(&moved, Rename, &[Value::from("First"), Value::from("X")]).unwrap());
+    assert_eq!(
+        table_member_get(&renamed, &Value::from("X")).unwrap(),
+        Value::Tensor(renamed_first)
+    );
+    assert!(edit(
+        &moved,
+        Rename,
+        &[Value::from("First"), Value::from("Second")]
+    )
+    .is_err());
+    let empty = object(edit(&renamed, Remove, &[cellstr_value(&["X", "Second"], [1, 2])]).unwrap());
+    assert_eq!(
+        (table_height(&empty).unwrap(), table_width(&empty).unwrap()),
+        (1, 0)
+    );
+    let added = object(
+        edit(
+            &empty,
+            Add,
+            &[
+                Value::Num(8.),
+                Value::from("NewVariableNames"),
+                Value::from("A"),
+            ],
+        )
+        .unwrap(),
+    );
+    assert_eq!(table_variable_names_from_object(&added).unwrap(), ["A"]);
+    assert_eq!(
+        table_variable_names_from_object(&nonlexical).unwrap(),
+        ["First", "Second"]
+    );
 }
 
 #[test]
@@ -2133,6 +2256,45 @@ fn empty_width_tables_preserve_height_across_construction_slicing_and_first_assi
     ];
     let options = crate::call::BuiltinArguments::from_borrowed(&options, None).unwrap();
     let preallocated = block_on(super::builtins::table_builtin(None, options)).unwrap();
+    for n in [0, 1, 3] {
+        let kinds = [
+            "double",
+            "string",
+            "char",
+            "logical",
+            "datetime",
+            "duration",
+            "calendarDuration",
+            "categorical",
+            "table",
+            "timetable",
+            "struct",
+            "cell",
+            "singleNaN",
+            "doubleNaN",
+        ];
+        let args = [
+            Value::from("Size"),
+            Value::Tensor(Tensor::new(vec![n as f64, kinds.len() as f64], vec![1, 2]).unwrap()),
+            Value::from("VariableTypes"),
+            cellstr_value(&kinds, [1, kinds.len()]),
+        ];
+        let values = crate::call::BuiltinArguments::from_borrowed(&args, None).unwrap();
+        let mixed = object(block_on(super::builtins::table_builtin(None, values)).unwrap());
+        let vars = table_variables(&mixed).unwrap();
+        for (_, column) in vars.fields.iter() {
+            assert_eq!(value_row_count(column).unwrap(), n)
+        }
+        let Some(Value::StringArray(strings)) = vars.fields.get("Var2") else {
+            panic!("expected string column")
+        };
+        assert!(strings.data().iter().all(|s| s.as_str().is_none()));
+        let Some(Value::Tensor(single)) = vars.fields.get("Var13") else {
+            panic!("expected single column")
+        };
+        assert_eq!(single.numeric_dtype(), runmat_value::NumericDType::F32);
+        assert!(single.materialize_f64().iter().all(|v| v.is_nan()));
+    }
     for value in [from_array.clone(), from_cell, preallocated] {
         let table = object(value.clone());
         assert_eq!(table_height(&table).unwrap(), 3);
@@ -2389,6 +2551,31 @@ fn groupsummary_mean_counts_groups() {
     );
     let value = Value::Tensor(Tensor::new(vec![2.0, 5.0, 4.0], vec![3, 1]).unwrap());
     let table = table_from_columns(vec!["G".into(), "X".into()], vec![group, value]).unwrap();
+    let missing = table_from_columns(
+        vec!["G".into(), "X".into()],
+        vec![
+            Value::Tensor(Tensor::new(vec![1., 1., 1., 2.], vec![4, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![0., -0., f64::NAN, f64::NAN], vec![4, 1]).unwrap()),
+        ],
+    )
+    .unwrap();
+    for (method, expected) in [("numunique", [1., 0.]), ("nummissing", [1., 1.])] {
+        let counts = object(
+            groupsummary_impl(
+                missing.clone(),
+                Value::from("G"),
+                Value::from(method),
+                vec![],
+            )
+            .unwrap(),
+        );
+        let Value::Tensor(n) =
+            table_member_get(&counts, &Value::from(format!("{method}_X"))).unwrap()
+        else {
+            panic!("expected group counts")
+        };
+        assert_eq!(n.materialize_f64(), expected);
+    }
     let summary = groupsummary_impl(
         table,
         Value::from("G"),
@@ -2440,12 +2627,25 @@ fn groupsummary_preserves_exact_integer_groups_and_extrema() {
     );
     let values = Value::Tensor(
         Tensor::new_integer(
-            IntegerStorage::U64(vec![u64::MAX, large + 1, large + 2]),
+            IntegerStorage::U64(vec![u64::MAX, large + 1, u64::MAX - 1]),
             vec![3, 1],
         )
         .unwrap(),
     );
     let table = table_from_columns(vec!["G".into(), "X".into()], vec![group, values]).unwrap();
+    let counts = object(
+        groupsummary_impl(
+            table.clone(),
+            Value::from("G"),
+            Value::from("numunique"),
+            vec![],
+        )
+        .unwrap(),
+    );
+    let Value::Tensor(n) = table_member_get(&counts, &Value::from("numunique_X")).unwrap() else {
+        panic!("expected distinct counts")
+    };
+    assert_eq!(n.materialize_f64(), vec![1., 2.]);
     let summary = object(
         groupsummary_impl(
             table,
@@ -2467,7 +2667,7 @@ fn groupsummary_preserves_exact_integer_groups_and_extrema() {
     };
     assert_eq!(
         minima.integer_storage(),
-        Some(&IntegerStorage::U64(vec![large + 1, large + 2]))
+        Some(&IntegerStorage::U64(vec![large + 1, u64::MAX - 1]))
     );
 }
 
@@ -3248,7 +3448,7 @@ fn empty_width_timetables_keep_explicit_axes_and_recover_legacy_height() {
     assert_array2timetable_duration_row_times(&timetable, &[0., 1., 2.]);
     let converted = block_on(timetable2table_builtin(
         timetable.clone(),
-        vec![Value::from("ConvertRowTimes"), Value::Bool(false)],
+        vec![Value::from("c"), Value::Bool(false)],
     ))
     .unwrap();
     assert_eq!(table_height(&object(converted)).unwrap(), 3);
@@ -5618,54 +5818,38 @@ fn ordinal_min_max_preserve_categorical_results_for_missing_dims_and_indices() {
         ]),
     ))
     .unwrap();
-    let default_max = block_on(crate::call_builtin_async(
-        "max",
-        std::slice::from_ref(&ordinal_with_missing),
-    ))
-    .unwrap();
-    let Value::Object(default_max) = default_max.value() else {
-        panic!("expected categorical max with missing");
-    };
-    match default_max.properties().get("Codes").unwrap() {
-        Value::Tensor(tensor) => assert!(tensor.materialize_f64()[0].is_nan()),
-        other => panic!("expected missing max code, got {other:?}"),
-    }
-
-    let omitnan_max = block_on(crate::call_builtin_async(
-        "max",
-        &[
-            ordinal_with_missing.clone(),
-            Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap()),
-            Value::from("omitnan"),
-        ],
-    ))
-    .unwrap();
-    let Value::Object(omitnan_max) = omitnan_max.value() else {
-        panic!("expected omitnan categorical max");
-    };
-    match omitnan_max.properties().get("Codes").unwrap() {
-        Value::Tensor(tensor) => assert_eq!(tensor.materialize_f64(), vec![1.0]),
-        other => panic!("expected omitnan max code, got {other:?}"),
-    }
-
-    let two_outputs = block_on(crate::call_builtin_async_with_outputs(
-        "max",
-        std::slice::from_ref(&ordinal_with_missing),
-        2,
-    ))
-    .unwrap();
-    match two_outputs.value() {
-        Value::OutputList(values) => {
-            assert_eq!(values.len(), 2);
-            assert!(matches!(&values[0], Value::Object(_)));
-            match &values[1] {
-                Value::Num(index) => assert_eq!(*index, 2.0),
-                other => panic!("expected numeric index, got {other:?}"),
+    let empty = Value::Tensor(Tensor::new(Vec::<f64>::new(), vec![0, 0]).unwrap());
+    for op in ["min", "max"] {
+        for (option, include) in [
+            (None, false),
+            (Some("omitmissing"), false),
+            (Some("omitnan"), false),
+            (Some("includemissing"), true),
+        ] {
+            let mut args = vec![ordinal_with_missing.clone()];
+            if let Some(flag) = option {
+                args.extend([empty.clone(), Value::from(flag)]);
             }
+            let result = block_on(crate::call_builtin_async_with_outputs(op, &args, 2)).unwrap();
+            let Value::OutputList(values) = result.value() else {
+                panic!("expected value and index")
+            };
+            assert_eq!(values.len(), 2);
+            let Value::Object(value) = &values[0] else {
+                panic!("expected ordinal result")
+            };
+            let Value::Tensor(codes) = value.properties().get("Codes").unwrap() else {
+                panic!("expected categorical codes")
+            };
+            let code = codes.materialize_f64()[0];
+            if include {
+                assert!(code.is_nan());
+            } else {
+                assert_eq!(code, 1.);
+            }
+            assert_eq!(values[1], Value::Num(if include { 2. } else { 1. }));
         }
-        other => panic!("expected two-output list, got {other:?}"),
     }
-
     let matrix = block_on(ordinal_builtin(
         None,
         crate::builtins::common::test_support::builtin_arguments(vec![
@@ -5730,14 +5914,83 @@ fn writetable_and_readcell_cover_delimited_interop() {
     .unwrap();
     use calamine::{open_workbook_auto, Data, Reader};
     let sheet = path.with_extension("xlsx");
-    block_on(writetable_builtin(
+    let write = |file: &std::path::Path, options: &[&str]| {
+        let mut args = vec![Value::from(file.to_string_lossy().into_owned())];
+        args.extend(options.iter().map(|arg| Value::from(*arg)));
+        block_on(writetable_builtin(
+            None,
+            table.clone(),
+            crate::builtins::common::test_support::builtin_arguments(args),
+        ))
+    };
+    let text = path.with_extension("tsv");
+    for delimiter in ["tab", "\\t", "\t"] {
+        write(&text, &["Delimiter", delimiter, "FileType", "text"]).unwrap();
+        assert_eq!(
+            std::fs::read(&text).unwrap(),
+            b"A\tName\n1\titem-a\n2\titem-b\n"
+        );
+    }
+    for options in [
+        &["FileType", "unknown"],
+        &["FileType", "spreadsheet"],
+        &["Delimiter", ""],
+    ] {
+        write(&text, options).unwrap_err();
+        assert_eq!(
+            std::fs::read(&text).unwrap(),
+            b"A\tName\n1\titem-a\n2\titem-b\n"
+        );
+    }
+    std::fs::remove_file(text).unwrap();
+    write(&sheet, &[]).unwrap();
+    let replacement = table_from_columns(
+        vec!["Label".into()],
+        vec![Value::StringArray(
+            StringArray::new(vec!["new & updated".into()], vec![1, 1]).unwrap(),
+        )],
+    )
+    .unwrap();
+    let count = block_on(writetable_builtin(
         None,
-        table.clone(),
-        crate::builtins::common::test_support::builtin_arguments(vec![Value::from(
-            sheet.to_string_lossy().into_owned(),
-        )]),
+        replacement,
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            Value::from(sheet.to_string_lossy().into_owned()),
+            Value::from("FileType"),
+            Value::from("spreadsheet"),
+            Value::from("writeVariableNames"),
+            Value::Bool(false),
+        ]),
     ))
     .unwrap();
+    assert_eq!(
+        count,
+        Value::Num(std::fs::metadata(&sheet).unwrap().len() as f64)
+    );
+    let updated = open_workbook_auto(&sheet)
+        .unwrap()
+        .worksheet_range("Sheet1")
+        .unwrap();
+    assert_eq!(
+        updated.get((0, 0)),
+        Some(&Data::String("new & updated".into()))
+    );
+    assert_eq!(updated.get((0, 1)), Some(&Data::String("Name".into())));
+    assert_eq!(updated.get((2, 0)), Some(&Data::Float(2.)));
+    assert_eq!(updated.get((2, 1)), Some(&Data::String("item-b".into())));
+    write(&sheet, &["FileType", "spreadsheet"]).unwrap();
+    write_minimal_xlsx(&sheet);
+    let original = std::fs::read(&sheet).unwrap();
+    write(&sheet, &["FileType", "spreadsheet"]).unwrap_err();
+    assert_eq!(std::fs::read(&sheet).unwrap(), original);
+    std::fs::write(&sheet, b"invalid workbook").unwrap();
+    write(&sheet, &[]).unwrap_err();
+    assert_eq!(std::fs::read(&sheet).unwrap(), b"invalid workbook");
+    std::fs::remove_file(&sheet).unwrap();
+    write(&sheet, &["Delimiter", "tab"]).unwrap_err();
+    assert!(!sheet.exists());
+    write(&path.with_extension(""), &["FileType", "spreadsheet"]).unwrap();
+    write(&sheet, &["FileType", "text"]).unwrap_err();
     let range = open_workbook_auto(&sheet)
         .unwrap()
         .worksheet_range("Sheet1")
@@ -5989,13 +6242,20 @@ fn table_selector_objects_filter_rows_and_variables() {
     )
     .unwrap();
     let tt = block_on(timetable_builtin(vec![
-        datetime_row_times,
+        datetime_row_times.clone(),
         Value::Tensor(Tensor::new(vec![10.0, 20.0, 30.0], vec![3, 1]).unwrap()),
+        Value::from("DimensionNames"),
+        cellstr_value(&["Date", "Measurements"], [1, 2]),
         Value::from("VariableNames"),
         Value::Cell(CellArray::new(vec![Value::from("X")], 1, 1).unwrap()),
     ]))
     .unwrap();
     let tt_obj = object(tt);
+    assert_eq!(timetable_row_dimension_name(&tt_obj).unwrap(), "Date");
+    assert_eq!(
+        table_member_get(&tt_obj, &Value::from("Date")).unwrap(),
+        datetime_row_times
+    );
     let selected = object(
         table_paren_get(
             &tt_obj,
@@ -6346,6 +6606,90 @@ fn categorical_categories_and_dictionary_lookup_have_semantics() {
         other => panic!("expected categorical codes, got {other:?}"),
     }
 
+    use super::builtins::{
+        addcats_builtin, categorical_isundefined, countcats_builtin, mergecats_builtin,
+        removecats_builtin, renamecats_builtin, reordercats_builtin,
+    };
+    use crate::builtins::common::test_support::builtin_arguments as args;
+    let input = Value::Object(cat);
+    assert!(block_on(addcats_builtin(
+        None,
+        input.clone(),
+        args(vec![Value::from("mid")])
+    ))
+    .is_err());
+    let added = block_on(addcats_builtin(
+        None,
+        input.clone(),
+        args(vec![
+            Value::from("mid"),
+            Value::from("Before"),
+            Value::from("b"),
+        ]),
+    ))
+    .unwrap();
+    let counts = block_on(countcats_builtin(None, added.value().clone(), args(vec![]))).unwrap();
+    let Value::Tensor(t) = counts.value() else {
+        panic!("expected counts")
+    };
+    assert_eq!(t.shape(), &[3, 1]);
+    assert_eq!(t.materialize_f64(), vec![1.0, 0.0, 1.0]);
+    // {'a','b'} holds character vectors. A cell of string scalars fails
+    // input validation before the ordinal adjacency check.
+    let pair = cellstr_value(&["a", "b"], [1, 2]);
+    assert!(block_on(mergecats_builtin(
+        None,
+        added.value().clone(),
+        args(vec![pair.clone()])
+    ))
+    .err()
+    .expect("nonadjacent ordinal levels")
+    .message()
+    .contains("ordinal categories must be consecutive"));
+    let reordered = block_on(reordercats_builtin(
+        None,
+        added.value().clone(),
+        args(vec![Value::Tensor(
+            Tensor::new(vec![3., 1., 2.], vec![1, 3]).unwrap(),
+        )]),
+    ))
+    .unwrap();
+    let merged = block_on(mergecats_builtin(
+        None,
+        reordered.value().clone(),
+        args(vec![pair, Value::from("together")]),
+    ))
+    .unwrap();
+    let renamed = block_on(renamecats_builtin(
+        None,
+        merged.value().clone(),
+        args(vec![Value::from("together"), Value::from("both")]),
+    ))
+    .unwrap();
+    let removed = block_on(removecats_builtin(
+        None,
+        renamed.value().clone(),
+        args(vec![]),
+    ))
+    .unwrap();
+    let Value::Object(result) = removed.value() else {
+        panic!("expected categorical")
+    };
+    assert_eq!(
+        super::containers::categorical_categories(result).unwrap(),
+        vec!["both"]
+    );
+    assert_eq!(result.property("Ordinal"), Some(&Value::Bool(true)));
+    assert_eq!(
+        result.property("Protected"),
+        object(input).property("Protected")
+    );
+    let mask = block_on(categorical_isundefined(None, removed.value().clone())).unwrap();
+    let Value::LogicalArray(undefined) = mask.value() else {
+        panic!("expected mask")
+    };
+    assert_eq!(undefined.data, vec![0, 0, 1]);
+
     let dictionary = block_on(dictionary_builtin(
         None,
         crate::builtins::common::test_support::builtin_arguments(vec![
@@ -6389,4 +6733,203 @@ fn uitable_data_property_preserves_wide_integer_class_and_values() {
         Some(&IntegerStorage::U64(vec![9_007_199_254_740_993, u64::MAX]))
     );
     assert_eq!(stored.shape(), &[1, 2]);
+}
+
+#[test]
+fn reshape_keeps_indicator_order_and_reduces_duplicate_groups() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let col = |values: &[f64]| {
+        Value::Tensor(Tensor::new(values.to_vec(), vec![values.len(), 1]).unwrap())
+    };
+    let source = table_from_columns(
+        vec!["ID".into(), "Z".into(), "A".into()],
+        vec![col(&[2., 1., 2.]), col(&[1., 2., 3.]), col(&[4., 5., 6.])],
+    )
+    .unwrap();
+    for nested in [false, true] {
+        let merged = block_on(super::builtins::mergevars_builtin(
+            None,
+            source.clone(),
+            cellstr_value(&["Z", "A"], [1, 2]),
+            builtin_arguments(vec![
+                "MergeAsTable".into(),
+                Value::Bool(nested),
+                "NewVariableName".into(),
+                "Pair".into(),
+            ]),
+        ))
+        .unwrap();
+        let options = if nested {
+            vec![]
+        } else {
+            vec![
+                "Pair".into(),
+                "NewVariableNames".into(),
+                cellstr_value(&["Z", "A"], [1, 2]),
+            ]
+        };
+        let restored = object(
+            block_on(super::builtins::splitvars_builtin(
+                None,
+                merged,
+                builtin_arguments(options),
+            ))
+            .unwrap(),
+        );
+        assert_eq!(
+            table_variable_names_from_object(&restored).unwrap(),
+            vec!["ID", "Z", "A"]
+        );
+        for name in ["ID", "Z", "A"] {
+            let key = Value::from(name);
+            assert_eq!(
+                table_member_get(&restored, &key).unwrap(),
+                table_member_get(&object(source.clone()), &key).unwrap()
+            );
+        }
+    }
+    let stack = |names: &[&str]| {
+        block_on(super::builtins::stack_builtin(
+            None,
+            source.clone(),
+            cellstr_value(names, [1, names.len()]),
+            builtin_arguments(vec![
+                "NewDataVariableName".into(),
+                "Measure".into(),
+                "IndexVariableName".into(),
+                "Which".into(),
+            ]),
+        ))
+    };
+    assert!(stack(&["Z", "Z"]).is_err());
+    let long = object(stack(&["Z", "A"]).unwrap());
+    let field =
+        |table: &ObjectInstance, name: &str| table_member_get(table, &Value::from(name)).unwrap();
+    assert_eq!(field(&long, "Measure"), col(&[1., 4., 2., 5., 3., 6.]));
+    let wide = object(
+        block_on(super::builtins::unstack_builtin(
+            None,
+            Value::Object(long),
+            "Measure".into(),
+            "Which".into(),
+            builtin_arguments(vec![]),
+        ))
+        .unwrap(),
+    );
+    assert_eq!(
+        table_variable_names_from_object(&wide).unwrap(),
+        vec!["ID", "Z", "A"]
+    );
+    assert_eq!(field(&wide, "ID"), col(&[1., 2.]));
+    assert_eq!(field(&wide, "Z"), col(&[2., 4.]));
+    assert_eq!(field(&wide, "A"), col(&[5., 10.]));
+}
+
+#[test]
+fn table_callbacks_preserve_group_order_and_check_output_contracts() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let col = |values: &[f64]| {
+        Value::Tensor(Tensor::new(values.to_vec(), vec![values.len(), 1]).unwrap())
+    };
+    let source = table_from_columns(
+        vec!["Key".into(), "X".into()],
+        vec![col(&[2., 1., 2., f64::NAN]), col(&[10., 20., 30., 40.])],
+    )
+    .unwrap();
+    let var = |name: &str, options| {
+        block_on(super::builtins::varfun_builtin(
+            None,
+            Value::FunctionHandle(name.into()),
+            source.clone(),
+            builtin_arguments(options),
+        ))
+    };
+    let grouped = object(var("sum", vec!["GroupingVariables".into(), "Key".into()]).unwrap());
+    for (name, values) in [
+        ("Key", [1., 2.]),
+        ("GroupCount", [1., 2.]),
+        ("sum_X", [20., 40.]),
+    ] {
+        assert_eq!(
+            table_member_get(&grouped, &Value::from(name)).unwrap(),
+            col(&values)
+        );
+    }
+    assert!(var("abs", vec!["OutputFormat".into(), "uniform".into()]).is_err());
+    let row = |options| {
+        block_on(super::builtins::rowfun_builtin(
+            None,
+            Value::FunctionHandle("plus".into()),
+            source.clone(),
+            builtin_arguments(options),
+        ))
+    };
+    let result = row(vec!["OutputFormat".into(), "uniform".into()]).unwrap();
+    let Value::Tensor(t) = result else {
+        panic!("expected numeric array")
+    };
+    assert_eq!(t.shape(), &[4, 1]);
+    assert_eq!(&t.as_f64_slice().unwrap()[..3], &[12., 21., 32.]);
+    assert!(t.as_f64_slice().unwrap()[3].is_nan());
+    assert!(row(vec![
+        "NumOutputs".into(),
+        Value::Num(2.),
+        "OutputVariableNames".into(),
+        "Total".into()
+    ])
+    .is_err());
+}
+
+#[test]
+fn time_alignment_preserves_union_gaps_and_duplicate_neighbor_order() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    let axis = array2timetable_duration_row_times;
+    let input = |name: &str, times: Vec<f64>, values: Vec<f64>| {
+        let n = values.len();
+        block_on(timetable_builtin(vec![
+            Value::Tensor(Tensor::new(values, vec![n, 1]).unwrap()),
+            "RowTimes".into(),
+            axis(times),
+            "VariableNames".into(),
+            cellstr_value(&[name], [1, 1]),
+        ]))
+        .unwrap()
+    };
+    let left = input("X", vec![0., 0., 2.], vec![2., 4., 8.]);
+    let right = input("Y", vec![1., 2.], vec![5., 9.]);
+    let union = object(
+        block_on(super::builtins::synchronize_builtin(
+            None,
+            left.clone(),
+            right,
+            builtin_arguments(vec![]),
+        ))
+        .unwrap(),
+    );
+    let numbers = |t: &ObjectInstance, key: &str| {
+        let Value::Tensor(v) = table_member_get(t, &Value::from(key)).unwrap() else {
+            panic!("expected tensor")
+        };
+        v.as_f64_slice().unwrap().to_vec()
+    };
+    assert_eq!(table_height(&union).unwrap(), 3);
+    let y = numbers(&union, "Y");
+    assert!(y[0].is_nan());
+    assert_eq!(y[1..], [5., 9.]);
+    let retime = |method: &str, times: Vec<f64>| {
+        block_on(super::builtins::retime_builtin(
+            None,
+            left.clone(),
+            axis(times),
+            builtin_arguments(vec![method.into()]),
+        ))
+    };
+    for (method, expected) in [("previous", [4., 4., 8.]), ("next", [2., 8., 8.])] {
+        let table = object(retime(method, vec![0., 1., 2.]).unwrap());
+        assert_eq!(numbers(&table, "X"), expected);
+    }
+    assert!(retime("linear", vec![0., 1.]).is_err());
+    assert!(retime("sum", vec![2., 1.]).is_err());
+    let counts = object(retime("count", vec![0., 1., 2.]).unwrap());
+    assert_eq!(numbers(&counts, "X"), [2., 0., 1.]);
 }

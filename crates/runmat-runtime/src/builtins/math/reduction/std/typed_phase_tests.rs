@@ -238,6 +238,7 @@ impl AccelProvider for StdOwner {
 
 fn all_axes() -> ParsedArguments {
     ParsedArguments {
+        weights: None,
         axes: StdAxes::All,
         normalization: StdNormalization::Sample,
         nan_mode: ReductionNaN::Include,
@@ -532,6 +533,7 @@ fn f32_nd_and_empty_std_results_preserve_reduced_shape_and_options() {
         );
         let _selected = ThreadProviderGuard::set(Some(provider));
         let args = ParsedArguments {
+            weights: None,
             axes,
             normalization,
             nan_mode,

@@ -265,3 +265,21 @@ pub(super) const HOLIDAYS: BuiltinDocumentation = BuiltinDocumentation {
     evidence: BuiltinDocumentationEvidence { implementation: &[SOURCE], verification: TESTS, notes: &["The no-argument result depends on the local clock. The historical market dataset is incomplete."] },
     introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
+
+pub(super) const BUSDATE: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("busdate"), slug: Some("busdate"),
+    summary: "Find the next or previous business day.",
+    description: "Use 1 or 'follow' for the next business day and -1 or 'previous' for the preceding day. 'modifiedfollow' and 'modifiedprevious' reverse direction if the search crosses a month boundary. Pass NaT to exclude no holidays.",
+    keywords: &["busdate", "business day", "weekend", "holiday", "datetime"],
+    related: &["isbusday", "busdays", "holidays"],
+    examples: &[BuiltinExample {
+        id: "holiday", title: "Skip the Fourth of July",
+        program: "d = busdate('3-Jul-2001',1);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(d==731037);" },
+    }],
+    links: &[BuiltinDocumentationLink { label: "MATLAB busdate reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/finance/busdate.html") }, SOURCE],
+    ..ISBUSDAY
+};

@@ -344,7 +344,18 @@ pub(crate) fn infer_rvalue_outputs(
         append_inference_diagnostics(&inference.diagnostics, span, "fact-inference", diagnostics);
         return vec![inference.fact];
     };
-    let mut selection = runmat_types::OutputSelection::new(call.requested_outputs);
+    // Lowering emits the anonymous body twice, once for statement calls
+    // and once for varargout forwarding. The synthetic statement branch
+    // alone cannot prove a zero-output call at the callback's use site.
+    let requested = if state.forwards_anonymous_outputs
+        && targets.is_none()
+        && call.requested_outputs.known_count() == Some(0)
+    {
+        runmat_types::RequestedOutputCount::CurrentFunctionNargout
+    } else {
+        call.requested_outputs
+    };
+    let mut selection = runmat_types::OutputSelection::new(requested);
     if let Some(targets) = targets {
         for (index, target) in targets.targets.iter().enumerate() {
             if matches!(target, MirOutputTarget::Discard) {

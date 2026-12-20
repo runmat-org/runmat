@@ -1,8 +1,9 @@
+use super::declarations::DatetimeEncoding;
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, DimensionFact, DynamicReason, LiteralValue, ObjectFact,
-    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, DynamicReason, LiteralValue, ObjectFact, ResidencyFact, ShapeFact,
+    StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -22,136 +23,16 @@ fn datetime(shape: ShapeFact) -> ValueFact {
     value
 }
 
-fn date_vector_shape(input: &ValueFact) -> Option<ShapeFact> {
-    let dims = input.shape.known_dims()?;
-    if dims.len() != 2 || !matches!(dims[1], Some(3 | 6)) {
-        return None;
-    }
-    Some(ShapeFact::Shaped {
-        dims: vec![
-            dims[0].map_or(DimensionFact::Unknown, DimensionFact::Known),
-            DimensionFact::Known(1),
-        ],
-    })
-}
-
-fn single_input_shape(input: &ValueFact) -> ShapeFact {
-    match &input.kind {
-        ValueKindFact::Object(object)
-            if object.runtime_class.as_ref() == Some(&runmat_types::standard::DATETIME.owned()) =>
-        {
-            input.shape.clone()
-        }
-        ValueKindFact::String => input.shape.clone(),
-        ValueKindFact::Cell(_) => input.shape.clone(),
-        ValueKindFact::Character => input
-            .shape
-            .known_dims()
-            .and_then(|dims| dims.first().copied().flatten())
-            .map(|rows| ShapeFact::Shaped {
-                dims: vec![DimensionFact::Known(rows), DimensionFact::Known(1)],
-            })
-            .unwrap_or(ShapeFact::Unknown),
-        ValueKindFact::Numeric(_) | ValueKindFact::Logical => {
-            if let Some(vector) = date_vector_shape(input) {
-                vector
-            } else if input
-                .shape
-                .known_dims()
-                .is_some_and(|dims| dims.len() == 2 && dims[1].is_none())
-            {
-                // A runtime second dimension of three or six changes the
-                // result from a serial-shaped array into one date per row.
-                ShapeFact::Unknown
-            } else {
-                input.shape.clone()
-            }
-        }
-        _ => ShapeFact::Unknown,
-    }
-}
-
-fn possible_character_vector(value: &ValueFact) -> bool {
-    if !matches!(
-        value.kind,
-        ValueKindFact::Unknown | ValueKindFact::Character
-    ) {
-        return false;
-    }
-    value.shape.known_dims().is_none_or(|dims| {
-        dims.first().copied().flatten().is_none_or(|rows| rows == 1)
-            && dims
-                .iter()
-                .skip(2)
-                .all(|dim| dim.is_none_or(|size| size == 1))
-    })
-}
-
-fn possible_cellstr(value: &ValueFact) -> bool {
-    let ValueKindFact::Cell(cell) = &value.kind else {
-        return false;
-    };
-    possible_character_vector(&cell.element) && cell.elements.iter().all(possible_character_vector)
-}
-
-fn component_shape(arguments: &[ValueFact]) -> (ShapeFact, bool) {
-    let mut result: Option<&ShapeFact> = None;
-    let mut mismatch = false;
-    let mut uncertain = false;
-    for argument in arguments {
-        if argument.shape.element_count() == Some(1) {
-            continue;
-        }
-        if argument.shape.element_count().is_none() {
-            uncertain = true;
-        }
-        if let Some(current) = result {
-            if argument
-                .shape
-                .known_dims()
-                .is_some_and(|dims| dims.iter().all(Option::is_some))
-                && current
-                    .known_dims()
-                    .is_some_and(|dims| dims.iter().all(Option::is_some))
-                && !argument.shape.is_proven_equivalent(current)
-            {
-                mismatch = true;
-            }
-        } else {
-            result = Some(&argument.shape);
-        }
-    }
-    (
-        if uncertain {
-            ShapeFact::Unknown
-        } else {
-            result.cloned().unwrap_or(ShapeFact::Scalar)
-        },
-        mismatch,
-    )
-}
-
-fn possible_scalar_text(value: &ValueFact) -> bool {
-    match &value.kind {
-        ValueKindFact::Unknown => true,
-        ValueKindFact::String => {
-            value.shape.element_count() != Some(0)
-                && value.shape.element_count().is_none_or(|count| count == 1)
-        }
-        ValueKindFact::Character => value
-            .shape
-            .known_dims()
-            .is_none_or(|dims| dims.first().copied().flatten().is_none_or(|rows| rows == 1)),
-        _ => false,
-    }
-}
+mod shapes;
+use shapes::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let mut positional_end = request.arguments.len();
     let mut explicit_conversion = false;
-    let mut serial_conversion = false;
-    let mut posix_conversion = false;
+    let mut encoding = None;
+    let mut epoch_seen = false;
+    let mut ticks_seen = false;
     let mut timezone_seen = false;
     let mut timezone_literal = None;
     let mut input_format = false;
@@ -169,7 +50,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         };
         if !matches!(
             option.trim(),
-            "format" | "inputformat" | "convertfrom" | "timezone"
+            "format" | "inputformat" | "convertfrom" | "timezone" | "epoch" | "tickspersecond"
         ) {
             diagnostics.push(argument_error(
                 "RM-DATETIME-OPTION-NAME",
@@ -180,7 +61,46 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             break;
         }
         let value_index = positional_end - 1;
-        if !possible_scalar_text(&request.arguments[value_index]) {
+        if matches!(option.trim(), "epoch" | "tickspersecond") {
+            let ticks = option.trim() == "tickspersecond";
+            let seen = if ticks {
+                &mut ticks_seen
+            } else {
+                &mut epoch_seen
+            };
+            if std::mem::replace(seen, true) {
+                diagnostics.push(argument_error(
+                    "RM-DATETIME-DUPLICATE-OPTION",
+                    format!("duplicate {option}"),
+                    positional_end - 2,
+                ));
+            }
+            let input = &request.arguments[value_index];
+            let valid = match &input.kind {
+                ValueKindFact::Unknown => true,
+                ValueKindFact::Numeric(n) => {
+                    ticks
+                        && n.domain == runmat_types::NumericDomain::Real
+                        && input.shape.element_count().is_none_or(|n| n == 1)
+                }
+                ValueKindFact::Object(obj) => {
+                    !ticks
+                        && obj
+                            .runtime_class
+                            .as_ref()
+                            .is_none_or(|class| class == &runmat_types::standard::DATETIME.owned())
+                        && input.shape.element_count().is_none_or(|n| n == 1)
+                }
+                _ => !ticks && possible_scalar_text(input),
+            };
+            if !valid {
+                diagnostics.push(argument_error(
+                    "RM-DATETIME-OPTION-VALUE",
+                    format!("invalid {option} value"),
+                    value_index,
+                ));
+            }
+        } else if !possible_scalar_text(&request.arguments[value_index]) {
             diagnostics.push(argument_error(
                 "RM-DATETIME-OPTION-VALUE",
                 format!("{option} requires a text scalar"),
@@ -197,12 +117,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             explicit_conversion = true;
             if let Some(value) = request.literals.literal_string_at(value_index) {
-                serial_conversion = value == "datenum";
-                posix_conversion = value == "posixtime";
-                if !matches!(value.as_str(), "datenum" | "posixtime") {
+                encoding = DatetimeEncoding::parse(&value);
+                if encoding.is_none() {
                     diagnostics.push(argument_error(
                         "RM-DATETIME-CONVERSION",
-                        "ConvertFrom supports 'datenum' and POSIX time with an explicit TimeZone",
+                        "unsupported datetime conversion",
                         value_index,
                     ));
                 }
@@ -276,10 +195,20 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         .numeric()
                         .is_some_and(|number| number.domain == runmat_types::NumericDomain::Real))
         });
-    if posix_conversion && (!timezone_seen || supported_zone == Some(false)) {
+    let instant = encoding.is_some_and(DatetimeEncoding::uses_instant);
+    if (epoch_seen || ticks_seen)
+        && (!explicit_conversion || encoding.is_some_and(|enc| enc != DatetimeEncoding::Epoch))
+    {
+        diagnostics.push(argument_error(
+            "RM-DATETIME-CONVERSION",
+            "Epoch and TicksPerSecond require ConvertFrom='epochtime'",
+            0,
+        ));
+    }
+    if instant && timezone_literal != Some("") && supported_zone == Some(false) {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
-            "POSIX time requires UTC, a fixed offset, or a bundled IANA TimeZone name",
+            "unsupported time zone for this instant",
             0,
         ));
     } else if !explicit_conversion
@@ -330,7 +259,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         } else {
             let admitted = match &positional[0].kind {
                 ValueKindFact::Unknown => true,
-                ValueKindFact::Logical => !posix_conversion,
+                ValueKindFact::Logical => {
+                    encoding.is_none_or(|enc| enc == DatetimeEncoding::Datenum)
+                }
                 ValueKindFact::Numeric(number) => {
                     number.domain == runmat_types::NumericDomain::Real
                 }
@@ -343,7 +274,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     0,
                 ));
             }
-            if posix_conversion && positional[0].shape.rank() == Some(0) {
+            if instant && positional[0].shape.rank() == Some(0) {
                 ShapeFact::Scalar
             } else {
                 positional[0].shape.clone()
@@ -430,7 +361,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                             && matches!(input.storage, StorageFact::Dense | StorageFact::Scalar)
                             && matches!(input.numeric(), Some(number) if number.domain == NumericDomain::Real)
                             && input.shape.element_count() == Some(1)))
-                || (posix_conversion
+                || (instant
                     && matches!(positional, [input]
                         if input.residency == ResidencyFact::Host
                             && input.certainty == runmat_types::CertaintyFact::Proven
@@ -448,8 +379,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     NumericClass::UInt32,
                 ),
             ]
-        } else if serial_conversion
-            || (!explicit_conversion && (!timezone_seen || timezone_literal == Some("")))
+        } else if (!explicit_conversion || encoding.is_some())
+            && (!timezone_seen || timezone_literal == Some(""))
         {
             &[(standard::DATETIME_SERIAL_PROPERTY, NumericClass::Double)]
         } else {

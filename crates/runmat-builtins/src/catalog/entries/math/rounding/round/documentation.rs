@@ -10,7 +10,9 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Forms and behavior",
         paragraphs: &[
+            "For a duration array, `round(t)` rounds to seconds. Pass `seconds`, `minutes`, `hours`, `days`, or `years` as the second argument to choose the unit. A year represents 365.2425 elapsed days. The result retains the input format and dimensions.",
             "`round(X)` rounds floating values to the nearest integer-valued result, with exact halfway cases rounded away from zero. `round(X, N)` rounds to `N` decimal places; negative `N` selects positions to the left of the decimal point. `round(X, N, \"significant\")` retains `N` significant digits and requires positive `N`.",
+            "Use `TieBreaker` to choose between equally close results. The default `fromzero` picks the larger magnitude. Use `tozero` for the smaller magnitude, `even` or `odd` for the last retained digit, and `plusinf` or `minusinf` for the greater or lesser value. For example, `round([-2.5 1.5],TieBreaker=\"even\")` returns `[-2 2]`. Directed ties on GPU inputs use host rounding and restore device storage.",
             "Double and single inputs retain their class and shape. Complex floating values are rounded component by component. `NaN`, positive infinity, and negative infinity propagate unchanged. Logical and character inputs produce double values; characters use their Unicode code points.",
             "All eight real fixed-width integer classes are already integral, so `round(integer_X)` is an exact identity that retains class, shape, bits, and supported residency. Multi-input forms reject integer `X`. In RunMat compatibility mode, a typed-integer `N` is decoded exactly and range-checked without conversion through binary64.",
         ],

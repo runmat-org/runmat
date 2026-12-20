@@ -275,6 +275,24 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
         let serial = parse_datenum_text_borrowed(text, Some(&runtime)).unwrap();
         assert_eq!(serial, serial_for_date(year, month, 1));
     }
+    let zones = futures::executor::block_on(parts::timezones_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![Value::from("Australia")]),
+    ))
+    .unwrap();
+    let Value::Object(table) = zones else {
+        panic!("expected a time zone table")
+    };
+    assert_eq!(
+        crate::builtins::table::table_variable_names_from_object(&table).unwrap(),
+        ["Name", "Area", "UTCOffset", "DSTOffset"]
+    );
+    assert!(crate::builtins::table::table_height(&table).unwrap() > 0);
+    assert!(futures::executor::block_on(parts::timezones_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![Value::from("notAnArea")])
+    ))
+    .is_err());
     let iso = "yyyy-MM-dd'T'HH:mm:ssXXX";
     let local = construct(Value::from("now"), "local", iso).unwrap();
     let displayed = datetime_display_text(&local).unwrap().unwrap();
@@ -747,6 +765,91 @@ fn datetime_typed_integer_components_and_serials_cross_double_boundary_exactly()
             .materialize_f64(),
         vec![serial.floor()]
     );
+    for (kind, rate, year) in [("posixtime", 1.0, 1970), ("epochtime", 1e9, 2000)] {
+        let mut args = vec![
+            Value::Tensor(
+                Tensor::new(vec![-43200.0 * rate, 0.0, 86400.0 * rate], vec![1, 3]).unwrap(),
+            ),
+            Value::from("ConvertFrom"),
+            Value::from(kind),
+        ];
+        if kind == "epochtime" {
+            args.extend([
+                Value::from("TicksPerSecond"),
+                Value::Num(rate),
+                Value::from("Epoch"),
+                Value::from("2000-01-01"),
+            ]);
+        }
+        let dates = serials_from_datetime_value(&run_datetime(args)).unwrap();
+        let start = serial_for_date(year, 1, 1);
+        assert_eq!(dates.shape(), &[1, 3]);
+        assert_eq!(
+            dates.materialize_f64(),
+            vec![start - 0.5, start, start + 1.0]
+        );
+    }
+    for (kind, number, expected) in [
+        ("excel", 59.0, serial_for_date(1900, 2, 28)),
+        ("excel", 61.5, serial_for_date(1900, 3, 1) + 0.5),
+        ("excel1904", 24107.0, serial_for_date(1970, 1, 1)),
+        ("yyyymmdd", 20240229.0, serial_for_date(2024, 2, 29)),
+        ("juliandate", 2440587.5, serial_for_date(1970, 1, 1)),
+        ("modifiedjuliandate", 40587.0, serial_for_date(1970, 1, 1)),
+    ] {
+        let value = run_datetime(vec![
+            Value::Num(number),
+            Value::from("ConvertFrom"),
+            Value::from(kind),
+        ]);
+        assert_eq!(
+            serials_from_datetime_value(&value)
+                .unwrap()
+                .materialize_f64(),
+            vec![expected],
+            "{kind}"
+        );
+    }
+    let Value::Object(object) = run_datetime(vec![
+        integer_tensor(
+            runmat_value::IntegerStorage::U64(vec![116444735999999999, 116444736000000001]),
+            vec![2, 1],
+        ),
+        Value::from("ConvertFrom"),
+        Value::from("ntfs"),
+        Value::from("TimeZone"),
+        Value::from("UTC"),
+    ]) else {
+        panic!("expected datetime")
+    };
+    let instants = runmat_value::zoned_datetime::ZonedArray::from_object(&object)
+        .unwrap()
+        .unwrap();
+    assert_eq!(instants.at(0).unwrap().unwrap().parts(), (-1, 999999900));
+    assert_eq!(instants.at(1).unwrap().unwrap().parts(), (0, 100));
+    for arguments in [
+        vec![
+            Value::Num(20230229.0),
+            Value::from("ConvertFrom"),
+            Value::from("yyyymmdd"),
+        ],
+        vec![
+            Value::Num(0.0),
+            Value::from("ConvertFrom"),
+            Value::from("epochtime"),
+            Value::from("TicksPerSecond"),
+            Value::Num(1.5),
+        ],
+        vec![
+            Value::Num(0.0),
+            Value::from("ConvertFrom"),
+            Value::from("posixtime"),
+            Value::from("Epoch"),
+            Value::from("2000-01-01"),
+        ],
+    ] {
+        assert!(futures::executor::block_on(datetime_builtin(arguments)).is_err());
+    }
 }
 
 #[test]
@@ -826,7 +929,7 @@ fn datetime_invalid_options_precede_resident_provider_access() {
             vec![
                 resident.clone(),
                 Value::from("ConvertFrom"),
-                Value::from("posixtime"),
+                Value::from("unknown-epoch"),
             ],
             "unsupported ConvertFrom",
         ),
@@ -1641,6 +1744,91 @@ fn dateshift_capability_separates_public_form_from_typed_coverage_evidence() {
 
 #[test]
 fn datetime_date_vectors_normalize_and_day_supports_modern_and_legacy_forms() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use futures::executor::block_on;
+    let leap = run_datetime(vec![
+        Value::Num(2024.),
+        Value::Num(2.),
+        Value::Num(29.),
+        Value::Num(3.),
+        Value::Num(4.),
+        Value::Num(5.),
+    ]);
+    assert_eq!(
+        block_on(parts::posixtime_builtin(None, leap.clone())).unwrap(),
+        Value::Num(1709175845.)
+    );
+    assert_eq!(
+        block_on(parts::quarter_builtin(None, leap.clone())).unwrap(),
+        Value::Num(1.)
+    );
+    assert_eq!(
+        block_on(parts::isweekend_builtin(None, leap.clone())).unwrap(),
+        Value::Bool(false)
+    );
+    {
+        let _outputs = crate::output_count::push_output_count(Some(3)).unwrap();
+        assert_eq!(
+            block_on(parts::ymd_builtin(None, leap.clone())).unwrap(),
+            Value::output_list(vec![Value::Num(2024.), Value::Num(2.), Value::Num(29.)])
+        );
+        assert_eq!(
+            block_on(parts::hms_builtin(None, leap)).unwrap(),
+            Value::output_list(vec![Value::Num(3.), Value::Num(4.), Value::Num(5.)])
+        );
+    }
+    let sunday = run_datetime(vec![Value::Num(2021.), Value::Num(1.), Value::Num(3.)]);
+    assert_eq!(
+        block_on(parts::isweekend_builtin(None, sunday.clone())).unwrap(),
+        Value::Bool(true)
+    );
+    for (kind, number) in [
+        ("weekofyear", 2.),
+        ("iso-weekofyear", 53.),
+        ("iso-weekofmonth", 5.),
+    ] {
+        assert_eq!(
+            block_on(parts::week_builtin(
+                None,
+                sunday.clone(),
+                builtin_arguments(vec![Value::from(kind)])
+            ))
+            .unwrap(),
+            Value::Num(number)
+        );
+    }
+    assert!(block_on(parts::week_builtin(
+        None,
+        sunday,
+        builtin_arguments(vec![Value::from("invalid")])
+    ))
+    .is_err());
+    for (month, day, hour, elapsed) in [(3., 10., 3., 2.5), (11., 3., 2., 3.5)] {
+        let t = run_datetime(vec![
+            Value::Num(2024.),
+            Value::Num(month),
+            Value::Num(day),
+            Value::Num(hour),
+            Value::Num(30.),
+            Value::Num(0.),
+            Value::from("TimeZone"),
+            Value::from("America/New_York"),
+        ]);
+        assert_eq!(
+            block_on(parts::isdst_builtin(None, t.clone())).unwrap(),
+            Value::Bool(month == 3.)
+        );
+        let delta = block_on(parts::tzoffset_builtin(None, t.clone())).unwrap();
+        let duration = block_on(parts::timeofday_builtin(None, t)).unwrap();
+        let in_hours =
+            |v: &Value| match crate::builtins::duration::duration_host_component(v).unwrap() {
+                Value::Num(n) => *n * 24.,
+                Value::Tensor(t) => t.as_f64_slice().unwrap()[0] * 24.,
+                _ => panic!("expected duration days"),
+            };
+        assert_eq!(in_hours(&delta), if month == 3. { -4. } else { -5. });
+        assert!((in_hours(&duration) - elapsed).abs() < 1e-9);
+    }
     let datetime = run_datetime(vec![integer_tensor(
         runmat_value::IntegerStorage::I64(vec![2024, 13, 1]),
         vec![1, 3],
@@ -2283,13 +2471,64 @@ fn calendar_duration_helpers_and_datetime_arithmetic_work() {
     ]);
     let shifted = futures::executor::block_on(datetime_plus(
         None,
-        crate::builtins::common::test_support::builtin_arguments(vec![jan31, one_month]),
+        crate::builtins::common::test_support::builtin_arguments(vec![jan31.clone(), one_month]),
     ))
     .expect("plus");
     let rendered = datetime_string_array(&shifted)
         .expect("string array")
         .expect("datetime strings");
     assert_eq!(rendered.data(), vec!["2024-02-29".to_string()]);
+
+    let end = run_datetime(vec![
+        Value::from("2024-03-31"),
+        Value::from("Format"),
+        Value::from("yyyy-MM-dd"),
+    ]);
+    let opts = crate::builtins::common::test_support::builtin_arguments;
+    let step = futures::executor::block_on(super::parts::between_builtin(
+        None,
+        shifted.clone(),
+        end,
+        opts(vec![
+            Value::from("months"),
+            Value::from("ArithmeticMethod"),
+            Value::from("endofmonth"),
+        ]),
+    ))
+    .unwrap();
+    let restored =
+        futures::executor::block_on(datetime_plus(None, opts(vec![shifted.clone(), step])))
+            .unwrap();
+    assert_eq!(
+        datetime_string_array(&restored).unwrap().unwrap().data(),
+        vec!["2024-03-31".to_string()]
+    );
+    let reversed = futures::executor::block_on(super::parts::between_builtin(
+        None,
+        shifted,
+        jan31,
+        opts(vec![]),
+    ))
+    .unwrap();
+    let parts = Interval::read(&reversed).unwrap();
+    assert_eq!(parts.months.materialize_f64(), vec![0.0]);
+    assert_eq!(parts.days.materialize_f64(), vec![-29.0]);
+    let times = datetime_object_from_serials(
+        None,
+        vec![735000., 735002., 735004., 735011.],
+        vec![2, 2],
+        "yyyy-MM-dd",
+    )
+    .unwrap();
+    let delta = futures::executor::block_on(super::parts::caldiff_builtin(
+        None,
+        times,
+        opts(vec![Value::from("days"), Value::Num(2.)]),
+    ))
+    .unwrap();
+    let delta = Interval::read(&delta).unwrap();
+    assert_eq!(delta.days.shape(), &[2, 1]);
+    assert_eq!(delta.days.materialize_f64(), vec![4., 9.]);
 
     let duration = futures::executor::block_on(calendar_duration_builtin_source(
         None,
@@ -2316,6 +2555,38 @@ fn business_day_helpers_use_weekends_and_holidays() {
     let new_year = serial_for_date(2024, 1, 1);
     let friday = serial_for_date(2024, 1, 5);
     let saturday = serial_for_date(2024, 1, 6);
+    let business = |date, args| {
+        futures::executor::block_on(super::business_day_builtins::busdate_builtin(
+            None,
+            date,
+            crate::builtins::common::test_support::builtin_arguments(args),
+        ))
+    };
+    assert_eq!(
+        business(Value::from("3-Jul-2001"), vec![]).unwrap(),
+        Value::Num(731037.)
+    );
+    assert_eq!(
+        business(Value::Num(friday), vec![Value::Num(-1.)]).unwrap(),
+        Value::Num(friday - 1.)
+    );
+    assert_eq!(
+        business(
+            Value::Num(serial_for_date(2024, 5, 31)),
+            vec![Value::from("modifiedfollow")]
+        )
+        .unwrap(),
+        Value::Num(serial_for_date(2024, 5, 30))
+    );
+    assert_eq!(
+        business(
+            Value::Num(friday),
+            vec![Value::Num(1.), Value::Num(friday + 3.)]
+        )
+        .unwrap(),
+        Value::Num(friday + 4.)
+    );
+    assert!(business(Value::Num(friday), vec![Value::Num(0.)]).is_err());
     let mask = futures::executor::block_on(isbusday_builtin_source(
         Value::Tensor(Tensor::new(vec![new_year, friday, saturday], vec![1, 3]).unwrap()),
         Vec::new(),

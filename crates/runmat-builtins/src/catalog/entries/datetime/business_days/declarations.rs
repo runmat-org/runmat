@@ -46,6 +46,7 @@ pub const HOLIDAYS_EXTENSIONS: [BuiltinExtensionDescriptor; 4] = [
 ];
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &BUSDATE_CATALOG_ENTRY,
     &BUSDAYS_CATALOG_ENTRY,
     &DAYS252BUS_CATALOG_ENTRY,
     &DAYSDIF_CATALOG_ENTRY,
@@ -183,3 +184,37 @@ pub const LBUSDATE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     true,
     &BUSINESS_DAY_EXTENSIONS,
 );
+
+pub const BUSDATE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "busdate",
+    &contracts::BUSDATE_DESCRIPTOR,
+    documentation::BUSDATE,
+    inference::busdate,
+    true,
+    &BUSINESS_DAY_EXTENSIONS,
+);
+
+#[derive(Clone, Copy)]
+pub struct BusinessDayDirection {
+    pub step: i8,
+    pub modified: bool,
+}
+impl BusinessDayDirection {
+    pub fn named(value: &str) -> Option<Self> {
+        let (step, modified) = match value.to_ascii_lowercase().as_str() {
+            "follow" => (1, false),
+            "previous" => (-1, false),
+            "modifiedfollow" => (1, true),
+            "modifiedprevious" => (-1, true),
+            _ => return None,
+        };
+        Some(Self { step, modified })
+    }
+    pub fn numeric(value: f64) -> Option<Self> {
+        matches!(value, 1.0 | -1.0).then_some(Self {
+            step: value as i8,
+            modified: false,
+        })
+    }
+}

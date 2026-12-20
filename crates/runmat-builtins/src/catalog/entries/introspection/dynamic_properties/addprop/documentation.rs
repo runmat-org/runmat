@@ -2,12 +2,15 @@ use crate::*;
 pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("addprop"), slug: Some("addprop"),
-    summary: "Add a per-instance dynamic property to a dynamicprops handle object.",
+    summary: "Add a custom property to a table or timetable, or a dynamic property to a handle.",
     description: "`prop = addprop(obj,name)` creates a property on a live scalar handle object whose class inherits from dynamicprops and returns its matlab.metadata.DynamicProperty metadata handle.",
     keywords: &["addprop", "dynamicprops", "dynamic property", "handle", "matlab.metadata.DynamicProperty"],
     related: &["findprop", "matlab.metadata.DynamicProperty.delete", "getfield", "setfield"],
     sections: &[
-        BuiltinDocumentationSection { heading: "Admission and mutation", paragraphs: &[
+        BuiltinDocumentationSection {heading:"Custom table properties",paragraphs:&[
+            "T2 = addprop(T,names,types) creates empty properties in T2.Properties.CustomProperties. For each name, specify 'table' for a value describing the entire table or 'variable' for one element per variable. Use rmprop to remove custom properties."
+        ]},
+        BuiltinDocumentationSection { heading: "Dynamic handle properties", paragraphs: &[
             "The receiver must be a valid dynamicprops handle object. The name must be a nonempty identifier and must not duplicate a class-defined or existing per-instance property. Value objects, plain handle classes, structs, numeric values, and resident numeric handles are not admitted. No initial property value is accepted.",
             "The property is immediately readable and writable through dot syntax, getfield, and setfield. Values later assigned to it retain ordinary object-property ownership, including exact integer and resident payloads; addprop itself does not inspect, convert, or gather those payloads.",
             "The metadata handle exposes Name, DefiningClass, GetAccess, SetAccess, Dependent, Hidden, Transient, NonCopyable, AbortSet, SetObservable, GetObservable, and Description. Supported writable metadata fields update the target's dynamic definition; Name and DefiningClass are read-only.",

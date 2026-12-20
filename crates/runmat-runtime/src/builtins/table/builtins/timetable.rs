@@ -94,6 +94,9 @@ pub(crate) async fn timetable_builtin(
         (names, variables, options.table.row_names, height)
     };
 
+    if let Some(dimensions) = options.dimension_names.as_deref() {
+        validate_timetable_names("timetable", &names, Some(dimensions))?;
+    }
     let generated_row_times = if explicit_row_times.is_none()
         && (options.sample_rate.is_some() || options.time_step.is_some())
     {
@@ -156,6 +159,9 @@ pub(crate) async fn timetable_builtin(
             .then(|| input_argument_name(0, args.len()))
             .flatten();
         set_timetable_row_times(runtime.as_ref(), object, row_times.cloned(), row_dimension)?;
+        if let Some(dimensions) = options.dimension_names {
+            set_table_dimension_names(runtime.as_ref(), object, dimensions, "timetable")?;
+        }
     }
     Ok(value)
 }
@@ -191,7 +197,11 @@ pub(crate) async fn array2timetable_builtin(
         .variable_names
         .clone()
         .unwrap_or_else(|| generated_variable_names(columns.len()));
-    validate_array2timetable_names(&names, options.dimension_names.as_deref())?;
+    validate_timetable_names(
+        "array2timetable",
+        &names,
+        options.dimension_names.as_deref(),
+    )?;
     let row_times = array2timetable_row_times(&options, height)?;
     let mut out = table_from_retained_columns_with_class_and_height(
         runtime.as_ref(),
@@ -359,7 +369,7 @@ pub(crate) async fn timetable2table_builtin(
 ) -> BuiltinResult<Value> {
     if rest.chunks_exact(2).any(|pair| {
         scalar_text(&pair[0], "timetable2table option").is_ok_and(|name| {
-            name.eq_ignore_ascii_case("ConvertRowTimes")
+            runmat_builtins::resolve_option_name(&name, &[("ConvertRowTimes", ())]).is_ok()
                 && crate::builtins::common::validation::value_contains_native_integer_class(
                     &pair[1],
                 )
@@ -433,7 +443,7 @@ fn parse_timetable2table_convert_row_times(
         ));
     }
     let name = scalar_text(&args[0], "timetable2table option")?;
-    if !name.eq_ignore_ascii_case("ConvertRowTimes") {
+    if runmat_builtins::resolve_option_name(&name, &[("ConvertRowTimes", ())]).is_err() {
         return Err(invalid_argument(format!(
             "timetable2table: unsupported option '{name}'"
         )));

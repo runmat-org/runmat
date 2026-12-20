@@ -30,6 +30,7 @@ pub(super) async fn evaluate(
     value: &Value,
     target: &Value,
     options: controls::Options<'_>,
+    missing: bool,
 ) -> BuiltinResult<RootedValue> {
     let owner = HostAllocationReceipt::capture_owner(runtime)
         .map_err(|cause| allocation(runtime, cause))?;
@@ -52,6 +53,16 @@ pub(super) async fn evaluate(
     let calendar = object.is_class(standard::CALENDAR_DURATION);
     let fields: &[&str] = if datetime {
         &[runmat_builtins::DATETIME_SERIAL_PROPERTY]
+    } else if calendar
+        && object
+            .property(runmat_builtins::CALENDAR_SECONDS_PROPERTY)
+            .is_some()
+    {
+        &[
+            runmat_builtins::CALENDAR_MONTHS_PROPERTY,
+            runmat_builtins::CALENDAR_DAYS_PROPERTY,
+            runmat_builtins::CALENDAR_SECONDS_PROPERTY,
+        ]
     } else if calendar {
         &[
             runmat_builtins::CALENDAR_MONTHS_PROPERTY,
@@ -76,22 +87,38 @@ pub(super) async fn evaluate(
             ))
         }
     };
+    if let Some(fill) = custom {
+        if calendar
+            && fields.len() == 2
+            && fill
+                .property(runmat_builtins::CALENDAR_SECONDS_PROPERTY)
+                .is_some()
+        {
+            return Err(invalid("elapsed FillValue requires an elapsed component"));
+        }
+    }
     let first = component(object, fields[0])?;
     for &name in fields {
         if shape(component(object, name)?) != shape(first) {
             return Err(invalid("temporal components must have matching shapes"));
         }
         if let Some(fill) = custom {
+            if name == runmat_builtins::CALENDAR_SECONDS_PROPERTY && fill.property(name).is_none() {
+                continue;
+            }
             if !scalar(component(fill, name)?) {
                 return Err(invalid("temporal FillValue must be scalar"));
             }
         }
     }
-    let default = Value::Num(if datetime { f64::NAN } else { 0.0 });
+    let default = Value::Num(if datetime || missing { f64::NAN } else { 0.0 });
     // The fixed component set needs no dynamically allocated replacement list.
-    let mut results: [Option<RootedValue>; 2] = [None, None];
+    let mut results: [Option<RootedValue>; 3] = [None, None, None];
     for (index, &name) in fields.iter().enumerate() {
         let fill = custom
+            .filter(|v| {
+                name != runmat_builtins::CALENDAR_SECONDS_PROPERTY || v.property(name).is_some()
+            })
             .map(|fill| component(fill, name))
             .transpose()?
             .unwrap_or(&default);

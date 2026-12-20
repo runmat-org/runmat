@@ -1,4 +1,4 @@
-use super::{TabularWriteKind, TabularWriteOption};
+use super::{TabularWriteFormat, TabularWriteKind, TabularWriteOption};
 use crate::{
     catalog::inference::{argument_error, known_invalid_text_scalar},
     BuiltinCatalogEntry,
@@ -64,6 +64,8 @@ pub(super) fn infer(
             1,
         ));
     }
+    let mut format = None;
+    let mut delimiter = false;
     for index in (2..request.arguments.len().saturating_sub(1)).step_by(2) {
         if invalid_text(&request.arguments[index]) {
             result.diagnostics.push(argument_error(
@@ -75,11 +77,27 @@ pub(super) fn infer(
         }
         if let Some(name) = text(request, index) {
             match TabularWriteOption::parse(name) {
-                Some(TabularWriteOption::Delimiter) => {
-                    if invalid_text(&request.arguments[index + 1]) {
+                Some(TabularWriteOption::FileType) => {
+                    let literal = text(request, index + 1);
+                    format = literal.and_then(TabularWriteFormat::parse);
+                    if invalid_text(&request.arguments[index + 1])
+                        || (literal.is_some() && format.is_none())
+                    {
                         result.diagnostics.push(argument_error(
                             code,
-                            "Delimiter must be scalar text",
+                            "FileType must be text or spreadsheet",
+                            index + 1,
+                        ));
+                    }
+                }
+                Some(TabularWriteOption::Delimiter) => {
+                    delimiter = true;
+                    if invalid_text(&request.arguments[index + 1])
+                        || text(request, index + 1).is_some_and(str::is_empty)
+                    {
+                        result.diagnostics.push(argument_error(
+                            code,
+                            "Delimiter must be nonempty scalar text",
                             index + 1,
                         ));
                     }
@@ -106,6 +124,13 @@ pub(super) fn infer(
                 )),
             }
         }
+    }
+    if let Err(message) = TabularWriteFormat::validate(
+        format,
+        text(request, 1).map(std::path::Path::new),
+        delimiter,
+    ) {
+        result.diagnostics.push(argument_error(code, message, 1));
     }
     result
 }

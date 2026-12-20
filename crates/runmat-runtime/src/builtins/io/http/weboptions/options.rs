@@ -153,6 +153,20 @@ fn parse_request_method_option(value: &Value) -> BuiltinResult<String> {
 
 fn canonical_header_fields(value: &Value) -> BuiltinResult<Value> {
     match value {
+        Value::StringArray(array) => {
+            let fields =
+                super::super::request_options::string_headers(array).map_err(|message| {
+                    weboptions_error_with(
+                        &WEBOPTIONS_ERROR_INVALID_OPTION_VALUE,
+                        format!("weboptions: {message}"),
+                    )
+                })?;
+            let mut out = runmat_value::UnboundedStructValueBuilder::with_capacity(fields.len());
+            for (name, value) in fields {
+                out.insert(name, Value::from(value));
+            }
+            Ok(Value::Struct(out.finish()))
+        }
         Value::Struct(struct_value) => {
             let mut out = runmat_value::UnboundedStructValueBuilder::new();
             for (key, val) in &struct_value.fields {
@@ -227,7 +241,7 @@ fn canonical_header_fields(value: &Value) -> BuiltinResult<Value> {
         }
         _ => Err(weboptions_error_with(
             &WEBOPTIONS_ERROR_INVALID_OPTION_VALUE,
-            "weboptions: HeaderFields must be a struct or two-column cell array",
+            "weboptions: HeaderFields must be a struct or two-column cell or string array",
         )),
     }
 }
@@ -273,7 +287,7 @@ fn canonical_query_parameters(value: &Value) -> BuiltinResult<Value> {
         }
         _ => Err(weboptions_error_with(
             &WEBOPTIONS_ERROR_INVALID_OPTION_VALUE,
-            "weboptions: QueryParameters must be a struct or two-column cell array",
+            "weboptions: QueryParameters must be a struct or two-column cell or string array",
         )),
     }
 }

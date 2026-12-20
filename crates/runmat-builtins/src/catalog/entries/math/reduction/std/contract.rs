@@ -10,13 +10,23 @@ pub const STD_TYPED_INTEGER_CONTROL_EXTENSION: BuiltinExtensionDescriptor =
 
 pub const STD_EXTENSIONS: [BuiltinExtensionDescriptor; 1] = [STD_TYPED_INTEGER_CONTROL_EXTENSION];
 
-const STD_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "S",
-    ty: BuiltinParamType::NumericArray,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Standard deviation reduction result.",
-}];
+const STD_OUTPUT: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "S",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Standard deviation reduction result.",
+    },
+    BuiltinParamDescriptor {
+        name: "M",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description:
+            "Mean of the same observations, with the same weights and missing-value policy.",
+    },
+];
 
 const STD_PARAM_A: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "A",
@@ -31,7 +41,7 @@ const STD_PARAM_W: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Optional,
     default: Some("0"),
-    description: "Normalization flag or empty placeholder ([]).",
+    description: "Sample (0 or []), population (1), or a vector of nonnegative weights.",
 };
 
 const STD_PARAM_AXES: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -63,52 +73,52 @@ const STD_INPUTS_A_W_NANFLAG_AXES: [BuiltinParamDescriptor; 4] =
     [STD_PARAM_A, STD_PARAM_W, STD_PARAM_NANFLAG, STD_PARAM_AXES];
 const STD_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
     BuiltinSignatureDescriptor {
-        label: "S = std(A)",
+        label: "[S, M] = std(A)",
         inputs: &STD_INPUTS_A,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w)",
+        label: "[S, M] = std(A, w)",
         inputs: &STD_INPUTS_A_W,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w, dim)",
+        label: "[S, M] = std(A, w, dim)",
         inputs: &STD_INPUTS_A_W_AXES,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w, vecdim)",
+        label: "[S, M] = std(A, w, vecdim)",
         inputs: &STD_INPUTS_A_W_AXES,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w, \"all\")",
+        label: "[S, M] = std(A, w, \"all\")",
         inputs: &STD_INPUTS_A_W_AXES,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, nanflag)",
+        label: "[S, M] = std(A, nanflag)",
         inputs: &STD_INPUTS_A_NANFLAG,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w, nanflag)",
+        label: "[S, M] = std(A, w, nanflag)",
         inputs: &STD_INPUTS_A_W_NANFLAG,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w, dim, nanflag)",
+        label: "[S, M] = std(A, w, dim, nanflag)",
         inputs: &STD_INPUTS_A_W_AXES_NANFLAG,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w, nanflag, dim)",
+        label: "[S, M] = std(A, w, nanflag, dim)",
         inputs: &STD_INPUTS_A_W_NANFLAG_AXES,
         outputs: &STD_OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "S = std(A, w, [], nanflag)",
+        label: "[S, M] = std(A, w, [], nanflag)",
         inputs: &STD_INPUTS_A_W_AXES_NANFLAG,
         outputs: &STD_OUTPUT,
     },
@@ -151,7 +161,7 @@ const STD_ERRORS: [BuiltinErrorDescriptor; 4] = [
 
 pub const STD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &STD_SIGNATURES,
-    output_mode: BuiltinOutputMode::Fixed,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &STD_ERRORS,
 };

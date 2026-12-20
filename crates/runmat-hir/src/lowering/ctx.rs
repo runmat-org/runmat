@@ -4056,6 +4056,7 @@ impl LoweringCtx {
         let qualified_call_name = qualified_name(&[name.to_string()]);
         let callee = HirCallableRef::Unresolved(qualified_call_name.clone());
         self.hir_index.calls.push(CallResolution {
+            has_arguments: false,
             name: qualified_call_name,
             callee: callee.clone(),
             queried_class: None,
@@ -4207,6 +4208,7 @@ impl LoweringCtx {
             _ => None,
         };
         self.hir_index.calls.push(CallResolution {
+            has_arguments: !args.is_empty(),
             queried_class,
             name: qualified_call_name,
             callee: callee.clone(),

@@ -128,8 +128,8 @@ pub const INTERSECT_ERROR_LEGACY_OPTION_UNSUPPORTED: BuiltinErrorDescriptor =
     BuiltinErrorDescriptor {
         code: "RM.INTERSECT.LEGACY_OPTION_UNSUPPORTED",
         identifier: Some("RunMat:intersect:LegacyOptionUnsupported"),
-        when: "Legacy compatibility options are requested.",
-        message: "intersect: the 'legacy' behaviour is not supported",
+        when: "An incompatible legacy option was requested.",
+        message: "intersect: unsupported legacy option combination",
     };
 
 pub const INTERSECT_ERROR_CONFLICTING_ORDER_OPTIONS: BuiltinErrorDescriptor =

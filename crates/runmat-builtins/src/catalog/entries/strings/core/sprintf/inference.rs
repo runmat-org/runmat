@@ -1,5 +1,5 @@
 use crate::{
-    catalog::inference::{argument_error, finish_fixed},
+    catalog::inference::{argument_error, finish_fixed_outputs},
     BuiltinCatalogEntry,
 };
 use runmat_types::{CallInference, CallRequest, ShapeFact, StorageFact, ValueFact, ValueKindFact};
@@ -25,18 +25,25 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    finish_fixed(
+    finish_fixed_outputs(
         entry,
         request,
-        match request.arguments.first().map(|arg| &arg.kind) {
-            Some(ValueKindFact::String) => ValueFact::scalar(ValueKindFact::String),
-            Some(ValueKindFact::Character) => ValueFact::proven(
+        vec![
+            match request.arguments.first().map(|arg| &arg.kind) {
+                Some(ValueKindFact::String) => ValueFact::scalar(ValueKindFact::String),
+                Some(ValueKindFact::Character) => ValueFact::proven(
+                    ValueKindFact::Character,
+                    ShapeFact::from(vec![Some(1), None]),
+                    StorageFact::Dense,
+                ),
+                _ => ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+            },
+            ValueFact::proven(
                 ValueKindFact::Character,
-                ShapeFact::from(vec![Some(1), None]),
+                ShapeFact::Ranked { rank: 2 },
                 StorageFact::Dense,
             ),
-            _ => ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
-        },
+        ],
         diagnostics,
     )
 }

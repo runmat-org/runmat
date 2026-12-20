@@ -106,31 +106,6 @@ const fn output_jacobian() -> BuiltinParamDescriptor {
     }
 }
 
-const OUTPUT_X: [BuiltinParamDescriptor; 1] = [output_x()];
-const OUTPUT_X_RESNORM: [BuiltinParamDescriptor; 2] = [output_x(), output_resnorm()];
-const OUTPUT_X_RESNORM_RESIDUAL: [BuiltinParamDescriptor; 3] =
-    [output_x(), output_resnorm(), output_residual()];
-const OUTPUT_X_RESNORM_RESIDUAL_EXITFLAG: [BuiltinParamDescriptor; 4] = [
-    output_x(),
-    output_resnorm(),
-    output_residual(),
-    output_exitflag(),
-];
-const OUTPUT_CORE: [BuiltinParamDescriptor; 5] = [
-    output_x(),
-    output_resnorm(),
-    output_residual(),
-    output_exitflag(),
-    output_output(),
-];
-const OUTPUT_X_RESNORM_RESIDUAL_EXITFLAG_OUTPUT_LAMBDA: [BuiltinParamDescriptor; 6] = [
-    output_x(),
-    output_resnorm(),
-    output_residual(),
-    output_exitflag(),
-    output_output(),
-    output_lambda(),
-];
 const OUTPUT_ALL: [BuiltinParamDescriptor; 7] = [
     output_x(),
     output_resnorm(),
@@ -165,8 +140,8 @@ const fn input_lb() -> BuiltinParamDescriptor {
     BuiltinParamDescriptor {
         name: "lb",
         ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Optional,
-        default: Some("[]"),
+        arity: BuiltinParamArity::Required,
+        default: None,
         description: "Lower bounds. Empty entries mean unbounded; shorter vectors apply to leading variables.",
     }
 }
@@ -175,8 +150,8 @@ const fn input_ub() -> BuiltinParamDescriptor {
     BuiltinParamDescriptor {
         name: "ub",
         ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Optional,
-        default: Some("[]"),
+        arity: BuiltinParamArity::Required,
+        default: None,
         description: "Upper bounds. Empty entries mean unbounded; shorter vectors apply to leading variables.",
     }
 }
@@ -185,7 +160,7 @@ const fn input_options() -> BuiltinParamDescriptor {
     BuiltinParamDescriptor {
         name: "options",
         ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Options struct from optimset or optimoptions.",
     }
@@ -218,7 +193,7 @@ const fn constraint_placeholder(name: &'static str) -> BuiltinParamDescriptor {
         name,
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
-        default: Some("[]"),
+        default: None,
         description: "Only an empty constraint placeholder is supported.",
     }
 }
@@ -256,71 +231,41 @@ const INPUTS_CONSTRAINT_OPTIONS: [BuiltinParamDescriptor; 10] = [
     input_options(),
 ];
 
-const SIGNATURES: [BuiltinSignatureDescriptor; 13] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     BuiltinSignatureDescriptor {
-        label: "x = lsqnonlin(fun, x0)",
+        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(fun, x0)",
         inputs: &INPUTS_CORE,
-        outputs: &OUTPUT_X,
+        outputs: &OUTPUT_ALL,
     },
     BuiltinSignatureDescriptor {
-        label: "x = lsqnonlin(fun, x0, lb, ub)",
+        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(fun, x0, lb, ub)",
         inputs: &INPUTS_BOUNDS,
-        outputs: &OUTPUT_X,
+        outputs: &OUTPUT_ALL,
     },
     BuiltinSignatureDescriptor {
-        label: "x = lsqnonlin(fun, x0, lb, ub, options)",
-        inputs: &INPUTS_BOUNDS_OPTIONS,
-        outputs: &OUTPUT_X,
-    },
-    BuiltinSignatureDescriptor {
-        label: "x = lsqnonlin(problem)",
-        inputs: &INPUTS_PROBLEM,
-        outputs: &OUTPUT_X,
-    },
-    BuiltinSignatureDescriptor {
-        label: "[x, resnorm] = lsqnonlin(___)",
-        inputs: &INPUTS_BOUNDS_OPTIONS,
-        outputs: &OUTPUT_X_RESNORM,
-    },
-    BuiltinSignatureDescriptor {
-        label: "[x, resnorm, residual] = lsqnonlin(___)",
-        inputs: &INPUTS_BOUNDS_OPTIONS,
-        outputs: &OUTPUT_X_RESNORM_RESIDUAL,
-    },
-    BuiltinSignatureDescriptor {
-        label: "[x, resnorm, residual, exitflag] = lsqnonlin(___)",
-        inputs: &INPUTS_BOUNDS_OPTIONS,
-        outputs: &OUTPUT_X_RESNORM_RESIDUAL_EXITFLAG,
-    },
-    BuiltinSignatureDescriptor {
-        label: "[x, resnorm, residual, exitflag, output] = lsqnonlin(___)",
-        inputs: &INPUTS_BOUNDS_OPTIONS,
-        outputs: &OUTPUT_CORE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "[x, resnorm, residual, exitflag, output, lambda] = lsqnonlin(___)",
-        inputs: &INPUTS_BOUNDS_OPTIONS,
-        outputs: &OUTPUT_X_RESNORM_RESIDUAL_EXITFLAG_OUTPUT_LAMBDA,
-    },
-    BuiltinSignatureDescriptor {
-        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(___)",
+        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(fun, x0, lb, ub, options)",
         inputs: &INPUTS_BOUNDS_OPTIONS,
         outputs: &OUTPUT_ALL,
     },
     BuiltinSignatureDescriptor {
-        label: "x = lsqnonlin(fun, x0, lb, ub, [], [], [], [])",
+        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(problem)",
+        inputs: &INPUTS_PROBLEM,
+        outputs: &OUTPUT_ALL,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(fun, x0, lb, ub, [], [], [], [])",
         inputs: &INPUTS_LINEAR_PLACEHOLDERS,
-        outputs: &OUTPUT_X,
+        outputs: &OUTPUT_ALL,
     },
     BuiltinSignatureDescriptor {
-        label: "x = lsqnonlin(fun, x0, lb, ub, [], [], [], [], [])",
+        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(fun, x0, lb, ub, [], [], [], [], [])",
         inputs: &INPUTS_CONSTRAINT_PLACEHOLDERS,
-        outputs: &OUTPUT_X,
+        outputs: &OUTPUT_ALL,
     },
     BuiltinSignatureDescriptor {
-        label: "x = lsqnonlin(fun, x0, lb, ub, [], [], [], [], [], options)",
+        label: "[x, resnorm, residual, exitflag, output, lambda, jacobian] = lsqnonlin(fun, x0, lb, ub, [], [], [], [], [], options)",
         inputs: &INPUTS_CONSTRAINT_OPTIONS,
-        outputs: &OUTPUT_X,
+        outputs: &OUTPUT_ALL,
     },
 ];
 

@@ -12,6 +12,28 @@ fn request(arguments: Vec<ValueFact>, literals: Vec<LiteralValue>) -> CallReques
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn typed_host_options_output_and_literal_name_admission() {
+    for (cols, valid) in [(1, false), (2, true), (3, false)] {
+        let headers = request(
+            vec![
+                ValueFact::scalar(ValueKindFact::String),
+                ValueFact::proven(
+                    ValueKindFact::String,
+                    ShapeFact::from(vec![Some(3), Some(cols)]),
+                    StorageFact::Dense,
+                ),
+            ],
+            vec![
+                LiteralValue::String("HeaderFields".into()),
+                LiteralValue::Unknown,
+            ],
+        );
+        assert_eq!(
+            inference::infer(&headers, &WEBOPTIONS_CATALOG_ENTRY)
+                .diagnostics
+                .is_empty(),
+            valid
+        );
+    }
     let good = request(
         vec![
             ValueFact::scalar(ValueKindFact::String),

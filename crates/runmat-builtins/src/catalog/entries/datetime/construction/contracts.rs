@@ -104,7 +104,7 @@ const WITH_OPTIONS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
     default: None,
     description:
-        "Constructor arguments followed by Format, InputFormat, ConvertFrom, or TimeZone pairs.",
+        "Constructor arguments followed by Format, InputFormat, ConvertFrom, Epoch, TicksPerSecond, or TimeZone pairs.",
 }];
 
 pub const DATETIME_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -166,6 +166,16 @@ pub const DATETIME_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "t = datetime(serialDateNumbers, \"ConvertFrom\", \"datenum\")",
             inputs: &SERIAL_CONVERSION,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = datetime(epochSeconds, \"ConvertFrom\", \"posixtime\")",
+            inputs: &WITH_OPTIONS,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = datetime(ticks, \"ConvertFrom\", \"epochtime\", \"Epoch\", origin, \"TicksPerSecond\", rate)",
+            inputs: &WITH_OPTIONS,
             outputs: &OUTPUT,
         },
         BuiltinSignatureDescriptor {

@@ -812,7 +812,7 @@ enum SortDirection {
 
 impl SortDirection {
     fn from_str(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
+        match runmat_builtins::sort_option_name(&value.trim().to_ascii_lowercase(), false) {
             "ascend" | "ascending" => Some(SortDirection::Ascend),
             "descend" | "descending" => Some(SortDirection::Descend),
             _ => None,
@@ -904,7 +904,7 @@ impl SortRowsArgs {
                 ));
             };
             let lowered = keyword.trim().to_ascii_lowercase();
-            match lowered.as_str() {
+            match runmat_builtins::sort_option_name(lowered.as_str(), false) {
                 "comparisonmethod" => {
                     i += 1;
                     if i >= rest.len() {

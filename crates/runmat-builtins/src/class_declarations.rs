@@ -14,7 +14,8 @@ mod optimization_model;
 mod optimization_problem;
 mod optimization_variable;
 pub use arrays::{
-    CALENDAR_DAYS_PROPERTY, CALENDAR_MONTHS_PROPERTY, DATETIME_SERIAL_PROPERTY,
+    standard_array_method_candidate, CALENDAR_DAYS_PROPERTY, CALENDAR_METHOD_PROPERTY,
+    CALENDAR_MONTHS_PROPERTY, CALENDAR_SECONDS_PROPERTY, DATETIME_SERIAL_PROPERTY,
     DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
 };
 pub use layers::*;

@@ -11,7 +11,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Normalization and axes", paragraphs: &[
             "`std(A)` uses the sample normalization: it divides the squared-deviation sum by n-1 when a slice has more than one observation. `std(A,1)` uses the population denominator n; `std(A,0)` and `std(A,[])` select the sample form. A scalar observation returns zero.",
             "`std(A,flag,dim)` chooses one axis; `std(A,flag,vecdim)` reduces several, and `std(A,flag,'all')` reduces all elements. For a non-scalar array, a selected dimension beyond the stored rank keeps the shape and produces zeros in the input class. Empty selected slices return NaN with the selected shape.",
-            "`includenan` is the default and propagates NaNs. `omitnan` ignores them, returning NaN when no observations remain. A vector in the normalization-flag position is not a supported weighted standard deviation and receives an error.",
+            "`includenan` is the default and propagates NaNs. `omitnan` ignores them, returning NaN when no observations remain. Pass a nonnegative weight vector with one entry per observation along the selected dimension. The second output of `[S,M] = std(A,w)` gives the mean using the same weights and missing-value policy.",
         ]},
         BuiltinDocumentationSection { heading: "Supported classes", paragraphs: &[
             "Real double and single inputs are admitted. Logical input is converted to numeric observations; integer and complex data are not currently admitted. Typed-integer normalization or dimension controls are a RunMat-only compatibility-mode extension, not integer data support.",
@@ -32,7 +32,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     ],
     example_exemption: None,
     faqs: &[
-        BuiltinDocumentationFaq { question: "Which normalization flag should I use?", answer: "Use 0 or [] for sample standard deviation, and 1 for population standard deviation. Weighted-vector flags are not implemented." },
+        BuiltinDocumentationFaq { question: "Which normalization flag should I use?", answer: "Use 0 or [] for sample standard deviation, and 1 for population standard deviation. A weight vector normalizes by the sum of the included weights." },
         BuiltinDocumentationFaq { question: "What does std compute by default?", answer: "It uses the sample denominator n-1 for a slice with more than one observation." },
         BuiltinDocumentationFaq { question: "How do I match a population standard deviation?", answer: "Pass 1 as the normalization flag, including when selecting dim, vecdim, or all." },
         BuiltinDocumentationFaq { question: "How can I collapse multiple dimensions?", answer: "Pass a dimension vector such as `std(A,[],[1 3])`, or pass `all` after the normalization flag." },

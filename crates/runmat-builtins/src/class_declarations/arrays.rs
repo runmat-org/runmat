@@ -10,6 +10,8 @@ use runmat_types::{
 pub const DURATION_DAYS_PROPERTY: &str = "__days";
 pub use runmat_types::standard::DATETIME_SERIAL_PROPERTY;
 pub const CALENDAR_MONTHS_PROPERTY: &str = "__months";
+pub const CALENDAR_SECONDS_PROPERTY: &str = "__elapsedSeconds";
+pub const CALENDAR_METHOD_PROPERTY: &str = "ArithmeticMethod";
 pub const CALENDAR_DAYS_PROPERTY: &str = "__days";
 pub const DLARRAY_DATA_PROPERTY: &str = "Data";
 
@@ -22,29 +24,43 @@ pub(super) fn shape(identity: &ClassIdentity) -> Option<&'static ClassArrayShape
 }
 
 fn find(identity: &ClassIdentity) -> Option<&'static ExternalClassDeclaration> {
+    declarations().get(identity)
+}
+
+/// A plain function invocation can select a public instance method at runtime.
+/// This is a candidate lookup only. It does not create a global function alias.
+pub fn standard_array_method_candidate(name: &str) -> bool {
+    declarations().values().any(|class| {
+        class.methods.iter().any(|method| {
+            !method.is_static
+                && method.attributes.access == MemberAccess::Public
+                && method.name.0 == name
+        })
+    })
+}
+
+fn declarations() -> &'static std::collections::BTreeMap<ClassIdentity, ExternalClassDeclaration> {
     static DECLARATIONS: std::sync::OnceLock<
         std::collections::BTreeMap<ClassIdentity, ExternalClassDeclaration>,
     > = std::sync::OnceLock::new();
-    DECLARATIONS
-        .get_or_init(|| {
-            [
-                standard::DURATION,
-                standard::DATETIME,
-                standard::CALENDAR_DURATION,
-                standard::DL_ARRAY,
-                standard::NOMINAL,
-                standard::CATEGORICAL,
-            ]
-            .into_iter()
-            .map(|class| {
-                (
-                    class.owned(),
-                    build_declaration(&class.owned()).expect("declared standard array class"),
-                )
-            })
-            .collect()
+    DECLARATIONS.get_or_init(|| {
+        [
+            standard::DURATION,
+            standard::DATETIME,
+            standard::CALENDAR_DURATION,
+            standard::DL_ARRAY,
+            standard::NOMINAL,
+            standard::CATEGORICAL,
+        ]
+        .into_iter()
+        .map(|class| {
+            (
+                class.owned(),
+                build_declaration(&class.owned()).expect("declared standard array class"),
+            )
         })
-        .get(identity)
+        .collect()
+    })
 }
 
 fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
@@ -81,7 +97,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 others: vec![CALENDAR_DAYS_PROPERTY.into()],
                 payload: ClassArrayPayload::RealNumeric,
             },
-            Vec::new(),
+            vec![CALENDAR_METHOD_PROPERTY],
             vec!["plus", "minus", "uplus", "uminus", "eq", "ne", "subsref"],
         )
     } else if identity.is(standard::NOMINAL) {

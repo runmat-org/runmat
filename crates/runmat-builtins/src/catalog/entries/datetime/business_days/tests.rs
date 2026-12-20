@@ -34,7 +34,7 @@ fn call(args: Vec<ValueFact>, literals: Vec<LiteralValue>) -> CallRequest {
 fn canonical_entries_have_one_binding_and_documentation() {
     let mut entries = Vec::new();
     extend_entries(&mut entries);
-    assert_eq!(entries.len(), 7);
+    assert_eq!(entries.len(), 8);
     for entry in &entries {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -93,6 +93,10 @@ fn business_date_facts_preserve_known_shapes_and_host_residency() {
     assert_eq!(mask.outputs[0].shape, three.shape);
 
     let inferencers = &[
+        InferenceCase {
+            entry: &BUSDATE_CATALOG_ENTRY,
+            infer: inference::busdate,
+        },
         InferenceCase {
             entry: &DAYS252BUS_CATALOG_ENTRY,
             infer: inference::days252bus,

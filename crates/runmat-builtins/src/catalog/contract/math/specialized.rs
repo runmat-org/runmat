@@ -18,6 +18,8 @@ pub enum BinaryNumberTheoryRule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum ErrorFunctionInferenceRule {
     Erf,
+    Complementary,
+    ScaledComplementary,
     InverseComplementary,
 }
 

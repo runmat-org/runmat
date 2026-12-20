@@ -74,9 +74,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     if operands.len() >= 2 && diagnostics.is_empty() {
         if let Some(Some(dimension)) = dimension {
-            if admits_exact_shape_projection(operands) && like_index.is_none() {
+            let sparse = operands
+                .iter()
+                .any(|operand| operand.storage == StorageFact::Sparse);
+            if sparse && dimension > 2 {
+                diagnostics.push(argument_error(
+                    "RM-CATALOG-CAT-DIMENSION",
+                    "sparse arrays require dimension 1 or 2",
+                    0,
+                ));
+            } else if admits_exact_shape_projection(operands) && like_index.is_none() {
                 let projected = infer_concatenate(dimension, operands);
                 output = projected.fact;
+                if sparse {
+                    output.storage = StorageFact::Sparse;
+                    output.layout = LayoutFact::Unknown;
+                }
                 diagnostics.extend(projected.diagnostics);
             }
         }
@@ -130,7 +143,10 @@ fn admits_exact_shape_projection(operands: &[ValueFact]) -> bool {
     operands.iter().all(|operand| {
         operand.residency == ResidencyFact::Host
             && operand.shape.element_count().is_some_and(|count| count > 0)
-            && matches!(operand.storage, StorageFact::Scalar | StorageFact::Dense)
+            && matches!(
+                operand.storage,
+                StorageFact::Scalar | StorageFact::Dense | StorageFact::Sparse
+            )
     }) && (operands.iter().all(|operand| {
         matches!(
             &operand.kind,
@@ -181,6 +197,12 @@ mod tests {
             known.outputs[0].shape,
             ShapeFact::from(vec![Some(2), Some(7)])
         );
+        let mut mixed = request(2.0);
+        mixed.arguments[1].storage = StorageFact::Sparse;
+        let joined = infer(&mixed, &CAT_CATALOG_ENTRY);
+        assert!(joined.diagnostics.is_empty());
+        assert_eq!(joined.outputs[0].storage, StorageFact::Sparse);
+        assert_eq!(joined.outputs[0].shape, known.outputs[0].shape);
         let invalid = infer(&request(0.0), &CAT_CATALOG_ENTRY);
         assert!(!invalid.diagnostics.is_empty());
         assert_eq!(invalid.outputs[0].shape, ShapeFact::Unknown);

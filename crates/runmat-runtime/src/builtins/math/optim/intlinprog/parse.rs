@@ -34,7 +34,7 @@ pub(super) async fn parse(
         .map(|name| problem.fields.get(name).cloned().unwrap_or_else(empty))
         .collect::<Vec<_>>()
     } else {
-        if !matches!(count, 4 | 6 | 8 | 9 | 10) {
+        if !runmat_builtins::INTLINPROG_DESCRIPTOR.accepts_input_count(count) {
             return Err(argument("expected f,intcon,A,b and complete optional Aeq/beq,lb/ub pairs, then x0 and options"));
         }
         let mut values = args.into_iter().collect::<Vec<_>>();

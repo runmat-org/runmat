@@ -179,7 +179,7 @@ enum Direction {
 
 impl Direction {
     fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
+        match runmat_builtins::sort_option_name(&value.trim().to_ascii_lowercase(), true) {
             "ascend" => Some(Self::Ascend),
             "descend" => Some(Self::Descend),
             "monotonic" => Some(Self::Monotonic),
@@ -270,7 +270,10 @@ impl Args {
                     rest[index]
                 )));
             };
-            match keyword.trim().to_ascii_lowercase().as_str() {
+            match runmat_builtins::sort_option_name(
+                keyword.trim().to_ascii_lowercase().as_str(),
+                true,
+            ) {
                 "comparisonmethod" => {
                     index += 1;
                     let value = rest

@@ -3,14 +3,17 @@ use crate::builtins::common::tensor;
 use crate::RuntimeError;
 use runmat_value::decode_utf16_code_units;
 
-pub(in crate::builtins::table) fn table_file_bytes(
+pub(in crate::builtins::table) fn table_file_output(
     object: &ObjectInstance,
     delimiter: &str,
     write_variable_names: bool,
     convert_row_times: bool,
     spreadsheet: bool,
-) -> BuiltinResult<Vec<u8>> {
-    use crate::builtins::io::tabular::{table_write, writecell::CellValue};
+) -> BuiltinResult<crate::builtins::io::tabular::table_write::TableOutput> {
+    use crate::builtins::io::tabular::{
+        table_write::{self, TableOutput},
+        writecell::CellValue,
+    };
     let names = table_variable_names_from_object(object)?;
     let variables = table_variables_ref(object)?
         .ok_or_else(|| invalid_variable("table writer: variable storage is missing"))?;
@@ -77,7 +80,11 @@ pub(in crate::builtins::table) fn table_file_bytes(
                 cells.push(cell);
             }
         }
-        return table_write::workbook(height + usize::from(write_variable_names), cols, cells);
+        return Ok(TableOutput::Sheet {
+            rows: height + usize::from(write_variable_names),
+            cols,
+            cells,
+        });
     }
     let mut lines = Vec::new();
     if write_variable_names {
@@ -105,7 +112,7 @@ pub(in crate::builtins::table) fn table_file_bytes(
         );
     }
     lines.push(String::new());
-    Ok(lines.join("\n").into_bytes())
+    Ok(TableOutput::Text(lines.join("\n").into_bytes()))
 }
 
 pub(in crate::builtins::table) fn cell_to_text(value: &Value) -> BuiltinResult<String> {

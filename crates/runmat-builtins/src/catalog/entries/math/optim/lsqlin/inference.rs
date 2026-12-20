@@ -98,7 +98,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 normalized.arguments.clear();
             }
         }
-    } else if !matches!(request.arguments.len(), 4 | 6 | 8 | 9 | 10) {
+    } else if !crate::LSQLIN_DESCRIPTOR.accepts_input_count(request.arguments.len()) {
         diagnostics.push(argument_error(
             "RM-CATALOG-LSQLIN-ARITY",
             "expected C/d, complete constraint and bound pairs, optional x0 and options",

@@ -110,8 +110,8 @@ const UNIQUE_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
 pub const UNIQUE_ERROR_LEGACY_OPTION_UNSUPPORTED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.UNIQUE.LEGACY_OPTION_UNSUPPORTED",
     identifier: Some("RunMat:unique:LegacyOptionUnsupported"),
-    when: "Legacy compatibility options are requested.",
-    message: "unique: the 'legacy' behaviour is not supported",
+    when: "A legacy option is incompatible with the input or another flag.",
+    message: "unique: unsupported legacy option combination",
 };
 
 pub const UNIQUE_ERROR_CONFLICTING_ORDER_OPTIONS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -210,3 +210,58 @@ pub const UNIQUE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &UNIQUE_ERRORS,
 };
+
+/// Resolve a public flag before checking combinations and argument values.
+pub fn unique_option(name: &str) -> Result<&'static str, crate::OptionNameError> {
+    crate::resolve_option_name(
+        name,
+        &[
+            ("rows", "rows"),
+            ("sorted", "sorted"),
+            ("stable", "stable"),
+            ("first", "first"),
+            ("last", "last"),
+            ("legacy", "legacy"),
+            ("r2012a", "r2012a"),
+            ("TreatMissingAsDistinct", "treatmissingasdistinct"),
+        ],
+    )
+}
+
+#[derive(Default)]
+pub struct UniqueSelection {
+    pub rows: bool,
+    pub stable: Option<bool>,
+    pub last: Option<bool>,
+    pub legacy: bool,
+    pub missing_policy: bool,
+}
+impl UniqueSelection {
+    pub fn push(&mut self, flag: &str) -> Result<(), &'static BuiltinErrorDescriptor> {
+        match flag {
+            "rows" => self.rows = true,
+            "legacy" => self.legacy = true,
+            "sorted" | "stable" => {
+                let stable = flag == "stable";
+                if self.stable.is_some_and(|previous| previous != stable) {
+                    return Err(&UNIQUE_ERROR_CONFLICTING_ORDER_OPTIONS);
+                }
+                self.stable = Some(stable);
+            }
+            "first" | "last" => {
+                let last = flag == "last";
+                if self.last.is_some_and(|previous| previous != last) {
+                    return Err(&UNIQUE_ERROR_CONFLICTING_OCCURRENCE_OPTIONS);
+                }
+                self.last = Some(last);
+            }
+            "treatmissingasdistinct" => self.missing_policy = true,
+            "r2012a" => return Err(&UNIQUE_ERROR_LEGACY_OPTION_UNSUPPORTED),
+            _ => return Err(&UNIQUE_ERROR_UNKNOWN_OPTION),
+        }
+        if self.legacy && (self.missing_policy || (self.stable.is_some() && self.last.is_some())) {
+            return Err(&UNIQUE_ERROR_LEGACY_OPTION_UNSUPPORTED);
+        }
+        Ok(())
+    }
+}

@@ -324,3 +324,48 @@ fn is_java_builtin(value: Value) -> BuiltinResult<Value> {
 #[cfg(test)]
 #[path = "java/tests.rs"]
 mod tests;
+
+/// Only ask the Java adapter about qualified class names. Ordinary file
+/// lookups must not initialize a JVM or require a foreign service.
+pub(crate) async fn class_exists(
+    context: Option<&crate::context::RuntimeContext>,
+    name: &str,
+) -> BuiltinResult<bool> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (context, name);
+        Ok(false)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let Some(context) = context.filter(|c| c.service_ports().foreign().is_some()) else {
+            return Ok(false);
+        };
+        if !name.contains('.')
+            || !name.split('.').all(|part| {
+                !part.is_empty()
+                    && part
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+            })
+        {
+            return Ok(false);
+        }
+        let value = Value::from(name);
+        let found = invoke_java_prepared(
+            Some(context.clone()),
+            JavaOperation::ClassExists,
+            move |runtime| {
+                crate::call::BuiltinArguments::from_borrowed(
+                    std::slice::from_ref(&value),
+                    Some(runtime),
+                )
+            },
+        )
+        .await?;
+        match found.value() {
+            Value::Bool(result) => Ok(*result),
+            _ => Err(invalid_call("Java class lookup expected a logical scalar")),
+        }
+    }
+}

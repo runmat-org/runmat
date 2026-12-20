@@ -7,4 +7,5 @@ pub mod kernel_error;
 mod sparse_pattern;
 pub mod ishermitian;
 pub mod issymmetric;
+pub mod symamd;
 pub mod symrcm;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::builtins::table::containers::{
-    nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
-    nominal_levels, nominal_merge_levels, nominal_reorder_levels, nominal_set_labels,
+    category_add_levels, category_drop_levels, category_level_counts, category_merge_levels,
+    category_reorder_levels, category_set_labels, nominal_is_level, nominal_levels,
 };
 use crate::execution::RootedValue;
 use runmat_macros::runtime_builtin;
@@ -17,7 +17,7 @@ pub(crate) async fn nominal_addlevels(
     value: Value,
     new_levels: Value,
 ) -> BuiltinResult<RootedValue> {
-    nominal_add_levels(runtime.as_ref(), value, new_levels).await
+    category_add_levels(runtime.as_ref(), NOMINAL_CLASS, value, new_levels, None).await
 }
 
 #[runtime_builtin(
@@ -37,7 +37,7 @@ pub(crate) async fn nominal_setlabels(
             "setlabels accepts only one list of selected levels",
         ));
     }
-    nominal_set_labels(runtime.as_ref(), value, labels, rest.first()).await
+    category_set_labels(runtime.as_ref(), NOMINAL_CLASS, value, labels, rest.first()).await
 }
 
 #[runtime_builtin(
@@ -57,7 +57,14 @@ pub(crate) async fn nominal_mergelevels(
             "mergelevels accepts oldlevels and one new level",
         ));
     }
-    nominal_merge_levels(runtime.as_ref(), value, old_levels, rest.first()).await
+    category_merge_levels(
+        runtime.as_ref(),
+        NOMINAL_CLASS,
+        value,
+        old_levels,
+        rest.first(),
+    )
+    .await
 }
 
 #[runtime_builtin(
@@ -71,7 +78,7 @@ pub(crate) async fn nominal_reorderlevels(
     value: Value,
     new_levels: Value,
 ) -> BuiltinResult<RootedValue> {
-    nominal_reorder_levels(runtime.as_ref(), value, new_levels).await
+    category_reorder_levels(runtime.as_ref(), NOMINAL_CLASS, value, new_levels).await
 }
 
 #[runtime_builtin(
@@ -104,7 +111,7 @@ pub(crate) async fn nominal_droplevels(
             "droplevels accepts only one list of labels",
         ));
     }
-    nominal_drop_levels(runtime.as_ref(), value, rest.first()).await
+    category_drop_levels(runtime.as_ref(), NOMINAL_CLASS, value, rest.first()).await
 }
 
 #[runtime_builtin(
@@ -134,7 +141,7 @@ pub(crate) async fn nominal_levelcounts(
     if rest.len() > 1 {
         return Err(invalid_argument("levelcounts accepts only one dimension"));
     }
-    nominal_level_counts(runtime.as_ref(), value, rest.first()).await
+    category_level_counts(runtime.as_ref(), NOMINAL_CLASS, value, rest.first()).await
 }
 
 #[runtime_builtin(
@@ -415,7 +422,18 @@ async fn table_read_step(
     let payload = step.selector_value()?;
     let object = into_table_object(obj, "table.subsref")?;
     let value = match step.kind() {
-        crate::object::indexing::ObjectIndexKind::Member => table_member_get(&object, &payload),
+        crate::object::indexing::ObjectIndexKind::Member => {
+            let name = scalar_text(&payload, "table member")?;
+            if crate::builtins::table::object::is_variable_dimension(&object, &name)? {
+                super::conversions::extractors::table2array_builtin(
+                    runtime.cloned(),
+                    Value::Object(object),
+                )
+                .await
+            } else {
+                table_member_get(&object, &payload)
+            }
+        }
         crate::object::indexing::ObjectIndexKind::Paren => {
             table_paren_get_in_context(runtime, &object, &payload)
         }

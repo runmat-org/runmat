@@ -47,6 +47,17 @@ fn upper_tail_is_a_typed_option_not_a_numeric_operand() {
         upper.outputs[0].shape,
         ShapeFact::from(vec![Some(2), Some(3)])
     );
+    let mut deferred = request.clone();
+    deferred.arguments[3] = ValueFact::unknown(DynamicReason::RuntimeValue);
+    deferred.literals.literal_args[3] = LiteralValue::Unknown;
+    assert!(infer(&deferred, &NORMCDF_CATALOG_ENTRY)
+        .diagnostics
+        .is_empty());
+    deferred.arguments[3] = deferred.arguments[0].clone();
+    assert!(infer(&deferred, &NORMCDF_CATALOG_ENTRY)
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "ARITY"));
     request.literals.literal_args[3] = LiteralValue::String("lower".into());
     assert!(infer(&request, &NORMCDF_CATALOG_ENTRY)
         .diagnostics

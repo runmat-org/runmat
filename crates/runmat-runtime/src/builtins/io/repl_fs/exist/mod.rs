@@ -31,10 +31,12 @@ fn exist_error_row(error: &'static BuiltinErrorDescriptor) -> RuntimeError {
 
 #[runtime_builtin(
     name = "exist",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::io::repl_fs::exist"
 )]
 async fn exist_builtin(
+    context: Option<crate::context::RuntimeContext>,
     name: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
@@ -75,7 +77,7 @@ async fn exist_builtin(
         ExistQuery::Handle => ExistResultKind::NotFound,
         _ => {
             let text = text.ok_or_else(|| exist_error_row(&EXIST_ERROR_NAME_ARG))?;
-            exist_for_query(&text, query).await?
+            exist_for_query(&text, query, context.as_ref()).await?
         }
     };
 

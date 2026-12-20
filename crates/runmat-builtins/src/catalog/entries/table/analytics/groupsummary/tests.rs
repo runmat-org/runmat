@@ -64,6 +64,21 @@ fn groupsummary_catalog_declares_exact_binding_and_capabilities() {
 
 #[test]
 fn table_input_returns_table_identity_without_invented_schema() {
+    for method in ["numunique", "NumMissing", "bogus"] {
+        let mut req = call(vec![table(), unknown(), unknown()], 1);
+        req.literals = LiteralContext::new(vec![
+            LiteralValue::Unknown,
+            LiteralValue::Unknown,
+            LiteralValue::Character(method.into()),
+        ]);
+        assert_eq!(
+            infer_catalog_call(&ENTRY, &req)
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "RM-GROUPSUMMARY-METHOD"),
+            method == "bogus"
+        );
+    }
     let result = infer_catalog_call(&ENTRY, &call(vec![table(), unknown(), unknown()], 1));
     assert!(result.diagnostics.is_empty());
     assert_eq!(result.outputs[0].shape, ShapeFact::Scalar);

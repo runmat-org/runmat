@@ -271,10 +271,15 @@ async fn try_parse_size_override(value: &Value) -> BuiltinResult<Option<(usize, 
 
 #[runtime_builtin(
     name = "diag",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::array::shape::diag"
 )]
-async fn diag_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+async fn diag_builtin(
+    context: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &DIAG_DESCRIPTOR,
         &DIAG_ERROR_INVALID_INPUT,
@@ -282,6 +287,9 @@ async fn diag_builtin(value: Value, rest: crate::call::BuiltinArguments) -> Buil
     )?;
     ensure_diag_compatibility(&value, rest.view())?;
     let parsed = ParsedDiagArgs::parse(rest.view()).await?;
+    if let Value::SparseTensor(source) = &value {
+        return geometry::sparse(context.as_ref(), source, &parsed);
+    }
     if let Value::GpuTensor(handle) = value {
         return diag_resident(handle, &parsed).await;
     }
@@ -1530,6 +1538,7 @@ mod tests {
 
     fn run_diag(value: Value, rest: Vec<Value>) -> BuiltinResult<Value> {
         block_on(diag_builtin(
+            None,
             value,
             crate::builtins::common::test_support::builtin_arguments(rest),
         ))
@@ -1625,6 +1634,26 @@ mod tests {
 
     #[test]
     fn diag_extracts_subdiagonal() {
+        let vector =
+            runmat_value::SparseTensor::new_f32(3, 1, vec![0, 2], vec![0, 2], vec![4., 8.])
+                .unwrap();
+        let offset = vec![Value::Num(-1.)];
+        let placed = run_diag(Value::SparseTensor(vector.clone()), offset.clone()).unwrap();
+        let Value::SparseTensor(ref sheet) = placed else {
+            panic!("expected sparse diagonal")
+        };
+        assert_eq!(sheet.shape(), [4, 4]);
+        assert_eq!(&sheet.col_ptrs[..], &[0, 1, 1, 2, 2]);
+        assert_eq!(&sheet.row_indices[..], &[1, 3]);
+        assert_eq!(
+            run_diag(placed.clone(), offset).unwrap(),
+            Value::SparseTensor(vector)
+        );
+        assert_eq!(
+            run_diag(placed, vec![Value::Num(4.)]).unwrap(),
+            Value::SparseTensor(runmat_value::SparseTensor::zeros_f32(0, 1))
+        );
+
         let matrix = Tensor::new(
             vec![1.0, 4.0, 7.0, 2.0, 5.0, 8.0, 3.0, 6.0, 9.0],
             vec![3, 3],

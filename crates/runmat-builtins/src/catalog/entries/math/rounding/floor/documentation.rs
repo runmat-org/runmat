@@ -10,6 +10,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Behavior",
         paragraphs: &[
+            "For a duration array, `floor(t)` rounds to seconds. Pass `seconds`, `minutes`, `hours`, `days`, or `years` as the second argument to choose the unit. A year represents 365.2425 elapsed days. The result retains the input format and dimensions.",
             "`Y = floor(X)` rounds each element toward negative infinity. It returns the greatest integer-valued result less than or equal to the input and preserves scalar, vector, matrix, empty, singleton, and N-D shapes.",
             "Double and single inputs retain their class. All eight real fixed-width integer classes are exact identity operations and retain class, shape, and bits. Logical and character arrays produce double values; character elements use their Unicode code points. Complex floating values are rounded component by component.",
             "`NaN`, positive infinity, and negative infinity propagate unchanged. Tables and timetables are reconstructed with `floor` applied independently to every supported variable while retaining the tabular class and metadata.",

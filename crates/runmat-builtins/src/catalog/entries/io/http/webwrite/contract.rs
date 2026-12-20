@@ -138,7 +138,56 @@ const WEBWRITE_INPUTS_URL_DATA_NAME_VALUE: [BuiltinParamDescriptor; 4] = [
         description: "Option or query parameter value.",
     },
 ];
-const WEBWRITE_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+/// Return the number of operands in the request body, excluding the URL.
+/// A scalar payload can precede option pairs or an aggregate options argument.
+pub fn webwrite_body_len(
+    count: usize,
+    text_first: bool,
+    aggregate_second: bool,
+    trailing_options: bool,
+) -> usize {
+    if count < 2 || !text_first || aggregate_second {
+        return 1;
+    }
+    if count % 2 == 0 {
+        count
+    } else if trailing_options {
+        count - 1
+    } else {
+        1
+    }
+}
+
+const WEBWRITE_FIELDS: [BuiltinParamDescriptor; 4] = [
+    WEBWRITE_INPUTS_URL_DATA[0],
+    BuiltinParamDescriptor {
+        name: "postName",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "First form field name.",
+    },
+    BuiltinParamDescriptor {
+        name: "postValue",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "First form field value.",
+    },
+    BuiltinParamDescriptor {
+        name: "rest",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Additional form pairs and an optional final options structure.",
+    },
+];
+const WEBWRITE_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
+    BuiltinSignatureDescriptor {
+        label: "response = webwrite(url, postName, postValue, ...)",
+        inputs: &WEBWRITE_FIELDS,
+        outputs: &WEBWRITE_OUTPUT,
+    },
     BuiltinSignatureDescriptor {
         label: "response = webwrite(url, data)",
         inputs: &WEBWRITE_INPUTS_URL_DATA,

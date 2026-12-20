@@ -47,6 +47,30 @@ fn writer_classes_arity_and_filesystem_effects_are_exact() {
         assert!(!infer_catalog_call(entry, &call(own, 2))
             .diagnostics
             .is_empty());
+        for (path, format, valid) in [
+            ("data.tsv", "TeXt", true),
+            ("data", "spreadsheet", true),
+            ("data.xlsx", "spreadsheet", true),
+            ("data.xlsx", "text", false),
+            ("data.csv", "spreadsheet", false),
+            ("data.csv", "unknown", false),
+        ] {
+            let mut request = call(own, 0);
+            request
+                .arguments
+                .extend(vec![ValueFact::scalar(ValueKindFact::String); 2]);
+            request.literals = LiteralContext::new(vec![
+                LiteralValue::Unknown,
+                LiteralValue::String(path.into()),
+                LiteralValue::Character("FileType".into()),
+                LiteralValue::String(format.into()),
+            ]);
+            assert_eq!(
+                infer_catalog_call(entry, &request).diagnostics.is_empty(),
+                valid,
+                "{path} {format}"
+            );
+        }
         let result = infer_catalog_call(entry, &call(own, 1));
         assert_eq!(result.outputs.len(), 1);
         assert!(matches!(

@@ -15,10 +15,9 @@
 
 use super::*;
 use crate::builtins::datetime::{
-    calendar_duration_object_from_tensors, calendar_duration_tensors_from_value,
     datetime_format_from_value, datetime_object_from_serial_tensor,
     datetime_object_from_zoned_instants_shaped, is_calendar_duration_object, is_datetime_object,
-    is_zoned_datetime, serials_from_datetime_value,
+    is_zoned_datetime, serials_from_datetime_value, Interval,
 };
 use runmat_value::zoned_datetime::{PosixInstant, ZonedArray};
 
@@ -70,24 +69,55 @@ pub(super) async fn concatenate(
         .iter()
         .all(|value| is_calendar_duration_object(value))
     {
-        let mut months = Vec::with_capacity(operands.len());
-        let mut days = Vec::with_capacity(operands.len());
-        for value in &operands {
-            let (month, day) = calendar_duration_tensors_from_value(value)?;
-            months.push(Value::Tensor(month));
-            days.push(Value::Tensor(day));
+        let intervals = operands
+            .iter()
+            .map(|v| Interval::read(v))
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        let method = intervals.first().map(|i| i.method).unwrap_or_default();
+        if intervals.iter().any(|i| i.method != method) {
+            return Err(cat_err("cat: calendar arithmetic methods differ"));
         }
-        let months = BuiltinArguments::from_borrowed(&months, None)?;
-        let days = BuiltinArguments::from_borrowed(&days, None)?;
-        let (Value::Tensor(months), Value::Tensor(days)) = (
-            cat_host_values(dim_zero, months, like, context)?,
-            cat_host_values(dim_zero, days, like, context)?,
-        ) else {
-            return Err(cat_err(
-                "cat: calendarDuration components did not concatenate",
-            ));
+        let concatenate = |values: Vec<Value>| -> BuiltinResult<Tensor> {
+            let args = BuiltinArguments::from_borrowed(&values, None)?;
+            let Value::Tensor(result) = cat_host_values(dim_zero, args, like, context)? else {
+                return Err(cat_err(
+                    "cat: calendarDuration components did not concatenate",
+                ));
+            };
+            Ok(result)
         };
-        return calendar_duration_object_from_tensors(context, months, days);
+        let seconds = if intervals.iter().any(|i| i.seconds.is_some()) {
+            let mut values = Vec::with_capacity(intervals.len());
+            for i in &intervals {
+                values.push(Value::Tensor(match &i.seconds {
+                    Some(t) => t.clone(),
+                    None => Tensor::new(vec![0.; i.days.len()], i.days.shape().to_vec())
+                        .map_err(|e| cat_err(format!("cat: {e}")))?,
+                }));
+            }
+            Some(concatenate(values)?)
+        } else {
+            None
+        };
+        let months = concatenate(
+            intervals
+                .iter()
+                .map(|i| Value::Tensor(i.months.clone()))
+                .collect(),
+        )?;
+        let days = concatenate(
+            intervals
+                .into_iter()
+                .map(|i| Value::Tensor(i.days))
+                .collect(),
+        )?;
+        return Interval {
+            months,
+            days,
+            seconds,
+            method,
+        }
+        .publish(context);
     }
     Err(cat_err(
         "cat: datetime and calendarDuration arrays concatenate only with arrays of the same class",

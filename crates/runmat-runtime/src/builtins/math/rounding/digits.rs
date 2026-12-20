@@ -1,15 +1,24 @@
 //! Pure numeric rounding after the owning form has validated digit controls.
 //! Providers reuse these host semantics rather than copying the builtin parser.
 
+use runmat_builtins::RoundTie;
+
 macro_rules! floating_digits {
-    ($decimal:ident, $significant:ident, $scaled:ident, $ty:ty, $maximum:expr, $subnormal:expr, $roundtrip:expr) => {
+    ($decimal:ident, $significant:ident, $scaled:ident, $directed:ident, $ty:ty, $maximum:expr, $subnormal:expr, $roundtrip:expr) => {
         /// Round a represented floating value to the admitted decimal count.
         pub fn $decimal(value: $ty, digits: i32) -> $ty {
-            $scaled(value, i64::from(digits))
+            $scaled(value, i64::from(digits), RoundTie::FromZero)
         }
 
         /// Round to an admitted positive number of significant digits.
         pub fn $significant(value: $ty, digits: i32) -> $ty {
+            $directed(value, digits, true, RoundTie::FromZero)
+        }
+
+        pub(super) fn $directed(value: $ty, digits: i32, significant: bool, tie: RoundTie) -> $ty {
+            if !significant {
+                return $scaled(value, i64::from(digits), tie);
+            }
             if !value.is_finite() {
                 return value;
             }
@@ -22,10 +31,10 @@ macro_rules! floating_digits {
                 return value;
             }
             let order = value.abs().log10().floor() as i64;
-            $scaled(value, i64::from(digits) - 1 - order)
+            $scaled(value, i64::from(digits) - 1 - order, tie)
         }
 
-        fn $scaled(value: $ty, digits: i64) -> $ty {
+        fn $scaled(value: $ty, digits: i64, tie: RoundTie) -> $ty {
             if !value.is_finite() || value == 0.0 {
                 return value;
             }
@@ -55,14 +64,26 @@ macro_rules! floating_digits {
                 // is below the represented value's spacing; it cannot change it.
                 return value;
             }
-            // Decimal scaling can place an exact decimal tie one ULP below
-            // the half integer. Never advance an integer or an actual tie.
+            // Decimal scaling can move a half-integer one representable step
+            // either way. Never adjust integral values or unscaled near-ties.
             let magnitude = scaled.abs();
-            let rounded = if magnitude.fract() < 0.5
-                && magnitude.next_up().fract() == 0.5
-                && magnitude.fract() != 0.0
-            {
-                magnitude.next_up().round().copysign(scaled)
+            let fraction = magnitude.fract();
+            let halfway = fraction == 0.5
+                || (digits != 0
+                    && fraction != 0.0
+                    && (magnitude.next_up().fract() == 0.5
+                        || magnitude.next_down().fract() == 0.5));
+            let rounded = if halfway {
+                let lower = magnitude.trunc();
+                let up = match tie {
+                    RoundTie::FromZero => true,
+                    RoundTie::ToZero => false,
+                    RoundTie::Even => lower % 2.0 != 0.0,
+                    RoundTie::Odd => lower % 2.0 == 0.0,
+                    RoundTie::PlusInf => scaled.is_sign_positive(),
+                    RoundTie::MinusInf => scaled.is_sign_negative(),
+                };
+                (if up { lower + 1.0 } else { lower }).copysign(scaled)
             } else {
                 scaled.round()
             };
@@ -75,8 +96,26 @@ macro_rules! floating_digits {
     };
 }
 
-floating_digits!(decimal_f64, significant_f64, scaled_f64, f64, 308, 324, 17);
-floating_digits!(decimal_f32, significant_f32, scaled_f32, f32, 38, 45, 9);
+floating_digits!(
+    decimal_f64,
+    significant_f64,
+    scaled_f64,
+    directed_f64,
+    f64,
+    308,
+    324,
+    17
+);
+floating_digits!(
+    decimal_f32,
+    significant_f32,
+    scaled_f32,
+    directed_f32,
+    f32,
+    38,
+    45,
+    9
+);
 
 #[cfg(test)]
 mod tests {

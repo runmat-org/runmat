@@ -103,7 +103,7 @@ async fn evaluate_column(
     }
     if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) || object.is_class(runmat_types::standard::DURATION) || object.is_class(runmat_types::standard::CALENDAR_DURATION))
     {
-        return temporal::evaluate(runtime, value, target, options).await;
+        return temporal::evaluate(runtime, value, target, options, false).await;
     }
     if matches!(value, Value::Struct(_) | Value::StructArray(_)) {
         return structure::evaluate(runtime, value, target, options).await;
@@ -119,4 +119,38 @@ async fn evaluate_column(
         _ => numeric::evaluate(runtime, value, target, options).await?,
     };
     crate::execution::RootedValue::in_optional_context(result, runtime)
+}
+
+/// Append a sentinel row for unmatched observations in a relational join.
+/// Floating-point and duration variables use NaN rather than numeric zero.
+pub(crate) async fn append_missing_row(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    height: usize,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let dimension = Value::Num(1.);
+    let target = Value::Num(
+        height
+            .checked_add(1)
+            .ok_or_else(|| invalid("row extent overflow"))? as f64,
+    );
+    let nan = Value::Num(f64::NAN);
+    let mut options = controls::Options {
+        dimension: Some(&dimension),
+        fill: None,
+        pattern: controls::Pattern::Constant,
+        side: controls::Side::Trailing,
+    };
+    if matches!(value,Value::Object(o) if o.is_class(runmat_types::standard::DURATION)||o.is_class(runmat_types::standard::CALENDAR_DURATION))
+    {
+        return temporal::evaluate(runtime, value, &target, options, true).await;
+    }
+    if matches!(
+        value,
+        Value::Num(_) | Value::Complex(..) | Value::ComplexTensor(_)
+    ) || matches!(value,Value::Tensor(t) if t.integer_storage().is_none())
+    {
+        options.fill = Some(&nan);
+    }
+    evaluate_column(runtime, value, &target, options).await
 }

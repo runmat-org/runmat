@@ -8,6 +8,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     keywords: &["diag", "diagonal", "matrix", "extraction", "gpu"],
     sections: &[
         BuiltinDocumentationSection { heading: "Construction and extraction", paragraphs: &[
+            "Sparse vectors and matrices retain sparse storage for construction and extraction. Use the native class for sparse inputs.",
             "`diag(v)` constructs a square matrix with vector `v` on its main diagonal. `diag(v,k)` places it above (`k>0`) or below (`k<0`) the main diagonal and grows each output extent by `abs(k)`.",
             "`diag(A)` and `diag(A,k)` extract a column vector from the specified matrix diagonal. A nonexistent diagonal returns an empty 0×1 column vector.",
             "Empty vector construction returns 0×0 without an offset, or an `abs(k)` square zero matrix with one. The offset must be a finite exact signed integer scalar.",

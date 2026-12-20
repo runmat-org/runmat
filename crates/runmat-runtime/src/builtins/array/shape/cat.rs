@@ -204,6 +204,15 @@ async fn cat_builtin(
     }
     let dim_zero = dim_index - 1;
 
+    if dim_zero == 0
+        && !like.explicit
+        && !inputs.is_empty()
+        && inputs.iter().all(
+            |v| matches!(v,Value::Object(obj) if crate::builtins::table::is_tabular_object(obj)),
+        )
+    {
+        return crate::builtins::table::builtins::join_rows(context.as_ref(), inputs.view()).await;
+    }
     if inputs.iter().any(managed::is_layer_value) {
         if like.explicit {
             return Err(cat_err("cat: 'like' does not support Layer arrays"));
@@ -337,6 +346,28 @@ pub(crate) fn is_canonical_host_binding(binding: crate::builtin::RuntimeBuiltinB
         })
 }
 
+/// Column values have already been selected, so a trailing string
+/// named "like" must remain data rather than starting an option pair.
+pub(crate) async fn stack_columns(
+    runtime: Option<&crate::context::RuntimeContext>,
+    values: &[Value],
+) -> BuiltinResult<Value> {
+    concatenate_columns(runtime, values, 0).await
+}
+
+pub(crate) async fn concatenate_columns(
+    runtime: Option<&crate::context::RuntimeContext>,
+    values: &[Value],
+    axis: usize,
+) -> BuiltinResult<Value> {
+    let inputs = BuiltinArguments::from_borrowed(values, runtime)?;
+    let like = LikeSpec::default();
+    if values.iter().any(temporal::is_temporal_operand) {
+        return temporal::concatenate(axis, inputs, &like, runtime).await;
+    }
+    cat_host_values(axis, inputs, &like, runtime)
+}
+
 /// The one synchronous host assembly tail shared by `cat` and matrix literals.
 /// Callers have already selected the canonical host route and excluded cell,
 /// struct, resident, and method-dispatched operands.
@@ -393,6 +424,14 @@ fn cat_host_values(
         .any(crate::builtins::table::is_categorical_operand)
     {
         return cat_categorical(dim_zero, inputs, like, context);
+    }
+    if inputs.iter().any(|v| matches!(v, Value::SparseTensor(_))) {
+        if like.explicit {
+            return Err(cat_err(
+                "cat: sparse operands require native output storage",
+            ));
+        }
+        return managed::sparse::assemble(context, dim_zero, inputs.view());
     }
     let category = determine_category(inputs.view(), like)?;
     if let Some(context) = context {
@@ -1770,6 +1809,38 @@ pub(crate) mod tests {
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn cat_sparse_columns_preserve_storage_in_both_directions() {
+        use runmat_value::SparseTensor;
+        let left =
+            Value::SparseTensor(SparseTensor::new(2, 2, vec![0, 1, 1], vec![1], vec![3.]).unwrap());
+        let right = Value::Tensor(Tensor::new(vec![1., 0., 0., 2.], vec![2, 2]).unwrap());
+        let empty = Value::SparseTensor(SparseTensor::zeros(0, 7));
+        let horizontal =
+            cat_builtin(Value::Num(2.), vec![left.clone(), empty, right.clone()]).unwrap();
+        assert_eq!(
+            horizontal,
+            Value::SparseTensor(
+                SparseTensor::new(2, 4, vec![0, 1, 1, 2, 3], vec![1, 0, 1], vec![3., 1., 2.])
+                    .unwrap()
+            )
+        );
+        let vertical = cat_builtin(Value::Num(1.), vec![left.clone(), right]).unwrap();
+        assert_eq!(
+            vertical,
+            Value::SparseTensor(
+                SparseTensor::new(4, 2, vec![0, 2, 3], vec![1, 2, 3], vec![3., 1., 2.]).unwrap()
+            )
+        );
+        assert!(cat_builtin(Value::Num(2.), vec![left.clone(), Value::Num(1.)]).is_err());
+        assert!(cat_builtin(Value::Num(3.), vec![left.clone(), left]).is_err());
+        let row = Value::SparseTensor(SparseTensor::zeros_logical(0, 2));
+        assert_eq!(
+            cat_builtin(Value::Num(1.), vec![row.clone(), row.clone()]).unwrap(),
+            row
+        );
+    }
+
     #[test]
     fn cat_numeric_rows() {
         let a = Tensor::new(vec![1.0, 3.0, 2.0, 4.0], vec![2, 2]).unwrap();
