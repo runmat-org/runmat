@@ -87,7 +87,7 @@ pub(super) const WEEKDAY: BuiltinDocumentation = BuiltinDocumentation {
     description: "`weekday(D)` returns double day numbers from 1 (Sunday) to 7 (Saturday). `[number,name] = weekday(D)` also returns abbreviated English day names as character rows. `weekday(D,'long')` requests full English names; `'short'` is the default.",
     keywords: &["weekday", "day of week", "calendar", "datetime"], related: &["day", "datetime"],
     sections: &[BuiltinDocumentationSection { heading: "Day-name forms", paragraphs: &[
-        "The first output follows the input date array's shape. The optional second output has one character row per date, padded to its longest name. English short and long forms are supported; locale/language arguments and locale-dependent names are not yet implemented.",
+        "The first output follows the input date array's shape. The optional second output has one character row per date, padded to its longest name. Use 'en_US' for English names or 'local' on systems with an English locale. Other local languages return an error.",
         "Numeric serial dates, datetime objects, and supported date text are accepted. A resident numeric input is gathered to the host; an invalid DayForm is rejected before provider access.",
     ] }, EXECUTION],
     examples: &[BuiltinExample { id: "names", title: "Number and English weekday name", program: "n = datenum(2024,3,14); [d,name] = weekday(n);", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(d == 5); assert(strcmp(name, 'Thurs'));" } }],

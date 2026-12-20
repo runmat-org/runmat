@@ -328,7 +328,29 @@ pub(super) fn datestr(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
         }
     }
     if let Some(flag) = request.arguments.get(2) {
-        if !matches!(
+        if matches!(flag.kind, ValueKindFact::Numeric(_)) {
+            if !matches!(
+                request.arguments[0].kind,
+                ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Unknown
+            ) || !matches!(
+                flag.kind,
+                ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real
+                })
+            ) || flag.shape.element_count().is_some_and(|n| n != 1)
+                || request
+                    .literals
+                    .numeric_at(2)
+                    .is_some_and(|v| v.fract() != 0.0 || !(-262143.0..=262043.0).contains(&v))
+            {
+                diagnostics.push(argument_error(
+                    "RM-DATESTR-PIVOT",
+                    "Expected date text and a scalar integer pivot year",
+                    2,
+                ));
+            }
+        } else if !matches!(
             flag.kind,
             ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Unknown
         ) || matches!(
@@ -359,30 +381,28 @@ pub(super) fn weekday(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
     check_arity(
         request,
         entry,
-        (1..=2).contains(&request.arguments.len()),
+        (1..=3).contains(&request.arguments.len()),
         &mut diagnostics,
     );
     check_date(request, 1, &mut diagnostics);
-    if let Some(option) = request.arguments.get(1) {
-        if !matches!(
+    for (index, option) in request.arguments.iter().enumerate().skip(1) {
+        let valid = matches!(
             option.kind,
             ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
-        ) {
-            diagnostics.push(argument_error(
-                "RM-WEEKDAY-FORM",
-                "DayForm must be 'short' or 'long' text",
-                1,
-            ));
-        }
-        if request
+        ) && request
             .literals
-            .literal_string_at(1)
-            .is_some_and(|literal| literal != "short" && literal != "long")
-        {
+            .literal_string_at(index)
+            .is_none_or(|literal| {
+                let value = literal.to_ascii_lowercase();
+                (index == 1 && matches!(value.as_str(), "short" | "long"))
+                    || (index + 1 == request.arguments.len()
+                        && matches!(value.as_str(), "en_us" | "local"))
+            });
+        if !valid {
             diagnostics.push(argument_error(
                 "RM-WEEKDAY-FORM",
-                "DayForm must be 'short' or 'long'",
-                1,
+                "Expected a day form ('short' or 'long') or language ('en_US' or 'local')",
+                index,
             ));
         }
     }

@@ -2202,9 +2202,23 @@ fn legacy_date_conversion_and_query_helpers_work() {
     ))
     .is_err());
 
-    let weekday =
-        futures::executor::block_on(weekday_builtin_source(Value::Num(serial), Vec::new()))
-            .expect("weekday");
+    let rendered = futures::executor::block_on(datestr_builtin_source(
+        Value::from("01-Mar-49"),
+        vec![Value::from("yyyy-mm-dd"), Value::Num(1950.0)],
+    ))
+    .unwrap();
+    let Value::CharArray(rendered) = rendered else {
+        panic!("expected date text")
+    };
+    assert_eq!(
+        runmat_value::decode_utf16_code_units(rendered.data()).unwrap(),
+        "2049-03-01"
+    );
+    let weekday = futures::executor::block_on(weekday_builtin_source(
+        Value::Num(serial),
+        vec![Value::from("long"), Value::from("en_US")],
+    ))
+    .expect("weekday");
     assert_eq!(weekday, Value::Num(5.0));
     assert_eq!(
         futures::executor::block_on(eomday_builtin(Value::Num(2024.0), Value::Num(2.0)))

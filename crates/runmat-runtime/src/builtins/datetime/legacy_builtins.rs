@@ -226,8 +226,13 @@ pub(super) async fn datestr_builtin(
         .await
         .map_err(|err| datetime_error(format!("datestr: {}", err.message())))?;
     let rest = gather_retained_args(rest, runtime.as_ref()).await?;
+    let pivot = if rest.len() == 2 && matches!(&rest[1], Value::Num(_) | Value::Tensor(_)) {
+        Some(LegacyInput::new(&rest[1], None)?)
+    } else {
+        None
+    };
     let format = match rest.len() {
-        2 => {
+        2 if pivot.is_none() => {
             if !scalar_text(&rest[1], "datestr locale")?.eq_ignore_ascii_case("local") {
                 return Err(datetime_error("datestr: expected 'local' after the format"));
             }
@@ -243,6 +248,11 @@ pub(super) async fn datestr_builtin(
         _ => parse_datestr_format(rest.first())?,
     };
     let serials = match &value {
+        _ if pivot.is_some() => {
+            let (serials, shape, _) =
+                parse_text_input(&value, None, runtime.as_ref(), true, pivot.as_ref())?;
+            Tensor::new(serials, shape).map_err(|err| datetime_error(format!("datestr: {err}")))?
+        }
         Value::Tensor(_) => {
             if let Ok(datevec) = tensor_from_datevec_like(value.clone(), "datestr") {
                 datenum_from_datevec_tensor(&datevec, "datestr")?
@@ -272,25 +282,43 @@ pub(super) async fn weekday_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    if rest.len() > 1 {
+    if rest.len() > 2 {
         return Err(datetime_error(
-            "weekday: expected a date and at most one day-name form",
+            "weekday: expected a date, optional day form and optional language",
         ));
     }
     if crate::output_count::current_output_count().is_some_and(|count| count > 2) {
         return Err(datetime_error("weekday: supports at most two outputs"));
     }
-    let long_names = match rest.first() {
-        None => false,
-        Some(value) => match scalar_text(value, "weekday DayForm")?
+    let mut long_names = false;
+    for (index, option) in rest.iter().enumerate() {
+        match scalar_text(option, "weekday option")?
             .to_ascii_lowercase()
             .as_str()
         {
-            "short" => false,
-            "long" => true,
-            _ => return Err(datetime_error("weekday: DayForm must be 'short' or 'long'")),
-        },
-    };
+            "short" if index == 0 => {}
+            "long" if index == 0 => long_names = true,
+            "en_us" if index + 1 == rest.len() => {}
+            "local" if index + 1 == rest.len() => {
+                let locale = ["LC_ALL", "LC_TIME", "LANG"]
+                    .into_iter()
+                    .filter_map(|key| std::env::var(key).ok())
+                    .find(|v| !v.is_empty())
+                    .unwrap_or_default();
+                let language = locale.split(['_', '.', '-']).next().unwrap_or_default();
+                if !matches!(language, "" | "C" | "POSIX" | "en") {
+                    return Err(datetime_error(
+                        "weekday: local weekday names are available only for English locales",
+                    ));
+                }
+            }
+            _ => {
+                return Err(datetime_error(
+                    "weekday: expected 'short' or 'long' followed by optional 'en_US' or 'local'",
+                ))
+            }
+        }
+    }
     preflight_legacy_inputs("weekday", [&value].into_iter(), false)?;
     let value = gather_in_runtime(runtime.as_ref(), &value)
         .await

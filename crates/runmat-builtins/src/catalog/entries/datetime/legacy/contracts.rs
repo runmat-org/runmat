@@ -174,6 +174,12 @@ const WEEKDAY_NUMBER_OUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor 
     default: None,
     description: "Host double day number, Sunday = 1.",
 }];
+const LANGUAGE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "language",
+    description: "Use 'en_US' or the local English locale.",
+    default: Some("en_US"),
+    ..FORMAT
+};
 const DAY_FORM: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "DayForm",
     ty: BuiltinParamType::StringScalar,
@@ -288,6 +294,23 @@ pub(super) const DATESTR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &CHAR_OUT,
         },
         BuiltinSignatureDescriptor {
+            label: "DateString = datestr(DateStringIn,formatOut,PivotYear)",
+            inputs: &[
+                TEXT,
+                BuiltinParamDescriptor {
+                    name: "formatOut",
+                    ..INPUT_FORMAT
+                },
+                PIVOT,
+            ],
+            outputs: &CHAR_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "DateString = datestr(DateStringIn,formatCode,PivotYear)",
+            inputs: &[TEXT, FORMAT_CODE, PIVOT],
+            outputs: &CHAR_OUT,
+        },
+        BuiltinSignatureDescriptor {
             label: "DateString = datestr(D,format,'local')",
             inputs: &[DATE, FORMAT, LOCAL_FLAG],
             outputs: &CHAR_OUT,
@@ -385,6 +408,16 @@ pub(super) const WEEKDAY: BuiltinDescriptor = BuiltinDescriptor {
             label: "DayNumber = weekday(D)",
             inputs: &DATE_ONLY,
             outputs: &WEEKDAY_NUMBER_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[DayNumber,DayName] = weekday(D,language)",
+            inputs: &[DATE, LANGUAGE],
+            outputs: &WEEKDAY_OUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "[DayNumber,DayName] = weekday(D,DayForm,language)",
+            inputs: &[DATE, DAY_FORM, LANGUAGE],
+            outputs: &WEEKDAY_OUT,
         },
         BuiltinSignatureDescriptor {
             label: "[DayNumber,DayName] = weekday(D,DayForm)",
