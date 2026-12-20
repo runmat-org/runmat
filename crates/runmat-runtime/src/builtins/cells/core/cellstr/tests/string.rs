@@ -38,7 +38,7 @@ fn empty_string_scalar_and_array_have_distinct_shapes() {
     let Value::CharArray(text) = &scalar.data()[0] else {
         panic!("expected character array");
     };
-    assert_eq!(text.shape, vec![1, 0]);
+    assert_eq!(text.shape, vec![0, 0]);
 
     let array = StringArray::new(Vec::new(), vec![0, 2]).unwrap();
     let empty = cell(call(Value::StringArray(array)).unwrap());

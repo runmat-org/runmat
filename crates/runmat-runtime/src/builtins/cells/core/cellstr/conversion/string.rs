@@ -14,5 +14,5 @@ pub(super) fn array(array: StringArray) -> crate::BuiltinResult<Value> {
 }
 
 fn character(text: &runmat_value::StringElement) -> Value {
-    Value::CharArray(CharArray::new_row(text.as_str().unwrap_or_default()))
+    Value::CharArray(CharArray::literal(text.as_str().unwrap_or_default()))
 }
