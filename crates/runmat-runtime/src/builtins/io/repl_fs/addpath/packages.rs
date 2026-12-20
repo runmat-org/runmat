@@ -7,7 +7,7 @@ use crate::builtins::common::{
 use crate::{call::BuiltinArguments, context::RuntimeContext, BuiltinResult, RuntimeError};
 use runmat_filesystem as fs;
 use runmat_macros::runtime_builtin;
-use runmat_package::manifest::mpackage::{Definition, Language};
+use runmat_types::mpackage::{Definition, Language};
 use runmat_types::StaticClassIdentity;
 use runmat_value::{ObjectArray, ObjectInstance, UnboundedObjectBuilder, Value};
 use std::{

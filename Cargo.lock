@@ -10306,7 +10306,6 @@ dependencies = [
  "runmat-meshing-core",
  "runmat-mex",
  "runmat-native-ffi",
- "runmat-package",
  "runmat-plot",
  "runmat-process-host",
  "runmat-python",
@@ -10547,9 +10546,11 @@ name = "runmat-types"
 version = "0.7.4"
 dependencies = [
  "schemars",
+ "semver",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
+ "uuid",
  "wasm-bindgen-test",
 ]
 
