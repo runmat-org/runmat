@@ -8,6 +8,11 @@ use runmat_value::{
 };
 
 pub(crate) enum Storage {
+    Elapsed {
+        format: String,
+        zone: String,
+        origin: i128,
+    },
     Duration(String),
     Civil(String),
     Zoned {
@@ -77,6 +82,35 @@ impl Storage {
     pub(crate) async fn restore(self, values: Tensor) -> BuiltinResult<Value> {
         let runtime = crate::context::legacy::active();
         match self {
+            Self::Elapsed {
+                format,
+                zone,
+                origin,
+            } => {
+                let times = values
+                    .materialize_f64()
+                    .into_iter()
+                    .map(|x| {
+                        if x.is_nan() {
+                            return Ok(None);
+                        }
+                        let ns = origin
+                            .checked_add(x.round() as i128)
+                            .ok_or_else(|| invalid("timestamp out of bounds"))?;
+                        let sec = i64::try_from(ns.div_euclid(1_000_000_000))
+                            .map_err(|_| invalid("timestamp out of bounds"))?;
+                        Ok(PosixInstant::new(sec, ns.rem_euclid(1_000_000_000) as u32))
+                    })
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                datetime::datetime_object_from_zoned_instants_shaped(
+                    runtime.as_ref(),
+                    &zone,
+                    values.shape(),
+                    &format,
+                    &times,
+                )
+                .await
+            }
             Self::Duration(format) => {
                 duration::duration_object_from_days_tensor(runtime.as_ref(), values, format)
             }
@@ -115,5 +149,51 @@ impl Storage {
                 .await
             }
         }
+    }
+}
+
+// Compute centres relative to a nearby epoch. Ranks would distort distances,
+// and converting absolute POSIX seconds to double loses fractional precision.
+pub(crate) fn for_average(value: &Value) -> BuiltinResult<(Tensor, Storage)> {
+    let (components, storage) = project(value, false)?;
+    let Storage::Zoned {
+        format,
+        zone,
+        instants,
+    } = storage
+    else {
+        return Ok((components, storage));
+    };
+    let origin = instants.first().copied().map(nanoseconds).unwrap_or(0);
+    let data = components
+        .materialize_f64()
+        .into_iter()
+        .map(|k| {
+            if k.is_nan() {
+                k
+            } else {
+                (nanoseconds(instants[k as usize]) - origin) as f64
+            }
+        })
+        .collect();
+    Ok((
+        Tensor::new(data, components.shape().to_vec()).map_err(invalid)?,
+        Storage::Elapsed {
+            format,
+            zone,
+            origin,
+        },
+    ))
+}
+
+fn nanoseconds(time: PosixInstant) -> i128 {
+    let (seconds, nanos) = time.parts();
+    i128::from(seconds) * 1_000_000_000 + i128::from(nanos)
+}
+
+impl Storage {
+    pub(crate) async fn restore_value(self, value: Value) -> BuiltinResult<Value> {
+        self.restore(crate::builtins::common::tensor::value_into_tensor(value).map_err(invalid)?)
+            .await
     }
 }

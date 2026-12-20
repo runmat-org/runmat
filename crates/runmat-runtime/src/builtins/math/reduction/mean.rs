@@ -354,6 +354,12 @@ pub(crate) async fn mean_with_nan_policy(
     if let Some(mode) = imposed_nan_mode {
         parsed.nan_mode = mode;
     }
+    use crate::builtins::array::shape::temporal;
+    if temporal::supported(&value) {
+        let (tensor, metadata) = temporal::for_average(&value)?;
+        let result = mean_host(Value::Tensor(tensor), &parsed)?;
+        return metadata.restore_value(result).await;
+    }
     let value = if let Value::SparseTensor(matrix) = value {
         use super::numerical_execution::sparse::{reduce, Operation};
         let runtime = crate::context::legacy::active();

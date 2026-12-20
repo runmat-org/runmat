@@ -192,6 +192,12 @@ async fn median_with_nan_policy_in_context(
     }
     admission.before_effect()?;
     drop(admission);
+    use crate::builtins::array::shape::temporal;
+    if temporal::supported(&value) {
+        let (tensor, metadata) = temporal::for_average(&value)?;
+        let result = median_host(Value::Tensor(tensor), &parsed, runtime)?;
+        return metadata.restore_value(result).await;
+    }
     let value = if let Value::SparseTensor(matrix) = value {
         use super::numerical_execution::sparse::{reduce, Operation};
         crate::context::host_allocation::require_unbounded_workspace(

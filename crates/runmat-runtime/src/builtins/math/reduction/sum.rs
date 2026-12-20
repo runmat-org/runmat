@@ -188,6 +188,13 @@ pub(crate) async fn sum_for_invocation_observed(
         SumInvocation::NanSum => ReductionNaN::Omit,
         SumInvocation::Sum => imposed_nan_mode.unwrap_or(parsed.nan_mode),
     };
+    if crate::builtins::duration::is_duration_object(&value) {
+        let (tensor, metadata) = crate::builtins::array::shape::temporal::project(&value, false)?;
+        let result = metadata
+            .restore_value(sum_host(Value::Tensor(tensor), &parsed)?)
+            .await?;
+        return RootedValue::new(result).map_err(|cause| cause.into_runtime_error());
+    }
     if let Value::SparseTensor(matrix) = &value {
         let result = sparse::reduce(runtime, matrix, &parsed)?;
         return RootedValue::new(result).map_err(|cause| cause.into_runtime_error());

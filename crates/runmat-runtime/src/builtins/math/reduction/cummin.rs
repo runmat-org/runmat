@@ -121,11 +121,22 @@ async fn cummin_builtin(
         &CUMMIN_ERROR_INVALID_ARGUMENT,
         NAME,
     )?;
+    use crate::builtins::array::shape::temporal;
+    let (value, metadata) = if temporal::supported(&value) {
+        let (tensor, storage) = temporal::project(&value, true)?;
+        (Value::Tensor(tensor), Some(storage))
+    } else {
+        (value, None)
+    };
     let parsed = admitted_controls(&value, rest.view())?;
     let publication =
         super::cumulative::output::Publication::admit(CumulativeKind::Minimum, runtime.as_ref())?;
     let result = evaluate_parsed(value, parsed, runtime.as_ref(), publication.demand()).await?;
     let (values, indices) = result.into_pair();
+    let values = match metadata {
+        Some(storage) => storage.restore_value(values).await?,
+        None => values,
+    };
     publication.finish(values, indices)
 }
 
