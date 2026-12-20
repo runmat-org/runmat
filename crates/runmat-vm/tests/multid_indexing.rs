@@ -172,7 +172,7 @@ fn slice_assignment_3d_entire_slice() {
 fn gpu_slice_assignment_and_range_indexing() {
     runmat_accelerate::simple_provider::register_inprocess_provider();
     let vars =
-        execute_source("A = gpuArray([1 2 3; 4 5 6]); A(:,2) = [8; 9]; B = gather(A(1:2, 2));")
+        execute_source("A = gpuArray([1 2 3; 4 5 6]); A(:,2) = [8; 9]; B = gather(A(1:2, 2)); C = {11, 22}; k = gpuArray(2); assert(C{k} == 22); assert(isequal([C{gpuArray([2 1])}], [22 11]));")
             .expect("execute");
     let b_tensor = vars
         .iter()

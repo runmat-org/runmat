@@ -488,6 +488,17 @@ async fn execute_brace_operation(
         BraceIndexOperation::Store { rhs } => Some(crate::call::root_values([rhs])?),
         _ => None,
     };
+    let host = if matches!(base, Value::Cell(_)) {
+        runmat_runtime::indexing::selectors::gather_cell_selectors(Some(runtime), raw_indices)
+            .await?
+    } else {
+        None
+    };
+    let raw_indices = host
+        .as_ref()
+        .map(|values| values.as_slice())
+        .unwrap_or(raw_indices);
+
     if matches!(
         &base,
         Value::FunctionHandle(_)

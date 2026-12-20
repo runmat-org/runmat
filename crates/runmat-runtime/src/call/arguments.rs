@@ -343,7 +343,17 @@ pub async fn materialize_expansion(
                         return python_brace_item(reference, &indices).await;
                     }
                     (Value::Cell(cell), 1..) => {
-                        crate::object::cell::expand_cell_indices(&cell, &indices)?
+                        let host = crate::indexing::selectors::gather_cell_selectors(
+                            Some(runtime),
+                            &indices,
+                        )
+                        .await?;
+                        crate::object::cell::expand_cell_indices(
+                            &cell,
+                            host.as_ref()
+                                .map(|values| values.as_slice())
+                                .unwrap_or(&indices),
+                        )?
                     }
                     (Value::Composite(handle), _) => {
                         return expand_composite_values(runtime, handle, &indices, false)
@@ -475,7 +485,14 @@ async fn expand_composite_values(
     let selected_ranks = if expand_all {
         crate::object::cell::expand_all_cell_values(&rank_cell)?
     } else {
-        crate::object::cell::expand_cell_indices(&rank_cell, indices)?
+        let host =
+            crate::indexing::selectors::gather_cell_selectors(Some(runtime), indices).await?;
+        crate::object::cell::expand_cell_indices(
+            &rank_cell,
+            host.as_ref()
+                .map(|values| values.as_slice())
+                .unwrap_or(indices),
+        )?
     };
 
     let distributed = runtime
@@ -546,7 +563,16 @@ pub async fn expand_brace_values(
             let values = if indices.is_empty() {
                 crate::object::cell::expand_all_cell_values(&cell)?
             } else {
-                crate::object::cell::expand_cell_indices(&cell, indices)?
+                let context = crate::context::legacy::active();
+                let host =
+                    crate::indexing::selectors::gather_cell_selectors(context.as_ref(), indices)
+                        .await?;
+                crate::object::cell::expand_cell_indices(
+                    &cell,
+                    host.as_ref()
+                        .map(|values| values.as_slice())
+                        .unwrap_or(indices),
+                )?
             };
             if let Some(count) = pad_to_outputs {
                 crate::sequence::resolved_output_count(

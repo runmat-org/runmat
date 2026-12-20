@@ -329,6 +329,32 @@ pub(super) fn numeric_tensor_indices_in_context(
     })
 }
 
+/// Cell selection runs on the host. Keep the common all-host case borrowed,
+/// and transfer only the selectors when automatic placement kept them resident.
+pub async fn gather_cell_selectors(
+    context: Option<&crate::context::RuntimeContext>,
+    indices: &[Value],
+) -> VmResult<Option<ExactArrayStorage<Value>>> {
+    if !indices.iter().any(|v| matches!(v, Value::GpuTensor(_))) {
+        return Ok(None);
+    }
+    let owner = crate::indexing::plan::admission::Owner::new(context)?;
+    let mut output =
+        crate::context::host_allocation::prepare_host_array_optional(context, indices.len())?;
+    for index in indices {
+        let value = owner
+            .await_stage(materialize_index_value_in_context(context, index))
+            .await??;
+        output
+            .try_push(value.into_owned())
+            .map_err(|_| crate::indexing::plan::admission::geometry())?;
+    }
+    output
+        .try_finish()
+        .map(Some)
+        .map_err(|_| crate::indexing::plan::admission::geometry())
+}
+
 pub async fn materialize_index_value(value: &Value) -> VmResult<Value> {
     if matches!(value, Value::GpuTensor(_)) {
         let context = crate::context::legacy::active();
