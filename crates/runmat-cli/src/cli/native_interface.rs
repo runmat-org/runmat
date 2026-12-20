@@ -5,6 +5,9 @@ use clap::{Args, Subcommand};
 #[derive(Subcommand, Clone)]
 pub enum NativeInterfaceCommand {
     /// Prepare a canonical RunMat interface for an existing shared library
+    #[command(
+        after_help = "To call clib.filters.* from a project, add the following section to runmat.toml. Replace filters with the --interface-name value and use paths relative to the package root.\n\n[native-interfaces.filters]\nmanifest = \"native/filters.json\"\nlibrary = \"native/libfilters.so\"\n\nUse the manifest written by prepare and the exact library used to generate it."
+    )]
     Prepare(NativeInterfacePrepareArgs),
 }
 
@@ -59,6 +62,11 @@ mod tests {
 
     #[test]
     fn preparation_options_retain_every_typed_input() {
+        let help = match Cli::try_parse_from(["runmat", "native-interface", "prepare", "--help"]) {
+            Err(err) if err.kind() == clap::error::ErrorKind::DisplayHelp => err.to_string(),
+            _ => panic!("expected preparation help"),
+        };
+        assert!(help.contains("[native-interfaces.filters]") && help.contains("runmat.toml"));
         let cli = Cli::try_parse_from([
             "runmat",
             "native-interface",
