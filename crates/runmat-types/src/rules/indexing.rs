@@ -10,13 +10,20 @@ fn tabular(base: &ValueFact) -> bool {
     matches!(&base.kind,ValueKindFact::Object(o) if o.runtime_class.as_ref().is_some_and(crate::standard::is_tabular))
 }
 
+// A foreign handle is scalar even when it refers to an array. The
+// adapter determines both the valid bounds and the selected value type.
+fn foreign_selection(base: &ValueFact, kind: IndexKind) -> bool {
+    matches!(&base.kind, ValueKindFact::Foreign(info)
+        if kind==IndexKind::Paren || (kind==IndexKind::Brace && info.family=="python"))
+}
+
 pub fn infer_index_sequence(
     base: &ValueFact,
     kind: IndexKind,
     selectors: &[IndexSelectorFact],
     context: IndexResultContext,
 ) -> SequenceFactInference {
-    if tabular(base) {
+    if tabular(base) || foreign_selection(base, kind) {
         let result = infer_index(base, kind, selectors, context);
         return SequenceFactInference {
             sequence: ValueSequenceFact::single(result.fact),
@@ -69,6 +76,9 @@ pub fn infer_index(
     selectors: &[IndexSelectorFact],
     context: IndexResultContext,
 ) -> FactInference {
+    if foreign_selection(base, kind) {
+        return FactInference::exact(ValueFact::unknown(DynamicReason::ForeignBoundary));
+    }
     if let (ValueKindFact::Composite(composite), IndexKind::Brace) = (&base.kind, kind) {
         return composite_contents(composite, selectors);
     }

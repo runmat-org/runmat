@@ -52,6 +52,27 @@ fn java_handle_and_environment_facts_preserve_session_identity() {
     assert_eq!(reference.affinity, ForeignAffinityFact::OriginProcess);
     assert_eq!(reference.lifetime, ForeignLifetimeFact::Session);
     assert_eq!(object.outputs[0].alias, AliasFact::Identity);
+    let array = infer(
+        &request(
+            vec![
+                text(),
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                })),
+            ],
+            1,
+        ),
+        &JAVA_ARRAY_CATALOG_ENTRY,
+    );
+    let item = infer_index(
+        &array.outputs[0],
+        IndexKind::Paren,
+        &[IndexSelectorFact::KnownOneBasedIndex(2)],
+        IndexResultContext::ReadSingle,
+    );
+    assert!(item.diagnostics.is_empty());
+    assert!(matches!(item.fact.kind, ValueKindFact::Unknown));
 
     let environment = infer(&request(vec![], 1), &JENV_CATALOG_ENTRY);
     assert!(

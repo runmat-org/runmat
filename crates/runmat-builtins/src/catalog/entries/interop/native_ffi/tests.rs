@@ -113,6 +113,12 @@ fn pointer_facts_keep_owned_origin_thread_session_lifetime() {
         assert_eq!(reference.affinity, ForeignAffinityFact::OriginThread);
         assert_eq!(reference.lifetime, ForeignLifetimeFact::Session);
         assert_eq!(result.outputs[0].alias, AliasFact::Identity);
+        let read = infer_member_sequence(&result.outputs[0], &MemberName("Value".into()));
+        assert!(read.diagnostics.is_empty());
+        assert_eq!(
+            read.sequence,
+            ValueSequenceFact::single(ValueFact::unknown(DynamicReason::ForeignBoundary))
+        );
     }
 }
 

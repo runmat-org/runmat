@@ -105,6 +105,10 @@ pub fn infer_member_sequence(base: &ValueFact, member: &MemberName) -> SequenceF
             };
             SequenceFactInference::exact(ValueSequenceFact::single(fact))
         }
+        // The adapter resolves a single attribute using session metadata.
+        ValueKindFact::Foreign(_) => SequenceFactInference::exact(ValueSequenceFact::single(
+            ValueFact::unknown(DynamicReason::ForeignBoundary),
+        )),
         // A class reference can select a constant or enumeration member.
         // Its identity alone does not describe the available declarations.
         ValueKindFact::ClassReference(_) | ValueKindFact::Unknown => {
