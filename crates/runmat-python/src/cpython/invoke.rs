@@ -94,6 +94,65 @@ impl Interpreter {
                 self.status(status, "assign Python object item")?;
                 Ok(Vec::new())
             }
+            PythonCall::ContainerSnapshot { receiver, mapping } => {
+                let object = self.object(receiver)?;
+                // Take a shallow snapshot before conversions can reenter Python.
+                // Owned snapshots stay alive while their borrowed items are read.
+                if mapping {
+                    if !self.is_instance(object, self.builtins.dict)? {
+                        return Err(PythonError::host(
+                            "TypeError",
+                            "struct requires a Python dictionary",
+                        ));
+                    }
+                    // SAFETY: the lane holds the GIL and object is a live dictionary.
+                    let items = unsafe {
+                        checked(
+                            &self.api,
+                            (self.api.py_dict_items)(object),
+                            "snapshot dictionary",
+                        )?
+                    };
+                    let result = (|| {
+                        // SAFETY: PyDict_Items returns a new list of key/value tuples.
+                        let n = unsafe { (self.api.py_list_size)(items) };
+                        let mut values = Vec::new();
+                        for i in 0..n {
+                            let pair = unsafe {
+                                checked(
+                                    &self.api,
+                                    (self.api.py_list_get_item)(items, i),
+                                    "read dictionary item",
+                                )?
+                            };
+                            values
+                                .extend(self.tuple_values(pair, "read dictionary key and value")?);
+                        }
+                        Ok(values)
+                    })();
+                    self.decref(items);
+                    result
+                } else if self.is_instance(object, self.builtins.tuple)? {
+                    self.tuple_values(object, "read tuple")
+                } else if self.is_instance(object, self.builtins.list)? {
+                    // SAFETY: the lane holds the GIL and object is a live list.
+                    let tuple = unsafe {
+                        checked(
+                            &self.api,
+                            (self.api.py_list_as_tuple)(object),
+                            "snapshot list",
+                        )?
+                    };
+                    let result = self.tuple_values(tuple, "read list");
+                    self.decref(tuple);
+                    result
+                } else {
+                    Err(PythonError::host(
+                        "TypeError",
+                        "cell requires a Python list or tuple",
+                    ))
+                }
+            }
             PythonCall::Iterate { receiver } => {
                 let receiver = self.object(receiver)?;
                 // SAFETY: receiver is a live lane-owned reference.

@@ -279,6 +279,19 @@ fn selected_foreign_context(
         })
 }
 
+pub(crate) async fn python_container(
+    reference: &runmat_value::ForeignRef,
+    operation: &str,
+) -> Result<runmat_value::Value, crate::RuntimeError> {
+    let result = invoke_foreign_member(
+        reference.clone(),
+        operation,
+        vec![runmat_value::Value::Foreign(reference.clone())],
+    )
+    .await?;
+    Ok(result.into_value_and_lease().0)
+}
+
 async fn invoke_foreign_member(
     reference: runmat_value::ForeignRef,
     operation: &str,

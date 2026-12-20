@@ -33,6 +33,10 @@ pub(super) enum PreparedPythonCall {
         index: PythonValue,
         value: crate::call::RootedArgumentValue,
     },
+    ContainerSnapshot {
+        receiver: ForeignRef,
+        mapping: bool,
+    },
     Iterate {
         receiver: ForeignRef,
     },
@@ -95,8 +99,8 @@ pub(super) fn prepare_python_call(
                 }
             } else {
                 PreparedPythonCall::GetItem {
+                    index: rooted_python_indices(&receiver, arguments.collect())?,
                     receiver,
-                    index: rooted_python_indices(arguments.collect())?,
                 }
             }
         }
@@ -107,11 +111,15 @@ pub(super) fn prepare_python_call(
                 .pop()
                 .ok_or_else(|| invalid_call("Python item assignment requires a value"))?;
             PreparedPythonCall::SetItem {
+                index: rooted_python_indices(&receiver, remaining)?,
                 receiver,
-                index: rooted_python_indices(remaining)?,
                 value,
             }
         }
+        "cell_snapshot" | "struct_snapshot" => PreparedPythonCall::ContainerSnapshot {
+            receiver: rooted_foreign_argument(arguments.next())?,
+            mapping: symbol == "struct_snapshot",
+        },
         "iterate" => PreparedPythonCall::Iterate {
             receiver: rooted_foreign_argument(arguments.next())?,
         },
@@ -179,11 +187,18 @@ fn rooted_foreign_argument(
 }
 
 fn rooted_python_indices(
+    receiver: &ForeignRef,
     values: Vec<crate::call::RootedArgumentValue>,
 ) -> Result<PythonValue, RuntimeError> {
     let values = values
         .iter()
-        .map(|value| super::python_index_ref(Some(value.value())))
+        .map(|value| {
+            if receiver.type_identity.name == "dict" {
+                super::super::conversion::value_ref_to_python(value.value())
+            } else {
+                super::python_index_ref(Some(value.value()))
+            }
+        })
         .collect::<Result<Vec<_>, _>>()?;
     if values.len() == 1 {
         Ok(values.into_iter().next().expect("one index"))

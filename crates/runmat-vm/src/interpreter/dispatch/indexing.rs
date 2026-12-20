@@ -497,6 +497,45 @@ async fn execute_brace_operation(
             "Function handle call does not support brace selector syntax",
         ));
     }
+    if let Value::Foreign(reference) = &base {
+        if reference.type_identity.family == "python"
+            && matches!(
+                reference.type_identity.name.as_str(),
+                "dict" | "list" | "tuple"
+            )
+        {
+            if raw_indices.len() != 1
+                || matches!(&operation,BraceIndexOperation::Expand{out_count} if *out_count!=1)
+            {
+                return Err(crate::interpreter::errors::mex(
+                    "CellIndexType",
+                    "Python container selection requires one key and produces one result",
+                ));
+            }
+            if let BraceIndexOperation::Store { rhs } = operation {
+                return runmat_runtime::foreign::assign_foreign_resource_index(
+                    reference.clone(),
+                    raw_indices.to_vec(),
+                    rhs,
+                )
+                .await
+                .map(BraceIndexOutcome::Value);
+            }
+            let value = runmat_runtime::foreign::index_foreign_resource(
+                reference.clone(),
+                raw_indices.to_vec(),
+            )
+            .await?;
+            if matches!(operation, BraceIndexOperation::ReadSingle) {
+                return Ok(BraceIndexOutcome::Value(value));
+            }
+            let mut values = runmat_runtime::execution::RootedValuesBuilder::with_capacity(1);
+            values.push_owned(value);
+            return Ok(BraceIndexOutcome::Expanded(
+                values.finish().map_err(|e| e.into_runtime_error())?,
+            ));
+        }
+    }
     match operation {
         BraceIndexOperation::ReadSingle => {
             let value = match base {

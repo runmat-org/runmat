@@ -30,6 +30,13 @@ async fn cell_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResu
         "cell",
     )?;
 
+    if args.len() == 1 {
+        if let Value::Foreign(reference) = &args[0] {
+            if reference.type_identity.family.as_str() == "python" {
+                return crate::foreign::python_container(reference, "cell_snapshot").await;
+            }
+        }
+    }
     let resident_controls: Vec<_> = args
         .iter()
         .filter_map(|value| match value {

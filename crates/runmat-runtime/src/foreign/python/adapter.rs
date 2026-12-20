@@ -651,6 +651,12 @@ impl PythonAdapter {
                     value: callback_admission.convert(self, context, value)?,
                 }
             }
+            PreparedPythonCall::ContainerSnapshot { receiver, mapping } => {
+                PythonCall::ContainerSnapshot {
+                    receiver: self.python_handle(&receiver)?,
+                    mapping,
+                }
+            }
             PreparedPythonCall::Iterate { receiver } => PythonCall::Iterate {
                 receiver: self.python_handle(&receiver)?,
             },

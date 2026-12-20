@@ -95,6 +95,8 @@ pub(crate) struct CpythonApi {
     pub py_tuple_size: unsafe extern "C" fn(*mut PyObject) -> PySsize,
     pub py_list_new: unsafe extern "C" fn(PySsize) -> *mut PyObject,
     pub py_list_set_item: unsafe extern "C" fn(*mut PyObject, PySsize, *mut PyObject) -> c_int,
+    pub py_list_as_tuple: unsafe extern "C" fn(*mut PyObject) -> *mut PyObject,
+    pub py_dict_items: unsafe extern "C" fn(*mut PyObject) -> *mut PyObject,
     pub py_list_get_item: unsafe extern "C" fn(*mut PyObject, PySsize) -> *mut PyObject,
     pub py_list_size: unsafe extern "C" fn(*mut PyObject) -> PySsize,
     pub py_list_set_slice:
@@ -221,6 +223,8 @@ impl CpythonApi {
                 py_tuple_size: symbol(&library, b"PyTuple_Size\0")?,
                 py_list_new: symbol(&library, b"PyList_New\0")?,
                 py_list_set_item: symbol(&library, b"PyList_SetItem\0")?,
+                py_list_as_tuple: symbol(&library, b"PyList_AsTuple\0")?,
+                py_dict_items: symbol(&library, b"PyDict_Items\0")?,
                 py_list_get_item: symbol(&library, b"PyList_GetItem\0")?,
                 py_list_size: symbol(&library, b"PyList_Size\0")?,
                 py_list_set_slice: symbol(&library, b"PyList_SetSlice\0")?,

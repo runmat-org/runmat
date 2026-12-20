@@ -24,6 +24,8 @@ pub(super) struct BuiltinTypes {
     pub(super) float: *mut PyObject,
     pub(super) complex: *mut PyObject,
     pub(super) str_: *mut PyObject,
+    pub(super) dict: *mut PyObject,
+    pub(super) tuple: *mut PyObject,
     pub(super) list: *mut PyObject,
     pub(super) bytes: *mut PyObject,
     pub(super) datetime: *mut PyObject,
@@ -116,6 +118,8 @@ impl Interpreter {
                 float: attr(&api, builtins_module, "float")?,
                 complex: attr(&api, builtins_module, "complex")?,
                 str_: attr(&api, builtins_module, "str")?,
+                dict: attr(&api,builtins_module,"dict")?,
+                tuple: attr(&api,builtins_module,"tuple")?,
                 list: attr(&api, builtins_module, "list")?,
                 bytes: attr(&api, builtins_module, "bytes")?,
                 datetime: std::ptr::null_mut(),
@@ -325,6 +329,8 @@ impl Interpreter {
             (self.api.py_dec_ref)(self.builtins.float);
             (self.api.py_dec_ref)(self.builtins.complex);
             (self.api.py_dec_ref)(self.builtins.str_);
+            (self.api.py_dec_ref)(self.builtins.dict);
+            (self.api.py_dec_ref)(self.builtins.tuple);
             (self.api.py_dec_ref)(self.builtins.list);
             (self.api.py_dec_ref)(self.builtins.bytes);
             (self.api.py_dec_ref)(self.builtins.datetime);

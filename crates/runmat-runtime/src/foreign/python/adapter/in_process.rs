@@ -105,15 +105,47 @@ impl PythonAdapter {
                 )
                 .await
                 .map_err(python_runtime_error)?;
-            self.finish_invocation_async(
-                &session,
-                &context,
-                call.requested_outputs,
-                assigned_receiver,
-                values,
-                context.python_reentry_for(&session),
-            )
-            .await
+            let result = self
+                .finish_invocation_async(
+                    &session,
+                    &context,
+                    call.requested_outputs,
+                    assigned_receiver,
+                    values,
+                    context.python_reentry_for(&session),
+                )
+                .await?;
+            // Resolve foreign items through the normal handle cache before
+            // collecting them. A nested Python object retains its identity.
+            let items = result.value().as_slice();
+            let container = match call.symbol.as_str() {
+                "cell_snapshot" => Value::Cell(
+                    runmat_value::CellArray::new(items.to_vec(), 1, items.len())
+                        .map_err(invalid_call)?,
+                ),
+                "struct_snapshot" => {
+                    let mut builder = runmat_value::UnboundedStructValueBuilder::new();
+                    for pair in items.chunks(2) {
+                        let [Value::String(runmat_value::StringElement::Text(key)), value] = pair
+                        else {
+                            return Err(invalid_call(
+                                "struct requires dictionary keys that are strings",
+                            ));
+                        };
+                        let name = key.to_string();
+                        if !crate::builtins::common::identifiers::is_valid_varname(&name) {
+                            return Err(invalid_call("struct requires valid field names"));
+                        }
+                        builder.insert(name, value.clone());
+                    }
+                    Value::Struct(builder.finish())
+                }
+                _ => return Ok(result),
+            };
+            crate::execution::RootedValueSequence::new(crate::foreign::single_output_sequence(
+                container,
+            )?)
+            .map_err(|err| err.into_runtime_error())
         };
         use futures::FutureExt;
         let operation = operation.fuse();

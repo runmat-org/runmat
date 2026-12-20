@@ -131,6 +131,13 @@ async fn struct_builtin(rest: crate::call::BuiltinArguments) -> BuiltinResult<Va
         "struct",
     )?;
 
+    if rest.len() == 1 {
+        if let Value::Foreign(reference) = &rest[0] {
+            if reference.type_identity.family.as_str() == "python" {
+                return crate::foreign::python_container(reference, "struct_snapshot").await;
+            }
+        }
+    }
     match rest.len() {
         0 => Ok(Value::Struct(StructValue::new())),
         1 => match rest.into_iter().next().unwrap() {

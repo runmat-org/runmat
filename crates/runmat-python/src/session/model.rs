@@ -67,6 +67,10 @@ pub enum PythonCall {
         index: PythonValue,
         value: PythonValue,
     },
+    ContainerSnapshot {
+        receiver: crate::PythonObjectHandle,
+        mapping: bool,
+    },
     Iterate {
         receiver: crate::PythonObjectHandle,
     },
@@ -918,6 +922,31 @@ mod tests {
         .expect("metadata callback runs through the origin event pump");
         assert_eq!(probed.type_name, "Probe");
         assert_eq!(probed.iterable, Some(true));
+        let containers = session
+            .invoke(PythonCall::ExecutePersistent {
+                code: "seq=[1,2]; mapping={'k':7}".into(),
+                inputs: vec![],
+                outputs: vec!["seq".into(), "mapping".into()],
+            })
+            .expect("create containers");
+        let [PythonValue::Object(seq), PythonValue::Object(dict)] = containers.as_slice() else {
+            panic!("expected two live Python containers")
+        };
+        let snapshot =
+            |receiver, mapping| session.invoke(PythonCall::ContainerSnapshot { receiver, mapping });
+        assert!(matches!(
+            snapshot(*seq, false).unwrap().as_slice(),
+            [PythonValue::Signed(1), PythonValue::Signed(2)]
+        ));
+        assert!(
+            matches!(snapshot(*dict,true).unwrap().as_slice(),[PythonValue::String(k),PythonValue::Signed(7)] if k=="k")
+        );
+        assert!(snapshot(*seq, true).is_err());
+        for handle in [*seq, *dict] {
+            session
+                .invoke(PythonCall::Release { handle })
+                .expect("release container");
+        }
         session
             .invoke(PythonCall::Release { handle: *handle })
             .expect("release object");
