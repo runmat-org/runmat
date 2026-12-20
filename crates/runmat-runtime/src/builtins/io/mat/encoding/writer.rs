@@ -65,11 +65,13 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
     bytes[125] = 0x01;
     bytes[126] = b'I';
     bytes[127] = b'M';
-    let mut object = 0;
+    let mut directory = crate::builtins::io::mat::strings::Directory::default();
     for (var, matrix_plan) in vars.iter().zip(&plan.matrices) {
-        if matches!(var.array.data, MatData::Strings { .. }) {
-            object += 1;
-            mcos::reference(&mut bytes, owner, &var.name, object)?;
+        if let Some(class) = crate::builtins::io::mat::strings::class(&var.array.data) {
+            let (id, cid) = directory.add(&var.array.data).ok_or_else(|| {
+                owner.error(MatEncodingFailure::Io, "invalid MAT object directory")
+            })?;
+            mcos::reference(&mut bytes, owner, &var.name, class, id, cid)?;
             continue;
         }
         append_matrix(
@@ -89,7 +91,7 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
         ));
     }
     completed(&mut cooperation, 0).await?;
-    mcos::subsystem(&mut bytes, vars, owner, &mut cooperation).await?;
+    mcos::subsystem(&mut bytes, vars, &directory, owner, &mut cooperation).await?;
     Ok(bytes)
 }
 

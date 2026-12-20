@@ -214,16 +214,7 @@ impl<'a> Directory<'a> {
 // Each record consists of a count and triples (name, storage, index), padded
 // to an eight-byte boundary. Only values stored in the wrapper are accepted.
 fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinResult<Vec<usize>> {
-    let expected: &[&str] = match name {
-        "string" => &["any"],
-        "table" => &[
-            "data", "varnames", "nrows", "nvars", "rownames", "ndims", "props",
-        ],
-        "categorical" => &["categoryNames", "codes", "isOrdinal", "isProtected"],
-        "duration" => &["millis", "fmt"],
-        "datetime" => &["data", "tz", "fmt"],
-        _ => return Err(invalid()),
-    };
+    let expected = crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?;
     let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
     require(m.len() >= 40 && word(0) == 4)?;
     let o: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));

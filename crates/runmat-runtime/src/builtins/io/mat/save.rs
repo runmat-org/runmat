@@ -275,6 +275,72 @@ async fn collect_selected_entries(
     Ok(entries)
 }
 
+async fn time_array(
+    days: runmat_value::Tensor,
+    format: String,
+    datetime: bool,
+    cooperation: &mut MatCodecCooperation<'_>,
+) -> BuiltinResult<super::format::MatArray> {
+    use super::format::{MatArray, MatClass, MatData};
+    use runmat_value::NumericStorage;
+    let dims = days.shape().to_vec();
+    let storage = days
+        .into_numeric_storage()
+        .map_err(|e| save_error_with(&SAVE_ERROR_IO, e))?;
+    let mut values = match storage {
+        NumericStorage::F64(v) => v,
+        NumericStorage::F32(v) => v.into_iter().map(f64::from).collect(),
+        _ => {
+            return Err(save_error_with(
+                &SAVE_ERROR_IO,
+                "save: time values require floating-point storage",
+            ))
+        }
+    };
+    for chunk in values.chunks_mut(2048) {
+        for x in chunk.iter_mut() {
+            let days = if datetime { *x - 719_529.0 } else { *x };
+            *x = days * 86_400_000.0;
+            if days.is_finite() && !x.is_finite() {
+                return Err(save_error_with(
+                    &SAVE_ERROR_IO,
+                    "save: time exceeds the MAT millisecond range",
+                ));
+            }
+        }
+        cooperation.completed(std::mem::size_of_val(chunk)).await?;
+    }
+    let mut fields = vec![MatArray {
+        class: MatClass::Double,
+        dims,
+        data: MatData::Numeric {
+            real: NumericStorage::F64(values),
+            imag: None,
+        },
+    }];
+    if datetime {
+        fields.push(MatArray {
+            class: MatClass::Char,
+            dims: vec![0, 0],
+            data: MatData::Char { data: Vec::new() },
+        });
+    }
+    let data: Vec<_> = format.encode_utf16().collect();
+    fields.push(MatArray {
+        class: MatClass::Char,
+        dims: vec![1, data.len()],
+        data: MatData::Char { data },
+    });
+    Ok(MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::McosProperties {
+            name: if datetime { "datetime" } else { "duration" },
+            fields,
+        },
+    })
+}
+
 async fn encode_selected_entries(
     entries: Vec<(String, Value)>,
     destination: &MatFsPath,
@@ -288,7 +354,29 @@ async fn encode_selected_entries(
     for (name, value) in entries {
         cooperation.completed(0).await?;
         use super::format::{MatArray, MatClass, MatData};
+        use crate::builtins::{datetime, duration};
         let array = match value {
+            ref v if duration::is_duration_object(v) => {
+                time_array(
+                    duration::duration_tensor_from_duration_value(v)?,
+                    duration::duration_format_from_value(v)?,
+                    false,
+                    cooperation,
+                )
+                .await?
+            }
+            Value::Object(ref obj)
+                if datetime::is_datetime_object(&value)
+                    && !datetime::is_zoned_datetime(&value)? =>
+            {
+                time_array(
+                    datetime::serial_tensor_for_object(obj)?,
+                    datetime::datetime_format_from_value(&value)?,
+                    true,
+                    cooperation,
+                )
+                .await?
+            }
             Value::String(s) => MatArray {
                 class: MatClass::Object,
                 dims: vec![1, 1],

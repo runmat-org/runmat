@@ -17,7 +17,7 @@ pub(super) struct MatrixPlan {
     pub(super) payload_bytes: u32,
     pub(super) children: Vec<MatrixPlan>,
     pub(super) field_name_width: Option<i32>,
-    total_bytes: usize,
+    pub(super) total_bytes: usize,
 }
 
 fn overflow(owner: MatEncodingOwner) -> crate::RuntimeError {
@@ -100,7 +100,7 @@ pub(super) async fn plan_workspace(
     })
 }
 
-fn plan_matrix<'a, 'b>(
+pub(super) fn plan_matrix<'a, 'b>(
     array: &'a MatArray,
     name: Option<&'a str>,
     owner: MatEncodingOwner,
@@ -109,16 +109,16 @@ fn plan_matrix<'a, 'b>(
     Box::pin(async move {
         super::completed(cooperation, 1).await?;
         validate_matrix(array, owner, cooperation).await?;
-        if let MatData::Strings { .. } = &array.data {
+        if let Some(class) = crate::builtins::io::mat::strings::class(&array.data) {
             let name = name.ok_or_else(|| {
                 owner.error(
                     MatEncodingFailure::Io,
-                    "nested string object without a workspace",
+                    "nested MCOS object without a workspace",
                 )
             })?;
             // Outer tag, flags, name, MCOS marker, class and six-word reference matrix.
             let total_bytes = tagged_length(name.len(), owner)?
-                .checked_add(8 + 16 + 16 + 16 + 80)
+                .checked_add(8 + 16 + 16 + tagged_length(class.len(), owner)? + 80)
                 .ok_or_else(|| overflow(owner))?;
             return Ok(MatrixPlan {
                 total_bytes,

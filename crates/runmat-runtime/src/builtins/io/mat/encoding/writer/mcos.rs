@@ -1,4 +1,4 @@
-//! Level-5 MCOS string objects. Object IDs are one-based. Payload indexes
+//! Level-5 MCOS objects. Object IDs are one-based. Payload indexes
 //! in the saveobj table are zero-based. One subsystem serves the workspace.
 use super::*;
 use crate::builtins::io::mat::strings;
@@ -43,20 +43,20 @@ impl Encoder<'_> {
         self.field(MI_INT8, class.as_bytes())?;
         Ok(start)
     }
-    fn class_defaults(&mut self) -> BuiltinResult<()> {
-        let cells = self.matrix(1, 2, 1)?;
-        for _ in 0..2 {
+    fn class_defaults(&mut self, width: u32) -> BuiltinResult<()> {
+        let cells = self.matrix(1, width, 1)?;
+        for _ in 0..width {
             let empty = self.matrix(2, 1, 0)?;
             self.words(&[MI_INT32, 4, 1, 0, MI_INT8, 0])?;
             self.end(empty)?;
         }
         self.end(cells)
     }
-    fn metadata(&mut self, n: u32) -> BuiltinResult<()> {
-        let data = strings::metadata(n).ok_or_else(|| {
+    fn metadata(&mut self, directory: &strings::Directory) -> BuiltinResult<()> {
+        let data = directory.metadata().ok_or_else(|| {
             self.owner.error(
                 MatEncodingFailure::Io,
-                "MAT string metadata exceeds format limits",
+                "MAT object metadata exceeds format limits",
             )
         })?;
         let header = self.matrix(9, data.len() as u32, 1)?;
@@ -68,14 +68,14 @@ pub(super) fn reference(
     bytes: &mut Vec<u8>,
     owner: MatEncodingOwner,
     name: &str,
-    index: usize,
+    class: &str,
+    id: u32,
+    cid: u32,
 ) -> BuiltinResult<()> {
-    let id = u32::try_from(index)
-        .map_err(|_| owner.error(MatEncodingFailure::Io, "too many MAT objects"))?;
     let mut w = Encoder { bytes, owner };
-    let object = w.opaque(name, "string")?;
+    let object = w.opaque(name, class)?;
     let payload = w.matrix(13, 6, 1)?;
-    w.words(&[MI_UINT32, 24, 0xdd000000, 2, 1, 1, id, 1])?;
+    w.words(&[MI_UINT32, 24, 0xdd000000, 2, 1, 1, id, cid])?;
     w.end(payload)?;
     w.end(object)
 }
@@ -83,30 +83,21 @@ pub(super) fn reference(
 pub(super) async fn subsystem(
     bytes: &mut Vec<u8>,
     vars: &[MatVar],
+    directory: &strings::Directory,
     owner: MatEncodingOwner,
     cooperation: &mut Option<&mut MatCodecCooperation<'_>>,
 ) -> BuiltinResult<()> {
-    let inputs = vars.iter().filter_map(|v| {
-        if let MatData::Strings { values } = &v.array.data {
-            Some((&v.array.dims, values))
-        } else {
-            None
-        }
-    });
-    let n = inputs.clone().count();
+    let n = directory.payloads;
     if n == 0 {
         return Ok(());
     }
     let invalid = || {
         owner.error(
             MatEncodingFailure::Io,
-            "MAT string subsystem exceeds Level-5 limits",
+            "MAT object subsystem exceeds Level-5 limits",
         )
     };
-    let n = u32::try_from(n)
-        .ok()
-        .filter(|n| *n <= (u32::MAX - 144) / 48)
-        .ok_or_else(invalid)?;
+    n.checked_add(5).ok_or_else(invalid)?;
     let offset = bytes.len() as u64;
     bytes[116..124].copy_from_slice(&offset.to_le_bytes());
     let mut w = Encoder { bytes, owner };
@@ -118,9 +109,21 @@ pub(super) async fn subsystem(
     w.field(MI_INT8, b"MCOS\0")?;
     let wrapper = w.opaque("", "FileWrapper__")?;
     let cells = w.matrix(1, n + 5, 1)?;
-    w.metadata(n)?;
+    w.metadata(directory)?;
     w.words(&[MI_MATRIX, 0])?;
-    for (dims, values) in inputs {
+    for var in vars {
+        if let MatData::McosProperties { fields, .. } = &var.array.data {
+            for field in fields {
+                let layout = super::plan::plan_matrix(field, None, owner, cooperation).await?;
+                reserve(w.bytes, layout.total_bytes, owner)?;
+                super::append_matrix(w.bytes, field, None, &layout, owner, cooperation).await?;
+            }
+            continue;
+        }
+        let MatData::Strings { values } = &var.array.data else {
+            continue;
+        };
+        let dims = &var.array.dims;
         let payload = w.matrix(15, 1, 0)?;
         let raw = w.start(super::super::super::format::MI_UINT64)?;
         for (i, word) in strings::payload(dims, values).enumerate() {
@@ -134,11 +137,11 @@ pub(super) async fn subsystem(
         w.bytes[payload + 36..payload + 40].copy_from_slice(&words.to_le_bytes());
         w.end(payload)?;
     }
-    w.class_defaults()?;
-    let aliases = w.matrix(13, 2, 1)?;
-    w.words(&[MI_UINT32, 8, 0, 0])?;
+    w.class_defaults(directory.width())?;
+    let aliases = w.matrix(13, directory.width(), 1)?;
+    w.field(MI_UINT32, &vec![0; directory.width() as usize * 4])?;
     w.end(aliases)?;
-    w.class_defaults()?;
+    w.class_defaults(directory.width())?;
     for tag in [cells, wrapper, record, data] {
         w.end(tag)?
     }

@@ -1,43 +1,122 @@
-//! MCOS string arrays share the same saveobj schema across MAT containers.
+//! Shared MCOS class directory and string payloads for both MAT containers.
+use super::format::MatData;
 use runmat_value::StringElement;
 
-pub(crate) fn metadata(n: u32) -> Option<Vec<u8>> {
-    let length = 48u32.checked_mul(n)?.checked_add(144)?;
-    let mut result = Vec::new();
-    result.try_reserve_exact(length as usize).ok()?;
-    let mut words = |data: &[u32]| result.extend(data.iter().flat_map(|x| x.to_le_bytes()));
-    // Class names, class table, saveobj properties, object table, regular
-    // properties, dynamic properties, aliases and trailer.
-    words(&[
-        4,
-        2,
-        56,
-        88,
-        96 + 16 * n,
-        120 + 40 * n,
-        128 + 40 * n,
-        136 + 48 * n,
-        136 + 48 * n,
-        length,
-    ]);
-    for b in b"any\0string\0\0\0\0\0\0".chunks_exact(4) {
-        words(&[u32::from_le_bytes(b.try_into().unwrap())]);
+pub(crate) fn schema(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "string" => &["any"],
+        "table" => &[
+            "data", "varnames", "nrows", "nvars", "rownames", "ndims", "props",
+        ],
+        "categorical" => &["categoryNames", "codes", "isOrdinal", "isProtected"],
+        "duration" => &["millis", "fmt"],
+        "datetime" => &["data", "tz", "fmt"],
+        _ => return None,
+    })
+}
+pub(crate) fn class(data: &MatData) -> Option<&'static str> {
+    match data {
+        MatData::Strings { .. } => Some("string"),
+        MatData::McosProperties { name, .. } => Some(name),
+        _ => None,
     }
-    words(&[0, 0, 0, 0, 0, 2, 0, 0, 0, 0]);
-    for i in 0..n {
-        words(&[1, 1, 1, i]);
+}
+
+#[derive(Default)]
+pub(crate) struct Directory {
+    classes: Vec<&'static str>,
+    names: Vec<&'static str>,
+    objects: Vec<u32>,
+    saved: Vec<u32>,
+    regular: Vec<u32>,
+    counts: [u32; 2],
+    pub payloads: u32,
+}
+
+impl Directory {
+    pub fn width(&self) -> u32 {
+        self.classes.len() as u32 + 1
     }
-    words(&[0; 6]);
-    for i in 1..=n {
-        words(&[1, 0, 0, i, 0, i]);
+
+    // Tokens and IDs start at one. Payload references start at zero.
+    fn intern(names: &mut Vec<&'static str>, key: &'static str) -> u32 {
+        if let Some(pos) = names.iter().position(|s| *s == key) {
+            return pos as u32 + 1;
+        }
+        names.push(key);
+        names.len() as u32
     }
-    words(&[0; 4]);
-    for _ in 0..n {
-        words(&[0, 0]);
+
+    pub fn add(&mut self, data: &MatData) -> Option<(u32, u32)> {
+        let name = class(data)?;
+        let keys = schema(name)?;
+        if matches!(data,MatData::McosProperties{fields,..} if fields.len()!=keys.len() || name=="string")
+        {
+            return None;
+        }
+        let cid = Self::intern(&mut self.classes, name);
+        let id = u32::try_from(self.objects.len() / 6).ok()?.checked_add(1)?;
+        let regular = usize::from(name != "string");
+        let record = if regular == 1 {
+            &mut self.regular
+        } else {
+            &mut self.saved
+        };
+        self.counts[regular] = self.counts[regular].checked_add(1)?;
+        record.push(keys.len() as u32);
+        for &key in keys {
+            record.extend([Self::intern(&mut self.names, key), 1, self.payloads]);
+            self.payloads = self.payloads.checked_add(1)?;
+        }
+        if record.len() % 2 != 0 {
+            record.push(0)
+        }
+        Self::intern(&mut self.names, name);
+        let mut object = [cid, 0, 0, 0, 0, id];
+        object[3 + regular] = self.counts[regular];
+        self.objects.extend(object);
+        Some((id, cid))
     }
-    words(&[0, 0]);
-    debug_assert_eq!(result.len(), length as usize);
-    Some(result)
+
+    pub fn metadata(&self) -> Option<Vec<u8>> {
+        let mut bytes = vec![0u8; 40];
+        for name in &self.names {
+            bytes.extend(name.as_bytes());
+            bytes.push(0);
+        }
+        while bytes.len() % 8 != 0 {
+            bytes.push(0);
+        }
+        let mut offsets = vec![4, self.names.len() as u32];
+        fn section(bytes: &mut Vec<u8>, offsets: &mut Vec<u32>, words: &[u32]) -> Option<()> {
+            offsets.push(u32::try_from(bytes.len()).ok()?);
+            bytes.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+            Some(())
+        }
+        section(&mut bytes, &mut offsets, &[0; 4])?;
+        for name in &self.classes {
+            let token = self.names.iter().position(|v| v == name)? as u32 + 1;
+            bytes.extend([0, token, 0, 0].into_iter().flat_map(u32::to_le_bytes));
+        }
+        section(&mut bytes, &mut offsets, &[])?;
+        if !self.saved.is_empty() {
+            bytes.extend([0; 8]);
+            bytes.extend(self.saved.iter().flat_map(|x| x.to_le_bytes()));
+        }
+        section(&mut bytes, &mut offsets, &[0; 6])?;
+        bytes.extend(self.objects.iter().flat_map(|x| x.to_le_bytes()));
+        section(&mut bytes, &mut offsets, &[0; 2])?;
+        bytes.extend(self.regular.iter().flat_map(|x| x.to_le_bytes()));
+        section(&mut bytes, &mut offsets, &[0; 2])?;
+        bytes.resize(bytes.len().checked_add(self.objects.len() / 6 * 8)?, 0);
+        section(&mut bytes, &mut offsets, &[])?;
+        section(&mut bytes, &mut offsets, &[0; 2])?;
+        section(&mut bytes, &mut offsets, &[])?;
+        for (target, word) in bytes[..40].chunks_exact_mut(4).zip(offsets) {
+            target.copy_from_slice(&word.to_le_bytes());
+        }
+        Some(bytes)
+    }
 }
 pub(crate) fn payload<'a>(
     dims: &'a [usize],

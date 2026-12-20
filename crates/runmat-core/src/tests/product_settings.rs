@@ -318,6 +318,19 @@ fn save_uses_matfile_settings_and_version_options() {
                 loaded = load(fullfile(dir, name + ".mat"));
                 assert(isequal(loaded.x, x), name);
             end
+            terms = ["", "a😀"];
+            elapsed = seconds([1, 0, -0.5]);
+            stamp = datetime(2001, 2, 3, 11, 30, 0);
+            other = seconds(9);
+            for version = ["-v6", "-v7", "-v7.3"]
+                path = fullfile(dir, "objects" + version + ".mat");
+                save(path, 'elapsed', 'terms', 'stamp', 'other', char(version));
+                loaded = load(path);
+                assert(isequal(loaded.terms, terms));
+                assert(isduration(loaded.elapsed) && all(abs(seconds(loaded.elapsed)-[1 0 -0.5]) < 1e-10));
+                assert(isdatetime(loaded.stamp) && abs(seconds(loaded.stamp-stamp)) < 0.001);
+                assert(abs(seconds(loaded.other)-9) < 1e-10);
+            end
             "#
         ),
     );

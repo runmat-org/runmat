@@ -414,13 +414,24 @@ fn numeric_dataset(
     }
 }
 
-fn write_strings(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)]) -> Result<()> {
+fn write_objects(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)]) -> Result<()> {
     use crate::builtins::io::mat::strings;
     if strings.is_empty() {
         return Ok(());
     }
-    let n = u32::try_from(strings.len()).map_err(|_| "too many string objects")?;
-    let meta = strings::metadata(n).ok_or("string metadata exceeds MAT limits")?;
+    let mut directory = strings::Directory::default();
+    let mut ids = Vec::with_capacity(strings.len());
+    for (_, array) in strings {
+        ids.push(
+            directory
+                .add(&array.data)
+                .ok_or("invalid MAT object directory")?,
+        );
+    }
+    let width = directory.width() as usize;
+    let meta = directory
+        .metadata()
+        .ok_or("MAT object metadata exceeds format limits")?;
     let subsystem = root.create_group("#subsystem#").map_err(h5("subsystem"))?;
     write_class(&subsystem, "struct")?;
     write_fields(&subsystem, &["MCOS".to_owned()])?;
@@ -440,18 +451,20 @@ fn write_strings(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
             .reference::<ObjectReference1>("empty")
             .map_err(h5("empty reference"))?,
     );
-    for (i, (name, array)) in strings.iter().enumerate() {
+    for ((id, cid), (name, array)) in ids.into_iter().zip(strings) {
+        let class = strings::class(&array.data).ok_or("expected MAT object")?;
+        let marker = typed(root, name, &[6, 1], &[0xdd000000u32, 2, 1, 1, id, cid])?;
+        write_class(&marker, class)?;
+        write_scalar_attr(&marker, "MATLAB_object_decode", 3i32)?;
+        if let MatData::McosProperties { fields, .. } = &array.data {
+            for field in fields {
+                refs.push(writer.reference(field)?);
+            }
+            continue;
+        }
         let MatData::Strings { values } = &array.data else {
             return Err("expected string array".into());
         };
-        let marker = typed(
-            root,
-            name,
-            &[6, 1],
-            &[0xdd000000u32, 2, 1, 1, i as u32 + 1, 1],
-        )?;
-        write_class(&marker, "string")?;
-        write_scalar_attr(&marker, "MATLAB_object_decode", 3i32)?;
         let data: Vec<_> = strings::payload(&array.dims, values).collect();
         let payload = MatArray {
             class: MatClass::UInt64,
@@ -465,9 +478,9 @@ fn write_strings(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
     }
     let defaults = MatArray {
         class: MatClass::Cell,
-        dims: vec![2, 1],
+        dims: vec![width, 1],
         data: MatData::Cell {
-            elements: (0..2)
+            elements: (0..width)
                 .map(|_| MatArray {
                     class: MatClass::Struct,
                     dims: vec![1, 0],
@@ -481,9 +494,9 @@ fn write_strings(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
     };
     let aliases = MatArray {
         class: MatClass::UInt32,
-        dims: vec![2, 1],
+        dims: vec![width, 1],
         data: MatData::Numeric {
-            real: NumericStorage::U32(vec![0, 0]),
+            real: NumericStorage::U32(vec![0; width]),
             imag: None,
         },
     };
@@ -585,13 +598,13 @@ pub(crate) fn write(path: &Path, vars: &[(&str, &MatArray)], header: &[u8; 128])
         };
         let mut strings = Vec::new();
         for &(name, array) in vars {
-            if matches!(array.data, MatData::Strings { .. }) {
+            if crate::builtins::io::mat::strings::class(&array.data).is_some() {
                 strings.push((name, array));
             } else {
                 writer.array(&root, name, array)?;
             }
         }
-        write_strings(&mut writer, &root, &strings)?;
+        write_objects(&mut writer, &root, &strings)?;
         writer.file.flush().map_err(h5("flush"))?;
     }
     let mut file = std::fs::OpenOptions::new()

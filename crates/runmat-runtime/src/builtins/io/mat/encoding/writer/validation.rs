@@ -54,6 +54,8 @@ pub(super) async fn validate_matrix(
     match &array.data {
         MatData::Strings { values } if array.class == MatClass::Object && values.len() == count => {
         }
+        MatData::McosProperties { .. }
+            if array.class == MatClass::Object && array.dims == [1, 1] => {}
         MatData::Strings { .. }
         | MatData::McosReference { .. }
         | MatData::McosProperties { .. } => {
