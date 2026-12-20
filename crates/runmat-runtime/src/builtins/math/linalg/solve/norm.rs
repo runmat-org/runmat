@@ -1,5 +1,6 @@
 //! MATLAB-compatible `norm` builtin with GPU-aware semantics for RunMat.
 
+pub(crate) mod estimate;
 use nalgebra::{DMatrix, SVD};
 use num_complex::Complex64;
 use runmat_accelerate_api::{GpuTensorHandle, ProviderNormOrder};
@@ -1125,6 +1126,21 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn norm_matrix_fro_and_nuclear() {
+        for (cols, expected) in [
+            (vec![3., 0., 0., 4.], 4.),
+            (vec![1., -1., -1., 1.], 2.),
+            (vec![0.; 4], 0.),
+        ] {
+            let a = Value::Tensor(Tensor::new(cols, vec![2, 2]).unwrap());
+            let Value::Num(est) = block_on(crate::call_builtin_async(
+                "normest",
+                &[a, Value::Num(1e-12)],
+            ))
+            .unwrap() else {
+                panic!()
+            };
+            assert_close(est, expected);
+        }
         let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
         let tensor = Tensor::new(vec![2.0, 0.0, 0.0, 1.0], vec![2, 2]).unwrap();
         let fro =

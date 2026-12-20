@@ -307,3 +307,77 @@ pub(super) const ORTH: BuiltinCatalogEntry = super::entry::solve_entry(super::en
     residency: BuiltinResidencyPolicy::GatherToHost,
     maturity: BuiltinContractMaturity::Incomplete,
 });
+
+pub(super) const NORMEST: BuiltinCatalogEntry = super::entry::solve_entry(super::entry::SolveEntrySpec {
+    name: "normest",
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("normest"),
+        slug: Some("normest"),
+        summary: "Estimate the largest singular value by power iteration.",
+        description: "Use normest(A,tol) to set a relative tolerance. The default is 1e-6. A second output gives the iteration count.",
+
+        keywords: &["normest", "matrix"],
+        related: &["svd", "schur"],
+        sections: &[BuiltinDocumentationSection {
+            heading: "Input",
+            paragraphs: &["Use a finite dense or sparse single or double matrix. RunMat gathers resident inputs before computing the result."],
+        }],
+
+        examples: &[BuiltinExample {
+            id: "matrix",
+            title: "Estimate the largest singular value by power iteration.",
+            program: "A = sparse(diag([3 4])); X = normest(A,1e-9)",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness: BuiltinExampleHarness::Portable,
+            fixture: BuiltinExampleFixture::None,
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source: "assert(abs(X-4)<1e-7);" },
+        }],
+
+        example_exemption: None,
+        faqs: &[],
+        links: &[],
+        media: &[],
+        evidence: BuiltinDocumentationEvidence {
+            implementation: &[BuiltinDocumentationLink {
+                label: "Matrix functions",
+                target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/linalg/solve/norm/estimate.rs"),
+            }],
+            verification: &[BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Matrix norm estimates",
+                location: "crates/runmat-runtime/src/builtins/math/linalg/solve/norm.rs",
+            }],
+            notes: &[],
+        },
+        introduced: None,
+        status: Some(BuiltinDocumentationStatus::Stable),
+    },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "[X,iter] = normest(A,tol)",
+            inputs: &[BuiltinParamDescriptor{description:"Dense or sparse matrix.",..super::INV_INPUTS[0]},BuiltinParamDescriptor{name:"tol",arity:BuiltinParamArity::Optional,description:"Positive relative tolerance.",..super::INV_INPUTS[0]}],
+            outputs: &[BuiltinParamDescriptor {
+                description: "Estimate the largest singular value by power iteration.",
+                ..super::INV_OUTPUT[0]
+            },BuiltinParamDescriptor{name:"iter",arity:BuiltinParamArity::Optional,description:"Power iterations performed.",..super::INV_OUTPUT[0]}],
+        }],
+        output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+        completion_policy: BuiltinCompletionPolicy::Public,
+        errors: &[BuiltinErrorDescriptor {
+            code: "RM.NORMEST.INVALID_INPUT",
+            identifier: Some("RunMat:normest:InvalidInput"),
+            when: "Unsupported data or dimensions.",
+            message: "normest: invalid input",
+        }],
+    },
+    inference: IdentityInferenceRule::new(super::inference::infer_normest),
+    extensions: &[],
+    integer_capabilities: &[],
+    residency: BuiltinResidencyPolicy::GatherToHost,
+    maturity: BuiltinContractMaturity::Incomplete,
+});

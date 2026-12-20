@@ -425,3 +425,13 @@ pub(super) fn infer_pages(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
     );
     finish_fixed_outputs(entry, request, vec![solution, rc], errors)
 }
+
+pub(super) fn infer_normest(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let matrix = input(request);
+    finish_fixed_outputs(
+        entry,
+        request,
+        vec![scalar(&matrix, false, true), scalar(&matrix, true, true)],
+        diagnostics(request, 2, entry.descriptor.errors[0].code),
+    )
+}
