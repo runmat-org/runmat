@@ -248,7 +248,17 @@ fn properties(
     let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
     require(m.len() >= 40 && word(0) == 4)?;
     let o: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
-    require(o[0] >= 40 && o.is_sorted() && o[7] == m.len())?;
+    require(o[0] >= 40 && o.is_sorted() && o[7] <= m.len())?;
+    // Some v4 directories end with a one-entry extension index pointing
+    // to an empty eight-byte record. Reject unknown records or offsets.
+    if o[7] != m.len() {
+        require(
+            m.len() - o[7] == 16
+                && word(o[7]) == 1
+                && word(o[7] + 4) == o[7] + 8
+                && m[o[7] + 8..].iter().all(|&x| x == 0),
+        )?;
+    }
     let names = &m[40..o[0]];
     let label = |id: usize| -> BuiltinResult<&str> {
         require(id > 0 && id <= word(4))?;
@@ -433,7 +443,55 @@ impl Directory<'_> {
         for i in indices {
             fields.push(self.field(seen, i, name == "string")?);
         }
+        if name == "table" {
+            self.resolve_string_columns(seen, &mut fields)?;
+        }
         Ok(fields)
+    }
+
+    fn resolve_string_columns(
+        &self,
+        seen: &mut Seen,
+        fields: &mut [MatArray],
+    ) -> BuiltinResult<()> {
+        let [data, _, height, ..] = fields else {
+            return Err(invalid());
+        };
+        let MatData::Numeric {
+            real: NumericStorage::F64(rows),
+            imag: None,
+        } = &height.data
+        else {
+            return Err(invalid());
+        };
+        let MatData::Cell { elements } = &mut data.data else {
+            return Err(invalid());
+        };
+        for column in elements {
+            // A six-row uint32 column is valid ordinary data. Do not
+            // reinterpret it as an object on the basis of its prefix.
+            if column.dims != [6, 1] || rows.as_slice() == [6.] {
+                continue;
+            }
+            let MatData::Numeric {
+                real: NumericStorage::U32(words),
+                imag: None,
+            } = &column.data
+            else {
+                continue;
+            };
+            let [0xdd000000, 2, 1, 1, id, class] = words.as_slice() else {
+                continue;
+            };
+            // Resolve only primitive strings. The directory validates
+            // both class and property identity before reading the payload.
+            let [index]: [usize; 1] =
+                properties(self.metadata, self.e, *id, *class, "string", &["any"], true)?
+                    .try_into()
+                    .map_err(|_| invalid())?;
+            *column = self.field(seen, index, true)?;
+        }
+        Ok(())
     }
 }
 
@@ -451,4 +509,24 @@ pub(crate) fn object_payload_indices(
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn string_payload(bytes: &[u8]) -> BuiltinResult<MatArray> {
     decode_strings(bytes, Endian::Little)
+}
+
+#[test]
+fn directory_accepts_only_bounded_empty_extension_records() {
+    let mut directory = crate::builtins::io::mat::strings::Directory::default();
+    let (id, class) = directory.add(&MatData::Strings { values: vec![] }).unwrap();
+    let mut m = directory.metadata().unwrap();
+    let verify = |m: &[u8]| properties(m, Endian::Little, id, class, "string", &["any"], true);
+    assert_eq!(verify(&m).unwrap(), vec![0]);
+    let offset = m.len() as u32;
+    for word in [1, offset + 8, 0, 0] {
+        m.extend(word.to_le_bytes())
+    }
+    assert_eq!(verify(&m).unwrap(), vec![0]);
+    assert!(verify(&m[..m.len() - 1]).is_err());
+    m[offset as usize + 4] ^= 8;
+    assert!(verify(&m).is_err());
+    m[offset as usize + 4] ^= 8;
+    *m.last_mut().unwrap() = 1;
+    assert!(verify(&m).is_err());
 }

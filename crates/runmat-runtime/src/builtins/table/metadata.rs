@@ -261,3 +261,18 @@ pub(super) fn map_control_flow(mut err: RuntimeError) -> RuntimeError {
     err.gpu_gather_retry = crate::GpuGatherRetry::Never;
     err
 }
+
+pub(crate) fn restore_mat_properties(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &mut runmat_value::ObjectInstance,
+    updates: Vec<(String, runmat_value::Value)>,
+) -> crate::BuiltinResult<()> {
+    use super::object::{apply_properties, replace_struct_fields, table_public_properties};
+    let base = table_public_properties(object)?;
+    let updates = updates
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect::<Vec<_>>();
+    let (properties, _roots) = replace_struct_fields(runtime, &base, &updates)?;
+    apply_properties(runtime, object, properties)
+}

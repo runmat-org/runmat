@@ -59,8 +59,9 @@ fn labels(a: MatArray) -> BuiltinResult<Vec<String>> {
     Ok(labels)
 }
 
-// Reject custom metadata until it can be preserved on the resulting table.
-fn properties(a: MatArray) -> BuiltinResult<()> {
+// Restore public metadata through the table owner's validation path.
+fn properties(a: MatArray) -> BuiltinResult<Vec<(String, Value)>> {
+    let mut updates = Vec::new();
     let MatData::Struct {
         field_names,
         field_values,
@@ -76,19 +77,31 @@ fn properties(a: MatArray) -> BuiltinResult<()> {
             "DimensionNames" => labels(v)? == ["Row", "Variables"],
             "versionSavedFrom" | "VersionSavedFrom" => extent(&v)? > 0,
             "minCompatibleVersion" => extent(&v)? <= 4,
-            "useVariableNamesOriginal" | "useDimensionNamesOriginal" => {
+            "useVariableNamesOriginal"
+            | "useDimensionNamesOriginal"
+            | "useVariableNames2048"
+            | "useDimensionNames2048" => {
                 matches!(v.data,MatData::Logical{data} if data==[0])
             }
             "CustomProps" | "VariableCustomProps" => {
                 matches!(v.data,MatData::Struct{field_names,field_values} if field_names.is_empty() && field_values.is_empty())
             }
-            "Description"
-            | "DimensionNamesOriginal"
-            | "UserData"
+            "Description" | "UserData" | "VariableDescriptions" | "VariableUnits" => {
+                if !v.dims.contains(&0) {
+                    if contains_mat_object(&v)
+                        || (name == "Description" && !matches!(&v.data, MatData::Char { .. }))
+                    {
+                        return Err(invalid());
+                    }
+                    updates.push((name.clone(), decoder::mat_array_to_value(v)?));
+                }
+                true
+            }
+            "DimensionNamesOriginal"
+            | "DimensionNames2048"
             | "VariableContinuity"
-            | "VariableDescriptions"
             | "VariableNamesOriginal"
-            | "VariableUnits"
+            | "VariableNames2048"
             | "incompatibilityMsg" => v.dims.contains(&0),
             _ => false,
         };
@@ -98,7 +111,7 @@ fn properties(a: MatArray) -> BuiltinResult<()> {
             )));
         }
     }
-    Ok(())
+    Ok(updates)
 }
 
 pub(super) fn restore(
@@ -133,7 +146,7 @@ pub(super) fn restore_with_endpoints(
     {
         return Err(invalid());
     }
-    properties(props)?;
+    let updates = properties(props)?;
     if let Some(ends) = endpoints {
         if ends.dims != [height, 2] || names.iter().any(|n| n == "EndNodes") {
             return Err(invalid());
@@ -145,16 +158,19 @@ pub(super) fn restore_with_endpoints(
         .into_iter()
         .map(decoder::mat_array_to_value)
         .collect::<BuiltinResult<Vec<_>>>()?;
-    let result = if names.is_empty() && rows.is_empty() {
+    let mut result = if names.is_empty() && rows.is_empty() {
         empty_table_with_rows(height)?
     } else {
         table_from_columns_with_properties(names, columns, (!rows.is_empty()).then_some(rows))?
     };
-    let Value::Object(obj) = &result else {
+    let Value::Object(obj) = &mut result else {
         return Err(invalid());
     };
     if table_height(obj)? != height {
         return Err(invalid());
+    }
+    if !updates.is_empty() {
+        crate::builtins::table::restore_mat_properties(runtime, obj, updates)?;
     }
     RootedValue::in_optional_context(result, runtime)
 }
