@@ -53,7 +53,7 @@ pub(super) const EXPM: BuiltinCatalogEntry = super::entry::solve_entry(super::en
     descriptor: &BuiltinDescriptor {
         signatures: &[BuiltinSignatureDescriptor {
             label: "X = expm(A)",
-            inputs: &[super::INV_INPUTS[0]],
+            inputs: &super::INV_INPUTS,
             outputs: &[BuiltinParamDescriptor {
                 description: "Compute the matrix exponential.",
                 ..super::INV_OUTPUT[0]
@@ -126,7 +126,7 @@ pub(super) const SQRTM: BuiltinCatalogEntry = super::entry::solve_entry(super::e
     descriptor: &BuiltinDescriptor {
         signatures: &[BuiltinSignatureDescriptor {
             label: "X = sqrtm(A)",
-            inputs: &[super::INV_INPUTS[0]],
+            inputs: &super::INV_INPUTS,
             outputs: &[BuiltinParamDescriptor {
                 description: "Compute a matrix square root.",
                 ..super::INV_OUTPUT[0]

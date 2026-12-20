@@ -65,13 +65,13 @@ pub const DEC2HEX_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &ERRORS,
 };
 const INTEGER_INPUT: [BuiltinIntegerInputCapability; 1] = [BuiltinIntegerInputCapability { name: "D", classes: &ALL_INTEGER_CLASSES, availability: BuiltinIntegerInputAvailability::Documented, scalar_double: BuiltinIntegerScalarDoubleRule::NotApplicable, notes: "Read exact integer storage, preserving signed source width for negative two's-complement formatting." }];
-const INTEGER_WIDTH: [BuiltinIntegerInputCapability; 1] = [BuiltinIntegerInputCapability {
+const INTEGER_WIDTH: BuiltinIntegerInputCapability = BuiltinIntegerInputCapability {
     name: "minDigits",
     classes: &ALL_INTEGER_CLASSES,
     availability: BuiltinIntegerInputAvailability::Documented,
     scalar_double: BuiltinIntegerScalarDoubleRule::Allowed,
     notes: "An exact fixed-width nonnegative integer scalar controls minimum row width.",
-}];
+};
 pub const DEC2HEX_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 2] = [
     BuiltinIntegerCapabilityDescriptor {
         form: "s = dec2hex(integer_D, minDigits)",
@@ -86,7 +86,7 @@ pub const DEC2HEX_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 2] 
     },
     BuiltinIntegerCapabilityDescriptor {
         form: "s = dec2hex(D, integer_minDigits)",
-        inputs: &INTEGER_WIDTH,
+        inputs: &[INTEGER_WIDTH],
         computation_domain: BuiltinIntegerComputationDomain::Structural,
         output_class: BuiltinIntegerOutputClassRule::FunctionSpecific,
         overflow: BuiltinIntegerOverflowRule::Error,
@@ -194,7 +194,7 @@ pub const DEC2BASE_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     },
     integer_capabilities:&[
         BuiltinIntegerCapabilityDescriptor{form:"s = dec2base(integer_D,n,minDigits)",inputs:&[BuiltinIntegerInputCapability{notes:"Nonnegative whole numbers up to flintmax.",..INTEGER_INPUT[0]}],..DEC2HEX_INTEGER_CAPABILITIES[0]},
-        BuiltinIntegerCapabilityDescriptor{form:"s = dec2base(D,integer_n,integer_minDigits)",inputs:&[BuiltinIntegerInputCapability{name:"n",notes:"Integer base from 2 to 36.",..INTEGER_WIDTH[0]},INTEGER_WIDTH[0]],..DEC2HEX_INTEGER_CAPABILITIES[1]},
+        BuiltinIntegerCapabilityDescriptor{form:"s = dec2base(D,integer_n,integer_minDigits)",inputs:&[BuiltinIntegerInputCapability{name:"n",notes:"Integer base from 2 to 36.",..INTEGER_WIDTH},INTEGER_WIDTH],..DEC2HEX_INTEGER_CAPABILITIES[1]},
     ],
     documentation:BuiltinDocumentation{
         authority:BuiltinDocumentationAuthority::Catalog,title:Some("dec2base"),slug:Some("dec2base"),
