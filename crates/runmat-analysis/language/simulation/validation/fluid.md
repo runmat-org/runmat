@@ -26,6 +26,20 @@ Each check compares a study result with an independent reference: a closed-form 
 
 Tests: `pressure_drop_of_plane_poiseuille_flow_is_twelve_mu_u_l_over_h_squared`, `plane_poiseuille_example_publishes_the_analytic_pressure_drop`.
 
+### Hagen-Poiseuille pipe pressure drop
+
+**Problem.** Fully developed laminar flow in a round tetrahedral pipe with a Poiseuille inlet, at two mesh densities in the kernel test.
+
+**Reference.** Fully developed pressure drop $\Delta p = 8\mu\bar UL/R^2$, with $R^2 = A/\pi$ from the discrete inlet area. (F. M. White, *Viscous Fluid Flow*, 3rd ed., McGraw-Hill, 2006.)
+
+**Compared.** Difference of the face-mean pressure between inlet and outlet.
+
+**Tolerance.** Relative error below 5 % on the finer mesh and smaller than on the coarser mesh. The developing-flow entrance loss is not part of this check.
+
+**Result.** Passed (1 test) in the evidence run of 2026-12-20.
+
+Tests: `pressure_drop_of_a_tetrahedral_pipe_is_hagen_poiseuille`.
+
 ### Couette flow
 
 **Problem.** Flow between a moving and a fixed wall on canonical tetrahedra.
