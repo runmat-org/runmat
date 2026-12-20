@@ -10,7 +10,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 "All textual arguments and controls are admitted before filesystem or network access. Numeric resident values are invalid text and are rejected without accelerator download.",
 "Character text allows trailing singleton dimensions but rejects genuine pages. Filesystem operations use the active provider; unsupported host capabilities report errors.",
 "Calls are effectful runtime boundaries, not fusion kernels. VM and native/JIT/AOT execution use the same canonical binding.",
-"UTF-8 input recognizes LF, CRLF, and CR; one final line terminator does not create an extra row. EmptyLineRule accepts read or skip, with omit and omitempty aliases. Unsupported options and rule values reject before reading."] },
+"Input defaults to UTF-8. Use Encoding to select a different character encoding, such as ISO-8859-1. LF, CRLF and CR separate lines. A final line terminator leaves an empty row when the rule is read. EmptyLineRule accepts read or skip, with omit and omitempty aliases. Unsupported options and rule values reject before reading."] },
         BuiltinDocumentationSection { heading: "Placement and compatibility", paragraphs: &["Host text and filesystem operation; no accelerator kernel, upload, implicit gather, broadcast, or fusion. Numeric precision controls do not apply.", "No optional feature is required. Unsupported active-filesystem or HTTP capabilities fail rather than bypassing the configured provider."] },
     ],
     examples: &[BuiltinExample {

@@ -122,6 +122,15 @@ fn is_float(value: &Value) -> bool {
     }
 }
 
+#[runtime_builtin(
+    name = "isinteger",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::introspection::isa"
+)]
+fn isinteger_builtin(value: Value) -> crate::BuiltinResult<Value> {
+    Ok(Value::Bool(is_integer(&value)))
+}
+
 fn is_integer(value: &Value) -> bool {
     match value {
         Value::Int(_) => true,
@@ -195,6 +204,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn isa_integer_category_matches_int_values() {
+        for value in [Value::Num(1.0), Value::Bool(true), Value::from("1")] {
+            assert_eq!(isinteger_builtin(value).unwrap(), Value::Bool(false));
+        }
         let value = Value::Int(IntValue::I16(12));
         let int_result = isa_builtin(value.clone(), Value::from("integer")).expect("isa");
         assert_eq!(int_result, Value::Bool(true));
@@ -212,6 +224,7 @@ pub(crate) mod tests {
             )
             .expect("uint64 tensor"),
         );
+        assert_eq!(isinteger_builtin(dense.clone()).unwrap(), Value::Bool(true));
         assert_eq!(
             isa_builtin(dense.clone(), Value::from("integer")).expect("isa"),
             Value::Bool(true)
@@ -236,6 +249,10 @@ pub(crate) mod tests {
             .expect("int64 sparse"),
         );
         assert_eq!(
+            isinteger_builtin(sparse.clone()).unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(
             isa_builtin(sparse.clone(), Value::from("integer")).expect("isa"),
             Value::Bool(true)
         );
@@ -258,6 +275,10 @@ pub(crate) mod tests {
                 vec![1, 2],
             )
             .expect("typed complex integer tensor"),
+        );
+        assert_eq!(
+            isinteger_builtin(typed_complex.clone()).unwrap(),
+            Value::Bool(true)
         );
         assert_eq!(
             isa_builtin(typed_complex.clone(), Value::from("integer")).expect("isa"),

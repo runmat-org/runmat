@@ -84,5 +84,44 @@ const ISFLOAT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     },
     ..ISCHAR_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&ISCHAR_CATALOG_ENTRY, &ISFLOAT_CATALOG_ENTRY];
+const ISINTEGER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "isinteger" },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "tf = isinteger(A)",
+            ..ISCHAR_DESCRIPTOR.signatures[0]
+        }],
+        ..ISCHAR_DESCRIPTOR
+    },
+    documentation: BuiltinDocumentation {
+        title: Some("isinteger"),
+        slug: Some("isinteger"),
+        summary: "Test whether an array has an integer type.",
+        description: "Test whether an array has an integer type.",
+        sections: &[BuiltinDocumentationSection {
+            heading: "Usage",
+            paragraphs: &["Test whether an array has an integer type."],
+        }],
+        keywords: &["isinteger"],
+        related: &["ischar"],
+        links: &[],
+        faqs: &[],
+        examples: &[BuiltinExample {
+            id: "example",
+            title: "Test whether an array has an integer type.",
+            program: "tf = isinteger(int32(2));",
+            display_output: None,
+            verification: BuiltinExampleVerification::Assertions {
+                source: "assert(tf && ~isinteger(single(2)) && ~isinteger(2) && ~isinteger(true));",
+            },
+            ..ISCHAR_CATALOG_ENTRY.documentation.examples[0]
+        }],
+        ..ISCHAR_CATALOG_ENTRY.documentation
+    },
+    ..ISCHAR_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &ISCHAR_CATALOG_ENTRY,
+    &ISFLOAT_CATALOG_ENTRY,
+    &ISINTEGER_CATALOG_ENTRY,
+];

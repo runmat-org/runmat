@@ -32,7 +32,7 @@ pub const READLINES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 ty: BuiltinParamType::Any,
                 arity: BuiltinParamArity::Variadic,
                 default: None,
-                description: "EmptyLineRule name-value pair.",
+                description: "Encoding and EmptyLineRule name-value pairs.",
             },
         ],
         outputs: &[BuiltinParamDescriptor {

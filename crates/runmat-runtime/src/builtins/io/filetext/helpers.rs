@@ -193,9 +193,18 @@ pub(crate) fn decode_bytes(
     builtin_name: &'static str,
 ) -> BuiltinResult<Vec<char>> {
     use super::encoding::TextEncoding;
-    match TextEncoding::parse(encoding)
-        .map_err(|detail| text_io_error(builtin_name, format!("{builtin_name}: {detail}")))?
-    {
+    let encoding = TextEncoding::parse(encoding)
+        .map_err(|detail| text_io_error(builtin_name, format!("{builtin_name}: {detail}")))?;
+    decode_text_bytes(bytes, encoding, builtin_name)
+}
+
+pub(super) fn decode_text_bytes(
+    bytes: &[u8],
+    encoding: super::encoding::TextEncoding,
+    builtin_name: &'static str,
+) -> BuiltinResult<Vec<char>> {
+    use super::encoding::TextEncoding;
+    match encoding {
         TextEncoding::Bytes => Ok(bytes.iter().map(|&byte| char::from(byte)).collect()),
         TextEncoding::Ascii => decode_ascii(bytes, builtin_name),
         TextEncoding::Encoded(encoding) => decode_with_encoding(bytes, encoding, builtin_name),

@@ -1,10 +1,13 @@
 //! Admitted text-line controls; parsed completely before filesystem access.
+use super::super::encoding::TextEncoding;
 use super::{line_error, scalar_text};
 use crate::BuiltinResult;
 
-pub(super) fn parse_empty_line_rule(
+pub(super) fn read_options(
     args: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<bool> {
+) -> BuiltinResult<(bool, TextEncoding)> {
+    let mut encoding = None;
+    let mut seen_rule = false;
     let mut omit_empty = false;
     let mut idx = 0usize;
     while idx < args.len() {
@@ -15,7 +18,14 @@ pub(super) fn parse_empty_line_rule(
             ));
         }
         let name = scalar_text(&args[idx], "readlines", "option")?;
-        if name.eq_ignore_ascii_case("EmptyLineRule") {
+        if name.eq_ignore_ascii_case("Encoding") && encoding.is_none() {
+            let label = scalar_text(&args[idx + 1], "readlines", "Encoding")?;
+            encoding = Some(
+                TextEncoding::parse(&label)
+                    .map_err(|e| line_error("readlines", format!("readlines: {e}")))?,
+            );
+        } else if name.eq_ignore_ascii_case("EmptyLineRule") && !seen_rule {
+            seen_rule = true;
             let value = scalar_text(&args[idx + 1], "readlines", "EmptyLineRule")?;
             omit_empty = match value.to_ascii_lowercase().as_str() {
                 "skip" | "omit" | "omitempty" => true,
@@ -35,7 +45,10 @@ pub(super) fn parse_empty_line_rule(
         }
         idx += 2;
     }
-    Ok(omit_empty)
+    Ok((
+        omit_empty,
+        encoding.unwrap_or(TextEncoding::Encoded(encoding_rs::UTF_8)),
+    ))
 }
 
 pub(super) fn parse_newline(

@@ -1,7 +1,7 @@
 //! MATLAB-compatible `readlines` and `writelines` helpers.
 
 mod options;
-use options::{parse_empty_line_rule, parse_newline};
+use options::{parse_newline, read_options};
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -73,14 +73,17 @@ async fn readlines_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult
         &READLINES_ERROR_OUTPUTS,
         "readlines",
     )?;
-    if args.is_empty() || args.len() > 3 {
+    if args.is_empty() {
         return Err(line_error("readlines", "readlines: filename is required"));
     }
     let path = path_from_value(&args[0], "readlines")?;
-    let omit_empty = parse_empty_line_rule(args.view().range(1..)?)?;
-    let text = vfs::read_to_string_async(&path)
+    let (omit_empty, encoding) = read_options(args.view().range(1..)?)?;
+    let bytes = vfs::read_async(&path)
         .await
         .map_err(|err| line_error("readlines", format!("readlines: {err}")))?;
+    let text = super::helpers::decode_text_bytes(&bytes, encoding, "readlines")?
+        .into_iter()
+        .collect::<String>();
     let mut lines = split_lines_preserving_content(&text);
     if omit_empty {
         lines.retain(|line| !line.is_empty());
@@ -214,6 +217,21 @@ mod tests {
             }
             other => panic!("unexpected value {other:?}"),
         }
+        std::fs::write(&path, b"caf\xe9\r\n\r\nend").unwrap();
+        let value = run(readlines_builtin(
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                Value::from(path.to_string_lossy().to_string()),
+                Value::from("Encoding"),
+                Value::from("ISO-8859-1"),
+                Value::from("EmptyLineRule"),
+                Value::from("skip"),
+            ]),
+        ))
+        .unwrap();
+        let Value::StringArray(values) = value else {
+            panic!("expected lines")
+        };
+        assert_eq!(values.data(), vec!["café", "end"]);
         let _ = std::fs::remove_file(path);
     }
 
@@ -251,7 +269,7 @@ mod tests {
             vec![Value::String("EmptyLineRule".into())],
             vec![
                 Value::String("Encoding".into()),
-                Value::String("UTF-8".into()),
+                Value::String("not-an-encoding".into()),
             ],
             vec![
                 Value::String("EmptyLineRule".into()),
@@ -309,19 +327,21 @@ mod tests {
         }
         for alias in ["skip", "omit", "omitempty"] {
             assert!(
-                parse_empty_line_rule(crate::call::FunctionArgumentView::from_slice(&[
+                read_options(crate::call::FunctionArgumentView::from_slice(&[
                     Value::String("EmptyLineRule".into()),
                     Value::String(alias.into())
                 ]))
                 .unwrap()
+                .0
             );
         }
         assert!(
-            !parse_empty_line_rule(crate::call::FunctionArgumentView::from_slice(&[
+            !read_options(crate::call::FunctionArgumentView::from_slice(&[
                 Value::String("EmptyLineRule".into()),
                 Value::String("read".into())
             ]))
             .unwrap()
+            .0
         );
         assert_eq!(
             split_lines_preserving_content("a\r\n\r\nb\rc\n"),
