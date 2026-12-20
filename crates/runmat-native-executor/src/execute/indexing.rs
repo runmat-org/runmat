@@ -485,7 +485,7 @@ fn materialize_selectors(
             "verified Native IR exceeds the shared 32-dimension selector mask".into(),
         ));
     }
-    let shape = value_shape(base);
+    let shape = runmat_runtime::builtins::common::shape::subscript_dimensions_borrowed(base)?;
     let dims = indexing.components.len();
     let colon_mask =
         indexing

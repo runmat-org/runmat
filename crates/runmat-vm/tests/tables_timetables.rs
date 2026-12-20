@@ -154,6 +154,11 @@ fn istabular_classifies_values_through_compiled_calls() {
     let _strict = runmat_runtime::compatibility::push_runmat_extensions_enabled(false);
     execute_source(
         r#"
+R = table([4;5;6], int32([7;8;9]), 'VariableNames', {'A','B'});
+R(2,:) = [];
+assert(R{end,end} == 9);
+R(end+1,:) = {2,int32(3)};
+assert(isequal(R.A,[4;6;2]) && isequal(R.B,int32([7;9;3])));
 T = table(1);
 TT = timetable(seconds([1;2]), [10;20]);
 tf = istabular(T);

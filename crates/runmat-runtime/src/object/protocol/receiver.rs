@@ -150,7 +150,7 @@ async fn resolve_subscript_end_in_scope(
         )
         .await;
     }
-    let shape = crate::builtins::common::shape::stored_dimensions_borrowed(&prepared.receiver);
+    let shape = crate::builtins::common::shape::subscript_dimensions_borrowed(&prepared.receiver)?;
     let extent = crate::indexing::shape::selector_extent(&shape, component_count, component_index)?;
     RootedValue::new(exact_double(extent)?).map_err(|error| error.into_runtime_error())
 }

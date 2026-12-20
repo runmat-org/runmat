@@ -121,11 +121,29 @@ pub fn stored_dimensions_borrowed(value: &Value) -> ValueDimensions<'_> {
     }
 }
 
+/// Resolve contextual end against a table's rows and variables. The stored
+/// receiver itself remains a single object for ordinary object dispatch.
+pub fn subscript_dimensions_borrowed(value: &Value) -> Result<ValueDimensions<'_>, RuntimeError> {
+    use crate::builtins::table::{is_tabular_object, table_height, table_width};
+    if let Value::Object(object) = value {
+        if is_tabular_object(object) {
+            return Ok(ValueDimensions::Inline([
+                table_height(object)?,
+                table_width(object)?,
+            ]));
+        }
+    }
+    Ok(stored_dimensions_borrowed(value))
+}
+
 /// Canonical MATLAB-visible geometry. Declared object payloads are validated
 /// numeric/logical storage, never recursive Object values.
 pub fn value_dimensions_borrowed(value: &Value) -> Result<ValueDimensions<'_>, RuntimeError> {
     match value {
         Value::Object(object) => {
+            if crate::builtins::table::is_tabular_object(object) {
+                return subscript_dimensions_borrowed(value);
+            }
             if let Some(half) = object.half_array() {
                 return Ok(ValueDimensions::Stored(half.shape()).normalized());
             }
