@@ -2048,7 +2048,7 @@ fn scalar_f64(value: &Value, name: &str, label: &str) -> BuiltinResult<f64> {
     }
 }
 
-fn sparse_from_value(value: Value) -> BuiltinResult<SparseTensor> {
+pub(crate) fn sparse_from_value(value: Value) -> BuiltinResult<SparseTensor> {
     match value {
         Value::SparseTensor(sparse) => Ok(sparse),
         Value::Tensor(tensor) => {

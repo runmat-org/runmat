@@ -163,16 +163,171 @@ pub(super) fn execute_retained<'a>(
                 }
                 // The gather retry is rare. Boxing it keeps its state out of the
                 // ordinary call future, which every builtin call constructs.
-                Either::Right(Box::pin(retry(
-                    implementation,
-                    execution,
-                    context,
-                    requested_outputs,
-                )))
+                Either::Right(Box::pin(async move {
+                    retry(implementation, execution, context, requested_outputs).await
+                })
+                    as std::pin::Pin<Box<dyn std::future::Future<Output = _> + 'a>>)
+            }
+            Err(_) if should_retry_with_sparse_densify(implementation, execution.iter()) => {
+                if let Some(observation) = observation {
+                    observation.invalidate_retry();
+                }
+                Either::Right(Box::pin(async move {
+                    sparse_retry(implementation, execution, context, requested_outputs).await
+                })
+                    as std::pin::Pin<Box<dyn std::future::Future<Output = _> + 'a>>)
             }
             result => Either::Left(std::future::ready(result)),
         },
     ))
+}
+
+/// Builtins whose MATLAB result is sparse when an operand is sparse.
+const SPARSE_RESULT_BUILTINS: &[&str] = &[
+    "abs",
+    "all",
+    "and",
+    "angle",
+    "any",
+    "ceil",
+    "circshift",
+    "conj",
+    "ctranspose",
+    "cumprod",
+    "cumsum",
+    "diag",
+    "fix",
+    "floor",
+    "imag",
+    "isfinite",
+    "isinf",
+    "isnan",
+    "kron",
+    "ldivide",
+    "max",
+    "min",
+    "minus",
+    "mod",
+    "not",
+    "or",
+    "plus",
+    "power",
+    "prod",
+    "rdivide",
+    "real",
+    "rem",
+    "repmat",
+    "reshape",
+    "round",
+    "sign",
+    "sqrt",
+    "sum",
+    "times",
+    "transpose",
+    "tril",
+    "triu",
+    "uminus",
+    "uplus",
+    "xor",
+];
+
+/// Largest sparse operand, in elements, that the fallback converts to full storage.
+const SPARSE_DENSIFY_MAX_ELEMENTS: usize = 1 << 26;
+
+/// Builtins that must see sparse operands as they are, or that reject sparse input in MATLAB too.
+const SPARSE_NATIVE_BUILTINS: &[&str] = &[
+    "sparse", "issparse", "full", "nnz", "class", "isa", "cast", "single", "int8", "int16",
+    "int32", "int64", "uint8", "uint16", "uint32", "uint64",
+];
+
+fn should_retry_with_sparse_densify<'a>(
+    implementation: SelectedImplementation,
+    args: impl Iterator<Item = &'a Value>,
+) -> bool {
+    let SelectedImplementation::Canonical(binding) = implementation else {
+        return false;
+    };
+    if SPARSE_NATIVE_BUILTINS.contains(&binding.identity.builtin.name) {
+        return false;
+    }
+    let mut any_sparse = false;
+    for value in args {
+        if let Value::SparseTensor(sparse) = value {
+            any_sparse = true;
+            if sparse.rows.saturating_mul(sparse.cols) > SPARSE_DENSIFY_MAX_ELEMENTS {
+                return false;
+            }
+        }
+    }
+    any_sparse
+}
+
+fn densify_sparse_value(value: &Value) -> Result<Value, RuntimeError> {
+    let Value::SparseTensor(sparse) = value else {
+        return Ok(value.clone());
+    };
+    let dense = if sparse.is_complex() {
+        sparse.to_dense_complex().map(Value::ComplexTensor)
+    } else if sparse.is_logical() {
+        sparse.to_dense_logical().map(Value::LogicalArray)
+    } else {
+        sparse.to_dense().map(Value::Tensor)
+    };
+    dense.map_err(|error| {
+        crate::runtime_error::semantic_error("SparseFallback", format!("sparse fallback: {error}"))
+    })
+}
+
+/// Retries on full copies of sparse operands; the first result returns to sparse where MATLAB keeps it sparse.
+async fn sparse_retry(
+    implementation: SelectedImplementation,
+    execution: BuiltinArguments,
+    context: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+) -> Result<crate::execution::RootedValueSequence, RuntimeError> {
+    let name = match implementation {
+        SelectedImplementation::Canonical(binding) => binding.identity.builtin.name,
+        SelectedImplementation::Legacy(_) => "",
+    };
+    let preparation =
+        execution.try_map_preserving_roots_async(execution.len(), context.as_ref(), |index| {
+            let value = &execution[index];
+            async move { densify_sparse_value(value) }
+        });
+    let dense = match &context {
+        Some(context) => context.scope(preparation).await?,
+        None => preparation.await?,
+    };
+    let result = implementation
+        .invoke_retained(dense, context, requested_outputs, None)
+        .await?;
+    if !SPARSE_RESULT_BUILTINS.contains(&name) {
+        return Ok(result);
+    }
+    result.try_map_owned(
+        |sequence| {
+            let mut first = true;
+            sequence.try_map(
+                |value| {
+                    let convert = std::mem::take(&mut first)
+                        && match &value {
+                            Value::Tensor(t) => t.shape().len() <= 2,
+                            Value::ComplexTensor(t) => t.shape().len() <= 2,
+                            Value::LogicalArray(t) => t.shape.len() <= 2,
+                            _ => false,
+                        };
+                    if convert {
+                        crate::builtins::array::creation::sparse::sparse_from_value(value)
+                            .map(Value::SparseTensor)
+                    } else {
+                        Ok(value)
+                    }
+                },
+                crate::sequence::sequence_error_to_runtime,
+            )
+        },
+        |error| error.into_runtime_error(),
+    )
 }
 
 async fn retry(
