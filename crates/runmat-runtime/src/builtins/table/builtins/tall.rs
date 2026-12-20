@@ -213,7 +213,7 @@ fn datastore_data<'a>(
     )
     .ok_or_else(unsupported)?;
     if descriptor.selected_class().is_some()
-        || descriptor.has_native_payload()
+        || (descriptor.has_native_payload() && descriptor.observation_cursor().is_none())
         || descriptor.dynamic_property_count() != 0
         || descriptor.property_count() != 4
         || !matches!(descriptor.property("OutputType"), Some(Value::String(text)) if text.as_str() == Some("same"))

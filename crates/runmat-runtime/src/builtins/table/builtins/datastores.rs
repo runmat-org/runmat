@@ -130,6 +130,29 @@ fn no_more_data() -> RuntimeError {
         .build()
 }
 
+pub(crate) fn methods(
+    names: &[&str],
+) -> HashMap<runmat_types::MethodName, crate::class_registry::RuntimeMethod> {
+    names
+        .iter()
+        .map(|&name| {
+            (
+                name.into(),
+                crate::class_registry::RuntimeMethod {
+                    display: None,
+                    name: name.into(),
+                    is_static: false,
+                    is_abstract: false,
+                    is_sealed: false,
+                    access: MemberAccess::Public,
+                    function_name: format!("datastore.{name}"),
+                    implicit_class_argument: None,
+                    role: runmat_types::ClassMethodRole::Ordinary,
+                },
+            )
+        })
+        .collect()
+}
 fn register(kind: Kind) {
     let class = kind.class();
     crate::class_registry::ClassRegistration::new(class).ensure(|| {
@@ -158,25 +181,7 @@ fn register(kind: Kind) {
                 },
             );
         }
-        let methods = METHODS
-            .iter()
-            .map(|&name| {
-                (
-                    name.into(),
-                    crate::class_registry::RuntimeMethod {
-                        display: None,
-                        name: name.into(),
-                        is_static: false,
-                        is_abstract: false,
-                        is_sealed: false,
-                        access: MemberAccess::Public,
-                        function_name: format!("datastore.{name}"),
-                        implicit_class_argument: None,
-                        role: runmat_types::ClassMethodRole::Ordinary,
-                    },
-                )
-            })
-            .collect();
+        let methods = methods(METHODS);
         crate::class_registry::register_builtin_class(
             class,
             crate::class_registry::RuntimeClass {
@@ -641,12 +646,20 @@ fn finish(values: Vec<Value>, requested: usize) -> Value {
 
 #[runtime_builtin(
     name = "datastore.hasdata",
+    context = true,
     requested_outputs = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::table::builtins::datastores"
 )]
-pub(crate) async fn hasdata_builtin(requested: Option<usize>, ds: Value) -> BuiltinResult<Value> {
+pub(crate) async fn hasdata_builtin(
+    runtime: Option<RuntimeContext>,
+    requested: Option<usize>,
+    ds: Value,
+) -> BuiltinResult<Value> {
     outputs(requested, 1, "hasdata")?;
+    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
+        return array::access(runtime.as_ref(), &ds, "hasdata", 1).await;
+    }
     let (handle, _) = handle(&ds, "hasdata")?;
     let object = snapshot(handle, "hasdata")?;
     Ok(Value::Bool(
@@ -656,12 +669,20 @@ pub(crate) async fn hasdata_builtin(requested: Option<usize>, ds: Value) -> Buil
 
 #[runtime_builtin(
     name = "datastore.reset",
+    context = true,
     requested_outputs = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::table::builtins::datastores"
 )]
-pub(crate) async fn reset_builtin(requested: Option<usize>, ds: Value) -> BuiltinResult<Value> {
+pub(crate) async fn reset_builtin(
+    runtime: Option<RuntimeContext>,
+    requested: Option<usize>,
+    ds: Value,
+) -> BuiltinResult<Value> {
     outputs(requested, 0, "reset")?;
+    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
+        return array::access(runtime.as_ref(), &ds, "reset", 1).await;
+    }
     move_cursor(&ds, 0, "reset")?;
     Ok(Value::output_list(Vec::new()))
 }
@@ -791,6 +812,9 @@ pub(crate) async fn read_builtin(
 ) -> BuiltinResult<Value> {
     const READ: &str = "read";
     let requested = outputs(requested, 2, READ)?;
+    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
+        return array::access(runtime.as_ref(), &ds, "read", requested).await;
+    }
     let (handle, kind) = handle(&ds, READ)?;
     let object = snapshot(handle, READ)?;
     let cursor = stored(&object, CURSOR, READ)?;
@@ -829,6 +853,9 @@ pub(crate) async fn preview_builtin(
 ) -> BuiltinResult<Value> {
     const PREVIEW: &str = "preview";
     outputs(requested, 1, PREVIEW)?;
+    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
+        return array::access(runtime.as_ref(), &ds, "preview", 1).await;
+    }
     if custom::custom(&ds).is_some() {
         return custom::preview(runtime.as_ref(), &ds, PREVIEW).await;
     }
@@ -872,6 +899,11 @@ pub(crate) async fn readall_builtin(
 ) -> BuiltinResult<Value> {
     const READALL: &str = "readall";
     outputs(requested, 1, READALL)?;
+    if matches!(&ds,Value::Object(o) if o.is_class(runmat_builtins::ARRAY_DATASTORE_CLASS)) {
+        return super::tall::read_all::readall_builtin(runtime, ds, _rest)
+            .await
+            .map(|data| data.into_value_and_lease().0);
+    }
     if custom::custom(&ds).is_some() {
         return custom::readall(runtime.as_ref(), &ds).await;
     }

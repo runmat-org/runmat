@@ -51,6 +51,7 @@ impl std::fmt::Debug for SelectedFileSetEntry {
     }
 }
 
+pub type ObservationCursor = SelectedDatastoreCursor<(), usize>;
 pub type FileSetCursor = SelectedDatastoreCursor<FileSetSource, usize>;
 pub type ParquetDatastoreCursor =
     SelectedDatastoreCursor<ParquetDatastoreSource, ParquetDatastorePosition>;

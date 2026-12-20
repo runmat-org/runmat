@@ -119,7 +119,7 @@ pub use object::{
     GraphicsAppControlKey,
 };
 pub use object::{
-    DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
+    DatastoreCursorError, FileSetCursor, FileSetSource, ObservationCursor, ParquetDatastoreCursor,
     ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
     ParquetDatastoreTransaction, ScalarFileInfo, SelectedFileSetEntry,
 };

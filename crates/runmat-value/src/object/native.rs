@@ -12,7 +12,7 @@ use super::{
     optimization_variable::OptimizationVariablePayload, AnalyzerReportEvidence,
     BuildPlanSourceLease, ContainersMapStorage, DeferredTallPlan, FileSetCursor,
     GraphicsReceiverRef, MemmapReceiverAuthority, MemmapReceiverState, NumericFactorData,
-    ObjectInstance, ParquetDatastoreCursor,
+    ObjectInstance, ObservationCursor, ParquetDatastoreCursor,
 };
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
@@ -122,6 +122,7 @@ pub(super) enum NativeObjectPayload {
     ForeignHostControl(ForeignRef),
     DatasetAuthority(ForeignRef),
     DeferredTall(SharedNativeState<DeferredTallPlan>),
+    Observation(SharedNativeState<ObservationCursor>),
     FileSet(SharedNativeState<FileSetCursor>),
     ParquetDatastore(SharedNativeState<ParquetDatastoreCursor>),
     RowFilter(SharedNativeState<RowFilter>),
@@ -290,6 +291,7 @@ impl NativeObjectPayload {
             Self::ForeignHostControl(value) => Self::ForeignHostControl(value.clone()),
             Self::DatasetAuthority(value) => Self::DatasetAuthority(value.clone()),
             Self::DeferredTall(value) => Self::DeferredTall(value.clone()),
+            Self::Observation(value) => Self::Observation(value.clone()),
             Self::FileSet(value) => Self::FileSet(value.clone()),
             Self::ParquetDatastore(value) => Self::ParquetDatastore(value.clone()),
             Self::RowFilter(value) => Self::RowFilter(value.clone()),
@@ -324,6 +326,7 @@ pub enum ObjectPersistencePayloadKind {
     ForeignHostControl,
     DatasetAuthority,
     DeferredTall,
+    Observation,
     FileSet,
     ParquetDatastore,
     RowFilter,
@@ -354,6 +357,7 @@ impl Trace for NativeObjectPayload {
             }
             Self::ForeignHostControl(_)
             | Self::DatasetAuthority(_)
+            | Self::Observation(_)
             | Self::FileSet(_)
             | Self::ParquetDatastore(_)
             | Self::RowFilter(_)
@@ -399,6 +403,19 @@ impl ObjectInstance {
         self.with_native(NativeObjectPayload::ParquetDatastore(
             SharedNativeState::new(cursor),
         ))
+    }
+
+    pub fn with_observation_cursor(self, cursor: ObservationCursor) -> Self {
+        self.with_native(NativeObjectPayload::Observation(SharedNativeState::new(
+            cursor,
+        )))
+    }
+
+    pub fn observation_cursor(&self) -> Option<&ObservationCursor> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::Observation(cursor) => Some(cursor.get()),
+            _ => None,
+        }
     }
 
     pub fn with_file_set_cursor(self, cursor: FileSetCursor) -> Self {
@@ -448,6 +465,7 @@ impl ObjectInstance {
             Some(
                 NativeObjectPayload::DeferredTall(_)
                 | NativeObjectPayload::RowFilter(_)
+                | NativeObjectPayload::Observation(_)
                 | NativeObjectPayload::FileSet(_)
                 | NativeObjectPayload::LoadedBuildPlan(_),
             ) => false,
@@ -466,6 +484,7 @@ impl ObjectInstance {
         match native {
             NativeObjectPayload::DeferredTall(_)
             | NativeObjectPayload::RowFilter(_)
+            | NativeObjectPayload::Observation(_)
             | NativeObjectPayload::FileSet(_)
             | NativeObjectPayload::LoadedBuildPlan(_) => {
                 Err(ExactHostNumericAllocationError::UnsupportedClass)
@@ -530,6 +549,7 @@ impl ObjectInstance {
                 | NativeObjectPayload::ActiveSetWarmStart(_)
                 | NativeObjectPayload::EquationProblem(_)
                 | NativeObjectPayload::RowFilter(_)
+                | NativeObjectPayload::Observation(_)
                 | NativeObjectPayload::FileSet(_)
                 | NativeObjectPayload::DeferredTall(_)
                 | NativeObjectPayload::LoadedBuildPlan(_),
@@ -582,6 +602,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::DeferredTall(_)) => {
                 ObjectPersistencePayloadKind::DeferredTall
             }
+            Some(NativeObjectPayload::Observation(_)) => ObjectPersistencePayloadKind::Observation,
             Some(NativeObjectPayload::FileSet(_)) => ObjectPersistencePayloadKind::FileSet,
             Some(NativeObjectPayload::ParquetDatastore(_)) => {
                 ObjectPersistencePayloadKind::ParquetDatastore

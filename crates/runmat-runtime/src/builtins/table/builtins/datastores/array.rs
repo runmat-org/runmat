@@ -109,6 +109,27 @@ impl<'a> ArraySlices<'a> {
         self.shape[self.axis]
     }
 
+    fn rows(
+        &self,
+        range: std::ops::Range<usize>,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<Value> {
+        if crate::builtins::table::is_categorical_operand(self.data) {
+            let (plan, mut codes) =
+                crate::builtins::table::categorical_concat_codes(std::slice::from_ref(self.data))?;
+            let codes = codes
+                .pop()
+                .ok_or_else(|| fail("read", "missing categorical codes"))?;
+            let subset = ArraySlices::over(&codes, 0, "read")?.rows(range, runtime)?;
+            return crate::builtins::table::categorical_concat_finish(plan, subset);
+        }
+        let rank = self.shape.len().max(2);
+        let mut selectors = vec![SliceSelector::Colon; rank];
+        selectors[0] = SliceSelector::Indices(range.map(|i| i + 1).collect::<Vec<_>>().into());
+        let plan = plan::build_index_plan_in_context(runtime, &selectors, rank, &self.shape)?;
+        indexing::read_with_plan_in_context(Some(runtime), self.data.clone(), &plan)
+    }
+
     pub(crate) fn select(
         &self,
         indices: &[u64],
@@ -177,4 +198,71 @@ fn categorical_shape(data: &Value) -> BuiltinResult<Option<Vec<usize>>> {
     }
     let (_, codes) = crate::builtins::table::categorical_concat_codes(std::slice::from_ref(data))?;
     Ok(codes.first().and_then(indexing::shape))
+}
+
+pub(super) async fn access(
+    runtime: Option<&RuntimeContext>,
+    ds: &Value,
+    function: &'static str,
+    outputs: usize,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.ok_or_else(|| fail(function, "expected an active session"))?;
+    let Value::Object(object) = ds else {
+        return Err(fail(function, "expected an array datastore"));
+    };
+    let slices = ArraySlices::admit(ds, function)?;
+    let cursor = object
+        .observation_cursor()
+        .ok_or_else(|| unsupported_source(function, "array datastore has no active cursor"))?;
+    let error = |cause| {
+        fail(
+            function,
+            format!("array datastore cursor unavailable ({cause:?})"),
+        )
+    };
+    let transaction = cursor.begin(&runtime.session_lease()).map_err(error)?;
+    let original = transaction.source().cloned().unwrap_or_default();
+    let start = if function == "preview" {
+        0
+    } else {
+        transaction.position()
+    };
+    match function {
+        "hasdata" => return Ok(Value::Bool(start < slices.count())),
+        "reset" => {
+            transaction.reset(original).map_err(error)?;
+            return Ok(Value::output_list(Vec::new()));
+        }
+        _ => {}
+    }
+    if start >= slices.count() {
+        return Err(super::no_more_data());
+    }
+    let property = |name| {
+        object
+            .property(name)
+            .ok_or_else(|| fail(function, "incomplete descriptor"))
+    };
+    let size = if function == "preview" {
+        8
+    } else {
+        positive_usize(property("ReadSize")?, function, "ReadSize")?
+    };
+    let end = start.saturating_add(size).min(slices.count());
+    let data = if scalar_text(property("OutputType")?, function)? == "same" {
+        slices.rows(start..end, runtime)?
+    } else {
+        let indices = (start..end).map(|i| i as u64).collect::<Vec<_>>();
+        super::cell(slices.select(&indices, Some(runtime))?, end - start, 1)?
+    };
+    let result = if outputs == 2 {
+        let info = super::call(Some(runtime), "struct", &[]).await?;
+        super::finish(vec![data, info], outputs)
+    } else {
+        data
+    };
+    if function == "read" {
+        transaction.advance(original, end).map_err(error)?;
+    }
+    Ok(result)
 }
