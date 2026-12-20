@@ -57,6 +57,9 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     builtin_path = "crate::builtins::array::creation::rand"
 )]
 async fn rand_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    if let Some(output) = crate::builtins::stats::random::rng::stream::draw(&rest, false).await? {
+        return Ok(output);
+    }
     if let Some(command) = LegacyRandCommand::parse(rest.view())? {
         let mut turn =
             random::acquire_turn(crate::context::legacy::active().as_ref(), "rand").await?;

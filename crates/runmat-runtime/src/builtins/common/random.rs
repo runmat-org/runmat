@@ -23,10 +23,11 @@ pub(crate) use distributions::{
     generate_normal_scaled, generate_student_t, generate_weibull,
 };
 pub(crate) use generators::EngineKind;
+pub(crate) use normal::next_normal;
+use normal::next_normal_pair;
 pub(crate) use normal::{
     fill_normal, fill_normal_cooperative, generate_normal, generate_normal_cooperative,
 };
-use normal::{next_normal, next_normal_pair};
 pub(crate) use parallel::ParallelRandomScope;
 pub use parallel::{
     enter_parallel_random_stream, enter_parallel_random_stream_async,

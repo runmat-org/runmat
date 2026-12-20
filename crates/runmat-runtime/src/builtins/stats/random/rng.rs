@@ -227,6 +227,7 @@ fn apply_command(
 }
 
 mod portable;
+pub(crate) mod stream;
 pub(crate) use portable::PortableSnapshot;
 
 pub(crate) fn snapshot_to_value(snapshot: RngSnapshot) -> BuiltinResult<Value> {

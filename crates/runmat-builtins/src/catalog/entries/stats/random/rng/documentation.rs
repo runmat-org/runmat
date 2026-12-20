@@ -145,7 +145,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationFaq {
             question: "Can I create independent streams?",
-            answer: "Not yet. RunMat exposes MATLAB-compatible `RandStream` APIs in a separate roadmap item; for now `rng` operates on the single global stream.",
+            answer: "Use `RandStream` with `rand` or `randn` for independent host draws. The `rng` command controls the session generator.",
         },
         BuiltinDocumentationFaq {
             question: "Does `rng` change automatically when I call other random functions?",

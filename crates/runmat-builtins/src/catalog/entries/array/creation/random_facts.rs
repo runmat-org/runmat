@@ -87,7 +87,13 @@ pub(super) fn infer(
             }
         }
     }
-    output.shape = super::shape_facts::dimensions(request, 0, dimension_end, ShapeFact::Scalar);
+    let stream = matches!(request.arguments.first().map(|a| &a.kind),Some(ValueKindFact::Object(obj)) if obj.runtime_class.as_ref().is_some_and(|c|c.is(runmat_types::StaticClassIdentity::new("RandStream"))));
+    output.shape = super::shape_facts::dimensions(
+        request,
+        usize::from(stream),
+        dimension_end,
+        ShapeFact::Scalar,
+    );
     output.storage = match output.shape.element_count() {
         Some(1)
             if matches!(

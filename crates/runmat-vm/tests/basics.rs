@@ -192,9 +192,15 @@ fn compiled_integer_arithmetic_rejects_ordered_logical_operands() {
 fn bare_random_builtin_identifiers_execute_as_zero_arg_calls() {
     let input = "\
         rng(123);
+        s = RandStream('mt19937ar','Seed',123);
+        alias = s;
+        x = rand(s);
+        y = rand(alias,2,3);
+        z = randn(s);
         a = rand;
         b = rand(2, 3);
         c = randn;
+        assert(x == a && isequal(y,b) && z == c);
         rand = 7;
         d = rand;
         out = [a, numel(b), numel(c), d];

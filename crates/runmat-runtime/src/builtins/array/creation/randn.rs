@@ -60,6 +60,9 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     builtin_path = "crate::builtins::array::creation::randn"
 )]
 async fn randn_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    if let Some(output) = crate::builtins::stats::random::rng::stream::draw(&rest, true).await? {
+        return Ok(output);
+    }
     let parsed = ParsedRandn::parse(rest.view()).await?;
     build_output(parsed).await
 }

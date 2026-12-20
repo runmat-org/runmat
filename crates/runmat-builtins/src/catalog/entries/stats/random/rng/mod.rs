@@ -1,5 +1,7 @@
 //! Canonical rng contract; execution is bound by Runtime identity only.
 mod documentation;
+mod stream;
+pub use stream::RANDSTREAM_CATALOG_ENTRY;
 mod inference;
 mod contract;
 use crate::*;
@@ -55,4 +57,5 @@ pub const RNG_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&RNG_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&RNG_CATALOG_ENTRY, &RANDSTREAM_CATALOG_ENTRY];

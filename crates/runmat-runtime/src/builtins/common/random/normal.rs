@@ -57,7 +57,7 @@ fn next_engine_normal(state: &mut RandomState) -> f64 {
     }
 }
 
-pub(super) fn next_normal(state: &mut RandomState) -> f64 {
+pub(crate) fn next_normal(state: &mut RandomState) -> f64 {
     match state {
         RandomState::Mt(_) => ziggurat::next(state),
         RandomState::Engine(_) => next_engine_normal(state),
