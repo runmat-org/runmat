@@ -62,6 +62,20 @@ const STYLE: BuiltinParamDescriptor = param(
     Variadic,
     "Line specification, MeshDensity and line properties.",
 );
+const OUTPUTS: &[BuiltinParamDescriptor] = &[
+    param(
+        "h",
+        BuiltinParamType::Any,
+        Required,
+        "Line handle or sampled x coordinates.",
+    ),
+    param(
+        "y",
+        BuiltinParamType::NumericArray,
+        Optional,
+        "Sampled y coordinates.",
+    ),
+];
 const fn signature(
     label: &'static str,
     inputs: &'static [BuiltinParamDescriptor],
@@ -69,20 +83,7 @@ const fn signature(
     BuiltinSignatureDescriptor {
         label,
         inputs,
-        outputs: &[
-            param(
-                "h",
-                BuiltinParamType::Any,
-                Required,
-                "Line handle or sampled x coordinates.",
-            ),
-            param(
-                "y",
-                BuiltinParamType::NumericArray,
-                Optional,
-                "Sampled y coordinates.",
-            ),
-        ],
+        outputs: OUTPUTS,
     }
 }
 pub const FPLOT_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
