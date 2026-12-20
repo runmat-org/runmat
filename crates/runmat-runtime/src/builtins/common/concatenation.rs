@@ -1090,7 +1090,14 @@ pub async fn create_matrix_from_values_in_context(
 pub(super) fn validate_matrix_row_widths(rows: &[Value]) -> BuiltinResult<()> {
     let mut expected_columns = None;
     for row in rows {
-        if matches!(row, Value::Tensor(value) if value.rows() == 0 && value.cols() == 0) {
+        // The concatenation kernel omits shaped empties in mixed inputs
+        // and resolves the dimensions itself when every operand is empty.
+        if match row {
+            Value::Tensor(t) => t.shape().contains(&0),
+            Value::ComplexTensor(t) => t.shape().contains(&0),
+            Value::LogicalArray(t) => t.shape.contains(&0),
+            _ => false,
+        } {
             continue;
         }
         let Some(columns) = numeric_matrix_columns(row) else {

@@ -96,7 +96,8 @@ fn compiled_typed_empty_construction_and_observers_preserve_class_and_shape() {
 #[test]
 fn compiled_empty_concatenation_uses_only_nonempty_inputs_for_class_selection() {
     execute_source(
-        "a=uint16.empty(0,4); b=uint8([1 2 3;4 5 6]); c=cat(1,a,b); if ~isa(c,'uint8') || ~isequal(c,b); error('empty class omission mismatch'); end; d=cat(2,int16.empty(0,2),uint8.empty(0,3)); if ~isa(d,'int16') || ~isequal(size(d),[0 5]); error('all-empty class selection mismatch'); end;",
+        "s=1; assert(isequal([s(2:end) - 1; 7],7)); assert(isequal([7; false(0,4)],7));
+        a=uint16.empty(0,4); b=uint8([1 2 3;4 5 6]); c=cat(1,a,b); if ~isa(c,'uint8') || ~isequal(c,b); error('empty class omission mismatch'); end; d=cat(2,int16.empty(0,2),uint8.empty(0,3)); if ~isa(d,'int16') || ~isequal(size(d),[0 5]); error('all-empty class selection mismatch'); end;",
     )
     .expect("compiled typed-empty concatenation semantics");
 }
