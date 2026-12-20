@@ -69,37 +69,24 @@ const WEBWRITE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Decoded response payload from the remote endpoint.",
 }];
-const WEBWRITE_INPUTS_URL_DATA: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "url",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "HTTP/HTTPS URL target.",
-    },
-    BuiltinParamDescriptor {
-        name: "data",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Request payload value.",
-    },
-];
+const URL_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "url",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "HTTP/HTTPS URL target.",
+};
+const DATA_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "data",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Request payload value.",
+};
+const WEBWRITE_INPUTS_URL_DATA: [BuiltinParamDescriptor; 2] = [URL_PARAM, DATA_PARAM];
 const WEBWRITE_INPUTS_URL_DATA_OPTIONS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "url",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "HTTP/HTTPS URL target.",
-    },
-    BuiltinParamDescriptor {
-        name: "data",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Request payload value.",
-    },
+    URL_PARAM,
+    DATA_PARAM,
     BuiltinParamDescriptor {
         name: "optionsStruct",
         ty: BuiltinParamType::Any,
@@ -109,20 +96,8 @@ const WEBWRITE_INPUTS_URL_DATA_OPTIONS: [BuiltinParamDescriptor; 3] = [
     },
 ];
 const WEBWRITE_INPUTS_URL_DATA_NAME_VALUE: [BuiltinParamDescriptor; 4] = [
-    BuiltinParamDescriptor {
-        name: "url",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "HTTP/HTTPS URL target.",
-    },
-    BuiltinParamDescriptor {
-        name: "data",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Request payload value.",
-    },
+    URL_PARAM,
+    DATA_PARAM,
     BuiltinParamDescriptor {
         name: "name",
         ty: BuiltinParamType::StringScalar,
@@ -159,7 +134,7 @@ pub fn webwrite_body_len(
 }
 
 const WEBWRITE_FIELDS: [BuiltinParamDescriptor; 4] = [
-    WEBWRITE_INPUTS_URL_DATA[0],
+    URL_PARAM,
     BuiltinParamDescriptor {
         name: "postName",
         ty: BuiltinParamType::StringScalar,

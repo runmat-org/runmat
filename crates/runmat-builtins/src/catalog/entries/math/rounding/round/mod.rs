@@ -24,52 +24,30 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Rounded values with the class and shape determined by X.",
 }];
-const INPUT_X: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const X_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "X",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Numeric, logical, character, or complex input values.",
-}];
-const INPUT_X_N: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "X",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Numeric, logical, character, or complex input values.",
-    },
-    BuiltinParamDescriptor {
-        name: "N",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Finite integer number of decimal digits.",
-    },
-];
-const INPUT_X_N_MODE: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "X",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Numeric, logical, character, or complex input values.",
-    },
-    BuiltinParamDescriptor {
-        name: "N",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Finite integer number of digits.",
-    },
-    BuiltinParamDescriptor {
-        name: "mode",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: Some("\"decimals\""),
-        description: "Rounding interpretation: \"decimals\" or \"significant\".",
-    },
-];
+};
+const DIGITS_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "N",
+    ty: BuiltinParamType::NumericScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Finite integer number of digits.",
+};
+const MODE_PARAM: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "mode",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: Some("\"decimals\""),
+    description: "Rounding interpretation: \"decimals\" or \"significant\".",
+};
+const INPUT_X: [BuiltinParamDescriptor; 1] = [X_PARAM];
+const INPUT_X_N: [BuiltinParamDescriptor; 2] = [X_PARAM, DIGITS_PARAM];
+const INPUT_X_N_MODE: [BuiltinParamDescriptor; 3] = [X_PARAM, DIGITS_PARAM, MODE_PARAM];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoundTie {
     FromZero,
@@ -160,23 +138,17 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
     },
     BuiltinSignatureDescriptor {
         label: "Y = round(X, TieBreaker, direction)",
-        inputs: &[INPUT_X_N_MODE[0], TIE, DIRECTION],
+        inputs: &[X_PARAM, TIE, DIRECTION],
         outputs: &OUTPUTS,
     },
     BuiltinSignatureDescriptor {
         label: "Y = round(X, N, TieBreaker, direction)",
-        inputs: &[INPUT_X_N_MODE[0], INPUT_X_N_MODE[1], TIE, DIRECTION],
+        inputs: &[X_PARAM, DIGITS_PARAM, TIE, DIRECTION],
         outputs: &OUTPUTS,
     },
     BuiltinSignatureDescriptor {
         label: "Y = round(X, N, mode, TieBreaker, direction)",
-        inputs: &[
-            INPUT_X_N_MODE[0],
-            INPUT_X_N_MODE[1],
-            INPUT_X_N_MODE[2],
-            TIE,
-            DIRECTION,
-        ],
+        inputs: &[X_PARAM, DIGITS_PARAM, MODE_PARAM, TIE, DIRECTION],
         outputs: &OUTPUTS,
     },
     BuiltinSignatureDescriptor {
