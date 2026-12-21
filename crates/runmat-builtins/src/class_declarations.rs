@@ -471,6 +471,31 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
+    let polyshape = StaticClassIdentity::new("polyshape");
+    if identity.is(polyshape) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: true,
+            is_abstract: false,
+            properties: ["Vertices", "NumRegions", "NumHoles"]
+                .into_iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        set_access: MemberAccess::Private,
+                        ..PropertyAttributes::default()
+                    },
+                })
+                .collect(),
+            methods: vec![public_instance_method(
+                polyshape,
+                StaticMethodName::new("area"),
+            )],
+            array_shape: None,
+        });
+    }
     let tiff = StaticClassIdentity::new("Tiff");
     if identity.is(tiff) {
         return Some(ExternalClassDeclaration {

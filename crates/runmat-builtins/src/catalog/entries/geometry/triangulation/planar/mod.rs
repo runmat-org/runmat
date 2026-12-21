@@ -65,6 +65,7 @@ const XY: &[BuiltinParamDescriptor] = &[
     numeric("x", "Horizontal coordinates."),
     numeric("y", "Vertical coordinates."),
 ];
+mod polygon;
 mod inference {
     use super::*;
     use crate::catalog::inference::{argument_error, finish_fixed_outputs};
@@ -436,4 +437,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &CONVHULL_CATALOG_ENTRY,
     &DELAUNAY_CATALOG_ENTRY,
     &VORONOI_CATALOG_ENTRY,
+    &polygon::SHAPE,
+    &polygon::AREA,
 ];

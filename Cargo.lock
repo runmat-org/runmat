@@ -10278,6 +10278,7 @@ dependencies = [
  "regex-syntax",
  "reqwest 0.12.28",
  "resvg",
+ "robust",
  "runmat-accelerate",
  "runmat-accelerate-api",
  "runmat-analysis-core",

@@ -95,6 +95,7 @@ compression-codecs = { version = "0.4.38", default-features = false, features = 
 # BLAS/LAPACK bindings for high-performance linear algebra (optional)
 blas = { version = "0.22", optional = true }
 lapack = { version = "0.19", optional = true }
+robust = "1.2"
 regex = "1.11.1"
 fancy-regex = "0.18"
 regex-syntax = { version = "0.8", default-features = false, features = ["std"] }

@@ -16,6 +16,8 @@ mod contract;
 mod entrypoints;
 mod registration;
 mod constructor;
+mod polygon;
+pub use polygon::{polygon_area_builtin, polyshape_builtin};
 mod planar;
 pub use planar::*;
 mod voronoi;
