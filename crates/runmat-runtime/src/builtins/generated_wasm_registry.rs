@@ -8095,6 +8095,30 @@ __runmat_wasm_register_builtin_queue_poll_builtin();
     // @runmat-wasm-registration-v2	builtin	afterEach	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_queue_after_each_builtin();
+    // @runmat-wasm-registration-v2	builtin	getCurrentValueStore	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_current_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.ValueStore.subsref	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_subsref_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.ValueStore.subsasgn	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_subsasgn_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.ValueStore.get	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_get_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.ValueStore.put	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_put_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.ValueStore.keys	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_keys_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.ValueStore.isKey	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_iskey_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.ValueStore.remove	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_store_remove_builtin();
     // @runmat-wasm-registration-v2	builtin	distributed	some	default	crate::builtins::parallel::primitives
     crate :: builtins :: parallel :: primitives ::
 __runmat_wasm_register_builtin_distributed_builtin();

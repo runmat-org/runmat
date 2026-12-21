@@ -123,7 +123,7 @@ impl Workers {
 
     pub(super) fn execute(
         &self,
-        queues: Arc<runmat_runtime::parallel::queue::Hub>,
+        queues: runmat_runtime::parallel::queue::Endpoint,
         id: WorkerId,
         request: ReservedProgramExecutionRequest,
         broker: Arc<ProcessCollectiveBroker>,
@@ -232,7 +232,7 @@ impl Workers {
 
     pub(super) fn graph(
         &self,
-        queues: Arc<runmat_runtime::parallel::queue::Hub>,
+        queues: runmat_runtime::parallel::queue::Endpoint,
         reference: crate::protocol::StagedGraphWorkerReference,
         store: &crate::local_store::ArtifactStore,
         token: runmat_execution::cancellation::CancellationToken,

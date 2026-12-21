@@ -166,7 +166,10 @@ impl OwnedProcessControl for LocalControl<'_> {
         &self,
         request: runmat_runtime::parallel::queue::Request,
     ) -> runmat_runtime::parallel::queue::Reply {
-        self.driver.queues.worker(request)
+        self.driver
+            .queues
+            .endpoint(self.completion.pool_epoch)
+            .request(request)
     }
     fn secret_relay(
         &self,

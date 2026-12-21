@@ -10,6 +10,7 @@ use std::{
 
 #[derive(Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Operation {
+    Store(StoreOp),
     Send(String),
     Poll,
     Length,
@@ -33,6 +34,7 @@ struct Queue {
 }
 #[derive(Default)]
 struct State {
+    store: Store,
     queues: HashMap<String, Queue>,
     bytes: usize,
 }
@@ -64,16 +66,33 @@ impl Hub {
             }
         }
     }
+    pub fn retire_store(&self, epoch: u64) {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.store = Store {
+            epoch,
+            ..Default::default()
+        };
+    }
+    pub fn endpoint(self: &Arc<Self>, epoch: Option<u64>) -> Endpoint {
+        Endpoint(self.clone(), epoch)
+    }
     pub fn worker(&self, request: Request) -> Reply {
         self.apply(request, false)
     }
     pub(crate) fn apply(&self, request: Request, creator: bool) -> Reply {
         let mut guard = self.0.lock().map_err(|_| "queue service stopped")?;
-        let State { queues, bytes } = &mut *guard;
+        if let Operation::Store(op) = request.operation {
+            if !creator {
+                return Err("pool store access requires an active assignment".into());
+            }
+            return guard.store.request(&request.id, op);
+        }
+        let State { queues, bytes, .. } = &mut *guard;
         let queue = queues
             .get_mut(&request.id)
             .ok_or("unknown or expired queue")?;
         match request.operation {
+            Operation::Store(_) => unreachable!(),
             Operation::Send(data) => {
                 if data.is_empty()
                     || data.len() > 8 * 1024 * 1024
@@ -108,9 +127,22 @@ impl Hub {
 pub trait Relay {
     fn exchange(&self, request: Request) -> RuntimeServiceFuture<Reply>;
 }
-impl Relay for Arc<Hub> {
+pub struct Endpoint(Arc<Hub>, Option<u64>);
+impl Endpoint {
+    pub fn request(&self, request: Request) -> Reply {
+        if let Operation::Store(op) = request.operation {
+            let mut state = self.0 .0.lock().map_err(|_| "value store stopped")?;
+            if Some(state.store.epoch) != self.1 {
+                return Err("worker has no active pool store".into());
+            }
+            return state.store.request(&request.id, op);
+        }
+        self.0.worker(request)
+    }
+}
+impl Relay for Endpoint {
     fn exchange(&self, request: Request) -> RuntimeServiceFuture<Reply> {
-        let result = self.worker(request);
+        let result = self.request(request);
         Box::pin(async move { result })
     }
 }
@@ -224,6 +256,23 @@ pub(crate) fn register() {
         register_immutable_value_class, ImmutableValueClassSchema,
     };
     const FIELDS: &[&str] = &["QueueID"];
+    static STORE: ClassRegistration =
+        ClassRegistration::new(runmat_types::standard::POOL_VALUE_STORE);
+    STORE.ensure(|| {
+        register_value_class(
+            "parallel.ValueStore",
+            immutable_properties(FIELDS),
+            crate::class_registry::declaration::instance_methods([
+                ("subsref", "parallel.ValueStore.subsref"),
+                ("subsasgn", "parallel.ValueStore.subsasgn"),
+                ("get", "parallel.ValueStore.get"),
+                ("put", "parallel.ValueStore.put"),
+                ("keys", "parallel.ValueStore.keys"),
+                ("isKey", "parallel.ValueStore.isKey"),
+                ("remove", "parallel.ValueStore.remove"),
+            ]),
+        )
+    });
     static SCHEMAS: std::sync::Once = std::sync::Once::new();
     SCHEMAS.call_once(|| {
         for (class, identity) in [
@@ -308,6 +357,21 @@ pub(crate) async fn property(
     value: &Value,
     field: &str,
 ) -> Option<BuiltinResult<Value>> {
+    if let Value::Pool(pool) = value {
+        if field == "ValueStore" && !pool.handle.is_background() {
+            return Some(
+                async {
+                    runtime
+                        .execution()
+                        .inspect_pool(&pool.handle)
+                        .map_err(|e| e.into_runtime_error())?;
+                    let store = current_store(runtime).await?;
+                    Ok(store.value().clone())
+                }
+                .await,
+            );
+        }
+    }
     let id = id(value, None).ok()?;
     if field == "QueueLength" {
         return Some(
@@ -529,4 +593,189 @@ pub async fn during_wait<F: std::future::Future>(
             }
         }
     }
+}
+
+#[derive(Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum StoreOp {
+    Current,
+    Keys,
+    Get(String),
+    Put(String, String),
+    Contains(String),
+    Remove(String),
+}
+struct Store {
+    epoch: u64,
+    id: String,
+    entries: std::collections::BTreeMap<String, String>,
+    bytes: usize,
+}
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            epoch: 1,
+            id: uuid::Uuid::new_v4().to_string(),
+            entries: Default::default(),
+            bytes: 0,
+        }
+    }
+}
+impl Store {
+    fn request(&mut self, id: &str, op: StoreOp) -> Reply {
+        if matches!(op, StoreOp::Current) {
+            return Ok(Some(self.id.clone()));
+        }
+        if id != self.id {
+            return Err("the pool that owns this store has closed".into());
+        }
+        let key = match &op {
+            StoreOp::Current => unreachable!(),
+            StoreOp::Keys => {
+                return serde_json::to_string(&self.entries.keys().collect::<Vec<_>>())
+                    .map(Some)
+                    .map_err(|e| e.to_string())
+            }
+            StoreOp::Get(k) | StoreOp::Put(k, _) | StoreOp::Contains(k) | StoreOp::Remove(k) => k,
+        };
+        if key.is_empty() || key.len() > 4096 {
+            return Err("invalid value store key".into());
+        }
+        match op {
+            StoreOp::Get(k) => self
+                .entries
+                .get(&k)
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| "value store key not found".into()),
+            StoreOp::Contains(k) => Ok(self.entries.contains_key(&k).then(String::new)),
+            StoreOp::Put(k, data) => {
+                let previous = self.entries.get(&k);
+                let bytes =
+                    self.bytes - previous.map_or(0, |v| k.len() + v.len()) + k.len() + data.len();
+                if data.len() > 8 * 1024 * 1024
+                    || bytes > 64 * 1024 * 1024
+                    || (previous.is_none() && self.entries.len() >= 4096)
+                {
+                    return Err("pool value store capacity exceeded".into());
+                }
+                self.entries.insert(k, data);
+                self.bytes = bytes;
+                Ok(None)
+            }
+            StoreOp::Remove(k) => {
+                let old = self.entries.remove(&k).ok_or("value store key not found")?;
+                self.bytes -= old.len() + k.len();
+                Ok(None)
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+pub(crate) async fn current_store(runtime: &RuntimeContext) -> BuiltinResult<RootedValue> {
+    let name = exchange(
+        runtime,
+        Request {
+            id: String::new(),
+            operation: Operation::Store(StoreOp::Current),
+        },
+    )
+    .await
+    .map_err(error)?
+    .ok_or_else(|| error("missing store"))?;
+    object(runtime, "parallel.ValueStore", &name)
+}
+fn index_key(subscript: &Value) -> BuiltinResult<Value> {
+    use crate::object::indexing::{parse_standard_substruct, ObjectIndexKind};
+    let path = parse_standard_substruct(subscript)?;
+    if path.steps().len() == 1 && path.steps()[0].kind() == ObjectIndexKind::Paren {
+        if let Value::Cell(c) = path.steps()[0].selector_value()? {
+            if c.data().len() == 1 {
+                return Ok(c.data()[0].clone());
+            }
+        }
+    }
+    Err(error("expected one store key in parentheses"))
+}
+pub(crate) async fn store_call(
+    runtime: &RuntimeContext,
+    method: &str,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::tensor::value_to_string;
+    let Value::Object(o) = &args[0] else {
+        return Err(error("expected a value store"));
+    };
+    if !o.is_class(runmat_types::standard::POOL_VALUE_STORE) {
+        return Err(error("expected a value store"));
+    }
+    let id = key(o).ok_or_else(|| error("invalid value store"))?;
+    let op = if method == "keys" {
+        StoreOp::Keys
+    } else {
+        let key = if matches!(method, "subsref" | "subsasgn") {
+            index_key(&args[1])?
+        } else {
+            args[1].clone()
+        };
+        let key = value_to_string(&key).ok_or_else(|| error("expected a text key"))?;
+        match method {
+            "isKey" => StoreOp::Contains(key),
+            "remove" => StoreOp::Remove(key),
+            "put" | "subsasgn" => {
+                let payload = encode_inline_value_in_context(&args[2], runtime).map_err(error)?;
+                StoreOp::Put(key, serde_json::to_string(&payload).map_err(error)?)
+            }
+            _ => StoreOp::Get(key),
+        }
+    };
+    let result = exchange(
+        runtime,
+        Request {
+            id,
+            operation: Operation::Store(op),
+        },
+    )
+    .await
+    .map_err(error)?;
+    let value = match method {
+        "get" | "subsref" => return decode(result.ok_or_else(|| error("missing value"))?),
+        "isKey" => Value::Bool(result.is_some()),
+        "keys" => {
+            let keys: Vec<String> =
+                serde_json::from_str(&result.ok_or_else(|| error("missing keys"))?)
+                    .map_err(error)?;
+            let n = keys.len();
+            Value::StringArray(runmat_value::StringArray::new(keys, vec![n, 1]).map_err(error)?)
+        }
+        _ => args[0].clone(),
+    };
+    RootedValue::in_optional_context(value, Some(runtime))
+}
+
+#[test]
+fn pool_retirement_fences_late_store_writes() {
+    let hub = Arc::new(Hub::default());
+    let worker = hub.endpoint(Some(1));
+    let req = |id: &str, op| Request {
+        id: id.into(),
+        operation: Operation::Store(op),
+    };
+    let id = worker.request(req("", StoreOp::Current)).unwrap().unwrap();
+    let write = || req(&id, StoreOp::Put("x".into(), "7".into()));
+    worker.request(write()).unwrap();
+    assert_eq!(
+        hub.apply(req(&id, StoreOp::Get("x".into())), true)
+            .unwrap()
+            .as_deref(),
+        Some("7")
+    );
+    hub.retire_store(2);
+    assert!(worker.request(write()).is_err());
+    let next = hub.endpoint(Some(2));
+    assert!(next.request(write()).is_err());
+    let id = next.request(req("", StoreOp::Current)).unwrap().unwrap();
+    assert!(next
+        .request(req(&id, StoreOp::Contains("x".into())))
+        .unwrap()
+        .is_none());
 }

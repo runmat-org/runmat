@@ -332,3 +332,22 @@ pub(super) fn infer_queue_after_each(
         diagnostics,
     )
 }
+
+pub(super) fn infer_store(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let signature = &entry.descriptor.signatures[0];
+    let diagnostics = if request.arguments.len() == signature.inputs.len() {
+        vec![]
+    } else {
+        vec![argument_error(
+            "RM-CATALOG-STORE-ARITY",
+            format!("Expected {}", signature.label),
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue); signature.outputs.len()],
+        diagnostics,
+    )
+}

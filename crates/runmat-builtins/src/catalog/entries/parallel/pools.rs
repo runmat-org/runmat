@@ -134,6 +134,14 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &QUEUE_SEND_CATALOG_ENTRY,
     &QUEUE_POLL_CATALOG_ENTRY,
     &QUEUE_AFTER_EACH_CATALOG_ENTRY,
+    &STORE_CURRENT_CATALOG_ENTRY,
+    &STORE_SUBSREF_CATALOG_ENTRY,
+    &STORE_SUBSASGN_CATALOG_ENTRY,
+    &STORE_GET_CATALOG_ENTRY,
+    &STORE_PUT_CATALOG_ENTRY,
+    &STORE_KEYS_CATALOG_ENTRY,
+    &STORE_ISKEY_CATALOG_ENTRY,
+    &STORE_REMOVE_CATALOG_ENTRY,
     &POOL_CONSTANT_CATALOG_ENTRY,
     &COMPOSITE_CATALOG_ENTRY,
     &GCP_CATALOG_ENTRY,
@@ -445,4 +453,126 @@ parallel_entry!(
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
     &POOL_WRITE_EFFECTS
+);
+
+const STORE_PARAMS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "store",
+        description: "Value store of a local pool.",
+        ..POOL_PARAMETER
+    },
+    BuiltinParamDescriptor {
+        name: "key",
+        description: "Text key or indexing expression.",
+        ..POOL_PARAMETER
+    },
+    BuiltinParamDescriptor {
+        name: "value",
+        description: "Value shared with the pool.",
+        ..POOL_PARAMETER
+    },
+];
+const STORE_RESULT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "result",
+    description: "Result of the store operation.",
+    ..POOL_PARAMETER
+}];
+macro_rules! store_entry {
+    ($id:ident,$desc:ident,$name:literal,$summary:literal,$label:literal,$inputs:expr,$outputs:expr) => {
+        pub const $desc: BuiltinDescriptor = BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor {
+                label: $label,
+                inputs: $inputs,
+                outputs: $outputs,
+            }],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::Public,
+            errors: &[],
+        };
+        parallel_entry!(
+            $id,
+            $name,
+            BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+                inference::infer_store
+            )),
+            super::documentation::store_documentation($name, $summary),
+            $desc,
+            BuiltinContractMaturity::Incomplete,
+            BuiltinAsyncBehavior::MaySuspend,
+            BuiltinPurity::Impure,
+            &POOL_WRITE_EFFECTS
+        );
+    };
+}
+store_entry!(
+    STORE_CURRENT_CATALOG_ENTRY,
+    STORE_CURRENT_DESCRIPTOR,
+    "getCurrentValueStore",
+    "Return the current worker’s value store.",
+    "store = getCurrentValueStore()",
+    &[],
+    &STORE_RESULT
+);
+store_entry!(
+    STORE_SUBSREF_CATALOG_ENTRY,
+    STORE_SUBSREF_DESCRIPTOR,
+    "parallel.ValueStore.subsref",
+    "Read a value by key.",
+    "value = store(key)",
+    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &STORE_RESULT
+);
+store_entry!(
+    STORE_SUBSASGN_CATALOG_ENTRY,
+    STORE_SUBSASGN_DESCRIPTOR,
+    "parallel.ValueStore.subsasgn",
+    "Write a value by key.",
+    "store(key) = value",
+    &STORE_PARAMS,
+    &STORE_RESULT
+);
+store_entry!(
+    STORE_GET_CATALOG_ENTRY,
+    STORE_GET_DESCRIPTOR,
+    "parallel.ValueStore.get",
+    "Read one stored value.",
+    "value = get(store,key)",
+    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &STORE_RESULT
+);
+store_entry!(
+    STORE_PUT_CATALOG_ENTRY,
+    STORE_PUT_DESCRIPTOR,
+    "parallel.ValueStore.put",
+    "Add or replace an entry.",
+    "put(store,key,value)",
+    &STORE_PARAMS,
+    &[]
+);
+store_entry!(
+    STORE_KEYS_CATALOG_ENTRY,
+    STORE_KEYS_DESCRIPTOR,
+    "parallel.ValueStore.keys",
+    "List the keys in the store.",
+    "names = keys(store)",
+    &[STORE_PARAMS[0]],
+    &STORE_RESULT
+);
+store_entry!(
+    STORE_ISKEY_CATALOG_ENTRY,
+    STORE_ISKEY_DESCRIPTOR,
+    "parallel.ValueStore.isKey",
+    "Test for an existing key.",
+    "tf = isKey(store,key)",
+    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &STORE_RESULT
+);
+store_entry!(
+    STORE_REMOVE_CATALOG_ENTRY,
+    STORE_REMOVE_DESCRIPTOR,
+    "parallel.ValueStore.remove",
+    "Delete the entry for a key.",
+    "remove(store,key)",
+    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &[]
 );

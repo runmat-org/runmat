@@ -49,6 +49,7 @@ pub(crate) struct GraphAttemptAuthority {
 }
 
 pub(crate) struct TaskCompletion {
+    pub(super) pool_epoch: Option<u64>,
     pub(super) background: bool,
     pub(super) threads: Option<Arc<super::threads::Workers>>,
     pub(super) thread_stop: Arc<AtomicBool>,
@@ -79,6 +80,7 @@ pub(crate) struct TaskCompletion {
 impl TaskCompletion {
     pub(super) fn new() -> Self {
         Self {
+            pool_epoch: None,
             background: false,
             threads: None,
             thread_stop: Arc::new(AtomicBool::new(false)),

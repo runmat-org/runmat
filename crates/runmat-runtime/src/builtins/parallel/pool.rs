@@ -505,3 +505,146 @@ async fn queue_after_each_builtin(
 fn queue_argument_error(message: impl ToString) -> crate::RuntimeError {
     crate::runtime_error::semantic_error("RunMat:parallel:QueueArgument", message.to_string())
 }
+
+#[runtime_builtin(
+    name = "getCurrentValueStore",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_current_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 0 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected store = getCurrentValueStore()",
+        ));
+    }
+    let runtime = active_context("getCurrentValueStore")?;
+    if runtime.execution_assignment().is_none() {
+        return crate::execution::RootedValue::in_optional_context(
+            Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
+            Some(&runtime),
+        );
+    }
+    crate::parallel::queue::current_store(&runtime).await
+}
+#[runtime_builtin(
+    name = "parallel.ValueStore.subsref",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_subsref_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 2 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected value = store(key)",
+        ));
+    }
+    let runtime = active_context("parallel.ValueStore.subsref")?;
+    crate::parallel::queue::store_call(&runtime, "subsref", args).await
+}
+#[runtime_builtin(
+    name = "parallel.ValueStore.subsasgn",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_subsasgn_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 3 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected store(key) = value",
+        ));
+    }
+    let runtime = active_context("parallel.ValueStore.subsasgn")?;
+    crate::parallel::queue::store_call(&runtime, "subsasgn", args).await
+}
+#[runtime_builtin(
+    name = "parallel.ValueStore.get",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_get_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 2 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected value = get(store,key)",
+        ));
+    }
+    let runtime = active_context("parallel.ValueStore.get")?;
+    crate::parallel::queue::store_call(&runtime, "get", args).await
+}
+#[runtime_builtin(
+    name = "parallel.ValueStore.put",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_put_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 3 || crate::output_count::current_output_count().is_some_and(|n| n > 0) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected put(store,key,value)",
+        ));
+    }
+    let runtime = active_context("parallel.ValueStore.put")?;
+    crate::parallel::queue::store_call(&runtime, "put", args).await
+}
+#[runtime_builtin(
+    name = "parallel.ValueStore.keys",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_keys_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 1 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected names = keys(store)",
+        ));
+    }
+    let runtime = active_context("parallel.ValueStore.keys")?;
+    crate::parallel::queue::store_call(&runtime, "keys", args).await
+}
+#[runtime_builtin(
+    name = "parallel.ValueStore.isKey",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_iskey_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 2 || crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected tf = isKey(store,key)",
+        ));
+    }
+    let runtime = active_context("parallel.ValueStore.isKey")?;
+    crate::parallel::queue::store_call(&runtime, "isKey", args).await
+}
+#[runtime_builtin(
+    name = "parallel.ValueStore.remove",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn store_remove_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if args.len() != 2 || crate::output_count::current_output_count().is_some_and(|n| n > 0) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:StoreArity",
+            "Expected remove(store,key)",
+        ));
+    }
+    let runtime = active_context("parallel.ValueStore.remove")?;
+    crate::parallel::queue::store_call(&runtime, "remove", args).await
+}

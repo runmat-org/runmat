@@ -437,6 +437,7 @@ impl LocalDriver {
             pool.attachments,
             pool.threads,
             pool.background,
+            pool.epoch,
         )?;
         self.publish_submissions(vec![registration], (!pool.background).then_some(pool.epoch))?
             .pop()
@@ -451,6 +452,7 @@ impl LocalDriver {
         attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
         threads: Option<Arc<threads::Workers>>,
         background: bool,
+        epoch: u64,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
         let completion = Arc::get_mut(&mut registration.1).ok_or_else(|| {
             NativeExecutionError::Protocol("unpublished completion was already shared".into())
@@ -466,6 +468,7 @@ impl LocalDriver {
                 "background tasks require thread workers".into(),
             ));
         }
+        completion.pool_epoch = (!background).then_some(epoch);
         completion.background = background;
         completion.threads = threads;
         completion.pool_attachments = attachments;
@@ -641,6 +644,7 @@ impl LocalDriver {
                 pool.attachments.clone(),
                 pool.threads.clone(),
                 pool.background,
+                pool.epoch,
             )?);
         }
         self.publish_submissions(prepared, (!pool.background).then_some(pool.epoch))
@@ -1327,6 +1331,7 @@ impl LocalDriver {
         }
         let actions = driver.handle(command)?;
         if let Some(successor) = successor {
+            self.queues.retire_store(successor);
             self.pool_work_epoch.store(successor, Ordering::Release);
         }
         let snapshot = driver.snapshot();

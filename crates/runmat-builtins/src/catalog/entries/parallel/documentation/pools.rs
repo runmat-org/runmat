@@ -236,3 +236,16 @@ pub(in super::super) const QUEUE_AFTER_EACH_DOCUMENTATION:BuiltinDocumentation=B
         verification:BuiltinExampleVerification::Assertions{source:"assert(q.QueueLength==0);"}}],
         faqs:&[],links:&[],..GCP_DOCUMENTATION
     };
+
+pub(in super::super) const fn store_documentation(
+    name: &'static str,
+    summary: &'static str,
+) -> BuiltinDocumentation {
+    BuiltinDocumentation{
+        title:Some(name),slug:Some(name),summary,
+        description:"Local workers share named values with the client for the lifetime of their pool. The client uses the pool’s ValueStore property.",
+        keywords:&["parallel","storage"],related:&["parpool","getCurrentWorker"],
+        sections:&[BuiltinDocumentationSection{heading:"Pool lifetime",paragraphs:&["On a worker, use getCurrentValueStore(). On the client that call returns an empty double array. Closing the pool removes its entries."]}],
+        examples:&[],faqs:&[],links:&[],..GCP_DOCUMENTATION
+    }
+}
