@@ -27,12 +27,23 @@ pub(crate) struct ContextualOutputs {
     pub outputs: Vec<ValueFact>,
 }
 
+/// Flow analysis depends on the summaries it actually consults, including
+/// functions used through handles, futures and nested expressions.
+pub(crate) trait SummaryLookup {
+    fn get(&self, id: &FunctionId) -> Option<&FunctionSummary>;
+}
+impl SummaryLookup for BTreeMap<FunctionId, FunctionSummary> {
+    fn get(&self, id: &FunctionId) -> Option<&FunctionSummary> {
+        BTreeMap::get(self, id)
+    }
+}
+
 pub(crate) fn infer_mir_call(
     call: &MirCall,
     facts: &[Option<ValueFact>],
     sequences: &BTreeMap<MirSequenceLocalId, ValueSequenceFact>,
     literals: &[LiteralValue],
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     selection: OutputSelection,
 ) -> CallInference {
     let arguments = call
@@ -47,7 +58,7 @@ pub(crate) fn argument_facts(
     argument: &MirCallArg,
     facts: &[Option<ValueFact>],
     sequences: &BTreeMap<MirSequenceLocalId, ValueSequenceFact>,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> Vec<ValueFact> {
     match argument {
         MirCallArg::CapturedSequence(id) => {
@@ -75,7 +86,7 @@ pub(crate) fn infer_mir_call_with_arguments(
     facts: &[Option<ValueFact>],
     arguments: Vec<ValueFact>,
     literals: &[LiteralValue],
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     selection: OutputSelection,
 ) -> CallInference {
     let request = CallRequest {
@@ -210,7 +221,7 @@ fn static_name(call: &MirCall) -> Option<String> {
 fn operand_fact(
     operand: &MirOperand,
     facts: &[Option<ValueFact>],
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> ValueFact {
     match operand {
         MirOperand::Local(local) => facts

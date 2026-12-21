@@ -1,12 +1,12 @@
 //! Suspension-origin evidence collected under the canonical flow facts. This
 //! never removes effects and never supplies runtime callable authority.
 use super::{transfer_short_circuit_temps, transfer_statement, FlowState};
-use crate::analysis::inference::{infer_rvalue, rvalue_literal, FunctionSummary};
+use crate::analysis::inference::{infer_rvalue, rvalue_literal, SummaryLookup};
 use crate::{MirCallArg, MirCallee, MirOperand, MirRvalue, MirStmt, MirStmtKind};
 use runmat_types::{
     CallableFallbackPolicy, CallableIdentity, EffectKind, FunctionId, ValueKindFact,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 fn numeric_operand(operand: &MirOperand, state: &FlowState) -> bool {
     match operand {
@@ -46,7 +46,7 @@ impl NumericalSuspensionEvidence {
         &mut self,
         statement: &MirStmt,
         state: &FlowState,
-        summaries: &BTreeMap<FunctionId, FunctionSummary>,
+        summaries: &dyn SummaryLookup,
     ) {
         let mut evaluated = None;
         statement
@@ -72,7 +72,7 @@ impl NumericalSuspensionEvidence {
         value: &MirRvalue,
         state: &FlowState,
         _span: runmat_types::Span,
-        summaries: &BTreeMap<FunctionId, FunctionSummary>,
+        summaries: &dyn SummaryLookup,
     ) {
         let mut evaluated = None;
         if !matches!(value, MirRvalue::ShortCircuit { .. }) {
@@ -181,7 +181,7 @@ impl NumericalSuspensionEvidence {
         &mut self,
         steps: &[crate::MirExpressionStep],
         state: &FlowState,
-        summaries: &BTreeMap<FunctionId, FunctionSummary>,
+        summaries: &dyn SummaryLookup,
     ) -> FlowState {
         let mut nested = state.clone();
         for step in steps {

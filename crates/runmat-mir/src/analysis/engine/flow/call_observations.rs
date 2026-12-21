@@ -1,9 +1,7 @@
-use std::collections::BTreeMap;
-
 use runmat_hir::{FunctionId, Span};
 use runmat_types::ValueFact;
 
-use crate::analysis::inference::{infer_rvalue, operand_fact, rvalue_literal, FunctionSummary};
+use crate::analysis::inference::{infer_rvalue, operand_fact, rvalue_literal, SummaryLookup};
 use crate::{MirRvalue, MirStmt, MirStmtKind};
 
 use super::{transfer_short_circuit_temps, transfer_statement, FlowState};
@@ -22,7 +20,7 @@ pub(crate) struct CallObservation {
 pub(super) fn collect(
     statement: &MirStmt,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     calls: &mut Vec<CallObservation>,
 ) {
     match &statement.kind {
@@ -40,7 +38,7 @@ pub(super) fn collect(
 fn collect_expansion(
     source: &crate::MirExpansionSource,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     calls: &mut Vec<CallObservation>,
 ) {
     source.visit_direct_expression_steps_dyn(&mut |steps| {
@@ -52,7 +50,7 @@ fn collect_value(
     value: &MirRvalue,
     state: &FlowState,
     span: Span,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     calls: &mut Vec<CallObservation>,
 ) {
     match value {
@@ -109,7 +107,7 @@ fn collect_value(
 fn collect_statement_sequence(
     statements: &[MirStmt],
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     calls: &mut Vec<CallObservation>,
 ) {
     let mut nested = state.clone();
@@ -130,7 +128,7 @@ fn collect_statement_sequence(
 fn collect_region(
     steps: &[crate::MirExpressionStep],
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     calls: &mut Vec<CallObservation>,
 ) {
     let mut nested = state.clone();

@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use runmat_hir::FunctionId;
 use runmat_types::{
     CapabilityRequirement, CapabilitySet, EffectKind, EffectSet, ProgramFunctionId, ProgramPointId,
 };
 
 use crate::analysis::inference::{
     conservative_rvalue_contract, rvalue_operation_contract, statement_phase_contract,
-    FunctionSummary,
+    SummaryLookup,
 };
 use crate::{BasicBlock, MirBody, MirStmt, MirTerminatorKind};
 use crate::{MirOperationContract, MirOperationPhase, MirOperationSite};
@@ -18,7 +17,7 @@ pub(super) fn complete_missing(
     body: &MirBody,
     function: ProgramFunctionId,
     contracts: &mut Vec<MirOperationContract>,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) {
     let Some(expected) = crate::operation_sites(function, body) else {
         return;
@@ -85,7 +84,7 @@ pub(super) fn record_statement(
     position: usize,
     statement: &MirStmt,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) {
     let Some(point) = point_for(function, block, position) else {
         return;
@@ -122,7 +121,7 @@ pub(super) fn record_terminator(
     function: ProgramFunctionId,
     block: &BasicBlock,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) {
     let Some(point) = point_for(function, block, block.statements.len()) else {
         return;

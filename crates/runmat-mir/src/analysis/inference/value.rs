@@ -1,6 +1,4 @@
-use std::collections::BTreeMap;
-
-use runmat_hir::{FunctionId, Span};
+use runmat_hir::Span;
 use runmat_types::{DynamicReason, LiteralValue, RangeStepFact, ValueFact, ValueKindFact};
 
 use crate::{MirOperand, MirOutputTarget, MirRvalue};
@@ -9,7 +7,7 @@ use crate::analysis::engine::FlowState;
 
 use super::call::{argument_facts, infer_mir_call_with_arguments};
 use super::{
-    collective_fact, distributed_fact, infer_binary_operator, infer_unary_operator, FunctionSummary,
+    collective_fact, distributed_fact, infer_binary_operator, infer_unary_operator, SummaryLookup,
 };
 use crate::analysis::workspace_effect::{
     expansion_exposes_current_workspace, exposes_current_workspace,
@@ -18,7 +16,7 @@ use crate::analysis::workspace_effect::{
 pub(crate) fn infer_rvalue(
     value: &MirRvalue,
     state: &mut FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     span: Span,
     diagnostics: &mut Vec<crate::MirDiagnostic>,
 ) -> ValueFact {
@@ -199,7 +197,7 @@ fn infer_aggregate_with_summaries(
     row_lengths: &[usize],
     elements: &[crate::MirAggregateElement],
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> runmat_types::FactInference {
     let mut offset = 0usize;
     let mut rows = Vec::with_capacity(row_lengths.len());
@@ -233,7 +231,7 @@ fn infer_aggregate_with_summaries(
 pub(crate) fn infer_expansion_sequence(
     source: &crate::MirExpansionSource,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> runmat_types::SequenceFactInference {
     if expansion_exposes_current_workspace(source) {
         return runmat_types::SequenceFactInference::exact(
@@ -266,7 +264,7 @@ pub(crate) fn infer_expansion_sequence(
 pub(crate) fn infer_rvalue_outputs(
     value: &MirRvalue,
     state: &mut FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     targets: Option<&crate::MirOutputTargetList>,
     span: Span,
     diagnostics: &mut Vec<crate::MirDiagnostic>,
@@ -429,7 +427,7 @@ pub(crate) fn operand_fact(operand: &MirOperand, state: &FlowState) -> ValueFact
 fn operand_fact_with_summaries(
     operand: &MirOperand,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> ValueFact {
     operand_fact_from_values(operand, &state.value_facts(), summaries)
 }
@@ -437,7 +435,7 @@ fn operand_fact_with_summaries(
 pub(super) fn operand_fact_from_values(
     operand: &MirOperand,
     facts: &[Option<ValueFact>],
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> ValueFact {
     match operand {
         MirOperand::Local(local) => facts
@@ -451,7 +449,7 @@ pub(super) fn operand_fact_from_values(
 
 fn function_handle_fact(
     identity: &runmat_hir::CallableIdentity,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> ValueFact {
     let summary = match identity {
         runmat_hir::CallableIdentity::BoundFunction(function)

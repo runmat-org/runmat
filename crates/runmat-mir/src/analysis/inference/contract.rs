@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+#[cfg(test)]
 use runmat_hir::FunctionId;
 use runmat_types::{
     CapabilityRequirement, CapabilitySet, EffectKind, EffectSet, LiteralValue, OutputSelection,
@@ -10,12 +11,12 @@ use crate::{MirRvalue, MirStmt, MirStmtKind};
 
 use crate::analysis::engine::FlowState;
 
-use super::{infer_mir_call, FunctionSummary};
+use super::{infer_mir_call, SummaryLookup};
 
 pub(crate) fn apply_rvalue_contract(
     value: &MirRvalue,
     state: &mut FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) {
     let (effects, capabilities) = rvalue_operation_contract(value, state, summaries);
     state.effects.0.extend(effects.0);
@@ -25,7 +26,7 @@ pub(crate) fn apply_rvalue_contract(
 pub(crate) fn rvalue_operation_contract(
     value: &MirRvalue,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> (EffectSet, CapabilitySet) {
     let facts = state.value_facts();
     // Expansion/captured sequences can change argument positions. Keep their
@@ -60,7 +61,7 @@ fn proven_call_literals(call: &crate::MirCall, state: &FlowState) -> Vec<Literal
 
 pub(crate) fn statement_contract(
     statement: &MirStmt,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> (EffectSet, CapabilitySet) {
     match &statement.kind {
         MirStmtKind::PreparedAssign { value, .. }
@@ -120,7 +121,7 @@ pub(crate) fn statement_contract(
 
 pub(crate) fn rvalue_contract(
     value: &MirRvalue,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> (EffectSet, CapabilitySet) {
     rvalue_contract_with_facts(value, summaries, &[])
 }
@@ -130,14 +131,14 @@ pub(crate) fn rvalue_contract(
 /// walker as reachable inference, with no invented facts or literals.
 pub(crate) fn conservative_rvalue_contract(
     value: &MirRvalue,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> (EffectSet, CapabilitySet) {
     rvalue_contract_with_facts_and_literals(value, summaries, &[], &BTreeMap::new(), None)
 }
 
 pub(crate) fn rvalue_contract_with_facts(
     value: &MirRvalue,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     facts: &[Option<ValueFact>],
 ) -> (EffectSet, CapabilitySet) {
     rvalue_contract_with_facts_and_literals(value, summaries, facts, &BTreeMap::new(), None)
@@ -145,7 +146,7 @@ pub(crate) fn rvalue_contract_with_facts(
 
 fn rvalue_contract_with_facts_and_literals(
     value: &MirRvalue,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     facts: &[Option<ValueFact>],
     sequences: &BTreeMap<crate::MirSequenceLocalId, runmat_types::ValueSequenceFact>,
     proven_literals: Option<&[LiteralValue]>,
@@ -259,7 +260,7 @@ fn typed_catalog_contract_is_complete(call: &crate::MirCall) -> bool {
 
 fn expansion_source_contract(
     source: &crate::MirExpansionSource,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     facts: &[Option<ValueFact>],
 ) -> (EffectSet, CapabilitySet) {
     // A comma-list expansion reads the same place as its single-value rvalue
@@ -298,7 +299,7 @@ fn expansion_source_contract(
 
 fn expression_steps_contract(
     steps: &[crate::MirExpressionStep],
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     facts: &[Option<ValueFact>],
 ) -> (EffectSet, CapabilitySet) {
     let mut nested_facts = facts.to_vec();
@@ -329,7 +330,7 @@ fn expression_steps_contract(
 
 pub(crate) fn statement_contract_with_facts(
     statement: &MirStmt,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     facts: &[Option<ValueFact>],
 ) -> (EffectSet, CapabilitySet) {
     let (mut effects, mut capabilities) = statement_phase_contract(statement, summaries, facts);
@@ -347,7 +348,7 @@ pub(crate) fn statement_contract_with_facts(
 /// cloned PlaceMutation annotation must not count as a second evaluation.
 pub(crate) fn statement_phase_contract(
     statement: &MirStmt,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     facts: &[Option<ValueFact>],
 ) -> (EffectSet, CapabilitySet) {
     if let MirStmtKind::CaptureSequence { source, .. } = &statement.kind {

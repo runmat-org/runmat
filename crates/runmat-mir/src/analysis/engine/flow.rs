@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 
-use runmat_hir::{FunctionId, Span};
+use runmat_hir::Span;
 use runmat_types::{
     CapabilityRequirement, DynamicReason, EffectKind, LiteralValue, ProgramFunctionId,
     ProgramPointId, ProgramSpan, RegionValueId, ValueFact, ValueKindFact,
@@ -12,7 +12,7 @@ use crate::{
 };
 
 use super::state::FlowState;
-use crate::analysis::inference::FunctionSummary;
+use crate::analysis::inference::SummaryLookup;
 use crate::analysis::inference::{
     append_inference_diagnostics, apply_rvalue_contract, assign_place, infer_expansion_sequence,
     infer_rvalue, infer_rvalue_outputs, operand_fact, rvalue_index_bounds, rvalue_literal,
@@ -54,7 +54,7 @@ pub(crate) fn analyze_body(
     parameters: &[ValueFact],
     captures: &[ValueFact],
     constructor_instance: Option<MirLocalId>,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> BodyFlow {
     analyze_body_impl(
         body,
@@ -73,7 +73,7 @@ pub(super) fn analyze_body_with_suspension(
     parameters: &[ValueFact],
     captures: &[ValueFact],
     constructor_instance: Option<MirLocalId>,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> BodyFlow {
     analyze_body_impl(
         body,
@@ -92,7 +92,7 @@ fn analyze_body_impl(
     parameters: &[ValueFact],
     captures: &[ValueFact],
     constructor_instance: Option<MirLocalId>,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     collect_suspension: bool,
 ) -> BodyFlow {
     if body.blocks.is_empty() {
@@ -269,7 +269,7 @@ fn analyze_body_impl(
 fn transfer_statements(
     statements: &[MirStmt],
     state: &mut FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     diagnostics: &mut Vec<crate::MirDiagnostic>,
 ) {
     let mut pending_mutation = None;
@@ -288,7 +288,7 @@ fn transfer_statement(
     statement: &MirStmt,
     state: &mut FlowState,
     pending_mutation: &mut Option<crate::MirPlaceMutation>,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     diagnostics: &mut Vec<crate::MirDiagnostic>,
 ) {
     let facts = state.value_facts();
@@ -533,7 +533,7 @@ fn transfer_statement(
 fn transfer_short_circuit_temps(
     value: &MirRvalue,
     state: &mut FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     diagnostics: &mut Vec<crate::MirDiagnostic>,
 ) {
     let MirRvalue::ShortCircuit { right_temps, .. } = value else {
@@ -547,7 +547,7 @@ fn transfer_short_circuit_temps(
 fn edge_states(
     kind: &MirTerminatorKind,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
 ) -> Vec<(BasicBlockId, FlowState)> {
     let mut contracted = state.clone();
     for value in crate::terminator_rvalues(kind) {
@@ -666,7 +666,7 @@ fn loop_edges(
     body_block: BasicBlockId,
     exit_block: BasicBlockId,
     state: &FlowState,
-    summaries: &BTreeMap<FunctionId, FunctionSummary>,
+    summaries: &dyn SummaryLookup,
     parallel: bool,
 ) -> Vec<(BasicBlockId, FlowState)> {
     let mut body = state.clone();

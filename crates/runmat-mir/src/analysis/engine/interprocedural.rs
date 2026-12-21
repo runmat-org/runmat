@@ -14,6 +14,7 @@ use crate::analysis::inference::FunctionSummary;
 
 pub(super) const MAX_SUMMARY_UPDATES: usize = 24;
 
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct ProgramAnalysis {
     pub summaries: BTreeMap<FunctionId, FunctionSummary>,
     pub parameters: BTreeMap<FunctionId, Vec<ValueFact>>,
@@ -77,7 +78,28 @@ impl OrderedParameterPositions {
     }
 }
 
+struct ObservedSummaries<'a> {
+    facts: &'a BTreeMap<FunctionId, FunctionSummary>,
+    reads: std::cell::RefCell<BTreeSet<FunctionId>>,
+}
+
+impl crate::analysis::inference::SummaryLookup for ObservedSummaries<'_> {
+    fn get(&self, id: &FunctionId) -> Option<&FunctionSummary> {
+        self.reads.borrow_mut().insert(*id);
+        self.facts.get(id)
+    }
+}
+
 pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
+    solve::<true>(assembly)
+}
+
+#[cfg(test)]
+pub(super) fn full_scan(assembly: &MirAssembly) -> ProgramAnalysis {
+    solve::<false>(assembly)
+}
+
+fn solve<const INCREMENTAL: bool>(assembly: &MirAssembly) -> ProgramAnalysis {
     let externally_reachable = call_graph::externally_reachable_functions(assembly);
     let mut parameters = assembly
         .bodies
@@ -130,11 +152,20 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
     let mut widened = BTreeSet::new();
     let mut diagnostics = BTreeMap::new();
 
+    // Preserve SCC order and the original update numbers. A later body
+    // can consume a change this round, an earlier one on the next round.
+    let mut readers = BTreeMap::<FunctionId, BTreeSet<FunctionId>>::new();
+    let mut dirty = BTreeSet::new();
     let mut stabilized = false;
     for update in 0..MAX_SUMMARY_UPDATES {
         let mut changed = false;
         let mut changed_functions = BTreeSet::new();
+        // Widening changes the join operation even for identical inputs.
+        // Revisit every observation at that transition.
         for function in &analysis_order {
+            if !dirty.remove(function) && INCREMENTAL && update != 0 && update != 4 {
+                continue;
+            }
             let Some(body) = assembly.bodies.get(function) else {
                 continue;
             };
@@ -144,14 +175,25 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
             else {
                 continue;
             };
+            let observed = ObservedSummaries {
+                facts: &summaries,
+                reads: Default::default(),
+            };
             let result = flow::analyze_body(
                 body,
                 program_function,
                 parameters.get(function).map_or(&[], Vec::as_slice),
                 captures.get(function).map_or(&[], Vec::as_slice),
                 super::super::constructor_entry::instance_output_local(assembly, body),
-                &summaries,
+                if INCREMENTAL {
+                    &observed as &dyn crate::analysis::inference::SummaryLookup
+                } else {
+                    &summaries
+                },
             );
+            for dependency in observed.reads.into_inner() {
+                readers.entry(dependency).or_default().insert(*function);
+            }
             for observation in &result.calls {
                 let ordered = match ordered_parameters.get(&observation.callee) {
                     Some(Some(positions)) if positions.admits(observation) => Some(positions),
@@ -179,6 +221,7 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
                 if join_parameter_observation(target, &observation.arguments, ordered, update > 3) {
                     changed = true;
                     changed_functions.insert(observation.callee);
+                    dirty.insert(observation.callee);
                     if update > 3 {
                         widened.insert(observation.callee);
                     }
@@ -190,6 +233,7 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
                 body,
                 &result.final_state,
                 &mut captures,
+                &mut dirty,
                 update > 3,
                 &mut widened,
             ) {
@@ -211,6 +255,9 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
             };
             if current != &next {
                 summaries.insert(*function, next);
+                if let Some(dependents) = readers.get(function) {
+                    dirty.extend(dependents.iter().copied());
+                }
                 changed = true;
                 changed_functions.insert(*function);
                 if update > 3 {
@@ -491,6 +538,7 @@ fn propagate_capture_observations(
     parent_body: &MirBody,
     state: &super::FlowState,
     captures: &mut BTreeMap<FunctionId, Vec<ValueFact>>,
+    dirty: &mut BTreeSet<FunctionId>,
     widen: bool,
     widened: &mut BTreeSet<FunctionId>,
 ) -> bool {
@@ -522,6 +570,7 @@ fn propagate_capture_observations(
             };
             if *slot != joined {
                 *slot = joined;
+                dirty.insert(*function);
                 changed = true;
                 if widen {
                     widened.insert(*function);

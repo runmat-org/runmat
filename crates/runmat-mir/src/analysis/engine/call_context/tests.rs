@@ -13,6 +13,11 @@ fn lower(source: &str) -> MirAssembly {
             metadata.source = ProgramSourceId(1);
         }
     }
+    assert_eq!(
+        interprocedural::analyze_program(&mir),
+        interprocedural::full_scan(&mir),
+        "summary scheduling changed results for {source}"
+    );
     mir
 }
 
