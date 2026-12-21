@@ -1966,9 +1966,8 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn unique_sorted_default() {
-        let _scope = crate::output_count::push_output_count(Some(3)).unwrap();
         let input = Value::Tensor(Tensor::new(vec![1.5, 1., 2.1, 1.], vec![1, 4]).unwrap());
-        let result = futures::executor::block_on(crate::call_builtin_async(
+        let result = futures::executor::block_on(crate::call_builtin_async_with_outputs(
             "uniquetol",
             &[
                 input,
@@ -1976,6 +1975,7 @@ pub(crate) mod tests {
                 Value::from("DataScale"),
                 Value::Num(1.),
             ],
+            3,
         ))
         .unwrap();
         assert_eq!(
@@ -1986,7 +1986,6 @@ pub(crate) mod tests {
                 Value::Tensor(Tensor::new(vec![1., 1., 2., 1.], vec![4, 1]).unwrap()),
             ])
         );
-        drop(_scope);
         let tensor = Tensor::new(vec![3.0, 1.0, 3.0, 2.0], vec![4, 1]).unwrap();
         let eval = evaluate_sync(Value::Tensor(tensor), &[]).expect("unique");
         let (values, ia, ic) = eval.into_triple();
