@@ -37,6 +37,8 @@ pub(crate) fn register_with_inventory(
     let scratch = u64::from(config.max_workers)
         .checked_mul(config.worker_scratch_bytes)
         .ok_or_else(|| invalid("native pool scratch inventory overflowed"))?;
+    let mut local_capabilities = config.worker_capabilities.clone();
+    local_capabilities.insert(runmat_execution_runner::scheduler::local_thread_slot());
     let resources = remote_inventory
         .cloned()
         .unwrap_or_else(|| ResourceInventory {
@@ -48,7 +50,7 @@ pub(crate) fn register_with_inventory(
                 .map_or(memory, |capacity| memory.min(capacity)),
             scratch_bytes: scratch,
             accelerators: config.accelerator_devices.clone(),
-            capabilities: config.worker_capabilities.clone(),
+            capabilities: local_capabilities.clone(),
         });
     driver.handle(DriverCommand::RegisterScope {
         scope_id,
@@ -84,7 +86,7 @@ pub(crate) fn register_with_inventory(
                     } else {
                         Vec::new()
                     },
-                    capabilities: config.worker_capabilities.clone(),
+                    capabilities: local_capabilities.clone(),
                 }),
             host: config.host_inventory.clone(),
         }))?;

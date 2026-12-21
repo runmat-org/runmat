@@ -19,7 +19,9 @@ pub(crate) fn local_capabilities(
     let schema = runmat_execution::value::GraphRequiredSchema::from_version(schema_version)
         .ok_or_else(|| invalid("unsupported Graph schema"))?;
     let mut capabilities = std::collections::BTreeSet::new();
-    if !threaded {
+    if threaded {
+        capabilities.insert(runmat_execution_runner::scheduler::local_thread_slot());
+    } else {
         capabilities.insert(Capability::ProcessIsolation);
     }
     if let Some(capability) = schema.required_capability() {

@@ -1379,7 +1379,12 @@ assert(received && isempty(message));
 assert(~received && isempty(message));
 spmd
     send(q,uint16(spmdIndex()));
+    slot = getCurrentWorker();
+    slot_id = slot.ID;
+    rank_sum = spmdReduce(@plus, uint32(spmdIndex()));
 end
+assert(~strcmp(slot_id{1},slot_id{2}));
+assert(rank_sum{1}==3 && rank_sum{2}==3);
 assert(q.QueueLength==2);
 messages=[poll(q,1),poll(q,1)];
 assert(isequal(sort(messages),uint16([1 2])) && q.QueueLength==0);

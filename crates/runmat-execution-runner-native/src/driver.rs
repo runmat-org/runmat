@@ -556,7 +556,7 @@ impl LocalDriver {
                 max_relay_bytes: 0,
                 accelerators: accelerator_requirements,
                 required_capabilities: if threaded {
-                    BTreeSet::new()
+                    BTreeSet::from([runmat_execution_runner::scheduler::local_thread_slot()])
                 } else {
                     BTreeSet::from([Capability::ProcessIsolation])
                 },
