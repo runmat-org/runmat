@@ -1652,15 +1652,11 @@ impl FunctionRegistry {
                     else {
                         return HashMap::new();
                     };
+                    let mut walk = ExecutionStackWalk::default();
                     std::iter::once(definition)
                         .chain(dependencies.iter())
                         .map(|lease| FunctionId(lease.function()))
-                        .map(|function| {
-                            (
-                                function,
-                                self.execution_stack_inner(function, &mut HashSet::new()),
-                            )
-                        })
+                        .map(|function| (function, self.execution_stack_inner(function, &mut walk)))
                         .collect()
                 })
                 .get(&function)
@@ -1669,15 +1665,11 @@ impl FunctionRegistry {
         *self
             .execution_stacks
             .get_or_init(|| {
+                let mut walk = ExecutionStackWalk::default();
                 self.functions
                     .keys()
                     .copied()
-                    .map(|function| {
-                        (
-                            function,
-                            self.execution_stack_inner(function, &mut HashSet::new()),
-                        )
-                    })
+                    .map(|function| (function, self.execution_stack_inner(function, &mut walk)))
                     .collect()
             })
             .get(&function)
@@ -1687,11 +1679,16 @@ impl FunctionRegistry {
     fn execution_stack_inner(
         &self,
         function: FunctionId,
-        visiting: &mut HashSet<FunctionId>,
+        visiting: &mut ExecutionStackWalk,
     ) -> runmat_types::ExecutionStackRequirement {
-        if !visiting.insert(function) {
+        if let Some(known) = visiting.memo.get(&function) {
+            return *known;
+        }
+        if !visiting.on_path.insert(function) {
+            visiting.cuts += 1;
             return runmat_types::ExecutionStackRequirement::Any;
         }
+        let cuts_before = visiting.cuts;
         let required = self
             .get(function)
             .map(|bytecode| {
@@ -1703,19 +1700,25 @@ impl FunctionRegistry {
                     .unwrap_or(runmat_types::ExecutionStackRequirement::Any)
             })
             .unwrap_or(runmat_types::ExecutionStackRequirement::Process);
-        visiting.remove(&function);
+        visiting.on_path.remove(&function);
+        // Process is exact on any path; Any is exact only when no cycle edge was cut below.
+        if required == runmat_types::ExecutionStackRequirement::Process
+            || visiting.cuts == cuts_before
+        {
+            visiting.memo.insert(function, required);
+        }
         required
     }
 
     fn instruction_execution_stack(
         &self,
         instruction: &Instr,
-        visiting: &mut HashSet<FunctionId>,
+        visiting: &mut ExecutionStackWalk,
     ) -> runmat_types::ExecutionStackRequirement {
         use runmat_types::CallableIdentity;
 
         let identity_stack =
-            |identity: &CallableIdentity, registry: &Self, visiting: &mut HashSet<FunctionId>| {
+            |identity: &CallableIdentity, registry: &Self, visiting: &mut ExecutionStackWalk| {
                 match identity {
                     CallableIdentity::BoundFunction(function)
                     | CallableIdentity::AnonymousFunction(function)
@@ -1792,7 +1795,7 @@ impl FunctionRegistry {
     fn registered_method_execution_stack(
         &self,
         instruction: &Instr,
-        visiting: &mut HashSet<FunctionId>,
+        visiting: &mut ExecutionStackWalk,
     ) -> runmat_types::ExecutionStackRequirement {
         if !instruction_has_dynamic_dispatch(instruction) {
             return runmat_types::ExecutionStackRequirement::Any;
@@ -1822,7 +1825,7 @@ impl FunctionRegistry {
     fn registered_named_method_execution_stack(
         &self,
         requested_name: &runmat_types::MethodName,
-        visiting: &mut HashSet<FunctionId>,
+        visiting: &mut ExecutionStackWalk,
     ) -> Option<runmat_types::ExecutionStackRequirement> {
         if self.static_overlay.is_some() {
             return Some(runmat_types::ExecutionStackRequirement::Process);
@@ -1846,7 +1849,7 @@ impl FunctionRegistry {
     fn registered_member_or_method_execution_stack(
         &self,
         requested_name: &str,
-        visiting: &mut HashSet<FunctionId>,
+        visiting: &mut ExecutionStackWalk,
     ) -> Option<runmat_types::ExecutionStackRequirement> {
         if self.static_overlay.is_some() {
             return Some(runmat_types::ExecutionStackRequirement::Process);
@@ -1897,7 +1900,7 @@ impl FunctionRegistry {
     fn registered_targets_execution_stack(
         &self,
         targets: HashSet<&str>,
-        visiting: &mut HashSet<FunctionId>,
+        visiting: &mut ExecutionStackWalk,
     ) -> Option<runmat_types::ExecutionStackRequirement> {
         targets
             .into_iter()
@@ -1914,6 +1917,14 @@ impl FunctionRegistry {
             })
             .max()
     }
+}
+
+/// Call-graph walk state for execution stack requirements.
+#[derive(Default)]
+struct ExecutionStackWalk {
+    on_path: HashSet<FunctionId>,
+    memo: HashMap<FunctionId, runmat_types::ExecutionStackRequirement>,
+    cuts: usize,
 }
 
 #[cfg(test)]
@@ -2859,6 +2870,63 @@ mod function_registry_tests {
             registry.execution_stack(FunctionId(2)),
             runmat_types::ExecutionStackRequirement::Process
         );
+    }
+
+    #[test]
+    fn execution_stack_requirement_is_linear_in_shared_callees() {
+        // Each level calls the next twice: a walk without memoization visits 2^64 call paths.
+        let ladder = |sink: Vec<Instr>| {
+            let levels = 64;
+            let mut functions = HashMap::new();
+            for level in 1..levels {
+                let mut function = test_function(level, "level", "");
+                function.instructions = vec![
+                    Instr::CallSemanticFunctionMulti(FunctionId(level + 1), 0, 1),
+                    Instr::CallSemanticFunctionMulti(FunctionId(level + 1), 0, 1),
+                ];
+                functions.insert(FunctionId(level), function);
+            }
+            let mut last = test_function(levels, "sink", "");
+            last.instructions = sink;
+            functions.insert(FunctionId(levels), last);
+            FunctionRegistry::new(functions)
+        };
+
+        let pure = ladder(Vec::new());
+        assert_eq!(
+            pure.execution_stack(FunctionId(1)),
+            runmat_types::ExecutionStackRequirement::Any
+        );
+        let process = ladder(vec![Instr::CallBuiltinMulti("javaObject".into(), 1, 1)]);
+        assert_eq!(
+            process.execution_stack(FunctionId(1)),
+            runmat_types::ExecutionStackRequirement::Process
+        );
+    }
+
+    #[test]
+    fn execution_stack_requirement_is_exact_for_functions_reached_through_a_cycle() {
+        let mut entry = test_function(1, "entry", "");
+        entry.instructions = vec![
+            Instr::CallSemanticFunctionMulti(FunctionId(2), 0, 1),
+            Instr::CallSemanticFunctionMulti(FunctionId(3), 0, 1),
+        ];
+        let mut partner = test_function(2, "partner", "");
+        partner.instructions = vec![Instr::CallSemanticFunctionMulti(FunctionId(1), 0, 1)];
+        let mut java = test_function(3, "java", "");
+        java.instructions = vec![Instr::CallBuiltinMulti("javaObject".into(), 1, 1)];
+        let registry = FunctionRegistry::new(HashMap::from([
+            (FunctionId(1), entry),
+            (FunctionId(2), partner),
+            (FunctionId(3), java),
+        ]));
+
+        for function in 1..=3 {
+            assert_eq!(
+                registry.execution_stack(FunctionId(function)),
+                runmat_types::ExecutionStackRequirement::Process
+            );
+        }
     }
 
     #[test]
