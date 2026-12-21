@@ -4,6 +4,7 @@ pub mod assembly;
 pub mod cluster;
 pub mod codistributor;
 pub mod composite;
+pub mod constant;
 pub mod current;
 pub mod distribution;
 pub mod future;

@@ -33,6 +33,7 @@ type Work = Box<dyn FnOnce() + Send>;
 use runmat_runtime::context::{RuntimeContext, WorkerRandomStreams};
 
 struct SlotState {
+    constants: runmat_runtime::parallel::constant::Values,
     streams: WorkerRandomStreams,
     persistents: runmat_runtime::workspace::session::WorkerPersistents,
     retention_error: Option<String>,
@@ -47,6 +48,7 @@ impl Drop for SlotGuard {
     fn drop(&mut self) {
         if let Some(mut state) = self.1.take() {
             state.streams.swap_with(&self.0);
+            state.constants.swap_with(&self.0);
             state.retention_error = state.persistents.retain(&self.0).err();
             SLOT.with(|slot| *slot.borrow_mut() = Some(state));
         }
@@ -55,6 +57,7 @@ impl Drop for SlotGuard {
 pub(crate) fn enter_slot(runtime: &RuntimeContext) -> Option<SlotGuard> {
     let mut state = SLOT.with(|slot| slot.borrow_mut().take())?;
     state.streams.swap_with(runtime);
+    state.constants.swap_with(runtime);
     state.persistents.restore(runtime);
     Some(SlotGuard(runtime.clone(), Some(state)))
 }
@@ -104,6 +107,7 @@ impl Workers {
                             let seed = u32::from_le_bytes(id.bytes()[..4].try_into().unwrap());
                             SLOT.with(|slot| {
                                 *slot.borrow_mut() = Some(SlotState {
+                                    constants: Default::default(),
                                     streams: WorkerRandomStreams::new(seed),
                                     persistents: Default::default(),
                                     retention_error: None,

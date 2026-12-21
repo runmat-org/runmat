@@ -9,6 +9,11 @@ pub async fn load_member_in_context(
     value: &Value,
     property: &str,
 ) -> Option<Result<Value, RuntimeError>> {
+    if let Value::Object(object) = value {
+        if object.is_class(runmat_types::standard::POOL_CONSTANT) && property == "Value" {
+            return Some(super::constant::get(context, object).await);
+        }
+    }
     if let Some(result) = super::queue::property(context, value, property).await {
         return Some(result);
     }

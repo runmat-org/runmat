@@ -161,7 +161,7 @@ pub(in super::super) const POOL_CONSTANT_DOCUMENTATION:BuiltinDocumentation=Buil
  summary:"Read the same data on each worker.",
  description:"Wrap data in a constant before entering an spmd block. Read the Value property on the caller or a worker.",
  keywords:&["parallel","pool","Constant"],related:&["parpool"],
- sections:&[BuiltinDocumentationSection{heading:"Worker data",paragraphs:&["Each worker receives a snapshot of the data. The data constructor accepts values that can travel to a worker. Function initializers and Composite inputs require separate worker initialization."]}],
+ sections:&[BuiltinDocumentationSection{heading:"Worker data",paragraphs:&["Each worker receives a snapshot of the data. The data constructor accepts values that can travel to a worker. Pass a zero-argument function handle to build a value on first access. The client and each thread worker keep their own result. Composite inputs and cleanup functions remain unsupported."]}],
  examples:&[BuiltinExample{id:"share-array",title:"Read a constant array",program:"c = parallel.pool.Constant([2 3]); x = c.Value;",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(x,[2 3]));"}}],
  faqs:&[],links:&[],..GCP_DOCUMENTATION
 };

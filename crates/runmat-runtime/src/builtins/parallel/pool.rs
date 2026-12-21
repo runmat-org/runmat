@@ -326,13 +326,12 @@ pub(crate) fn ensure_constant_registered() {
             class_name: POOL_CONSTANT.display_name(),
             type_identity: "runmat.parallel.pool.constant",
             schema_version: 1,
-            allowed_fields: FIELDS,
+            allowed_fields: &["Value", "InitializerID"],
             required_fields: FIELDS,
             validate: |object| {
                 if !object.is_class(POOL_CONSTANT)
                     || object.has_native_payload()
-                    || object.properties().len() != 1
-                    || object.properties().get("Value").is_none()
+                    || !crate::parallel::constant::valid_fields(object)
                 {
                     return Err("Invalid parallel.pool.Constant payload".into());
                 }
@@ -368,7 +367,7 @@ async fn pool_constant_builtin(
             "parallel.pool.Constant returns one output",
         ));
     }
-    if value.is_function_handle() || matches!(value, Value::Composite(_)) {
+    if matches!(value, Value::Composite(_)) {
         return Err(crate::runtime_error::semantic_error(
             "ConstantWorkerInitialization",
             "This input requires initialization on each worker",
@@ -378,10 +377,13 @@ async fn pool_constant_builtin(
         let _entry = runtime.as_ref().map(crate::context::RuntimeContext::enter);
         ensure_constant_registered();
     }
+    let identity = value
+        .is_function_handle()
+        .then(|| Value::string(uuid::Uuid::new_v4().to_string()));
     crate::execution::object::construct_object_from_borrowed_fields(
         runtime.as_ref(),
         runmat_types::standard::POOL_CONSTANT.display_name(),
-        std::iter::once(("Value", &value)),
+        std::iter::once(("Value", &value)).chain(identity.as_ref().map(|id| ("InitializerID", id))),
     )
 }
 

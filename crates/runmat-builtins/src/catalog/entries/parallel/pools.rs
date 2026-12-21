@@ -215,7 +215,7 @@ pub const POOL_CONSTANT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         label: "c = parallel.pool.Constant(X)",
         inputs: &[BuiltinParamDescriptor {
             name: "X",
-            description: "Data to share with workers.",
+            description: "Data to share with workers or a zero-argument function that builds the value.",
             ..POOL_PARAMETER
         }],
         outputs: &[BuiltinParamDescriptor {
@@ -241,7 +241,7 @@ parallel_entry!(
     POOL_CONSTANT_DESCRIPTOR,
     BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::NeverSuspends,
-    BuiltinPurity::Pure,
+    BuiltinPurity::Impure,
     &CURRENT_EFFECTS
 );
 

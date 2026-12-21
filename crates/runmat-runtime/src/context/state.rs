@@ -71,6 +71,7 @@ pub struct RuntimeContextState {
     pub(crate) source: RefCell<SourceState>,
     pub(crate) call: RefCell<CallState>,
     pub(crate) workspace: RefCell<Option<crate::workspace::WorkspaceResolver>>,
+    pub(crate) pool_constants: RefCell<crate::parallel::constant::Values>,
     pub(crate) session_variables: RefCell<crate::workspace::session::SessionVariableState>,
     /// Inline reservation for one prepared session-global mutation. It sits
     /// outside the RefCell so cancellation/drop can release it during reads.
@@ -156,6 +157,7 @@ impl RuntimeContextState {
             source: RefCell::new(SourceState::default()),
             call: RefCell::new(CallState::default()),
             workspace: RefCell::new(None),
+            pool_constants: Default::default(),
             session_variables: RefCell::new(
                 crate::workspace::session::SessionVariableState::default(),
             ),
