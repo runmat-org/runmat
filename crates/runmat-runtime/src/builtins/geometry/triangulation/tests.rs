@@ -172,6 +172,25 @@ fn delaunaytri_rejects_point_matrices_that_are_not_two_dimensional() {
 #[test]
 fn delaunaytri_accepts_coordinate_vectors() {
     let sites = [[0., 0.], [4., 0.], [0., 4.], [1., 1.], [0., 0.], [2., 0.]];
+    let mesh = delaunay_2d(&sites[..4]).unwrap();
+    let edges = voronoi::edges(&sites[..4], &mesh.triangles).unwrap();
+    assert_eq!(edges.len(), 6);
+    for [a, b] in edges {
+        for p in [a, b] {
+            let mut distances = sites[..4]
+                .iter()
+                .map(|q| (p[0] - q[0]).hypot(p[1] - q[1]))
+                .collect::<Vec<_>>();
+            distances.sort_by(f64::total_cmp);
+            assert!((distances[0] - distances[1]).abs() < 1e-10);
+        }
+    }
+    let square = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let rays = voronoi::edges(&square, &[[0, 1, 2], [3, 2, 0]]).unwrap();
+    assert_eq!(rays.len(), 4);
+    assert!(rays.iter().all(|[p, q]| *p == [0.5, 0.5] && p != q));
+    assert!(voronoi::edges(&sites, &[[0, 1, 5]]).is_err());
+    assert!(voronoi::edges(&sites, &[[0, 1, 2], [0, 1, 2]]).is_err());
     let (boundary, area) = planar::hull(&sites).unwrap();
     assert_eq!(boundary, [0, 1, 2, 0]);
     assert_eq!(area, 8.);

@@ -18,6 +18,8 @@ mod registration;
 mod constructor;
 mod planar;
 pub use planar::*;
+mod voronoi;
+pub use voronoi::voronoi_builtin;
 mod queries;
 mod coordinates;
 mod preflight;
