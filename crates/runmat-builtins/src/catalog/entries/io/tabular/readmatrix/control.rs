@@ -37,10 +37,14 @@ impl ReadMatrixControl {
 pub enum ReadMatrixOutputClass {
     Numeric(runmat_types::NumericClass),
     Logical,
+    String,
 }
 
 impl ReadMatrixOutputClass {
     pub fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("string") {
+            return Some(Self::String);
+        }
         if name.eq_ignore_ascii_case("logical") {
             return Some(Self::Logical);
         }

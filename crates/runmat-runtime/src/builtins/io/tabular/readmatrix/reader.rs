@@ -159,12 +159,11 @@ pub(super) async fn read_default_staged(
     result
 }
 
-pub(super) async fn read_numeric_matrix(
+async fn open_source(
     runtime: Option<&crate::context::RuntimeContext>,
     cooperation: &mut TabularCooperation<'_>,
     path: &impl TabularReadPath,
-    options: &ReadMatrixOptions,
-) -> BuiltinResult<Tensor> {
+) -> BuiltinResult<TabularReadSource> {
     let file = await_io(runtime, BUILTIN_NAME, path.open_read_preferred())
         .await?
         .map_err(|source| {
@@ -185,6 +184,80 @@ pub(super) async fn read_numeric_matrix(
             source,
         )
     })?;
+    Ok(file)
+}
+
+pub(super) async fn read_strings(
+    runtime: Option<&crate::context::RuntimeContext>,
+    cooperation: &mut TabularCooperation<'_>,
+    path: &impl TabularReadPath,
+    options: &ReadMatrixOptions,
+) -> BuiltinResult<Value> {
+    use runmat_value::{StringArray, StringElement};
+    let file = open_source(runtime, cooperation, path).await?;
+    let bytes = read_file_bytes(cooperation, path, file).await?;
+    let decoded = decode_text_bytes(&bytes, &options.encoding)?;
+    drop(bytes);
+    let lines = collect_data_lines(
+        strip_utf8_bom(&decoded),
+        options.num_header_lines,
+        cooperation,
+        path,
+    )
+    .await?;
+    let delimiter = match options.delimiter.clone() {
+        Some(value) => value,
+        None => detect_delimiter(&lines, cooperation, path)
+            .await?
+            .unwrap_or(Delimiter::Whitespace),
+    };
+    let mut rows = Vec::new();
+    let mut width = 0;
+    for (_, text) in &lines {
+        let fields = split_fields(text, &delimiter, cooperation, path).await?;
+        if !fields.is_empty() {
+            width = width.max(fields.len());
+            rows.push(fields);
+        }
+    }
+    if let Some(range) = &options.range {
+        (rows, width) = apply_range(rows, width, range, Cow::Borrowed(""));
+    }
+    let height = rows.len();
+    let count = height
+        .checked_mul(width)
+        .ok_or_else(|| readmatrix_error(&READMATRIX_ERROR_TENSOR_BUILD))?;
+    let mut data = Vec::new();
+    data.try_reserve_exact(count)
+        .map_err(|_| readmatrix_error(&READMATRIX_ERROR_TENSOR_BUILD))?;
+    data.resize(count, StringElement::Missing);
+    for (r, row) in rows.into_iter().enumerate() {
+        for (c, field) in row.into_iter().enumerate().take(width) {
+            if !field.is_empty()
+                && !options.is_missing_token_for(&field, options.column_from_selected(c))
+            {
+                data[c * height + r] = field.into_owned().into();
+            }
+            if (c + 1) % ROW_WORK_CHUNK == 0 {
+                checked_row_work(cooperation, path, ROW_WORK_CHUNK).await?;
+            }
+        }
+        checked_row_work(cooperation, path, width % ROW_WORK_CHUNK).await?;
+    }
+    StringArray::from_elements_unbounded(data, vec![height, width])
+        .map(Value::StringArray)
+        .map_err(|e| {
+            readmatrix_error_with(&READMATRIX_ERROR_TENSOR_BUILD, format!("readmatrix: {e}"))
+        })
+}
+
+pub(super) async fn read_numeric_matrix(
+    runtime: Option<&crate::context::RuntimeContext>,
+    cooperation: &mut TabularCooperation<'_>,
+    path: &impl TabularReadPath,
+    options: &ReadMatrixOptions,
+) -> BuiltinResult<Tensor> {
+    let file = open_source(runtime, cooperation, path).await?;
     match file {
         TabularReadSource::Bounded(mut source)
             if normalized_encoding_label(options.encoding.trim()).eq_ignore_ascii_case("utf-8") =>

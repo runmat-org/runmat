@@ -74,7 +74,7 @@ pub(super) fn controls_digest(options: &ReadMatrixOptions) -> Option<Digest> {
     let output = match &options.output_template {
         OutputTemplate::Numeric(dtype) => OutputFact::Numeric(*dtype),
         OutputTemplate::Logical => OutputFact::Logical,
-        OutputTemplate::Like(_) => return None,
+        OutputTemplate::String | OutputTemplate::Like(_) => return None,
     };
     let facts = ControlFacts {
         delimiter: options.delimiter.as_ref(),

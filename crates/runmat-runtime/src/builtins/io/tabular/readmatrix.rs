@@ -176,8 +176,21 @@ pub(crate) async fn readmatrix_builtin(
             source,
         )
     })?;
-    let tensor =
-        read_numeric_matrix(runtime.as_ref(), &mut cooperation, &selected, &options).await?;
+    let output = if matches!(options.output_template, OutputTemplate::String) {
+        reader::read_strings(runtime.as_ref(), &mut cooperation, &selected, &options).await?
+    } else {
+        let tensor =
+            read_numeric_matrix(runtime.as_ref(), &mut cooperation, &selected, &options).await?;
+        cooperation.completed(0).await?;
+        selected.check().map_err(|source| {
+            readmatrix_error_with_source(
+                &READMATRIX_ERROR_IO_READ,
+                "readmatrix: captured filesystem authority was revoked",
+                source,
+            )
+        })?;
+        finalize_output(tensor, &options)?
+    };
     cooperation.completed(0).await?;
     selected.check().map_err(|source| {
         readmatrix_error_with_source(
@@ -186,14 +199,7 @@ pub(crate) async fn readmatrix_builtin(
             source,
         )
     })?;
-    let output = finalize_output(tensor, &options)?;
-    selected.check().map_err(|source| {
-        readmatrix_error_with_source(
-            &READMATRIX_ERROR_IO_READ,
-            "readmatrix: captured filesystem authority was revoked",
-            source,
-        )
-    })?;
+
     Ok(output)
 }
 
@@ -836,6 +842,7 @@ impl ReadMatrixOptions {
             )
         })?;
         self.output_template = match kind {
+            ReadMatrixOutputClass::String => OutputTemplate::String,
             ReadMatrixOutputClass::Logical => OutputTemplate::Logical,
             ReadMatrixOutputClass::Numeric(class) => OutputTemplate::Numeric(match class {
                 runmat_types::NumericClass::Double => NumericDType::F64,
@@ -886,6 +893,7 @@ enum Delimiter {
 
 #[derive(Clone)]
 enum OutputTemplate {
+    String,
     Numeric(NumericDType),
     Logical,
     Like(Value),

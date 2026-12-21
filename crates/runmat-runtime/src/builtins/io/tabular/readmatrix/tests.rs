@@ -389,7 +389,20 @@ fn readmatrix_descriptor_signatures_cover_core_forms() {
 fn readmatrix_reads_csv_data() {
     let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readmatrix_csv");
-    fs::write(&path, "1,2,3\n4,5,6\n").expect("write sample file");
+    fs::write(&path, "1,02,3\n4,5,6\n").expect("write sample file");
+    let Value::StringArray(text) = block_on(readmatrix_builtin(
+        None,
+        Value::from(path.to_string_lossy().to_string()),
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            Value::from("OutputType"),
+            Value::from("string"),
+        ]),
+    ))
+    .unwrap() else {
+        panic!("expected string matrix")
+    };
+    assert_eq!(text.shape, [2, 3]);
+    assert_eq!(text.data()[2].as_str(), Some("02"));
     let result = block_on(readmatrix_builtin(
         None,
         Value::from(path.to_string_lossy().to_string()),

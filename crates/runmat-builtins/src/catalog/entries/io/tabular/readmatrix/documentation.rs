@@ -18,6 +18,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Treats empty fields as `NaN` by default; specify `'EmptyValue', value` to inject a replacement scalar, or `'TreatAsMissing', tokens` to mark additional strings as missing.",
             "`'OutputType'` supports `double`, `single`, `logical`, and all eight native integer classes. Integer imports parse decimal fields directly into authoritative storage, preserve `int64` and `uint64` values above `flintmax`, and saturate values that exceed the selected class; logical output maps nonzero values, including `NaN`, to true.",
             "`'Like', prototype` is a RunMat-only extension. It matches host class or uploads through the exact provider that owns a resident prototype; upload failure, wrong ownership, wrong device, or wrong dtype is an error rather than a silent host fallback.",
+            "Set OutputType to string to read text without numeric conversion. For example, the field 02 keeps its leading zero.",
             "Typed-integer range, header, size, and empty-value controls are RunMat-only extensions when the public datatype table excludes native integers. MATLAB compatibility mode rejects those forms before gathering or opening the file, while documented integer `OutputType` results remain available.",
             "Tolerates ragged rows by padding trailing elements with the configured empty value (default `NaN`).",
             "Raises descriptive errors when the file cannot be read or when a field cannot be parsed as a numeric value.",

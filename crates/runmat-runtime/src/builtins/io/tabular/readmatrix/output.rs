@@ -6,6 +6,7 @@ pub(super) fn finalize_output(tensor: Tensor, options: &ReadMatrixOptions) -> Bu
             let tensor = tensor::coerce_tensor_dtype(tensor, *dtype);
             Ok(Value::Tensor(tensor))
         }
+        OutputTemplate::String => Err(readmatrix_error(&READMATRIX_ERROR_OUTPUT_TYPE)),
         OutputTemplate::Logical => tensor_to_logical(tensor),
         OutputTemplate::Like(proto) => finalize_like(tensor, proto),
     }

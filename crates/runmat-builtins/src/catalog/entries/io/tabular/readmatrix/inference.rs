@@ -77,7 +77,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     } else {
                         diagnostics.push(argument_error(
                             "RM-CATALOG-READMATRIX-OUTPUT-TYPE",
-                            "OutputType must name a supported numeric or logical class",
+                            "OutputType must name a supported numeric, string or logical class",
                             value_index,
                         ));
                     }
@@ -109,6 +109,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 
 fn output_type(spec: &str) -> Option<ValueKindFact> {
     Some(match super::ReadMatrixOutputClass::parse(spec)? {
+        super::ReadMatrixOutputClass::String => ValueKindFact::String,
         super::ReadMatrixOutputClass::Logical => ValueKindFact::Logical,
         super::ReadMatrixOutputClass::Numeric(class) => ValueKindFact::Numeric(NumericFact {
             class,

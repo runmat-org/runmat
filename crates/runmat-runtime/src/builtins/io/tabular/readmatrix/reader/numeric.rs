@@ -115,7 +115,7 @@ pub(super) fn integer_output_dtype(template: &OutputTemplate) -> Option<NumericD
         OutputTemplate::Like(Value::GpuTensor(handle)) => {
             integer_element_dtype(runmat_accelerate_api::handle_integer_type(handle)?)
         }
-        OutputTemplate::Logical | OutputTemplate::Like(_) => return None,
+        OutputTemplate::String | OutputTemplate::Logical | OutputTemplate::Like(_) => return None,
     };
     matches!(
         dtype,
