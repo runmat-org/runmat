@@ -297,6 +297,11 @@ pub trait RuntimeExecutionServices {
         SpmdExecutionMode::Cooperative
     }
     fn current_pool(&self) -> Result<Option<PoolSnapshot>, ExecutionServiceError>;
+    fn background_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
+        Err(ExecutionServiceError::Failed(
+            "this host has no background thread pool".into(),
+        ))
+    }
     fn ensure_pool(&self, request: PoolRequest) -> Result<PoolSnapshot, ExecutionServiceError>;
     fn ensure_pool_with_attachment_inputs<'a>(
         &'a self,
@@ -349,6 +354,12 @@ pub trait RuntimeExecutionServices {
         })
     }
     fn inspect_pool(&self, pool: &PoolHandle) -> Result<PoolSnapshot, ExecutionServiceError> {
+        if pool.is_background() {
+            if pool.scope_id != self.scope_id() {
+                return Err(ExecutionServiceError::ForeignScope);
+            }
+            return self.background_pool();
+        }
         let snapshot = self
             .current_pool()?
             .ok_or(ExecutionServiceError::UnknownHandle)?;

@@ -165,3 +165,23 @@ pub(in super::super) const POOL_CONSTANT_DOCUMENTATION:BuiltinDocumentation=Buil
  examples:&[BuiltinExample{id:"share-array",title:"Read a constant array",program:"c = parallel.pool.Constant([2 3]); x = c.Value;",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(x,[2 3]));"}}],
  faqs:&[],links:&[],..GCP_DOCUMENTATION
 };
+
+pub(in super::super) const BACKGROUND_POOL_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("backgroundPool"), slug: Some("backgroundPool"),
+    summary: "Run functions in the background on local threads.",
+    description: "Pass the session background pool to parfeval and retrieve the result with fetchOutputs.",
+    keywords: &["parallel", "threads"], related: &["parfeval", "parpool", "fetchOutputs"],
+    sections: &[BuiltinDocumentationSection {
+        heading: "Pool lifetime",
+        paragraphs: &["The background pool shares worker capacity with the foreground pool. It stays available when you close the foreground pool. Looking up backgroundPool leaves the current pool unchanged."],
+    }],
+    examples: &[BuiltinExample {
+        id: "background-add", title: "Fetch a sum",
+        program: "p = backgroundPool; f = parfeval(p,@plus,1,1,2); result = fetchOutputs(f);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native, fixture: crate::BuiltinExampleFixture::None,
+        requirements: crate::BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(result == 3);" },
+    }],
+    faqs: &[], links: &[], ..GCP_DOCUMENTATION
+};

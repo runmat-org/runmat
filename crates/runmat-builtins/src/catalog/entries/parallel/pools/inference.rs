@@ -33,6 +33,22 @@ pub(super) fn infer_parpool(request: &CallRequest, entry: &BuiltinCatalogEntry) 
     finish_fixed(entry, request, pool(), diagnostics)
 }
 
+pub(super) fn infer_background_pool(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if request.arguments.is_empty() {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-CATALOG-BACKGROUNDPOOL-ARITY",
+            "backgroundPool takes no inputs",
+            0,
+        )]
+    };
+    finish_fixed(entry, request, pool(), diagnostics)
+}
+
 pub(super) fn infer_gcp(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let diagnostics = if request.arguments.len() > 1 {
         vec![argument_error(

@@ -103,7 +103,32 @@ parallel_entry!(
     ))
 );
 
+pub const BACKGROUND_POOL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "p = backgroundPool",
+        inputs: &[],
+        outputs: &POOL_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};
+parallel_entry!(
+    BACKGROUND_POOL_CATALOG_ENTRY,
+    "backgroundPool",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+        inference::infer_background_pool
+    )),
+    super::documentation::BACKGROUND_POOL_DOCUMENTATION,
+    BACKGROUND_POOL_DESCRIPTOR,
+    BuiltinContractMaturity::DynamicByDesign,
+    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinPurity::Impure,
+    &POOL_WRITE_EFFECTS
+);
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &BACKGROUND_POOL_CATALOG_ENTRY,
     &POOL_CONSTANT_CATALOG_ENTRY,
     &COMPOSITE_CATALOG_ENTRY,
     &GCP_CATALOG_ENTRY,

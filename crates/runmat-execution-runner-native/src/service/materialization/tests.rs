@@ -141,6 +141,7 @@ fn fixture() -> (Mutex<State>, FutureHandle) {
         cancelling_graphs: Vec::new(),
         pool_generation: 1,
         pool_open: true,
+        background: None,
         pool_backend: runmat_execution::PoolBackend::LocalProcesses,
         threads: None,
         pool_attachments: None,
@@ -158,10 +159,10 @@ fn fixture() -> (Mutex<State>, FutureHandle) {
 #[test]
 fn materialization_runs_outside_lock_and_keeps_the_entire_invocation_rooted() {
     let (state, future) = fixture();
-    let (reservation, call) = reserve(&state, &future).unwrap();
+    let (reservation, call) = reserve(false, &state, &future).unwrap();
     assert!(state.try_lock().is_ok(), "codec may reenter the service");
     assert!(matches!(
-        reserve(&state, &future),
+        reserve(false, &state, &future),
         Err(ExecutionServiceError::Failed(_))
     ));
     let mut observed = Vec::new();
@@ -267,7 +268,7 @@ fn durable_replay_retains_one_cache_and_exposes_its_values_to_alias_inspection()
 #[test]
 fn cancelled_materialization_retires_once_after_snapshot_failure() {
     let (state, future) = fixture();
-    let (reservation, call) = reserve(&state, &future).unwrap();
+    let (reservation, call) = reserve(false, &state, &future).unwrap();
     {
         let mut state = state.lock().unwrap();
         let FutureState::Materializing(active) = state.futures.get_mut(&future.id).unwrap() else {
@@ -294,7 +295,7 @@ fn cancelled_materialization_retires_once_after_snapshot_failure() {
 #[test]
 fn ambiguous_driver_failure_is_terminal_and_cannot_requeue_the_call() {
     let (state, future) = fixture();
-    let (reservation, call) = reserve(&state, &future).unwrap();
+    let (reservation, call) = reserve(false, &state, &future).unwrap();
     let failure = ExecutionServiceError::Failed("driver checkpoint failed".into());
     settle_submission_failed(&state, &future, reservation, failure.clone()).unwrap();
     assert!(matches!(
@@ -303,7 +304,7 @@ fn ambiguous_driver_failure_is_terminal_and_cannot_requeue_the_call() {
     ));
     assert_eq!(Rc::strong_count(&call), 1);
     assert!(matches!(
-        reserve(&state, &future),
+        reserve(false, &state, &future),
         Err(ExecutionServiceError::Failed(_))
     ));
 }
@@ -600,12 +601,12 @@ fn reservation_rejects_a_handle_whose_output_contract_differs_from_the_issued_on
     let mut altered = future.clone();
     altered.outputs.requested_outputs += 1;
     assert!(matches!(
-        reserve(&state, &altered),
+        reserve(false, &state, &altered),
         Err(runmat_runtime::execution::ExecutionServiceError::InvalidOutputContract)
     ));
     assert!(matches!(
         state.lock().unwrap().futures.get(&future.id),
         Some(FutureState::Deferred(_))
     ));
-    reserve(&state, &future).unwrap();
+    reserve(false, &state, &future).unwrap();
 }

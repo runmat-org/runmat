@@ -233,6 +233,7 @@ impl Driver {
                 }
             }
             DriverCommand::CancelPoolWork {
+                background,
                 scope_id,
                 pool_id,
                 reason,
@@ -253,6 +254,7 @@ impl Driver {
                         let request = &task.submission.request;
                         (request.scope_id == scope_id
                             && request.pool_id == pool_id
+                            && !background.contains(id)
                             && task.cancellation.is_none()
                             && (!super::state::task_state_is_terminal(task.state)
                                 || task.active_attempt.is_some()))

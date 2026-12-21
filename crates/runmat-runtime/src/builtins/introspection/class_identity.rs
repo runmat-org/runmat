@@ -90,6 +90,7 @@ pub(crate) fn class_name_view(value: &Value) -> &str {
         Value::OutputList(_) => "output_list",
         Value::Future(_) => "parallel.Future",
         Value::Task(_) => "parallel.Task",
+        Value::Pool(pool) if pool.handle.is_background() => "parallel.BackgroundPool",
         Value::Pool(pool) if pool.backend == runmat_execution::PoolBackend::LocalThreads => {
             "parallel.ThreadPool"
         }

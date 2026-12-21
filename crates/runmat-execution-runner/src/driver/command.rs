@@ -87,6 +87,8 @@ pub enum DriverCommand {
     /// Cancel the work already admitted for this pool and scope in one
     /// scheduling turn. Unlike CancelScope, this does not revoke admission.
     CancelPoolWork {
+        /// Session background tasks sharing workers with this pool.
+        background: BTreeSet<TaskId>,
         scope_id: ExecutionScopeId,
         pool_id: PoolId,
         reason: CancellationReason,

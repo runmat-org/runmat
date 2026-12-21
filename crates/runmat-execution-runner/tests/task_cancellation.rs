@@ -217,16 +217,21 @@ fn pool_retirement_cancels_accepted_work_without_closing_the_session_scope() {
     );
     let queued = common::task("retiring-queued", f.scope, f.pool, RetryPolicy::Never);
     let queued_id = queued.request.id;
+    let background = common::task("background", f.scope, f.pool, RetryPolicy::Never);
+    let background_id = background.request.id;
     let unrelated = common::task("unrelated-queued", sibling, f.pool, RetryPolicy::Never);
     let unrelated_id = unrelated.request.id;
     assert!(f
         .driver
-        .handle(DriverCommand::SubmitBatch(vec![queued, unrelated]))
+        .handle(DriverCommand::SubmitBatch(vec![
+            queued, unrelated, background
+        ]))
         .unwrap()
         .is_empty());
     let actions = f
         .driver
         .handle(DriverCommand::CancelPoolWork {
+            background: [background_id].into_iter().collect(),
             scope_id: f.scope,
             pool_id: f.pool,
             reason: CancellationReason::User,
@@ -243,6 +248,8 @@ fn pool_retirement_cancels_accepted_work_without_closing_the_session_scope() {
     assert_eq!(retired.pools[&f.pool].active_attempts, 1);
     assert_eq!(retired.tasks[&queued_id].state, TaskState::Cancelled);
     assert_eq!(retired.tasks[&unrelated_id].state, TaskState::Ready);
+    assert_eq!(retired.tasks[&background_id].state, TaskState::Ready);
+    assert!(retired.tasks[&background_id].cancellation.is_none());
     for id in [active.task_id, queued_id] {
         assert_eq!(
             retired.tasks[&id].cancellation.unwrap().cause,

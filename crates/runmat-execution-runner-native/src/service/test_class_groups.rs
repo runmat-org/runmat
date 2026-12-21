@@ -254,6 +254,7 @@ pub(super) async fn execute(
         return Err(ExecutionServiceError::Cancelled);
     }
     let admission = LocalPoolSubmission {
+        background: false,
         threads: None,
         epoch: pool_epoch,
         attachments: service.pool_attachments_for(Some(&pool))?,

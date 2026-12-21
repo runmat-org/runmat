@@ -95,6 +95,7 @@ pub(crate) struct LocalGraphSubmission {
 }
 
 pub(crate) struct LocalPoolSubmission {
+    pub(crate) background: bool,
     pub(crate) threads: Option<Arc<threads::Workers>>,
     pub(crate) epoch: u64,
     pub(crate) attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
@@ -397,6 +398,7 @@ impl LocalDriver {
             submission,
             owner,
             LocalPoolSubmission {
+                background: false,
                 threads: None,
                 epoch: self.pool_work_epoch(),
                 attachments: None,
@@ -427,9 +429,14 @@ impl LocalDriver {
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
         pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
-        let registration =
-            Self::with_control_owner(registration, owner, pool.attachments, pool.threads)?;
-        self.publish_submissions(vec![registration], Some(pool.epoch))?
+        let registration = Self::with_control_owner(
+            registration,
+            owner,
+            pool.attachments,
+            pool.threads,
+            pool.background,
+        )?;
+        self.publish_submissions(vec![registration], (!pool.background).then_some(pool.epoch))?
             .pop()
             .ok_or_else(|| {
                 NativeExecutionError::Protocol("controlled admission returned no completion".into())
@@ -441,6 +448,7 @@ impl LocalDriver {
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
         attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
         threads: Option<Arc<threads::Workers>>,
+        background: bool,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
         let completion = Arc::get_mut(&mut registration.1).ok_or_else(|| {
             NativeExecutionError::Protocol("unpublished completion was already shared".into())
@@ -451,6 +459,12 @@ impl LocalDriver {
                 "thread pools do not support staged file attachments".into(),
             ));
         }
+        if background && threads.is_none() {
+            return Err(NativeExecutionError::Protocol(
+                "background tasks require thread workers".into(),
+            ));
+        }
+        completion.background = background;
         completion.threads = threads;
         completion.pool_attachments = attachments;
         Ok(registration)
@@ -624,9 +638,10 @@ impl LocalDriver {
                 owner.clone(),
                 pool.attachments.clone(),
                 pool.threads.clone(),
+                pool.background,
             )?);
         }
-        self.publish_submissions(prepared, Some(pool.epoch))
+        self.publish_submissions(prepared, (!pool.background).then_some(pool.epoch))
     }
 
     pub(crate) fn submit_workers(
@@ -669,6 +684,7 @@ impl LocalDriver {
             graph,
             owner,
             LocalPoolSubmission {
+                background: false,
                 threads: None,
                 epoch: self.pool_work_epoch(),
                 attachments: None,
@@ -1265,6 +1281,7 @@ impl LocalDriver {
         reason: CancellationReason,
     ) -> NativeExecutionResult<PreparedCancellation> {
         self.prepare_cancellation(DriverCommand::CancelPoolWork {
+            background: BTreeSet::new(),
             scope_id: self.scope_id,
             pool_id: self.pool_id,
             reason,
@@ -1283,6 +1300,13 @@ impl LocalDriver {
             .lock()
             .expect("completion registry poisoned");
         let mut driver = self.driver.lock().expect("local driver poisoned");
+        if let DriverCommand::CancelPoolWork { background, .. } = &mut command {
+            background.extend(
+                completions
+                    .iter()
+                    .filter_map(|(id, task)| task.background.then_some(*id)),
+            );
+        }
         let pool_retirement = matches!(command, DriverCommand::CancelPoolWork { .. });
         let successor = if pool_retirement {
             Some(self.pool_work_epoch().checked_add(1).ok_or_else(|| {

@@ -8026,6 +8026,9 @@ __runmat_wasm_register_builtin_fetch_next_builtin();
     // @runmat-wasm-registration-v2	builtin	parpool	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_parpool_builtin();
+    // @runmat-wasm-registration-v2	builtin	backgroundPool	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_background_pool_builtin();
     // @runmat-wasm-registration-v2	builtin	gcp	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_gcp_builtin();

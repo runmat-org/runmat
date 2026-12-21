@@ -133,6 +133,7 @@ struct State {
     store_template: Option<crate::supervisor::LocalSupervisorConfig>,
     pool_generation: u64,
     pool_open: bool,
+    background: Option<Arc<crate::driver::threads::Workers>>,
     pool_backend: PoolBackend,
     threads: Option<Arc<crate::driver::threads::Workers>>,
     pool_attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
@@ -419,6 +420,7 @@ impl NativeExecutionService {
                 store_template,
                 pool_generation: 1,
                 pool_open: false,
+                background: None,
                 threads: None,
                 pool_backend: PoolBackend::LocalProcesses,
                 pool_attachments: None,
@@ -443,6 +445,13 @@ impl NativeExecutionService {
         };
         self.validate_scope(handle.scope_id)?;
         let state = self.state.lock().expect("native service poisoned");
+        if handle.is_background() {
+            return state
+                .background
+                .clone()
+                .map(Some)
+                .ok_or(ExecutionServiceError::UnknownHandle);
+        }
         if !state.pool_open
             || handle.id != self.driver.pool_id()
             || handle.generation != state.pool_generation
@@ -460,6 +469,9 @@ impl NativeExecutionService {
             return Ok(None);
         };
         self.validate_scope(handle.scope_id)?;
+        if handle.is_background() {
+            return Ok(None);
+        }
         let state = self.state.lock().expect("native service poisoned");
         if !state.pool_open
             || handle.id != self.driver.pool_id()
@@ -649,6 +661,23 @@ impl RuntimeExecutionServices for NativeExecutionService {
         SpmdExecutionMode::IsolatedWorkers
     }
 
+    fn background_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
+        let mut state = self.state.lock().expect("native service poisoned");
+        let workers = self
+            .driver
+            .active_workers()
+            .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+        if state.background.is_none() {
+            state.background = Some(state.threads.clone().unwrap_or_default());
+        }
+        Ok(PoolSnapshot {
+            handle: PoolHandle::background(self.scope_id),
+            backend: PoolBackend::LocalThreads,
+            workers,
+            state: PoolState::Ready,
+        })
+    }
+
     fn current_pool(&self) -> Result<Option<PoolSnapshot>, ExecutionServiceError> {
         self.sweep_completed_graph_cancellations();
         let state = self.state.lock().expect("native service poisoned");
@@ -759,7 +788,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             state.pool_attachments = attachments;
         }
         if backend == PoolBackend::LocalThreads && state.threads.is_none() {
-            state.threads = Some(Arc::default());
+            state.threads = Some(state.background.clone().unwrap_or_default());
         }
         state.pool_backend = backend;
         state.pool_open = true;
@@ -917,13 +946,16 @@ impl RuntimeExecutionServices for NativeExecutionService {
             .prepare_pool_retirement(CancellationReason::User)
             .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
         state.pool_generation = successor;
-        let threads = state.threads.take();
+        // The background queue can still own these OS threads.
+        let threads = state.threads.take().filter(|_| state.background.is_none());
         state.pool_open = false;
         state.pool_backend = PoolBackend::LocalProcesses;
         let old_attachments = state.pool_attachments.take();
         for future in state.futures.values_mut() {
             if let FutureState::Materializing(reservation) = future {
-                reservation.cancelled = true;
+                if !reservation.background {
+                    reservation.cancelled = true;
+                }
             }
         }
         drop(state);

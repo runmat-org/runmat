@@ -115,7 +115,7 @@ pub(in crate::service) fn submit(
         if cancellation.is_cancelled() {
             return Err(ExecutionServiceError::Cancelled);
         }
-        let (id, call) = reserve(&service.state, future)?;
+        let (id, call) = reserve(pool.is_background(), &service.state, future)?;
         guards.push(MaterializationGuard {
             state: &service.state,
             driver: &service.driver,
@@ -200,6 +200,7 @@ pub(in crate::service) fn submit(
         return Err(ExecutionServiceError::Cancelled);
     }
     let pool = LocalPoolSubmission {
+        background: pool.is_background(),
         threads: service.thread_workers_for(Some(pool))?,
         epoch: pool_epoch,
         attachments: service.pool_attachments_for(Some(pool))?,

@@ -20,6 +20,31 @@ async fn parpool_builtin(arguments: crate::call::BuiltinArguments) -> crate::Bui
 }
 
 #[runtime_builtin(
+    name = "backgroundPool",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn background_pool_builtin() -> crate::BuiltinResult<Value> {
+    if crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "backgroundPool:TooManyOutputs",
+            "backgroundPool returns one pool",
+        ));
+    }
+    let context = active_context("backgroundPool")?;
+    context
+        .execution()
+        .background_pool()
+        .map(|snapshot| Value::Pool(snapshot.into()))
+        .map_err(|error| {
+            crate::build_runtime_error(format!("backgroundPool: {error}"))
+                .with_builtin("backgroundPool")
+                .with_identifier("RunMat:backgroundPool:ExecutionService")
+                .build()
+        })
+}
+
+#[runtime_builtin(
     name = "gcp",
     binding_variant = "default",
     builtin_path = "crate::builtins::parallel::pool"

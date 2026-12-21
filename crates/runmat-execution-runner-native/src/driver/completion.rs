@@ -49,6 +49,7 @@ pub(crate) struct GraphAttemptAuthority {
 }
 
 pub(crate) struct TaskCompletion {
+    pub(super) background: bool,
     pub(super) threads: Option<Arc<super::threads::Workers>>,
     pub(super) thread_stop: Arc<AtomicBool>,
     pub(super) fea_provider: crate::fea_proxy::Provider,
@@ -78,6 +79,7 @@ pub(crate) struct TaskCompletion {
 impl TaskCompletion {
     pub(super) fn new() -> Self {
         Self {
+            background: false,
             threads: None,
             thread_stop: Arc::new(AtomicBool::new(false)),
             fea_provider: crate::fea_proxy::capture(),

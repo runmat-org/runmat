@@ -33,6 +33,19 @@ pub struct PoolHandle {
 }
 
 impl PoolHandle {
+    /// The session background queue survives foreground pool generations.
+    pub fn background(scope_id: ExecutionScopeId) -> Self {
+        Self {
+            id: PoolId::derive(&[b"background-pool", scope_id.bytes()]),
+            scope_id,
+            generation: 1,
+        }
+    }
+
+    pub fn is_background(&self) -> bool {
+        *self == Self::background(self.scope_id)
+    }
+
     /// Namespace retained local SPMD values independently of any worker pool.
     pub fn local_spmd(scope_id: ExecutionScopeId) -> Self {
         Self {

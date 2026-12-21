@@ -1355,6 +1355,9 @@ fprintf("PARFOR_SERIAL %.0f %.0f %.0f %.0f\n", serial);
 fprintf("PARFOR_RANDOM %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", parallel_random);
 fprintf("SERIAL_RANDOM %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", serial_random);
 delete(resized);
+bg = backgroundPool;
+assert(isempty(gcp('nocreate')));
+assert(isa(bg,'parallel.BackgroundPool'));
 p = parpool("Threads",2);
 assert(isa(p,'parallel.ThreadPool') && isa(p,'parallel.Pool'));
 assert(strcmp(class(gcp('nocreate')),'parallel.ThreadPool') && p.NumWorkers==2);
@@ -1368,8 +1371,11 @@ end
 assert(all(thread_seen) && thread_total==36);
 f = parfeval(p,@plus,1,2,3);
 assert(fetchOutputs(f)==5);
+pending = parfeval(bg,@plus,1,11,6);
 delete(p);
+assert(fetchOutputs(pending)==17);
 assert(isempty(gcp('nocreate')));
+assert(fetchOutputs(parfeval(bg,@sqrt,1,9))==3);
 "#,
     )
     .expect("write parallel script");

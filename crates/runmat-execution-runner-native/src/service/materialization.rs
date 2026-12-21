@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 pub(super) struct Reservation {
+    pub(super) background: bool,
     pub(super) id: u64,
     pub(super) call: Rc<DeferredCall>,
     pub(super) cancelled: bool,
@@ -79,6 +80,7 @@ fn same_reservation(state: &FutureState, id: u64) -> Option<bool> {
 }
 
 fn reserve(
+    background: bool,
     state: &Mutex<State>,
     future: &FutureHandle,
 ) -> Result<(u64, Rc<DeferredCall>), ExecutionServiceError> {
@@ -99,6 +101,7 @@ fn reserve(
     let retired = state.futures.insert(
         future.id,
         FutureState::Materializing(Reservation {
+            background,
             id,
             call: Rc::clone(&call),
             cancelled: false,
@@ -220,7 +223,11 @@ pub(super) fn spawn(
 ) -> Result<TaskHandle, ExecutionServiceError> {
     service.validate_scope(future.scope_id)?;
     let pool_epoch = service.driver.pool_work_epoch();
-    let (reservation_id, call) = reserve(&service.state, future)?;
+    let (reservation_id, call) = reserve(
+        pool.is_some_and(|p| p.is_background()),
+        &service.state,
+        future,
+    )?;
     let mut guard = MaterializationGuard {
         state: &service.state,
         driver: &service.driver,
@@ -264,6 +271,7 @@ pub(super) fn spawn(
 
     guard.task_id = Some(task_id);
     let pool = LocalPoolSubmission {
+        background: pool.is_some_and(|p| p.is_background()),
         threads: service.thread_workers_for(pool)?,
         epoch: pool_epoch,
         attachments: service.pool_attachments_for(pool)?,
