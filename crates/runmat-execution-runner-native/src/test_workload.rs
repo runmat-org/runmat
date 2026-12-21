@@ -815,7 +815,7 @@ pub(crate) async fn execute_host_selected_graph_request(
             None,
         )
     };
-    let _streams = crate::driver::threads::enter_streams(&runtime);
+    let _slot = crate::driver::threads::enter_slot(&runtime);
     let driver = session.local_task_driver();
     let worker_admission = match script_grant
         .map(|grant| grant.admit(&runtime, &admitted, console_host, script_attachments))

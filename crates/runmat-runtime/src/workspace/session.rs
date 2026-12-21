@@ -20,7 +20,7 @@ mod persistent;
 pub use persistent::{
     persistent_named_value, persistent_revision, persistent_slot_value, store_persistent_named,
     store_persistent_slot, update_persistent_slot, PersistentBindingContinuation,
-    PersistentInvalidationRevision, PersistentRevision,
+    PersistentInvalidationRevision, PersistentRevision, WorkerPersistents,
 };
 
 /// Exact, non-owning capability for one Runtime session's variable store.

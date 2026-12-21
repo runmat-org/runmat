@@ -242,3 +242,56 @@ pub fn store_persistent_slot(function: &str, index: usize, value: Value) {
 pub fn store_persistent_named(function: &str, name: &str, value: Value) {
     with_state_mut(|state| state.store_persistent_named(function, name, value));
 }
+
+use std::collections::HashMap;
+
+/// One local worker's idle persistent bindings. A program change invalidates
+/// frame slots. Global variables, frame leases and runtime authorities always
+/// stay with the invocation which created them.
+#[derive(Default)]
+pub struct WorkerPersistents {
+    revision: Option<runmat_execution::ProgramRevision>,
+    slots: HashMap<(String, usize), Value>,
+    names: HashMap<(String, String), Value>,
+    _roots: Option<crate::execution::RootedValueLease>,
+}
+
+impl WorkerPersistents {
+    pub fn restore(&mut self, runtime: &crate::context::RuntimeContext) {
+        if self.revision.is_some() && self.revision.as_ref() == runtime.program_revision() {
+            let mut state = runtime.state().session_variables.borrow_mut();
+            state.persistent_slots = std::mem::take(&mut self.slots);
+            state.persistent_names = std::mem::take(&mut self.names);
+            state.persistent_revision = PersistentRevision::default();
+        }
+        *self = Self::default();
+    }
+
+    pub fn retain(&mut self, runtime: &crate::context::RuntimeContext) -> Result<(), String> {
+        let Some(revision) = runtime.program_revision() else {
+            return Ok(());
+        };
+        let mut state = runtime
+            .state()
+            .session_variables
+            .try_borrow_mut()
+            .map_err(|_| "worker persistent bindings still in use".to_owned())?;
+        if state.persistent_slots.is_empty() && state.persistent_names.is_empty() {
+            return Ok(());
+        }
+        self._roots = Some(
+            crate::execution::RootedValueLease::for_values(
+                state
+                    .persistent_slots
+                    .values()
+                    .chain(state.persistent_names.values()),
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        self.revision = Some(revision.clone());
+        self.slots = std::mem::take(&mut state.persistent_slots);
+        self.names = std::mem::take(&mut state.persistent_names);
+        state.clear_all_persistents();
+        Ok(())
+    }
+}

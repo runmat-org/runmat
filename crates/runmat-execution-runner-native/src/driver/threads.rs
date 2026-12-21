@@ -32,25 +32,31 @@ type Work = Box<dyn FnOnce() + Send>;
 
 use runmat_runtime::context::{RuntimeContext, WorkerRandomStreams};
 
-thread_local! {
-    // Only a scheduled pool slot installs streams. Ordinary process workers
-    // and scheduler threads keep the session's own stream state.
-    static STREAMS: std::cell::RefCell<Option<WorkerRandomStreams>> = const {std::cell::RefCell::new(None)};
+struct SlotState {
+    streams: WorkerRandomStreams,
+    persistents: runmat_runtime::workspace::session::WorkerPersistents,
+    retention_error: Option<String>,
 }
+thread_local! {
+    static SLOT: std::cell::RefCell<Option<SlotState>> = const {std::cell::RefCell::new(None)};
+}
+
 #[must_use]
-pub(crate) struct StreamGuard(RuntimeContext, Option<WorkerRandomStreams>);
-impl Drop for StreamGuard {
+pub(crate) struct SlotGuard(RuntimeContext, Option<SlotState>);
+impl Drop for SlotGuard {
     fn drop(&mut self) {
-        if let Some(mut streams) = self.1.take() {
-            streams.swap_with(&self.0);
-            STREAMS.with(|slot| *slot.borrow_mut() = Some(streams));
+        if let Some(mut state) = self.1.take() {
+            state.streams.swap_with(&self.0);
+            state.retention_error = state.persistents.retain(&self.0).err();
+            SLOT.with(|slot| *slot.borrow_mut() = Some(state));
         }
     }
 }
-pub(crate) fn enter_streams(runtime: &RuntimeContext) -> Option<StreamGuard> {
-    let mut streams = STREAMS.with(|slot| slot.borrow_mut().take())?;
-    streams.swap_with(runtime);
-    Some(StreamGuard(runtime.clone(), Some(streams)))
+pub(crate) fn enter_slot(runtime: &RuntimeContext) -> Option<SlotGuard> {
+    let mut state = SLOT.with(|slot| slot.borrow_mut().take())?;
+    state.streams.swap_with(runtime);
+    state.persistents.restore(runtime);
+    Some(SlotGuard(runtime.clone(), Some(state)))
 }
 
 struct Worker {
@@ -96,8 +102,12 @@ impl Workers {
                         .stack_size(16 * 1024 * 1024)
                         .spawn(move || {
                             let seed = u32::from_le_bytes(id.bytes()[..4].try_into().unwrap());
-                            STREAMS.with(|slot| {
-                                *slot.borrow_mut() = Some(WorkerRandomStreams::new(seed))
+                            SLOT.with(|slot| {
+                                *slot.borrow_mut() = Some(SlotState {
+                                    streams: WorkerRandomStreams::new(seed),
+                                    persistents: Default::default(),
+                                    retention_error: None,
+                                })
                             });
                             while let Ok(job) = runmat_gc::gc_safe_region(|| recv.recv()) {
                                 if quarantined.load(Ordering::Acquire) {
@@ -109,6 +119,8 @@ impl Workers {
                                     break;
                                 }
                             }
+                            // Drop root leases before thread-local GC teardown.
+                            SLOT.with(|slot| drop(slot.take()));
                         })
                         .map_err(failure)?;
                     entry.insert(Worker { send, join })
@@ -118,12 +130,21 @@ impl Workers {
             worker
                 .send
                 .send(Box::new(move || {
-                    let _ = reply.send(work());
+                    let output = work();
+                    let error = SLOT.with(|slot| {
+                        slot.borrow_mut()
+                            .as_mut()
+                            .and_then(|s| s.retention_error.take())
+                    });
+                    let _ = reply.send(match error {
+                        Some(message) => Err(failure(message)),
+                        None => Ok(output),
+                    });
                 }))
                 .map_err(|_| failure("thread worker exited before accepting its task"))?;
         }
         if let Ok(value) = runmat_gc::gc_safe_region(|| result.recv()) {
-            return Ok(value);
+            return value;
         }
         // A panicked interpreter may have left thread-local state behind.
         // Only retire this generation, even if another waiter replaced it.

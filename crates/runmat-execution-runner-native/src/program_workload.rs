@@ -146,7 +146,7 @@ async fn invoke_unit(
     // original scheduler assignment/job across execution and result encoding;
     // an initialized provider does not grant this CPU-only attempt a device.
     let runtime = session.execution_runtime_context(request.recipe.program_revision.clone());
-    let _streams = crate::driver::threads::enter_streams(&runtime);
+    let _slot = crate::driver::threads::enter_slot(&runtime);
     let _assignment = runtime.enter_execution_assignment(request.assignment.clone());
     let _job = runtime.enter_execution_job(request.job_id);
     let _attachments = attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));

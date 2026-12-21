@@ -1406,6 +1406,19 @@ returned = fetchOutputs(pending);
 assert(isa(returned,'uint16') && isequal(returned,uint16([4 7])));
 assert(isempty(gcp('nocreate')));
 assert(fetchOutputs(parfeval(bg,@sqrt,1,9))==3);
+p=parpool("Threads",1);
+assert(nextCount()==1);
+assert(fetchOutputs(parfeval(p,@nextCount,1))==1);
+assert(fetchOutputs(parfeval(bg,@nextCount,1))==2);
+assert(fetchOutputs(parfeval(p,@nextCount,1))==3);
+assert(nextCount()==2);
+delete(p);
+function n=nextCount()
+    persistent i
+    if isempty(i), i=0; end
+    i=i+1;
+    n=i;
+end
 "#,
     )
     .expect("write parallel script");
