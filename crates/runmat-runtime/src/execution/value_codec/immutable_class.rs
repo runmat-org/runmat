@@ -30,6 +30,10 @@ impl GraphValueClass {
         }
         if class.is(runmat_types::standard::INTEGER_CONSTRAINT) {
             crate::builtins::math::optim::integer_constraint::ensure_registered();
+        } else if class.is(runmat_types::standard::DATA_QUEUE)
+            || class.is(runmat_types::standard::POLLABLE_QUEUE)
+        {
+            crate::parallel::queue::register();
         } else if class.is(runmat_types::standard::POOL_CONSTANT) {
             crate::builtins::parallel::pool::ensure_constant_registered();
         } else {
@@ -46,6 +50,7 @@ impl GraphValueClass {
             })
     }
     pub(super) fn for_wire(identity: &str, version: u32) -> Result<Self, ValueCodecError> {
+        crate::parallel::queue::register();
         crate::builtins::math::optim::integer_constraint::ensure_registered();
         crate::builtins::parallel::pool::ensure_constant_registered();
         let class = if let Some(schema) = schema_for_type_identity(identity)? {

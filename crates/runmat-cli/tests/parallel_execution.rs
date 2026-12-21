@@ -1371,6 +1371,26 @@ end
 assert(all(thread_seen) && thread_total==36);
 f = parfeval(p,@plus,1,2,3);
 assert(fetchOutputs(f)==5);
+q=parallel.pool.PollableDataQueue();
+send(q,[]);
+[message,received]=poll(q);
+assert(received && isempty(message));
+[message,received]=poll(q,0.01);
+assert(~received && isempty(message));
+spmd
+    send(q,uint16(spmdIndex()));
+end
+assert(q.QueueLength==2);
+messages=[poll(q,1),poll(q,1)];
+assert(isequal(sort(messages),uint16([1 2])) && q.QueueLength==0);
+callbacks=parallel.pool.DataQueue();
+listener=afterEach(callbacks,@(v) send(q,v));
+send(callbacks,11);
+assert(poll(q,1)==11);
+alias=listener;
+delete(alias);
+send(callbacks,42);
+assert(callbacks.QueueLength==1 && q.QueueLength==0);
 shared = parallel.pool.Constant(uint16([4 7]));
 pending = parfeval(bg,@(c) c.Value,1,shared);
 delete(p);

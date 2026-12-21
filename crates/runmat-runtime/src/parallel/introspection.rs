@@ -9,6 +9,9 @@ pub async fn load_member_in_context(
     value: &Value,
     property: &str,
 ) -> Option<Result<Value, RuntimeError>> {
+    if let Some(result) = super::queue::property(context, value, property).await {
+        return Some(result);
+    }
     if let Value::Job(handle) = value {
         if property.eq_ignore_ascii_case("state") {
             return Some(

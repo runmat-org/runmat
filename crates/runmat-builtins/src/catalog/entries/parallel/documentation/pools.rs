@@ -185,3 +185,54 @@ pub(in super::super) const BACKGROUND_POOL_DOCUMENTATION: BuiltinDocumentation =
     }],
     faqs: &[], links: &[], ..GCP_DOCUMENTATION
 };
+
+pub(in super::super) const DATA_QUEUE_DOCUMENTATION:BuiltinDocumentation=BuiltinDocumentation{
+        title:Some("parallel.pool.DataQueue"),slug:Some("parallel.pool.DataQueue"),summary:"Create a queue for callbacks on the client.",description:"Create a queue for callbacks on the client.",
+        keywords:&["parallel","queues"],related:&["parfeval","backgroundPool"],
+        sections:&[BuiltinDocumentationSection{heading:"Local workers",paragraphs:&["Create the queue on the client. Local thread and process workers can send messages to it."]}],
+        examples:&[BuiltinExample{id:"data-queue-example",title:"parallel.pool.DataQueue",program:"q=parallel.pool.DataQueue(); n=q.QueueLength;",display_output:None,
+        compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,
+        fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,
+        verification:BuiltinExampleVerification::Assertions{source:"assert(n==0);"}}],
+        faqs:&[],links:&[],..GCP_DOCUMENTATION
+    };
+pub(in super::super) const POLLABLE_QUEUE_DOCUMENTATION:BuiltinDocumentation=BuiltinDocumentation{
+        title:Some("parallel.pool.PollableDataQueue"),slug:Some("parallel.pool.PollableDataQueue"),summary:"Create a FIFO queue. Set Destination to \"any\" to allow workers to poll it.",description:"Create a FIFO queue. Set Destination to \"any\" to allow workers to poll it.",
+        keywords:&["parallel","queues"],related:&["parfeval","backgroundPool"],
+        sections:&[BuiltinDocumentationSection{heading:"Local workers",paragraphs:&["Create the queue on the client. Local thread and process workers can send messages to it."]}],
+        examples:&[BuiltinExample{id:"pollable-queue-example",title:"parallel.pool.PollableDataQueue",program:"q=parallel.pool.PollableDataQueue(); send(q,7); x=poll(q);",display_output:None,
+        compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,
+        fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,
+        verification:BuiltinExampleVerification::Assertions{source:"assert(x==7);"}}],
+        faqs:&[],links:&[],..GCP_DOCUMENTATION
+    };
+pub(in super::super) const QUEUE_SEND_DOCUMENTATION:BuiltinDocumentation=BuiltinDocumentation{
+        title:Some("send"),slug:Some("send"),summary:"Send one value to a data queue.",description:"Send one value to a data queue.",
+        keywords:&["parallel","queues"],related:&["parfeval","backgroundPool"],
+        sections:&[BuiltinDocumentationSection{heading:"Local workers",paragraphs:&["Create the queue on the client. Local thread and process workers can send messages to it."]}],
+        examples:&[BuiltinExample{id:"queue-send-example",title:"send",program:"q=parallel.pool.PollableDataQueue(); send(q,42);",display_output:None,
+        compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,
+        fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,
+        verification:BuiltinExampleVerification::Assertions{source:"assert(poll(q)==42);"}}],
+        faqs:&[],links:&[],..GCP_DOCUMENTATION
+    };
+pub(in super::super) const QUEUE_POLL_DOCUMENTATION:BuiltinDocumentation=BuiltinDocumentation{
+        title:Some("poll"),slug:Some("poll"),summary:"Read the oldest message. The second output distinguishes an empty message from a timeout.",description:"Read the oldest message. The second output distinguishes an empty message from a timeout.",
+        keywords:&["parallel","queues"],related:&["parfeval","backgroundPool"],
+        sections:&[BuiltinDocumentationSection{heading:"Local workers",paragraphs:&["Create the queue on the client. Local thread and process workers can send messages to it."]}],
+        examples:&[BuiltinExample{id:"queue-poll-example",title:"poll",program:"q=parallel.pool.PollableDataQueue(); send(q,[]); [x,received]=poll(q,1);",display_output:None,
+        compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,
+        fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,
+        verification:BuiltinExampleVerification::Assertions{source:"assert(isempty(x) && received);"}}],
+        faqs:&[],links:&[],..GCP_DOCUMENTATION
+    };
+pub(in super::super) const QUEUE_AFTER_EACH_DOCUMENTATION:BuiltinDocumentation=BuiltinDocumentation{
+        title:Some("afterEach"),slug:Some("afterEach"),summary:"Call a function for each message delivered on the creator. Delete the listener to stop delivery.",description:"Call a function for each message delivered on the creator. Delete the listener to stop delivery.",
+        keywords:&["parallel","queues"],related:&["parfeval","backgroundPool"],
+        sections:&[BuiltinDocumentationSection{heading:"Local workers",paragraphs:&["Create the queue on the client. Local thread and process workers can send messages to it."]}],
+        examples:&[BuiltinExample{id:"queue-after-each-example",title:"afterEach",program:"q=parallel.pool.DataQueue(); listener=afterEach(q,@disp); send(q,1); delete(listener);",display_output:None,
+        compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,
+        fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,
+        verification:BuiltinExampleVerification::Assertions{source:"assert(q.QueueLength==0);"}}],
+        faqs:&[],links:&[],..GCP_DOCUMENTATION
+    };

@@ -317,6 +317,9 @@ pub mod standard {
         StaticClassIdentity::new("optim.problemdef.OptimizationProblem");
     pub const OPTIMIZATION_VARIABLE: StaticClassIdentity =
         StaticClassIdentity::new("optim.problemdef.OptimizationVariable");
+    pub const DATA_QUEUE: StaticClassIdentity = StaticClassIdentity::new("parallel.pool.DataQueue");
+    pub const POLLABLE_QUEUE: StaticClassIdentity =
+        StaticClassIdentity::new("parallel.pool.PollableDataQueue");
     pub const POOL_CONSTANT: StaticClassIdentity =
         StaticClassIdentity::new("parallel.pool.Constant");
     pub const INTEGER_CONSTRAINT: StaticClassIdentity =

@@ -678,7 +678,10 @@ async fn await_sequence(
                 return runmat_runtime::execution::RootedValueSequence::new(sequence)
                     .map_err(execution_error);
             }
-            AwaitAction::Completed(sequence) => return Ok(sequence),
+            AwaitAction::Completed(sequence) => {
+                runmat_runtime::parallel::queue::drain(&context.runtime).await?;
+                return Ok(sequence);
+            }
             AwaitAction::Pending(pending) => {
                 if let Some(waiting) = context
                     .runtime
@@ -686,7 +689,9 @@ async fn await_sequence(
                     .wait_pending(&pending, &context.runtime)
                     .map_err(execution_error)?
                 {
-                    waiting.await.map_err(execution_error)?;
+                    runmat_runtime::parallel::queue::during_wait(&context.runtime, waiting)
+                        .await?
+                        .map_err(execution_error)?;
                 } else {
                     yield_once(context).await?;
                 }
@@ -1116,6 +1121,7 @@ pub(super) async fn wait_futures(
     }
     let started = runmat_time::Instant::now();
     loop {
+        runmat_runtime::parallel::queue::drain(&context.runtime).await?;
         let mut reached = true;
         for task in tasks {
             let snapshot = context

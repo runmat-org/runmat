@@ -103,24 +103,27 @@ pub(super) async fn execute(
                                 &format!("failed to encode the exact SPMD program: {error}"),
                             )
                         })?;
-                execution
-                    .runtime
-                    .execution()
-                    .execute_spmd_gang(
-                        runmat_runtime::execution::SpmdGangCall {
-                            gang: gang.clone(),
-                            region: executable.contract.id,
-                            captures: captures.clone(),
-                            requested_outputs: executable.outputs.len(),
-                            program_revision: execution.runtime.program_revision().cloned(),
-                            capabilities: executable.contract.capabilities.clone(),
-                            program,
-                        },
-                        &execution.runtime,
-                    )
-                    .map_err(execution_error)?
-                    .await
-                    .map_err(execution_error)?
+                runmat_runtime::parallel::queue::during_wait(
+                    &execution.runtime,
+                    execution
+                        .runtime
+                        .execution()
+                        .execute_spmd_gang(
+                            runmat_runtime::execution::SpmdGangCall {
+                                gang: gang.clone(),
+                                region: executable.contract.id,
+                                captures: captures.clone(),
+                                requested_outputs: executable.outputs.len(),
+                                program_revision: execution.runtime.program_revision().cloned(),
+                                capabilities: executable.contract.capabilities.clone(),
+                                program,
+                            },
+                            &execution.runtime,
+                        )
+                        .map_err(execution_error)?,
+                )
+                .await?
+                .map_err(execution_error)?
             }
             runmat_runtime::execution::SpmdExecutionMode::Cooperative => {
                 execute_spmd_in_process(

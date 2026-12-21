@@ -217,3 +217,118 @@ mod tests {
         .is_empty());
     }
 }
+
+pub(super) fn infer_data_queue(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 0) {
+        vec![]
+    } else {
+        vec![argument_error(
+            "RM-CATALOG-DATA_QUEUE-ARITY",
+            "Invalid argument count for parallel.pool.DataQueue",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::scalar(ValueKindFact::Object(
+            runmat_types::ObjectFact {
+                class: None,
+                runtime_class: Some(runmat_types::standard::DATA_QUEUE.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(true),
+            },
+        ))],
+        diagnostics,
+    )
+}
+pub(super) fn infer_pollable_queue(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 0 | 2) {
+        vec![]
+    } else {
+        vec![argument_error(
+            "RM-CATALOG-POLLABLE_QUEUE-ARITY",
+            "Invalid argument count for parallel.pool.PollableDataQueue",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::scalar(ValueKindFact::Object(
+            runmat_types::ObjectFact {
+                class: None,
+                runtime_class: Some(runmat_types::standard::POLLABLE_QUEUE.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(true),
+            },
+        ))],
+        diagnostics,
+    )
+}
+pub(super) fn infer_queue_send(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 2) {
+        vec![]
+    } else {
+        vec![argument_error(
+            "RM-CATALOG-QUEUE_SEND-ARITY",
+            "Invalid argument count for send",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(entry, request, vec![], diagnostics)
+}
+pub(super) fn infer_queue_poll(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 1 | 2) {
+        vec![]
+    } else {
+        vec![argument_error(
+            "RM-CATALOG-QUEUE_POLL-ARITY",
+            "Invalid argument count for poll",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+        ],
+        diagnostics,
+    )
+}
+pub(super) fn infer_queue_after_each(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 2) {
+        vec![]
+    } else {
+        vec![argument_error(
+            "RM-CATALOG-QUEUE_AFTER_EACH-ARITY",
+            "Invalid argument count for afterEach",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+        diagnostics,
+    )
+}

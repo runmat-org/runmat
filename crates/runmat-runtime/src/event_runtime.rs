@@ -358,6 +358,66 @@ pub(crate) fn register_listener(
     if let Some(admission) = &admission {
         admission.recheck(target_handle)?;
     }
+    store_listener(
+        key_ptr,
+        key,
+        event_name,
+        target_root,
+        target_class_name,
+        callback_root,
+    )
+}
+
+// Queue endpoints are transferable objects. Reserve address zero for their
+// opaque session keys, separate from the live handle addresses used by events.
+pub(crate) fn queue_listener(
+    queue: Value,
+    id: String,
+    callback: Value,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    let Value::Object(o) = &queue else {
+        unreachable!()
+    };
+    let class = o.class_name_owner().clone();
+    let target = runmat_gc::gc_allocate_rooted(queue)
+        .map_err(|e| build_runtime_error(e.to_string()).build())?;
+    let callback = runmat_gc::gc_allocate_rooted(canonicalize_listener_callback(callback)?)
+        .map_err(|e| build_runtime_error(e.to_string()).build())?;
+    let listener = store_listener(0, id, "DataAvailable".into(), target, class, callback)?;
+    crate::execution::RootedValue::new(listener)
+        .map_err(crate::execution::ExecutionServiceError::into_runtime_error)
+}
+pub(crate) fn queue_ids() -> Vec<String> {
+    with_event_registry(|registry| {
+        registry
+            .listeners
+            .iter()
+            .filter_map(|((address, key), list)| {
+                (*address == 0 && list.iter().any(|l| l.valid && l.enabled)).then(|| key.clone())
+            })
+            .collect()
+    })
+}
+pub(crate) fn queue_targets(id: &str) -> Vec<runmat_value::Listener> {
+    with_event_registry(|registry| {
+        registry
+            .listeners
+            .get(&(0, id.into()))
+            .into_iter()
+            .flatten()
+            .filter(|l| l.valid && l.enabled)
+            .cloned()
+            .collect()
+    })
+}
+fn store_listener(
+    key_ptr: usize,
+    key: String,
+    event_name: String,
+    target_root: runmat_gc::ExplicitRoot,
+    target_class_name: runmat_value::SharedClassIdentity,
+    callback_root: runmat_gc::ExplicitRoot,
+) -> crate::BuiltinResult<Value> {
     let id = with_event_registry_mut(|registry| {
         registry.prune_standalone();
         registry.next_id += 1;

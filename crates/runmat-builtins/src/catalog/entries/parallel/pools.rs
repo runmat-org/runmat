@@ -129,6 +129,11 @@ parallel_entry!(
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &BACKGROUND_POOL_CATALOG_ENTRY,
+    &DATA_QUEUE_CATALOG_ENTRY,
+    &POLLABLE_QUEUE_CATALOG_ENTRY,
+    &QUEUE_SEND_CATALOG_ENTRY,
+    &QUEUE_POLL_CATALOG_ENTRY,
+    &QUEUE_AFTER_EACH_CATALOG_ENTRY,
     &POOL_CONSTANT_CATALOG_ENTRY,
     &COMPOSITE_CATALOG_ENTRY,
     &GCP_CATALOG_ENTRY,
@@ -224,4 +229,220 @@ parallel_entry!(
     BuiltinAsyncBehavior::NeverSuspends,
     BuiltinPurity::Pure,
     &CURRENT_EFFECTS
+);
+
+pub const DATA_QUEUE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "q = parallel.pool.DataQueue()",
+        inputs: &[],
+        outputs: &[BuiltinParamDescriptor {
+            name: "q",
+            description: "Data queue.",
+            ..POOL_PARAMETER
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};
+parallel_entry!(
+    DATA_QUEUE_CATALOG_ENTRY,
+    "parallel.pool.DataQueue",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+        inference::infer_data_queue
+    )),
+    super::documentation::DATA_QUEUE_DOCUMENTATION,
+    DATA_QUEUE_DESCRIPTOR,
+    BuiltinContractMaturity::Incomplete,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::Impure,
+    &POOL_WRITE_EFFECTS
+);
+pub const POLLABLE_QUEUE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "q = parallel.pool.PollableDataQueue()",
+            inputs: &[],
+            outputs: &[BuiltinParamDescriptor {
+                name: "q",
+                description: "Data queue.",
+                ..POOL_PARAMETER
+            }],
+        },
+        BuiltinSignatureDescriptor {
+            label: "q = parallel.pool.PollableDataQueue(Destination, destination)",
+            inputs: &[
+                BuiltinParamDescriptor {
+                    name: "Destination",
+                    description: "Destination option name.",
+                    ..POOL_PARAMETER
+                },
+                BuiltinParamDescriptor {
+                    name: "destination",
+                    description: "The creator or any participant.",
+                    ..POOL_PARAMETER
+                },
+            ],
+            outputs: &[BuiltinParamDescriptor {
+                name: "q",
+                description: "Data queue.",
+                ..POOL_PARAMETER
+            }],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};
+parallel_entry!(
+    POLLABLE_QUEUE_CATALOG_ENTRY,
+    "parallel.pool.PollableDataQueue",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+        inference::infer_pollable_queue
+    )),
+    super::documentation::POLLABLE_QUEUE_DOCUMENTATION,
+    POLLABLE_QUEUE_DESCRIPTOR,
+    BuiltinContractMaturity::Incomplete,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::Impure,
+    &POOL_WRITE_EFFECTS
+);
+pub const QUEUE_SEND_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "send(q, data)",
+        inputs: &[
+            BuiltinParamDescriptor {
+                name: "q",
+                description: "Data queue.",
+                ..POOL_PARAMETER
+            },
+            BuiltinParamDescriptor {
+                name: "data",
+                description: "Message value.",
+                ..POOL_PARAMETER
+            },
+        ],
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};
+parallel_entry!(
+    QUEUE_SEND_CATALOG_ENTRY,
+    "send",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+        inference::infer_queue_send
+    )),
+    super::documentation::QUEUE_SEND_DOCUMENTATION,
+    QUEUE_SEND_DESCRIPTOR,
+    BuiltinContractMaturity::Incomplete,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::Impure,
+    &POOL_WRITE_EFFECTS
+);
+pub const QUEUE_POLL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[data, received] = poll(q)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "q",
+                description: "Data queue.",
+                ..POOL_PARAMETER
+            }],
+            outputs: &[
+                BuiltinParamDescriptor {
+                    name: "data",
+                    description: "Message value.",
+                    ..POOL_PARAMETER
+                },
+                BuiltinParamDescriptor {
+                    name: "received",
+                    description: "True when a message was received.",
+                    ..POOL_PARAMETER
+                },
+            ],
+        },
+        BuiltinSignatureDescriptor {
+            label: "[data, received] = poll(q, timeout)",
+            inputs: &[
+                BuiltinParamDescriptor {
+                    name: "q",
+                    description: "Data queue.",
+                    ..POOL_PARAMETER
+                },
+                BuiltinParamDescriptor {
+                    name: "timeout",
+                    description: "Maximum wait in seconds.",
+                    ..POOL_PARAMETER
+                },
+            ],
+            outputs: &[
+                BuiltinParamDescriptor {
+                    name: "data",
+                    description: "Message value.",
+                    ..POOL_PARAMETER
+                },
+                BuiltinParamDescriptor {
+                    name: "received",
+                    description: "True when a message was received.",
+                    ..POOL_PARAMETER
+                },
+            ],
+        },
+    ],
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};
+parallel_entry!(
+    QUEUE_POLL_CATALOG_ENTRY,
+    "poll",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+        inference::infer_queue_poll
+    )),
+    super::documentation::QUEUE_POLL_DOCUMENTATION,
+    QUEUE_POLL_DESCRIPTOR,
+    BuiltinContractMaturity::Incomplete,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::Impure,
+    &POOL_WRITE_EFFECTS
+);
+pub const QUEUE_AFTER_EACH_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "listener = afterEach(q, callback)",
+        inputs: &[
+            BuiltinParamDescriptor {
+                name: "q",
+                description: "Data queue.",
+                ..POOL_PARAMETER
+            },
+            BuiltinParamDescriptor {
+                name: "callback",
+                description: "Function handle accepting one message.",
+                ..POOL_PARAMETER
+            },
+        ],
+        outputs: &[BuiltinParamDescriptor {
+            name: "listener",
+            description: "Callback registration.",
+            ..POOL_PARAMETER
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};
+parallel_entry!(
+    QUEUE_AFTER_EACH_CATALOG_ENTRY,
+    "afterEach",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+        inference::infer_queue_after_each
+    )),
+    super::documentation::QUEUE_AFTER_EACH_DOCUMENTATION,
+    QUEUE_AFTER_EACH_DESCRIPTOR,
+    BuiltinContractMaturity::Incomplete,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::Impure,
+    &POOL_WRITE_EFFECTS
 );

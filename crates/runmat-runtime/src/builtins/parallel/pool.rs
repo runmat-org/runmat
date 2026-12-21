@@ -384,3 +384,124 @@ async fn pool_constant_builtin(
         std::iter::once(("Value", &value)),
     )
 }
+
+#[runtime_builtin(
+    name = "parallel.pool.DataQueue",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn data_queue_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    use crate::parallel::queue;
+    let outputs = crate::output_count::current_output_count();
+    if !matches!(args.len(), 0) || outputs.is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:QueueArity",
+            "Invalid input or output count for parallel.pool.DataQueue",
+        ));
+    }
+    let runtime = active_context("parallel.pool.DataQueue")?;
+    queue::create(&runtime, false, false)
+}
+#[runtime_builtin(
+    name = "parallel.pool.PollableDataQueue",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn pollable_queue_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    use crate::parallel::queue;
+    let outputs = crate::output_count::current_output_count();
+    if !matches!(args.len(), 0 | 2) || outputs.is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:QueueArity",
+            "Invalid input or output count for parallel.pool.PollableDataQueue",
+        ));
+    }
+    let runtime = active_context("parallel.pool.PollableDataQueue")?;
+    let any = if args.is_empty() {
+        false
+    } else {
+        let name = String::try_from(&args[0]).map_err(queue_argument_error)?;
+        let destination = String::try_from(&args[1]).map_err(queue_argument_error)?;
+        if !name.eq_ignore_ascii_case("Destination") {
+            return Err(queue_argument_error("expected Destination"));
+        }
+        match destination.to_ascii_lowercase().as_str() {
+            "creator" => false,
+            "any" => true,
+            _ => return Err(queue_argument_error("expected creator or any")),
+        }
+    };
+    queue::create(&runtime, true, any)
+}
+#[runtime_builtin(
+    name = "send",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn queue_send_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    use crate::parallel::queue;
+    let outputs = crate::output_count::current_output_count();
+    if !matches!(args.len(), 2) || outputs.is_some_and(|n| n > 0) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:QueueArity",
+            "Invalid input or output count for send",
+        ));
+    }
+    let runtime = active_context("send")?;
+    queue::send(&runtime, &args[0], &args[1]).await?;
+    crate::execution::RootedValue::in_optional_context(Value::Num(0.0), Some(&runtime))
+}
+#[runtime_builtin(
+    name = "poll",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn queue_poll_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    use crate::parallel::queue;
+    let outputs = crate::output_count::current_output_count();
+    if !matches!(args.len(), 1 | 2) || outputs.is_some_and(|n| n > 2) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:QueueArity",
+            "Invalid input or output count for poll",
+        ));
+    }
+    let runtime = active_context("poll")?;
+    let seconds = if let Some(timeout) = args.get(1) {
+        crate::builtins::common::tensor::scalar_f64_from_host_value(timeout)
+            .map_err(queue_argument_error)?
+            .ok_or_else(|| queue_argument_error("expected scalar timeout"))?
+    } else {
+        0.0
+    };
+    queue::poll(&runtime, &args[0], seconds, outputs == Some(2)).await
+}
+#[runtime_builtin(
+    name = "afterEach",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn queue_after_each_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    use crate::parallel::queue;
+    let outputs = crate::output_count::current_output_count();
+    if !matches!(args.len(), 2) || outputs.is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:QueueArity",
+            "Invalid input or output count for afterEach",
+        ));
+    }
+    let runtime = active_context("afterEach")?;
+    queue::listen(&runtime, &args[0], &args[1]).await
+}
+fn queue_argument_error(message: impl ToString) -> crate::RuntimeError {
+    crate::runtime_error::semantic_error("RunMat:parallel:QueueArgument", message.to_string())
+}

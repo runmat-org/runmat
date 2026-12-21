@@ -8074,6 +8074,27 @@ __runmat_wasm_register_builtin_submit_builtin();
     // @runmat-wasm-registration-v2	builtin	__runmat_job_get_state	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_job_state_builtin();
+    // @runmat-wasm-registration-v2	builtin	Composite	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_composite_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.pool.Constant	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_pool_constant_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.pool.DataQueue	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_data_queue_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.pool.PollableDataQueue	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_pollable_queue_builtin();
+    // @runmat-wasm-registration-v2	builtin	send	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_queue_send_builtin();
+    // @runmat-wasm-registration-v2	builtin	poll	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_queue_poll_builtin();
+    // @runmat-wasm-registration-v2	builtin	afterEach	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_queue_after_each_builtin();
     // @runmat-wasm-registration-v2	builtin	distributed	some	default	crate::builtins::parallel::primitives
     crate :: builtins :: parallel :: primitives ::
 __runmat_wasm_register_builtin_distributed_builtin();
