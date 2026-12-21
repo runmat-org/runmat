@@ -12,7 +12,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
             "Pass a nonnegative scalar identifier returned by `fopen`. The compatible form is a finite integer-valued double; typed integer, single, logical, and provider-resident identifiers are independently gated RunMat extensions. Strings and character vectors are invalid. A closed or never-opened identifier raises an error.",
             "The file cursor moves to byte offset zero. Subsequent `fread`, `fgets`, or other reads begin there. Successful repositioning clears the EOF indicator. Standard stream identifiers 0, 1, and 2 are accepted as no-ops because they do not support seeking through this registry.",
-            "`frewind` has no result. Capturing it through the legacy output adapter yields an empty output list; requesting a value is not an ordinary result-bearing form.",
+            "`frewind` returns no values. Requesting an output leaves the cursor unchanged.",
             "Write-capable handles can also be rewound when their underlying file supports seeking; subsequent writes use the new cursor position rather than appending unless the permission mode itself requires append semantics.",
         ] },
         BuiltinDocumentationSection { heading: "Placement", paragraphs: &[

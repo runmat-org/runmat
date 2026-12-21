@@ -62,6 +62,11 @@ async fn fopen_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::FOPEN_DESCRIPTOR,
+        &runmat_builtins::FOPEN_ERROR_TOO_MANY_OUTPUTS,
+        "fopen",
+    )?;
     let eval = evaluate_retained(runtime.as_ref(), args).await?;
     if let Some(out_count) = crate::output_count::current_output_count() {
         if out_count == 0 {

@@ -10,21 +10,17 @@ fn request(input: ValueFact, outputs: usize) -> CallRequest {
 }
 
 #[test]
-fn line_or_eof_is_dynamic_but_padding_is_double() {
+fn line_or_eof_is_dynamic_and_has_one_output() {
     let input = ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
         class: NumericClass::Double,
         domain: NumericDomain::Real,
     }));
-    let result = inference::infer(&request(input, 2), &FGETL_CATALOG_ENTRY);
+    let result = inference::infer(&request(input.clone(), 1), &FGETL_CATALOG_ENTRY);
     assert!(result.diagnostics.is_empty());
     assert!(matches!(result.outputs[0].kind, ValueKindFact::Unknown));
-    assert!(matches!(
-        result.outputs[1].kind,
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real
-        })
-    ));
+    assert!(!inference::infer(&request(input, 2), &FGETL_CATALOG_ENTRY)
+        .diagnostics
+        .is_empty());
     assert!(result.effects.0.contains(&EffectKind::FilesystemRead));
 }
 

@@ -7,8 +7,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut contract = CallContract::fixed(vec![ValueFact::unknown(
         DynamicReason::ConflictingControlFlow,
     )]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(double()));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
@@ -42,11 +40,4 @@ fn definitely_invalid_fid(value: &ValueFact) -> bool {
         ValueKindFact::Unknown => false,
         _ => true,
     }
-}
-
-fn double() -> ValueFact {
-    ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-        class: NumericClass::Double,
-        domain: NumericDomain::Real,
-    }))
 }

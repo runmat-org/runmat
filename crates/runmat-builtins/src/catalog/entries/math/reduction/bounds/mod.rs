@@ -43,7 +43,7 @@ pub const BOUNDS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         artifact_dependencies: &[],
     },
     bindings: &REQUIRED_DEFAULT_BINDING,
-    extensions: &BOUNDS_EXTENSIONS,
+    extensions: &[],
     integer_capabilities: &BOUNDS_INTEGER_CAPABILITIES,
     integer_audit: None,
     suppress_auto_output: false,

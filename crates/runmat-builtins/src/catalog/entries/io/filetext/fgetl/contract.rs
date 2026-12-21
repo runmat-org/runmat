@@ -88,7 +88,14 @@ pub const FGETL_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor 
     when: "Internal control-flow conversion failed.",
     message: "fgetl: internal error",
 };
-pub const FGETL_ERRORS: [BuiltinErrorDescriptor; 4] = [
+pub const FGETL_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.FGETL.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:fgetl:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "fgetl: too many output arguments",
+};
+pub const FGETL_ERRORS: [BuiltinErrorDescriptor; 5] = [
+    FGETL_ERROR_TOO_MANY_OUTPUTS,
     FGETL_ERROR_INVALID_INPUT,
     FGETL_ERROR_INVALID_IDENTIFIER,
     FGETL_ERROR_IO,

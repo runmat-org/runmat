@@ -3,13 +3,6 @@ use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut contract = CallContract::fixed(Vec::new());
-    // The runtime's legacy adapter returns an empty OutputList even when a
-    // caller asks for a slot. Do not diagnose that request as an arity error;
-    // the adapter, not this catalog, owns the eventual assignment behavior.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::unknown(
-        DynamicReason::UnsupportedRepresentation,
-    )));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

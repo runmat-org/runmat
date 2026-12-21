@@ -52,10 +52,5 @@ fn known_invalid_class_and_geometry_are_diagnosed() {
         &request(ValueFact::unknown(DynamicReason::RuntimeValue), 1),
         &FREWIND_CATALOG_ENTRY,
     );
-    assert!(adapter_request.diagnostics.is_empty());
-    assert_eq!(adapter_request.outputs.len(), 1);
-    assert!(matches!(
-        adapter_request.outputs[0].kind,
-        ValueKindFact::Unknown
-    ));
+    assert!(!adapter_request.diagnostics.is_empty());
 }

@@ -78,6 +78,11 @@ async fn fgets_builtin(
     fid: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::FGETS_DESCRIPTOR,
+        &runmat_builtins::FGETS_ERROR_TOO_MANY_OUTPUTS,
+        "fgets",
+    )?;
     let eval = evaluate_in_view(runtime.as_ref(), &fid, rest.view()).await?;
     if let Some(out_count) = crate::output_count::current_output_count() {
         if out_count == 0 {

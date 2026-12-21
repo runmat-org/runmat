@@ -72,19 +72,11 @@ fn invalid_first_argument_and_extra_slots_are_not_guessed() {
         &FOPEN_CATALOG_ENTRY,
     );
     assert!(!invalid.diagnostics.is_empty());
-    let padded = inference::infer(
+    let excess = inference::infer(
         &request(Some(ValueFact::scalar(ValueKindFact::String)), Some("x"), 5),
         &FOPEN_CATALOG_ENTRY,
     );
-    assert!(padded.diagnostics.is_empty());
-    assert_eq!(padded.outputs.len(), 5);
-    assert_eq!(
-        padded.outputs[4],
-        ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        }))
-    );
+    assert!(!excess.diagnostics.is_empty());
 }
 
 #[test]

@@ -24,6 +24,12 @@ fn default_read_is_double_matrix_and_count_is_double_scalar() {
     );
     assert!(inferred.diagnostics.is_empty());
     assert_eq!(inferred.outputs.len(), 2);
+    assert!(!inference::infer(
+        &request(vec![number()], vec![LiteralValue::Unknown], 3),
+        &FREAD_CATALOG_ENTRY
+    )
+    .diagnostics
+    .is_empty());
     assert_eq!(inferred.outputs[0].shape, ShapeFact::Ranked { rank: 2 });
     assert_eq!(inferred.outputs[0].kind, number().kind);
     assert_eq!(inferred.outputs[1], number());

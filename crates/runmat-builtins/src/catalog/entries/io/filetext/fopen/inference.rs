@@ -26,10 +26,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     };
     let mut contract = CallContract::fixed(outputs);
-    // The runtime pads requested slots beyond the four named results with
-    // double zero; this is not a four-output maximum.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(double()));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

@@ -6,8 +6,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     // Terminators likewise alternate between a numeric row and the sentinel.
     let mixed = ValueFact::unknown(DynamicReason::ConflictingControlFlow);
     let mut contract = CallContract::fixed(vec![mixed.clone(), mixed]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(double()));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
@@ -37,11 +35,4 @@ fn definitely_invalid_scalar(value: &ValueFact) -> bool {
             ValueKindFact::Unknown => false,
             _ => true,
         }
-}
-
-fn double() -> ValueFact {
-    ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-        class: NumericClass::Double,
-        domain: NumericDomain::Real,
-    }))
 }

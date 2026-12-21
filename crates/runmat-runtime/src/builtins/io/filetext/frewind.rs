@@ -91,6 +91,11 @@ async fn frewind_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     fid: Value,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::FREWIND_DESCRIPTOR,
+        &runmat_builtins::FREWIND_ERROR_TOO_MANY_OUTPUTS,
+        "frewind",
+    )?;
     evaluate_in(runtime.as_ref(), &fid).await?;
     Ok(Value::output_list(Vec::new()))
 }

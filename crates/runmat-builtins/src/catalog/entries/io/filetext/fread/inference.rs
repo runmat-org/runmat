@@ -31,9 +31,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         class: NumericClass::Double,
         domain: NumericDomain::Real,
     }));
-    let mut contract = CallContract::fixed(vec![data, count.clone()]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(count));
+    let mut contract = CallContract::fixed(vec![data, count]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

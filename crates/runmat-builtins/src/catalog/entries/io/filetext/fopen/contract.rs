@@ -379,7 +379,14 @@ pub const FOPEN_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor 
     when: "Internal runtime conversion/control-flow operation fails.",
     message: "fopen: internal error",
 };
-pub const FOPEN_ERRORS: [BuiltinErrorDescriptor; 5] = [
+pub const FOPEN_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.FOPEN.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:fopen:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "fopen: too many output arguments",
+};
+pub const FOPEN_ERRORS: [BuiltinErrorDescriptor; 6] = [
+    FOPEN_ERROR_TOO_MANY_OUTPUTS,
     FOPEN_ERROR_INVALID_INPUT,
     FOPEN_ERROR_INVALID_PERMISSION,
     FOPEN_ERROR_INVALID_MACHINEFMT,

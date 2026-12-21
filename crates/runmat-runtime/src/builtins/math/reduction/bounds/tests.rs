@@ -34,7 +34,7 @@ async fn missing_aliases_match_nan_flags() {
 }
 
 #[tokio::test]
-async fn extra_outputs_require_extensions_before_provider_access() {
+async fn extra_outputs_fail_before_provider_access() {
     let allocation = runmat_accelerate_api::test_support::TestAllocationOwner::new()
         .allocate_zeroed(
             vec![2, 1],
@@ -49,10 +49,7 @@ async fn extra_outputs_require_extensions_before_provider_access() {
         let error = bounds_builtin(providerless.clone(), vec![])
             .await
             .unwrap_err();
-        assert_eq!(
-            error.identifier(),
-            Some("RunMat:compatibility:BoundsExtraOutputsExtension")
-        );
+        assert_eq!(error.identifier(), Some("RunMat:bounds:TooManyOutputs"));
     }
     let error = bounds_builtin(providerless, vec![Value::Num(0.)])
         .await
@@ -186,18 +183,20 @@ async fn bounds_invalid_reduction_arguments_use_bounds_identifier() {
 }
 
 #[tokio::test]
-async fn bounds_builtin_pads_requested_outputs() {
+async fn bounds_builtin_limits_requested_outputs() {
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let input = tensor(vec![1.0, 4.0], vec![2, 1]);
     let _guard = crate::output_count::push_output_count(Some(3)).expect("output-count scope");
+    let error = bounds_builtin(input.clone(), Vec::new()).await.unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:bounds:TooManyOutputs"));
+    let _two = crate::output_count::push_output_count(Some(2)).unwrap();
     let result = bounds_builtin(input, Vec::new()).await.unwrap();
     let Value::OutputList(values) = result else {
         panic!("expected output list");
     };
-    assert_eq!(values.len(), 3);
+    assert_eq!(values.len(), 2);
     assert_eq!(values[0], Value::Num(1.0));
     assert_eq!(values[1], Value::Num(4.0));
-    assert_eq!(values[2], Value::Num(0.0));
 }
 
 #[test]

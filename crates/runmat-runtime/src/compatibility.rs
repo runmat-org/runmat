@@ -536,7 +536,6 @@ mod tests {
             ("writelines", "writelines-byte-count"),
             // Source-verified cutover expectation repairs; provenance is in
             // compatibility/tests/README.md. Keep this an exhaustive audit.
-            ("bounds", "bounds-extra-outputs"),
             ("cellstr", "cellstr-cell-input"),
             ("cellstr", "cellstr-symbolic-input"),
             (

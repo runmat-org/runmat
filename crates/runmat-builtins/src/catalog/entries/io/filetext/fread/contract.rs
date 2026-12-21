@@ -403,7 +403,14 @@ pub const FREAD_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor 
     when: "Internal runtime control-flow conversion failed.",
     message: "fread: internal error",
 };
-const FREAD_ERRORS: [BuiltinErrorDescriptor; 5] = [
+pub const FREAD_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.FREAD.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:fread:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "fread: too many output arguments",
+};
+const FREAD_ERRORS: [BuiltinErrorDescriptor; 6] = [
+    FREAD_ERROR_TOO_MANY_OUTPUTS,
     FREAD_ERROR_INVALID_INPUT,
     FREAD_ERROR_INVALID_IDENTIFIER,
     FREAD_ERROR_INVALID_OPTION,

@@ -50,12 +50,11 @@ async fn evaluate_bounds(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<BoundsEvaluation> {
-    if crate::output_count::current_output_count().is_some_and(|count| count > 2) {
-        crate::compatibility::ensure_builtin_extension_enabled(
-            &BOUNDS_EXTRA_OUTPUTS_EXTENSION,
-            "bounds",
-        )?;
-    }
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::BOUNDS_DESCRIPTOR,
+        &runmat_builtins::BOUNDS_ERROR_TOO_MANY_OUTPUTS,
+        "bounds",
+    )?;
     if crate::builtins::common::validation::is_typed_complex_integer(&value) {
         return Err(bounds_invalid_argument(
             "complex numbers with integer types are not supported",

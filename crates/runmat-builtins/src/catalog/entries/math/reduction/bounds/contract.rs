@@ -89,8 +89,17 @@ pub const BOUNDS_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor
     message: "bounds: internal failure",
 };
 
-pub const BOUNDS_ERRORS: [BuiltinErrorDescriptor; 2] =
-    [BOUNDS_ERROR_INVALID_ARGUMENT, BOUNDS_ERROR_INTERNAL];
+pub const BOUNDS_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.BOUNDS.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:bounds:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "bounds: too many output arguments",
+};
+pub const BOUNDS_ERRORS: [BuiltinErrorDescriptor; 3] = [
+    BOUNDS_ERROR_TOO_MANY_OUTPUTS,
+    BOUNDS_ERROR_INVALID_ARGUMENT,
+    BOUNDS_ERROR_INTERNAL,
+];
 
 pub const BOUNDS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &BOUNDS_SIGNATURES,
@@ -127,11 +136,3 @@ pub const BOUNDS_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] =
         overload: BuiltinIntegerOverloadKind::Multiple,
         notes: "Both extrema preserve the integer input class; resident inputs currently gather through the shared min/max implementation and both exact results are re-uploaded.",
     }];
-
-pub const BOUNDS_EXTRA_OUTPUTS_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
-    id: "bounds-extra-outputs",
-    mode: BuiltinExtensionMode::RunMatOnly,
-    description: "bounds pads outputs beyond its two documented results with scalar double zero",
-    error_identifier: Some("RunMat:compatibility:BoundsExtraOutputsExtension"),
-};
-pub const BOUNDS_EXTENSIONS: [BuiltinExtensionDescriptor; 1] = [BOUNDS_EXTRA_OUTPUTS_EXTENSION];

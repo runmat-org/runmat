@@ -75,6 +75,11 @@ async fn fgetl_builtin(
     fid: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::FGETL_DESCRIPTOR,
+        &runmat_builtins::FGETL_ERROR_TOO_MANY_OUTPUTS,
+        "fgetl",
+    )?;
     let eval = evaluate_in(runtime.as_ref(), &fid, rest.view()).await?;
     if let Some(out_count) = crate::output_count::current_output_count() {
         if out_count == 0 {

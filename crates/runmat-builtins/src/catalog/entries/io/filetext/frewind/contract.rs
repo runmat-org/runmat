@@ -88,7 +88,14 @@ pub const FREWIND_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescripto
     when: "Internal runtime control-flow or conversion failed.",
     message: "frewind: internal error",
 };
-pub const FREWIND_ERRORS: [BuiltinErrorDescriptor; 4] = [
+pub const FREWIND_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.FREWIND.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:frewind:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "frewind: too many output arguments",
+};
+pub const FREWIND_ERRORS: [BuiltinErrorDescriptor; 5] = [
+    FREWIND_ERROR_TOO_MANY_OUTPUTS,
     FREWIND_ERROR_INVALID_INPUT,
     FREWIND_ERROR_INVALID_IDENTIFIER,
     FREWIND_ERROR_IO,

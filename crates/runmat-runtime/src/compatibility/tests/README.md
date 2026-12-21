@@ -21,7 +21,6 @@ Each listed identifier is the literal declared extension ID.
 
 | Owner path | Reviewed identifiers |
 | --- | --- |
-| `math/reduction/bounds/contract.rs` | `bounds-extra-outputs` |
 | `cells/core/cellstr/contract.rs` | `cellstr-cell-input`, `cellstr-symbolic-input` |
 | `math/linalg/factor/decomposition/integer_inputs.rs` | `decomposition.mrdivide`: `decomposition-integer-scale-factor`, `decomposition-complex-integer-scale-factor` |
 | `io/repl_fs/directory_listing/dir/contract.rs` | `dir-folder-pattern` |

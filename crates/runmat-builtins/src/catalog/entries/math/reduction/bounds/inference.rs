@@ -59,14 +59,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         };
     }
     let mut contract = CallContract::fixed(vec![output.clone(), output]);
-    // Extra slots are independently gated at runtime, not a second output carrier.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::scalar(ValueKindFact::Numeric(
-        NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        },
-    ))));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut inference = infer_call(&contract, request);
@@ -267,17 +259,18 @@ mod tests {
         );
     }
     #[test]
-    fn padded_outputs_are_host_double_and_invalid_options_are_diagnosed() {
+    fn excess_outputs_and_invalid_options_are_diagnosed() {
         let mut req = request(
             vec![Some(2), Some(3)],
             vec![LiteralValue::Unknown, LiteralValue::String("all".into())],
         );
         req.outputs = OutputSelection::new(RequestedOutputCount::Exactly(3));
         let result = infer(&req, &super::super::BOUNDS_CATALOG_ENTRY);
-        assert_eq!(
-            result.outputs[2].numeric().unwrap().class,
-            NumericClass::Double
-        );
+        assert!(!result.diagnostics.is_empty());
+        req.outputs = OutputSelection::new(RequestedOutputCount::Exactly(2));
+        assert!(infer(&req, &super::super::BOUNDS_CATALOG_ENTRY)
+            .diagnostics
+            .is_empty());
         req.literals.literal_args[1] = LiteralValue::Number(0.0);
         assert!(!infer(&req, &super::super::BOUNDS_CATALOG_ENTRY)
             .diagnostics

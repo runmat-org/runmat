@@ -17,21 +17,20 @@ fn scalar_double() -> ValueFact {
 }
 
 #[test]
-fn line_terminators_eof_and_padding_are_soundly_classified() {
+fn line_and_terminator_outputs_are_bounded() {
     let inferred = inference::infer(
-        &request(vec![scalar_double(), scalar_double()], 3),
+        &request(vec![scalar_double(), scalar_double()], 2),
         &FGETS_CATALOG_ENTRY,
     );
     assert!(inferred.diagnostics.is_empty());
     assert!(matches!(inferred.outputs[0].kind, ValueKindFact::Unknown));
     assert!(matches!(inferred.outputs[1].kind, ValueKindFact::Unknown));
-    assert!(matches!(
-        inferred.outputs[2].kind,
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real
-        })
-    ));
+    assert!(!inference::infer(
+        &request(vec![scalar_double(), scalar_double()], 3),
+        &FGETS_CATALOG_ENTRY
+    )
+    .diagnostics
+    .is_empty());
 }
 
 #[test]

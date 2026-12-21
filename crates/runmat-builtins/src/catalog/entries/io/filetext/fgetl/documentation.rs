@@ -11,7 +11,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Reading and EOF", paragraphs: &[
             "A successful read advances the shared file cursor. CR, LF, and paired CRLF or LFCR terminators are removed from the returned row; a final line without a terminator remains readable. An empty line is an empty character row, not the numeric -1 sentinel.",
             "The compatible input is a finite integer-valued double scalar identifier from `fopen`. Typed integer, Single, and provider-resident numeric scalar identifiers have separate RunMat extension gates. Standard input/output identifiers are not supported for `fgetl`; a closed, unreadable, or invalid file identifier errors.",
-            "At EOF, a read attempt returns double -1 and sets the registry EOF flag queried by `feof`; `frewind` clears the flag. Extra requested outputs follow the runtime's legacy double-zero padding. `fgets` differs by retaining the line terminator and optionally reporting its byte values.",
+            "At EOF, a read attempt returns double -1 and sets the registry EOF flag queried by `feof`; `frewind` clears the flag. Requesting a second output raises an error before the reader consumes any bytes. `fgets` differs by retaining the line terminator and optionally reporting its byte values.",
         ] },
         BuiltinDocumentationSection { heading: "Placement and filesystem", paragraphs: &[
             "The file handle, cursor, and returned text are host-owned. There is no GPU kernel or fusion path. An admitted resident scalar identifier is gathered before host registry lookup; the original provider allocation remains owned by its caller.",

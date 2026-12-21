@@ -182,7 +182,14 @@ pub const FGETS_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor 
     when: "Internal control-flow conversion failed.",
     message: "fgets: internal error",
 };
-const FGETS_ERRORS: [BuiltinErrorDescriptor; 4] = [
+pub const FGETS_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.FGETS.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:fgets:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "fgets: too many output arguments",
+};
+const FGETS_ERRORS: [BuiltinErrorDescriptor; 5] = [
+    FGETS_ERROR_TOO_MANY_OUTPUTS,
     FGETS_ERROR_INVALID_INPUT,
     FGETS_ERROR_INVALID_IDENTIFIER,
     FGETS_ERROR_IO,
