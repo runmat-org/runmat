@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_hir::Span;
 use runmat_types::{
@@ -46,6 +46,31 @@ pub(crate) struct BodyFlow {
     pub diagnostics: Vec<crate::MirDiagnostic>,
     pub calls: Vec<CallObservation>,
     pub numerical_suspension: NumericalSuspensionEvidence,
+}
+
+/// Visit forward predecessors before their joins. The explicit DFS stack
+/// also handles generated functions with very long chains of branches.
+fn reverse_postorder(body: &MirBody, index: &BTreeMap<BasicBlockId, usize>) -> Vec<usize> {
+    let mut priority = vec![usize::MAX; body.blocks.len()];
+    let mut stack = vec![(0usize, false)];
+    let mut next = body.blocks.len();
+    while let Some((block, exit)) = stack.pop() {
+        if exit {
+            next -= 1;
+            priority[block] = next;
+        } else if priority[block] == usize::MAX {
+            priority[block] = body.blocks.len();
+            stack.push((block, true));
+            let successors =
+                crate::analysis::regions::successors(&body.blocks[block].terminator.kind);
+            for id in successors.into_iter().rev() {
+                if let Some(&target) = index.get(&id) {
+                    stack.push((target, false));
+                }
+            }
+        }
+    }
+    priority
 }
 
 pub(crate) fn analyze_body(
@@ -123,12 +148,13 @@ fn analyze_body_impl(
         captures,
         constructor_instance,
     ));
-    let mut worklist = VecDeque::from([0usize]);
+    let priority = reverse_postorder(body, &block_index);
+    let mut worklist = BTreeSet::from([(priority[0], 0usize)]);
     let mut widened = false;
     let mut converged = true;
     let spmd_exits = crate::analysis::parallel::spmd_exit_projections(body);
 
-    while let Some(block_index_value) = worklist.pop_front() {
+    while let Some((_, block_index_value)) = worklist.pop_first() {
         runmat_gc_api::safepoint_poll();
         let Some(input) = entries[block_index_value].clone() else {
             continue;
@@ -136,7 +162,7 @@ fn analyze_body_impl(
         let block = &body.blocks[block_index_value];
         let mut state = input;
         transfer_statements(&block.statements, &mut state, summaries, &mut Vec::new());
-        for (successor, mut outgoing) in edge_states(&block.terminator.kind, &state, summaries) {
+        for (successor, mut outgoing) in edge_states(&block.terminator.kind, state, summaries) {
             spmd::project_exit(&spmd_exits, block.id, successor, &mut outgoing);
             let Some(&successor_index) = block_index.get(&successor) else {
                 continue;
@@ -155,8 +181,8 @@ fn analyze_body_impl(
                     true
                 }
             };
-            if changed && !worklist.contains(&successor_index) {
-                worklist.push_back(successor_index);
+            if changed {
+                worklist.insert((priority[successor_index], successor_index));
             }
         }
     }
@@ -170,7 +196,7 @@ fn analyze_body_impl(
     let mut numerical_suspension = NumericalSuspensionEvidence::default();
     let mut operation_contracts = Vec::new();
     for (block_index_value, block) in body.blocks.iter().enumerate() {
-        let Some(mut state) = entries[block_index_value].clone() else {
+        let Some(mut state) = entries[block_index_value].take() else {
             continue;
         };
         push_point(
@@ -546,24 +572,24 @@ fn transfer_short_circuit_temps(
 
 fn edge_states(
     kind: &MirTerminatorKind,
-    state: &FlowState,
+    state: FlowState,
     summaries: &dyn SummaryLookup,
 ) -> Vec<(BasicBlockId, FlowState)> {
-    let mut contracted = state.clone();
+    let mut contracted = state;
     for value in crate::terminator_rvalues(kind) {
         apply_rvalue_contract(&value, &mut contracted, summaries);
     }
     let (effects, capabilities) = operation_contracts::terminator(kind);
     contracted.effects.0.extend(effects.0);
     contracted.capabilities.0.extend(capabilities.0);
-    let state = &contracted;
+    let state = contracted;
     match kind {
-        MirTerminatorKind::Goto(target) => vec![(*target, state.clone())],
+        MirTerminatorKind::Goto(target) => vec![(*target, state)],
         MirTerminatorKind::Branch {
             then_block,
             else_block,
             ..
-        } => vec![(*then_block, state.clone()), (*else_block, state.clone())],
+        } => vec![(*then_block, state.clone()), (*else_block, state)],
         MirTerminatorKind::Switch {
             cases, otherwise, ..
         } => cases
@@ -601,7 +627,7 @@ fn edge_states(
             true,
         ),
         MirTerminatorKind::Spmd { body_block, .. } => {
-            let mut body = state.clone();
+            let mut body = state;
             body.capabilities
                 .0
                 .insert(CapabilityRequirement::ParallelRuntime);
@@ -622,14 +648,14 @@ fn edge_states(
                     LiteralValue::Unknown,
                 );
             }
-            vec![(*try_block, state.clone()), (*catch_block, caught)]
+            vec![(*try_block, state), (*catch_block, caught)]
         }
         MirTerminatorKind::Await {
             future,
             result,
             resume,
         } => {
-            let output = match operand_fact(future, state).kind {
+            let output = match operand_fact(future, &state).kind {
                 ValueKindFact::Execution(runmat_types::ExecutionFact::Future {
                     output, ..
                 })
@@ -638,7 +664,7 @@ fn edge_states(
                 }
                 _ => dynamic_value(),
             };
-            let mut resumed = state.clone();
+            let mut resumed = state;
             resumed.effects.0.insert(EffectKind::MaySuspend);
             resumed
                 .capabilities
@@ -665,7 +691,7 @@ fn loop_edges(
     iterable: &MirRvalue,
     body_block: BasicBlockId,
     exit_block: BasicBlockId,
-    state: &FlowState,
+    state: FlowState,
     summaries: &dyn SummaryLookup,
     parallel: bool,
 ) -> Vec<(BasicBlockId, FlowState)> {
@@ -687,7 +713,7 @@ fn loop_edges(
             .0
             .insert(CapabilityRequirement::ParallelRuntime);
     }
-    vec![(body_block, body), (exit_block, state.clone())]
+    vec![(body_block, body), (exit_block, state)]
 }
 
 fn iteration_element(iterable: &ValueFact, scalar_elements: bool) -> ValueFact {
