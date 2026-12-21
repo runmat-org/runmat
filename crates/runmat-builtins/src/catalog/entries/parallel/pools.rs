@@ -103,6 +103,7 @@ parallel_entry!(
 );
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &POOL_CONSTANT_CATALOG_ENTRY,
     &COMPOSITE_CATALOG_ENTRY,
     &GCP_CATALOG_ENTRY,
     &PARPOOL_CATALOG_ENTRY,
@@ -162,4 +163,39 @@ parallel_entry!(
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
     &POOL_WRITE_EFFECTS
+);
+
+pub const POOL_CONSTANT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "c = parallel.pool.Constant(X)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "X",
+            description: "Data to share with workers.",
+            ..POOL_OUTPUT[0]
+        }],
+        outputs: &[BuiltinParamDescriptor {
+            name: "c",
+            description: "Constant with a read-only Value property.",
+            ..POOL_OUTPUT[0]
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.PARALLEL.CONSTANT_WORKER_INITIALIZATION",
+        identifier: Some("RunMat:ConstantWorkerInitialization"),
+        when: "The argument requires worker initialization.",
+        message: "This input requires initialization on each worker",
+    }],
+};
+parallel_entry!(
+    POOL_CONSTANT_CATALOG_ENTRY,
+    "parallel.pool.Constant",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(inference::infer_constant)),
+    super::documentation::POOL_CONSTANT_DOCUMENTATION,
+    POOL_CONSTANT_DESCRIPTOR,
+    BuiltinContractMaturity::Incomplete,
+    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinPurity::Pure,
+    &CURRENT_EFFECTS
 );

@@ -95,6 +95,29 @@ pub(super) fn infer_composite(request: &CallRequest, entry: &BuiltinCatalogEntry
     )
 }
 
+pub(super) fn infer_constant(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-CONSTANT-ARITY",
+            "The data constructor takes one input",
+            0,
+        ));
+    }
+    let value = ValueFact::scalar(ValueKindFact::Object(runmat_types::ObjectFact {
+        class: None,
+        runtime_class: Some(runmat_types::standard::POOL_CONSTANT.owned()),
+        properties: request
+            .arguments
+            .first()
+            .map(|arg| ("Value".into(), arg.clone()))
+            .into_iter()
+            .collect(),
+        properties_complete: true,
+        handle_semantics: Some(false),
+    }));
+    finish_fixed(entry, request, value, diagnostics)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

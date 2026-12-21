@@ -1467,8 +1467,12 @@ provider = "inprocess"
 checkGang();
 function checkGang()
 pool = parpool(3);
+offset = parallel.pool.Constant(uint16(5));
+values = Composite(pool,3);
+values{1}=uint16(10); values{2}=uint16(20); values{3}=uint16(30);
 wide_input = 0x0020000000000001u64;
 spmd
+  shifted = values + offset.Value;
   rank = spmdIndex();
   count = spmdSize();
   destination = mod(rank, count) + 1;
@@ -1492,6 +1496,8 @@ end
 assembled = gather(built);
 mapped_assembled = gather(mapped);
 assert(wide_output{3} == wide_input);
+assert(shifted{1} == 15 && shifted{2} == 25 && shifted{3} == 35);
+assert(isa(shifted{2},'uint16'));
 selected_second = assigned_on_second{2};
 assert(selected_second == uint16(22));
 assert(isa(selected_second, "uint16"));

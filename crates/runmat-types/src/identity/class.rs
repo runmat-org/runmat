@@ -317,6 +317,8 @@ pub mod standard {
         StaticClassIdentity::new("optim.problemdef.OptimizationProblem");
     pub const OPTIMIZATION_VARIABLE: StaticClassIdentity =
         StaticClassIdentity::new("optim.problemdef.OptimizationVariable");
+    pub const POOL_CONSTANT: StaticClassIdentity =
+        StaticClassIdentity::new("parallel.pool.Constant");
     pub const INTEGER_CONSTRAINT: StaticClassIdentity =
         StaticClassIdentity::new("IntegerConstraint");
     pub const BAYESIAN_OPTIMIZATION: StaticClassIdentity =

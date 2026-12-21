@@ -287,3 +287,75 @@ async fn composite_builtin(
     }
     crate::parallel::composite::create(&active_context("Composite")?, arguments).await
 }
+
+pub(crate) fn ensure_constant_registered() {
+    use crate::class_registry::declaration::{immutable_properties, register_value_class};
+    use crate::execution::value_codec::{
+        register_immutable_value_class, ImmutableValueClassSchema,
+    };
+    use runmat_types::standard::POOL_CONSTANT;
+    const FIELDS: &[&str] = &["Value"];
+    static SCHEMA: std::sync::Once = std::sync::Once::new();
+    SCHEMA.call_once(|| {
+        register_immutable_value_class(ImmutableValueClassSchema {
+            class_name: POOL_CONSTANT.display_name(),
+            type_identity: "runmat.parallel.pool.constant",
+            schema_version: 1,
+            allowed_fields: FIELDS,
+            required_fields: FIELDS,
+            validate: |object| {
+                if !object.is_class(POOL_CONSTANT)
+                    || object.has_native_payload()
+                    || object.properties().len() != 1
+                    || object.properties().get("Value").is_none()
+                {
+                    return Err("Invalid parallel.pool.Constant payload".into());
+                }
+                Ok(())
+            },
+        })
+        .expect("unique parallel constant schema");
+    });
+    static CLASS: crate::class_registry::ClassRegistration =
+        crate::class_registry::ClassRegistration::new(POOL_CONSTANT);
+    CLASS.ensure(|| {
+        register_value_class(
+            POOL_CONSTANT.display_name(),
+            immutable_properties(FIELDS),
+            Default::default(),
+        )
+    });
+}
+
+#[runtime_builtin(
+    name = "parallel.pool.Constant",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn pool_constant_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "ConstantTooManyOutputs",
+            "parallel.pool.Constant returns one output",
+        ));
+    }
+    if value.is_function_handle() || matches!(value, Value::Composite(_)) {
+        return Err(crate::runtime_error::semantic_error(
+            "ConstantWorkerInitialization",
+            "This input requires initialization on each worker",
+        ));
+    }
+    {
+        let _entry = runtime.as_ref().map(crate::context::RuntimeContext::enter);
+        ensure_constant_registered();
+    }
+    crate::execution::object::construct_object_from_borrowed_fields(
+        runtime.as_ref(),
+        runmat_types::standard::POOL_CONSTANT.display_name(),
+        std::iter::once(("Value", &value)),
+    )
+}
