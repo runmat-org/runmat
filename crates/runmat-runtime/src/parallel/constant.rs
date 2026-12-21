@@ -7,6 +7,14 @@ use uuid::Uuid;
 #[derive(Default)]
 pub struct Values(HashMap<Uuid, Option<RootedValue>>);
 
+impl std::fmt::Debug for Values {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Values")
+            .field("entries", &self.0.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Values {
     /// A thread worker owns the values across its successive host sessions.
     pub fn swap_with(&mut self, runtime: &RuntimeContext) {
