@@ -11,3 +11,4 @@ pub mod introspection;
 pub mod lease;
 pub mod pool;
 pub mod reduction;
+pub mod queue;

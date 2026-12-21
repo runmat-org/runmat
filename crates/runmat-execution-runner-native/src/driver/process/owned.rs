@@ -69,6 +69,12 @@ pub(crate) trait OwnedProcessControl:
     ) -> Result<runmat_execution::CollectiveResponse, String> {
         Err("Graph attempt has no admitted collective authority".into())
     }
+    fn queue_request(
+        &self,
+        _: runmat_runtime::parallel::queue::Request,
+    ) -> runmat_runtime::parallel::queue::Reply {
+        Err("session queues unavailable".into())
+    }
     /// The submitting session's secret store, for the worker's getSecret.
     fn secret_relay(
         &self,
@@ -155,6 +161,12 @@ impl OwnedProcessControl for LocalControl<'_> {
         request: runmat_execution::CollectiveRequest,
     ) -> Result<runmat_execution::CollectiveResponse, String> {
         self.driver.collectives.execute(request, self.completion)
+    }
+    fn queue_request(
+        &self,
+        request: runmat_runtime::parallel::queue::Request,
+    ) -> runmat_runtime::parallel::queue::Reply {
+        self.driver.queues.worker(request)
     }
     fn secret_relay(
         &self,
@@ -889,6 +901,15 @@ pub(super) async fn run_process(
                             }
                         }
                     }
+                }
+                WorkerProcessMessage::QueueRequest { request }=>{
+                    if completion.is_cancelled(){return Err(TransferFailure::Cancelled);}
+                    let reply=crate::protocol::QueueWire(completion.queue_request(request));
+                    let payload=serde_json::to_vec(&WorkerDriverMessage::QueueReply{reply})
+                        .map_err(|error|TransferFailure::Infrastructure(error.to_string()))?;
+                    tokio::time::timeout(Duration::from_secs(5),write_payload(&mut writer,&payload,limits)).await
+                        .map_err(|_|TransferFailure::Infrastructure("queue reply delivery timed out".into()))?
+                        .map_err(|error|TransferFailure::Infrastructure(error.to_string()))?;
                 }
                 WorkerProcessMessage::SecretRequest { request } => {
                     // The session's store answers on a blocking thread; the

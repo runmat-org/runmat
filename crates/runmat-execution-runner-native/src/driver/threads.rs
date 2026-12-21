@@ -123,6 +123,7 @@ impl Workers {
 
     pub(super) fn execute(
         &self,
+        queues: Arc<runmat_runtime::parallel::queue::Hub>,
         id: WorkerId,
         request: ReservedProgramExecutionRequest,
         broker: Arc<ProcessCollectiveBroker>,
@@ -152,6 +153,7 @@ impl Workers {
             if stop.load(Ordering::Acquire) {
                 return Err(TransferFailure::Cancelled);
             }
+            let _relay = runmat_runtime::parallel::queue::enter_worker(Rc::new(queues));
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -230,6 +232,7 @@ impl Workers {
 
     pub(super) fn graph(
         &self,
+        queues: Arc<runmat_runtime::parallel::queue::Hub>,
         reference: crate::protocol::StagedGraphWorkerReference,
         store: &crate::local_store::ArtifactStore,
         token: runmat_execution::cancellation::CancellationToken,
@@ -271,6 +274,7 @@ impl Workers {
             if token.is_cancelled() {
                 return Err(TransferFailure::Cancelled);
             }
+            let _relay = runmat_runtime::parallel::queue::enter_worker(Rc::new(queues));
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()

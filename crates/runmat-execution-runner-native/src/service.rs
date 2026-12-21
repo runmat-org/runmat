@@ -661,6 +661,10 @@ impl RuntimeExecutionServices for NativeExecutionService {
         SpmdExecutionMode::IsolatedWorkers
     }
 
+    fn queue_hub(&self) -> Option<Arc<runmat_runtime::parallel::queue::Hub>> {
+        Some(self.driver.queues.clone())
+    }
+
     fn background_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
         let mut state = self.state.lock().expect("native service poisoned");
         let workers = self

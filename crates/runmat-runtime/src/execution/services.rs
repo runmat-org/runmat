@@ -290,6 +290,9 @@ pub trait RuntimeExecutionServices {
     }
 
     fn scope_id(&self) -> ExecutionScopeId;
+    fn queue_hub(&self) -> Option<std::sync::Arc<crate::parallel::queue::Hub>> {
+        None
+    }
     fn requires_program_capture(&self) -> bool {
         false
     }

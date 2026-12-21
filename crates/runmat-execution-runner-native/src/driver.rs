@@ -135,6 +135,7 @@ pub(crate) struct LocalDriver {
     completions: Mutex<HashMap<TaskId, Arc<TaskCompletion>>>,
     console_admission: Mutex<console::LocalConsoleAuthority>,
     parent_console_attempts: Mutex<BTreeSet<runmat_execution::identity::AttemptId>>,
+    queues: Arc<runmat_runtime::parallel::queue::Hub>,
     collectives: Arc<collective::ProcessCollectiveBroker>,
     #[cfg(test)]
     fail_next_checkpoint: AtomicBool,
@@ -212,6 +213,7 @@ impl LocalDriver {
             completions: Mutex::new(HashMap::new()),
             console_admission: Mutex::new(console::LocalConsoleAuthority::StandaloneOriginalTask),
             parent_console_attempts: Mutex::new(BTreeSet::new()),
+            queues: Arc::default(),
             collectives: Arc::default(),
             #[cfg(test)]
             fail_next_checkpoint: AtomicBool::new(false),

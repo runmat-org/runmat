@@ -470,6 +470,7 @@ fn launch_attempt(
     if let Some(workers) = completion.threads.as_ref() {
         let result = match worker_request {
             WorkerLaunchRequest::StagedGraph(launch) => workers.graph(
+                driver.queues.clone(),
                 launch.staged_graph_v10,
                 &driver.artifacts,
                 completion.thread_token(),
@@ -478,6 +479,7 @@ fn launch_attempt(
             | WorkerLaunchRequest::ReservedConsole {
                 request: reserved, ..
             } => workers.execute(
+                driver.queues.clone(),
                 request.worker_id,
                 *reserved,
                 driver.collectives.clone(),

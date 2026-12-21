@@ -256,6 +256,9 @@ pub enum WorkerProcessMessage {
     CollectiveRequest {
         request: runmat_execution::CollectiveRequest,
     },
+    QueueRequest {
+        request: runmat_runtime::parallel::queue::Request,
+    },
     /// getSecret on a local worker: the parent answers from the session's store.
     SecretRequest {
         request: SecretWire,
@@ -280,6 +283,15 @@ pub enum WorkerProcessMessage {
         #[serde(rename = "detail")]
         message: String,
     },
+}
+
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct QueueWire(pub runmat_runtime::parallel::queue::Reply);
+impl std::fmt::Debug for QueueWire {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("QueueReply(..)")
+    }
 }
 
 /// A secret vault request or reply in the `secret_vault_wire` JSON form. It
@@ -326,8 +338,13 @@ pub enum WorkerDriverMessage {
         sequence: runmat_execution::CollectiveSequence,
         result: CollectiveProcessResult,
     },
+    QueueReply {
+        reply: QueueWire,
+    },
     /// The session store's answer to the worker's last `SecretRequest`.
-    SecretReply { reply: SecretWire },
+    SecretReply {
+        reply: SecretWire,
+    },
     /// Graph-only cooperative cancellation for the exact running attempt.
     /// Direct keeps its previous immediate process-retirement behavior.
     CancelAttempt {
