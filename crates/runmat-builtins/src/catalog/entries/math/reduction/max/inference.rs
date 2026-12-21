@@ -123,7 +123,8 @@ fn reduction_outputs(
             return dynamic_pair();
         }
         ValueKindFact::Numeric(numeric) => ValueKindFact::Numeric(*numeric),
-        ValueKindFact::Logical | ValueKindFact::Character => ValueKindFact::Numeric(NumericFact {
+        ValueKindFact::Logical => ValueKindFact::Logical,
+        ValueKindFact::Character => ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,
             domain: NumericDomain::Real,
         }),

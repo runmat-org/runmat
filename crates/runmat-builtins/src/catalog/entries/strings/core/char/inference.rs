@@ -10,7 +10,12 @@ use runmat_types::{
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     for (index, input) in request.arguments.iter().enumerate() {
-        let supported = matches!(input.kind, ValueKindFact::Numeric(n) if n.domain == NumericDomain::Real)
+        let supported_object = matches!(&input.kind,ValueKindFact::Object(obj) if obj.runtime_class.as_ref().is_some_and(|class| {
+            use runmat_types::standard;
+            class.is(standard::DATETIME) || class.is(standard::DURATION) || class.is(standard::CALENDAR_DURATION) || class.is(standard::CATEGORICAL) || class.is(standard::ON_OFF_SWITCH)
+        }));
+        let supported = supported_object
+            || matches!(input.kind, ValueKindFact::Numeric(n) if n.domain == NumericDomain::Real)
             || matches!(
                 input.kind,
                 ValueKindFact::Logical
@@ -22,11 +27,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         if !supported {
             diagnostics.push(argument_error(
                 "RM-CATALOG-CHAR-INPUT",
-                "char requires real numeric or text input",
+                "char expects real character codes, text or a supported object",
                 index,
             ));
         }
-        if input.shape.known_dims().is_some_and(|dims| dims.len() > 2) {
+        if !supported_object && input.shape.known_dims().is_some_and(|dims| dims.len() > 2) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-CHAR-DIMENSIONS",
                 "char input must be at most two-dimensional",

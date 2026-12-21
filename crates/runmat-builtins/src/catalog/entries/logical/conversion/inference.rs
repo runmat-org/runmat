@@ -28,7 +28,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ValueKindFact::Object(object) => !object
             .runtime_class
             .as_ref()
-            .is_some_and(|class| class.is(standard::HALF)),
+            .is_some_and(|class| class.is(standard::HALF) || class.is(standard::ON_OFF_SWITCH)),
         ValueKindFact::Unknown
         | ValueKindFact::Logical
         | ValueKindFact::Character

@@ -98,15 +98,26 @@ fn reduction_outputs(
             return dynamic_pair();
         }
         ValueKindFact::Numeric(numeric) => ValueKindFact::Numeric(*numeric),
-        ValueKindFact::Logical | ValueKindFact::Character => ValueKindFact::Numeric(NumericFact {
+        ValueKindFact::Logical => ValueKindFact::Logical,
+        ValueKindFact::Character => ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,
             domain: NumericDomain::Real,
         }),
+        ValueKindFact::Object(obj)
+            if obj.runtime_class.as_ref().is_none_or(|class| {
+                use runmat_types::standard;
+                class.is(standard::DATETIME)
+                    || class.is(standard::DURATION)
+                    || class.is(standard::CATEGORICAL)
+            }) =>
+        {
+            return dynamic_pair()
+        }
         ValueKindFact::Unknown => return dynamic_pair(),
         _ => {
             diagnostics.push(InferenceDiagnostic::error(
                 "RM.MIN.INVALID_INPUT",
-                "min requires numeric or logical input",
+                "min requires numeric, logical, character, temporal or ordinal categorical input",
             ));
             return dynamic_pair();
         }

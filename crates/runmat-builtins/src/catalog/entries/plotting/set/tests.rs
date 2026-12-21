@@ -65,6 +65,9 @@ fn set_accepts_known_pan_control_object_and_rejects_unrelated_class() {
     assert!(call(object(Some(standard::PAN_CONTROL.owned())))
         .diagnostics
         .is_empty());
+    assert!(call(object(Some(standard::GRAPHICS_LINE.owned())))
+        .diagnostics
+        .is_empty());
     assert!(!call(object(Some(standard::TABLE.owned())))
         .diagnostics
         .is_empty());

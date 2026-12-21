@@ -110,6 +110,17 @@ fn get_accepts_known_graphics_control_object_and_keeps_unknown_object_conservati
         unknown_type.outputs[0].certainty,
         CertaintyFact::Dynamic(_)
     ));
+    let width = infer(
+        vec![
+            object(Some(standard::GRAPHICS_LINE.owned())),
+            ValueFact::scalar(ValueKindFact::String),
+        ],
+        vec![
+            LiteralValue::Unknown,
+            LiteralValue::String("LineWidth".into()),
+        ],
+    );
+    assert!(width.diagnostics.is_empty());
     let unrelated = infer(vec![object(Some(standard::TABLE.owned()))], vec![]);
     assert!(!unrelated.diagnostics.is_empty());
 }

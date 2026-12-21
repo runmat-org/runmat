@@ -28,6 +28,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     match (object.runtime_class.as_ref(), object.handle_semantics) {
                         (Some(identity), Some(true)) => {
                             !standard::is_graphics_property_control(identity)
+                                && !identity.is(standard::GRAPHICS_LINE)
                         }
                         (Some(_), Some(false)) => true,
                         _ => false,
