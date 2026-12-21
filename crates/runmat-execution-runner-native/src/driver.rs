@@ -22,6 +22,7 @@ use runmat_execution_runner::{
 };
 
 pub(crate) mod collective;
+pub(crate) mod threads;
 pub(crate) mod process;
 pub(crate) mod parquet;
 
@@ -94,6 +95,7 @@ pub(crate) struct LocalGraphSubmission {
 }
 
 pub(crate) struct LocalPoolSubmission {
+    pub(crate) threads: Option<Arc<threads::Workers>>,
     pub(crate) epoch: u64,
     pub(crate) attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
 }
@@ -132,7 +134,7 @@ pub(crate) struct LocalDriver {
     completions: Mutex<HashMap<TaskId, Arc<TaskCompletion>>>,
     console_admission: Mutex<console::LocalConsoleAuthority>,
     parent_console_attempts: Mutex<BTreeSet<runmat_execution::identity::AttemptId>>,
-    collectives: collective::ProcessCollectiveBroker,
+    collectives: Arc<collective::ProcessCollectiveBroker>,
     #[cfg(test)]
     fail_next_checkpoint: AtomicBool,
 }
@@ -209,7 +211,7 @@ impl LocalDriver {
             completions: Mutex::new(HashMap::new()),
             console_admission: Mutex::new(console::LocalConsoleAuthority::StandaloneOriginalTask),
             parent_console_attempts: Mutex::new(BTreeSet::new()),
-            collectives: collective::ProcessCollectiveBroker::default(),
+            collectives: Arc::default(),
             #[cfg(test)]
             fail_next_checkpoint: AtomicBool::new(false),
         });
@@ -395,6 +397,7 @@ impl LocalDriver {
             submission,
             owner,
             LocalPoolSubmission {
+                threads: None,
                 epoch: self.pool_work_epoch(),
                 attachments: None,
             },
@@ -423,7 +426,8 @@ impl LocalDriver {
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
         pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
-        let registration = Self::with_control_owner(registration, owner, pool.attachments)?;
+        let registration =
+            Self::with_control_owner(registration, owner, pool.attachments, pool.threads)?;
         self.publish_submissions(vec![registration], Some(pool.epoch))?
             .pop()
             .ok_or_else(|| {
@@ -435,11 +439,18 @@ impl LocalDriver {
         mut registration: (TaskSubmission, Arc<TaskCompletion>),
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
         attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+        threads: Option<Arc<threads::Workers>>,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
         let completion = Arc::get_mut(&mut registration.1).ok_or_else(|| {
             NativeExecutionError::Protocol("unpublished completion was already shared".into())
         })?;
         completion.install_raw_control_owner(owner)?;
+        if threads.is_some() && (attachments.is_some() || completion.graph_authority.is_some()) {
+            return Err(NativeExecutionError::Protocol(
+                "thread workers require a direct program without staged attachments".into(),
+            ));
+        }
+        completion.threads = threads;
         completion.pool_attachments = attachments;
         Ok(registration)
     }
@@ -605,6 +616,7 @@ impl LocalDriver {
                 registration,
                 owner.clone(),
                 pool.attachments.clone(),
+                pool.threads.clone(),
             )?);
         }
         self.publish_submissions(prepared, Some(pool.epoch))
@@ -649,6 +661,7 @@ impl LocalDriver {
             graph,
             owner,
             LocalPoolSubmission {
+                threads: None,
                 epoch: self.pool_work_epoch(),
                 attachments: None,
             },

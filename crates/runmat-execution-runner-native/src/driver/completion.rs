@@ -49,6 +49,8 @@ pub(crate) struct GraphAttemptAuthority {
 }
 
 pub(crate) struct TaskCompletion {
+    pub(super) threads: Option<Arc<super::threads::Workers>>,
+    pub(super) thread_stop: Arc<AtomicBool>,
     pub(super) fea_provider: crate::fea_proxy::Provider,
     pub(super) fea_parent: Result<Option<crate::fea_delegation::Source>, String>,
     /// The submitting session's secret store; local workers' getSecret
@@ -76,6 +78,8 @@ pub(crate) struct TaskCompletion {
 impl TaskCompletion {
     pub(super) fn new() -> Self {
         Self {
+            threads: None,
+            thread_stop: Arc::new(AtomicBool::new(false)),
             fea_provider: crate::fea_proxy::capture(),
             fea_parent: crate::fea_delegation::capture(),
             secret_relay: crate::run_secret_vault::capture_relay(),
@@ -228,6 +232,7 @@ impl TaskCompletion {
 
     pub(crate) fn cancel_with_reason(&self, reason: CancellationReason) {
         self.cancellation.cancel(reason);
+        self.thread_stop.store(true, Ordering::Release);
         // A Graph worker may still be executing foreign shutdown callbacks.
         // Its terminal order is published only by complete(), after the
         // process driver has observed cleanup or killed and reaped the child.
@@ -356,6 +361,7 @@ impl TaskCompletion {
     }
 
     pub(crate) fn stop_for_output_delivery(&self) {
+        self.thread_stop.store(true, Ordering::Release);
         self.output_delivery_stop.store(true, Ordering::Release);
         self.raw_output_changed();
     }

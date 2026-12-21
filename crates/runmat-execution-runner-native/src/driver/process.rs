@@ -52,6 +52,7 @@ pub(crate) enum LocalRetirementEvidence {
     NotStarted,
     Unconfirmed,
     FullTreeRetired,
+    ThreadReturned,
 }
 
 impl LocalAttemptObservation {
@@ -59,7 +60,9 @@ impl LocalAttemptObservation {
         !matches!(&self.result, Err(TransferFailure::RetirementUnverified(_)))
             && matches!(
                 self.retirement,
-                LocalRetirementEvidence::NotStarted | LocalRetirementEvidence::FullTreeRetired
+                LocalRetirementEvidence::ThreadReturned
+                    | LocalRetirementEvidence::NotStarted
+                    | LocalRetirementEvidence::FullTreeRetired
             )
     }
 
@@ -372,7 +375,11 @@ fn launch_attempt(
         task_id: request.task_id,
         attempt_id: request.id,
         worker_id: request.worker_id,
-        backend: runmat_execution::PoolBackend::LocalProcesses,
+        backend: if completion.threads.is_some() {
+            runmat_execution::PoolBackend::LocalThreads
+        } else {
+            runmat_execution::PoolBackend::LocalProcesses
+        },
         resources: request.resource_assignment.clone(),
     };
     let worker_request = if let Some(graph) = completion.graph_authority.as_ref() {
@@ -441,6 +448,25 @@ fn launch_attempt(
             ReservedProgramExecutionRequest::new(program, request.task.resources.clone())
                 .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?,
         );
+        if let Some(workers) = completion.threads.as_ref() {
+            let result = workers.execute(
+                request.worker_id,
+                *reserved,
+                driver.collectives.clone(),
+                completion.thread_stop.clone(),
+                console_budget,
+                driver.console_identity(request),
+            )?;
+            evidence.termination = AttemptExecutionTermination::ThreadReturned;
+            evidence.retirement = LocalRetirementEvidence::ThreadReturned;
+            let (response, console, scopes) = result?;
+            evidence.console = console;
+            evidence.console_scopes = scopes;
+            if completion.is_cancelled() {
+                return Err(TransferFailure::Cancelled);
+            }
+            return Ok(response);
+        }
         match console_budget {
             Some(console_budget) => WorkerLaunchRequest::ReservedConsole {
                 request: reserved,

@@ -50,6 +50,7 @@ pub enum PoolBackend {
     LocalProcesses,
     BrowserWorkers,
     Remote,
+    LocalThreads,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]

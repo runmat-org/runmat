@@ -264,6 +264,7 @@ pub(super) fn spawn(
 
     guard.task_id = Some(task_id);
     let pool = LocalPoolSubmission {
+        threads: service.thread_workers_for(pool)?,
         epoch: pool_epoch,
         attachments: service.pool_attachments_for(pool)?,
     };

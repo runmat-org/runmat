@@ -11,7 +11,7 @@ use crate::protocol::{
 };
 use crate::{NativeExecutionError, NativeExecutionResult};
 
-mod collective;
+pub(crate) mod collective;
 mod console;
 mod parquet;
 mod script;

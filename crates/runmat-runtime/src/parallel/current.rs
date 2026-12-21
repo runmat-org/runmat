@@ -43,7 +43,7 @@ pub fn cluster(context: &RuntimeContext) -> crate::BuiltinResult<Value> {
         return Ok(empty_double());
     };
     match assignment.backend {
-        PoolBackend::Serial | PoolBackend::LocalProcesses => {
+        PoolBackend::Serial | PoolBackend::LocalThreads | PoolBackend::LocalProcesses => {
             super::cluster::local_for_worker(context)
         }
         PoolBackend::BrowserWorkers | PoolBackend::Remote => Err(cluster_authority_unavailable()),
@@ -92,6 +92,7 @@ const fn backend_name(backend: PoolBackend) -> &'static str {
     match backend {
         PoolBackend::Serial => "serial",
         PoolBackend::LocalProcesses => "local_processes",
+        PoolBackend::LocalThreads => "local_threads",
         PoolBackend::BrowserWorkers => "browser_workers",
         PoolBackend::Remote => "remote",
     }

@@ -166,10 +166,11 @@ impl Driver {
                     || execution.as_ref().is_some_and(|execution| {
                         !matches!(
                             execution.termination,
-                            crate::task::AttemptExecutionTermination::ProcessExited {
-                                success: true,
-                                ..
-                            }
+                            crate::task::AttemptExecutionTermination::ThreadReturned
+                                | crate::task::AttemptExecutionTermination::ProcessExited {
+                                    success: true,
+                                    ..
+                                }
                         ) || result.resources().is_some_and(|resources| {
                             resources.resources.usage.wall_millis != execution.wall_millis
                         })

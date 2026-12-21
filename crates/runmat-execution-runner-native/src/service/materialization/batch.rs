@@ -78,8 +78,10 @@ pub(in crate::service) fn submit(
     }
     let pool_epoch = service.driver.pool_work_epoch();
     let current = service.inspect_pool(pool)?;
-    if current.backend != runmat_execution::PoolBackend::LocalProcesses
-        || calls.len() > current.workers as usize
+    if !matches!(
+        current.backend,
+        runmat_execution::PoolBackend::LocalThreads | runmat_execution::PoolBackend::LocalProcesses
+    ) || calls.len() > current.workers as usize
     {
         return Err(ExecutionServiceError::Failed(
             "callback batch exceeds selected native pool".into(),
@@ -198,6 +200,7 @@ pub(in crate::service) fn submit(
         return Err(ExecutionServiceError::Cancelled);
     }
     let pool = LocalPoolSubmission {
+        threads: service.thread_workers_for(Some(pool))?,
         epoch: pool_epoch,
         attachments: service.pool_attachments_for(Some(pool))?,
     };

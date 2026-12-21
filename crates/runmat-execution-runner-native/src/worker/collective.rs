@@ -72,17 +72,37 @@ async fn next_frame(
     })
 }
 
-pub(super) struct WorkerCollectiveService {
+#[derive(Clone)]
+enum Link {
+    Process(WorkerControlChannel),
+    Thread(
+        std::sync::Arc<crate::driver::collective::ProcessCollectiveBroker>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
+}
+pub(crate) struct WorkerCollectiveService {
     context: SpmdTaskContext,
-    channel: WorkerControlChannel,
+    channel: Link,
     sequences: RefCell<BTreeMap<CollectiveId, u64>>,
 }
 
 impl WorkerCollectiveService {
+    pub(crate) fn threaded(
+        context: SpmdTaskContext,
+        broker: std::sync::Arc<crate::driver::collective::ProcessCollectiveBroker>,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        Self {
+            context,
+            channel: Link::Thread(broker, cancel),
+            sequences: RefCell::new(BTreeMap::new()),
+        }
+    }
+
     pub(super) fn new(context: SpmdTaskContext, channel: WorkerControlChannel) -> Self {
         Self {
             context,
-            channel,
+            channel: Link::Process(channel),
             sequences: RefCell::new(BTreeMap::new()),
         }
     }
@@ -120,6 +140,16 @@ impl RuntimeCollectiveService for WorkerCollectiveService {
         }
         let channel = self.channel.clone();
         Box::pin(async move {
+            let channel = match channel {
+                Link::Process(channel) => channel,
+                Link::Thread(broker, cancel) => {
+                    return broker
+                        .execute_with(request, || {
+                            cancel.load(std::sync::atomic::Ordering::Acquire)
+                        })
+                        .map_err(error)
+                }
+            };
             let context = request.context.clone();
             let id = request.id;
             let sequence = request.sequence;

@@ -156,7 +156,8 @@ impl AttemptTerminal {
             if self.disposition == AttemptDisposition::Succeeded
                 && !matches!(
                     execution.termination,
-                    super::AttemptExecutionTermination::ProcessExited { success: true, .. }
+                    super::AttemptExecutionTermination::ThreadReturned
+                        | super::AttemptExecutionTermination::ProcessExited { success: true, .. }
                 )
             {
                 return Err("successful attempt contradicts process exit evidence".into());

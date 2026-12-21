@@ -42,6 +42,7 @@ fn submit_local(driver: &Arc<LocalDriver>, label: &[u8]) -> (TaskId, Arc<TaskCom
 fn retired_pool_epoch_refuses_prepared_work_at_final_admission() {
     let (_temporary, driver) = shell_driver("exit 99");
     let admission = LocalPoolSubmission {
+        threads: None,
         epoch: driver.pool_work_epoch(),
         attachments: None,
     };

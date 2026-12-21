@@ -10,6 +10,7 @@ use super::AttemptRequest;
 pub enum AttemptExecutionTermination {
     NotStarted,
     ProcessExited { code: Option<i32>, success: bool },
+    ThreadReturned,
     Unconfirmed,
 }
 

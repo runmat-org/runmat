@@ -77,7 +77,7 @@ impl ProcessCollectiveBroker {
     /// wait is a GC safe region: requests and responses are encoded payloads
     /// that hold no GC handles, and collections on other threads must not
     /// wait for ranks parked at a barrier.
-    fn execute_with(
+    pub(crate) fn execute_with(
         &self,
         request: CollectiveRequest,
         is_cancelled: impl Fn() -> bool,

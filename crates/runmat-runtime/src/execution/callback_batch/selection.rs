@@ -68,7 +68,9 @@ impl CallbackBatch {
             || pool.workers == 0
             || !matches!(
                 pool.backend,
-                PoolBackend::LocalProcesses | PoolBackend::BrowserWorkers
+                PoolBackend::LocalThreads
+                    | PoolBackend::LocalProcesses
+                    | PoolBackend::BrowserWorkers
             )
         {
             return if mode == CallbackParallelMode::Auto {

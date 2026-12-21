@@ -221,7 +221,10 @@ fn unsupported_worker_effect(
         EffectKind::MayThrow | EffectKind::Randomness => false,
         EffectKind::MaySuspend => !matches!(
             backend,
-            PoolBackend::LocalProcesses | PoolBackend::BrowserWorkers | PoolBackend::Remote
+            PoolBackend::LocalThreads
+                | PoolBackend::LocalProcesses
+                | PoolBackend::BrowserWorkers
+                | PoolBackend::Remote
         ),
         // A browser worker reaches the client's secret store through its
         // host's relay (WorkerProgramInvocation.setSecretHandler); a local
@@ -229,6 +232,7 @@ fn unsupported_worker_effect(
         // run's driver, both answering from the client's store when it is
         // relayable.
         EffectKind::SecretRead => match backend {
+            PoolBackend::LocalThreads => true,
             PoolBackend::BrowserWorkers => false,
             PoolBackend::LocalProcesses | PoolBackend::Remote => !secrets_relayed,
             PoolBackend::Serial => true,

@@ -247,6 +247,7 @@ fn backend(name: &str) -> Option<Option<PoolBackend>> {
         "processes" | "localprocesses" | "local-processes" => {
             Some(Some(PoolBackend::LocalProcesses))
         }
+        "threads" => Some(Some(PoolBackend::LocalThreads)),
         "browser" | "browserworkers" | "browser-workers" => Some(Some(PoolBackend::BrowserWorkers)),
         "remote" => Some(Some(PoolBackend::Remote)),
         _ => None,

@@ -179,6 +179,7 @@ pub(super) async fn execute(
             },
             controls.clone(),
             LocalPoolSubmission {
+                threads: service.thread_workers_for(Some(&pool.handle))?,
                 epoch: pool_epoch,
                 attachments: attachments.clone(),
             },
