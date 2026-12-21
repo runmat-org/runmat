@@ -45,7 +45,7 @@ pub const WRITELINES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 ty: BuiltinParamType::Any,
                 arity: BuiltinParamArity::Variadic,
                 default: None,
-                description: "LineEnding name-value pairs.",
+                description: "LineEnding, WriteMode and Encoding name-value pairs.",
             },
         ],
         outputs: &[BuiltinParamDescriptor {

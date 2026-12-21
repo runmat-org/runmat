@@ -7,7 +7,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &["`lines` may be a string scalar, string array, character vector, or cell array of scalar text. String-array and cell elements are written in linear order.",
 "`filename` must be scalar host text. Native integer and resident numeric inputs are rejected rather than converted to text.",
 "RunMat writes a line ending after every input element, including the last. The `LineEnding` option accepts `\"unix\"`, `\"windows\"`, `\"pc\"`, or `\"mac\"`.",
-"The current implementation overwrites the destination file. `WriteMode` and `Encoding` options are not yet implemented.",
+"The default write replaces the file using UTF-8. Set WriteMode to append to add lines or Encoding to select a character encoding.",
 "All textual arguments and controls are admitted before filesystem or network access. Numeric resident values are invalid text and are rejected without accelerator download.",
 "Character text allows trailing singleton dimensions but rejects genuine pages. Filesystem operations use the active provider; unsupported host capabilities report errors.",
 "Calls are effectful runtime boundaries, not fusion kernels. VM and native/JIT/AOT execution use the same canonical binding.",

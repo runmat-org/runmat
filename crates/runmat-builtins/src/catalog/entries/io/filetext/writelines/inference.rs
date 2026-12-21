@@ -14,22 +14,42 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     input(request, 0, Role::Lines, &mut diagnostics);
     input(request, 1, Role::Scalar, &mut diagnostics);
+    let mut seen = std::collections::HashSet::new();
     for index in (2..request.arguments.len()).step_by(2) {
         input(request, index, Role::Scalar, &mut diagnostics);
         input(request, index + 1, Role::Scalar, &mut diagnostics);
         if let Some(option) = request.literals.literal_string_at(index) {
-            if option != "lineending" {
-                reject(&mut diagnostics, index, "unsupported option");
-            } else if request
-                .literals
-                .literal_string_at(index + 1)
-                .is_some_and(|value| {
-                    !matches!(
-                        value.as_str(),
-                        "unix" | "lf" | "windows" | "pc" | "crlf" | "mac" | "cr"
+            if !seen.insert(option.clone()) {
+                reject(&mut diagnostics, index, "duplicate option");
+            }
+            let value = request.literals.literal_string_at(index + 1);
+            let valid = match option.as_str() {
+                "lineending" => value.is_none_or(|v| {
+                    matches!(
+                        v.as_str(),
+                        "unix"
+                            | "lf"
+                            | "windows"
+                            | "pc"
+                            | "crlf"
+                            | "mac"
+                            | "cr"
+                            | "\n"
+                            | "\r"
+                            | "\r\n"
+                            | "\\n"
+                            | "\\r"
+                            | "\\r\\n"
                     )
-                })
-            {
+                }),
+                "writemode" => value.is_none_or(|v| matches!(v.as_str(), "overwrite" | "append")),
+                "encoding" => true,
+                _ => {
+                    reject(&mut diagnostics, index, "unsupported option");
+                    continue;
+                }
+            };
+            if !valid {
                 reject(&mut diagnostics, index + 1, "unsupported option value");
             }
         }

@@ -1,7 +1,7 @@
 //! MATLAB-compatible `readlines` and `writelines` helpers.
 
 mod options;
-use options::{parse_newline, read_options};
+use options::{read_options, write_options};
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -136,13 +136,27 @@ async fn writelines_builtin(args: crate::call::BuiltinArguments) -> BuiltinResul
     }
     let lines = lines_from_value(&args[0])?;
     let path = path_from_value(&args[1], "writelines")?;
-    let newline = parse_newline(args.view().range(2..)?)?.unwrap_or("\n".to_string());
-    let mut output = lines.join(&newline);
-    output.push_str(&newline);
-    vfs::write_async(&path, output.as_bytes())
-        .await
-        .map_err(|err| line_error("writelines", format!("writelines: {err}")))?;
-    Ok(Value::Num(output.len() as f64))
+    use std::io::Write;
+    let options = write_options(args.view().range(2..)?)?;
+    let mut output = lines.join(options.newline);
+    if !lines.is_empty() {
+        output.push_str(options.newline);
+    }
+    let bytes = options
+        .encoding
+        .encode(&output)
+        .map_err(|e| line_error("writelines", format!("writelines: {e}")))?;
+    let io_error = |err: std::io::Error| line_error("writelines", format!("writelines: {err}"));
+    if options.append {
+        let mut open = vfs::OpenOptions::new();
+        open.create(true).write(true).append(true);
+        let mut file = open.open_async(&path).await.map_err(io_error)?;
+        file.write_all(&bytes).map_err(io_error)?;
+        file.flush_async().await.map_err(io_error)?;
+    } else {
+        vfs::write_async(&path, &bytes).await.map_err(io_error)?;
+    }
+    Ok(Value::Num(bytes.len() as f64))
 }
 
 fn lines_from_value(value: &Value) -> BuiltinResult<Vec<Cow<'_, str>>> {
@@ -248,6 +262,20 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\nb\n");
+        run(writelines_builtin(
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                Value::from("café"),
+                Value::String(path.to_string_lossy().into_owned().into()),
+                Value::from("WriteMode"),
+                Value::from("append"),
+                Value::from("Encoding"),
+                Value::from("latin1"),
+                Value::from("LineEnding"),
+                Value::from("\\r\\n"),
+            ]),
+        ))
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"a\nb\ncaf\xe9\r\n");
         let _ = std::fs::remove_file(path);
     }
 
@@ -296,9 +324,9 @@ mod tests {
         let path = directory.path().join("unchanged.txt");
         std::fs::write(&path, "original").unwrap();
         for (name, value) in [
-            ("WriteMode", "append"),
+            ("WriteMode", "invalid"),
             ("LineEnding", "invalid"),
-            ("Encoding", "UTF-8"),
+            ("Encoding", "invalid"),
         ] {
             assert!(run(writelines_builtin(
                 crate::builtins::common::test_support::builtin_arguments(vec![
@@ -317,12 +345,13 @@ mod tests {
     fn line_ending_aliases_and_empty_line_rules_are_explicit() {
         for alias in ["windows", "pc", "crlf", "PC"] {
             assert_eq!(
-                parse_newline(crate::call::FunctionArgumentView::from_slice(&[
+                write_options(crate::call::FunctionArgumentView::from_slice(&[
                     Value::String("LineEnding".into()),
                     Value::String(alias.into())
                 ]))
-                .unwrap(),
-                Some("\r\n".into())
+                .unwrap()
+                .newline,
+                "\r\n"
             );
         }
         for alias in ["skip", "omit", "omitempty"] {
