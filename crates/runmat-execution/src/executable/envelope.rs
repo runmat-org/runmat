@@ -149,7 +149,7 @@ impl ExecutableUnitEnvelope {
         }
         let envelope = serde_json::from_slice::<Self>(bytes)
             .map_err(|error| ContractError::invalid("executable.envelope", error.to_string()))?;
-        envelope.validate()?;
+        // canonical_bytes validates the decoded envelope before encoding it.
         if envelope.canonical_bytes()? != bytes {
             return Err(ContractError::invalid(
                 "executable.envelope",

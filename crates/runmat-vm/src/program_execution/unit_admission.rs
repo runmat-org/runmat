@@ -47,7 +47,7 @@ pub(crate) use statement_site::{
 /// runtime-local source leases.
 #[derive(Clone, Debug)]
 pub struct AdmittedExecutableUnit {
-    envelope: ExecutableUnitEnvelope,
+    envelope: Arc<ExecutableUnitEnvelope>,
     canonical_v3: Arc<[u8]>,
     bytecode: Bytecode,
     registry: FunctionRegistry,
@@ -390,8 +390,8 @@ impl AdmittedExecutableUnit {
         };
         Ok(RuntimeBoundExecutableUnit {
             admission: Some(UnitAdmissionIdentity {
-                revision: self.envelope.manifest.identity.program,
-                interop: self.envelope.manifest.interop,
+                revision: self.envelope.manifest.identity.program.clone(),
+                interop: self.envelope.manifest.interop.clone(),
             }),
             canonical_v3: Some(self.canonical_v3),
             staged_ordered_code,
@@ -699,6 +699,7 @@ impl std::error::Error for ExecutableUnitAdmissionError {
 }
 
 struct CompilerFacts {
+    envelope: Arc<ExecutableUnitEnvelope>,
     mir: runmat_mir::MirAssembly,
     analysis: runmat_mir::analysis::AnalysisStore,
 }
@@ -713,7 +714,8 @@ thread_local! {
 }
 
 /// Reuse one product's immutable facts during synchronous preparation only.
-/// Each admission still validates the envelope and constructs a fresh registry.
+/// Only identical bytes reuse a validated envelope. Each admission checks compiler
+/// and section support and constructs a fresh registry.
 /// Nested preparations and unwinding restore the caller's scope.
 pub fn with_product_preparation<T>(prepare: impl FnOnce() -> T) -> T {
     struct Restore(Option<Preparation>);
@@ -749,8 +751,14 @@ pub fn admit_executable_unit(
         .map_err(ExecutableUnitAdmissionError::CompilerRevision)?;
     super::executable_wire_revision(&admission.revisions)
         .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
-    let envelope = ExecutableUnitEnvelope::from_canonical_bytes(bytes)
-        .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
+    let prepared = prepared_facts(bytes);
+    let envelope = match &prepared {
+        Some((_, facts)) => facts.envelope.clone(),
+        None => Arc::new(
+            ExecutableUnitEnvelope::from_canonical_bytes(bytes)
+                .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?,
+        ),
+    };
     let supported_sections = runmat_execution::ExecutableSectionSupport::known([
         runmat_execution::executable::KnownExecutableSection::StaticImports,
         runmat_execution::executable::KnownExecutableSection::LinkedNativeImports,
@@ -763,7 +771,7 @@ pub fn admit_executable_unit(
     let wire_revision = super::executable_wire_revision(&envelope.manifest.revisions)
         .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let has_ordered_inputs = wire_revision >= crate::InstructionWireRevision::OrderedInputs;
-    let (canonical_v3, facts) = if let Some(pair) = prepared_facts(bytes) {
+    let (canonical_v3, facts) = if let Some(pair) = prepared {
         pair
     } else {
         let mir_payload = envelope
@@ -795,10 +803,14 @@ pub fn admit_executable_unit(
         })?;
         (
             Arc::<[u8]>::from(bytes),
-            std::rc::Rc::new(CompilerFacts { mir, analysis }),
+            std::rc::Rc::new(CompilerFacts {
+                envelope: envelope.clone(),
+                mir,
+                analysis,
+            }),
         )
     };
-    let CompilerFacts { mir, analysis } = facts.as_ref();
+    let CompilerFacts { mir, analysis, .. } = facts.as_ref();
     let bytecode_payload = envelope
         .component(ExecutableComponentKind::Bytecode)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("bytecode"))?;

@@ -326,6 +326,8 @@ end
             inner.canonical_v3()
         ));
         let again = fixture::admit(&staged_bytes).unwrap();
+        assert!(std::ptr::eq(first.envelope(), again.envelope()));
+        assert!(!std::ptr::eq(first.envelope(), inner.envelope()));
         assert!(std::sync::Arc::ptr_eq(
             first.canonical_v3(),
             again.canonical_v3()
