@@ -12,13 +12,14 @@ use runmat_filesystem::{
     sandbox::{CapturedIo, SandboxFsProvider},
     workspace::{
         streaming::{WorkspaceTransferAccess, WorkspaceTransferScope},
-        WorkspaceBudget, WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationOutcome,
-        WorkspacePublicationRequest, WorkspaceSnapshot,
+        WorkspaceBudget, WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
+        WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceSnapshot,
     },
     workspace_access::{WorkspaceAccess, WorkspaceTransaction},
     DirEntry, FileHandle, FsMetadata, FsPathNamespace, FsProvider, OpenFlags,
 };
 use std::{
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -332,5 +333,258 @@ fn the_local_sandbox_scopes_capture_inside_its_root_and_refuses_anything_outside
             );
         }
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    });
+}
+
+/// The Desktop's result store is scoped at `/.artifacts`, the directory that
+/// holds the mount's publication journal.
+const ARTIFACTS: &str = "/.artifacts";
+const MOUNT_JOURNAL: &str = ".artifacts/workspace-publications";
+
+/// Every file under the mount's journal with its bytes.
+fn journal_files(mount: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let journal = mount.join(MOUNT_JOURNAL);
+    let mut files = BTreeMap::new();
+    let mut pending = vec![journal.clone()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                files.insert(path.strip_prefix(&journal).unwrap().to_path_buf(), bytes);
+            }
+        }
+    }
+    files
+}
+
+/// Give the mount's journal a committed record, as an earlier publication
+/// at the mount root leaves one.
+async fn mount_journal_with_a_record(sandbox: &SandboxFsProvider) {
+    let snapshot = sandbox
+        .capture_workspace(WorkspaceCaptureRequest {
+            root: "/".into(),
+            excluded_subtrees: Vec::new(),
+            max_files: 64,
+            max_bytes: BUDGET,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        sandbox
+            .publish_workspace(
+                WorkspacePublicationRequest {
+                    id: WorkspacePublicationId::new(),
+                    root: "/".into(),
+                    excluded_subtrees: snapshot.excluded_subtrees,
+                    expected_revision: snapshot.revision,
+                    edits: vec![WorkspaceEdit::Write {
+                        path: "model.fea".into(),
+                        bytes: b"study".to_vec(),
+                    }],
+                },
+                WorkspaceBudget::admitted(BUDGET, 0).unwrap(),
+            )
+            .await
+            .unwrap(),
+        WorkspacePublicationOutcome::Published { .. }
+    ));
+}
+
+/// A local run of a cloud project publishes its study results into a store
+/// scoped at `/.artifacts`. The scope contains the mount's journal: the
+/// publication succeeds and leaves that journal byte for byte as it was.
+#[test]
+fn a_local_run_of_a_cloud_project_publishes_into_a_store_scoped_at_the_journal_parent() {
+    futures::executor::block_on(async {
+        let cache = tempfile::tempdir().unwrap();
+        let mount = Arc::new(CacheBackedCloudMount::new(cache.path(), true));
+        mount_journal_with_a_record(&mount.local).await;
+        mount
+            .write(Path::new("/.artifacts/runs/earlier.json"), b"{\"run\":0}")
+            .await
+            .unwrap();
+        let journal = journal_files(cache.path());
+        assert!(
+            journal.len() > 1,
+            "the mount journal holds a record: {journal:?}"
+        );
+        let selection = Selection::default();
+        let transaction = WorkspaceTransaction::capture(
+            mount.clone(),
+            ARTIFACTS.into(),
+            true,
+            BUDGET,
+            &mut || selection.checkpoint(),
+        )
+        .await
+        .expect("a store scoped at the journal parent captures");
+        let results = transaction
+            .view()
+            .workspace_access(Path::new(ARTIFACTS), true, BUDGET)
+            .unwrap();
+        results.create_dir_all(Path::new("runs")).unwrap();
+        results
+            .atomic_create_new(Path::new("runs/study.json"), b"{\"run\":1}", BUDGET)
+            .unwrap();
+        results.remove_file(Path::new("runs/earlier.json")).unwrap();
+        drop(results);
+        assert!(matches!(
+            transaction
+                .commit(&mut || selection.checkpoint())
+                .await
+                .unwrap(),
+            Some(WorkspacePublicationOutcome::Published { .. })
+        ));
+        assert_eq!(
+            mount
+                .read(Path::new("/.artifacts/runs/study.json"))
+                .await
+                .unwrap(),
+            b"{\"run\":1}"
+        );
+        assert!(!cache.path().join(".artifacts/runs/earlier.json").exists());
+        assert_eq!(journal_files(cache.path()), journal);
+        assert!(
+            mount
+                .uploads
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|path| !path.starts_with("/.artifacts/workspace-publications")),
+            "the mount journal never queues for upload"
+        );
+        selection.checkpoint().unwrap();
+    });
+}
+
+/// Capture and publication of `/.artifacts` leave the mount's journal out:
+/// it is not captured, a removal never reaches it, and an edit inside it is
+/// refused before any effect.
+#[test]
+fn a_scope_holding_the_mount_journal_never_captures_or_publishes_it() {
+    futures::executor::block_on(async {
+        let cache = tempfile::tempdir().unwrap();
+        let sandbox = SandboxFsProvider::new(cache.path().to_path_buf()).unwrap();
+        mount_journal_with_a_record(&sandbox).await;
+        sandbox
+            .write(Path::new("/.artifacts/old.json"), b"old")
+            .await
+            .unwrap();
+        // Ancestors of the journal stay usable.
+        sandbox
+            .create_dir_all(Path::new("/.artifacts"))
+            .await
+            .unwrap();
+        sandbox.create_dir_all(Path::new("/")).await.unwrap();
+        let journal = journal_files(cache.path());
+        let request = WorkspaceCaptureRequest {
+            root: ARTIFACTS.into(),
+            excluded_subtrees: Vec::new(),
+            max_files: 64,
+            max_bytes: BUDGET,
+        };
+        let snapshot = sandbox.capture_workspace(request.clone()).await.unwrap();
+        assert_eq!(snapshot.root, Path::new(ARTIFACTS));
+        assert_eq!(
+            snapshot
+                .files
+                .iter()
+                .map(|file| file.path.clone())
+                .collect::<Vec<_>>(),
+            vec![PathBuf::from("old.json")],
+            "the mount journal is not captured"
+        );
+        assert!(snapshot.excluded_subtrees.is_empty());
+        assert_eq!(journal_files(cache.path()), journal);
+        let budget = || WorkspaceBudget::admitted(BUDGET, 0).unwrap();
+        for edit in [
+            WorkspaceEdit::Remove {
+                path: "workspace-publications/lock".into(),
+            },
+            WorkspaceEdit::Write {
+                path: "workspace-publications/pending.json".into(),
+                bytes: b"forged".to_vec(),
+            },
+            WorkspaceEdit::Rename {
+                from: "old.json".into(),
+                to: "workspace-publications/old.json".into(),
+            },
+        ] {
+            let error = sandbox
+                .publish_workspace(
+                    WorkspacePublicationRequest {
+                        id: WorkspacePublicationId::new(),
+                        root: ARTIFACTS.into(),
+                        excluded_subtrees: snapshot.excluded_subtrees.clone(),
+                        expected_revision: snapshot.revision,
+                        edits: vec![edit.clone()],
+                    },
+                    budget(),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{edit:?}");
+            assert_eq!(journal_files(cache.path()), journal, "{edit:?}");
+        }
+        let publication = WorkspacePublicationRequest {
+            id: WorkspacePublicationId::new(),
+            root: ARTIFACTS.into(),
+            excluded_subtrees: snapshot.excluded_subtrees.clone(),
+            expected_revision: snapshot.revision,
+            edits: vec![
+                WorkspaceEdit::Remove {
+                    path: "old.json".into(),
+                },
+                WorkspaceEdit::Write {
+                    path: "runs/study.json".into(),
+                    bytes: b"new".to_vec(),
+                },
+            ],
+        };
+        assert!(matches!(
+            sandbox
+                .publish_workspace(publication.clone(), budget())
+                .await
+                .unwrap(),
+            WorkspacePublicationOutcome::Published { .. }
+        ));
+        assert!(!cache.path().join(".artifacts/old.json").exists());
+        assert_eq!(
+            std::fs::read(cache.path().join(".artifacts/runs/study.json")).unwrap(),
+            b"new"
+        );
+        assert_eq!(journal_files(cache.path()), journal);
+        assert!(matches!(
+            sandbox
+                .lookup_workspace_publication(&publication)
+                .await
+                .unwrap(),
+            Some(WorkspacePublicationOutcome::Published { .. })
+        ));
+        let after = sandbox.capture_workspace(request).await.unwrap();
+        assert_eq!(
+            after
+                .files
+                .iter()
+                .map(|file| file.path.clone())
+                .collect::<Vec<_>>(),
+            vec![PathBuf::from("runs/study.json")]
+        );
+        // Removing or renaming a journal ancestor stays refused.
+        for refused in [
+            sandbox.remove_dir_all(Path::new("/.artifacts")).await,
+            sandbox
+                .rename(Path::new("/.artifacts"), Path::new("/moved"))
+                .await,
+            sandbox
+                .rename(Path::new("/.artifacts/runs"), Path::new("/.artifacts"))
+                .await,
+        ] {
+            assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        }
+        assert_eq!(journal_files(cache.path()), journal);
     });
 }

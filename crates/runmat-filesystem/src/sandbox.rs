@@ -615,7 +615,8 @@ impl FsProvider for SandboxFsProvider {
     async fn create_dir(&self, path: &Path) -> io::Result<()> {
         let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(self.journal_root(), &target)?;
+        // Creating a journal ancestor leaves the journal intact.
+        crate::workspace_native::protected_contents(self.journal_root(), &target)?;
         fs::create_dir(&target)
     }
 
@@ -626,7 +627,7 @@ impl FsProvider for SandboxFsProvider {
             crate::workspace_native::ensure_no_symlink(&self.root, &target)?;
             return Ok(());
         }
-        crate::workspace_native::protected(self.journal_root(), &target)?;
+        crate::workspace_native::protected_contents(self.journal_root(), &target)?;
         fs::create_dir_all(&target)
     }
 
