@@ -73,52 +73,23 @@ fn reverse_postorder(body: &MirBody, index: &BTreeMap<BasicBlockId, usize>) -> V
     priority
 }
 
-pub(crate) fn analyze_body(
-    body: &MirBody,
-    function: ProgramFunctionId,
-    parameters: &[ValueFact],
-    captures: &[ValueFact],
-    constructor_instance: Option<MirLocalId>,
-    summaries: &dyn SummaryLookup,
-) -> BodyFlow {
-    analyze_body_impl(
-        body,
-        function,
-        parameters,
-        captures,
-        constructor_instance,
-        summaries,
-        false,
-    )
+/// Intermediate passes need call observations and output facts. Only the
+/// final pass publishes a snapshot of every local at every program point.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FlowPurpose {
+    Summary,
+    CallContext,
+    Publish,
 }
 
-pub(super) fn analyze_body_with_suspension(
+pub(super) fn analyze_body(
     body: &MirBody,
     function: ProgramFunctionId,
     parameters: &[ValueFact],
     captures: &[ValueFact],
     constructor_instance: Option<MirLocalId>,
     summaries: &dyn SummaryLookup,
-) -> BodyFlow {
-    analyze_body_impl(
-        body,
-        function,
-        parameters,
-        captures,
-        constructor_instance,
-        summaries,
-        true,
-    )
-}
-
-fn analyze_body_impl(
-    body: &MirBody,
-    function: ProgramFunctionId,
-    parameters: &[ValueFact],
-    captures: &[ValueFact],
-    constructor_instance: Option<MirLocalId>,
-    summaries: &dyn SummaryLookup,
-    collect_suspension: bool,
+    purpose: FlowPurpose,
 ) -> BodyFlow {
     if body.blocks.is_empty() {
         return BodyFlow {
@@ -199,27 +170,31 @@ fn analyze_body_impl(
         let Some(mut state) = entries[block_index_value].take() else {
             continue;
         };
-        push_point(
-            &mut points,
-            function,
-            block,
-            0,
-            block_entry_span(block),
-            &state,
-        );
-        let mut pending_mutation = None;
-        for (statement_index, statement) in block.statements.iter().enumerate() {
-            operation_contracts::record_statement(
-                &mut operation_contracts,
+        if purpose == FlowPurpose::Publish {
+            push_point(
+                &mut points,
                 function,
                 block,
-                statement_index,
-                statement,
+                0,
+                block_entry_span(block),
                 &state,
-                summaries,
             );
+        }
+        let mut pending_mutation = None;
+        for (statement_index, statement) in block.statements.iter().enumerate() {
+            if purpose != FlowPurpose::Summary {
+                operation_contracts::record_statement(
+                    &mut operation_contracts,
+                    function,
+                    block,
+                    statement_index,
+                    statement,
+                    &state,
+                    summaries,
+                );
+            }
             call_observations::collect(statement, &state, summaries, &mut calls);
-            if collect_suspension {
+            if purpose == FlowPurpose::Publish {
                 numerical_suspension.statement(statement, &state, summaries);
             }
             transfer_statement(
@@ -229,23 +204,27 @@ fn analyze_body_impl(
                 summaries,
                 &mut diagnostics,
             );
-            push_point(
-                &mut points,
+            if purpose == FlowPurpose::Publish {
+                push_point(
+                    &mut points,
+                    function,
+                    block,
+                    statement_index + 1,
+                    statement.span,
+                    &state,
+                );
+            }
+        }
+        if purpose != FlowPurpose::Summary {
+            operation_contracts::record_terminator(
+                &mut operation_contracts,
                 function,
                 block,
-                statement_index + 1,
-                statement.span,
                 &state,
+                summaries,
             );
         }
-        operation_contracts::record_terminator(
-            &mut operation_contracts,
-            function,
-            block,
-            &state,
-            summaries,
-        );
-        if collect_suspension
+        if purpose == FlowPurpose::Publish
             && matches!(
                 block.terminator.kind,
                 MirTerminatorKind::Await { .. }
@@ -255,7 +234,7 @@ fn analyze_body_impl(
         {
             numerical_suspension.local = false;
         }
-        if collect_suspension {
+        if purpose == FlowPurpose::Publish {
             for value in crate::operation_contract::terminator_rvalues(&block.terminator.kind) {
                 numerical_suspension.value(&value, &state, block.terminator.span, summaries);
             }
@@ -275,7 +254,9 @@ fn analyze_body_impl(
             final_state.join_from(&state, false);
         }
     }
-    operation_contracts::complete_missing(body, function, &mut operation_contracts, summaries);
+    if purpose != FlowPurpose::Summary {
+        operation_contracts::complete_missing(body, function, &mut operation_contracts, summaries);
+    }
     points.sort_by_key(|point| point.point);
     operation_contracts.sort_by(|left, right| left.site.cmp(&right.site));
 
@@ -830,6 +811,7 @@ end
             &program.captures[&main],
             None,
             &program.summaries,
+            FlowPurpose::CallContext,
         );
         let helper = by_name["helper"];
         let observations = flow
@@ -879,6 +861,7 @@ end
             &program.captures[&main],
             None,
             &program.summaries,
+            FlowPurpose::CallContext,
         );
         let helper = by_name["helper"];
         assert_eq!(

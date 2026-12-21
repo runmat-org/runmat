@@ -106,13 +106,14 @@ pub fn analyze_assembly(assembly: &MirAssembly) -> AnalysisStore {
             continue;
         };
         let program_function = ProgramFunctionId(function_ordinal);
-        let flow = flow::analyze_body_with_suspension(
+        let flow = flow::analyze_body(
             body,
             program_function,
             program.parameters.get(function).map_or(&[], Vec::as_slice),
             program.captures.get(function).map_or(&[], Vec::as_slice),
             super::constructor_entry::instance_output_local(assembly, body),
             &program.summaries,
+            flow::FlowPurpose::Publish,
         );
         let mut operation_effects = runmat_types::EffectSet::default();
         let mut operation_capabilities = runmat_types::CapabilitySet::default();

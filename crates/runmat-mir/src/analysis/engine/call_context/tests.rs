@@ -125,6 +125,7 @@ fn actual_ones_producers_supply_exact_call_facts_and_local_matrix_error() {
         generic.captures.get(driver).map_or(&[], Vec::as_slice),
         None,
         &generic.summaries,
+        flow::FlowPurpose::CallContext,
     );
     let call = result
         .calls

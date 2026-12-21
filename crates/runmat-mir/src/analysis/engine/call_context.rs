@@ -86,6 +86,7 @@ pub fn diagnose_call_contexts(assembly: &MirAssembly) -> CallContextDiagnostics 
                 generic.captures.get(function).map_or(&[], Vec::as_slice),
                 super::super::constructor_entry::instance_output_local(assembly, body),
                 &summaries,
+                flow::FlowPurpose::CallContext,
             );
             if update == 0 {
                 baseline.insert(*function, flow.diagnostics.clone());
@@ -314,6 +315,7 @@ impl Checker<'_> {
             &[],
             None,
             self.summaries,
+            flow::FlowPurpose::CallContext,
         );
         if !result.converged || has_environment_mutation(&result) {
             return Resolution::PrecisionWithheld;

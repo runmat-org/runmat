@@ -190,6 +190,11 @@ fn solve<const INCREMENTAL: bool>(assembly: &MirAssembly) -> ProgramAnalysis {
                 } else {
                     &summaries
                 },
+                if INCREMENTAL {
+                    flow::FlowPurpose::Summary
+                } else {
+                    flow::FlowPurpose::Publish
+                },
             );
             for dependency in observed.reads.into_inner() {
                 readers.entry(dependency).or_default().insert(*function);
