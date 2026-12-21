@@ -107,6 +107,13 @@ const MODE_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     },
 ];
 
+pub const MODE_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.MODE.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:mode:TooManyOutputs"),
+    when: "More than three outputs are requested.",
+    message: "mode: too many output arguments",
+};
+
 pub const MODE_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.MODE.INVALID_ARGUMENT",
     identifier: Some("RunMat:mode:InvalidArgument"),
@@ -135,7 +142,8 @@ pub const MODE_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     message: "mode: internal operation failed",
 };
 
-const MODE_ERRORS: [BuiltinErrorDescriptor; 4] = [
+const MODE_ERRORS: [BuiltinErrorDescriptor; 5] = [
+    MODE_ERROR_TOO_MANY_OUTPUTS,
     MODE_ERROR_INVALID_ARGUMENT,
     MODE_ERROR_INVALID_DIMENSION,
     MODE_ERROR_COMPLEX_UNSUPPORTED,

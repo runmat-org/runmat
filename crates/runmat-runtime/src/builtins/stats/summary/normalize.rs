@@ -162,6 +162,11 @@ async fn normalize_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::NORMALIZE_DESCRIPTOR,
+        &runmat_builtins::NORMALIZE_ERROR_TOO_MANY_OUTPUTS,
+        "normalize",
+    )?;
     ensure_compatibility(&value, rest.view())?;
     let domain = arguments::InputDomain::of(&value)?;
     let admitted = admit_args(domain, rest)?;

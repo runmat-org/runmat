@@ -47,6 +47,14 @@ fn assert_close(actual: f64, expected: f64) {
 
 #[test]
 fn default_zscore_normalizes_first_non_singleton_dimension() {
+    {
+        let _guard = crate::output_count::push_output_count(Some(4)).unwrap();
+        let error = call(Value::Num(1.), vec![]).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            runmat_builtins::NORMALIZE_ERROR_TOO_MANY_OUTPUTS.identifier
+        );
+    }
     let out = expect_tensor(call(tensor(vec![1., 2., 3.], vec![3, 1]), vec![]).unwrap());
     assert_close(out.materialize_f64()[0], -1.0);
     assert_close(out.materialize_f64()[1], 0.0);

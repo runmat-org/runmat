@@ -108,16 +108,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         f.residency = output_residency(&input.residency);
     }
     let mut contract = CallContract::fixed(vec![m, f, c]);
-    // The current runtime pads requests after the three defined outputs with
-    // double zero scalars; this is a compatibility behavior, not a fourth
-    // semantic output.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::scalar(ValueKindFact::Numeric(
-        NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        },
-    ))));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

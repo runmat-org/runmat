@@ -21,7 +21,6 @@ fn requested_outputs_select_only_the_public_values() {
         (Some(1), 1),
         (Some(2), 2),
         (Some(3), 3),
-        (Some(4), 4),
     ] {
         let _guard = crate::output_count::push_output_count(requested).expect("output-count scope");
         let mut restorations = 0;
@@ -30,7 +29,7 @@ fn requested_outputs_select_only_the_public_values() {
             Ok(value)
         })
         .unwrap();
-        assert_eq!(restorations, expected.min(3));
+        assert_eq!(restorations, expected);
         match (requested, value) {
             (None, Value::Tensor(_)) => {}
             (Some(_), Value::OutputList(values)) => assert_eq!(values.len(), expected),

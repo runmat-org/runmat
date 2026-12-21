@@ -80,6 +80,11 @@ async fn mapped_outputs<F: std::future::Future<Output = BuiltinResult<Value>>>(
     builtin_path = "crate::builtins::stats::summary::mode"
 )]
 async fn mode_builtin(value: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::MODE_DESCRIPTOR,
+        &runmat_builtins::MODE_ERROR_TOO_MANY_OUTPUTS,
+        "mode",
+    )?;
     let value = crate::builtins::common::tensor::character_numeric::data_operand(
         value,
         mode_internal_error,
@@ -1776,6 +1781,11 @@ pub(crate) mod tests {
 
     #[test]
     fn mode_integer_outputs_preserve_authoritative_typed_storage_exactly() {
+        let error = mode_outputs(Value::Num(1.), vec![], 4).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            runmat_builtins::MODE_ERROR_TOO_MANY_OUTPUTS.identifier
+        );
         let unsigned =
             Tensor::new_integer(IntegerStorage::U16(vec![2, 2, 1, 3, 3, 1]), vec![3, 2]).unwrap();
         let outputs = mode_outputs(Value::Tensor(unsigned), Vec::new(), 3).expect("mode");

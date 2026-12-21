@@ -10,8 +10,11 @@ use runmat_types::{
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let input = request.arguments.first();
-    if input.is_none() {
-        diagnostics.push(error("ARITY", "normalize requires input data"));
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(error("ARITY", "normalize expects one to six inputs"));
     }
     let class_domain = input.and_then(|fact| match fact.kind {
         ValueKindFact::Numeric(NumericFact { class, domain }) => Some((
@@ -83,13 +86,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ShapeFact::Unknown,
     );
     let mut contract = CallContract::fixed(vec![normalized, center, scale]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::scalar(ValueKindFact::Numeric(
-        NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        },
-    ))));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
@@ -141,7 +137,14 @@ mod tests {
             }),
             ShapeFact::Scalar,
         );
+        let mut excess = single.clone();
+        excess.outputs = OutputSelection::new(RequestedOutputCount::Exactly(4));
+        assert!(!infer(&excess, &super::super::NORMALIZE_CATALOG_ENTRY)
+            .diagnostics
+            .is_empty());
         let result = infer(&single, &super::super::NORMALIZE_CATALOG_ENTRY);
+        assert_eq!(result.outputs.len(), 3);
+        assert!(result.diagnostics.is_empty());
         assert_eq!(result.outputs[0].storage, StorageFact::Dense);
         assert_eq!(
             result.outputs[0].kind,

@@ -157,14 +157,6 @@ const PARAM_SCALE_TYPE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Scaling mode or explicit scale values.",
 };
 
-const OUTPUT_N: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "N",
-    ty: BuiltinParamType::NumericArray,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Normalized data.",
-}];
-
 const OUTPUT_NCS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "N",
@@ -212,53 +204,55 @@ const INPUTS_A_DIM_CENTER_SCALE: [BuiltinParamDescriptor; 6] = [
     PARAM_SCALE_TYPE,
 ];
 
-const SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
-        label: "N = normalize(A)",
-        inputs: &INPUTS_A,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = normalize(A, dim)",
-        inputs: &INPUTS_A_DIM,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = normalize(A, method)",
-        inputs: &INPUTS_A_METHOD,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = normalize(A, dim, method)",
-        inputs: &INPUTS_A_DIM_METHOD,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = normalize(A, method, methodtype)",
-        inputs: &INPUTS_A_METHOD_TYPE,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = normalize(A, dim, method, methodtype)",
-        inputs: &INPUTS_A_DIM_METHOD_TYPE,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = normalize(A, \"center\", centertype, \"scale\", scaletype)",
-        inputs: &INPUTS_A_CENTER_SCALE,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "N = normalize(A, dim, \"center\", centertype, \"scale\", scaletype)",
-        inputs: &INPUTS_A_DIM_CENTER_SCALE,
-        outputs: &OUTPUT_N,
-    },
-    BuiltinSignatureDescriptor {
-        label: "[N, C, S] = normalize(___)",
+        label: "[N, C, S] = normalize(A)",
         inputs: &INPUTS_A,
         outputs: &OUTPUT_NCS,
     },
+    BuiltinSignatureDescriptor {
+        label: "[N, C, S] = normalize(A, dim)",
+        inputs: &INPUTS_A_DIM,
+        outputs: &OUTPUT_NCS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[N, C, S] = normalize(A, method)",
+        inputs: &INPUTS_A_METHOD,
+        outputs: &OUTPUT_NCS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[N, C, S] = normalize(A, dim, method)",
+        inputs: &INPUTS_A_DIM_METHOD,
+        outputs: &OUTPUT_NCS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[N, C, S] = normalize(A, method, methodtype)",
+        inputs: &INPUTS_A_METHOD_TYPE,
+        outputs: &OUTPUT_NCS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[N, C, S] = normalize(A, dim, method, methodtype)",
+        inputs: &INPUTS_A_DIM_METHOD_TYPE,
+        outputs: &OUTPUT_NCS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[N, C, S] = normalize(A, \"center\", centertype, \"scale\", scaletype)",
+        inputs: &INPUTS_A_CENTER_SCALE,
+        outputs: &OUTPUT_NCS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[N, C, S] = normalize(A, dim, \"center\", centertype, \"scale\", scaletype)",
+        inputs: &INPUTS_A_DIM_CENTER_SCALE,
+        outputs: &OUTPUT_NCS,
+    },
 ];
+
+pub const NORMALIZE_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.NORMALIZE.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:normalize:TooManyOutputs"),
+    when: "More than three outputs are requested.",
+    message: "normalize: too many output arguments",
+};
 
 pub const NORMALIZE_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.normalize.INVALID_ARGUMENT",
@@ -274,8 +268,11 @@ pub const NORMALIZE_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescrip
     message: "normalize: internal error",
 };
 
-const ERRORS: [BuiltinErrorDescriptor; 2] =
-    [NORMALIZE_ERROR_INVALID_ARGUMENT, NORMALIZE_ERROR_INTERNAL];
+const ERRORS: [BuiltinErrorDescriptor; 3] = [
+    NORMALIZE_ERROR_INVALID_ARGUMENT,
+    NORMALIZE_ERROR_INTERNAL,
+    NORMALIZE_ERROR_TOO_MANY_OUTPUTS,
+];
 
 pub const NORMALIZE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
