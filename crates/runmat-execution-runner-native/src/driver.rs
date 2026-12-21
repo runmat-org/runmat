@@ -411,7 +411,8 @@ impl LocalDriver {
         pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
         self.ensure_no_graph_quarantine()?;
-        let (mut task, recipe, artifact) = self.local_program_submission(submission)?;
+        let (mut task, recipe, artifact) =
+            self.local_program_submission(submission, pool.threads.is_some())?;
         if let Some(data) = pool.attachments.as_deref() {
             data.admit_local_task(&mut task)?;
             self.validate_attached_task_capacity(&task.request)?;
@@ -458,6 +459,7 @@ impl LocalDriver {
     fn local_program_submission(
         &self,
         submission: LocalProgramSubmission,
+        threaded: bool,
     ) -> NativeExecutionResult<(TaskSubmission, ProgramBuildRecipe, ProgramArtifact)> {
         let LocalProgramSubmission {
             task_id,
@@ -530,7 +532,11 @@ impl LocalDriver {
                 max_egress_bytes: 0,
                 max_relay_bytes: 0,
                 accelerators: accelerator_requirements,
-                required_capabilities: BTreeSet::from([Capability::ProcessIsolation]),
+                required_capabilities: if threaded {
+                    BTreeSet::new()
+                } else {
+                    BTreeSet::from([Capability::ProcessIsolation])
+                },
             },
             retry,
             deadline_unix_millis: None,
@@ -601,7 +607,8 @@ impl LocalDriver {
         for task in tasks {
             let registration = match task {
                 LocalWorkerSubmission::Direct(task) => {
-                    let (mut task, recipe, artifact) = self.local_program_submission(*task)?;
+                    let (mut task, recipe, artifact) =
+                        self.local_program_submission(*task, pool.threads.is_some())?;
                     if let Some(data) = pool.attachments.as_deref() {
                         data.admit_local_task(&mut task)?;
                         self.validate_attached_task_capacity(&task.request)?;
@@ -609,7 +616,7 @@ impl LocalDriver {
                     self.prepare_task(task, recipe, artifact)?
                 }
                 LocalWorkerSubmission::Graph(graph) => {
-                    self.prepare_graph(*graph, pool.attachments.as_deref())?
+                    self.prepare_graph(*graph, pool.attachments.as_deref(), pool.threads.is_some())?
                 }
             };
             prepared.push(Self::with_control_owner(
@@ -646,6 +653,7 @@ impl LocalDriver {
                             secret_relay: None,
                         },
                         None,
+                        false,
                     )?,
             });
         }
@@ -675,7 +683,8 @@ impl LocalDriver {
         pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
         self.ensure_no_graph_quarantine()?;
-        let registration = self.prepare_graph(graph, pool.attachments.as_deref())?;
+        let registration =
+            self.prepare_graph(graph, pool.attachments.as_deref(), pool.threads.is_some())?;
         self.publish_controlled_registration(registration, owner, pool)
     }
 
@@ -683,6 +692,7 @@ impl LocalDriver {
         &self,
         graph: LocalGraphSubmission,
         attachments: Option<&crate::pool_attachments::PoolAttachmentSnapshot>,
+        threaded: bool,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
         self.ensure_no_graph_quarantine()?;
         let mut graph = graph;
@@ -716,6 +726,11 @@ impl LocalDriver {
             ));
         }
         if let Some(original) = &graph.task {
+            if threaded {
+                return Err(NativeExecutionError::Protocol(
+                    "externally admitted graph reservations require isolated workers".into(),
+                ));
+            }
             if attachments.is_some() {
                 return Err(NativeExecutionError::Protocol(
                     "pool attachments cannot change an externally admitted Graph reservation"
@@ -821,7 +836,7 @@ impl LocalDriver {
         )?;
         let requested_outputs = selected.requested_outputs;
         let required_capabilities =
-            crate::graph_submission::required_capabilities(selected.schema_version)?;
+            crate::graph_submission::local_capabilities(selected.schema_version, threaded)?;
         let submission = if let Some(original) = graph.task {
             crate::graph_submission::validate_floor(selected, &original, stored.length)?;
             crate::graph_submission::validate_scratch(&admitted, &original)?;

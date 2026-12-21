@@ -368,6 +368,17 @@ fn launch_attempt(
     if completion.is_cancelled() {
         return Err(TransferFailure::Cancelled);
     }
+    if completion.threads.is_some()
+        && request
+            .task
+            .resources
+            .required_capabilities
+            .contains(&runmat_execution::resource::Capability::ProcessIsolation)
+    {
+        return Err(TransferFailure::Infrastructure(
+            "an isolated task cannot run on a thread pool".into(),
+        ));
+    }
     let console_budget = driver.console_subgrant(request)?;
     let assignment = runmat_execution::ProgramExecutionAssignment {
         scope_id: request.scope_id,

@@ -9,9 +9,19 @@ use runmat_execution_runner::TaskSubmission;
 pub(crate) fn required_capabilities(
     schema_version: u16,
 ) -> NativeExecutionResult<std::collections::BTreeSet<Capability>> {
+    local_capabilities(schema_version, false)
+}
+
+pub(crate) fn local_capabilities(
+    schema_version: u16,
+    threaded: bool,
+) -> NativeExecutionResult<std::collections::BTreeSet<Capability>> {
     let schema = runmat_execution::value::GraphRequiredSchema::from_version(schema_version)
         .ok_or_else(|| invalid("unsupported Graph schema"))?;
-    let mut capabilities = std::collections::BTreeSet::from([Capability::ProcessIsolation]);
+    let mut capabilities = std::collections::BTreeSet::new();
+    if !threaded {
+        capabilities.insert(Capability::ProcessIsolation);
+    }
     if let Some(capability) = schema.required_capability() {
         capabilities.insert(capability);
     }
