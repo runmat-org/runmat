@@ -14,7 +14,7 @@ pub(super) async fn datetime_assign(
     let format = format_for_object(&object)?;
     let replacement = match &rhs {
         Value::Tensor(t) if tensor::tensor_element_len(t) == 0 => None,
-        Value::Object(o) if o.is_class(DATETIME_CLASS) => Some(o),
+        Value::Object(o) if o.is_class(super::capabilities::DATETIME_CLASS) => Some(o),
         _ => return Err(datetime_error("Expected a datetime value or []")),
     };
     let src = replacement
