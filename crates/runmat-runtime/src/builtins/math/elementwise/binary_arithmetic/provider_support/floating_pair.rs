@@ -104,7 +104,7 @@ fn precision(class: NumericClass) -> Option<ProviderPrecision> {
     }
 }
 
-fn representation(handle: &GpuTensorHandle) -> Option<ProviderRepresentation> {
+pub(super) fn representation(handle: &GpuTensorHandle) -> Option<ProviderRepresentation> {
     let precision = runmat_accelerate_api::handle_precision(handle)?;
     if handle.allocation_lease().validate_live().is_err()
         || handle.view().layout() != GpuTensorLayout::Contiguous

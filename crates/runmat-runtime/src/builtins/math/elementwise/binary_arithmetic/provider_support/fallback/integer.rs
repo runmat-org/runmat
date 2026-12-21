@@ -1,11 +1,5 @@
-use super::explicit_provider_required;
-use crate::builtins::common::{gpu_helpers, tensor};
-use crate::BuiltinResult;
-use runmat_accelerate_api::{
-    class_preserving_upload_query, GpuTensorHandle, GpuTensorStorage, ProviderElementType,
-    ProviderFeasibility, ProviderLayout, ProviderRepresentation, ProviderResidency,
-    ProviderStorage,
-};
+use crate::builtins::common::tensor;
+use runmat_accelerate_api::{GpuTensorStorage, ProviderElementType};
 use runmat_builtins::{
     BuiltinCatalogEntry, BuiltinIntegerBackendRule, BuiltinIntegerClass,
     BuiltinIntegerComputationDomain, BuiltinIntegerInputAvailability,
@@ -86,40 +80,7 @@ pub(super) fn integer_materialization(
     })
 }
 
-pub(super) fn certify_integer_publication(
-    source: &GpuTensorHandle,
-    class: BuiltinIntegerClass,
-    shape: &[usize],
-    builtin: &'static str,
-) -> BuiltinResult<()> {
-    let provider = gpu_helpers::exact_provider_for_handle(source)
-        .ok_or_else(|| explicit_provider_required(builtin))?;
-    let representation = ProviderRepresentation {
-        element_type: provider_element_type(class),
-        storage: ProviderStorage::DenseReal,
-        layout: ProviderLayout::ColumnMajorContiguous,
-        shape: shape
-            .iter()
-            .map(|&extent| u64::try_from(extent))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| explicit_provider_required(builtin))?,
-        residency: ProviderResidency::Device,
-    };
-    let query = class_preserving_upload_query(vec![representation])
-        .ok_or_else(|| explicit_provider_required(builtin))?;
-    let ProviderFeasibility::Supported { estimate } = provider.query_feasibility(&query) else {
-        return Err(explicit_provider_required(builtin));
-    };
-    let Some(physical) = provider.upload_physical_evidence(&query) else {
-        return Err(explicit_provider_required(builtin));
-    };
-    if estimate.output_bytes != Some(physical.output_requested_bytes) {
-        return Err(explicit_provider_required(builtin));
-    }
-    Ok(())
-}
-
-fn provider_element_type(class: BuiltinIntegerClass) -> ProviderElementType {
+pub(super) fn provider_element_type(class: BuiltinIntegerClass) -> ProviderElementType {
     match class {
         BuiltinIntegerClass::Int8 => ProviderElementType::I8,
         BuiltinIntegerClass::Int16 => ProviderElementType::I16,
