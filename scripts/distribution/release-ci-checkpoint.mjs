@@ -41,6 +41,8 @@ const ALLOWED = new Set([
   "qualification/scientific/evidence/g132-authoring-catalog-move-20261120.json",
   "qualification/scientific/evidence/wasm-registry-refresh-076.json",
   "qualification/scientific/reviews/wasm-registry-refresh-076.json",
+  "qualification/scientific/evidence/journal-fix-077.json",
+  "qualification/scientific/reviews/journal-fix-and-version-077.json",
   // The npm package leaves out its test helpers and the source maps of generated
   // builtin wrappers, which keeps it under the registry's upload limit.
   "bindings/ts/package.json",

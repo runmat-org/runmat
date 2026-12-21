@@ -76,14 +76,14 @@
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "accepted_inputs": {
-      "sha256": "78d6444c8ba0093d7d99c1d7e563085250b4d8bf6ed0bbaed94de4a0f8ef334b",
+      "sha256": "8112e3510f89f8aa0297cb5ebb03161368755ae029ea24a27a891381f89eff74",
       "files": 29069,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
-    "reason": "Conserves the fresh 0.7.6 measurements on efddd10cb4 across the generated wasm registry refresh, which changes only its source fingerprint literal. Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it.",
+    "reason": "Conserves the fresh 0.7.6 measurements on efddd10cb4 across the generated wasm registry refresh, the runmat-filesystem publication-journal fix and the 0.7.7 version update. Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it. The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches.",
     "review": {
-      "path": "qualification/scientific/reviews/wasm-registry-refresh-076.json",
-      "sha256": "8f3d3bfd3f72b861aef83a58215620d290438a336f3fef78546a7e7580365cb6"
+      "path": "qualification/scientific/reviews/journal-fix-and-version-077.json",
+      "sha256": "79f9e71c1fc36b194b58cf818ad0e21bc802d04a038991229e1fc264d86bff15"
     }
   }
 }
