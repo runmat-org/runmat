@@ -316,7 +316,27 @@ end
         .unwrap_err();
     assert!(error.contains("VM binding slot"), "{error}");
 
-    let staged = fixture::admit(&staged_bytes).unwrap();
+    let staged = crate::with_product_preparation(|| {
+        let first = fixture::admit(&staged_bytes).unwrap();
+        let invalid = damaged.canonical_bytes().unwrap();
+        assert!(fixture::admit(&invalid).is_err());
+        let inner = crate::with_product_preparation(|| fixture::admit(&staged_bytes).unwrap());
+        assert!(!std::sync::Arc::ptr_eq(
+            first.canonical_v3(),
+            inner.canonical_v3()
+        ));
+        let again = fixture::admit(&staged_bytes).unwrap();
+        assert!(std::sync::Arc::ptr_eq(
+            first.canonical_v3(),
+            again.canonical_v3()
+        ));
+        again
+    });
+    let independent = fixture::admit(&staged_bytes).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(
+        staged.canonical_v3(),
+        independent.canonical_v3()
+    ));
     let compiled = staged.registry().get_current(selected).unwrap();
     assert_eq!(
         compiled

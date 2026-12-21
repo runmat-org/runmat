@@ -20,6 +20,13 @@ impl RunMatSession {
         &mut self,
         input: &str,
     ) -> Result<PreparedInteractiveProduct, RunError> {
+        runmat_vm::with_product_preparation(|| self.prepare_product_inner(input))
+    }
+
+    fn prepare_product_inner(
+        &mut self,
+        input: &str,
+    ) -> Result<PreparedInteractiveProduct, RunError> {
         let source_span = tracing::info_span!("runtime.prepare_product.source").entered();
         let source = self.canonical_interactive_source(input)?;
         // This is the exact bound-function table supplied to HIR lowering.

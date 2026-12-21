@@ -698,6 +698,43 @@ impl std::error::Error for ExecutableUnitAdmissionError {
     }
 }
 
+struct CompilerFacts {
+    mir: runmat_mir::MirAssembly,
+    analysis: runmat_mir::analysis::AnalysisStore,
+}
+
+#[derive(Default)]
+struct Preparation {
+    cached: Option<(Arc<[u8]>, std::rc::Rc<CompilerFacts>)>,
+}
+
+thread_local! {
+    static PREPARATION: std::cell::RefCell<Option<Preparation>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Reuse one product's immutable facts during synchronous preparation only.
+/// Each admission still validates the envelope and constructs a fresh registry.
+/// Nested preparations and unwinding restore the caller's scope.
+pub fn with_product_preparation<T>(prepare: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Preparation>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PREPARATION.with(|slot| slot.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(PREPARATION.with(|slot| slot.replace(Some(Preparation::default()))));
+    prepare()
+}
+
+fn prepared_facts(bytes: &[u8]) -> Option<(Arc<[u8]>, std::rc::Rc<CompilerFacts>)> {
+    PREPARATION.with(|slot| {
+        let state = slot.borrow();
+        let (canonical, facts) = state.as_ref()?.cached.as_ref()?;
+        (std::ptr::eq(canonical.as_ref(), bytes) || canonical.as_ref() == bytes)
+            .then(|| (canonical.clone(), facts.clone()))
+    })
+}
+
 /// Validate and decode one canonical unit without issuing runtime-local source
 /// leases or mutating a destination definition registry.
 pub fn admit_executable_unit(
@@ -725,31 +762,43 @@ pub fn admit_executable_unit(
         .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
     let wire_revision = super::executable_wire_revision(&envelope.manifest.revisions)
         .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
-    let mir_payload = envelope
-        .component(ExecutableComponentKind::Mir)
-        .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;
-    let mir: runmat_mir::MirAssembly = serde_json::from_slice(&mir_payload.bytes)
-        .map_err(ExecutableUnitAdmissionError::InvalidMir)?;
     let has_ordered_inputs = wire_revision >= crate::InstructionWireRevision::OrderedInputs;
-    if has_ordered_inputs {
-        ordered_inputs::verify_encoding("MIR", &mir, &mir_payload.bytes)
-            .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
+    let (canonical_v3, facts) = if let Some(pair) = prepared_facts(bytes) {
+        pair
     } else {
-        mir.verify_legacy_function_inputs()
-            .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
-    }
-    let analysis_payload = envelope
-        .component(ExecutableComponentKind::Analysis)
-        .ok_or(ExecutableUnitAdmissionError::MissingComponent("analysis"))?;
-    let analysis: runmat_mir::analysis::AnalysisStore =
-        serde_json::from_slice(&analysis_payload.bytes).map_err(|error| {
+        let mir_payload = envelope
+            .component(ExecutableComponentKind::Mir)
+            .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;
+        let mir: runmat_mir::MirAssembly = serde_json::from_slice(&mir_payload.bytes)
+            .map_err(ExecutableUnitAdmissionError::InvalidMir)?;
+
+        if has_ordered_inputs {
+            ordered_inputs::verify_encoding("MIR", &mir, &mir_payload.bytes)
+                .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
+        } else {
+            mir.verify_legacy_function_inputs()
+                .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
+        }
+        let analysis_payload = envelope
+            .component(ExecutableComponentKind::Analysis)
+            .ok_or(ExecutableUnitAdmissionError::MissingComponent("analysis"))?;
+        let analysis: runmat_mir::analysis::AnalysisStore =
+            serde_json::from_slice(&analysis_payload.bytes).map_err(|error| {
+                ExecutableUnitAdmissionError::SourceBinding(format!(
+                    "invalid analysis component: {error}"
+                ))
+            })?;
+        analysis.revision.validate_current().map_err(|error| {
             ExecutableUnitAdmissionError::SourceBinding(format!(
-                "invalid analysis component: {error}"
+                "invalid analysis revision: {error}"
             ))
         })?;
-    analysis.revision.validate_current().map_err(|error| {
-        ExecutableUnitAdmissionError::SourceBinding(format!("invalid analysis revision: {error}"))
-    })?;
+        (
+            Arc::<[u8]>::from(bytes),
+            std::rc::Rc::new(CompilerFacts { mir, analysis }),
+        )
+    };
+    let CompilerFacts { mir, analysis } = facts.as_ref();
     let bytecode_payload = envelope
         .component(ExecutableComponentKind::Bytecode)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("bytecode"))?;
@@ -811,8 +860,8 @@ pub fn admit_executable_unit(
         .map_err(ExecutableUnitAdmissionError::InvalidSourceMap)?;
     let entrypoint = entrypoint::admit(
         &envelope,
-        &mir,
-        &analysis,
+        mir,
+        analysis,
         &bytecode,
         &registry,
         &layout,
@@ -824,8 +873,8 @@ pub fn admit_executable_unit(
         ordered_inputs::hydrate(
             &envelope.manifest,
             &source_map,
-            &mir,
-            &analysis,
+            mir,
+            analysis,
             &layout,
             &mut registry,
         )
@@ -834,12 +883,17 @@ pub fn admit_executable_unit(
     // The validated MIR, registry and layout share this admitted unit. Wire
     // reconstruction cannot supply a local compiler spawn certificate.
     for body in registry.functions.values_mut() {
-        body.spawn_contract = runmat_mir::analysis::function_spawn_safety(&mir, body.function)
+        body.spawn_contract = runmat_mir::analysis::function_spawn_safety(mir, body.function)
             .map(crate::bytecode::program::CompilerSpawnContract::issue);
     }
+    PREPARATION.with(|slot| {
+        if let Some(scope) = slot.borrow_mut().as_mut() {
+            scope.cached = Some((canonical_v3.clone(), facts));
+        }
+    });
     Ok(AdmittedExecutableUnit {
         envelope,
-        canonical_v3: Arc::from(bytes),
+        canonical_v3,
         bytecode,
         registry,
         layout,

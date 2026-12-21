@@ -56,13 +56,14 @@ pub use graph_request::{
 pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{
     admit_executable_unit, locate_projected_debugger_statement, prepare_active_script_stop,
-    selected_graph_callable_facts, selected_graph_callable_facts_for_owner, AdmittedExecutableUnit,
-    ExecutableUnitAdmissionError, GraphCodecAdmission, PausedScriptStatement,
-    PreparedFunctionStatementStop, PreparedRegisteredStatementStop, PreparedScriptStatementStop,
-    ProjectedDebuggerLocation, RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit,
-    ScriptStatementReached, ScriptStatementReleaseError, SelectedGraphCallableFacts,
-    SelectedStatementBody, SelectedStatementLine, SelectedStatementSite,
-    SelectedUnitInteropReceipt, StatementSiteError, StatementStopDelivery, StatementStopSites,
+    selected_graph_callable_facts, selected_graph_callable_facts_for_owner,
+    with_product_preparation, AdmittedExecutableUnit, ExecutableUnitAdmissionError,
+    GraphCodecAdmission, PausedScriptStatement, PreparedFunctionStatementStop,
+    PreparedRegisteredStatementStop, PreparedScriptStatementStop, ProjectedDebuggerLocation,
+    RetainedExecutableSourceOwner, RuntimeBoundExecutableUnit, ScriptStatementReached,
+    ScriptStatementReleaseError, SelectedGraphCallableFacts, SelectedStatementBody,
+    SelectedStatementLine, SelectedStatementSite, SelectedUnitInteropReceipt, StatementSiteError,
+    StatementStopDelivery, StatementStopSites,
 };
 pub(crate) use unit_admission::{
     prepare_active_function_stop, prepare_active_script_stop_in_revision,

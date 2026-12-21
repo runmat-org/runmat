@@ -911,6 +911,19 @@ fn source_index(
     index
 }
 
+// Collect direct callees while preserving the instruction-specific rules
+// for builtins, unresolved targets and retained method dispatch.
+struct StackCalls<'a> {
+    classes: &'a [&'a Instr],
+    targets: HashSet<FunctionId>,
+}
+impl StackCalls<'_> {
+    fn add(&mut self, id: FunctionId) -> runmat_types::ExecutionStackRequirement {
+        self.targets.insert(id);
+        runmat_types::ExecutionStackRequirement::Any
+    }
+}
+
 impl FunctionRegistry {
     #[cfg(not(feature = "native-accel"))]
     pub fn finalize_selected_image_views(&self) {}
@@ -1653,88 +1666,97 @@ impl FunctionRegistry {
 
     /// Returns the stack required by this function and its reachable callees.
     pub fn execution_stack(&self, function: FunctionId) -> runmat_types::ExecutionStackRequirement {
-        if let Some(overlay) = &self.static_overlay {
-            return *overlay
-                .execution_stacks
-                .get_or_init(|| {
-                    let runmat_value::BoundFunctionAuthority::Local {
-                        definition,
-                        dependencies,
-                        ..
-                    } = &overlay.authority
-                    else {
-                        return HashMap::new();
-                    };
-                    std::iter::once(definition)
-                        .chain(dependencies.iter())
-                        .map(|lease| FunctionId(lease.function()))
-                        .map(|function| {
-                            (
-                                function,
-                                self.execution_stack_inner(function, &mut HashSet::new()),
-                            )
-                        })
-                        .collect()
-                })
-                .get(&function)
-                .unwrap_or(&runmat_types::ExecutionStackRequirement::Process);
-        }
-        *self
-            .execution_stacks
-            .get_or_init(|| {
-                self.functions
-                    .keys()
-                    .copied()
-                    .map(|function| {
-                        (
-                            function,
-                            self.execution_stack_inner(function, &mut HashSet::new()),
-                        )
-                    })
-                    .collect()
-            })
+        let cache = match &self.static_overlay {
+            Some(overlay) => &overlay.execution_stacks,
+            None => &self.execution_stacks,
+        };
+        *cache
+            .get_or_init(|| self.compute_execution_stacks())
             .get(&function)
             .unwrap_or(&runmat_types::ExecutionStackRequirement::Process)
     }
 
-    fn execution_stack_inner(
+    // Process is absorbing. Seed the worklist with direct process requirements
+    // and propagate them to callers. A cycle stays Any unless it reaches a seed.
+    fn compute_execution_stacks(
         &self,
-        function: FunctionId,
-        visiting: &mut HashSet<FunctionId>,
-    ) -> runmat_types::ExecutionStackRequirement {
-        if !visiting.insert(function) {
-            return runmat_types::ExecutionStackRequirement::Any;
+    ) -> HashMap<FunctionId, runmat_types::ExecutionStackRequirement> {
+        use runmat_types::ExecutionStackRequirement::{Any, Process};
+        let mut requirements = HashMap::new();
+        let mut classes = Vec::new();
+        if let Some(overlay) = &self.static_overlay {
+            let runmat_value::BoundFunctionAuthority::Local {
+                definition,
+                dependencies,
+                ..
+            } = &overlay.authority
+            else {
+                return requirements;
+            };
+            for lease in std::iter::once(definition).chain(dependencies.iter()) {
+                requirements.insert(FunctionId(lease.function()), Any);
+            }
+        } else {
+            for (&id, body) in &self.functions {
+                requirements.insert(id, Any);
+                classes.extend(
+                    body.instructions
+                        .iter()
+                        .filter(|i| matches!(i, Instr::RegisterClass { .. })),
+                );
+            }
         }
-        let required = self
-            .get(function)
-            .map(|bytecode| {
-                bytecode
-                    .instructions
+        let mut callers: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
+        let mut pending = Vec::new();
+        let mut calls = StackCalls {
+            classes: &classes,
+            targets: HashSet::new(),
+        };
+        for &id in requirements.keys() {
+            calls.targets.clear();
+            let Some(body) = self.get(id) else {
+                pending.push(id);
+                continue;
+            };
+            if body
+                .instructions
+                .iter()
+                .any(|op| self.instruction_execution_stack(op, &mut calls) == Process)
+                || calls
+                    .targets
                     .iter()
-                    .map(|instruction| self.instruction_execution_stack(instruction, visiting))
-                    .max()
-                    .unwrap_or(runmat_types::ExecutionStackRequirement::Any)
-            })
-            .unwrap_or(runmat_types::ExecutionStackRequirement::Process);
-        visiting.remove(&function);
-        required
+                    .any(|target| !requirements.contains_key(target))
+            {
+                pending.push(id);
+                continue;
+            }
+            for &target in &calls.targets {
+                callers.entry(target).or_default().push(id);
+            }
+        }
+        while let Some(id) = pending.pop() {
+            if requirements.insert(id, Process) != Some(Process) {
+                if let Some(parents) = callers.remove(&id) {
+                    pending.extend(parents);
+                }
+            }
+        }
+        requirements
     }
 
     fn instruction_execution_stack(
         &self,
         instruction: &Instr,
-        visiting: &mut HashSet<FunctionId>,
+        calls: &mut StackCalls<'_>,
     ) -> runmat_types::ExecutionStackRequirement {
         use runmat_types::CallableIdentity;
 
         let identity_stack =
-            |identity: &CallableIdentity, registry: &Self, visiting: &mut HashSet<FunctionId>| {
+            |identity: &CallableIdentity, registry: &Self, calls: &mut StackCalls<'_>| {
                 match identity {
                     CallableIdentity::BoundFunction(function)
                     | CallableIdentity::AnonymousFunction(function)
-                    | CallableIdentity::ExternalFunction { function, .. } => {
-                        registry.execution_stack_inner(*function, visiting)
-                    }
+                    | CallableIdentity::ExternalFunction { function, .. } => calls.add(*function),
                     CallableIdentity::Builtin(builtin) => builtin_execution_stack(&builtin.0),
                     CallableIdentity::DynamicName(name) => {
                         if runmat_builtins::builtin_name_is_known(&name.0) {
@@ -1746,7 +1768,7 @@ impl FunctionRegistry {
                     CallableIdentity::Method(method) => registry
                         .registered_named_method_execution_stack(
                             &runmat_types::MethodName::from(method.0.as_str()),
-                            visiting,
+                            calls,
                         )
                         .unwrap_or(runmat_types::ExecutionStackRequirement::Process),
                     CallableIdentity::ExternalName(_) | CallableIdentity::Imported(_) => {
@@ -1772,29 +1794,27 @@ impl FunctionRegistry {
             | Instr::CallFunctionExpandMultiOutput { identity, .. }
             | Instr::CallWorkspaceFirstExpandMultiOutput { identity, .. }
             | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { identity, .. } => {
-                identity_stack(identity, self, visiting)
+                identity_stack(identity, self, calls)
             }
             Instr::CallSemanticFunctionMulti(function, ..)
             | Instr::CallSemanticFunctionMultiUsingOutputSlot(function, ..)
             | Instr::CallSemanticFunctionExpandMultiOutput(function, ..)
             | Instr::CreateSemanticFuture(function, ..)
-            | Instr::CreateSemanticFutureExpandMultiOutput(function, ..) => {
-                self.execution_stack_inner(*function, visiting)
-            }
+            | Instr::CreateSemanticFutureExpandMultiOutput(function, ..) => calls.add(*function),
             Instr::CallSemanticNestedFunctionMulti { function, .. }
             | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { function, .. }
             | Instr::CallSemanticNestedFunctionExpandMultiOutputUsingOutputSlot {
                 function, ..
             }
             | Instr::CallSemanticNestedFunctionExpandMultiOutput { function, .. } => {
-                self.execution_stack_inner(*function, visiting)
+                calls.add(*function)
             }
             Instr::CallMethodOrMemberIndexMulti { identity, .. }
             | Instr::CallMethodOrMemberIndexExpandMultiOutputUsingOutputSlot { identity, .. }
             | Instr::CallMethodOrMemberIndexExpandMultiOutput { identity, .. } => identity
                 .display_name()
-                .and_then(|name| self.registered_member_or_method_execution_stack(&name, visiting))
-                .unwrap_or_else(|| identity_stack(identity, self, visiting)),
+                .and_then(|name| self.registered_member_or_method_execution_stack(&name, calls))
+                .unwrap_or_else(|| identity_stack(identity, self, calls)),
             Instr::CallFevalMulti(..)
             | Instr::CallFevalMultiUsingOutputSlot(..)
             | Instr::CallFevalExpandMultiOutput(..)
@@ -1803,14 +1823,14 @@ impl FunctionRegistry {
             | Instr::CallSuperMethodMulti { .. } => {
                 runmat_types::ExecutionStackRequirement::Process
             }
-            instruction => self.registered_method_execution_stack(instruction, visiting),
+            instruction => self.registered_method_execution_stack(instruction, calls),
         }
     }
 
     fn registered_method_execution_stack(
         &self,
         instruction: &Instr,
-        visiting: &mut HashSet<FunctionId>,
+        calls: &mut StackCalls<'_>,
     ) -> runmat_types::ExecutionStackRequirement {
         if !instruction_has_dynamic_dispatch(instruction) {
             return runmat_types::ExecutionStackRequirement::Any;
@@ -1821,93 +1841,85 @@ impl FunctionRegistry {
             return runmat_types::ExecutionStackRequirement::Process;
         }
         let mut targets = HashSet::new();
-        for function in self.functions.values() {
-            for candidate in &function.instructions {
-                let Instr::RegisterClass { methods, .. } = candidate else {
-                    continue;
-                };
-                for method in methods {
-                    if instruction_may_dispatch_method(instruction, &method.name) {
-                        targets.insert(method.function_name.as_str());
-                    }
+        for &candidate in calls.classes {
+            let Instr::RegisterClass { methods, .. } = candidate else {
+                continue;
+            };
+            for method in methods {
+                if instruction_may_dispatch_method(instruction, &method.name) {
+                    targets.insert(method.function_name.as_str());
                 }
             }
         }
-        self.registered_targets_execution_stack(targets, visiting)
+        self.registered_targets_execution_stack(targets, calls)
             .unwrap_or(runmat_types::ExecutionStackRequirement::Any)
     }
 
     fn registered_named_method_execution_stack(
         &self,
         requested_name: &runmat_types::MethodName,
-        visiting: &mut HashSet<FunctionId>,
+        calls: &mut StackCalls<'_>,
     ) -> Option<runmat_types::ExecutionStackRequirement> {
         if self.static_overlay.is_some() {
             return Some(runmat_types::ExecutionStackRequirement::Process);
         }
         let mut targets = HashSet::new();
-        for function in self.functions.values() {
-            for candidate in &function.instructions {
-                let Instr::RegisterClass { methods, .. } = candidate else {
-                    continue;
-                };
-                for method in methods {
-                    if &method.name == requested_name {
-                        targets.insert(method.function_name.as_str());
-                    }
+        for &candidate in calls.classes {
+            let Instr::RegisterClass { methods, .. } = candidate else {
+                continue;
+            };
+            for method in methods {
+                if &method.name == requested_name {
+                    targets.insert(method.function_name.as_str());
                 }
             }
         }
-        self.registered_targets_execution_stack(targets, visiting)
+        self.registered_targets_execution_stack(targets, calls)
     }
 
     fn registered_member_or_method_execution_stack(
         &self,
         requested_name: &str,
-        visiting: &mut HashSet<FunctionId>,
+        calls: &mut StackCalls<'_>,
     ) -> Option<runmat_types::ExecutionStackRequirement> {
         if self.static_overlay.is_some() {
             return Some(runmat_types::ExecutionStackRequirement::Process);
         }
         if let Some(requirement) = self.registered_named_method_execution_stack(
             &runmat_types::MethodName::from(requested_name),
-            visiting,
+            calls,
         ) {
             return Some(requirement);
         }
         let mut property_is_registered = false;
         let mut targets = HashSet::new();
-        for function in self.functions.values() {
-            for candidate in &function.instructions {
-                let Instr::RegisterClass {
-                    properties,
-                    methods,
-                    ..
-                } = candidate
-                else {
-                    continue;
-                };
-                if !properties
-                    .iter()
-                    .any(|property| property.name.display_name() == requested_name)
-                {
-                    continue;
-                }
-                property_is_registered = true;
-                let getter = runmat_types::MethodName::property_getter(&runmat_types::MemberName(
-                    requested_name.to_owned(),
-                ));
-                for method in methods {
-                    if runmat_runtime::OBJECT_SUBSREF_METHOD.is(&method.name)
-                        || method.name == getter
-                    {
-                        targets.insert(method.function_name.as_str());
-                    }
+        for &candidate in calls.classes {
+            let Instr::RegisterClass {
+                properties,
+                methods,
+                ..
+            } = candidate
+            else {
+                continue;
+            };
+            if !properties
+                .iter()
+                .any(|property| property.name.display_name() == requested_name)
+            {
+                continue;
+            }
+            property_is_registered = true;
+            let getter = runmat_types::MethodName::property_getter(&runmat_types::MemberName(
+                requested_name.to_owned(),
+            ));
+            for method in methods {
+                if runmat_runtime::OBJECT_SUBSREF_METHOD.is(&method.name) || method.name == getter {
+                    targets.insert(method.function_name.as_str());
                 }
             }
         }
         property_is_registered.then(|| {
-            self.registered_targets_execution_stack(targets, visiting)
+            self.registered_targets_execution_stack(targets, calls)
                 .unwrap_or(runmat_types::ExecutionStackRequirement::Any)
         })
     }
@@ -1915,13 +1927,13 @@ impl FunctionRegistry {
     fn registered_targets_execution_stack(
         &self,
         targets: HashSet<&str>,
-        visiting: &mut HashSet<FunctionId>,
+        calls: &mut StackCalls<'_>,
     ) -> Option<runmat_types::ExecutionStackRequirement> {
         targets
             .into_iter()
             .map(|target| {
                 self.resolve_name(target)
-                    .map(|function| self.execution_stack_inner(function, visiting))
+                    .map(|function| calls.add(function))
                     .unwrap_or_else(|| {
                         if runmat_builtins::builtin_name_is_known(target) {
                             builtin_execution_stack(target)
@@ -2881,11 +2893,28 @@ mod function_registry_tests {
 
     #[test]
     fn execution_stack_requirement_keeps_pure_functions_segmentable() {
-        let registry = FunctionRegistry::new(HashMap::from([(
-            FunctionId(1),
-            test_function(1, "pure_helper", ""),
-        )]));
-
+        // Each body calls two shared descendants. The final edge closes
+        // the cycle. Following each possible path separately is exponential.
+        let mut bodies = HashMap::new();
+        for id in 1..=64 {
+            let mut body = test_function(id, &format!("helper{id}"), "");
+            for child in [id + 1, id + 2] {
+                if child <= 64 {
+                    body.instructions.push(Instr::CallSemanticFunctionMulti(
+                        FunctionId(child),
+                        0,
+                        1,
+                    ));
+                }
+            }
+            bodies.insert(FunctionId(id), body);
+        }
+        bodies
+            .get_mut(&FunctionId(64))
+            .unwrap()
+            .instructions
+            .push(Instr::CallSemanticFunctionMulti(FunctionId(1), 0, 1));
+        let registry = FunctionRegistry::new(bodies);
         assert_eq!(
             registry.execution_stack(FunctionId(1)),
             runmat_types::ExecutionStackRequirement::Any
