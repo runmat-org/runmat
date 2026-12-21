@@ -84,6 +84,15 @@ fn native_compilation_digest_tracks_exact_retained_vm_capture() {
         .unwrap();
         // Each retained VM payload must come from its own sealed authored
         // program. Editing bytecode after MIR projection is not admissible.
+        // Fingerprinting after export and from a cold clone must agree.
+        let mut cold = original.clone();
+        cold.reset_direct_code_cache();
+        original.portable_envelope().unwrap();
+        assert!(cold.cached_native_compilation_digest().is_none());
+        assert_eq!(
+            cold.native_compilation_digest().unwrap(),
+            original.native_compilation_digest().unwrap()
+        );
         assert_eq!(original.binding_names(), changed.binding_names());
         assert_ne!(
             runmat_vm::encode_interpreter_program_v2(original.functions()).unwrap(),

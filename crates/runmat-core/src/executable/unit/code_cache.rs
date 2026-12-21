@@ -48,5 +48,10 @@ impl ExecutableUnit {
     /// clone's cache or reuse that clone's differently selected product.
     pub(crate) fn reset_direct_code_cache(&mut self) {
         self.direct_code_cache = Rc::new(DirectCodeCache::default());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.native_components = Default::default();
+            self.native_compilation_digest = Default::default();
+        }
     }
 }

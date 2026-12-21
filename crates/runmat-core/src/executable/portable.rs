@@ -361,6 +361,12 @@ impl ExecutableUnit {
         let payloads = self.component_payloads(included, include_script, wire)?;
         let revisions = self.component_revisions(wire)?;
         let components = component_descriptors(&payloads, &revisions)?;
+        // Only the exact native projection can supply the digest inputs.
+        // Keep the small descriptors, never the serialized program or grants.
+        #[cfg(not(target_arch = "wasm32"))]
+        if include_script && included == self.portable_selection().map(|(current, _)| current) {
+            self.native_components.get_or_init(|| components.clone());
+        }
         let entrypoint = resolve(self)?;
         let (
             entrypoint_name,
@@ -506,10 +512,16 @@ impl ExecutableUnit {
         let wire = self.component_instruction_revision();
         let revisions = self.component_revisions(wire)?;
         let selection = self.portable_selection();
-        let components = component_descriptors(
-            &self.component_payloads(selection.map(|(current, _)| current), true, wire)?,
-            &revisions,
-        )?;
+        let encoded;
+        let components = if let Some(components) = self.native_components.get() {
+            components
+        } else {
+            encoded = component_descriptors(
+                &self.component_payloads(selection.map(|(current, _)| current), true, wire)?,
+                &revisions,
+            )?;
+            &encoded
+        };
         // VM layout, registry and bytecode also own the retained interpreter
         // capture, resume locations and coverage instrumentation.
         Ok(runmat_execution::Digest::sha256(canonical_json(&(

@@ -68,6 +68,9 @@ pub struct ExecutableUnit {
     /// Contracts of a restored portable product, reproduced exactly on re-export.
     pub(super) imported_contract: Option<Rc<ImportedPortableContract>>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub(super) native_components:
+        Rc<std::cell::OnceCell<Vec<runmat_execution::ExecutableComponentDescriptor>>>,
+    #[cfg(not(target_arch = "wasm32"))]
     native_compilation_digest: Rc<std::cell::OnceCell<runmat_execution::Digest>>,
 }
 
@@ -141,6 +144,7 @@ impl ExecutableUnit {
         if current != self.compiled_current_body_ids()? {
             return Err("admitted selection differs from its original compiled bodies".into());
         }
+        self.reset_direct_code_cache();
         self.portable_selection = Some(Rc::new(PortableSelection {
             current,
             imports,
