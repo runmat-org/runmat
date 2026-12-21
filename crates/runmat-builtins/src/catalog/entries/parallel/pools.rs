@@ -3,13 +3,14 @@ use super::*;
 
 mod inference;
 
-const POOL_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const POOL_PARAMETER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "pool",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Execution pool owned by the current RunMat session.",
-}];
+};
+const POOL_OUTPUT: [BuiltinParamDescriptor; 1] = [POOL_PARAMETER];
 const GCP_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "pool",
     ty: BuiltinParamType::Any,
@@ -112,12 +113,12 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
 const COMPOSITE_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "c",
     description: "One initially unset entry per selected worker.",
-    ..POOL_OUTPUT[0]
+    ..POOL_PARAMETER
 }];
 const WORKERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "nworkers",
     description: "Positive worker count, Inf or inclusive range.",
-    ..POOL_OUTPUT[0]
+    ..POOL_PARAMETER
 };
 pub const COMPOSITE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
@@ -138,7 +139,7 @@ pub const COMPOSITE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "c = Composite(pool,nworkers)",
-            inputs: &[POOL_OUTPUT[0], WORKERS],
+            inputs: &[POOL_PARAMETER, WORKERS],
             outputs: COMPOSITE_OUTPUT,
         },
     ],
@@ -171,12 +172,12 @@ pub const POOL_CONSTANT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         inputs: &[BuiltinParamDescriptor {
             name: "X",
             description: "Data to share with workers.",
-            ..POOL_OUTPUT[0]
+            ..POOL_PARAMETER
         }],
         outputs: &[BuiltinParamDescriptor {
             name: "c",
             description: "Constant with a read-only Value property.",
-            ..POOL_OUTPUT[0]
+            ..POOL_PARAMETER
         }],
     }],
     output_mode: BuiltinOutputMode::Fixed,
