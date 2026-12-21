@@ -336,12 +336,106 @@ pub(super) fn regexp_pattern_in_context(
     publication.regexp(expression, options)?.with_owned(Ok)
 }
 
+#[runtime_builtin(
+    name = "caseInsensitivePattern",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::strings::core::pattern"
+)]
+pub(crate) async fn case_insensitive_pattern_builtin(
+    runtime: Option<RuntimeContext>,
+    pat: Value,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "caseInsensitivePattern";
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::CASE_INSENSITIVE_PATTERN_DESCRIPTOR,
+        &runmat_builtins::CASE_INSENSITIVE_PATTERN_ERROR_TOO_MANY_OUTPUTS,
+        NAME,
+    )?;
+    let publication = PatternPublication::capture(runtime.as_ref())?;
+    let operand = composition_operand(&pat, &publication, NAME)?;
+    publish_regex(&publication, |mut out| {
+        out.write_str("(?i:")
+            .map_err(|_| invalid_composition(NAME))?;
+        append_arm(&publication, &mut out, &operand, NAME)?;
+        out.write_str(")").map_err(|_| invalid_composition(NAME))
+    })?
+    .with_owned(Ok)
+}
+
+#[runtime_builtin(
+    name = "characterListPattern",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::strings::core::pattern"
+)]
+pub(crate) async fn character_list_pattern_builtin(
+    runtime: Option<RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "characterListPattern";
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::CHARACTER_LIST_PATTERN_DESCRIPTOR,
+        &runmat_builtins::CHARACTER_LIST_PATTERN_ERROR_TOO_MANY_OUTPUTS,
+        NAME,
+    )?;
+    let invalid = || invalid_composition(NAME);
+    if !(1..=2).contains(&args.len()) {
+        return Err(invalid());
+    }
+    let publication = PatternPublication::capture(runtime.as_ref())?;
+    let text = |i: usize| match composition_operand(&args[i], &publication, NAME)? {
+        Operand::Literal(value) => Ok(value),
+        _ => Err(invalid()),
+    };
+    let list = text(0)?;
+    let range = if args.len() == 2 {
+        let scalar = |s: &str| {
+            let mut chars = s.chars();
+            let ch = chars.next().ok_or_else(invalid)?;
+            if chars.next().is_some() || ch.len_utf16() != 1 {
+                return Err(invalid());
+            }
+            Ok(ch)
+        };
+        let start = scalar(list.as_str())?;
+        let end = scalar(text(1)?.as_str())?;
+        if start > end {
+            return Err(invalid());
+        }
+        Some((start, end))
+    } else {
+        None
+    };
+    publish_regex(&publication, |out| {
+        let failed = |_| invalid();
+        if let Some((start, end)) = range {
+            return write!(out, r"[\x{{{:x}}}-\x{{{:x}}}]", start as u32, end as u32)
+                .map_err(failed);
+        }
+        if list.as_str().is_empty() {
+            return out.write_str(r"[^\s\S]").map_err(failed);
+        }
+        out.write_str("[").map_err(failed)?;
+        for (i, ch) in list.as_str().chars().enumerate() {
+            if i % 4096 == 0 {
+                publication.check()?;
+            }
+            write!(out, r"\x{{{:x}}}", ch as u32).map_err(failed)?;
+        }
+        out.write_str("]").map_err(failed)
+    })?
+    .with_owned(Ok)
+}
+
 fn invalid_addition() -> crate::RuntimeError {
     invalid_composition(ADDITION)
 }
 
 fn invalid_composition(builtin: &'static str) -> crate::RuntimeError {
     let error = match builtin {
+        "characterListPattern" => runmat_builtins::CHARACTER_LIST_PATTERN_ERROR_INVALID_INPUT,
+        "caseInsensitivePattern" => runmat_builtins::CASE_INSENSITIVE_PATTERN_ERROR_INVALID_INPUT,
         ADDITION => PATTERN_PLUS_ERROR_INVALID_INPUT,
         _ => PATTERN_OR_ERROR_INVALID_INPUT,
     };

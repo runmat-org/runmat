@@ -27,6 +27,7 @@ pub mod pattern;
 pub mod regexp_pattern;
 pub mod digits_pattern;
 pub mod letters_pattern;
+pub mod whitespace_pattern;
 pub mod wildcard_pattern;
 pub mod text_boundary;
 pub mod sprintf;

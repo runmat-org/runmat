@@ -434,11 +434,31 @@ fn regexp_pattern_options_preserve_scoped_composition_and_dot_default() {
         Value::from("IgnoreCase"),
         Value::Bool(true),
     ]);
+    let list = invoke("characterListPattern", &[Value::from("]-^")]).unwrap();
+    let range = invoke(
+        "characterListPattern",
+        &[Value::from("A"), Value::from("C")],
+    )
+    .unwrap();
+    assert!(invoke(
+        "characterListPattern",
+        &[Value::from("C"), Value::from("A")]
+    )
+    .is_err());
+    let folded = invoke("caseInsensitivePattern", &[range.value().clone()]).unwrap();
+    let joined = concatenate(Some(&runtime), folded.value(), &Value::from("X")).unwrap();
     let composed = concatenate(Some(&runtime), &spaced, &Value::from("Z")).unwrap();
     for (pattern, text, expected) in [
         (&default, "a\nb", true),
         (&no_newline, "a\nb", false),
         (&spaced, "A\nB", true),
+        (list.value(), "]", true),
+        (list.value(), "-", true),
+        (list.value(), "a", false),
+        (&joined, "aX", true),
+        (&joined, "cX", true),
+        (&joined, "cx", false),
+        (&joined, "dX", false),
         (&composed, "A\nBZ", true),
         (&composed, "A\nBz", false),
     ] {

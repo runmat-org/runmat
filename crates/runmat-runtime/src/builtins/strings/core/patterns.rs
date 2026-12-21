@@ -6,6 +6,10 @@ use runmat_builtins::{
     WILDCARD_PATTERN_ERROR_ARGUMENT_COUNT, WILDCARD_PATTERN_ERROR_INVALID_COUNT,
     WILDCARD_PATTERN_ERROR_INVALID_RANGE,
 };
+use runmat_builtins::{
+    WHITESPACE_PATTERN_ERROR_ARGUMENT_COUNT, WHITESPACE_PATTERN_ERROR_INVALID_COUNT,
+    WHITESPACE_PATTERN_ERROR_INVALID_RANGE,
+};
 use runmat_value::{NumericScalar, Value};
 
 use crate::builtins::common::map_control_flow_with_builtin;
@@ -13,6 +17,11 @@ use crate::builtins::common::tensor;
 use crate::builtins::strings::core::numeric_length::nonnegative_platform_usize;
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult};
 
+const WHITESPACE_ERRORS: [BuiltinErrorDescriptor; 3] = [
+    WHITESPACE_PATTERN_ERROR_ARGUMENT_COUNT,
+    WHITESPACE_PATTERN_ERROR_INVALID_COUNT,
+    WHITESPACE_PATTERN_ERROR_INVALID_RANGE,
+];
 const LETTERS_ERRORS: [BuiltinErrorDescriptor; 3] = [
     LETTERS_PATTERN_ERROR_ARGUMENT_COUNT,
     LETTERS_PATTERN_ERROR_INVALID_COUNT,
@@ -26,6 +35,7 @@ const WILDCARD_ERRORS: [BuiltinErrorDescriptor; 3] = [
 
 #[derive(Clone, Copy)]
 pub(crate) enum BoundedPatternKind {
+    Whitespace,
     Letters,
     Wildcard,
 }
@@ -33,6 +43,7 @@ pub(crate) enum BoundedPatternKind {
 impl BoundedPatternKind {
     fn name(self) -> &'static str {
         match self {
+            Self::Whitespace => "whitespacePattern",
             Self::Letters => "lettersPattern",
             Self::Wildcard => "wildcardPattern",
         }
@@ -40,6 +51,7 @@ impl BoundedPatternKind {
 
     fn atom(self) -> &'static str {
         match self {
+            Self::Whitespace => r"\s",
             Self::Letters => r"\p{Alphabetic}",
             Self::Wildcard => ".",
         }
@@ -51,6 +63,7 @@ impl BoundedPatternKind {
 
     fn errors(self) -> &'static [BuiltinErrorDescriptor; 3] {
         match self {
+            Self::Whitespace => &WHITESPACE_ERRORS,
             Self::Letters => &LETTERS_ERRORS,
             Self::Wildcard => &WILDCARD_ERRORS,
         }
@@ -206,6 +219,17 @@ mod tests {
 
     #[test]
     fn bounded_patterns_validate_ranges_and_infinity() {
+        assert_eq!(
+            block_on(bounded_regex(
+                crate::builtins::common::test_support::builtin_arguments(vec![
+                    Value::Num(2.),
+                    Value::Num(f64::INFINITY)
+                ]),
+                BoundedPatternKind::Whitespace
+            ))
+            .unwrap(),
+            r"\s{2,}"
+        );
         assert_eq!(
             block_on(bounded_regex(
                 crate::builtins::common::test_support::builtin_arguments(Vec::new()),

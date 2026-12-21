@@ -1,4 +1,6 @@
 use crate::*;
+mod constructors;
+pub use constructors::*;
 mod addition;
 mod alternation;
 mod contract;
@@ -51,6 +53,8 @@ pub const PATTERN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 };
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PATTERN_CATALOG_ENTRY,
+    &CHARACTER_LIST_PATTERN_CATALOG_ENTRY,
+    &CASE_INSENSITIVE_PATTERN_CATALOG_ENTRY,
     &PATTERN_PLUS_CATALOG_ENTRY,
     &PATTERN_OR_CATALOG_ENTRY,
 ];

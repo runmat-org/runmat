@@ -16,6 +16,7 @@ mod isletter;
 mod isspace;
 mod isstrprop;
 mod letters_pattern;
+mod whitespace_pattern;
 mod newline;
 mod num2str;
 mod pattern;
@@ -78,6 +79,7 @@ pub use self::strncmpi::*;
 pub use self::strtok::*;
 pub use self::text_boundary::*;
 pub use self::unicode2native::*;
+pub use self::whitespace_pattern::*;
 pub use self::wildcard_pattern::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
@@ -96,6 +98,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(isspace::ENTRIES.iter().copied());
     values.extend(isstrprop::ENTRIES.iter().copied());
     values.extend(letters_pattern::ENTRIES.iter().copied());
+    values.extend(whitespace_pattern::ENTRIES.iter().copied());
     values.extend(newline::ENTRIES.iter().copied());
     values.extend(num2str::ENTRIES.iter().copied());
     values.extend(pattern::ENTRIES.iter().copied());
