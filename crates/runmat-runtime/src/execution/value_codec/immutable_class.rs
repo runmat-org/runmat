@@ -50,9 +50,6 @@ impl GraphValueClass {
             })
     }
     pub(super) fn for_wire(identity: &str, version: u32) -> Result<Self, ValueCodecError> {
-        crate::parallel::queue::register();
-        crate::builtins::math::optim::integer_constraint::ensure_registered();
-        crate::builtins::parallel::pool::ensure_constant_registered();
         let class = if let Some(schema) = schema_for_type_identity(identity)? {
             runmat_types::ClassIdentity::new(schema.class_name())
         } else {
@@ -289,6 +286,11 @@ pub(super) fn schema_for_class(
 pub(super) fn schema_for_type_identity(
     type_identity: &str,
 ) -> Result<Option<RegisteredImmutableValueClass>, ValueCodecError> {
+    // Both inline captures and graph values can arrive in a fresh process
+    // before any local constructor has installed its portable schema.
+    crate::parallel::queue::register();
+    crate::builtins::math::optim::integer_constraint::ensure_registered();
+    crate::builtins::parallel::pool::ensure_constant_registered();
     registry()
         .read()
         .map_err(|_| ValueCodecError::invalid("$registry", "value-class registry is poisoned"))

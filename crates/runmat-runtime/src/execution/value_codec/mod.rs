@@ -1201,6 +1201,23 @@ mod tests {
             value: ValuePayload::Inline(Box::new(InlineValue::String("decoded".into()))),
         };
 
+        let constant = payload(
+            "runmat.parallel.pool.constant",
+            1,
+            vec![RegisteredField {
+                name: "Value".into(),
+                value: id().value,
+            }],
+        );
+        let Value::Object(object) = decode_inline_value(&constant).unwrap() else {
+            panic!("expected a constant");
+        };
+        assert!(object.is_class(runmat_types::standard::POOL_CONSTANT));
+        assert_eq!(
+            object.properties().get("Value"),
+            Some(&Value::String("decoded".into()))
+        );
+
         assert!(
             decode_inline_value(&payload("runmat.test.unknown", 1, vec![id()]))
                 .unwrap_err()
