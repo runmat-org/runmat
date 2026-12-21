@@ -4762,6 +4762,20 @@ fn spmd_analysis_records_admission_captures_outputs_and_legality() {
     ));
     store.parallel.validate().expect("valid SPMD manifest");
 
+    for (assignment, count) in [
+        ("v = 1;", 0),
+        ("if spmdIndex() == 1; v = 1; else; v = 2; end;", 0),
+        ("if spmdIndex() == 1; v = 1; end;", 1),
+        ("v = v + 1;", 1),
+    ] {
+        let source = format!("v = 3; spmd (2); {assignment} y = v; end;");
+        let facts = analyze_assembly(&lower_mir(&source));
+        let region = &facts.parallel.spmd_regions[0];
+        assert_eq!(region.captures.len(), count, "{source}");
+        assert_eq!(region.outputs.len(), 2, "{source}");
+        facts.parallel.validate().unwrap();
+    }
+
     let nested = analyze_assembly(&lower_mir("spmd (2); spmd (2); x = 1; end; end;"));
     assert!(nested
         .diagnostics

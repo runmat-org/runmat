@@ -79,8 +79,10 @@ pub(super) fn classify_body(
             block: header_block.id,
             position: header_position,
         };
-        let captures = access
-            .reads
+        // A name read only after a definite write belongs to this gang.
+        // Capturing it could import a stale Composite from a retired pool.
+        let inputs = super::super::regions::region_inputs(body, &blocks, *body_block);
+        let captures = inputs
             .iter()
             .copied()
             .filter_map(|local| {
@@ -105,7 +107,7 @@ pub(super) fn classify_body(
             .filter_map(|local| {
                 variables.contract(
                     local,
-                    access.reads.contains(&local),
+                    inputs.contains(&local),
                     true,
                     ParallelVariableRole::Private,
                 )

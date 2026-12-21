@@ -18,12 +18,51 @@ pub(crate) fn analyze_liveness(body: &MirBody) -> BodyLiveness {
         .enumerate()
         .map(|(index, block)| (block.id, index))
         .collect::<BTreeMap<_, _>>();
+    let live_in = block_inputs(body, &block_index);
+    let mut before = BTreeMap::new();
+    let mut after = BTreeMap::new();
+    for block in &body.blocks {
+        let mut live = live_before_terminator(block, &block_index, &live_in);
+        for (position, statement) in block.statements.iter().enumerate().rev() {
+            after.insert((block.id, position), live.clone());
+            let (uses, defs) = statement_uses_defs(statement);
+            live = transfer_backwards(&live, &uses, &defs);
+            before.insert((block.id, position), live.clone());
+        }
+    }
+    BodyLiveness { before, after }
+}
+
+/// Inputs needed before the first instruction in a region. Edges leaving
+/// it cannot introduce uses from the caller or a later parallel region.
+pub(crate) fn region_inputs(
+    body: &MirBody,
+    blocks: &BTreeSet<BasicBlockId>,
+    entry: BasicBlockId,
+) -> Locals {
+    let index = body
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| blocks.contains(&block.id))
+        .map(|(i, block)| (block.id, i))
+        .collect::<BTreeMap<_, _>>();
+    let Some(&entry) = index.get(&entry) else {
+        return Locals::new();
+    };
+    block_inputs(body, &index).swap_remove(entry)
+}
+
+fn block_inputs(body: &MirBody, block_index: &BTreeMap<BasicBlockId, usize>) -> Vec<Locals> {
     let mut live_in = vec![Locals::new(); body.blocks.len()];
 
     loop {
         let mut changed = false;
         for (index, block) in body.blocks.iter().enumerate().rev() {
-            let mut next_in = live_before_terminator(block, &block_index, &live_in);
+            if block_index.len() != body.blocks.len() && !block_index.contains_key(&block.id) {
+                continue;
+            }
+            let mut next_in = live_before_terminator(block, block_index, &live_in);
             for statement in block.statements.iter().rev() {
                 let (uses, defs) = statement_uses_defs(statement);
                 next_in = transfer_backwards(&next_in, &uses, &defs);
@@ -38,18 +77,7 @@ pub(crate) fn analyze_liveness(body: &MirBody) -> BodyLiveness {
         }
     }
 
-    let mut before = BTreeMap::new();
-    let mut after = BTreeMap::new();
-    for block in &body.blocks {
-        let mut live = live_before_terminator(block, &block_index, &live_in);
-        for (position, statement) in block.statements.iter().enumerate().rev() {
-            after.insert((block.id, position), live.clone());
-            let (uses, defs) = statement_uses_defs(statement);
-            live = transfer_backwards(&live, &uses, &defs);
-            before.insert((block.id, position), live.clone());
-        }
-    }
-    BodyLiveness { before, after }
+    live_in
 }
 
 fn live_before_terminator(
