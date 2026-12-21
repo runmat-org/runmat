@@ -124,6 +124,9 @@ pub(super) async fn datetime_write_step(
     step: crate::object::indexing::ObjectSubscript,
     rhs: Value,
 ) -> crate::BuiltinResult<RootedValue> {
+    if step.kind() == crate::object::indexing::ObjectIndexKind::Paren {
+        return datetime_assign(runtime, obj, step, rhs).await;
+    }
     let payload = step.selector_value()?;
     let Value::Object(mut object) = obj else {
         return Err(datetime_error(
@@ -167,7 +170,7 @@ pub(super) async fn datetime_write_step(
             }
         }
         _ => Err(datetime_error(
-            "datetime.subsasgn: only member assignment is supported",
+            "datetime.subsasgn: brace assignment is not supported",
         )),
     }?;
     RootedValue::in_optional_context(value, runtime)

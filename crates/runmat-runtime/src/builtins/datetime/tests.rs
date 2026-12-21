@@ -1901,6 +1901,22 @@ fn datetime_supports_indexing_and_comparison() {
     let months = Value::Tensor(Tensor::new(vec![1.0, 6.0], vec![1, 2]).unwrap());
     let days = Value::Tensor(Tensor::new(vec![15.0, 20.0], vec![1, 2]).unwrap());
     let value = run_datetime(vec![years, months, days]);
+    let fourth = Value::Cell(runmat_value::CellArray::new(vec![Value::Num(4.)], 1, 1).unwrap());
+    let date = run_datetime(vec![Value::Num(2024.), Value::Num(2.), Value::Num(29.)]);
+    let grown =
+        futures::executor::block_on(datetime_subsasgn(value.clone(), "()".into(), fourth, date))
+            .unwrap();
+    grown.with_owned(|result| {
+        let Value::Object(object) = result else {
+            panic!("expected datetime")
+        };
+        let serials = serial_tensor_for_object(&object).unwrap();
+        assert_eq!(serials.shape(), [1, 4]);
+        let days = serials.materialize_f64();
+        assert_eq!(days[0], serial_for_date(2024, 1, 15));
+        assert!(days[2].is_nan());
+        assert_eq!(days[3], serial_for_date(2024, 2, 29));
+    });
     let payload = Value::Cell(runmat_value::CellArray::new(vec![Value::Num(2.0)], 1, 1).unwrap());
     let indexed =
         futures::executor::block_on(datetime_subsref(value.clone(), "()".to_string(), payload))

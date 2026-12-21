@@ -357,6 +357,28 @@ pub(super) async fn duration_write_step(
     step: crate::object::indexing::ObjectSubscript,
     rhs: Value,
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if step.kind() == crate::object::indexing::ObjectIndexKind::Paren {
+        use crate::builtins::common::tensor;
+        let base = duration_tensor_from_duration_value(&obj)?;
+        let Value::Object(ref object) = obj else {
+            return Err(duration_error(
+                DurationErrorKind::InvalidArgument,
+                "Expected a duration array",
+            ));
+        };
+        let replacement = match &rhs {
+            Value::Tensor(t) if tensor::tensor_element_len(t) == 0 => None,
+            _ => Some(duration_tensor_from_duration_value(&rhs)?),
+        };
+        let days =
+            tensor::assign_temporal_values(runtime, step, &base, replacement.as_ref()).await?;
+        return crate::execution::RootedValue::new(duration_object_from_days_tensor(
+            runtime,
+            days,
+            format_for_object(object)?,
+        )?)
+        .map_err(|e| e.into_runtime_error());
+    }
     let payload = step.selector_value()?;
     let Value::Object(mut object) = obj else {
         return Err(duration_error(
@@ -403,7 +425,7 @@ pub(super) async fn duration_write_step(
         }
         _ => Err(duration_error(
             DurationErrorKind::InvalidIndex,
-            "duration.subsasgn: only member assignment is supported",
+            "duration.subsasgn: brace assignment is not supported",
         )),
     }?;
     crate::execution::RootedValue::in_optional_context(value, runtime)

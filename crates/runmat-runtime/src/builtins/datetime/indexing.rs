@@ -1,6 +1,80 @@
 use super::*;
 use crate::execution::RootedValue;
 
+pub(super) async fn datetime_assign(
+    runtime: Option<&crate::context::RuntimeContext>,
+    obj: Value,
+    step: crate::object::indexing::ObjectSubscript,
+    rhs: Value,
+) -> BuiltinResult<RootedValue> {
+    use runmat_value::zoned_datetime::ZonedArray;
+    let Value::Object(object) = obj else {
+        return Err(datetime_error("Expected a datetime array"));
+    };
+    let format = format_for_object(&object)?;
+    let replacement = match &rhs {
+        Value::Tensor(t) if tensor::tensor_element_len(t) == 0 => None,
+        Value::Object(o) if o.is_class(DATETIME_CLASS) => Some(o),
+        _ => return Err(datetime_error("Expected a datetime value or []")),
+    };
+    let src = replacement
+        .map(ZonedArray::from_object)
+        .transpose()
+        .map_err(datetime_error)?
+        .flatten();
+    let result = if let Some(base) = ZonedArray::from_object(&object).map_err(datetime_error)? {
+        let missing = if src.is_none() {
+            replacement.map(serial_tensor_for_object).transpose()?
+        } else {
+            None
+        };
+        if missing
+            .as_ref()
+            .is_some_and(|t| tensor::tensor_values_f64_cow(t).iter().any(|v| !v.is_nan()))
+        {
+            return Err(datetime_error(
+                "Cannot combine zoned and unzoned datetime values",
+            ));
+        }
+        let shape = src
+            .map(|z| z.shape())
+            .or_else(|| missing.as_ref().map(|t| t.shape()));
+        let positions =
+            tensor::temporal_assignment_positions(runtime, step, base.shape(), shape).await?;
+        let mut instants =
+            tensor::allocate_values(tensor::tensor_element_len(&positions), |_| None)?;
+        for (i, instant) in instants.iter_mut().enumerate() {
+            let pos = tensor::tensor_value_f64(&positions, i);
+            if pos > 0. {
+                *instant = base.at(pos as usize - 1).map_err(datetime_error)?;
+            } else if pos < 0. {
+                if let Some(z) = src {
+                    *instant = z.at((-pos) as usize - 1).map_err(datetime_error)?;
+                }
+            }
+        }
+        datetime_object_from_zoned_instants_shaped(
+            runtime,
+            base.zone(),
+            positions.shape(),
+            &format,
+            &instants,
+        )
+        .await?
+    } else {
+        if src.is_some() {
+            return Err(datetime_error(
+                "Cannot combine zoned and unzoned datetime values",
+            ));
+        }
+        let base = serial_tensor_for_object(&object)?;
+        let values = replacement.map(serial_tensor_for_object).transpose()?;
+        let serials = tensor::assign_temporal_values(runtime, step, &base, values.as_ref()).await?;
+        datetime_object_from_serial_tensor(runtime, serials, format)?
+    };
+    RootedValue::new(result).map_err(|e| e.into_runtime_error())
+}
+
 pub(super) async fn datetime_indexing(
     runtime: Option<&crate::context::RuntimeContext>,
     obj: Value,

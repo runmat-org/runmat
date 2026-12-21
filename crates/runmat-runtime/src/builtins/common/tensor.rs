@@ -12,6 +12,73 @@ use runmat_value::{
 use crate::dispatcher::gather_if_needed_async;
 use crate::RuntimeError;
 
+/// Apply ordinary assignment rules to element positions. Positive positions
+/// refer to the receiver, negative ones to the replacement. Newly allocated
+/// slots are zero, so callers can fill gaps with the class's missing value.
+pub(crate) async fn temporal_assignment_positions(
+    runtime: Option<&crate::context::RuntimeContext>,
+    step: crate::object::indexing::ObjectSubscript,
+    shape: &[usize],
+    replacement: Option<&[usize]>,
+) -> crate::BuiltinResult<Tensor> {
+    use crate::indexing::{plan, selectors, value};
+    use runmat_types::PlaceMutationKind;
+    let invalid = |message: &str| crate::build_runtime_error(message.to_owned()).build();
+    let crate::object::indexing::ObjectIndexSelector::IndexValues { components } = step.selector()
+    else {
+        return Err(invalid("Invalid assignment subscript"));
+    };
+    if components.is_empty() {
+        return Err(invalid("An assignment requires a subscript"));
+    }
+    let selectors =
+        selectors::build_component_selectors_with_context(runtime, components, shape, true).await?;
+    let plan = match runtime {
+        Some(ctx) => {
+            plan::build_assignment_plan_in_context(ctx, &selectors, components.len(), shape)?
+        }
+        None => plan::build_assignment_plan(&selectors, components.len(), shape)?,
+    };
+    let positions = |dims: &[usize], sign: f64| {
+        let values = allocate_values(checked_element_count(dims)?, |i| sign * ((i + 1) as f64))?;
+        Tensor::new(values, dims.to_vec())
+            .map(Value::Tensor)
+            .map_err(|e| invalid(&e.to_string()))
+    };
+    let (rhs, kind) = match replacement {
+        Some(dims) => (positions(dims, -1.)?, PlaceMutationKind::IndexedAssign),
+        None => (positions(&[0, 0], 1.)?, PlaceMutationKind::Delete),
+    };
+    let result = value::mutate_with_plan(runtime, positions(shape, 1.)?, &plan, rhs, kind).await?;
+    value_into_tensor_for("subsasgn", result).map_err(|e| invalid(&e))
+}
+
+pub(crate) async fn assign_temporal_values(
+    runtime: Option<&crate::context::RuntimeContext>,
+    step: crate::object::indexing::ObjectSubscript,
+    base: &Tensor,
+    replacement: Option<&Tensor>,
+) -> crate::BuiltinResult<Tensor> {
+    let positions =
+        temporal_assignment_positions(runtime, step, base.shape(), replacement.map(|t| t.shape()))
+            .await?;
+    let values = allocate_values(tensor_element_len(&positions), |i| {
+        let pos = tensor_value_f64(&positions, i);
+        if pos > 0. {
+            tensor_value_f64(base, pos as usize - 1)
+        } else if pos < 0. {
+            tensor_value_f64(
+                replacement.expect("negative positions require a replacement"),
+                (-pos) as usize - 1,
+            )
+        } else {
+            f64::NAN
+        }
+    })?;
+    Tensor::new(values, positions.shape().to_vec())
+        .map_err(|e| crate::build_runtime_error(e.to_string()).build())
+}
+
 /// For validated shapes. Constructors must check user-provided dimensions first.
 pub fn element_count(shape: &[usize]) -> usize {
     checked_element_count(shape).expect("validated tensor dimensions")
