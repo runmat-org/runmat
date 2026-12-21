@@ -30,6 +30,7 @@ pub fn ensure_table_class_registered() {
         register_plain_object_class(CATEGORICAL_CLASS, &["Codes", "Categories", "Ordinal"]);
         register_nominal_class();
         register_dictionary_class();
+        register_plain_object_class(super::WITHTOL_CLASS, &["Times", "Tolerance"]);
         register_plain_object_class(TIMERANGE_CLASS, &["Start", "End", "Inclusivity"]);
         register_plain_object_class(VARTYPE_CLASS, &["Type"]);
         register_plain_object_class(ROWFILTER_CLASS, &["Variables", "Predicate"]);

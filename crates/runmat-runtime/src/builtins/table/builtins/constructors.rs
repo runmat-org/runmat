@@ -207,6 +207,42 @@ fn table_size_float(value: f64) -> BuiltinResult<usize> {
 }
 
 #[runtime_builtin(
+    name = "withtol",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn withtol_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    times: Value,
+    tolerance: Value,
+) -> BuiltinResult<Value> {
+    ensure_table_class_registered();
+    let times = match times {
+        Value::Cell(_) | Value::CharArray(_) | Value::String(_) | Value::StringArray(_) => {
+            super::datastores::call(runtime.as_ref(), "datetime", &[times]).await?
+        }
+        Value::Object(ref o)
+            if o.is_class(runmat_types::standard::DATETIME)
+                || o.is_class(runmat_types::standard::DURATION) =>
+        {
+            times
+        }
+        _ => {
+            return Err(invalid_argument(
+                "withtol: expected datetime or duration values or date text",
+            ))
+        }
+    };
+    super::super::object::tolerance_days(&tolerance)?;
+    construct_descriptor_object(
+        runtime.as_ref(),
+        WITHTOL_CLASS,
+        &[("Times", times), ("Tolerance", tolerance)],
+    )
+}
+
+#[runtime_builtin(
     name = "timerange",
     context = true,
     binding_variant = "default",

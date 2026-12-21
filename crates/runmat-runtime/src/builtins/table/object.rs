@@ -1,7 +1,9 @@
 use super::*;
 
 mod analytics;
-pub(in crate::builtins::table) use analytics::{GroupAtom, cell_group_atom, group_atom_is_missing, group_atom_label};
+pub(in crate::builtins::table) use analytics::{
+    cell_group_atom, group_atom_is_missing, group_atom_label, GroupAtom,
+};
 mod clip;
 pub(super) mod custom;
 mod indexing;
@@ -42,6 +44,7 @@ pub(crate) use rows::{select_rows, select_rows_in_context, selected_row_names, v
 pub(super) use selectors::one_based_to_zero;
 pub(crate) use selectors::parse_data_variable_selector;
 pub(crate) use selectors::parse_variable_selector_for_object;
+pub(in crate::builtins::table) use selectors::tolerance_days;
 pub(in crate::builtins::table) use selectors::{
     borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
 };

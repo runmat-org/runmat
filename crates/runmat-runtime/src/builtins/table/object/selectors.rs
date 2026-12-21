@@ -303,6 +303,9 @@ pub(in crate::builtins::table) fn parse_row_selector_for_object(
         return Ok((0..height).collect());
     };
     if let Value::Object(selector_object) = selector {
+        if selector_object.is_class(WITHTOL_CLASS) {
+            return within_tolerance(runtime, selector_object, object);
+        }
         if selector_object.is_class(TIMERANGE_CLASS) {
             return parse_timerange_selector(selector_object, object);
         }
@@ -348,6 +351,69 @@ fn parse_row_name_selector(
         rows.push(idx);
     }
     Ok(Some(rows))
+}
+
+pub(in crate::builtins::table) fn tolerance_days(value: &Value) -> BuiltinResult<f64> {
+    let values = crate::builtins::duration::duration_tensor_from_duration_value(value)?;
+    match tensor_utils::tensor_values_f64_cow(&values).as_ref() {
+        [tol] if tol.is_finite() && *tol >= 0. => Ok(*tol),
+        _ => Err(invalid_argument(
+            "withtol: expected a finite nonnegative scalar duration",
+        )),
+    }
+}
+
+// Find the union of closed time windows. A row that matches several windows
+// occurs only once. Iterate in timetable order, even for unsorted row times.
+fn within_tolerance(
+    runtime: Option<&RuntimeContext>,
+    selector: &ObjectInstance,
+    object: &ObjectInstance,
+) -> BuiltinResult<Vec<usize>> {
+    if !object.is_class(TIMETABLE_CLASS) {
+        return Err(invalid_index("withtol requires a timetable"));
+    }
+    let row_times =
+        timetable_row_times(object)?.ok_or_else(|| invalid_index("withtol requires row times"))?;
+    let field = |key: &str| {
+        selector
+            .property(key)
+            .ok_or_else(|| invalid_index("invalid withtol subscript"))
+    };
+    let tol = tolerance_days(field("Tolerance")?)?;
+    let times = field("Times")?;
+    let kind = row_time_kind(times)?;
+    if kind == RowTimeKind::Numeric || kind != row_time_kind(&row_times)? {
+        return Err(invalid_index(
+            "withtol: query and timetable times must have the same type",
+        ));
+    }
+    if kind == RowTimeKind::Datetime {
+        use crate::builtins::datetime::is_zoned_datetime;
+        if is_zoned_datetime(times)? != is_zoned_datetime(&row_times)? {
+            return Err(invalid_index("withtol: cannot mix zoned and unzoned dates"));
+        }
+    }
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "withtol",
+        "row-time selection requires host storage",
+    )?;
+    let mut centers = selector_numeric_values(times)?;
+    centers.retain(|x| x.is_finite());
+    centers.sort_unstable_by(f64::total_cmp);
+    let rows = selector_numeric_values(&row_times)?;
+    Ok(rows
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            if !t.is_finite() {
+                return None;
+            }
+            let first = centers.partition_point(|x| *x + tol < t);
+            centers.get(first).filter(|&&x| x - tol <= t).map(|_| i)
+        })
+        .collect())
 }
 
 fn parse_row_time_selector(selector: &Value, object: &ObjectInstance) -> BuiltinResult<Vec<usize>> {

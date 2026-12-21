@@ -10,6 +10,7 @@ mod text_datastore;
 pub use text_datastore::*;
 mod rowfilter;
 mod timerange;
+mod withtol;
 mod uitable;
 mod vartype;
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub use vartype::*;
 
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &TIMERANGE_ENTRY,
+    &withtol::ENTRY,
     &VARTYPE_ENTRY,
     &ROWFILTER_ENTRY,
     &rowfilter::ROWFILTER_METHODS[0],

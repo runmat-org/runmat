@@ -26,6 +26,8 @@ pub(in crate::builtins::table) const NOMINAL_CLASS: runmat_types::StaticClassIde
     runmat_types::standard::NOMINAL;
 pub(in crate::builtins::table) const DICTIONARY_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::DICTIONARY;
+pub(in crate::builtins::table) const WITHTOL_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("withtol");
 pub(in crate::builtins::table) const TIMERANGE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("timerange");
 pub(in crate::builtins::table) const VARTYPE_CLASS: runmat_types::StaticClassIdentity =
