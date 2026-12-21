@@ -222,6 +222,8 @@ pub(crate) mod stairs;
 pub(crate) mod stem;
 #[path = "ops/subplot.rs"]
 pub(crate) mod subplot;
+#[path = "ops/getframe.rs"]
+pub(crate) mod getframe;
 #[path = "ops/tiles.rs"]
 pub(crate) mod tiles;
 #[path = "ops/subtitle.rs"]

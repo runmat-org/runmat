@@ -33,6 +33,15 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             StorageFact::Opaque,
         )],
         "nexttile" => vec![default_double_scalar()],
+        "getframe" => {
+            let fields = ["cdata", "colormap"]
+                .into_iter()
+                .map(|name| (name.into(), ValueFact::unknown(DynamicReason::RuntimeValue)))
+                .collect();
+            vec![ValueFact::scalar(ValueKindFact::Struct(
+                StructFact::scalar(fields, true),
+            ))]
+        }
         _ => vec![],
     };
     finish_fixed_outputs(entry, request, outputs, errors)
@@ -121,3 +130,66 @@ layout!(
     ],
     []
 );
+
+pub const GETFRAME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "getframe" },
+    descriptor: &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "frame = getframe(target,rect)",
+            inputs: &[
+                param(
+                    "target",
+                    "Axes or figure. Defaults to the current axes.",
+                    Optional,
+                ),
+                param(
+                    "rect",
+                    "Pixel rectangle relative to the lower left of the target.",
+                    Optional,
+                ),
+            ],
+            outputs: &[param("frame", "RGB pixels and empty colormap.", Required)],
+        }],
+        errors: &[
+            BuiltinErrorDescriptor {
+                code: "RM.GETFRAME.INPUT",
+                identifier: Some("RunMat:getframe:InvalidInput"),
+                when: "The target or pixel rectangle is invalid.",
+                message: "Invalid frame capture.",
+            },
+            BuiltinErrorDescriptor {
+                code: "RM.GETFRAME.OUTPUTS",
+                identifier: Some("RunMat:graphics:TooManyOutputs"),
+                when: "More than one output is requested.",
+                message: "Too many output arguments",
+            },
+        ],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::Public,
+    },
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("getframe"),
+        summary: "Capture a figure or axes as RGB pixels.",
+        description: concat!(
+    "Capture the current axes with getframe() or pass a figure handle for the entire figure. ",
+    "Use [left bottom width height] in logical pixels to crop inside the figure. ",
+    "The frame contains a uint8 cdata array and an empty colormap."
+),
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    contract: BuiltinContractDeclaration {
+        semantic_kind: BuiltinSemanticKind::General,
+        effects: &[
+            EffectKind::EnvironmentRead,
+            EffectKind::UserInterface,
+            EffectKind::HostCallback,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+        capabilities: &[CapabilityRequirement::UserInterface],
+        ..EXPORTGRAPHICS_CATALOG_ENTRY.contract
+    },
+    ..EXPORTGRAPHICS_CATALOG_ENTRY
+};

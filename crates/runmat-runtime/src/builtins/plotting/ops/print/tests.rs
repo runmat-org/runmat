@@ -122,6 +122,22 @@ fn print_adds_png_extension_and_writes_png() {
     ]))
     .expect("plot");
 
+    let args = crate::builtins::common::test_support::builtin_arguments(vec![
+        Value::Num(current_figure_handle().as_u32() as f64),
+        Value::Tensor(tensor(&[0., 0., 7., 4.])),
+    ]);
+    let Value::Struct(frame) = block_on(crate::builtins::plotting::getframe::getframe_builtin(
+        None,
+        Some(1),
+        args,
+    ))
+    .unwrap() else {
+        panic!("expected a frame")
+    };
+    let Some(Value::Tensor(pixels)) = frame.fields.get("cdata") else {
+        panic!("missing frame pixels")
+    };
+    assert_eq!(pixels.shape(), &[4, 7, 3]);
     let stem = unique_temp_path("basic");
     let output = stem.with_extension("png");
     let _ = std::fs::remove_file(&output);
