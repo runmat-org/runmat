@@ -752,6 +752,21 @@ mod parallel_stream_tests {
             generate_uniform(2, "test").unwrap()
         };
         assert_eq!(first_parent, second_parent);
+        // Two fresh invocations on one slot must advance the same stream
+        // without disturbing either invoking session's own random state.
+        let mut slot = crate::context::WorkerRandomStreams::new(41);
+        let mut draws = Vec::new();
+        for ctx in [&first, &second] {
+            let _scope = ctx.enter();
+            let saved = snapshot().unwrap();
+            slot.swap_with(ctx);
+            draws.extend(generate_uniform(1, "test").unwrap());
+            slot.swap_with(ctx);
+            assert_eq!(snapshot().unwrap(), saved);
+        }
+        let _scope = first.enter();
+        set_seed(41).unwrap();
+        assert_eq!(draws, generate_uniform(2, "test").unwrap());
     }
 
     #[test]

@@ -389,6 +389,7 @@ async fn execute_foreign_host_route(route: ForeignHostRoute<'_>) -> ProgramExecu
     } else {
         runtime
     };
+    let _streams = crate::driver::threads::enter_streams(&runtime);
     let driver = session.local_task_driver();
     let _attachments = attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
     let graph_request = matches!(&request, HostUnitRequest::Graph(_));

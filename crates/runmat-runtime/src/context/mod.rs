@@ -216,6 +216,7 @@ pub use acceleration_policy::{
     current_acceleration_policy, RuntimeAccelerationPolicy, RuntimeProviderPreference,
 };
 mod selected_random;
+pub use selected_random::WorkerRandomStreams;
 pub(crate) mod selected_file_input;
 mod user_path;
 pub(crate) use portable_host::{accepts_queued_interaction, check_active_host};

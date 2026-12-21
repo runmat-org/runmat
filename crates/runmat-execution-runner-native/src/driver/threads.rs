@@ -30,6 +30,29 @@ type Output = (
 type ResultOf<T> = Result<T, TransferFailure>;
 type Work = Box<dyn FnOnce() + Send>;
 
+use runmat_runtime::context::{RuntimeContext, WorkerRandomStreams};
+
+thread_local! {
+    // Only a scheduled pool slot installs streams. Ordinary process workers
+    // and scheduler threads keep the session's own stream state.
+    static STREAMS: std::cell::RefCell<Option<WorkerRandomStreams>> = const {std::cell::RefCell::new(None)};
+}
+#[must_use]
+pub(crate) struct StreamGuard(RuntimeContext, Option<WorkerRandomStreams>);
+impl Drop for StreamGuard {
+    fn drop(&mut self) {
+        if let Some(mut streams) = self.1.take() {
+            streams.swap_with(&self.0);
+            STREAMS.with(|slot| *slot.borrow_mut() = Some(streams));
+        }
+    }
+}
+pub(crate) fn enter_streams(runtime: &RuntimeContext) -> Option<StreamGuard> {
+    let mut streams = STREAMS.with(|slot| slot.borrow_mut().take())?;
+    streams.swap_with(runtime);
+    Some(StreamGuard(runtime.clone(), Some(streams)))
+}
+
 struct Worker {
     send: mpsc::Sender<Work>,
     join: thread::JoinHandle<()>,
@@ -72,6 +95,10 @@ impl Workers {
                         .name(format!("runmat-pool-{id:?}"))
                         .stack_size(16 * 1024 * 1024)
                         .spawn(move || {
+                            let seed = u32::from_le_bytes(id.bytes()[..4].try_into().unwrap());
+                            STREAMS.with(|slot| {
+                                *slot.borrow_mut() = Some(WorkerRandomStreams::new(seed))
+                            });
                             while let Ok(job) = runmat_gc::gc_safe_region(|| recv.recv()) {
                                 if quarantined.load(Ordering::Acquire) {
                                     break;

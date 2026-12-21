@@ -33,3 +33,35 @@ impl super::RuntimeContext {
         Ok(())
     }
 }
+
+use crate::builtins::common::random::{gpu::GpuRandomStream, RandomState, RngSnapshot, RuntimeRng};
+
+/// Only the stream state outlives a local worker invocation. Parallel loops
+/// still install their iteration-specific streams above this parent state.
+pub struct WorkerRandomStreams {
+    language: RuntimeRng,
+    gpu: GpuRandomStream,
+}
+impl WorkerRandomStreams {
+    pub fn new(seed: u32) -> Self {
+        let seed = u64::from(seed);
+        let mut gpu = GpuRandomStream::new();
+        gpu.replace(crate::builtins::common::random::gpu::GpuRandomSnapshot {
+            seed,
+            ..Default::default()
+        });
+        Self {
+            language: RngSnapshot::new(RandomState::seeded(seed), Some(seed)).into(),
+            gpu,
+        }
+    }
+
+    /// Exchange at host boundaries only, outside the execution of user code.
+    pub fn swap_with(&mut self, runtime: &super::RuntimeContext) {
+        let state = runtime.state();
+        let mut language = state.random.borrow_mut();
+        let mut gpu = state.gpu_random.borrow_mut();
+        std::mem::swap(&mut self.language, &mut *language);
+        std::mem::swap(&mut self.gpu, &mut *gpu);
+    }
+}
