@@ -180,6 +180,8 @@ fn strict_mode_keeps_expressions() {
 
 #[test]
 fn documented_commands_from_the_brief() {
+    assert_command("format +", "format", &["+"]);
+    assert!(command("format + x").is_none());
     assert_command("format long g", "format", &["longg"]);
     assert_command("format short eng", "format", &["shorteng"]);
     assert_command("hold on", "hold", &["on"]);

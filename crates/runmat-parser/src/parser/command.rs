@@ -332,7 +332,7 @@ const COMMAND_VERBS: &[CommandVerb] = &[
         arg_kind: CommandArgKind::Keyword {
             allowed: &[
                 "short", "long", "shortE", "longE", "shortG", "longG", "shortEng", "longEng",
-                "bank", "rat", "rational", "hex", "compact", "loose",
+                "bank", "+", "rat", "rational", "hex", "compact", "loose",
             ],
             optional: true,
         },
@@ -522,6 +522,13 @@ impl Parser {
                     let span = self.span_from(token.position, token.end);
                     args.push(Expr::Number(token.lexeme, span));
                 }
+                Some(Token::Plus) if verb.eq_ignore_ascii_case("format") => {
+                    let token = self.next().unwrap();
+                    args.push(Expr::String(
+                        quote_command_string("+"),
+                        self.span_from(token.position, token.end),
+                    ));
+                }
                 Some(Token::Str) => {
                     let token = self.next().unwrap();
                     let span = self.span_from(token.position, token.end);
@@ -583,6 +590,18 @@ impl Parser {
                     *offset += 1;
                     self.skip_dotted_word_suffix(verb, offset);
                 }
+                true
+            }
+            // Only a standalone sign selects the display mode. Leave
+            // expressions like "format + x" to the arithmetic parser.
+            Some(Token::Plus)
+                if verb.eq_ignore_ascii_case("format")
+                    && matches!(
+                        self.peek_token_at(*offset + 1),
+                        None | Some(Token::Semicolon | Token::Comma | Token::Newline)
+                    ) =>
+            {
+                *offset += 1;
                 true
             }
             Some(Token::Integer | Token::Float | Token::Str | Token::End) => {
