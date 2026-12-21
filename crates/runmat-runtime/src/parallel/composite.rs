@@ -112,7 +112,7 @@ pub(crate) async fn create(
     }
     let mut args = arguments.iter().peekable();
     let pool = if let Some(Value::Pool(handle)) = args.peek() {
-        let p = (*handle).clone();
+        let p = handle.handle.clone();
         args.next();
         Some(p)
     } else {

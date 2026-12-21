@@ -1610,7 +1610,7 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
     let exception_report = super::report::prepare_report(&runtime, exception).unwrap();
     let request = runmat_execution::PoolRequest::automatic();
     let pool = runtime.execution().ensure_pool(request.clone()).unwrap();
-    let pool_value = Value::Pool(pool.handle.clone());
+    let pool_value = Value::Pool(pool.clone().into());
     let mut pool_lines = vec!["parallel.Pool with supported properties:".to_string()];
     for (property, expected) in [
         ("Connected", Value::Bool(true)),

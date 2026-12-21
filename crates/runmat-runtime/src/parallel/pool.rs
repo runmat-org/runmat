@@ -44,7 +44,7 @@ pub async fn ensure(
             .map_err(|error| execution_error("parpool", error))?
             .await
             .map_err(|error| execution_error("parpool", error))?;
-        return Ok(Value::Pool(snapshot.handle));
+        return Ok(Value::Pool(snapshot.into()));
     }
     let previous = context
         .execution()
@@ -63,7 +63,7 @@ pub async fn ensure(
     if let Some(previous) = previous.filter(|previous| previous.handle != snapshot.handle) {
         crate::parallel::lease::retire_pool(context, &previous.handle)?;
     }
-    Ok(Value::Pool(snapshot.handle))
+    Ok(Value::Pool(snapshot.into()))
 }
 
 fn is_attached_files(value: &Value) -> bool {
@@ -113,7 +113,7 @@ pub fn current(
             .map_err(|error| execution_error("gcp", error))?
     };
     Ok(snapshot
-        .map(|snapshot| Value::Pool(snapshot.handle))
+        .map(|snapshot| Value::Pool(snapshot.into()))
         .unwrap_or_else(empty_double))
 }
 

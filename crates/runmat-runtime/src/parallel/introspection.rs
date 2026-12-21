@@ -68,7 +68,7 @@ pub fn load_member(
         Value::Pool(handle) => Some(
             context
                 .execution()
-                .inspect_pool(handle)
+                .inspect_pool(&handle.handle)
                 .map_err(|error| service_error("pool", error))
                 .and_then(|snapshot| pool_property(snapshot, property)),
         ),

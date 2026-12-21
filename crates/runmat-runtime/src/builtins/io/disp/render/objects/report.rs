@@ -154,8 +154,10 @@ async fn publish_value(
         }
         Value::MException(exception) => publish_exception(runtime, allocation, value, exception),
         Value::Pool(handle) => {
-            let members =
-                crate::parallel::introspection::selected_pool_display_properties(runtime, handle)?;
+            let members = crate::parallel::introspection::selected_pool_display_properties(
+                runtime,
+                &handle.handle,
+            )?;
             publish_supported_properties(runtime, allocation, value, members)
         }
         Value::Job(handle) => {

@@ -33,6 +33,13 @@ pub(crate) fn class_identity_for_value(value: &Value) -> ClassIdentity {
 /// Registry lookup uses the value's canonical identity at each step.
 pub(crate) fn value_is_instance_of(value: &Value, requested: &ClassIdentity) -> bool {
     let actual = match value {
+        Value::Pool(_)
+            if requested
+                .display_name()
+                .eq_ignore_ascii_case("parallel.Pool") =>
+        {
+            return true
+        }
         Value::ObjectArray(array) => array.class_name(),
         Value::Object(object) => object.class_name(),
         Value::HandleObject(handle) => handle.class_name.as_identity(),
@@ -83,6 +90,9 @@ pub(crate) fn class_name_view(value: &Value) -> &str {
         Value::OutputList(_) => "output_list",
         Value::Future(_) => "parallel.Future",
         Value::Task(_) => "parallel.Task",
+        Value::Pool(pool) if pool.backend == runmat_execution::PoolBackend::LocalThreads => {
+            "parallel.ThreadPool"
+        }
         Value::Pool(_) => "parallel.Pool",
         Value::Job(_) => "parallel.Job",
         Value::Distributed(_) => "distributed",

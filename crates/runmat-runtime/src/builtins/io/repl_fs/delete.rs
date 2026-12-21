@@ -74,7 +74,7 @@ async fn delete_impl(
                     DELETE_ERROR_RUNTIME_CONTEXT.message,
                 )
             })?;
-        crate::parallel::pool::close(&context, pool)?;
+        crate::parallel::pool::close(&context, &pool.handle)?;
         cooperation.completed(0).await?;
         return Ok(Value::Num(0.0));
     }

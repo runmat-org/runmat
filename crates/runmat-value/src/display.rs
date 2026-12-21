@@ -424,7 +424,7 @@ impl fmt::Display for Value {
             ),
             Value::Future(handle) => write!(f, "<future {}>", handle.id),
             Value::Task(handle) => write!(f, "<task {}>", handle.id),
-            Value::Pool(handle) => write!(f, "<pool {}>", handle.id),
+            Value::Pool(handle) => write!(f, "<pool {}>", handle.handle.id),
             Value::Job(handle) => write!(f, "<job {}>", handle.id),
             Value::Distributed(handle) => write!(f, "<distributed {}>", handle.id),
             Value::Composite(handle) => write!(f, "<composite {}>", handle.id),

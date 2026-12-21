@@ -1211,7 +1211,7 @@ pub(super) async fn yield_once(context: &ExecutionContext) -> Result<(), Runtime
 
 pub(super) fn pool_handle(value: Value) -> Result<runmat_execution::PoolHandle, RuntimeError> {
     match value {
-        Value::Pool(pool) => Ok(pool),
+        Value::Pool(pool) => Ok(pool.handle),
         _ => Err(crate::interpreter::errors::mex(
             "PoolOperandInvalid",
             "parallel scheduling expects a valid pool",

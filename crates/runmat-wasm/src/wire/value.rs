@@ -369,7 +369,7 @@ pub(crate) fn value_to_json(value: &Value, depth: usize) -> JsonValue {
             "generation": handle.generation,
             "requestedOutputs": handle.outputs.requested_outputs,
         }),
-        Value::Pool(handle) => json!({
+        Value::Pool(runmat_value::PoolValue { handle, .. }) => json!({
             "kind": "pool",
             "id": handle.id.to_string(),
             "scopeId": handle.scope_id.to_string(),

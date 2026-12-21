@@ -1,6 +1,23 @@
 use crate::callable::CallableInstanceKind;
 use crate::*;
 
+/// Retain the pool class even when the generation has been retired.
+/// Scheduling and property reads still validate the handle with the service.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoolValue {
+    pub handle: runmat_execution::PoolHandle,
+    pub backend: runmat_execution::PoolBackend,
+}
+
+impl From<runmat_execution::PoolSnapshot> for PoolValue {
+    fn from(snapshot: runmat_execution::PoolSnapshot) -> Self {
+        Self {
+            handle: snapshot.handle,
+            backend: snapshot.backend,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(IntValue),
@@ -61,7 +78,7 @@ pub enum Value {
     /// Scheduled work owned by the active runtime execution service.
     Task(SharedTaskHandle),
     /// Execution pool capability owned by an execution service.
-    Pool(runmat_execution::PoolHandle),
+    Pool(PoolValue),
     /// Durable batch execution capability.
     Job(SharedJobHandle),
     /// A distributed array whose partitions remain owned by an execution
