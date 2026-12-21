@@ -171,6 +171,25 @@ fn delaunaytri_rejects_point_matrices_that_are_not_two_dimensional() {
 
 #[test]
 fn delaunaytri_accepts_coordinate_vectors() {
+    let sites = [[0., 0.], [4., 0.], [0., 4.], [1., 1.], [0., 0.], [2., 0.]];
+    let (boundary, area) = planar::hull(&sites).unwrap();
+    assert_eq!(boundary, [0, 1, 2, 0]);
+    assert_eq!(area, 8.);
+    assert!(planar::hull(&[[0., 0.], [1., 1.], [2., 2.]]).is_err());
+    let args = crate::builtins::common::test_support::builtin_arguments(vec![tensor(
+        &[0., 4., 0., 1., 0., 0., 4., 1.],
+        4,
+        2,
+    )]);
+    let Value::Tensor(tri) = block_on(delaunay_builtin(None, args)).unwrap() else {
+        panic!("expected triangles")
+    };
+    assert_eq!(tri.shape(), [3, 3]);
+    let indices = tri.materialize_f64();
+    for i in 0..3 {
+        let [a, b, c] = [i, i + 3, i + 6].map(|j| sites[indices[j] as usize - 1]);
+        assert!(planar::turn(a, b, c) > 0.);
+    }
     let dt = object(
         block_on(delaunay_tri_builtin(
             crate::builtins::common::test_support::builtin_arguments(vec![

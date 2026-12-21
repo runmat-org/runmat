@@ -16,6 +16,8 @@ mod contract;
 mod entrypoints;
 mod registration;
 mod constructor;
+mod planar;
+pub use planar::*;
 mod queries;
 mod coordinates;
 mod preflight;
