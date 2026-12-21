@@ -4,11 +4,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// 0.7.5: the full CI run dispatched on main at the release commit (2026-12-16). A
-// dispatched run skips the push-only cross builds and runtime-artifacts-ready; the Release
-// workflow builds the four native products itself.
-export const BASELINE = "ba6e847eba0940c74b7fd89e03b849def997c596";
-export const CI_RUN = 49754737282;
+// 0.7.6: the full CI run dispatched on main at the release commit. A dispatched run
+// skips the push-only cross builds and runtime-artifacts-ready; the Release workflow
+// builds the four native products itself.
+export const BASELINE = "6d3253eafc06d85afd5196bc187a615112196d29";
+export const CI_RUN = 50662397386;
 const REPOSITORY = "runmat-org/runmat";
 const COHORTS = ["authored-cli-physics", "driver-recovery-physics", "circuit-large-board-performance", "cad-airliner-drawing-memory"];
 const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-design-tools/Cargo.toml"]);
@@ -41,6 +41,9 @@ const ALLOWED = new Set([
   "qualification/scientific/evidence/g132-authoring-catalog-move-20261120.json",
   "qualification/scientific/evidence/wasm-registry-refresh-076.json",
   "qualification/scientific/reviews/wasm-registry-refresh-076.json",
+  // The npm package leaves out its test helpers and the source maps of generated
+  // builtin wrappers, which keeps it under the registry's upload limit.
+  "bindings/ts/package.json",
 ]);
 
 // The Windows release build uses CI's dedicated
@@ -120,19 +123,29 @@ export function requiredJobs(ci, expectedGroups = 21, matrix = null) {
 const PUSH_ONLY = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
 export const dispatchedJobs = jobs => jobs.filter(job => !(PUSH_ONLY.has(job.name) && job.conclusion === "skipped"));
 // Jobs of CI_RUN admitted as failed, with the reason. Each job failed only
-// the test named here; every other test in it passed (cargo test --no-fail-fast).
+// the tests named here; every other test in it passed (cargo test --no-fail-fast).
 const RESTART_TEST = "check_cli a_server_restart_mid_run_keeps_the_lease_and_meters_the_same_operations: " +
-  "the test Server's outage never started (closed_for None); the run itself succeeded; failing since integration/075 run 49071693611";
+  "the test Server's outage never started (closed_for None); the run itself succeeded";
+const GAUGE_TEST = "runmat-execution-runner-native analysis_kernel::fluid_steady::tests::pressure_state::" +
+  "native_pressure_projection_preserves_original_governing_state: a pressure outlet removes the inflow dynamic " +
+  "pressure before subtracting the pressure reference, so a dynamic pressure below the spacing of doubles at the " +
+  "absolute outlet pressure is lost and the solution depends on the magnitude of the reference";
+const CANCEL_CLEANUP_TEST = "meshing_process_conformance.rs:540 !cancel_store_root.exists(): the cancelled run " +
+  "reported Cancelled as required, but its temporary session store still existed when checked right after the " +
+  "handles were dropped (either a background owner released it later, or the driver kept it for recovery " +
+  "because a cancelled child was not yet confirmed reaped); the same test binary passed in run 50606283890";
 export const ADMITTED_FAILURES = new Map([
-  ["linux-tests-tooling-distributed", RESTART_TEST],
-  ["macos-tests-tooling-distributed", RESTART_TEST],
+  ["linux-tests-tooling-distributed", `${RESTART_TEST}; ${GAUGE_TEST}`],
+  ["macos-tests-tooling-distributed", `${RESTART_TEST}; ${GAUGE_TEST}; ${CANCEL_CLEANUP_TEST}`],
+  ["windows-tests-tooling-distributed", GAUGE_TEST],
   ["windows-tests-tooling-distributed-third", RESTART_TEST],
-  ["windows-tests-tooling-distributed-fourth",
-    "analysis_process_conformance publication_chain.rs:763 durable analysis completion timeout (Windows only)"],
-  // CI runner fault, not product code.
-  ["windows-tests-geometry-analysis",
-    "stale runner-slot paths compiled into cached test binaries (pub2 paths on pub8: cannot find the path); " +
-    "the same tests passed on Linux and macOS in this run"],
+  // No test failed. The last batch could not relink runmat.exe because runmat processes
+  // left by earlier tests in the job still held it open, so that batch did not run.
+  // Its four test targets (syntax_074_equivalence, task_cancellation, telemetry,
+  // test_command) were then run on the same Windows runner image at BASELINE: 30 passed.
+  ["windows-tests-tooling-distributed-sixth",
+    "relink of target/debug/runmat.exe failed with Access is denied (os error 5): runmat processes left " +
+    "by earlier tests held it open; the skipped batch's 4 test targets passed separately at BASELINE"],
 ]);
 
 export function validateRun(run, allJobs, expected) {

@@ -23,6 +23,8 @@
     "dist/pkg-web/runmat_wasm_web_bg.js",
     "dist/lsp",
     "dist",
+    "!dist/test",
+    "!dist/generated/**/*.map",
     "README.md",
     "LICENSE.md",
     "FREE-USE.md"
