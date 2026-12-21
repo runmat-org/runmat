@@ -274,13 +274,33 @@ fn chained_capture_release_admits_each_callback_under_its_actual_queue_origin() 
                 }),
             )
             .expect("A callback captures B target");
+        let aliases = ValueRootRegistration::new(Box::new(runmat_gc::GlobalRoot::new(
+            [a_target.handle(), b_target]
+                .into_iter()
+                .map(|target| {
+                    Value::HandleObject(HandleRef {
+                        class_name: ON_CLEANUP_CLASS.into(),
+                        target,
+                        valid: true,
+                    })
+                })
+                .collect(),
+            "outer variables".into(),
+        )))
+        .unwrap();
         drop(a_target);
+        assert!(matches!(
+            registry.admit_batch(&[], None),
+            CleanupAdmission::NoneEligible
+        ));
 
         let first = CommandProfilingRoot::new();
-        let CleanupAdmission::Queued(batch) = registry.admit_batch(&[], Some(&first.receipt()))
+        let CleanupAdmission::Queued(batch) =
+            registry.admit_batch(&[aliases.id()], Some(&first.receipt()))
         else {
             panic!("A must be the first admissible callback");
         };
+        drop(aliases);
         assert_eq!(batch.len(), 1);
         assert!(Rc::ptr_eq(&batch[0], &a));
         assert_eq!(b.phase(), CleanupPhase::Active);

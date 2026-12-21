@@ -465,6 +465,26 @@ impl CleanupRegistry {
             .copied()
             .chain(active_targets)
             .collect::<Vec<_>>();
+        // A handle held directly in a surviving variable is already proof
+        // that the callback must wait. Avoid tracing unrelated aggregates at
+        // every function return. Only a complete positive result can skip
+        // the normal reachability and callback dependency calculation.
+        let mut unseen = targets
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+        let mut outside = excluded.clone();
+        outside.extend_from_slice(&roots);
+        let visited = runmat_gc::gc_visit_retained_values(&outside, &mut |value| {
+            if let Value::HandleObject(handle) = value {
+                unseen.remove(&handle.target);
+            }
+            Some(())
+        });
+        if visited.is_some() && unseen.is_empty() {
+            return CleanupAdmission::NoneEligible;
+        }
+
         let mut selected = vec![false; active.len()];
         let any =
             runmat_gc::gc_with_registered_root_reachability(&targets, &roots, &excluded, |graph| {
