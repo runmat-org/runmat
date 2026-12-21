@@ -70,28 +70,33 @@ impl HostFallbackAdmission {
                 })?;
             }
         }
-        let restore_source = if explicit {
-            gpu_helpers::select_resident_output_source(borrowed.iter().cloned(), builtin)?
-        } else {
-            None
-        };
-        let expected = if explicit {
-            let source = restore_source
-                .as_ref()
-                .ok_or_else(|| explicit_provider_required(builtin))?;
+        // Establish an eligible arithmetic form before choosing an output
+        // owner. An unsupported form cannot authorize any provider transfer.
+        let (restore_source, expected) = if explicit {
             let (publication, shape) = certified_integer
                 .map(|(class, shape)| (Publication::Integer(class), shape))
-                .or_else(|| precision_fallback(source, builtin, left, right))
+                .or_else(|| precision_fallback(builtin, left, right))
                 .ok_or_else(|| explicit_provider_required(builtin))?;
+            if !matches!(publication, Publication::Integer(_))
+                && !resident.iter().all(|handle| {
+                    gpu_helpers::exact_provider_for_handle(handle)
+                        .is_some_and(|p| p.precision() == ProviderPrecision::F32)
+                })
+            {
+                return Err(explicit_provider_required(builtin));
+            }
+            let source =
+                gpu_helpers::select_resident_output_source(borrowed.iter().cloned(), builtin)?
+                    .ok_or_else(|| explicit_provider_required(builtin))?;
             let element = match publication {
                 Publication::Integer(class) => integer::provider_element_type(class),
                 Publication::Single => ProviderElementType::F32,
                 Publication::Double => ProviderElementType::F64,
             };
-            certify_publication(source, element, &shape, builtin)?;
-            Some((publication, shape))
+            certify_publication(&source, element, &shape, builtin)?;
+            (Some(source), Some((publication, shape)))
         } else {
-            None
+            (None, None)
         };
         Ok(Self {
             borrowed,
@@ -163,15 +168,11 @@ enum Publication {
 // double intermediate. Use the same computation and output classes as the
 // real host kernels. Other provider declines remain errors.
 fn precision_fallback(
-    source: &GpuTensorHandle,
     builtin: &str,
     left: &Value,
     right: &Value,
 ) -> Option<(Publication, Vec<usize>)> {
     use runmat_types::{NumericClass, OperatorKind, RealFloatingRecipe};
-    if gpu_helpers::exact_provider_for_handle(source)?.precision() != ProviderPrecision::F32 {
-        return None;
-    }
     let operator = match builtin {
         "plus" => OperatorKind::Add,
         "minus" => OperatorKind::Subtract,
