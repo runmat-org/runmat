@@ -471,6 +471,22 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
+    let tiff = StaticClassIdentity::new("Tiff");
+    if identity.is(tiff) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::HANDLE.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: true,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: ["read", "close"]
+                .into_iter()
+                .map(|name| public_instance_method(tiff, StaticMethodName::new(name)))
+                .collect(),
+            array_shape: None,
+        });
+    }
     if let Some(declaration) = tabular::declaration(identity) {
         return Some(declaration);
     }

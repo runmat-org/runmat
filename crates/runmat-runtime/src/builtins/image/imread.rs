@@ -24,6 +24,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod decode;
 mod source;
+pub(crate) mod tiff;
 #[cfg(test)]
 mod tests;
 

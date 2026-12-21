@@ -63,4 +63,10 @@ pub const IMREAD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&IMREAD_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &IMREAD_CATALOG_ENTRY,
+    &tiff::OPEN,
+    &tiff::READ,
+    &tiff::CLOSE,
+];
+mod tiff;
