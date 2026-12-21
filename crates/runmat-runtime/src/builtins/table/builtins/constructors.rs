@@ -238,6 +238,40 @@ pub(crate) async fn timerange_builtin(
         )?;
     }
     let gathered = gather_retained_values(&args, runtime.as_ref()).await?;
+    let last = gathered.len() - 1;
+    if let Ok(label) = scalar_text(&gathered[last], "timerange unit") {
+        let label = label.trim().to_ascii_lowercase();
+        let unit = label.strip_suffix('s').unwrap_or(&label);
+        if runmat_builtins::DateShiftUnit::parse_text(unit).is_some() {
+            let mut fields = Vec::new();
+            for (name, index, next) in [("Start", 0, false), ("End", last - 1, true)] {
+                let bound = &gathered[index];
+                if scalar_text(bound, "timerange bound")
+                    .is_ok_and(|text| text.eq_ignore_ascii_case(if next { "inf" } else { "-inf" }))
+                {
+                    fields.push((
+                        name,
+                        Value::Num(if next {
+                            f64::INFINITY
+                        } else {
+                            f64::NEG_INFINITY
+                        }),
+                    ));
+                    continue;
+                }
+                let shifted = crate::builtins::datetime::period_boundary(
+                    runtime.clone(),
+                    bound.clone(),
+                    unit,
+                    next,
+                )
+                .await?;
+                fields.push((name, shifted));
+            }
+            fields.push(("Inclusivity", Value::from("openright")));
+            return construct_descriptor_object(runtime.as_ref(), TIMERANGE_CLASS, &fields);
+        }
+    }
     let inclusivity = gathered
         .get(2)
         .map(|value| scalar_text(value, "timerange inclusivity"))

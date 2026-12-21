@@ -16,6 +16,35 @@ mod construction;
 mod constructor_builtin;
 mod conversion;
 mod dateshift_builtin;
+
+pub(crate) async fn period_boundary(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    unit: &str,
+    next: bool,
+) -> crate::BuiltinResult<Value> {
+    let bound = if matches!(
+        &value,
+        Value::String(_) | Value::CharArray(_) | Value::StringArray(_)
+    ) {
+        let args = crate::call::BuiltinArguments::from_borrowed(&[value], runtime.as_ref())?;
+        constructor_builtin::datetime_builtin(runtime.clone(), args).await?
+    } else {
+        value
+    };
+    let rule = if next { "next" } else { "current" };
+    let args =
+        crate::call::BuiltinArguments::from_borrowed(&[Value::from(rule)], runtime.as_ref())?;
+    dateshift_builtin::dateshift_builtin(
+        runtime,
+        bound,
+        Value::from("start"),
+        Value::string(unit.to_owned()),
+        args,
+    )
+    .await
+}
+
 mod dateshift_model;
 mod descriptors;
 mod indexing;

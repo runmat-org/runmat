@@ -6,7 +6,16 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     arity(request, 2, Some(3), &mut diagnostics);
-    if request.arguments.len() > 2 {
+    let unit = request
+        .arguments
+        .len()
+        .checked_sub(1)
+        .and_then(|idx| request.literals.literal_string_at(idx))
+        .is_some_and(|v| {
+            let label = v.trim().to_ascii_lowercase();
+            crate::DateShiftUnit::parse_text(label.strip_suffix('s').unwrap_or(&label)).is_some()
+        });
+    if request.arguments.len() > 2 && !unit {
         text(request, 2, &mut diagnostics);
         if request
             .literals
@@ -20,16 +29,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    // Bounds are retained verbatim. Constructor validation does not prove a
-    // scalar datetime/duration or compatibility admission for unknown values.
+    let bound = |index| {
+        if unit {
+            ValueFact::unknown(DynamicReason::RuntimeValue)
+        } else {
+            retained(request, index)
+        }
+    };
     finish_fixed(
         entry,
         request,
         object(
             StaticClassIdentity::new("timerange"),
             &[
-                ("Start", retained(request, 0)),
-                ("End", retained(request, 1)),
+                ("Start", bound(0)),
+                ("End", bound(1)),
                 ("Inclusivity", string()),
             ],
         ),
