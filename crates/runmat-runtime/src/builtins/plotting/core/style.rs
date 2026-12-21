@@ -31,6 +31,7 @@ impl BarStyleDefaults {
 
 #[derive(Clone, Debug)]
 pub struct BarStyle {
+    pub outline_style: LineStyle,
     pub face_color: Vec4,
     pub face_alpha: f32,
     pub edge_color: Option<Vec4>,
@@ -732,7 +733,10 @@ fn parse_name_value_pairs(
     Ok(options)
 }
 
-fn parse_line_style_name(opts: &LineStyleParseOptions, value: &str) -> BuiltinResult<LineStyle> {
+pub(super) fn parse_line_style_name(
+    opts: &LineStyleParseOptions,
+    value: &str,
+) -> BuiltinResult<LineStyle> {
     match value.trim() {
         "none" => Ok(LineStyle::None),
         "-" => Ok(LineStyle::Solid),
@@ -1323,6 +1327,7 @@ pub fn parse_bar_style_args(
 ) -> BuiltinResult<BarStyle> {
     let opts = LineStyleParseOptions::generic(builtin);
     let mut style = BarStyle {
+        outline_style: LineStyle::Solid,
         face_color: defaults.face_color,
         face_alpha: 1.0,
         edge_color: None,
@@ -1444,6 +1449,12 @@ pub fn parse_bar_style_args(
                     EdgeColorSpec::Color(color) => Some(color),
                 };
             }
+            "linestyle" => {
+                let label = value_as_string(&pair[1])
+                    .map_err(|e| bar_ctx_err(builtin, e.to_string()))?
+                    .ok_or_else(|| bar_ctx_err(builtin, "LineStyle must be text"))?;
+                style.outline_style = parse_line_style_name(&opts, &label.to_ascii_lowercase())?;
+            }
             "linewidth" => {
                 let width = value_as_scalar_f64(&pair[1])
                     .ok_or_else(|| bar_ctx_err(builtin, "LineWidth must be a numeric scalar"))?;
@@ -1558,6 +1569,7 @@ fn is_bar_option_name(token: &str) -> bool {
             | "color"
             | "edgecolor"
             | "linewidth"
+            | "linestyle"
             | "barwidth"
             | "facealpha"
             | "edgealpha"
@@ -1769,10 +1781,13 @@ pub(crate) mod tests {
             Value::String("r".into()),
             Value::String("EdgeColor".into()),
             Value::String("k".into()),
+            Value::String("LineStyle".into()),
+            Value::from("none"),
             Value::String("BarWidth".into()),
             Value::from(0.5),
         ];
         let style = parse_bar_style_args("bar", &rest, defaults).expect("parsed");
+        assert_eq!(style.outline_style, LineStyle::None);
         assert!((style.bar_width - 0.5).abs() < f32::EPSILON);
         assert_eq!(style.face_color, Vec4::new(1.0, 0.0, 0.0, 1.0));
         assert_eq!(style.edge_color, Some(Vec4::new(0.0, 0.0, 0.0, 1.0)));

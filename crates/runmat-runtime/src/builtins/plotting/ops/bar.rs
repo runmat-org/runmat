@@ -1015,6 +1015,7 @@ pub(crate) fn apply_bar_style(bar: &mut BarChart, style: &BarStyle, default_labe
         bar.apply_face_style(face, style.bar_width);
     }
 
+    bar.outline_style = style.outline_style;
     let outline = style.edge_rgba();
     bar.apply_outline_style(outline, style.line_width);
 

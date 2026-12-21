@@ -3648,6 +3648,7 @@ fn get_bar_property(
         None => {
             let mut st = child_base_struct("bar", bar_handle.figure, bar_handle.axes_index);
             st.insert("FaceColor", rgb_triplet_value(bar.color));
+            st.insert("LineStyle", Value::from(line_style_name(bar.outline_style)));
             st.insert("BarWidth", Value::Num(bar.bar_width as f64));
             if let Some(label) = bar.label.clone() {
                 st.insert("DisplayName", Value::string(label));
@@ -3661,6 +3662,7 @@ fn get_bar_property(
         )),
         Some("children") => Ok(handles_value(Vec::new())),
         Some("facecolor") | Some("color") => Ok(rgb_triplet_value(bar.color)),
+        Some("linestyle") => Ok(Value::from(line_style_name(bar.outline_style))),
         Some("barwidth") => Ok(Value::Num(bar.bar_width as f64)),
         Some("displayname") => Ok(Value::string(bar.label.clone().unwrap_or_default())),
         Some(other) => Err(plotting_error(
@@ -6451,6 +6453,17 @@ fn apply_bar_property(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     let text_input = ValidatedStyleValue::new(value, builtin)?;
+    let outline_style = if key == "linestyle" {
+        let label = text_input
+            .text()
+            .ok_or_else(|| plotting_error(builtin, format!("{builtin}: LineStyle must be text")))?;
+        Some(super::style::parse_line_style_name(
+            &LineStyleParseOptions::generic(builtin),
+            &label.to_ascii_lowercase(),
+        )?)
+    } else {
+        None
+    };
     super::state::update_plot_element_for_property(
         authority,
         bar_handle.figure,
@@ -6463,6 +6476,11 @@ fn apply_bar_property(
                             parse_color_value(&LineStyleParseOptions::generic(builtin), value)
                         {
                             bar.color = c;
+                        }
+                    }
+                    "linestyle" => {
+                        if let Some(style) = outline_style {
+                            bar.outline_style = style;
                         }
                     }
                     "barwidth" => {

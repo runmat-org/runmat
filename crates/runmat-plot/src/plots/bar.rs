@@ -34,6 +34,7 @@ pub struct BarChart {
     pub color: Vec4,
     pub bar_width: f32,
     pub outline_color: Option<Vec4>,
+    pub outline_style: super::LineStyle,
     pub outline_width: f32,
     per_bar_colors: Option<Vec<Vec4>>,
 
@@ -213,6 +214,7 @@ impl BarChart {
             color: Vec4::new(0.0, 0.5, 1.0, 1.0), // Default blue
             bar_width: 0.8,                       // 80% of available space
             outline_color: None,
+            outline_style: super::LineStyle::Solid,
             outline_width: 1.0,
             orientation: Orientation::Vertical,
             group_index: 0,
@@ -253,6 +255,7 @@ impl BarChart {
             color,
             bar_width,
             outline_color: None,
+            outline_style: super::LineStyle::Solid,
             outline_width: 1.0,
             orientation: Orientation::Vertical,
             group_index: 0,
@@ -341,6 +344,13 @@ impl BarChart {
         self
     }
 
+    pub(crate) fn visible_outline(&self) -> Option<Vec4> {
+        if self.outline_style == super::LineStyle::None {
+            None
+        } else {
+            self.outline_color
+        }
+    }
     /// Add outline to bars
     pub fn with_outline(mut self, outline_color: Vec4, outline_width: f32) -> Self {
         self.outline_color = Some(outline_color);

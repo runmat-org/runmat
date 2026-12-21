@@ -96,7 +96,7 @@ impl ScenePlot {
                         bar.polar_histogram_display_style()
                     )),
                     color_rgba: vec4_to_rgba(bar.color),
-                    outline_color_rgba: bar.outline_color.map(vec4_to_rgba),
+                    outline_color_rgba: bar.visible_outline().map(vec4_to_rgba),
                     bar_width: bar.bar_width,
                     outline_width: bar.outline_width,
                     orientation: format!("{:?}", bar.orientation),
