@@ -771,6 +771,20 @@ fn table_methods_preserve_typed_variable_and_return_updated_value() {
     }
     let selected =
         block_on(table_subsref(None, table.clone(), member("Count"))).expect("read variable");
+    let dynamic = |selector: Value| {
+        use crate::object::indexing::{ObjectSubscript, ObjectSubscriptPath};
+        let step = ObjectSubscript::dynamic_member(None, &selector).unwrap();
+        let path = ObjectSubscriptPath::single(step)
+            .to_standard_substruct_value()
+            .unwrap();
+        block_on(table_subsref(None, table.clone(), path))
+    };
+    assert_eq!(dynamic(Value::Num(1.)).unwrap().value(), selected.value());
+    let invalid = Value::Cell(CellArray::new(vec![Value::from("Count")], 1, 1).unwrap());
+    let Err(error) = dynamic(invalid) else {
+        panic!("cell is not a single column name")
+    };
+    assert!(error.message().contains("Dot subscripting"));
     let Value::Tensor(selected) = selected.value() else {
         panic!("expected numeric column");
     };

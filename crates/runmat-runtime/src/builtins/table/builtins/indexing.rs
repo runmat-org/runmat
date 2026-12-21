@@ -407,6 +407,19 @@ pub(crate) async fn table_subsref(
     .await
 }
 
+fn table_dot_name(object: &runmat_value::ObjectInstance, payload: &Value) -> BuiltinResult<String> {
+    if matches!(payload, Value::Num(_) | Value::Int(_) | Value::Tensor(_)) {
+        let names = table_variable_names_from_object(object)?;
+        let selected = parse_variable_selector_for_object(Some(payload), object, &names)?;
+        if let [name] = selected.as_slice() {
+            return Ok(name.clone());
+        }
+    } else if let Ok(name) = scalar_text(payload, "table member") {
+        return Ok(name);
+    }
+    Err(crate::runtime_error::matlab_error(invalid_variable("Dot subscripting on a table extracts one variable from, or inserts one variable into, the table. Provide only one variable name or real positive integer variable index when using the syntax t.(i)."),"table:IllegalMultipleVarDotSubscript"))
+}
+
 async fn table_read_step(
     runtime: Option<&crate::context::RuntimeContext>,
     obj: Value,
@@ -423,7 +436,7 @@ async fn table_read_step(
     let object = into_table_object(obj, "table.subsref")?;
     let value = match step.kind() {
         crate::object::indexing::ObjectIndexKind::Member => {
-            let name = scalar_text(&payload, "table member")?;
+            let name = table_dot_name(&object, &payload)?;
             if crate::builtins::table::object::is_variable_dimension(&object, &name)? {
                 super::conversions::extractors::table2array_builtin(
                     runtime.cloned(),
@@ -431,7 +444,7 @@ async fn table_read_step(
                 )
                 .await
             } else {
-                table_member_get(&object, &payload)
+                table_member_get(&object, &Value::from(name))
             }
         }
         crate::object::indexing::ObjectIndexKind::Paren => {
@@ -489,7 +502,7 @@ async fn table_write_step(
     let mut object = into_table_object(obj, "table.subsasgn")?;
     let value = match step.kind() {
         crate::object::indexing::ObjectIndexKind::Member => {
-            let field = scalar_text(&payload, "table member")?;
+            let field = table_dot_name(&object, &payload)?;
             table_member_set(runtime, &mut object, &field, rhs)?;
             Ok(Value::Object(object))
         }

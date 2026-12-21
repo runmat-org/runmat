@@ -387,7 +387,7 @@ async fn execute_subscript_path(
                     runmat_runtime::call::argument_text::copy_str(&member.0, Some(runtime))?),
                 Step::DynamicMember => {
                     let Some(MaterializedArgument::Single(value)) = arguments.next() else { return Err(selector_layout_error()); };
-                    ObjectSubscript::member_retained(runmat_runtime::call::argument_text::convert(&value, Some(runtime))?)
+                    ObjectSubscript::dynamic_member(Some(runtime),&value)?
                 }
                 Step::Parentheses { selectors } | Step::Braces { selectors } => {
                     let components = materialize_ordered_selector_arguments(
@@ -498,9 +498,7 @@ fn materialize_subscript_path(
                     crate::interpreter::errors::mex("StackUnderflow", "dynamic member is missing")
                 })?;
                 runtime_steps
-                    .try_push(ObjectSubscript::member_retained(
-                        runmat_runtime::call::argument_text::convert(&value, Some(runtime))?,
-                    ))
+                    .try_push(ObjectSubscript::dynamic_member(Some(runtime), &value)?)
                     .map_err(|_| selector_layout_error())?;
             }
             Step::Parentheses { selectors } | Step::Braces { selectors } => {

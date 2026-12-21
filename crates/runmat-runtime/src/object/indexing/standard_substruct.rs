@@ -52,6 +52,28 @@ pub(crate) fn parse_standard_substruct_with_context(
 }
 
 impl ObjectSubscript {
+    /// A dynamic dot selector can be a column index. Keep non-text
+    /// selectors intact until the receiver can apply its own indexing rules.
+    pub fn dynamic_member(
+        runtime: Option<&crate::context::RuntimeContext>,
+        value: &Value,
+    ) -> Result<Self, RuntimeError> {
+        match value {
+            Value::String(_) | Value::CharArray(_) if !matches!(value,Value::CharArray(a) if a.rows>1) =>
+                {}
+            Value::StringArray(a) if a.data().len() == 1 => {}
+            _ => {
+                let components = super::array_in_context(runtime, 1, |_| {
+                    Ok::<_, RuntimeError>(ObjectIndexComponent::Value(value.clone()))
+                })?;
+                let mut step = Self::parentheses(ObjectIndexSelector::IndexValues { components });
+                step.kind = ObjectIndexKind::Member;
+                return Ok(step);
+            }
+        }
+        crate::call::argument_text::convert(value, runtime).map(Self::member_retained)
+    }
+
     fn selector_value_in_context(
         &self,
         runtime: &crate::context::RuntimeContext,
@@ -64,6 +86,9 @@ impl ObjectSubscript {
                 })?
             }
             ObjectIndexSelector::IndexValues { components } => {
+                if self.kind == ObjectIndexKind::Member {
+                    return RootedValue::in_context(self.selector_value()?, runtime);
+                }
                 RootedValues::try_initialize_in_context(components.len(), runtime, |index| {
                     components[index].protocol_value_in_context(Some(runtime))
                 })?
@@ -84,6 +109,14 @@ impl ObjectSubscript {
                     .map(|index| Value::Num(*index as f64))
                     .collect(),
             ),
+            ObjectIndexSelector::IndexValues { components }
+                if self.kind == ObjectIndexKind::Member =>
+            {
+                match components.as_slice() {
+                    [ObjectIndexComponent::Value(value)] => Ok(value.clone()),
+                    _ => Err(invalid("expected one dynamic member selector")),
+                }
+            }
             ObjectIndexSelector::IndexValues { components } => protocol_index_cell(
                 components
                     .iter()
@@ -144,13 +177,9 @@ impl ObjectSubscriptPath {
                         Some(runtime),
                     )
                     .map(|text| Value::String(text.into()))
-                } else if field == "Name"
-                    && !matches!(&step.selector, ObjectIndexSelector::Member(_))
-                {
+                } else if field == "Name" && step.kind != ObjectIndexKind::Member {
                     Ok(Value::String("".into()))
-                } else if field == "Indices"
-                    && matches!(&step.selector, ObjectIndexSelector::Member(_))
-                {
+                } else if field == "Indices" && step.kind == ObjectIndexKind::Member {
                     crate::execution::structure::cell::from_rooted_values(
                         runtime,
                         &[0, 0],
@@ -211,9 +240,7 @@ fn parse_step(
         Some(ObjectIndexKind::Brace) => {
             Ok(ObjectSubscript::braces(index_values(selector, runtime)?))
         }
-        Some(ObjectIndexKind::Member) => Ok(ObjectSubscript::member_retained(scalar_text(
-            selector, runtime,
-        )?)),
+        Some(ObjectIndexKind::Member) => ObjectSubscript::dynamic_member(runtime, selector),
         None => Err(invalid(format!(
             "unsupported subscript type '{}'",
             kind.as_str()
