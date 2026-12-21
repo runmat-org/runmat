@@ -41,7 +41,10 @@ struct State {
     slots: HashMap<WorkerId, Worker>,
 }
 #[derive(Default)]
-pub(crate) struct Workers(Mutex<State>);
+pub(crate) struct Workers {
+    state: Mutex<State>,
+    quarantined: Arc<AtomicBool>,
+}
 
 fn failure(e: impl ToString) -> TransferFailure {
     TransferFailure::Infrastructure(e.to_string())
@@ -56,19 +59,23 @@ impl Workers {
         let (reply, result) = mpsc::sync_channel(1);
         let thread_id;
         {
-            let mut state = self.0.lock().map_err(failure)?;
-            if state.closed {
+            let mut state = self.state.lock().map_err(failure)?;
+            if state.closed || self.quarantined.load(Ordering::Acquire) {
                 return Err(TransferFailure::Cancelled);
             }
             let worker = match state.slots.entry(id) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     let (send, recv) = mpsc::channel::<Work>();
+                    let quarantined = self.quarantined.clone();
                     let join = thread::Builder::new()
                         .name(format!("runmat-pool-{id:?}"))
                         .stack_size(16 * 1024 * 1024)
                         .spawn(move || {
                             while let Ok(job) = runmat_gc::gc_safe_region(|| recv.recv()) {
+                                if quarantined.load(Ordering::Acquire) {
+                                    break;
+                                }
                                 if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
                                     .is_err()
                                 {
@@ -94,7 +101,7 @@ impl Workers {
         // A panicked interpreter may have left thread-local state behind.
         // Only retire this generation, even if another waiter replaced it.
         let retired = {
-            let mut state = self.0.lock().map_err(failure)?;
+            let mut state = self.state.lock().map_err(failure)?;
             match state.slots.entry(id) {
                 std::collections::hash_map::Entry::Occupied(entry)
                     if entry.get().join.thread().id() == thread_id =>
@@ -184,28 +191,124 @@ impl Workers {
                     },
                 ),
             );
-            let mut scopes = Vec::new();
-            let root = if let Some(capture) = capture {
-                capture
-                    .scopes
-                    .visit(&mut |s| {
-                        scopes.push(ScopedConsoleTranscript {
-                            scope_id: s.identity.scope_id,
-                            pool_id: s.identity.pool_id,
-                            task_id: s.identity.task_id,
-                            attempt_id: s.identity.attempt_id,
-                            transcript: Box::new(s.transcript.clone()),
-                        });
-                        Ok(())
-                    })
+            Self::finish(response, capture, budget)
+        });
+        match result {
+            Err(err @ TransferFailure::WorkerLost(_)) => Ok(Err(err)),
+            other => other,
+        }
+    }
+
+    fn finish(
+        response: WorkerResponse,
+        capture: Option<crate::console_bridge::NativeCapturedConsole>,
+        budget: Option<ConsoleBudget>,
+    ) -> ResultOf<Output> {
+        let mut scopes = Vec::new();
+        let root = if let Some(capture) = capture {
+            capture
+                .scopes
+                .visit(&mut |s| {
+                    scopes.push(ScopedConsoleTranscript {
+                        scope_id: s.identity.scope_id,
+                        pool_id: s.identity.pool_id,
+                        task_id: s.identity.task_id,
+                        attempt_id: s.identity.attempt_id,
+                        transcript: Box::new(s.transcript.clone()),
+                    });
+                    Ok(())
+                })
+                .map_err(failure)?;
+            Some(*capture.transcript)
+        } else {
+            None
+        };
+        crate::console_bridge::validate_imported_subtree(root.as_ref(), &scopes, budget)
+            .map_err(failure)?;
+        Ok((response, root, scopes))
+    }
+
+    pub(super) fn graph(
+        &self,
+        reference: crate::protocol::StagedGraphWorkerReference,
+        store: &crate::local_store::ArtifactStore,
+        stop: Arc<AtomicBool>,
+    ) -> ResultOf<ResultOf<Output>> {
+        use crate::test_workload::{GraphAttemptHost, GraphHostExecution};
+        let assignment = reference.assignment.clone();
+        let budget = reference.console_budget;
+        let resources = reference.resources.clone();
+        let bytes = usize::try_from(reference.stored_length).map_err(failure)?;
+        let opened =
+            crate::worker::open_staged_graph_in_store(reference, store).map_err(failure)?;
+        let request = opened.program.request;
+        if request.job_id.is_some()
+            || opened.script_grant.is_some()
+            || opened.program.attached_task_hooks.is_some()
+            || request.project_runtime_policy.is_some()
+            || request.selected_bundle_archives.iter().any(Option::is_some)
+            || request.recipe.interop != runmat_types::InteropManifest::empty()
+        {
+            return Err(failure(
+                "thread pools require local graph tasks without foreign dependencies or job hooks",
+            ));
+        }
+        let controls = request.invocation_controls.as_ref().and_then(|c| c.console);
+        let floor = request
+            .input_allocation_floor_bytes(bytes)
+            .map_err(failure)?;
+        if crate::console_retention::allocation_floor(floor, controls, budget).map_err(failure)?
+            > resources.memory_bytes
+            || crate::console_retention::artifact_floor(0, controls, budget).map_err(failure)?
+                > resources.max_artifact_bytes
+        {
+            return Err(failure(
+                "graph inputs and console exceed thread reservation",
+            ));
+        }
+        let quarantined = self.quarantined.clone();
+        let result = self.schedule(assignment.worker_id, move || {
+            let token = runmat_execution::cancellation::CancellationToken::from_shared(stop);
+            if token.is_cancelled() {
+                return Err(TransferFailure::Cancelled);
+            }
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(failure)?;
+            let console_host =
+                crate::worker::console::graph_host(controls, budget, &assignment, None)
                     .map_err(failure)?;
-                Some(*capture.transcript)
+            let outcome =
+                runtime.block_on(crate::test_workload::execute_host_selected_graph_request(
+                    request,
+                    Some(token.clone()),
+                    None,
+                    GraphAttemptHost {
+                        console_host: console_host.clone(),
+                        ..Default::default()
+                    },
+                ));
+            let response = match outcome {
+                GraphHostExecution::Completed(response) => response,
+                GraphHostExecution::RetirementUnverified { message, owner } => {
+                    // The host is thread-affine and still owns live resources.
+                    // Quarantine it for the process lifetime on failed retirement.
+                    quarantined.store(true, Ordering::Release);
+                    std::mem::forget(owner);
+                    return Err(TransferFailure::RetirementUnverified(message));
+                }
+            };
+            let capture = if let Some(host) = console_host {
+                Some(crate::console_bridge::NativeCapturedConsole {
+                    transcript: Box::new(host.finish(!token.is_cancelled()).map_err(failure)?),
+                    scopes: host.retained_console_source(),
+                    budget: budget.ok_or_else(|| failure("missing thread console grant"))?,
+                })
             } else {
                 None
             };
-            crate::console_bridge::validate_imported_subtree(root.as_ref(), &scopes, budget)
-                .map_err(failure)?;
-            Ok((response, root, scopes))
+            Self::finish(response, capture, budget)
         });
         match result {
             Err(err @ TransferFailure::WorkerLost(_)) => Ok(Err(err)),
@@ -215,7 +318,10 @@ impl Workers {
 
     pub(crate) fn close(&self) {
         let workers = {
-            let mut state = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
             state.closed = true;
             std::mem::take(&mut state.slots)
         };

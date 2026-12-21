@@ -28,11 +28,11 @@ impl PortableConsoleSink for ControlSink {
     }
 }
 
-pub(super) fn graph_host(
+pub(crate) fn graph_host(
     controls: Option<runmat_execution::console::ConsoleLimits>,
     budget: Option<runmat_execution::console::ConsoleBudget>,
     assignment: &runmat_execution::ProgramExecutionAssignment,
-    writer: ControlFrameWriter,
+    writer: Option<ControlFrameWriter>,
 ) -> NativeExecutionResult<Option<Rc<runmat_runtime::context::PortableConsoleHost>>> {
     if controls.is_some() != budget.is_some() {
         return Err(NativeExecutionError::Protocol(
@@ -47,9 +47,11 @@ pub(super) fn graph_host(
             controls
                 .validate_transport(u64::from(limits.max_message_bytes))
                 .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
-            let sink: Rc<dyn PortableConsoleSink> = Rc::new(ControlSink { writer, limits });
+            let sink = writer.map(|writer| {
+                Rc::new(ControlSink { writer, limits }) as Rc<dyn PortableConsoleSink>
+            });
             let host = Rc::new(
-                runmat_runtime::context::PortableConsoleHost::with_sink(controls, Some(sink))
+                runmat_runtime::context::PortableConsoleHost::with_sink(controls, sink)
                     .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?,
             );
             let owner = crate::console_retention::ConsoleRetentionOwner::from_subgrant(

@@ -445,9 +445,9 @@ impl LocalDriver {
             NativeExecutionError::Protocol("unpublished completion was already shared".into())
         })?;
         completion.install_raw_control_owner(owner)?;
-        if threads.is_some() && (attachments.is_some() || completion.graph_authority.is_some()) {
+        if threads.is_some() && attachments.is_some() {
             return Err(NativeExecutionError::Protocol(
-                "thread workers require a direct program without staged attachments".into(),
+                "thread pools do not support staged file attachments".into(),
             ));
         }
         completion.threads = threads;

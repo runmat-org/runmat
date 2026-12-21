@@ -12,7 +12,7 @@ use crate::protocol::{
 use crate::{NativeExecutionError, NativeExecutionResult};
 
 pub(crate) mod collective;
-mod console;
+pub(crate) mod console;
 mod parquet;
 mod script;
 pub(crate) mod secret;
@@ -405,7 +405,7 @@ async fn execute_staged_graph(
             .and_then(|controls| controls.console),
         console_budget,
         &assignment,
-        channel.writer().clone(),
+        Some(channel.writer().clone()),
     )?;
     if request.project_runtime_policy.is_some() {
         let policy = runmat_core::cluster_settings::validate_graph_policy(&request)

@@ -448,25 +448,6 @@ fn launch_attempt(
             ReservedProgramExecutionRequest::new(program, request.task.resources.clone())
                 .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?,
         );
-        if let Some(workers) = completion.threads.as_ref() {
-            let result = workers.execute(
-                request.worker_id,
-                *reserved,
-                driver.collectives.clone(),
-                completion.thread_stop.clone(),
-                console_budget,
-                driver.console_identity(request),
-            )?;
-            evidence.termination = AttemptExecutionTermination::ThreadReturned;
-            evidence.retirement = LocalRetirementEvidence::ThreadReturned;
-            let (response, console, scopes) = result?;
-            evidence.console = console;
-            evidence.console_scopes = scopes;
-            if completion.is_cancelled() {
-                return Err(TransferFailure::Cancelled);
-            }
-            return Ok(response);
-        }
         match console_budget {
             Some(console_budget) => WorkerLaunchRequest::ReservedConsole {
                 request: reserved,
@@ -475,6 +456,38 @@ fn launch_attempt(
             None => WorkerLaunchRequest::Reserved(reserved),
         }
     };
+    if let Some(workers) = completion.threads.as_ref() {
+        let result = match worker_request {
+            WorkerLaunchRequest::StagedGraph(launch) => workers.graph(
+                launch.staged_graph_v10,
+                &driver.artifacts,
+                completion.thread_stop.clone(),
+            ),
+            WorkerLaunchRequest::Reserved(reserved)
+            | WorkerLaunchRequest::ReservedConsole {
+                request: reserved, ..
+            } => workers.execute(
+                request.worker_id,
+                *reserved,
+                driver.collectives.clone(),
+                completion.thread_stop.clone(),
+                console_budget,
+                driver.console_identity(request),
+            ),
+            _ => Err(TransferFailure::Infrastructure(
+                "unsupported thread launch".into(),
+            )),
+        }?;
+        evidence.termination = AttemptExecutionTermination::ThreadReturned;
+        evidence.retirement = LocalRetirementEvidence::ThreadReturned;
+        let (response, console, scopes) = result?;
+        evidence.console = console;
+        evidence.console_scopes = scopes;
+        if completion.is_cancelled() {
+            return Err(TransferFailure::Cancelled);
+        }
+        return Ok(response);
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

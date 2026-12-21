@@ -462,7 +462,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     execute_host_selected_graph_request(request, Some(cancellation), Some(scratch), host).await
 }
 
-async fn execute_host_selected_graph_request(
+pub(crate) async fn execute_host_selected_graph_request(
     request: GraphExecutionRequest,
     cancellation: Option<runmat_execution::cancellation::CancellationToken>,
     scratch: Option<&Path>,
