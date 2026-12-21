@@ -219,6 +219,10 @@ fn unsupported_worker_effect(
 ) -> Option<EffectKind> {
     effects.0.iter().copied().find(|effect| match effect {
         EffectKind::MayThrow | EffectKind::Randomness => false,
+        EffectKind::PoolCommunication => !matches!(
+            backend,
+            PoolBackend::LocalThreads | PoolBackend::LocalProcesses
+        ),
         EffectKind::MaySuspend => !matches!(
             backend,
             PoolBackend::LocalThreads
@@ -290,6 +294,20 @@ mod tests {
             Some(EffectKind::MaySuspend)
         );
 
+        let queues = EffectSet(
+            [EffectKind::PoolCommunication, EffectKind::MaySuspend]
+                .into_iter()
+                .collect(),
+        );
+        for backend in [PoolBackend::LocalThreads, PoolBackend::LocalProcesses] {
+            assert_eq!(unsupported_worker_effect(backend, &queues, false), None);
+        }
+        for backend in [PoolBackend::Remote, PoolBackend::BrowserWorkers] {
+            assert_eq!(
+                unsupported_worker_effect(backend, &queues, false),
+                Some(EffectKind::PoolCommunication)
+            );
+        }
         let secret_read = EffectSet(
             [
                 EffectKind::SecretRead,

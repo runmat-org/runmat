@@ -116,6 +116,7 @@ impl<'a> SelectedNativeProduct<'a> {
                     runmat_execution::host::NativeDeploymentServiceKind::Effect(
                         runmat_types::EffectKind::MaySuspend
                         | runmat_types::EffectKind::MayThrow
+                        | runmat_types::EffectKind::PoolCommunication
                         | runmat_types::EffectKind::Unknown,
                     ) => {
                         return Err(error(format!(

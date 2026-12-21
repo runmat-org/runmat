@@ -22,6 +22,8 @@ pub enum EffectKind {
     MaySuspend,
     MayThrow,
     Unknown,
+    /// Exchange messages or named values through the owning pool's broker.
+    PoolCommunication,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -104,6 +106,7 @@ mod tests {
             EffectKind::WorkspaceRead,
             EffectKind::FilesystemRead,
             EffectKind::SecretRead,
+            EffectKind::PoolCommunication,
             EffectKind::Randomness,
             EffectKind::Clock,
             EffectKind::HostCallback,
@@ -152,6 +155,7 @@ mod tests {
             EffectKind::EnvironmentRead,
             EffectKind::EnvironmentWrite,
             EffectKind::SecretRead,
+            EffectKind::PoolCommunication,
             EffectKind::FilesystemRead,
             EffectKind::FilesystemWrite,
             EffectKind::Network,

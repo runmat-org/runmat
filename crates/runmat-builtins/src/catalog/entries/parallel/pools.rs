@@ -3,6 +3,12 @@ use super::*;
 
 mod inference;
 
+const MESSAGE_EFFECTS: [runmat_types::EffectKind; 3] = [
+    runmat_types::EffectKind::PoolCommunication,
+    runmat_types::EffectKind::MaySuspend,
+    runmat_types::EffectKind::MayThrow,
+];
+
 const POOL_PARAMETER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "pool",
     ty: BuiltinParamType::Any,
@@ -347,7 +353,7 @@ parallel_entry!(
     BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
-    &POOL_WRITE_EFFECTS
+    &MESSAGE_EFFECTS
 );
 pub const QUEUE_POLL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
@@ -414,7 +420,7 @@ parallel_entry!(
     BuiltinContractMaturity::Incomplete,
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
-    &POOL_WRITE_EFFECTS
+    &MESSAGE_EFFECTS
 );
 pub const QUEUE_AFTER_EACH_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
@@ -500,7 +506,7 @@ macro_rules! store_entry {
             BuiltinContractMaturity::Incomplete,
             BuiltinAsyncBehavior::MaySuspend,
             BuiltinPurity::Impure,
-            &POOL_WRITE_EFFECTS
+            &MESSAGE_EFFECTS
         );
     };
 }

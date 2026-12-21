@@ -79,6 +79,7 @@ impl NativeDeploymentServiceKind {
                 | EffectKind::HostCallback
                 | EffectKind::MaySuspend
                 | EffectKind::MayThrow
+                | EffectKind::PoolCommunication
                 | EffectKind::Unknown,
             )
             | Self::HostedDynamicDispatch
@@ -107,6 +108,7 @@ impl NativeDeploymentServiceKind {
                 | EffectKind::HostCallback
                 | EffectKind::MaySuspend
                 | EffectKind::MayThrow
+                | EffectKind::PoolCommunication
                 | EffectKind::Unknown,
             )
             | Self::HostedDynamicDispatch
