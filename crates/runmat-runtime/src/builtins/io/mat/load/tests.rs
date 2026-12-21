@@ -430,6 +430,41 @@ fn level5_struct_arrays_read_and_write_element_major_reference_bytes() {
         );
     }
     let entries = load_entries_from_bytes(level5_reference::struct_file(2, false));
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::io::mat::stream::{
+        get_array_from_byte_stream_builtin, get_byte_stream_from_array_builtin,
+    };
+    let encoded = block_on(get_byte_stream_from_array_builtin(
+        None,
+        builtin_arguments(vec![entries[0].1.clone()]),
+    ))
+    .unwrap();
+    let Value::Tensor(stream) = &encoded else {
+        panic!("expected a byte row")
+    };
+    assert_eq!(stream.shape()[0], 1);
+    assert!(matches!(
+        stream.integer_storage(),
+        Some(runmat_value::IntegerStorage::U8(_))
+    ));
+    let decoded = block_on(get_array_from_byte_stream_builtin(
+        None,
+        builtin_arguments(vec![encoded]),
+    ))
+    .unwrap();
+    assert_eq!(decoded, entries[0].1);
+    let malformed = Value::Tensor(
+        runmat_value::Tensor::new_integer(
+            runmat_value::IntegerStorage::U8(vec![0, 1, 2]),
+            vec![1, 3],
+        )
+        .unwrap(),
+    );
+    assert!(block_on(get_array_from_byte_stream_builtin(
+        None,
+        builtin_arguments(vec![malformed])
+    ))
+    .is_err());
     let written = block_on(encode_workspace_to_mat_bytes(&entries)).expect("encode struct");
     let reference = level5_reference::struct_file(2, false);
     assert_eq!(

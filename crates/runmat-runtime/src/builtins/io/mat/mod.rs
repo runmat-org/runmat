@@ -10,5 +10,6 @@ pub mod load;
 pub mod matfile;
 pub(crate) mod records;
 pub mod save;
+pub mod stream;
 #[cfg(test)]
 pub(crate) mod tests;

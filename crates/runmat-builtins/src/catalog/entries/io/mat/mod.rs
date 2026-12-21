@@ -7,6 +7,8 @@ mod load;
 mod matfile;
 mod option;
 mod save;
+mod stream;
+pub use stream::*;
 mod subsasgn;
 mod subsref;
 #[cfg(test)]
@@ -31,6 +33,8 @@ pub use subsasgn::MATFILE_SUBSASGN_CATALOG_ENTRY;
 pub use subsref::MATFILE_SUBSREF_CATALOG_ENTRY;
 
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &GET_BYTE_STREAM_FROM_ARRAY_CATALOG_ENTRY,
+    &GET_ARRAY_FROM_BYTE_STREAM_CATALOG_ENTRY,
     &LOAD_CATALOG_ENTRY,
     &MATFILE_CATALOG_ENTRY,
     &MATFILE_SUBSASGN_CATALOG_ENTRY,
