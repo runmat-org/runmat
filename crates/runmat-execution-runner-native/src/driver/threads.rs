@@ -341,7 +341,10 @@ impl Drop for Workers {
 #[test]
 fn thread_slots_overlap_reuse_and_retire() {
     use std::time::Duration;
-    let workers = Workers::default();
+    let workers = Arc::new(Workers::default());
+    let mut completion = super::TaskCompletion::new();
+    completion.threads = Some(workers.clone());
+    let token = completion.thread_token();
     let first = WorkerId::derive(&[b"first"]);
     let second = WorkerId::derive(&[b"second"]);
     let origin = || (std::process::id(), thread::current().id());
@@ -350,24 +353,32 @@ fn thread_slots_overlap_reuse_and_retire() {
     assert_eq!(a.0, caller.0);
     assert_ne!(a.1, caller.1);
     let (ready, started) = mpsc::channel();
-    let (release, wait) = mpsc::channel();
     let timeout = Duration::from_secs(10);
     thread::scope(|scope| {
         let pool = &workers;
         let running = scope.spawn(move || {
             pool.schedule(first, move || {
-                ready.send(()).unwrap();
-                wait.recv_timeout(timeout).unwrap();
+                let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+                runtime.block_on(async move {
+                    let mut cancelled = std::pin::pin!(token.cancelled());
+                    tokio::select! {
+                        biased;
+                        _ = &mut cancelled => panic!("cancelled before registration"),
+                        _ = std::future::ready(()) => ready.send(()).unwrap(),
+                    }
+                    tokio::select! {
+                        biased;
+                        _ = tokio::time::sleep(timeout) => panic!("cancellation did not wake a suspended task"),
+                        reason = cancelled => assert_eq!(reason, runmat_execution::CancellationReason::User),
+                    }
+                });
                 origin()
             })
         });
         started.recv_timeout(timeout).unwrap();
-        let b = workers
-            .schedule(second, move || {
-                release.send(()).unwrap();
-                origin()
-            })
-            .unwrap();
+        let b = workers.schedule(second, origin).unwrap();
+        completion.cancel();
+        assert_eq!(completion.completion_order(), None);
         assert_eq!(running.join().unwrap().unwrap(), a);
         assert_eq!(b.0, caller.0);
         assert_ne!(b.1, a.1);
