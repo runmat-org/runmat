@@ -1472,9 +1472,8 @@ fn graph_table_attributes_follow_parallel_edges_and_reordered_nodes() {
         ),
         Value::Bool(true)
     );
-    let graph = original;
     let graph = block_on(super::entrypoints::subgraph_builtin(
-        graph,
+        original.clone(),
         numeric(vec![2., 1.], 2, 1),
     ))
     .unwrap();
@@ -1488,6 +1487,29 @@ fn graph_table_attributes_follow_parallel_edges_and_reordered_nodes() {
             expected
         );
     };
+    {
+        let reorder = |order| {
+            block_on(super::entrypoints::reordernodes_builtin(
+                original.clone(),
+                order,
+            ))
+        };
+        assert!(reorder(numeric(vec![1., 2.], 1, 2)).is_err());
+        assert!(reorder(numeric(vec![1., 2., 2.], 1, 3)).is_err());
+        let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+        let Value::OutputList(values) = reorder(numeric(vec![3., 2., 1.], 1, 3)).unwrap() else {
+            panic!()
+        };
+        check(&values[0], "Nodes", "Score", vec![6., 5., 4.]);
+        check(&values[0], "Edges", "Tag", vec![10., 20., 30.]);
+        check(
+            &values[0],
+            "Edges",
+            "EndNodes",
+            vec![1., 2., 2., 2., 3., 3.],
+        );
+        assert_eq!(tensor_data(values[1].clone()), vec![3., 1., 2.]);
+    }
     check(&graph, "Nodes", "Score", vec![5., 4.]);
     check(&graph, "Edges", "Tag", vec![20., 30.]);
     check(&graph, "Edges", "EndNodes", vec![1., 1., 2., 2.]);

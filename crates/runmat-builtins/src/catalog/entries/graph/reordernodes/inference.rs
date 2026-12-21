@@ -1,0 +1,28 @@
+//! Static inference for reordernodes.
+
+use super::super::shared::{arity, graph_operand};
+use crate::{catalog::inference::finish_fixed_outputs, BuiltinCatalogEntry};
+use runmat_types::{CallInference, CallRequest};
+
+pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    arity(request, &mut diagnostics, 2, 2);
+    graph_operand(request, &mut diagnostics, false);
+    super::super::shared::node_list_selector(request, &mut diagnostics, 1);
+    let mut output = request.arguments.first().cloned().unwrap_or_else(|| {
+        runmat_types::ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue)
+    });
+    if let runmat_types::ValueKindFact::Object(ref mut object) = output.kind {
+        object.properties.clear();
+        object.properties_complete = false;
+    }
+    finish_fixed_outputs(
+        entry,
+        request,
+        vec![
+            output,
+            super::super::shared::double_fact(runmat_types::ShapeFact::from(vec![None, Some(1)])),
+        ],
+        diagnostics,
+    )
+}

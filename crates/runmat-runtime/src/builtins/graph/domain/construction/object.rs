@@ -408,11 +408,21 @@ fn project_table(
 // edges retain their own attributes even when both endpoints coincide.
 pub(in crate::builtins::graph::domain) fn project_graph(
     source: &Value,
+    graph: GraphData,
+    rows: Vec<usize>,
+    node_rows: Option<&[usize]>,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    project_graph_with_order(source, graph, rows, node_rows, name).map(|(value, _)| value)
+}
+
+pub(in crate::builtins::graph::domain) fn project_graph_with_order(
+    source: &Value,
     mut graph: GraphData,
     mut rows: Vec<usize>,
     node_rows: Option<&[usize]>,
     name: &'static str,
-) -> BuiltinResult<Value> {
+) -> BuiltinResult<(Value, Vec<usize>)> {
     let Value::Object(object) = source else {
         return Err(graph_error(name, "expected graph object"));
     };
@@ -432,5 +442,8 @@ pub(in crate::builtins::graph::domain) fn project_graph(
         None => Value::Object(nodes.clone()),
         Some(rows) => project_table(nodes, rows, None, name)?,
     };
-    graph_with_tables(graph.directed, graph.node_count, edges, nodes)
+    Ok((
+        graph_with_tables(graph.directed, graph.node_count, edges, nodes)?,
+        rows,
+    ))
 }

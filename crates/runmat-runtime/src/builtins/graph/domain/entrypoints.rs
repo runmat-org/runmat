@@ -594,7 +594,9 @@ pub(super) async fn addedge_builtin(
     builtin_path = "crate::builtins::graph"
 )]
 pub(super) async fn rmnode_builtin(graph: Value, nodes: Value) -> BuiltinResult<Value> {
-    select_nodes(graph, nodes, "rmnode", true).await
+    project_nodes(graph, nodes, "rmnode", NodeSelection::Remove)
+        .await
+        .map(|(value, _)| value)
 }
 
 #[runtime_builtin(
@@ -603,21 +605,59 @@ pub(super) async fn rmnode_builtin(graph: Value, nodes: Value) -> BuiltinResult<
     builtin_path = "crate::builtins::graph"
 )]
 pub(super) async fn subgraph_builtin(graph: Value, nodes: Value) -> BuiltinResult<Value> {
-    select_nodes(graph, nodes, "subgraph", false).await
+    project_nodes(graph, nodes, "subgraph", NodeSelection::Keep)
+        .await
+        .map(|(value, _)| value)
 }
 
-async fn select_nodes(
+#[runtime_builtin(
+    name = "reordernodes",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn reordernodes_builtin(graph: Value, order: Value) -> BuiltinResult<Value> {
+    const NAME: &str = "reordernodes";
+    let outputs = checked_two_output_request(NAME)?;
+    let (value, rows) = project_nodes(graph, order, NAME, NodeSelection::Permute).await?;
+    match outputs {
+        TwoOutputRequest::Discarded => Ok(Value::output_list(Vec::new())),
+        TwoOutputRequest::Default => Ok(value),
+        TwoOutputRequest::Single => Ok(Value::output_list(vec![value])),
+        TwoOutputRequest::Pair => {
+            let indices = tensor_value(
+                rows.iter().map(|i| (i + 1) as f64).collect(),
+                vec![rows.len(), 1],
+                NAME,
+            )?;
+            Ok(Value::output_list(vec![value, indices]))
+        }
+    }
+}
+
+enum NodeSelection {
+    Remove,
+    Keep,
+    Permute,
+}
+
+async fn project_nodes(
     original: Value,
     nodes: Value,
     caller: &'static str,
-    remove: bool,
-) -> BuiltinResult<Value> {
+    selection: NodeSelection,
+) -> BuiltinResult<(Value, Vec<usize>)> {
     let selected = super::admission::nodes::admit_selector(nodes, false, caller)?;
     let mut graph = graph_data_async(&original, caller).await?;
     let mut keep =
         super::admission::nodes::resolve_selector(&graph, selected, false, caller).await?;
     let mut map = vec![None; graph.node_count];
-    if remove {
+    if matches!(selection, NodeSelection::Permute) && keep.len() != graph.node_count {
+        return Err(graph_error(
+            caller,
+            "order must contain every node exactly once",
+        ));
+    }
+    if matches!(selection, NodeSelection::Remove) {
         let mut removed = vec![false; graph.node_count];
         for node in keep {
             removed[node] = true;
@@ -646,7 +686,7 @@ async fn select_nodes(
             Some(i)
         })
         .collect();
-    super::construction::project_graph(&original, graph, rows, Some(&keep), caller)
+    super::construction::project_graph_with_order(&original, graph, rows, Some(&keep), caller)
 }
 
 #[runtime_builtin(
