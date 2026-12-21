@@ -104,7 +104,7 @@ pub async fn get_builtin_async(args: crate::call::BuiltinArguments) -> crate::Bu
             "expected a plotting handle and an optional property name",
         ));
     }
-    if let Some(handles) = super::op_common::handles::numeric_handle_vector(&args[0]) {
+    if let Some(handles) = super::op_common::handles::property_handle_vector(&args[0]) {
         return get_each_handle(handles, args.get(1).cloned()).await;
     }
     let typed_integer_alias = is_typed_integer_handle_alias(&args[0]);
@@ -164,13 +164,13 @@ pub async fn get_builtin_async(args: crate::call::BuiltinArguments) -> crate::Bu
 /// handle; `get(H)` returns an n-by-1 struct array (a cell when the objects have
 /// different property sets).
 async fn get_each_handle(
-    handles: Vec<f64>,
+    handles: Vec<Value>,
     property: Option<Value>,
 ) -> crate::BuiltinResult<Value> {
     let count = handles.len();
     let mut values = Vec::with_capacity(count);
     for handle in handles {
-        let mut call = vec![Value::Num(handle)];
+        let mut call = vec![handle];
         call.extend(property.clone());
         let arguments = crate::call::BuiltinArguments::from_borrowed(&call, None)?;
         values.push(Box::pin(get_builtin_async(arguments)).await?);

@@ -69,9 +69,12 @@ pub async fn plot_builtin_registered(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    plot_handles_with_runtime(runtime.as_ref(), args)
-        .await
-        .map(line_handles_value)
+    let ids = plot_handles_with_runtime(runtime.as_ref(), args).await?;
+    if ids.is_empty() || crate::output_count::current_output_count() == Some(0) {
+        return Ok(line_handles_value(ids));
+    }
+    super::state::line_objects(&ids, runtime.as_ref(), true)?
+        .ok_or_else(|| plot_error_with_detail(&PLOT_ERROR_INTERNAL, "Expected line handles"))
 }
 
 /// Handles for the lines one plotting call created, as MATLAB returns them: a scalar for one
@@ -89,6 +92,14 @@ pub(crate) fn line_handles_value(handles: Vec<f64>) -> Value {
 #[cfg(test)]
 pub(crate) fn first_line_handle(value: &Value) -> f64 {
     match value {
+        Value::ObjectArray(a) => a.data().first().map(first_line_handle).unwrap_or(f64::NAN),
+        Value::HandleObject(h) => match crate::object::handle_validity::graphics_handle_lease(h)
+            .unwrap()
+            .kind()
+        {
+            runmat_value::GraphicsReceiverKind::PlotChild { id } => id as f64,
+            _ => panic!("expected plot child"),
+        },
         Value::Num(handle) => *handle,
         Value::Tensor(tensor) => tensor
             .materialize_f64()

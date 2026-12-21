@@ -92,11 +92,11 @@ async fn set_builtin_with_runtime(
         }
         return Ok("ok".to_owned());
     }
-    if let Some(handles) = super::op_common::handles::numeric_handle_vector(&args[0]) {
+    if let Some(handles) = super::op_common::handles::property_handle_vector(&args[0]) {
         // set(H, ...) on an array of handles sets the same values on each one.
         let rest: Vec<Value> = args.iter().skip(1).cloned().collect();
         for handle in handles {
-            let mut call = vec![Value::Num(handle)];
+            let mut call = vec![handle];
             call.extend(rest.iter().cloned());
             let arguments = crate::call::BuiltinArguments::from_borrowed(&call, runtime)?;
             Box::pin(set_builtin_with_runtime(runtime, arguments)).await?;

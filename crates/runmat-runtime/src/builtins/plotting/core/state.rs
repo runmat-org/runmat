@@ -235,7 +235,6 @@ pub(crate) use graphics_receiver::figure_receiver_retired;
     runmat_surface_host
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
-pub(crate) use graphics_receiver::graphics_receiver_class;
 pub use graphics_receiver::{
     axes_graphics_receiver, axes_graphics_receiver_for_scene, figure_graphics_receiver,
     graphics_receiver_object, graphics_receiver_valid, plot_child_graphics_receiver,
@@ -248,6 +247,7 @@ pub(crate) use graphics_receiver::{
 pub(crate) use graphics_receiver::{
     claim_native_window_placement, observe_presented_figure_size, record_native_window_position,
 };
+pub(crate) use graphics_receiver::{graphics_receiver_class, line_objects};
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 #[path = "state/axes_modes.rs"]
 mod axes_modes;

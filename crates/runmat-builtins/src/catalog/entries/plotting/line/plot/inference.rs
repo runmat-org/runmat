@@ -28,10 +28,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed(
         entry,
         request,
-        ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        })),
+        ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(standard::GRAPHICS_LINE.into()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(true),
+            }),
+            ShapeFact::from(vec![None, Some(1)]),
+            StorageFact::Dense,
+        ),
         diagnostics,
     )
 }

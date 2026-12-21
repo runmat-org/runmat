@@ -25,6 +25,11 @@ fn four_columns() -> Value {
 
 fn handles(value: &Value) -> Vec<f64> {
     match value {
+        Value::HandleObject(_) => vec![super::first_line_handle(value)],
+        Value::ObjectArray(a) => {
+            assert_eq!(a.shape(), [a.data().len(), 1]);
+            a.data().iter().map(super::first_line_handle).collect()
+        }
         Value::Num(handle) => vec![*handle],
         Value::Tensor(tensor) => {
             let data = tensor.materialize_f64();
@@ -105,10 +110,19 @@ fn plot_returns_one_handle_per_line_in_creation_order() {
     assert_eq!(first_y(h[5], "YData"), 9.0);
     // One line returns a scalar handle.
     let _ = clear_figure(None);
-    assert!(matches!(
-        plot(vec![x, row(&[1.0, 2.0, 3.0])]),
-        Value::Num(_)
-    ));
+    let line = plot(vec![x, row(&[1.0, 2.0, 3.0])]);
+    let Value::HandleObject(ref handle) = line else {
+        panic!("expected a line object")
+    };
+    assert!(handle.class_name.is(runmat_types::standard::GRAPHICS_LINE));
+    let found = crate::builtins::plotting::findobj::findobj_builtin(vec![
+        Value::from("Type"),
+        Value::from("line"),
+    ])
+    .unwrap();
+    assert_eq!(found, line);
+    clear_figure(None).unwrap();
+    assert!(get_builtin(vec![line, Value::from("YData")]).is_err());
 }
 
 #[test]

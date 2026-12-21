@@ -109,6 +109,98 @@ pub fn graphics_receiver_valid(receiver: &GraphicsReceiverRef) -> bool {
     graphics_receiver_class(receiver).is_some()
 }
 
+/// Keep the same language identity for a line returned by plot and rediscovered
+/// through a later search. Never hold the registry mutex during GC work.
+pub(crate) fn line_objects(
+    ids: &[f64],
+    runtime: Option<&crate::context::RuntimeContext>,
+    publish: bool,
+) -> crate::BuiltinResult<Option<runmat_value::Value>> {
+    use crate::execution::RootedValue;
+    use runmat_value::{ObjectArray, Value};
+    let class = runmat_types::standard::GRAPHICS_LINE;
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let stale = || {
+        crate::runtime_error::semantic_error(
+            "graphics:ReceiverRetired",
+            "Line handle is no longer valid in this session",
+        )
+    };
+    let entries = {
+        let guard = registry();
+        let mut entries = Vec::with_capacity(ids.len());
+        for &raw in ids {
+            if !raw.is_finite() || raw.fract() != 0. || raw < 0. {
+                return Err(stale());
+            }
+            let id = raw as u64;
+            let Some(child) = guard.plot_children.entries.get(&id) else {
+                return if publish { Err(stale()) } else { Ok(None) };
+            };
+            if child.state.class_identity() != class || (!publish && child.value.is_none()) {
+                return Ok(None);
+            }
+            entries.push((
+                id,
+                child.receiver.clone().ok_or_else(stale)?,
+                child.value.clone(),
+            ));
+        }
+        entries
+    };
+    let mut roots = Vec::with_capacity(entries.len());
+    let mut pending = Vec::new();
+    for (id, receiver, token) in &entries {
+        let value = if let Some(token) = token {
+            token.resolve_in_context(runtime).ok_or_else(stale)?
+        } else {
+            materialize_receiver_object(class, receiver.clone()).map_err(|e| {
+                crate::builtins::plotting::plotting_error_with_source("plot", e.to_string(), e)
+            })?
+        };
+        let root = RootedValue::in_optional_context(value, runtime)?;
+        if token.is_none() {
+            pending.push((
+                *id,
+                callbacks::retain_value_in_context(runtime, root.value().clone(), "plot")?,
+            ));
+        }
+        roots.push(root);
+    }
+    let result = if roots.len() == 1 {
+        roots[0].value().clone()
+    } else {
+        let values = roots.iter().map(|r| r.value().clone()).collect();
+        Value::ObjectArray(
+            ObjectArray::new(class, values, vec![ids.len(), 1])
+                .map_err(|msg| crate::builtins::plotting::plotting_error("plot", msg))?,
+        )
+    };
+    let mut guard = registry();
+    for (id, receiver, token) in &entries {
+        let child = guard.plot_children.entries.get(id).ok_or_else(stale)?;
+        if !child
+            .receiver
+            .as_ref()
+            .is_some_and(|r| r.shares_lease(receiver))
+            || child.value.is_some() != token.is_some()
+        {
+            return Err(stale());
+        }
+    }
+    for (id, token) in pending {
+        guard
+            .plot_children
+            .entries
+            .get_mut(&id)
+            .expect("validated live line")
+            .value = Some(token);
+    }
+    Ok(Some(result))
+}
+
 /// Borrow the exact producer-issued identity of a live chart or decoration.
 /// Lookup does not allocate an identity for an unissued numeric key.
 pub fn plot_child_graphics_receiver(

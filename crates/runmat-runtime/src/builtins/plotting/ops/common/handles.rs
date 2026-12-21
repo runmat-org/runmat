@@ -93,9 +93,15 @@ pub fn numeric_handle_from_integer(value: &IntValue) -> Option<f64> {
     (raw.trailing_zeros() >= discarded_bits).then_some(raw as f64)
 }
 
-/// The handles of a numeric array of two or more graphics handles, in column-major
-/// order (`H(:)`), as `get` and `set` visit them. Scalars and empties return `None`.
-pub fn numeric_handle_vector(value: &Value) -> Option<Vec<f64>> {
+/// Visit handle vectors in column-major order, retaining exact object leases.
+pub fn property_handle_vector(value: &Value) -> Option<Vec<Value>> {
+    match value{
+        Value::ObjectArray(a) if !a.data().is_empty() && a.data().iter().all(|v|matches!(v,Value::HandleObject(h) if crate::object::handle_validity::graphics_handle_lease(h).is_some()))=>Some(a.data().to_vec()),
+        _=>numeric_handle_vector(value).map(|ids|ids.into_iter().map(Value::Num).collect())
+    }
+}
+
+fn numeric_handle_vector(value: &Value) -> Option<Vec<f64>> {
     match value {
         Value::Tensor(tensor) if tensor.integer_storage().is_none() => {
             let handles = tensor.materialize_f64();

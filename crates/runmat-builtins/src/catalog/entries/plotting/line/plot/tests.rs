@@ -35,13 +35,11 @@ fn plot_contract_preserves_unknown_series_and_checks_output_arity() {
         let inferred = inference::infer(&request, &PLOT_CATALOG_ENTRY);
         assert_eq!(!inferred.diagnostics.is_empty(), count > 1);
         if count == 1 {
-            assert_eq!(
-                inferred.outputs[0],
-                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-                    class: NumericClass::Double,
-                    domain: NumericDomain::Real,
-                }))
+            let out = &inferred.outputs[0];
+            assert!(
+                matches!(&out.kind, ValueKindFact::Object(o) if o.runtime_class==Some(standard::GRAPHICS_LINE.into()) && o.handle_semantics==Some(true))
             );
+            assert_eq!(out.shape, ShapeFact::from(vec![None, Some(1)]));
         }
         assert!(inferred.effects.0.contains(&EffectKind::UserInterface));
         assert!(inferred.effects.0.contains(&EffectKind::MaySuspend));

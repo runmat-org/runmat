@@ -140,6 +140,11 @@ async fn search(
         )
         .await?;
     }
+    if let Some(lines) =
+        state::line_objects(&matches, crate::context::legacy::active().as_ref(), false)?
+    {
+        return Ok(lines);
+    }
     Ok(handle_array(matches))
 }
 

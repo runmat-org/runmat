@@ -22,7 +22,7 @@ pub const PLOT_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] =
 
 const PLOT_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "h",
-    ty: BuiltinParamType::NumericArray,
+    ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description:
