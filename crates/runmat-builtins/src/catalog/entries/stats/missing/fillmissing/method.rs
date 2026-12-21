@@ -8,6 +8,9 @@ pub enum FillMissingMethodKind {
     Linear,
     Mean,
     Median,
+    MovingMean,
+    MovingMedian,
+    Knn,
 }
 
 impl FillMissingMethodKind {
@@ -20,6 +23,9 @@ impl FillMissingMethodKind {
             ("linear", Self::Linear),
             ("mean", Self::Mean),
             ("median", Self::Median),
+            ("movmean", Self::MovingMean),
+            ("movmedian", Self::MovingMedian),
+            ("knn", Self::Knn),
         ]
         .into_iter()
         .find_map(|(spelling, kind)| text.eq_ignore_ascii_case(spelling).then_some(kind))
@@ -30,11 +36,16 @@ impl FillMissingMethodKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FillMissingOptionKind {
     Dimension,
+    EndValues,
 }
 
 impl FillMissingOptionKind {
     pub fn parse(text: &str) -> Option<Self> {
-        text.eq_ignore_ascii_case("dim").then_some(Self::Dimension)
+        if text.eq_ignore_ascii_case("EndValues") {
+            Some(Self::EndValues)
+        } else {
+            text.eq_ignore_ascii_case("dim").then_some(Self::Dimension)
+        }
     }
 }
 
@@ -52,6 +63,9 @@ mod tests {
             ("linear", FillMissingMethodKind::Linear),
             ("mean", FillMissingMethodKind::Mean),
             ("median", FillMissingMethodKind::Median),
+            ("movmean", FillMissingMethodKind::MovingMean),
+            ("movmedian", FillMissingMethodKind::MovingMedian),
+            ("knn", FillMissingMethodKind::Knn),
         ] {
             assert_eq!(FillMissingMethodKind::parse(text), Some(expected));
             assert_eq!(

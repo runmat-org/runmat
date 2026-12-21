@@ -95,6 +95,49 @@ fn scalar_mask_catalog_storage_matches_live_runtime_fact() {
 
 #[test]
 fn fillmissing_supports_constant_previous_and_linear() {
+    let fill = |x, shape, opts| {
+        block_on(fillmissing_builtin(
+            None,
+            tensor(x, shape),
+            crate::builtins::common::test_support::builtin_arguments(opts),
+        ))
+    };
+    for name in ["movmean", "movmedian"] {
+        let filled = fill(
+            vec![1., f64::NAN, f64::NAN, 7.],
+            vec![1, 4],
+            vec![Value::from(name), Value::Num(3.)],
+        )
+        .unwrap();
+        assert!(matches!(filled,Value::Tensor(t) if t.materialize_f64()==vec![1.,1.,7.,7.]));
+    }
+    let filled = fill(
+        vec![f64::NAN, 2., f64::NAN, 4., f64::NAN],
+        vec![1, 5],
+        vec![
+            Value::from("linear"),
+            Value::from("EndValues"),
+            Value::Num(0.),
+        ],
+    )
+    .unwrap();
+    assert!(matches!(filled,Value::Tensor(t) if t.materialize_f64()==vec![0.,2.,3.,4.,0.]));
+    let filled = fill(
+        vec![1., 2., 7., 2., f64::NAN, 6.],
+        vec![3, 2],
+        vec![Value::from("knn"), Value::Num(2.)],
+    )
+    .unwrap();
+    assert!(matches!(filled,Value::Tensor(t) if t.materialize_f64()==vec![1.,2.,7.,2.,4.,6.]));
+    for name in ["movmean", "knn"] {
+        assert!(fill(
+            vec![1., 2.],
+            vec![2, 1],
+            vec![Value::from(name), Value::Num(0.)]
+        )
+        .is_err())
+    }
+
     let value = tensor(vec![1.0, f64::NAN, 3.0], vec![3, 1]);
     let result = block_on(fillmissing_builtin(
         None,

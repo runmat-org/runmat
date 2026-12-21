@@ -39,7 +39,21 @@ fn admitted_method(
         return None;
     }
     let method = method?;
-    let first_option = if method == FillMissingMethodKind::Constant {
+    let first_option = if matches!(
+        method,
+        FillMissingMethodKind::MovingMean | FillMissingMethodKind::MovingMedian
+    ) {
+        let literal = request.literals.literal_args.get(2)?;
+        if !known_dimension(literal) {
+            return None;
+        }
+        3
+    } else if method == FillMissingMethodKind::Knn && request.arguments.len() > 2 {
+        if !known_dimension(&request.literals.literal_args[2]) {
+            return None;
+        }
+        3
+    } else if method == FillMissingMethodKind::Constant {
         3
     } else {
         2

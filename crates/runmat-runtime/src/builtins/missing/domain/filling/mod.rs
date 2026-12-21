@@ -7,6 +7,8 @@ use runmat_accelerate_api::{
 use runmat_builtins::{FillMissingMethodKind, FillMissingOptionKind};
 
 mod lines;
+mod windows;
+use windows::Ends;
 mod sparse;
 pub(super) use sparse::fill as fill_sparse;
 mod managed_text;
@@ -32,12 +34,19 @@ pub(super) enum FillMethod {
     Linear,
     Mean,
     Median,
+    Moving {
+        before: usize,
+        after: usize,
+        median: bool,
+    },
+    Knn(usize),
 }
 
 #[derive(Clone)]
 pub(super) struct FillOptions {
     method: FillMethod,
     dim: Option<usize>,
+    ends: Option<Ends>,
 }
 
 impl FillOptions {
@@ -89,12 +98,55 @@ impl FillOptions {
             FillMissingMethodKind::Linear => FillMethod::Linear,
             FillMissingMethodKind::Mean => FillMethod::Mean,
             FillMissingMethodKind::Median => FillMethod::Median,
+            FillMissingMethodKind::MovingMean | FillMissingMethodKind::MovingMedian => {
+                let value = args
+                    .get(idx)
+                    .ok_or_else(|| invalid_argument("fillmissing: a moving window is required"))?;
+                let (before, after) = windows::window(value)?;
+                idx += 1;
+                FillMethod::Moving {
+                    before,
+                    after,
+                    median: method_kind == FillMissingMethodKind::MovingMedian,
+                }
+            }
+            FillMissingMethodKind::Knn => {
+                let k = if let Some(value) = args.get(idx) {
+                    if scalar_text(value)?.is_none() {
+                        idx += 1;
+                        scalar_usize(value, "fillmissing neighbors")?
+                    } else {
+                        1
+                    }
+                } else {
+                    1
+                };
+                if k == 0 {
+                    return Err(invalid_argument(
+                        "fillmissing: expected a positive number of neighbors",
+                    ));
+                }
+                FillMethod::Knn(k)
+            }
         };
         let mut dim = None;
+        let mut ends = None;
         while idx < args.len() {
             if let Some(text) = scalar_text(&args[idx])? {
-                if let Some(FillMissingOptionKind::Dimension) = FillMissingOptionKind::parse(&text)
-                {
+                let option = FillMissingOptionKind::parse(&text);
+                if option == Some(FillMissingOptionKind::EndValues) {
+                    if matches!(method, FillMethod::Knn(_)) {
+                        return Err(invalid_argument(
+                            "fillmissing: knn does not accept EndValues",
+                        ));
+                    }
+                    ends = Ends::parse(args.get(idx + 1).ok_or_else(|| {
+                        invalid_argument("fillmissing: EndValues requires a value")
+                    })?)?;
+                    idx += 2;
+                    continue;
+                }
+                if let Some(FillMissingOptionKind::Dimension) = option {
                     let value = args
                         .get(idx + 1)
                         .ok_or_else(|| invalid_argument("fillmissing: 'dim' requires a value"))?;
@@ -118,12 +170,28 @@ impl FillOptions {
                 args[idx]
             )));
         }
-        Ok(Self { method, dim })
+        Ok(Self { method, dim, ends })
     }
 
     /// Reject host-visible invalid calls before a resident operand can be
     /// materialized. The same typed method and dimension drive execution.
     pub(super) fn preflight(&self, value: &Value) -> BuiltinResult<()> {
+        if (self.ends.is_some()
+            || matches!(self.method, FillMethod::Knn(_) | FillMethod::Moving { .. }))
+            && !matches!(
+                value,
+                Value::Tensor(_) | Value::GpuTensor(_) | Value::Object(_)
+            )
+        {
+            return Err(unsupported_type(
+                "fillmissing: this method requires dense numeric data",
+            ));
+        }
+        if matches!(self.method, FillMethod::Knn(_)) && matches!(value, Value::Object(_)) {
+            return Err(unsupported_type(
+                "fillmissing: knn requires a floating-point matrix",
+            ));
+        }
         match value {
             Value::Tensor(tensor) => {
                 self.preflight_numeric(tensor.shape(), tensor.integer_storage().is_some())
@@ -135,6 +203,11 @@ impl FillOptions {
                     ));
                 }
                 if handle_is_logical(handle) {
+                    if self.ends.is_some()
+                        || matches!(self.method, FillMethod::Knn(_) | FillMethod::Moving { .. })
+                    {
+                        return Err(unsupported_type("fillmissing: expected numeric data"));
+                    }
                     FillLines::new(handle.shape(), self.dim)?;
                     return Ok(());
                 }
@@ -194,7 +267,17 @@ impl FillOptions {
     }
 
     fn preflight_numeric(&self, shape: &[usize], integer: bool) -> BuiltinResult<()> {
-        FillLines::new(shape, self.dim)?;
+        let lines = FillLines::new(shape, self.dim)?;
+        if let Some(ends) = &self.ends {
+            ends.validate(&lines)?
+        }
+        if matches!(self.method, FillMethod::Knn(_))
+            && (integer || shape.len() != 2 || self.dim.is_some_and(|d| d > 2))
+        {
+            return Err(unsupported_type(
+                "fillmissing: knn requires a floating-point matrix and dimension 1 or 2",
+            ));
+        }
         if !integer {
             if let FillMethod::Constant(fill) = &self.method {
                 numeric_scalar(fill, "fillmissing constant")?;
@@ -302,6 +385,7 @@ pub(super) fn fill_missing_tensor(
     tensor: Tensor,
     options: &FillOptions,
 ) -> BuiltinResult<(Value, LogicalArray)> {
+    options.preflight_numeric(tensor.shape(), tensor.integer_storage().is_some())?;
     let lines = FillLines::new(tensor.shape(), options.dim)?;
     if tensor.integer_storage().is_some() {
         let mask = LogicalArray::new(vec![0; tensor.len()], tensor.shape().to_vec())
@@ -327,6 +411,27 @@ pub(super) fn fill_missing_tensor(
         FillMethod::Next => fill_neighbor_numeric(&mut data, &lines, Neighbor::Next),
         FillMethod::Nearest => fill_nearest_numeric(&mut data, &lines),
         FillMethod::Linear => fill_linear_numeric(&mut data, &lines),
+        FillMethod::Moving {
+            before,
+            after,
+            median,
+        } => windows::moving(
+            &mut data,
+            &lines,
+            *before,
+            *after,
+            if *median {
+                Summary::Median
+            } else {
+                Summary::Mean
+            },
+        ),
+        FillMethod::Knn(k) => {
+            windows::neighbors(&mut data, shape[0], shape[1], *k, options.dim == Some(2))
+        }
+    }
+    if let Some(ends) = &options.ends {
+        ends.apply(&mut data, &mask, &lines);
     }
     for (flag, value) in mask.iter_mut().zip(&data) {
         if value.is_nan() {
