@@ -24,16 +24,58 @@ pub(crate) fn sortrows_table_view(
 ) -> BuiltinResult<(Value, Tensor)> {
     let object = into_table_object(value, "sortrows")?;
     let names = table_variable_names_from_object(&object)?;
-    let sort_spec = SortSpec::parse(rest, &names)?;
+    let properties = table_public_properties(&object)?;
+    let dimension = timetable_row_dimension_name(&object)?;
+    let times = timetable_row_times(&object)?;
+    let labels = properties
+        .fields
+        .get(ROW_NAMES)
+        .map(|v| text_list_names(v, ROW_NAMES))
+        .transpose()?
+        .unwrap_or_default();
+    let mut keys = names.clone();
+    if matches!(
+        rest.first(),
+        Some(Value::String(_) | Value::CharArray(_) | Value::StringArray(_) | Value::Cell(_))
+    ) && !rest
+        .first()
+        .is_some_and(super::selectors::is_colon_selector)
+    {
+        if times.is_some() {
+            keys.push(dimension.clone());
+            keys.push(ROW_TIMES.to_owned());
+        } else if !labels.is_empty() {
+            keys.push(dimension.clone());
+            keys.push(ROW_NAMES.to_owned());
+        }
+    }
+    let sort_spec = if rest.is_empty() && times.is_some() {
+        SortSpec {
+            keys: vec![SortKey {
+                name: dimension,
+                descending: false,
+            }],
+        }
+    } else {
+        SortSpec::parse(rest, &keys)?
+    };
     let height = table_height(&object)?;
     let variables = table_variables(&object)?;
+    if !labels.is_empty() && labels.len() != height {
+        return Err(invalid_variable("sortrows: inconsistent row names"));
+    }
     let mut indices: Vec<usize> = (0..height).collect();
+    let mut error = None;
     indices.sort_by(|&a, &b| {
         for key in &sort_spec.keys {
-            let Some(value) = variables.fields.get(&key.name) else {
-                continue;
+            let ord = if let Some(value) = variables.fields.get(&key.name).or(times.as_ref()) {
+                compare_table_cells(value, a, b).unwrap_or_else(|e| {
+                    error = Some(e);
+                    Ordering::Equal
+                })
+            } else {
+                labels[a].cmp(&labels[b])
             };
-            let ord = compare_table_cells(value, a, b).unwrap_or(Ordering::Equal);
             let ord = if key.descending { ord.reverse() } else { ord };
             if ord != Ordering::Equal {
                 return ord;
@@ -41,16 +83,19 @@ pub(crate) fn sortrows_table_view(
         }
         a.cmp(&b)
     });
-    let mut sorted_columns = Vec::with_capacity(names.len());
-    for name in &names {
-        let value = variables
-            .fields
-            .get(name)
-            .ok_or_else(|| invalid_variable(format!("table: missing variable '{name}'")))?;
-        sorted_columns.push(select_rows(value, &indices)?);
+    if let Some(e) = error {
+        return Err(e);
     }
-    let row_names = selected_row_names(&object, &indices)?;
-    let sorted = table_from_columns_with_properties(names, sorted_columns, row_names)?;
+    let mut sorted = super::indexing::project_selection(None, &object, names, &indices)?;
+    if let Value::Object(target) = &mut sorted {
+        let projected = table_public_properties(target)?;
+        let updates = [ROW_NAMES, ROW_TIMES]
+            .into_iter()
+            .filter_map(|name| projected.fields.get(name).cloned().map(|v| (name, v)))
+            .collect::<Vec<_>>();
+        let (props, _lease) = replace_struct_fields(None, &properties, &updates)?;
+        sync_table_properties(None, target, props)?;
+    }
     let indices_tensor = Tensor::new(
         indices.iter().map(|idx| *idx as f64 + 1.0).collect(),
         vec![indices.len(), 1],

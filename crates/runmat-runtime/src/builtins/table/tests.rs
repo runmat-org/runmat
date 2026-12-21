@@ -2583,6 +2583,12 @@ fn sortrows_preserves_row_names() {
         Some(vec!["second".into(), "first".into()]),
     )
     .unwrap();
+    let (_, order) = sortrows_table(
+        table.clone(),
+        &[Value::from("RowNames"), Value::from("descend")],
+    )
+    .unwrap();
+    assert_eq!(order.materialize_f64(), vec![1., 2.]);
     let (sorted, _) = sortrows_table(table, &[Value::from("X")]).unwrap();
     let sorted = object(sorted);
     let props = table_public_properties(&sorted).unwrap();

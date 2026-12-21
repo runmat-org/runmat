@@ -152,7 +152,7 @@ fn project_variables(
     table_from_columns_like(runtime, object, names, columns, row_names, None)
 }
 
-fn project_selection(
+pub(super) fn project_selection(
     runtime: Option<&crate::context::RuntimeContext>,
     object: &ObjectInstance,
     selected_names: Vec<String>,
