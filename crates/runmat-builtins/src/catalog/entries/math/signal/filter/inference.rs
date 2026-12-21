@@ -40,12 +40,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let output = output_fact(request, &diagnostics);
     let mut contract =
         CallContract::fixed(vec![output.clone(), final_state_fact(request, &output)]);
-    // The runtime may pad surplus language outputs, but they are not numerical
-    // results of the filter and do not have a proven class or shape here.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::unknown(
-        DynamicReason::UnsupportedRepresentation,
-    )));
+    contract.maximum_outputs = entry.descriptor.output_limit(None);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

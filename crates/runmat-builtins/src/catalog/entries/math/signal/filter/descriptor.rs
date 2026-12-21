@@ -242,7 +242,14 @@ pub const FILTER_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescriptor
     message: "filter: internal error",
 };
 
-const FILTER_ERRORS: [BuiltinErrorDescriptor; 13] = [
+pub const FILTER_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.FILTER.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:filter:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "filter: too many output arguments",
+};
+const FILTER_ERRORS: [BuiltinErrorDescriptor; 14] = [
+    FILTER_ERROR_TOO_MANY_OUTPUTS,
     FILTER_ERROR_ARG_COUNT,
     FILTER_ERROR_INVALID_DIMENSION,
     FILTER_ERROR_EMPTY_DENOMINATOR,

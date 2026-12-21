@@ -124,6 +124,11 @@ async fn evaluate_in_runtime(
     a: Value,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::FREQZ_DESCRIPTOR,
+        &runmat_builtins::FREQZ_ERROR_TOO_MANY_OUTPUTS,
+        BUILTIN_NAME,
+    )?;
     let mut cooperation = SignalCooperation::new(runtime, BUILTIN_NAME);
     evaluate_with_cooperation(b, a, rest, &mut cooperation).await
 }
@@ -207,10 +212,7 @@ async fn evaluate_with_cooperation(
         if out_count == 1 {
             return Ok(Value::output_list(vec![eval.h_value()?]));
         }
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![eval.h_value()?, eval.w_value()?],
-        ));
+        return Ok(Value::output_list(vec![eval.h_value()?, eval.w_value()?]));
     }
     eval.h_value()
 }
@@ -515,21 +517,29 @@ mod tests {
     }
 
     #[test]
-    fn output_count_padding_is_respected() {
+    fn response_and_frequency_are_the_only_outputs() {
+        assert_error_identifier(
+            call(
+                Value::Num(1.0),
+                Value::Num(1.0),
+                &[Value::Num(2.0)],
+                Some(3),
+            ),
+            "RunMat:freqz:TooManyOutputs",
+        );
         let out = call(
             Value::Num(1.0),
             Value::Num(1.0),
             &[Value::Num(2.0)],
-            Some(3),
+            Some(2),
         )
         .unwrap();
         let Value::OutputList(values) = out else {
             panic!("expected output list");
         };
-        assert_eq!(values.len(), 3);
+        assert_eq!(values.len(), 2);
         assert!(matches!(values[0], Value::ComplexTensor(_)));
         assert!(matches!(values[1], Value::Tensor(_)));
-        assert_eq!(values[2], Value::Num(0.0));
     }
 
     #[cfg(feature = "plot-core")]

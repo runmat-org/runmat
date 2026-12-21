@@ -188,7 +188,14 @@ pub const FREQZ_ERROR_PLOT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     message: "freqz: could not present frequency response",
 };
 
-const FREQZ_ERRORS: [BuiltinErrorDescriptor; 6] = [
+pub const FREQZ_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.FREQZ.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:freqz:TooManyOutputs"),
+    when: "The requested output count exceeds the signature.",
+    message: "freqz: too many output arguments",
+};
+const FREQZ_ERRORS: [BuiltinErrorDescriptor; 7] = [
+    FREQZ_ERROR_TOO_MANY_OUTPUTS,
     FREQZ_ERROR_ARG_COUNT,
     FREQZ_ERROR_INVALID_COEFFICIENTS,
     FREQZ_ERROR_INVALID_N,

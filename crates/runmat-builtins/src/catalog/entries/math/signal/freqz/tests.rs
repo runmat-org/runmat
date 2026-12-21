@@ -32,6 +32,11 @@ fn infer(n: LiteralValue, outputs: RequestedOutputCount) -> CallInference {
 
 #[test]
 fn response_precision_shape_and_frequency_class_follow_adapter() {
+    let surplus = infer(LiteralValue::Number(8.0), RequestedOutputCount::Exactly(3));
+    assert!(surplus
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-TYPE-CALL-ARITY"));
     let result = infer(LiteralValue::Number(8.0), RequestedOutputCount::Exactly(2));
     assert!(result.diagnostics.is_empty());
     assert_eq!(result.outputs.len(), 2);

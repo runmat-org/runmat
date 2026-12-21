@@ -102,6 +102,11 @@ async fn filter_builtin(
     x: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs(
+        &runmat_builtins::FILTER_DESCRIPTOR,
+        &runmat_builtins::FILTER_ERROR_TOO_MANY_OUTPUTS,
+        BUILTIN_NAME,
+    )?;
     let eval = evaluate_with_runtime(runtime.as_ref(), b, a, x, rest.view()).await?;
     if let Some(out_count) = crate::output_count::current_output_count() {
         if out_count == 0 {
@@ -111,10 +116,7 @@ async fn filter_builtin(
             return Ok(Value::output_list(vec![eval.into_value()]));
         }
         let (output, final_state) = eval.into_pair();
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![output, final_state],
-        ));
+        return Ok(Value::output_list(vec![output, final_state]));
     }
     Ok(eval.into_value())
 }

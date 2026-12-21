@@ -115,11 +115,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         vec![ValueFact::unknown(DynamicReason::UnsupportedRepresentation); 2]
     });
-    // The runtime pads surplus requested slots; padding is not a response.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::unknown(
-        DynamicReason::UnsupportedRepresentation,
-    )));
+    contract.maximum_outputs = entry.descriptor.output_limit(None);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     if request

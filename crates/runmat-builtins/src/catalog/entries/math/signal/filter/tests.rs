@@ -81,13 +81,15 @@ fn known_invalid_inputs_do_not_receive_proven_output_facts() {
 }
 
 #[test]
-fn discarded_output_and_surplus_padding_do_not_invent_numeric_facts() {
+fn accept_discarded_output_and_reject_surplus_results() {
     let coeff = numeric(NumericClass::Double, NumericDomain::Real, ShapeFact::Scalar);
     let empty = infer(vec![coeff.clone(), coeff.clone(), coeff.clone()], 0);
     assert!(empty.outputs.is_empty());
     let surplus = infer(vec![coeff.clone(), coeff.clone(), coeff], 3);
-    assert_eq!(surplus.outputs.len(), 3);
-    assert_eq!(surplus.outputs[2].kind, ValueKindFact::Unknown);
+    assert!(surplus
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-TYPE-CALL-ARITY"));
 }
 
 #[test]
