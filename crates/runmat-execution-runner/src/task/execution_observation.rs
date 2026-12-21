@@ -37,10 +37,11 @@ impl AttemptExecutionObservation {
         }
         match self.termination {
             AttemptExecutionTermination::NotStarted
+            | AttemptExecutionTermination::ThreadReturned
                 if self.local_ipc_sent_bytes != Some(0)
                     || self.local_ipc_received_bytes != Some(0) =>
             {
-                Err("unstarted execution reports process transport".into())
+                Err("execution without a child process reports process transport".into())
             }
             AttemptExecutionTermination::ProcessExited { code, success }
                 if success != (code == Some(0)) =>

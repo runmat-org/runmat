@@ -461,7 +461,7 @@ fn launch_attempt(
             WorkerLaunchRequest::StagedGraph(launch) => workers.graph(
                 launch.staged_graph_v10,
                 &driver.artifacts,
-                completion.thread_stop.clone(),
+                completion.thread_token(),
             ),
             WorkerLaunchRequest::Reserved(reserved)
             | WorkerLaunchRequest::ReservedConsole {

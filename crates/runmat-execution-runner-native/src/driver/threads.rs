@@ -232,7 +232,7 @@ impl Workers {
         &self,
         reference: crate::protocol::StagedGraphWorkerReference,
         store: &crate::local_store::ArtifactStore,
-        stop: Arc<AtomicBool>,
+        token: runmat_execution::cancellation::CancellationToken,
     ) -> ResultOf<ResultOf<Output>> {
         use crate::test_workload::{GraphAttemptHost, GraphHostExecution};
         let assignment = reference.assignment.clone();
@@ -268,7 +268,6 @@ impl Workers {
         }
         let quarantined = self.quarantined.clone();
         let result = self.schedule(assignment.worker_id, move || {
-            let token = runmat_execution::cancellation::CancellationToken::from_shared(stop);
             if token.is_cancelled() {
                 return Err(TransferFailure::Cancelled);
             }

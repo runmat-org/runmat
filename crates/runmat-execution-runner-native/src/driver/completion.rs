@@ -233,12 +233,17 @@ impl TaskCompletion {
     pub(crate) fn cancel_with_reason(&self, reason: CancellationReason) {
         self.cancellation.cancel(reason);
         self.thread_stop.store(true, Ordering::Release);
-        // A Graph worker may still be executing foreign shutdown callbacks.
-        // Its terminal order is published only by complete(), after the
-        // process driver has observed cleanup or killed and reaped the child.
-        if self.graph_authority.is_none() {
+        // Thread workers and graph hosts may still be running cleanup.
+        // Publish terminal order only after the owner observes retirement.
+        if self.graph_authority.is_none() && self.threads.is_none() {
             self.mark_completed();
         }
+    }
+
+    pub(super) fn thread_token(&self) -> runmat_execution::cancellation::CancellationToken {
+        self.cancellation
+            .token()
+            .with_source(self.thread_stop.clone())
     }
 
     pub(crate) fn is_cancelled(&self) -> bool {
@@ -351,6 +356,7 @@ impl TaskCompletion {
             .lock()
             .expect("task raw output poisoned")
             .get_or_insert(error);
+        self.thread_stop.store(true, Ordering::Release);
         self.raw_output_changed();
     }
 

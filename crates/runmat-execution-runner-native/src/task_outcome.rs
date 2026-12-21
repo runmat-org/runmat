@@ -47,6 +47,7 @@ impl NativeTaskFailure {
                                 matches!(
                                     execution.termination,
                                     AttemptExecutionTermination::NotStarted
+                                        | AttemptExecutionTermination::ThreadReturned
                                         | AttemptExecutionTermination::ProcessExited { .. }
                                 )
                             })

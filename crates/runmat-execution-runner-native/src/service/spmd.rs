@@ -66,14 +66,14 @@ pub(super) async fn execute(
         Ok(Some(pool)) if pool.handle == call.gang.pool => pool,
         Ok(_) => {
             return Err(ExecutionServiceError::Failed(
-                "SPMD gang does not belong to the active native process pool".into(),
+                "SPMD gang does not belong to the active native pool".into(),
             ));
         }
         Err(error) => return Err(error),
     };
     if call.gang.labs.0 > pool.workers {
         return Err(ExecutionServiceError::Failed(
-            "SPMD gang exceeds the active native process pool".into(),
+            "SPMD gang exceeds the active native pool".into(),
         ));
     }
     let attachments = service.pool_attachments_for(Some(&pool.handle))?;

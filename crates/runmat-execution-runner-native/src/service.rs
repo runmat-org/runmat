@@ -889,7 +889,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
         let workers = maximum.min(self.driver.max_workers());
         if minimum == 0 || minimum > maximum || workers < minimum {
             return Err(ExecutionServiceError::Failed(
-                "the requested worker range exceeds this session's process pool capacity".into(),
+                "the requested worker range exceeds this session's local pool capacity".into(),
             ));
         }
         self.ensure_pool(PoolRequest {
