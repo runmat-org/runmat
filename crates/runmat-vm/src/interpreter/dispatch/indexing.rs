@@ -751,11 +751,15 @@ async fn execute_brace_operation(
                     };
                     root_value(updated)?
                 }
-                Value::Composite(_) => {
-                    return Err(crate::interpreter::errors::mex(
-                        "CompositeAssignmentUnsupported",
-                        "Composite entries are owned by their SPMD execution and cannot be assigned from the driver",
-                    ))
+                Value::Composite(handle) => {
+                    runmat_runtime::parallel::composite::write_composite_entry(
+                        runtime,
+                        handle.clone(),
+                        raw_indices,
+                        &rhs,
+                    )
+                    .await?;
+                    root_value(Value::Composite(handle))?
                 }
                 _ => {
                     return Err(crate::interpreter::errors::mex(

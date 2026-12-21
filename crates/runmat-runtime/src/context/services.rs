@@ -1733,6 +1733,20 @@ pub trait RuntimeDistributedService {
         request: RuntimeDistributedCallRequest,
     ) -> RuntimeServiceFuture<Result<runmat_value::ValueSequence, RuntimeError>>;
 
+    fn set_composite_entry(
+        &self,
+        _handle: runmat_value::SharedCompositeHandle,
+        _rank: LabRank,
+        _value: runmat_execution::value::ValuePayload,
+    ) -> RuntimeServiceFuture<Result<(), RuntimeError>> {
+        Box::pin(async {
+            Err(crate::runtime_error::semantic_error(
+                "RunMat:RuntimeCapabilityUnavailable",
+                "this distributed service cannot update Composite entries",
+            ))
+        })
+    }
+
     fn composite_entry(
         &self,
         handle: runmat_value::SharedCompositeHandle,

@@ -17308,6 +17308,10 @@ fn local_multi_rank_spmd_preserves_rank_order_and_collective_results() {
         "firstRank = labNumber{1}; secondRank = labNumber{2}; thirdRank = labNumber{3}; joinedValue = joined{1}; totalValue = total{1};",
     )
     .expect("read rank-ordered multi-lab Composite entries");
+    execute_text_request(&mut session,"c = Composite(pool,[2 3]); c{1}=10; c{2}=11; c{3}=12; spmd; localResult=c+spmdIndex(); end; assert(localResult{1}==11 && localResult{2}==13 && localResult{3}==15);").expect("select one assigned entry on each worker");
+    assert!(execute_text_request(&mut session, "c{4}=99;").is_err());
+    execute_text_request(&mut session, "assert(c{3}==12);")
+        .expect("invalid writes preserve valid entries");
     let variables = session.get_variables().unwrap();
     assert_eq!(
         variables.get("firstRank"),

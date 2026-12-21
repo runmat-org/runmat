@@ -64,6 +64,37 @@ pub(super) fn infer_gcp(request: &CallRequest, entry: &BuiltinCatalogEntry) -> C
     finish_fixed(entry, request, output, diagnostics)
 }
 
+pub(super) fn infer_composite(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() > 2 {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-COMPOSITE-ARITY",
+            "Composite accepts an optional pool and worker selection",
+            2,
+        ));
+    }
+    for (i, input) in request.arguments.iter().enumerate() {
+        let valid = match input.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::Execution(ExecutionFact::Pool) => i == 0,
+            ValueKindFact::Numeric(_) => {
+                i + 1 == request.arguments.len()
+                    && input.shape.element_count().is_none_or(|n| n == 1 || n == 2)
+            }
+            _ => false,
+        };
+        if !valid {
+            diagnostics.push(argument_error("RM-CATALOG-COMPOSITE-INPUT","Expected a pool followed by an optional worker count or range, or a worker selection alone",i));
+        }
+    }
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

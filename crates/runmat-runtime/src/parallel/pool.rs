@@ -254,6 +254,13 @@ fn backend(name: &str) -> Option<Option<PoolBackend>> {
 }
 
 fn worker_size(value: &Value) -> Option<(Option<u32>, u32)> {
+    worker_bounds(value, numeric_worker_count)
+}
+
+pub(super) fn worker_bounds<T: Ord>(
+    value: &Value,
+    count: fn(NumericScalar) -> Option<T>,
+) -> Option<(Option<T>, T)> {
     if let Value::Tensor(tensor) = value {
         let shape = tensor.shape();
         if shape.iter().skip(2).any(|&size| size != 1)
@@ -262,24 +269,24 @@ fn worker_size(value: &Value) -> Option<(Option<u32>, u32)> {
             return None;
         }
         return match tensor.len() {
-            1 => Some((None, numeric_worker_count(tensor.numeric_value_at(0)?)?)),
+            1 => Some((None, count(tensor.numeric_value_at(0)?)?)),
             2 => {
-                let minimum = numeric_worker_count(tensor.numeric_value_at(0)?)?;
-                let maximum = numeric_worker_count(tensor.numeric_value_at(1)?)?;
+                let minimum = count(tensor.numeric_value_at(0)?)?;
+                let maximum = count(tensor.numeric_value_at(1)?)?;
                 (minimum <= maximum).then_some((Some(minimum), maximum))
             }
             _ => None,
         };
     }
     let count = match value {
-        Value::Num(value) => numeric_worker_count(NumericScalar::F64(*value)),
-        Value::Int(value) => numeric_worker_count(value.clone().into()),
+        Value::Num(value) => count(NumericScalar::F64(*value)),
+        Value::Int(value) => count(value.clone().into()),
         _ => None,
     }?;
     Some((None, count))
 }
 
-fn numeric_worker_count(value: NumericScalar) -> Option<u32> {
+pub(super) fn numeric_worker_count(value: NumericScalar) -> Option<u32> {
     match value {
         NumericScalar::F32(value) => numeric_worker_count(NumericScalar::F64(value as f64)),
         NumericScalar::F64(value)

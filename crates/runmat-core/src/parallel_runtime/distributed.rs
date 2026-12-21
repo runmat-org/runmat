@@ -483,6 +483,20 @@ impl RuntimeDistributedService for CoreDistributedService {
         })
     }
 
+    fn set_composite_entry(
+        &self,
+        handle: runmat_value::SharedCompositeHandle,
+        rank: LabRank,
+        value: runmat_execution::value::ValuePayload,
+    ) -> RuntimeServiceFuture<Result<(), RuntimeError>> {
+        let result = self
+            .store
+            .borrow_mut()
+            .set_composite_entry(&handle, rank, value)
+            .map_err(error);
+        Box::pin(async move { result })
+    }
+
     fn composite_entry(
         &self,
         handle: runmat_value::SharedCompositeHandle,

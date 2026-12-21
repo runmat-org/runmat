@@ -22,7 +22,7 @@ pub(super) async fn execute(
             [Value::Int(n)] => n.try_to_u64() == Some(0),
             _ => false,
         };
-    let (pool, labs, available_labs) = if local {
+    let (pool, mut labs, available_labs) = if local {
         let one = runmat_types::LabCount(1);
         (
             runmat_execution::PoolHandle::local_spmd(execution.runtime.execution().scope_id()),
@@ -62,6 +62,14 @@ pub(super) async fn execute(
                 })
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if !local && matches!(header, crate::BytecodeSpmdHeader::Default) {
+        if let Some(count) = captures.iter().find_map(|value| match value {
+            Value::Composite(handle) => Some(handle.gang.labs),
+            _ => None,
+        }) {
+            labs = runmat_types::SpmdLabRequirement::Exact { labs: count };
+        }
+    }
     let spmd = execution
         .runtime
         .service_ports()
@@ -194,7 +202,19 @@ async fn execute_spmd_in_process(
         let mut frame = InterpreterVars::from_owned(vec![Value::Num(0.0); bytecode.var_count]);
         let mut assigned_slots = HashSet::new();
         for (capture, value) in executable.captures.iter().zip(&captures) {
-            let _retired = frame.replace_owned(capture.slot, value.clone());
+            let local_value = match value {
+                Value::Composite(handle) => runmat_runtime::parallel::composite::rank_capture(
+                    &execution.runtime,
+                    handle.clone(),
+                    &gang,
+                    rank,
+                )
+                .await?
+                .value()
+                .clone(),
+                _ => value.clone(),
+            };
+            let _retired = frame.replace_owned(capture.slot, local_value);
             assigned_slots.insert(capture.slot);
         }
         let services = execution

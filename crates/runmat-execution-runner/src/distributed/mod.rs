@@ -283,6 +283,28 @@ impl DistributedStore {
         Ok(())
     }
 
+    /// Replace a single lab payload after checking the complete lease and value.
+    pub fn set_composite_entry(
+        &mut self,
+        handle: &CompositeHandle,
+        rank: LabRank,
+        value: ValuePayload,
+    ) -> RunnerResult<()> {
+        self.composite_entry(handle, rank)?;
+        value.validate(ValueLimits::default()).map_err(invalid)?;
+        if matches!(value, ValuePayload::Composite(_)) {
+            return Err(RunnerError::Invalid(
+                "a Composite cannot contain another Composite".into(),
+            ));
+        }
+        let record = self
+            .composites
+            .get_mut(&handle.id)
+            .ok_or_else(|| RunnerError::Invalid("stale Composite handle".into()))?;
+        record.entries[(rank.0 - 1) as usize] = Some(value);
+        Ok(())
+    }
+
     pub fn composite_entry(
         &self,
         handle: &CompositeHandle,

@@ -146,3 +146,12 @@ pub(in super::super) const GCP_DOCUMENTATION: BuiltinDocumentation = BuiltinDocu
     examples: GCP_EXAMPLES, example_exemption: None, faqs: GCP_FAQS, links: LINKS,
     media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Stable),
 };
+
+pub(in super::super) const COMPOSITE_DOCUMENTATION:BuiltinDocumentation=BuiltinDocumentation{
+ title:Some("Composite"),slug:Some("Composite"),summary:"Reserve one value per worker in the current pool.",
+ description:"Create a Composite on the caller. Assign entries with braces before reading them or passing them into an spmd block.",
+ keywords:&["parallel","Composite","workers"],related:&["parpool","gcp"],
+ sections:&[BuiltinDocumentationSection{heading:"Worker selection",paragraphs:&["Use a positive integer for an exact worker count or a two-element vector for an inclusive range. Inf selects the available workers. Closing the pool invalidates its entries."]}],
+ examples:&[BuiltinExample{id:"assign-workers",title:"Set two worker values",program:"c = Composite(2); c{1} = 3; c{2} = 7;",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:crate::BuiltinExampleFixture::None,requirements:crate::BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(c{1} == 3 && c{2} == 7);"}}],
+ faqs:&[],links:&[],..GCP_DOCUMENTATION
+};

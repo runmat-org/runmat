@@ -102,4 +102,64 @@ parallel_entry!(
     ))
 );
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&GCP_CATALOG_ENTRY, &PARPOOL_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &COMPOSITE_CATALOG_ENTRY,
+    &GCP_CATALOG_ENTRY,
+    &PARPOOL_CATALOG_ENTRY,
+];
+
+const COMPOSITE_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "c",
+    description: "One initially unset entry per selected worker.",
+    ..POOL_OUTPUT[0]
+}];
+const WORKERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "nworkers",
+    description: "Positive worker count, Inf or inclusive range.",
+    ..POOL_OUTPUT[0]
+};
+pub const COMPOSITE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "c = Composite",
+            inputs: &[],
+            outputs: COMPOSITE_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "c = Composite(nworkers)",
+            inputs: &[WORKERS],
+            outputs: COMPOSITE_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "c = Composite(pool)",
+            inputs: &POOL_OUTPUT,
+            outputs: COMPOSITE_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "c = Composite(pool,nworkers)",
+            inputs: &[POOL_OUTPUT[0], WORKERS],
+            outputs: COMPOSITE_OUTPUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.PARALLEL.COMPOSITE_INVALID_INPUT",
+        identifier: Some("RunMat:CompositeInvalidInput"),
+        when: "Worker selection or pool is invalid.",
+        message: "Composite expects an optional active pool and a positive worker count or range",
+    }],
+};
+parallel_entry!(
+    COMPOSITE_CATALOG_ENTRY,
+    "Composite",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(
+        inference::infer_composite
+    )),
+    super::documentation::COMPOSITE_DOCUMENTATION,
+    COMPOSITE_DESCRIPTOR,
+    BuiltinContractMaturity::DynamicByDesign,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::Impure,
+    &POOL_WRITE_EFFECTS
+);

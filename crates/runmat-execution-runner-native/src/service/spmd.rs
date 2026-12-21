@@ -100,6 +100,21 @@ pub(super) async fn execute(
     };
     for rank_number in 1..=call.gang.labs.0 {
         let rank = runmat_types::LabRank(rank_number);
+        let mut arguments = call.captures.clone();
+        for argument in &mut arguments {
+            if let runmat_value::Value::Composite(handle) = argument {
+                *argument = runmat_runtime::parallel::composite::rank_capture(
+                    runtime,
+                    handle.clone(),
+                    &call.gang,
+                    rank,
+                )
+                .await?
+                .value()
+                .clone();
+            }
+        }
+        runmat_runtime::execution::validate_spawn_captures(&arguments)?;
         let invocation = runmat_runtime::execution::DeferredCall {
             spawn_safety: runmat_types::SpawnSafetyFact::RequiresIsolation,
             invocation: runmat_runtime::execution::DeferredInvocation::Program {
@@ -111,7 +126,7 @@ pub(super) async fn execute(
                         rank,
                     },
                 },
-                arguments: call.captures.clone(),
+                arguments,
                 requested_outputs: call.requested_outputs,
                 region_owner: None,
             },

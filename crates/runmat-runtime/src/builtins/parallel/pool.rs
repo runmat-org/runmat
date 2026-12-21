@@ -270,3 +270,20 @@ async fn job_state_builtin(job: Value) -> crate::BuiltinResult<Value> {
     let context = active_context("createJob")?;
     crate::parallel::cluster::job_group::state(&context, &job).await
 }
+
+#[runtime_builtin(
+    name = "Composite",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn composite_builtin(
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    if crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "CompositeTooManyOutputs",
+            "Composite returns one output",
+        ));
+    }
+    crate::parallel::composite::create(&active_context("Composite")?, arguments).await
+}
