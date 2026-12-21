@@ -44,6 +44,9 @@ async fn tiff_builtin(
     let pixels = materialize_image(decoded, &mut cooperation).await?.image;
     let mut object = UnboundedObjectBuilder::new(CLASS);
     object.insert(PIXELS.into(), Value::Tensor(pixels));
+    static REGISTRATION: crate::class_registry::ClassRegistration =
+        crate::class_registry::ClassRegistration::new(CLASS);
+    REGISTRATION.ensure_declared_object()?;
     let target = runmat_gc::gc_allocate(Value::Object(object.finish())).map_err(invalid)?;
     Ok(Value::HandleObject(HandleRef {
         class_name: CLASS.into(),

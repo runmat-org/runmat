@@ -213,6 +213,72 @@ impl ClassRegistration {
         state.builtin_issuances.get(name).copied()
     }
 
+    /// Install the canonical method bindings for native objects whose
+    /// properties live directly on the instance. Never replace a loaded class.
+    pub(crate) fn ensure_declared_object(&self) -> crate::BuiltinResult<()> {
+        let name = self.class_name.owned();
+        if !self.get() && get_class(&name).is_none() {
+            self.ensure(|| {
+                let declaration = runmat_builtins::standard_class_declaration(&name)
+                    .expect("native receiver requires a class declaration");
+                let display = Some(declaration.display_declaration().attributes());
+                let parent = declaration
+                    .parent
+                    .as_ref()
+                    .map(|p| ClassIdentity::from(p.display_name().expect("qualified base class")));
+                let properties = declaration
+                    .properties
+                    .into_iter()
+                    .enumerate()
+                    .map(|(declaration_index, p)| {
+                        let attrs = p.attributes;
+                        (
+                            p.name.clone(),
+                            RuntimeProperty {
+                                display: Some(runmat_types::PropertyDisplayFacts {
+                                    events: Default::default(),
+                                    is_transient: false,
+                                    declaration_index,
+                                    is_hidden: Some(attrs.is_hidden),
+                                    is_abstract: None,
+                                }),
+                                name: p.name,
+                                is_static: attrs.is_static,
+                                is_constant: attrs.is_constant,
+                                is_dependent: attrs.is_dependent,
+                                get_access: attrs.get_access,
+                                set_access: attrs.set_access,
+                                default_value: None,
+                            },
+                        )
+                    })
+                    .collect();
+                register_class_with_ownership(
+                    RuntimeClass {
+                        name: name.clone(),
+                        display,
+                        parent,
+                        properties,
+                        methods: standard_runtime_methods(self.class_name),
+                        events: Default::default(),
+                    },
+                    declaration.is_sealed,
+                    declaration.is_abstract,
+                    true,
+                );
+            });
+        }
+        if !is_registered_builtin_class(&name) {
+            return Err(crate::build_runtime_error(format!(
+                "{} is already defined by another class",
+                name.display_name()
+            ))
+            .with_identifier("RunMat:class:ConflictingDefinition")
+            .build());
+        }
+        Ok(())
+    }
+
     pub fn ensure(&self, register: impl FnOnce()) {
         if self.get() {
             return;

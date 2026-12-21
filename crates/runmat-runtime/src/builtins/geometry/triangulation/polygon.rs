@@ -177,6 +177,9 @@ pub async fn polyshape_builtin(
         Value::Num((rings.len() - holes) as f64),
     );
     obj.insert("NumHoles".into(), Value::Num(holes as f64));
+    static REGISTRATION: crate::class_registry::ClassRegistration =
+        crate::class_registry::ClassRegistration::new(CLASS);
+    REGISTRATION.ensure_declared_object()?;
     Ok(Value::Object(obj.finish()))
 }
 #[runtime_builtin(
