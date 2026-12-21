@@ -18,7 +18,7 @@ pub(in crate::builtins::graph::domain) fn graph_object(graph: GraphData) -> Buil
     )
 }
 
-pub(super) fn graph_with_tables(
+pub(in crate::builtins::graph::domain) fn graph_with_tables(
     directed: bool,
     node_count: usize,
     edges: Value,
@@ -52,7 +52,7 @@ pub(super) fn graph_with_tables(
     .map(|value| value.with_owned(|value| value))
 }
 
-fn endpoints(graph: &GraphData) -> BuiltinResult<Value> {
+pub(in crate::builtins::graph::domain) fn endpoints(graph: &GraphData) -> BuiltinResult<Value> {
     let names = graph.node_names.as_ref();
     let end_nodes =
         if let Some(node_names) = names {

@@ -11,8 +11,10 @@ use adjacency::graph_from_adjacency;
 pub(super) use adjacency::is_adjacency_form;
 use edge_lists::graph_from_edges;
 pub(super) use edge_lists::node_tokens;
+pub(super) use object::{
+    endpoints, graph_object, graph_with_tables, project_graph, project_graph_with_order,
+};
 pub(super) use object::{graph_data, infer_node_count_from_nodes};
-pub(super) use object::{graph_object, project_graph, project_graph_with_order};
 
 pub(super) fn construct_graph(
     name: &'static str,

@@ -1488,6 +1488,32 @@ fn graph_table_attributes_follow_parallel_edges_and_reordered_nodes() {
         );
     };
     {
+        let _outputs = crate::output_count::push_output_count(Some(3)).unwrap();
+        let simplify = |args| {
+            block_on(super::simplify::simplify_builtin(
+                None,
+                original.clone(),
+                builtin_arguments(args),
+            ))
+            .unwrap()
+        };
+        let Value::OutputList(values) = simplify(vec![]) else {
+            panic!()
+        };
+        check(&values[0], "Edges", "Tag", vec![20., 10.]);
+        check(&values[0], "Nodes", "Score", vec![4., 5., 6.]);
+        assert_eq!(tensor_data(values[1].clone()), vec![1., 1., 2.]);
+        assert_eq!(tensor_data(values[2].clone()), vec![2., 1.]);
+        let Value::OutputList(values) = simplify(vec![
+            Value::from("sum"),
+            Value::from("AggregationVariables"),
+            Value::from("Tag"),
+        ]) else {
+            panic!()
+        };
+        check(&values[0], "Edges", "Tag", vec![50., 10.]);
+    }
+    {
         let reorder = |order| {
             block_on(super::entrypoints::reordernodes_builtin(
                 original.clone(),

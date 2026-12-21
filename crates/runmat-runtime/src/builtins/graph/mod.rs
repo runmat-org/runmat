@@ -27,6 +27,7 @@ pub(crate) use self::domain::{
     __runmat_wasm_register_builtin_reordernodes_builtin,
     __runmat_wasm_register_builtin_rmedge_builtin, __runmat_wasm_register_builtin_rmnode_builtin,
     __runmat_wasm_register_builtin_shortestpath_builtin,
+    __runmat_wasm_register_builtin_simplify_builtin,
     __runmat_wasm_register_builtin_subgraph_builtin,
     __runmat_wasm_register_builtin_successors_builtin,
     __runmat_wasm_register_builtin_toposort_builtin,

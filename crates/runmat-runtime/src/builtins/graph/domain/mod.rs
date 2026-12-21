@@ -61,6 +61,9 @@ mod isomorphism;
 pub(crate) use cycles::__runmat_wasm_register_builtin_allcycles_builtin;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use isomorphism::__runmat_wasm_register_builtin_isisomorphic_builtin;
+mod simplify;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use simplify::__runmat_wasm_register_builtin_simplify_builtin;
 mod entrypoints;
 mod nearest;
 mod parsing;
