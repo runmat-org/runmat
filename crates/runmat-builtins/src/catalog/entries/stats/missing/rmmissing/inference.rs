@@ -10,11 +10,11 @@ fn cannot_contain_standard_missing(input: &ValueFact) -> bool {
         .is_some_and(|numeric| numeric.class.integer_class().is_some())
 }
 
-fn result_fact(input: &ValueFact) -> ValueFact {
+fn result_fact(input: &ValueFact, may_remove_all: bool) -> ValueFact {
     match &input.kind {
         ValueKindFact::Numeric(_) | ValueKindFact::Logical | ValueKindFact::String => {
             let mut output = input.clone();
-            if !cannot_contain_standard_missing(input) {
+            if may_remove_all || !cannot_contain_standard_missing(input) {
                 output.shape = input
                     .shape
                     .rank()
@@ -35,7 +35,7 @@ fn result_fact(input: &ValueFact) -> ValueFact {
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let result = request.arguments.first().map_or_else(
         || ValueFact::unknown(DynamicReason::RuntimeValue),
-        result_fact,
+        |input| result_fact(input, request.arguments.len() >= 3),
     );
     let mask = ValueFact::proven(
         ValueKindFact::Logical,

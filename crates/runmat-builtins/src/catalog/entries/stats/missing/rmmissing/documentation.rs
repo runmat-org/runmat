@@ -13,7 +13,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Selection and outputs",
             paragraphs: &[
                 r#"Vectors preserve row or column orientation. Use dimension 2 or the `"columns"` option to remove matrix columns instead of rows. Tables retain variable names and row names when rows are selected."#,
-                "The optional second output is a logical mask of removed vector entries, rows, or columns. Integer arrays have no standard missing elements, so every integer class is an exact no-op with an all-false mask.",
+                "The optional second output is a logical mask of removed vector entries, rows, or columns. Set MinNumMissing to a nonnegative integer to remove rows or columns with at least that many missing entries. Zero removes every row or column, including those in integer arrays.",
             ],
         },
         BuiltinDocumentationSection {

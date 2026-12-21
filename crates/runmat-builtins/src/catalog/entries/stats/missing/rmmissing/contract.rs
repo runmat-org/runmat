@@ -13,7 +13,7 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Optional row/column selection or dimension.",
+        description: "Optional dimension and MinNumMissing count (default 1).",
     },
 ];
 const VALUE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

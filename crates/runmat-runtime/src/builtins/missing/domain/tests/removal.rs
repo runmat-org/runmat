@@ -2,6 +2,40 @@ use super::*;
 
 #[test]
 fn rmmissing_removes_rows_and_columns() {
+    let threshold = Value::from("MinNumMissing");
+    let a = tensor(vec![1., f64::NAN, 3., f64::NAN, f64::NAN, 4.], vec![3, 2]);
+    let result = block_on(rmmissing_builtin(
+        None,
+        a.clone(),
+        vec![threshold.clone(), Value::Num(2.)],
+    ))
+    .unwrap();
+    let Value::Tensor(t) = result else {
+        panic!("expected matrix")
+    };
+    assert_eq!(t.shape(), [2, 2]);
+    let v = t.materialize_f64();
+    assert_eq!([v[0], v[1], v[3]], [1., 3., 4.]);
+    assert!(v[2].is_nan());
+    let result = block_on(rmmissing_builtin(
+        None,
+        a.clone(),
+        vec![Value::Num(2.), threshold.clone(), Value::Num(2.)],
+    ))
+    .unwrap();
+    assert!(
+        matches!(result,Value::Tensor(t) if t.shape()==[3,1] && t.materialize_f64()[1].is_nan())
+    );
+    for n in [-1., 0.5, f64::INFINITY, f64::NAN] {
+        assert!(block_on(rmmissing_builtin(
+            None,
+            a.clone(),
+            vec![threshold.clone(), Value::Num(n)]
+        ))
+        .is_err());
+    }
+    let result = block_on(rmmissing_builtin(None, a, vec![threshold, Value::Num(0.)])).unwrap();
+    assert!(matches!(result,Value::Tensor(t) if t.shape()==[0,2]));
     let cube = tensor(vec![1.; 8], vec![2, 2, 2]);
     assert!(block_on(rmmissing_builtin(None, cube, Vec::new())).is_err());
     let value = tensor(vec![1.0, 2.0, f64::NAN, 4.0, 5.0, 6.0], vec![3, 2]);
