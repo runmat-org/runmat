@@ -662,7 +662,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
     }
 
     fn queue_hub(&self) -> Option<Arc<runmat_runtime::parallel::queue::Hub>> {
-        Some(self.driver.queues.clone())
+        Some(self.driver.queue_hub())
     }
 
     fn background_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {

@@ -242,6 +242,10 @@ impl LocalDriver {
         self.pool_id
     }
 
+    pub(crate) fn queue_hub(&self) -> Arc<runmat_runtime::parallel::queue::Hub> {
+        Arc::clone(&self.queues)
+    }
+
     pub(crate) fn pool_work_epoch(&self) -> u64 {
         self.pool_work_epoch.load(Ordering::Acquire)
     }
