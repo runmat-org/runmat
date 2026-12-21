@@ -11,7 +11,7 @@ fn bad(reason: impl std::fmt::Display) -> crate::RuntimeError {
         .build()
 }
 fn orient(a: Point, b: Point, c: Point) -> f64 {
-    let coord = |[x, y]| robust::Coord { x, y };
+    let coord = |[x, y]: Point| robust::Coord { x, y };
     robust::orient2d(coord(a), coord(b), coord(c))
 }
 fn edges(r: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
