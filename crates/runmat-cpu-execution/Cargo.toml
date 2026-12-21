@@ -1,6 +1,6 @@
 [package]
 name = "runmat-cpu-execution"
-version = "0.7.6"
+version = "0.7.7"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Bounded reusable shared-memory CPU thread pools and machine memory measurement for RunMat"

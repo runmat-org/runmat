@@ -1,6 +1,6 @@
 [package]
 name = "runmat-design-tools"
-version = "0.7.6"
+version = "0.7.7"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
@@ -13,14 +13,14 @@ keywords = ["cad", "pcb", "mcp", "step", "design-tools"]
 categories = ["science", "development-tools"]
 
 [dependencies]
-runmat-cad = { path = "../runmat-cad", version = "=0.7.6", features = ["schema"] }
-runmat-cad-wasm = { path = "../runmat-cad/wasm", version = "=0.7.6", default-features = false }
-runmat-circuit = { path = "../runmat-circuit", version = "=0.7.6" }
-runmat-circuit-sim = { path = "../runmat-circuit-sim", version = "=0.7.6" }
-runmat-circuit-spice = { path = "../runmat-circuit-spice", version = "=0.7.6", features = ["schema"] }
-runmat-design-commands = { path = "../runmat-design-commands", version = "=0.7.6" }
+runmat-cad = { path = "../runmat-cad", version = "=0.7.7", features = ["schema"] }
+runmat-cad-wasm = { path = "../runmat-cad/wasm", version = "=0.7.7", default-features = false }
+runmat-circuit = { path = "../runmat-circuit", version = "=0.7.7" }
+runmat-circuit-sim = { path = "../runmat-circuit-sim", version = "=0.7.7" }
+runmat-circuit-spice = { path = "../runmat-circuit-spice", version = "=0.7.7", features = ["schema"] }
+runmat-design-commands = { path = "../runmat-design-commands", version = "=0.7.7" }
 runmat-language = { workspace = true }
-runmat-rules = { path = "../runmat-rules", version = "=0.7.6" }
+runmat-rules = { path = "../runmat-rules", version = "=0.7.7" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = "0.8"
@@ -34,7 +34,7 @@ pollster = { version = "0.3", optional = true }
 glam = { version = "0.24", optional = true }
 # OCCT as the design kernel (native callers: the MCP and HTTP servers, the native LSP).
 runmat-geometry-io = { workspace = true, optional = true, features = ["occt-native", "occt-kernel"] }
-runmat-core = { path = "../runmat-core", version = "=0.7.6", optional = true }
+runmat-core = { path = "../runmat-core", version = "=0.7.7", optional = true }
 runmat-value = { workspace = true, optional = true }
 futures = { version = "0.3", optional = true }
 

@@ -1,6 +1,6 @@
 [package]
 name = "runmat-fea-source"
-version = "0.7.6"
+version = "0.7.7"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Checked .fea study source data, revision-fenced queries and change sets shared by RunMat hosts"

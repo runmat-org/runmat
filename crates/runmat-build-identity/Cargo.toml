@@ -1,6 +1,6 @@
 [package]
 name = "runmat-build-identity"
-version = "0.7.6"
+version = "0.7.7"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Build-script helper that digests a crate's compiler, target, profile and features into a configuration identity"
