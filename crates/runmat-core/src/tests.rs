@@ -12690,7 +12690,21 @@ fn run_exposes_script_variables_to_following_call_syntax() {
 fn run_script_variables_shadow_builtin_constants() {
     let _cwd_lock = cwd_lock();
     let temp = tempfile::TempDir::new().expect("tempdir");
-    std::fs::write(temp.path().join("constant_worker.m"), "pi = 4;\n").expect("write worker");
+    std::fs::write(
+        temp.path().join("constant_worker.m"),
+        r#"
+        u = 17;
+        save('values.mat','u');
+        loaded = load('values.mat');
+        assert(loaded.u == 17 && true && ~false && pi > 3);
+        clear u;
+        load('values.mat');
+        assert(u == 17 && true && ~false && pi > 3);
+        pi = 4;
+        assert(pi == 4);
+    "#,
+    )
+    .expect("write worker");
     let _cwd = push_cwd(temp.path());
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");

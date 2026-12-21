@@ -21,7 +21,7 @@ use crate::bytecode::Instr;
 use crate::interpreter::debug;
 use crate::interpreter::persistent::{self, PersistentAlias};
 use crate::interpreter::vars::InterpreterVars;
-use crate::runtime::workspace::{workspace_slot_assigned, workspace_slot_name};
+use crate::runtime::workspace::{assignment_root_is_absent, workspace_slot_assigned};
 use runmat_runtime::RuntimeError;
 use runmat_value::{Tensor, Value};
 use std::collections::{HashMap, HashSet};
@@ -974,12 +974,19 @@ fn dispatch_immediate(
                     "Not enough input arguments.",
                 ));
             }
-            if let (Some(false), Some(slot_name), Some(var_name)) = (
-                workspace_slot_assigned(*index),
-                workspace_slot_name(*index),
-                var_names.get(index),
-            ) {
-                if slot_name == *var_name {
+            // A nested script can reserve an external name beyond the caller's
+            // slots. Its numeric placeholder is not a binding until a write
+            // creates its lifecycle. A live caller assignment still wins.
+            if let Some(var_name) = var_names.get(index) {
+                let absent = match workspace_slot_assigned(*index) {
+                    Some(true) => false,
+                    Some(false) => assignment_root_is_absent(*index, var_name),
+                    None => {
+                        meta.bytecode.initially_unassigned_slots.contains(index)
+                            && assignment_root_is_absent(*index, var_name)
+                    }
+                };
+                if absent {
                     if let Some(value) = builtin_constant_value(var_name) {
                         debug::trace_load_var(*pc, *index, &value);
                         stack.try_push(value)?;
@@ -988,7 +995,7 @@ fn dispatch_immediate(
                         )));
                     }
                     return Err(runmat_runtime::runtime_error::unrecognized_name_error(
-                        &slot_name,
+                        var_name,
                     ));
                 }
             }
