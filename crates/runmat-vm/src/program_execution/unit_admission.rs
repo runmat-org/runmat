@@ -9,6 +9,8 @@ mod entrypoint;
 mod graph_codec;
 #[path = "unit_admission/graph_static.rs"]
 mod graph_static;
+#[path = "unit_admission/inspection.rs"]
+mod inspection;
 #[path = "unit_admission/ordered_inputs.rs"]
 mod ordered_inputs;
 #[cfg(test)]
@@ -29,6 +31,7 @@ pub use graph_codec::{
     selected_graph_callable_facts, selected_graph_callable_facts_for_owner, GraphCodecAdmission,
     SelectedGraphCallableFacts,
 };
+pub use inspection::{inspect_executable_unit, InspectedExecutableUnit};
 pub use retained_source_owner::RetainedExecutableSourceOwner;
 pub use selected_interop::SelectedUnitInteropReceipt;
 pub use statement_site::{

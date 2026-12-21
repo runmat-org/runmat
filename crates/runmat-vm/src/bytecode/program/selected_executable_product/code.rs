@@ -29,8 +29,8 @@ impl SelectedExecutableCode {
     /// Perform all original admission/fingerprint checks once for these bytes.
     pub fn admit(canonical_v3: Arc<[u8]>) -> Result<Rc<Self>, String> {
         let admitted =
-            crate::admit_executable_unit(&canonical_v3).map_err(|error| error.to_string())?;
-        Self::project_admitted(&admitted, canonical_v3)
+            crate::inspect_executable_unit(&canonical_v3).map_err(|error| error.to_string())?;
+        Self::project_admitted(admitted.admitted(), canonical_v3)
     }
 
     pub(crate) fn from_admitted(

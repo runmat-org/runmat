@@ -19,7 +19,7 @@ pub(crate) fn selected_unit_interop_receipt(
     prepared: Option<&SelectedForeignPreparation>,
 ) -> Result<Option<std::rc::Rc<SelectedUnitInteropReceipt>>, String> {
     let admitted =
-        runmat_vm::admit_executable_unit(&canonical_v3).map_err(|error| error.to_string())?;
+        runmat_vm::inspect_executable_unit(&canonical_v3).map_err(|error| error.to_string())?;
     let interop = &admitted.envelope().manifest.interop;
     if interop == &runmat_types::InteropManifest::empty() && prepared.is_none() {
         return SelectedUnitInteropReceipt::from_bundle(
@@ -56,7 +56,7 @@ pub(super) fn selected_unit_interop_receipt_with_parts(
     policy_object: Option<LogicalObject>,
 ) -> Result<Option<std::rc::Rc<SelectedUnitInteropReceipt>>, String> {
     let admitted =
-        runmat_vm::admit_executable_unit(&canonical_v3).map_err(|error| error.to_string())?;
+        runmat_vm::inspect_executable_unit(&canonical_v3).map_err(|error| error.to_string())?;
     if &admitted.envelope().manifest.interop != expected_interop {
         return Err("selected V3 interop differs from its prepared foreign selection".into());
     }

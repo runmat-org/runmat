@@ -173,7 +173,7 @@ impl CallableArtifactIndex {
         &mut self,
         bytes: Arc<[u8]>,
     ) -> Result<(), CallableArtifactIndexError> {
-        let admitted = runmat_vm::admit_executable_unit(&bytes)
+        let admitted = runmat_vm::inspect_executable_unit(&bytes)
             .map_err(CallableArtifactIndexError::InvalidUnit)?;
         let fingerprints = admitted
             .retained_callable_origin_fingerprints()

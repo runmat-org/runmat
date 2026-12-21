@@ -181,7 +181,7 @@ impl SelectedGraphPrimary {
         }
         if let Some(bytes) = already_published.as_ref() {
             let admitted =
-                runmat_vm::admit_executable_unit(bytes).map_err(|error| error.to_string())?;
+                runmat_vm::inspect_executable_unit(bytes).map_err(|error| error.to_string())?;
             let actual = admitted
                 .envelope()
                 .manifest
@@ -300,7 +300,7 @@ impl SelectedGraphPrimary {
             return Err("selected primary foreign receipt differs from code/source owner".into());
         }
         let admitted =
-            runmat_vm::admit_executable_unit(&canonical).map_err(|error| error.to_string())?;
+            runmat_vm::inspect_executable_unit(&canonical).map_err(|error| error.to_string())?;
         let empty = admitted.envelope().manifest.interop == runmat_types::InteropManifest::empty();
         if empty == receipt.is_some() {
             return Err("selected primary foreign receipt presence differs from V3 interop".into());
