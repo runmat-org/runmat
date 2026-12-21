@@ -42,6 +42,12 @@ fn descriptor_and_binding_cover_public_output_forms() {
         &TITLE_CATALOG_ENTRY,
     );
     assert!(discarded.diagnostics.is_empty());
+    let pair = inference::infer(
+        &request(vec![ValueFact::scalar(ValueKindFact::String); 2], 2),
+        &TITLE_CATALOG_ENTRY,
+    );
+    assert!(pair.diagnostics.is_empty());
+    assert_eq!(pair.outputs.len(), 2);
     let excess = inference::infer(
         &request(vec![ValueFact::scalar(ValueKindFact::String)], 2),
         &TITLE_CATALOG_ENTRY,

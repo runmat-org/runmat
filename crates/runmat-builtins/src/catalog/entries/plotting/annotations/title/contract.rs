@@ -1,11 +1,12 @@
 use crate::*;
-const TITLE_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const TITLE_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [TITLE_HANDLE];
+const TITLE_HANDLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "h",
     ty: BuiltinParamType::NumericScalar,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Handle to the created/updated title object.",
-}];
+};
 
 const TITLE_INPUTS_TEXT: [BuiltinParamDescriptor; 1] = [TITLE_LABEL];
 
@@ -44,7 +45,27 @@ const SUBTITLE_TEXT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Second line displayed as the axes subtitle.",
 };
-const TITLE_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
+const TITLE_PAIR: &[BuiltinParamDescriptor] = &[
+    TITLE_HANDLE,
+    BuiltinParamDescriptor {
+        name: "s",
+        ty: BuiltinParamType::NumericScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Subtitle text handle.",
+    },
+];
+const TITLE_SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
+    BuiltinSignatureDescriptor {
+        label: "[h,s] = title(txt, subtitle, Name, Value, ...)",
+        inputs: &[TITLE_LABEL, SUBTITLE_TEXT, TITLE_OPTIONS],
+        outputs: TITLE_PAIR,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[h,s] = title(ax, txt, subtitle, Name, Value, ...)",
+        inputs: &[TITLE_AXES, TITLE_LABEL, SUBTITLE_TEXT, TITLE_OPTIONS],
+        outputs: TITLE_PAIR,
+    },
     BuiltinSignatureDescriptor {
         label: "h = title(txt, subtitle, Name, Value, ...)",
         inputs: &[TITLE_LABEL, SUBTITLE_TEXT, TITLE_OPTIONS],
@@ -141,7 +162,7 @@ const TITLE_ERRORS: [BuiltinErrorDescriptor; 3] = [
 pub const TITLE_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.TITLE.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:title:TooManyOutputs"),
-    when: "More than one output is requested.",
+    when: "A second output requires a subtitle. At most two handles are available.",
     message: "title: too many output arguments",
 };
 

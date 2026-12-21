@@ -37,17 +37,34 @@ impl TextCommand {
         kind: PlotObjectKind,
         apply_legacy: impl FnOnce(FigureHandle, usize, &str, TextStyle) -> Result<f64, FigureError>,
     ) -> BuiltinResult<f64> {
-        match self.target {
+        self.apply_handles(builtin, kind, apply_legacy)
+            .map(|(handle, _)| handle)
+    }
+
+    pub(crate) fn has_subtitle(&self) -> bool {
+        self.subtitle.is_some()
+    }
+
+    pub(crate) fn apply_handles(
+        self,
+        builtin: &'static str,
+        kind: PlotObjectKind,
+        apply_legacy: impl FnOnce(FigureHandle, usize, &str, TextStyle) -> Result<f64, FigureError>,
+    ) -> BuiltinResult<(f64, Option<f64>)> {
+        let mut second = None;
+        let handle = match self.target {
             AnnotationAxes::Legacy(target) => {
                 let (figure, axes) = target.unwrap_or_else(current_axes_target);
                 if let Some(subtitle) = self.subtitle {
-                    crate::builtins::plotting::state::set_figure_subtitle_for_axes(
-                        figure,
-                        axes,
-                        &subtitle,
-                        self.style.clone(),
-                    )
-                    .map_err(|e| map_figure_error(builtin, e))?;
+                    second = Some(
+                        crate::builtins::plotting::state::set_figure_subtitle_for_axes(
+                            figure,
+                            axes,
+                            &subtitle,
+                            self.style.clone(),
+                        )
+                        .map_err(|e| map_figure_error(builtin, e))?,
+                    );
                 }
                 apply_legacy(figure, axes, &self.text, self.style)
             }
@@ -55,15 +72,17 @@ impl TextCommand {
                 let target = target.resolve(builtin)?;
                 let (figure, axes) = target.coordinates();
                 if let Some(subtitle) = self.subtitle {
-                    set_text_properties_for_axes_for_property(
-                        target.authority(),
-                        figure,
-                        axes,
-                        PlotObjectKind::Subtitle,
-                        Some(subtitle),
-                        Some(self.style.clone()),
-                    )
-                    .map_err(|e| map_figure_error(builtin, e))?;
+                    second = Some(
+                        set_text_properties_for_axes_for_property(
+                            target.authority(),
+                            figure,
+                            axes,
+                            PlotObjectKind::Subtitle,
+                            Some(subtitle),
+                            Some(self.style.clone()),
+                        )
+                        .map_err(|e| map_figure_error(builtin, e))?,
+                    );
                 }
                 set_text_properties_for_axes_for_property(
                     target.authority(),
@@ -75,7 +94,8 @@ impl TextCommand {
                 )
             }
         }
-        .map_err(|error| map_figure_error(builtin, error))
+        .map_err(|error| map_figure_error(builtin, error))?;
+        Ok((handle, second))
     }
 }
 

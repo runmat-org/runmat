@@ -12,7 +12,10 @@ use super::state::{set_figure_title_for_axes, PlotObjectKind};
     binding_variant = "default",
     builtin_path = "crate::builtins::plotting::title"
 )]
-pub fn title_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<f64> {
+pub fn title_outputs_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<runmat_value::Value> {
+    use runmat_value::Value;
     crate::output_count::validate_fixed_outputs(
         &TITLE_DESCRIPTOR,
         &TITLE_ERROR_TOO_MANY_OUTPUTS,
@@ -20,9 +23,32 @@ pub fn title_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResul
     )?;
     let command = parse_numeric_text_command("title", args.view())
         .map_err(|error| annotation_error("title", &TITLE_ERROR_INVALID_ARGUMENT, error))?;
-    command
-        .apply("title", PlotObjectKind::Title, set_figure_title_for_axes)
-        .map_err(|error| annotation_error("title", &TITLE_ERROR_INTERNAL, error))
+    let pair = crate::output_count::current_output_count() == Some(2);
+    if pair && !command.has_subtitle() {
+        return Err(annotation_error(
+            "title",
+            &TITLE_ERROR_TOO_MANY_OUTPUTS,
+            crate::RuntimeError::new("a second output requires subtitle text"),
+        ));
+    }
+    let (title, subtitle) = command
+        .apply_handles("title", PlotObjectKind::Title, set_figure_title_for_axes)
+        .map_err(|error| annotation_error("title", &TITLE_ERROR_INTERNAL, error))?;
+    if let (true, Some(subtitle)) = (pair, subtitle) {
+        return Ok(Value::output_list(vec![
+            Value::Num(title),
+            Value::Num(subtitle),
+        ]));
+    }
+    Ok(Value::Num(title))
+}
+
+#[cfg(test)]
+pub fn title_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<f64> {
+    match title_outputs_builtin(args)? {
+        runmat_value::Value::Num(handle) => Ok(handle),
+        _ => panic!("expected a single title handle"),
+    }
 }
 
 #[cfg(test)]
@@ -234,7 +260,7 @@ mod output_contract_tests {
     }
     #[test]
     fn excessive_outputs_reject_before_argument_or_graphics_effects() {
-        let _outputs = crate::output_count::push_output_count(Some(2)).expect("output-count scope");
+        let _outputs = crate::output_count::push_output_count(Some(3)).expect("output-count scope");
         let error = super::title_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![],
         ))

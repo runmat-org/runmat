@@ -8802,7 +8802,7 @@ __runmat_wasm_register_builtin_textscatter_builtin();
 __runmat_wasm_register_builtin_textscatter3_builtin();
     // @runmat-wasm-registration-v2	builtin	title	some	default	crate::builtins::plotting::title
     crate :: builtins :: plotting :: title ::
-__runmat_wasm_register_builtin_title_builtin();
+__runmat_wasm_register_builtin_title_outputs_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::triplot
     crate :: builtins :: plotting :: triplot ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

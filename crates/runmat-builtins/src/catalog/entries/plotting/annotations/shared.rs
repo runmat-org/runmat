@@ -190,5 +190,14 @@ pub(super) fn infer(
             output.storage = StorageFact::Dense;
         }
     }
-    finish_fixed_outputs(entry, request, vec![output], diagnostics)
+    let handles = if entry.identity.name == "title"
+        && args.len() >= 2
+        && ((args.len() % 2 == 0 && text_candidate(&args[0], true))
+            || (args.len() % 2 == 1 && possible_axes_target(&args[0])))
+    {
+        vec![output.clone(), output]
+    } else {
+        vec![output]
+    };
+    finish_fixed_outputs(entry, request, handles, diagnostics)
 }
