@@ -338,12 +338,82 @@ pub(crate) async fn format_from_spec(
     format_value: Value,
     args: Vec<Value>,
 ) -> crate::BuiltinResult<StringArray> {
+    format_arguments(format_value, args, false).await
+}
+
+pub(super) async fn compose_arguments(
+    format_value: Value,
+    args: Vec<Value>,
+) -> crate::BuiltinResult<StringArray> {
+    format_arguments(format_value, args, true).await
+}
+
+async fn format_arguments(
+    format_value: Value,
+    args: Vec<Value>,
+    compose: bool,
+) -> crate::BuiltinResult<StringArray> {
     let spec = extract_format_spec(format_value).await?;
     let mut arguments = Vec::with_capacity(args.len());
     for arg in args {
         arguments.push(extract_argument_data(arg).await?);
     }
 
+    if compose && spec.specs.len() == 1 && arguments.iter().all(|arg| arg.shape.len() == 2) {
+        use crate::builtins::common::format::{compose_group, validate_format_syntax};
+        let fmt = spec.specs[0]
+            .as_str()
+            .ok_or_else(|| string_flow("string: formatSpec must not be missing"))?;
+        let width = validate_format_syntax(fmt)
+            .map_err(remap_string_flow)?
+            .arguments;
+        if width > 0 {
+            let rows = arguments
+                .iter()
+                .find(|arg| arg.values.len() != 1)
+                .map_or(1, |arg| arg.shape[0]);
+            if arguments
+                .iter()
+                .any(|arg| arg.values.len() != 1 && arg.shape[0] != rows)
+            {
+                return Err(string_flow(
+                    "string: data arrays must have the same number of rows",
+                ));
+            }
+            let columns = arguments
+                .iter()
+                .try_fold(0usize, |sum, arg| sum.checked_add(arg.shape[1]))
+                .ok_or_else(|| string_flow("string: too many data columns"))?;
+            let groups = columns.div_ceil(width);
+            let size = rows
+                .checked_mul(groups)
+                .ok_or_else(|| string_flow("string: too many output strings"))?;
+            let mut result = vec![String::new(); size];
+            if rows != 0 && columns != 0 {
+                let mut row_values = Vec::with_capacity(columns);
+                for row in 0..rows {
+                    row_values.clear();
+                    for arg in &arguments {
+                        for column in 0..arg.shape[1] {
+                            let index = if arg.values.len() == 1 {
+                                0
+                            } else {
+                                row + column * rows
+                            };
+                            row_values.push(arg.values[index].clone());
+                        }
+                    }
+                    for (group, chunk) in row_values.chunks(width).enumerate() {
+                        let text = compose_group(fmt, chunk).map_err(remap_string_flow)?;
+
+                        result[group * rows + row] = text;
+                    }
+                }
+            }
+            return StringArray::new(result, vec![rows, groups])
+                .map_err(|e| string_flow(format!("string: {e}")));
+        }
+    }
     let (target_len, mut target_shape) = resolve_target_shape(&spec, &arguments)?;
 
     if target_len == 0 {

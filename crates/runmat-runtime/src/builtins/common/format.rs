@@ -113,6 +113,7 @@ struct FormatSpec {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FormatSummary {
     conversion: ConversionCount,
+    pub(crate) arguments: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -129,6 +130,9 @@ impl FormatSummary {
     }
 
     fn record(&mut self, spec: FormatSpec) {
+        self.arguments += 1
+            + usize::from(matches!(spec.width, Some(Count::FromArgument)))
+            + usize::from(matches!(spec.precision, Some(Count::FromArgument)));
         self.conversion = match (self.conversion, spec.conversion) {
             (ConversionCount::Zero, FormatConversion::String)
                 if !matches!(spec.width, Some(Count::FromArgument))
@@ -156,7 +160,7 @@ pub fn format_variadic_arguments(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<String> {
     let mut cursor = ArgCursor::from_arguments(args);
-    let step = format_once(fmt, &mut cursor, false, None)?;
+    let step = format_once(fmt, &mut cursor, MissingArgument::Error, None)?;
     Ok(step.output)
 }
 
@@ -166,7 +170,7 @@ pub fn format_variadic_with_cursor(
     fmt: &str,
     cursor: &mut ArgCursor<'_>,
 ) -> BuiltinResult<FormatStepResult> {
-    format_once(fmt, cursor, true, None)
+    format_once(fmt, cursor, MissingArgument::Stop, None)
 }
 
 /// The diagnostic output captures grammar failures only. Data conversion,
@@ -176,7 +180,7 @@ pub(crate) fn format_with_diagnostic(
     cursor: &mut ArgCursor<'_>,
     diagnostic: &mut String,
 ) -> BuiltinResult<FormatStepResult> {
-    format_once(fmt, cursor, true, Some(diagnostic))
+    format_once(fmt, cursor, MissingArgument::Stop, Some(diagnostic))
 }
 
 /// Validate only the format grammar, without consuming or materializing values.
@@ -243,10 +247,26 @@ pub(crate) fn format_bounded_scalar_f64(
     Ok(output)
 }
 
+enum MissingArgument {
+    Error,
+    Stop,
+    KeepOperator,
+}
+
+pub(crate) fn compose_group(fmt: &str, args: &[Value]) -> BuiltinResult<String> {
+    Ok(format_once(
+        fmt,
+        &mut ArgCursor::new(args),
+        MissingArgument::KeepOperator,
+        None,
+    )?
+    .output)
+}
+
 fn format_once(
     fmt: &str,
     cursor: &mut ArgCursor<'_>,
-    allow_partial: bool,
+    missing: MissingArgument,
     diagnostic: Option<&mut String>,
 ) -> BuiltinResult<FormatStepResult> {
     let mut chars = fmt.chars().peekable();
@@ -265,6 +285,11 @@ fn format_once(
             continue;
         }
 
+        if matches!(missing, MissingArgument::KeepOperator) && cursor.remaining() == 0 {
+            out.push('%');
+            out.extend(chars);
+            break;
+        }
         let spec = match parse_format_spec(&mut chars) {
             Ok(spec) => spec,
             Err(error) => {
@@ -277,7 +302,7 @@ fn format_once(
         };
         // Repeated printing retains literal text up to the first unsatisfied conversion.
         // A partially supplied star width or precision still needs a value.
-        if allow_partial && cursor.remaining() == 0 {
+        if matches!(missing, MissingArgument::Stop) && cursor.remaining() == 0 {
             break;
         }
         let (formatted, used) = apply_format_spec(spec, cursor)?;

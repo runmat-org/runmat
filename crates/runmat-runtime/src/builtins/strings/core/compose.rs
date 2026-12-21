@@ -13,7 +13,7 @@ use crate::builtins::common::spec::{
     ReductionNaN, ResidencyPolicy, ShapeRequirements,
 };
 use crate::builtins::strings::core::string::{
-    extract_format_spec, format_from_spec, FormatSpecData,
+    compose_arguments, extract_format_spec, FormatSpecData,
 };
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult, RuntimeError};
 
@@ -132,7 +132,7 @@ async fn compose_builtin(
         return Ok(Value::StringArray(array));
     }
 
-    let formatted = format_from_spec(format_value, gathered_args)
+    let formatted = compose_arguments(format_value, gathered_args)
         .await
         .map_err(remap_compose_flow)?;
     if char_format {
@@ -227,6 +227,22 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn compose_broadcasts_scalar_spec() {
+        let matrix = Tensor::new(vec![1., 3., 2., 4., 5., 6.], vec![2, 3]).unwrap();
+        let Value::StringArray(result) =
+            compose_builtin(Value::from("%d-%02d"), vec![Value::Tensor(matrix)]).unwrap()
+        else {
+            panic!("expected strings")
+        };
+        assert_eq!(result.shape, [2, 2]);
+        assert_eq!(
+            result.data(),
+            vec![
+                "1-02".to_string(),
+                "3-04".to_string(),
+                "5-%02d".to_string(),
+                "6-%02d".to_string()
+            ]
+        );
         let tensor = Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap();
         let result = compose_builtin(Value::from("Item %0.0f"), vec![Value::Tensor(tensor)])
             .expect("compose");
