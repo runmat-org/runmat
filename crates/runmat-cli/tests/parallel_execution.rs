@@ -1402,9 +1402,14 @@ assert(callbacks.QueueLength==1 && q.QueueLength==0);
 perWorker = parallel.pool.Constant(@() initializeWorker(q));
 spmd
     snapshot = getCurrentWorker();
+    values = getCurrentValueStore();
+    if spmdIndex()==1, values("worker")=uint16(1); end
+    spmdBarrier();
+    workerValue = values("worker");
     firstRead = perWorker.Value;
     secondRead = perWorker.Value;
 end
+assert(isequal(workerValue{2},uint16(1)) && isequal(values{1}("worker"),uint16(1)));
 assert(strcmp(snapshot{1}.Backend,'local_threads') && ~strcmp(snapshot{1}.ID,snapshot{2}.ID));
 assert(firstRead{1}==1 && firstRead{2}==2 && secondRead{1}==1 && secondRead{2}==2);
 assert(isequal(sort([poll(q,5) poll(q,5)]),[1 2]) && q.QueueLength==0);

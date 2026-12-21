@@ -32,6 +32,7 @@ impl GraphValueClass {
             crate::builtins::math::optim::integer_constraint::ensure_registered();
         } else if class.is(runmat_types::standard::DATA_QUEUE)
             || class.is(runmat_types::standard::POLLABLE_QUEUE)
+            || class.is(runmat_types::standard::POOL_VALUE_STORE)
         {
             crate::parallel::queue::register();
         } else if class.is(crate::parallel::current::WORKER_CLASS) {

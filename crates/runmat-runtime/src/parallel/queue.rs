@@ -278,6 +278,10 @@ pub(crate) fn register() {
         for (class, identity) in [
             (DATA_QUEUE, "runmat.parallel.queue"),
             (POLLABLE_QUEUE, "runmat.parallel.pollable"),
+            (
+                runmat_types::standard::POOL_VALUE_STORE,
+                "runmat.parallel.value_store",
+            ),
         ] {
             register_immutable_value_class(ImmutableValueClassSchema {
                 class_name: class.display_name(),
