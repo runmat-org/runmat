@@ -36,10 +36,10 @@ pub(super) fn infer_sub2ind(request: &CallRequest, entry: &BuiltinCatalogEntry) 
         ));
     }
     if let Some(dims) = request.literals.numeric_vector_at(0) {
-        if dims.len() != request.arguments.len().saturating_sub(1) {
+        if dims.len() > 1 && request.arguments.len() == 2 {
             diagnostics.push(argument_error(
                 "RM-CATALOG-SUB2IND-COUNT",
-                "sub2ind needs one subscript per dimension",
+                "sub2ind needs at least two subscripts for a multidimensional size",
                 0,
             ));
         }
@@ -47,11 +47,11 @@ pub(super) fn infer_sub2ind(request: &CallRequest, entry: &BuiltinCatalogEntry) 
         .arguments
         .first()
         .and_then(known_size_cell_count)
-        .is_some_and(|count| count != request.arguments.len().saturating_sub(1))
+        .is_some_and(|count| count > 1 && request.arguments.len() == 2)
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-SUB2IND-COUNT",
-            "sub2ind needs one subscript per dimension",
+            "sub2ind needs at least two subscripts for a multidimensional size",
             0,
         ));
     }

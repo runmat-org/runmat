@@ -5,7 +5,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Shape and bounds",
         paragraphs: &[
             "All non-scalar subscript arrays must share their shape; scalars expand to that shape. The result is a double scalar or an array matching the common non-scalar shape. Every subscript must be a positive integer within its dimension bound.",
-            "The number of subscript inputs must match the size-vector length. Invalid dimensions and noninteger, complex, nonfinite, or out-of-bounds subscripts produce typed errors.",
+            "With at least two subscripts, the last subscript spans any remaining dimensions. Extra subscripts must be 1. Invalid dimensions and noninteger, complex, nonfinite, or out-of-bounds subscripts produce typed errors.",
         ],
     },
     BuiltinDocumentationSection {
@@ -135,7 +135,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("sub2ind"),
     slug: Some("sub2ind"),
     summary: "Convert N-D subscripts to one-based column-major linear indices.",
-    description: "sub2ind combines one subscript per dimension of a positive integral size vector using checked column-major strides.",
+    description: "sub2ind combines subscripts for a positive integral size vector using checked column-major strides.",
     keywords: &["sub2ind", "indexing", "column major", "gpu"],
     related: RELATED,
     sections: SECTIONS,

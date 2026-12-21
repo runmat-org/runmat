@@ -100,12 +100,15 @@ async fn sub2ind_builtin(
         return Err(sub2ind_error("Size vector must have at least one element."));
     }
 
-    if rest.len() != dims.len() {
+    if rest.is_empty() || (rest.len() == 1 && dims.len() != 1) {
         return Err(sub2ind_error(
-            "The number of subscripts supplied must equal the number of dimensions in the size vector.",
+            "A multidimensional size requires at least two subscripts.",
         ));
     }
 
+    let dims = super::common::effective_dims(&dims, rest.len()).ok_or_else(|| {
+        sub2ind_input_error("sub2ind: collapsed dimensions exceed platform limits")
+    })?;
     if let Some(value) = try_gpu_sub2ind(&dims, rest.view(), resident_source.as_ref()).await? {
         return Ok(value);
     }
@@ -460,6 +463,19 @@ pub(crate) mod tests {
     #[test]
     fn handles_three_dimensions() {
         let dims = Tensor::new(vec![2.0, 3.0, 4.0], vec![1, 3]).unwrap();
+        assert_eq!(
+            sub2ind_builtin(
+                Value::Tensor(dims.clone()),
+                vec![Value::Num(2.), Value::Num(12.)]
+            )
+            .unwrap(),
+            Value::Num(24.)
+        );
+        assert!(sub2ind_builtin(
+            Value::Tensor(dims.clone()),
+            vec![Value::Num(2.), Value::Num(13.)]
+        )
+        .is_err());
         let row = Tensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap();
         let col = Tensor::new(vec![2.0, 3.0], vec![1, 2]).unwrap();
         let page = Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap();

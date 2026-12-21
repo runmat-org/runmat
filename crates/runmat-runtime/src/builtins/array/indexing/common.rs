@@ -216,6 +216,23 @@ fn indexing_error(operation: IndexingOperation, message: impl Into<String>) -> R
     builder.build()
 }
 
+pub(super) fn effective_dims(dims: &[usize], rank: usize) -> Option<Vec<usize>> {
+    if rank == 0 {
+        return Some(Vec::new());
+    }
+    if rank >= dims.len() {
+        let mut effective = dims.to_vec();
+        effective.resize(rank, 1);
+        return Some(effective);
+    }
+    let mut effective = dims[..rank.saturating_sub(1)].to_vec();
+    let trailing = dims[rank.saturating_sub(1)..]
+        .iter()
+        .try_fold(1usize, |product, dim| product.checked_mul(*dim))?;
+    effective.push(trailing);
+    Some(effective)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

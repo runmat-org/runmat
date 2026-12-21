@@ -94,7 +94,10 @@ async fn ind2sub_builtin(dims_val: Value, indices_val: Value) -> crate::BuiltinR
     if requested_outputs == 0 {
         return Ok(Value::output_list(Vec::new()));
     }
-    let effective_dims = effective_output_dims(&dims, requested_outputs)?;
+    let effective_dims =
+        super::common::effective_dims(&dims, requested_outputs).ok_or_else(|| {
+            ind2sub_input_error("ind2sub: collapsed dimensions exceed platform limits")
+        })?;
     let total = total_elements(&effective_dims, IndexingOperation::Ind2Sub)?;
     let strides = build_strides(&effective_dims, IndexingOperation::Ind2Sub)?;
 
@@ -153,29 +156,6 @@ fn restore_host_outputs_transactionally(
         }
     }
     Ok(restored)
-}
-
-fn effective_output_dims(
-    dims: &[usize],
-    requested_outputs: usize,
-) -> crate::BuiltinResult<Vec<usize>> {
-    if requested_outputs == 0 {
-        return Ok(Vec::new());
-    }
-    if requested_outputs >= dims.len() {
-        let mut effective = dims.to_vec();
-        effective.resize(requested_outputs, 1);
-        return Ok(effective);
-    }
-    let mut effective = dims[..requested_outputs.saturating_sub(1)].to_vec();
-    let trailing = dims[requested_outputs.saturating_sub(1)..]
-        .iter()
-        .try_fold(1usize, |product, dim| product.checked_mul(*dim))
-        .ok_or_else(|| {
-            ind2sub_input_error("ind2sub: collapsed dimensions exceed platform limits")
-        })?;
-    effective.push(trailing);
-    Ok(effective)
 }
 
 fn finish_outputs(outputs: Vec<Value>) -> crate::BuiltinResult<Value> {
