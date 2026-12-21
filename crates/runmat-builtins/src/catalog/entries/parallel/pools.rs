@@ -461,23 +461,21 @@ parallel_entry!(
     &POOL_WRITE_EFFECTS
 );
 
-const STORE_PARAMS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "store",
-        description: "Value store of a local pool.",
-        ..POOL_PARAMETER
-    },
-    BuiltinParamDescriptor {
-        name: "key",
-        description: "Text key or indexing expression.",
-        ..POOL_PARAMETER
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        description: "Value shared with the pool.",
-        ..POOL_PARAMETER
-    },
-];
+const STORE_RECEIVER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "store",
+    description: "Value store of a local pool.",
+    ..POOL_PARAMETER
+};
+const STORE_KEY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "key",
+    description: "Text key or indexing expression.",
+    ..POOL_PARAMETER
+};
+const STORE_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "value",
+    description: "Value shared with the pool.",
+    ..POOL_PARAMETER
+};
 const STORE_RESULT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "result",
     description: "Result of the store operation.",
@@ -525,7 +523,7 @@ store_entry!(
     "parallel.ValueStore.subsref",
     "Read a value by key.",
     "value = store(key)",
-    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &[STORE_RECEIVER, STORE_KEY],
     &STORE_RESULT
 );
 store_entry!(
@@ -534,7 +532,7 @@ store_entry!(
     "parallel.ValueStore.subsasgn",
     "Write a value by key.",
     "store(key) = value",
-    &STORE_PARAMS,
+    &[STORE_RECEIVER, STORE_KEY, STORE_VALUE],
     &STORE_RESULT
 );
 store_entry!(
@@ -543,7 +541,7 @@ store_entry!(
     "parallel.ValueStore.get",
     "Read one stored value.",
     "value = get(store,key)",
-    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &[STORE_RECEIVER, STORE_KEY],
     &STORE_RESULT
 );
 store_entry!(
@@ -552,7 +550,7 @@ store_entry!(
     "parallel.ValueStore.put",
     "Add or replace an entry.",
     "put(store,key,value)",
-    &STORE_PARAMS,
+    &[STORE_RECEIVER, STORE_KEY, STORE_VALUE],
     &[]
 );
 store_entry!(
@@ -561,7 +559,7 @@ store_entry!(
     "parallel.ValueStore.keys",
     "List the keys in the store.",
     "names = keys(store)",
-    &[STORE_PARAMS[0]],
+    &[STORE_RECEIVER],
     &STORE_RESULT
 );
 store_entry!(
@@ -570,7 +568,7 @@ store_entry!(
     "parallel.ValueStore.isKey",
     "Test for an existing key.",
     "tf = isKey(store,key)",
-    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &[STORE_RECEIVER, STORE_KEY],
     &STORE_RESULT
 );
 store_entry!(
@@ -579,6 +577,6 @@ store_entry!(
     "parallel.ValueStore.remove",
     "Delete the entry for a key.",
     "remove(store,key)",
-    &[STORE_PARAMS[0], STORE_PARAMS[1]],
+    &[STORE_RECEIVER, STORE_KEY],
     &[]
 );
