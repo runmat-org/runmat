@@ -662,7 +662,16 @@ fn decode_mir_and_analysis(
             .filter(|(cached, _)| *cached == key)
             .map(|(_, decoded)| decoded.clone())
     });
+    // The builtin catalog can change at run time on wasm32, so a hit is checked again.
+    let validate_revision = |analysis: &runmat_mir::analysis::AnalysisStore| {
+        analysis.revision.validate_current().map_err(|error| {
+            ExecutableUnitAdmissionError::SourceBinding(format!(
+                "invalid analysis revision: {error}"
+            ))
+        })
+    };
     if let Some(decoded) = hit {
+        validate_revision(&decoded.1)?;
         return Ok(decoded);
     }
     let mir: runmat_mir::MirAssembly =
@@ -680,9 +689,7 @@ fn decode_mir_and_analysis(
                 "invalid analysis component: {error}"
             ))
         })?;
-    analysis.revision.validate_current().map_err(|error| {
-        ExecutableUnitAdmissionError::SourceBinding(format!("invalid analysis revision: {error}"))
-    })?;
+    validate_revision(&analysis)?;
     let decoded = (Arc::new(mir), Arc::new(analysis));
     LAST.with(|last| *last.borrow_mut() = Some((key, decoded.clone())));
     Ok(decoded)
