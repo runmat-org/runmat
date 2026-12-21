@@ -742,22 +742,36 @@ fn prepared_facts(bytes: &[u8]) -> Option<(Arc<[u8]>, std::rc::Rc<CompilerFacts>
 pub fn admit_executable_unit(
     bytes: &[u8],
 ) -> Result<AdmittedExecutableUnit, ExecutableUnitAdmissionError> {
-    let admission = ExecutableUnitEnvelope::admission(bytes)
-        .map_err(ExecutableUnitAdmissionError::InvalidHeader)?;
-    admission
-        .identity
-        .program
-        .validate_current_compiler()
-        .map_err(ExecutableUnitAdmissionError::CompilerRevision)?;
-    super::executable_wire_revision(&admission.revisions)
-        .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let prepared = prepared_facts(bytes);
     let envelope = match &prepared {
-        Some((_, facts)) => facts.envelope.clone(),
-        None => Arc::new(
-            ExecutableUnitEnvelope::from_canonical_bytes(bytes)
-                .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?,
-        ),
+        Some((_, facts)) => {
+            // The canonical input was compared byte for byte. Read the header
+            // from the decoded envelope without scanning all payloads again.
+            facts
+                .envelope
+                .manifest
+                .identity
+                .program
+                .validate_current_compiler()
+                .map_err(ExecutableUnitAdmissionError::CompilerRevision)?;
+            facts.envelope.clone()
+        }
+        None => {
+            // Reject unsupported inputs before allocating decoded components.
+            let admission = ExecutableUnitEnvelope::admission(bytes)
+                .map_err(ExecutableUnitAdmissionError::InvalidHeader)?;
+            admission
+                .identity
+                .program
+                .validate_current_compiler()
+                .map_err(ExecutableUnitAdmissionError::CompilerRevision)?;
+            super::executable_wire_revision(&admission.revisions)
+                .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
+            Arc::new(
+                ExecutableUnitEnvelope::from_canonical_bytes(bytes)
+                    .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?,
+            )
+        }
     };
     let supported_sections = runmat_execution::ExecutableSectionSupport::known([
         runmat_execution::executable::KnownExecutableSection::StaticImports,
