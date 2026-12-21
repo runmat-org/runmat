@@ -30,17 +30,24 @@ impl GraphValueClass {
         }
         if class.is(runmat_types::standard::INTEGER_CONSTRAINT) {
             crate::builtins::math::optim::integer_constraint::ensure_registered();
-            return schema_for_class(class.display_name())?
-                .map(Self::Registered)
-                .map(Some)
-                .ok_or_else(|| {
-                    ValueCodecError::invalid("$", "IntegerConstraint schema is unavailable")
-                });
+        } else if class.is(runmat_types::standard::POOL_CONSTANT) {
+            crate::builtins::parallel::pool::ensure_constant_registered();
+        } else {
+            return Ok(None);
         }
-        Ok(None)
+        schema_for_class(class.display_name())?
+            .map(Self::Registered)
+            .map(Some)
+            .ok_or_else(|| {
+                ValueCodecError::invalid(
+                    "$",
+                    format!("{} schema is unavailable", class.display_name()),
+                )
+            })
     }
     pub(super) fn for_wire(identity: &str, version: u32) -> Result<Self, ValueCodecError> {
         crate::builtins::math::optim::integer_constraint::ensure_registered();
+        crate::builtins::parallel::pool::ensure_constant_registered();
         let class = if let Some(schema) = schema_for_type_identity(identity)? {
             runmat_types::ClassIdentity::new(schema.class_name())
         } else {

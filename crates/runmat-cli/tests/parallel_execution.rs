@@ -1371,9 +1371,11 @@ end
 assert(all(thread_seen) && thread_total==36);
 f = parfeval(p,@plus,1,2,3);
 assert(fetchOutputs(f)==5);
-pending = parfeval(bg,@plus,1,11,6);
+shared = parallel.pool.Constant(uint16([4 7]));
+pending = parfeval(bg,@(c) c.Value,1,shared);
 delete(p);
-assert(fetchOutputs(pending)==17);
+returned = fetchOutputs(pending);
+assert(isa(returned,'uint16') && isequal(returned,uint16([4 7])));
 assert(isempty(gcp('nocreate')));
 assert(fetchOutputs(parfeval(bg,@sqrt,1,9))==3);
 "#,
