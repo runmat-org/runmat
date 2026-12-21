@@ -20,7 +20,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Current capability boundary",
         paragraphs: &[
-            "This implementation currently accepts real numeric and logical `X`, numeric or logical edges, numeric or text replacement values, and the `IncludedEdge` option. Datetime, duration, calendar-duration bin widths, and categorical output are not implemented yet.",
+            "This implementation currently accepts real numeric and logical `X`, numeric or logical edges, numeric or text replacement values, and the `IncludedEdge` option. Use `'categorical'` after the edges or bin count to return ordinal categories. Pass one name per bin or use the default interval labels. Values outside the edges are undefined. Datetime, duration and calendar-duration widths remain unsupported.",
             "Provider-resident inputs are gathered and the result is host-resident. This differs from the compatible GPU-array contract, which retains supported work on the GPU; the catalog records the current host-placement boundary rather than claiming device parity.",
             "Known invalid output counts, option names, option values, and host edge or replacement shapes are rejected before provider transfers. Download failure or cancellation preserves borrowed inputs and their metadata. There is no fused binning kernel or identity-local timing policy; execution uses the shared runtime call and transfer paths.",
         ],

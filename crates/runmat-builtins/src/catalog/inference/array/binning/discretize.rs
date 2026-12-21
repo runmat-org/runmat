@@ -17,12 +17,22 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         .first()
         .map(|value| value.shape.clone())
         .unwrap_or(ShapeFact::Unknown);
+    let categorical = request
+        .literals
+        .literal_args
+        .get(2)
+        .and_then(literal_text)
+        .is_some_and(|s| s.eq_ignore_ascii_case("categorical"));
     let mut output = replacement_fact(request).unwrap_or_else(|| double_fact(output_shape.clone()));
-    output.shape = output_shape;
-    support::facts::materialize(&mut output);
-    // This builtin always constructs a Tensor/StringArray, even for one element.
-    output.storage = StorageFact::Dense;
-    output.residency = ResidencyFact::Host;
+    if categorical {
+        output = crate::catalog::entries::categorical_array_fact(output_shape);
+    } else {
+        output.shape = output_shape;
+        support::facts::materialize(&mut output);
+        // This builtin always constructs a Tensor/StringArray, even for one element.
+        output.storage = StorageFact::Dense;
+        output.residency = ResidencyFact::Host;
+    }
 
     let edge_count = request
         .literals

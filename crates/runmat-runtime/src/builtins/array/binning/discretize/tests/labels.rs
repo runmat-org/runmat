@@ -45,6 +45,37 @@ fn every_fixed_width_replacement_class_is_preserved() {
 
 #[test]
 fn text_replacements_preserve_input_shape_and_typed_missing_values() {
+    let edges = Value::Tensor(Tensor::new(vec![0., 1., 2.], vec![1, 3]).unwrap());
+    let x = Value::Tensor(Tensor::new(vec![-1., 0., 1., 2.], vec![1, 4]).unwrap());
+    for (args, names) in [
+        (vec![Value::from("categorical")], ["[0,1)", "[1,2]"]),
+        (
+            vec![
+                Value::from("categorical"),
+                Value::from("IncludedEdge"),
+                Value::from("right"),
+            ],
+            ["[0,1]", "(1,2]"],
+        ),
+        (
+            vec![
+                Value::from("categorical"),
+                Value::StringArray(
+                    StringArray::new(vec!["red".into(), "blue".into()], vec![1, 2]).unwrap(),
+                ),
+            ],
+            ["red", "blue"],
+        ),
+    ] {
+        let Value::Object(object) = call(x.clone(), edges.clone(), args).unwrap() else {
+            panic!("expected categorical")
+        };
+        assert_eq!(
+            crate::builtins::table::categorical_categories(&object).unwrap(),
+            names
+        );
+        assert_eq!(object.properties().get("Ordinal"), Some(&Value::Bool(true)));
+    }
     let output = call(
         Value::Tensor(Tensor::new(vec![-1.0, 0.5, 1.5], vec![3, 1]).unwrap()),
         Value::Tensor(Tensor::new(vec![0.0, 1.0, 2.0], vec![1, 3]).unwrap()),

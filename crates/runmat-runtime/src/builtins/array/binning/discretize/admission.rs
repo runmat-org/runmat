@@ -15,7 +15,7 @@ pub(super) fn validate(
     real_numeric(x, "X")?;
     real_numeric(edge_input, "edges")?;
     vector(edge_input, "edges or scalar bin count")?;
-    let (labels, _) = edges::tail_arguments(rest)?;
+    let (labels, _, _) = edges::tail_arguments(rest)?;
     let label_count = if let Some(labels) = labels {
         vector(labels, "replacement values")?;
         match labels {

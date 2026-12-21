@@ -15,3 +15,7 @@ pub const CATEGORICAL_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
         extensions: &CATEGORICAL_EXTENSIONS,
         integer_capabilities: &CATEGORICAL_INTEGER_CAPABILITIES,
     });
+
+pub(crate) fn categorical_array_fact(shape: runmat_types::ShapeFact) -> runmat_types::ValueFact {
+    super::facts::categorical(shape)
+}

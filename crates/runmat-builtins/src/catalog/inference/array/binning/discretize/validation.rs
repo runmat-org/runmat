@@ -19,8 +19,37 @@ pub(super) fn validate_tail(request: &CallRequest, diagnostics: &mut Vec<Inferen
     if ambiguous {
         return;
     }
-    let start = if option { 2 } else { 3 };
-    if !option {
+    let categorical = text
+        .as_deref()
+        .is_some_and(|t| t.eq_ignore_ascii_case("categorical"));
+    let start = if categorical {
+        if request.arguments.len() > 3 && request.arguments.len().is_multiple_of(2) {
+            let labels = &request.arguments[3];
+            if known_nonvector(&labels.shape)
+                || !matches!(
+                    labels.kind,
+                    ValueKindFact::Unknown
+                        | ValueKindFact::String
+                        | ValueKindFact::Character
+                        | ValueKindFact::Cell(_)
+                )
+            {
+                diagnostics.push(argument_error(
+                    "RM-CATALOG-DISCRETIZE-VALUES",
+                    "category names must be a text vector",
+                    3,
+                ));
+            }
+            4
+        } else {
+            3
+        }
+    } else if option {
+        2
+    } else {
+        3
+    };
+    if !option && !categorical {
         if known_nonvector(&first.shape) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-DISCRETIZE-VALUES",

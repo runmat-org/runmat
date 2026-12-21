@@ -94,7 +94,23 @@ const INPUT_COUNT: [BuiltinParamDescriptor; 2] = [X, COUNT];
 const INPUT_VALUES: [BuiltinParamDescriptor; 3] = [X, EDGES_OR_COUNT, VALUES];
 const INPUT_EDGE: [BuiltinParamDescriptor; 4] = [X, EDGES_OR_COUNT, INCLUDED_EDGE, SIDE];
 const INPUT_REST: [BuiltinParamDescriptor; 3] = [X, EDGES_OR_COUNT, REST];
-const SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
+    BuiltinSignatureDescriptor {
+        label: "Y = discretize(X, edgesOrCount, 'categorical', ...)",
+        inputs: &[
+            X,
+            EDGES_OR_COUNT,
+            BuiltinParamDescriptor {
+                name: "categorical",
+                ty: BuiltinParamType::StringScalar,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Select ordinal categories.",
+            },
+            REST,
+        ],
+        outputs: &OUTPUT_Y,
+    },
     BuiltinSignatureDescriptor {
         label: "Y = discretize(X, edges)",
         inputs: &INPUT_EDGES,

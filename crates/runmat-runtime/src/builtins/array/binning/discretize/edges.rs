@@ -12,6 +12,7 @@ const MAX_COMPUTED_EDGES: usize = 50_000_000;
 pub(super) struct Plan {
     pub edges: Vec<NumericScalar>,
     pub labels: Option<Labels>,
+    pub categorical: bool,
     pub included_right: bool,
     pub computed: bool,
 }
@@ -31,7 +32,7 @@ pub(super) fn plan(
         None => numeric::values(&edges_or_count, "edges")?,
     };
     validate_edges(&edges)?;
-    let (labels, included_right) = parse_tail(rest)?;
+    let (labels, included_right, categorical) = parse_tail(rest)?;
     if let Some(labels) = &labels {
         if labels.len() != edges.len() - 1 {
             return Err(error::invalid(
@@ -42,6 +43,7 @@ pub(super) fn plan(
     Ok(Plan {
         edges,
         labels,
+        categorical,
         included_right,
         computed,
     })
@@ -66,22 +68,38 @@ pub(super) fn validate_edges(edges: &[NumericScalar]) -> BuiltinResult<()> {
     Ok(())
 }
 
-pub(super) fn parse_tail(rest: Vec<Value>) -> BuiltinResult<(Option<Labels>, bool)> {
-    let (labels, included_right) =
+pub(super) fn parse_tail(rest: Vec<Value>) -> BuiltinResult<(Option<Labels>, bool, bool)> {
+    let (labels, included_right, categorical) =
         tail_arguments(crate::call::FunctionArgumentView::from_slice(&rest))?;
-    Ok((labels.map(Labels::from_value).transpose()?, included_right))
+    Ok((
+        labels.map(Labels::from_value).transpose()?,
+        included_right,
+        categorical,
+    ))
 }
 
 pub(super) fn tail_arguments(
     rest: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<(Option<&Value>, bool)> {
+) -> BuiltinResult<(Option<&Value>, bool, bool)> {
     let mut labels = None;
     let mut included_right = false;
-    let mut index = 0;
-    if let Some(first) = rest.first() {
+    let categorical = rest
+        .first()
+        .and_then(|v| arguments::scalar_text(v, "bin type").ok())
+        .is_some_and(|s| s.eq_ignore_ascii_case("categorical"));
+    let mut index = usize::from(categorical);
+    if let Some(first) = rest.get(index) {
         if !arguments::is_option_name(first) {
+            if categorical
+                && !matches!(
+                    first,
+                    Value::String(_) | Value::StringArray(_) | Value::CharArray(_) | Value::Cell(_)
+                )
+            {
+                return Err(error::invalid("discretize: category names must be text"));
+            }
             labels = Some(first);
-            index = 1;
+            index += 1;
         }
     }
     while index < rest.len() {
@@ -108,7 +126,7 @@ pub(super) fn tail_arguments(
         };
         index += 2;
     }
-    Ok((labels, included_right))
+    Ok((labels, included_right, categorical))
 }
 
 pub(super) fn bin_count(value: &Value) -> BuiltinResult<Option<usize>> {

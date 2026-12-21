@@ -14,7 +14,7 @@ pub(super) async fn apply(
     let shape = shape_of(&inputs.x);
     let values = numeric::values(&inputs.x, "X")?;
     let plan = edges::plan(&values, inputs.edges_or_count, inputs.rest)?;
-    if crate::output_count::current_output_count() == Some(0) {
+    if !plan.categorical && crate::output_count::current_output_count() == Some(0) {
         return Ok(Value::output_list(Vec::new()));
     }
     let bins = values
@@ -35,17 +35,21 @@ pub(super) async fn apply(
     } else {
         None
     };
-    let output = match plan.labels {
-        Some(labels) => labels.materialize(&bins, shape)?,
-        None => Value::Tensor(
-            Tensor::new(
-                bins.into_iter()
-                    .map(|bin| bin.map(|index| index as f64).unwrap_or(f64::NAN))
-                    .collect(),
-                shape,
-            )
-            .map_err(error::internal)?,
-        ),
+    let output = if plan.categorical {
+        categories(plan, bins, shape)?
+    } else {
+        match plan.labels {
+            Some(labels) => labels.materialize(&bins, shape)?,
+            None => Value::Tensor(
+                Tensor::new(
+                    bins.into_iter()
+                        .map(|bin| bin.map(|index| index as f64).unwrap_or(f64::NAN))
+                        .collect(),
+                    shape,
+                )
+                .map_err(error::internal)?,
+            ),
+        }
     };
     select_outputs(output, edge_output)
 }
@@ -71,4 +75,77 @@ fn shape_of(value: &Value) -> Vec<usize> {
         Value::SparseTensor(value) => vec![value.rows, value.cols],
         _ => vec![1, 1],
     }
+}
+
+fn categories(
+    plan: edges::Plan,
+    bins: Vec<Option<usize>>,
+    shape: Vec<usize>,
+) -> BuiltinResult<Value> {
+    use super::labels::Labels;
+    use runmat_value::{NumericScalar, StringArray};
+    let count = plan.edges.len() - 1;
+    let names = match plan.labels {
+        Some(Labels::Text(text)) => StringArray::from_elements_unbounded(text, vec![1, count]),
+        Some(Labels::Numeric(_)) => {
+            return Err(error::invalid("discretize: category names must be text"))
+        }
+        None => {
+            let edge = |x: NumericScalar| match x {
+                NumericScalar::F32(v) if v.is_finite() => v.to_string(),
+                NumericScalar::F64(v) if v.is_finite() => v.to_string(),
+                other => other
+                    .into_int_value()
+                    .map(|v| v.decimal_string())
+                    .unwrap_or_else(|| {
+                        if other.materialize_f64().is_sign_negative() {
+                            "-Inf".into()
+                        } else {
+                            "Inf".into()
+                        }
+                    }),
+            };
+            let labels = plan
+                .edges
+                .windows(2)
+                .enumerate()
+                .map(|(i, w)| {
+                    let open = if !plan.included_right || i == 0 {
+                        '['
+                    } else {
+                        '('
+                    };
+                    let close = if plan.included_right || i + 1 == count {
+                        ']'
+                    } else {
+                        ')'
+                    };
+                    format!("{open}{},{}{close}", edge(w[0]), edge(w[1]))
+                })
+                .collect();
+            StringArray::new(labels, vec![1, count])
+        }
+    }
+    .map_err(error::internal)?;
+    // Include all bins in the value set, including empty bins. Leave
+    // observations outside the edges undefined in the ordinal result.
+    let codes = Tensor::new(
+        bins.into_iter()
+            .map(|b| b.map_or(f64::NAN, |i| i as f64))
+            .collect(),
+        shape,
+    )
+    .map_err(error::internal)?;
+    let levels = Tensor::new((1..=count).map(|i| i as f64).collect(), vec![1, count])
+        .map_err(error::internal)?;
+    let args = [
+        Value::Tensor(codes),
+        Value::Tensor(levels),
+        Value::StringArray(names),
+        Value::from("Ordinal"),
+        Value::Bool(true),
+    ];
+    crate::builtins::table::categorical_from_args(crate::call::FunctionArgumentView::from_slice(
+        &args,
+    ))
 }
