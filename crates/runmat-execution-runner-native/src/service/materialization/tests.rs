@@ -141,6 +141,8 @@ fn fixture() -> (Mutex<State>, FutureHandle) {
         cancelling_graphs: Vec::new(),
         pool_generation: 1,
         pool_open: true,
+        pool_backend: runmat_execution::PoolBackend::LocalProcesses,
+        threads: None,
         pool_attachments: None,
     };
     (
