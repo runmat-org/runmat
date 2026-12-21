@@ -429,6 +429,10 @@ pub(crate) async fn poll(
     let clock = runtime.service_ports().timing()?.clone();
     let start = clock.monotonic_elapsed();
     let result = loop {
+        // A listener on a different queue may produce the message we need.
+        // Service the creator before checking the FIFO, including a zero-time
+        // poll. The dispatch guard prevents re-entering the same listener.
+        drain(runtime).await?;
         if let Some(data) = exchange(
             runtime,
             Request {
