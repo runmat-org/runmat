@@ -634,6 +634,60 @@ impl std::error::Error for ExecutableUnitAdmissionError {
     }
 }
 
+/// Decoded MIR and analysis of one admission, keyed by the digest of their payloads.
+type DecodedMirAndAnalysis = (
+    Arc<runmat_mir::MirAssembly>,
+    Arc<runmat_mir::analysis::AnalysisStore>,
+);
+
+/// Decodes MIR and analysis once per thread for repeated admissions; they carry no process-local identity.
+fn decode_mir_and_analysis(
+    mir_bytes: &[u8],
+    analysis_bytes: &[u8],
+    has_ordered_inputs: bool,
+) -> Result<DecodedMirAndAnalysis, ExecutableUnitAdmissionError> {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(runmat_execution::Digest, DecodedMirAndAnalysis)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let key = runmat_execution::Digest::sha256_parts([
+        &[u8::from(has_ordered_inputs)][..],
+        &(mir_bytes.len() as u64).to_le_bytes(),
+        mir_bytes,
+        analysis_bytes,
+    ]);
+    let hit = LAST.with(|last| {
+        last.borrow()
+            .as_ref()
+            .filter(|(cached, _)| *cached == key)
+            .map(|(_, decoded)| decoded.clone())
+    });
+    if let Some(decoded) = hit {
+        return Ok(decoded);
+    }
+    let mir: runmat_mir::MirAssembly =
+        serde_json::from_slice(mir_bytes).map_err(ExecutableUnitAdmissionError::InvalidMir)?;
+    if has_ordered_inputs {
+        ordered_inputs::verify_encoding("MIR", &mir, mir_bytes)
+            .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
+    } else {
+        mir.verify_legacy_function_inputs()
+            .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
+    }
+    let analysis: runmat_mir::analysis::AnalysisStore = serde_json::from_slice(analysis_bytes)
+        .map_err(|error| {
+            ExecutableUnitAdmissionError::SourceBinding(format!(
+                "invalid analysis component: {error}"
+            ))
+        })?;
+    analysis.revision.validate_current().map_err(|error| {
+        ExecutableUnitAdmissionError::SourceBinding(format!("invalid analysis revision: {error}"))
+    })?;
+    let decoded = (Arc::new(mir), Arc::new(analysis));
+    LAST.with(|last| *last.borrow_mut() = Some((key, decoded.clone())));
+    Ok(decoded)
+}
+
 /// Validate and decode one canonical unit without issuing runtime-local source
 /// leases or mutating a destination definition registry.
 pub fn admit_executable_unit(
@@ -664,28 +718,15 @@ pub fn admit_executable_unit(
     let mir_payload = envelope
         .component(ExecutableComponentKind::Mir)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;
-    let mir: runmat_mir::MirAssembly = serde_json::from_slice(&mir_payload.bytes)
-        .map_err(ExecutableUnitAdmissionError::InvalidMir)?;
     let has_ordered_inputs = wire_revision >= crate::InstructionWireRevision::OrderedInputs;
-    if has_ordered_inputs {
-        ordered_inputs::verify_encoding("MIR", &mir, &mir_payload.bytes)
-            .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
-    } else {
-        mir.verify_legacy_function_inputs()
-            .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
-    }
     let analysis_payload = envelope
         .component(ExecutableComponentKind::Analysis)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("analysis"))?;
-    let analysis: runmat_mir::analysis::AnalysisStore =
-        serde_json::from_slice(&analysis_payload.bytes).map_err(|error| {
-            ExecutableUnitAdmissionError::SourceBinding(format!(
-                "invalid analysis component: {error}"
-            ))
-        })?;
-    analysis.revision.validate_current().map_err(|error| {
-        ExecutableUnitAdmissionError::SourceBinding(format!("invalid analysis revision: {error}"))
-    })?;
+    let (mir, analysis) = decode_mir_and_analysis(
+        &mir_payload.bytes,
+        &analysis_payload.bytes,
+        has_ordered_inputs,
+    )?;
     let bytecode_payload = envelope
         .component(ExecutableComponentKind::Bytecode)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("bytecode"))?;
