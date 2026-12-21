@@ -1401,9 +1401,11 @@ send(callbacks,42);
 assert(callbacks.QueueLength==1 && q.QueueLength==0);
 perWorker = parallel.pool.Constant(@() initializeWorker(q));
 spmd
+    snapshot = getCurrentWorker();
     firstRead = perWorker.Value;
     secondRead = perWorker.Value;
 end
+assert(strcmp(snapshot{1}.Backend,'local_threads') && ~strcmp(snapshot{1}.ID,snapshot{2}.ID));
 assert(firstRead{1}==1 && firstRead{2}==2 && secondRead{1}==1 && secondRead{2}==2);
 assert(isequal(sort([poll(q,5) poll(q,5)]),[1 2]) && q.QueueLength==0);
 shared = parallel.pool.Constant(uint16([4 7]));

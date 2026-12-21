@@ -9,7 +9,7 @@ pub(crate) use attachments::{project_attached_files, AttachmentSuffix};
 
 const TASK_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.Task");
-const WORKER_CLASS: runmat_types::StaticClassIdentity =
+pub(crate) const WORKER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.Worker");
 const JOB_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.Job");
@@ -67,7 +67,65 @@ fn task_object(assignment: ProgramExecutionAssignment) -> Value {
     Value::Object(object.finish())
 }
 
+/// A worker snapshot contains descriptive metadata only. It cannot grant
+/// access to the pool, a task or the issuing session.
+pub(crate) fn register_worker() {
+    use crate::class_registry::{
+        declaration::{immutable_properties, register_value_class},
+        ClassRegistration,
+    };
+    use crate::execution::value_codec::{
+        register_immutable_value_class, ImmutableValueClassSchema,
+    };
+    const FIELDS: &[&str] = &["ID", "PoolID", "Backend"];
+    static SCHEMA: std::sync::Once = std::sync::Once::new();
+    SCHEMA.call_once(|| {
+        register_immutable_value_class(ImmutableValueClassSchema {
+            class_name: WORKER_CLASS.display_name(),
+            type_identity: "runmat.parallel.worker",
+            schema_version: 1,
+            allowed_fields: FIELDS,
+            required_fields: FIELDS,
+            validate: |object| {
+                let fields = object.properties();
+                let text = |name: &str| fields.get(name).and_then(Value::string_text);
+                if object.has_native_payload()
+                    || fields.len() != FIELDS.len()
+                    || text("ID")
+                        .and_then(|s| s.parse::<runmat_execution::identity::WorkerId>().ok())
+                        .is_none()
+                    || text("PoolID")
+                        .and_then(|s| s.parse::<runmat_execution::PoolId>().ok())
+                        .is_none()
+                    || ![
+                        PoolBackend::Serial,
+                        PoolBackend::LocalProcesses,
+                        PoolBackend::LocalThreads,
+                        PoolBackend::BrowserWorkers,
+                        PoolBackend::Remote,
+                    ]
+                    .into_iter()
+                    .any(|b| Some(backend_name(b)) == text("Backend"))
+                {
+                    return Err("invalid parallel worker metadata".into());
+                }
+                Ok(())
+            },
+        })
+        .expect("unique worker metadata schema");
+    });
+    static CLASS: ClassRegistration = ClassRegistration::new(WORKER_CLASS);
+    CLASS.ensure(|| {
+        register_value_class(
+            WORKER_CLASS.display_name(),
+            immutable_properties(FIELDS),
+            Default::default(),
+        )
+    });
+}
+
 fn worker_object(assignment: ProgramExecutionAssignment) -> Value {
+    register_worker();
     let mut object = UnboundedObjectBuilder::new(WORKER_CLASS.to_string());
     insert_text(&mut object, "ID", assignment.worker_id);
     insert_text(&mut object, "PoolID", assignment.pool_id);

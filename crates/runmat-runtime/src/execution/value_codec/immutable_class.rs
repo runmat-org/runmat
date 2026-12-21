@@ -34,6 +34,8 @@ impl GraphValueClass {
             || class.is(runmat_types::standard::POLLABLE_QUEUE)
         {
             crate::parallel::queue::register();
+        } else if class.is(crate::parallel::current::WORKER_CLASS) {
+            crate::parallel::current::register_worker();
         } else if class.is(runmat_types::standard::POOL_CONSTANT) {
             crate::builtins::parallel::pool::ensure_constant_registered();
         } else {
@@ -289,6 +291,7 @@ pub(super) fn schema_for_type_identity(
     // Both inline captures and graph values can arrive in a fresh process
     // before any local constructor has installed its portable schema.
     crate::parallel::queue::register();
+    crate::parallel::current::register_worker();
     crate::builtins::math::optim::integer_constraint::ensure_registered();
     crate::builtins::parallel::pool::ensure_constant_registered();
     registry()
