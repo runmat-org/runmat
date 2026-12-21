@@ -20,15 +20,21 @@ fn reduction_proves_exact_value_and_double_index_shape() {
 }
 
 #[test]
-fn logical_reduction_uses_double_and_scalar_integer_stays_exact() {
+fn logical_reduction_preserves_values_and_scalar_integer_stays_exact() {
     let logical = ValueFact::proven(
         ValueKindFact::Logical,
         ShapeFact::from(vec![Some(2), Some(3)]),
         StorageFact::Dense,
     );
-    let result = call(logical, vec![], 1);
+    let result = call(logical, vec![], 2);
+    assert_eq!(result.outputs[0].kind, ValueKindFact::Logical);
     assert_eq!(
-        result.outputs[0].numeric().unwrap().class,
+        result.outputs[0].shape,
+        ShapeFact::from(vec![Some(1), Some(3)])
+    );
+    assert_eq!(result.outputs[1].shape, result.outputs[0].shape);
+    assert_eq!(
+        result.outputs[1].numeric().unwrap().class,
         NumericClass::Double
     );
     let scalar = call(numeric(NumericClass::UInt64, ShapeFact::Scalar), vec![], 2);
