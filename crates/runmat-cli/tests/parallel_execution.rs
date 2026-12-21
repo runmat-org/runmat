@@ -1399,6 +1399,13 @@ alias=listener;
 delete(alias);
 send(callbacks,42);
 assert(callbacks.QueueLength==1 && q.QueueLength==0);
+perWorker = parallel.pool.Constant(@() initializeWorker(q));
+spmd
+    firstRead = perWorker.Value;
+    secondRead = perWorker.Value;
+end
+assert(firstRead{1}==1 && firstRead{2}==2 && secondRead{1}==1 && secondRead{2}==2);
+assert(isequal(sort([poll(q,5) poll(q,5)]),[1 2]) && q.QueueLength==0);
 shared = parallel.pool.Constant(uint16([4 7]));
 pending = parfeval(bg,@(c) c.Value,1,shared);
 delete(p);
@@ -1416,6 +1423,10 @@ assert(fetchOutputs(parfeval(bg,@nextCount,1))==2);
 assert(fetchOutputs(parfeval(p,@nextCount,1))==3);
 assert(nextCount()==3);
 delete(p);
+function n=initializeWorker(q)
+    n=spmdIndex;
+    send(q,n);
+end
 function n=nextCount()
     persistent i
     if isempty(i), i=0; end

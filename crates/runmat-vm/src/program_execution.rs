@@ -660,7 +660,12 @@ async fn execute_spmd_region_request(
         match runmat_runtime::execution::value_codec::decode_inline_values_cooperatively_in_context(
             &request.arguments,
             runmat_execution::value::ValueLimits::default(),
-            None,
+            // Captured closures can be nested in aggregates. Resolve them
+            // against the validated region before the interpreter enters it.
+            Some(
+                std::rc::Rc::new(bytecode.function_registry())
+                    .execution_source_resolver_in(&runtime),
+            ),
             Some(&mut cooperation),
             &runtime,
         )
@@ -806,7 +811,12 @@ async fn execute_parallel_region_request(
         match runmat_runtime::execution::value_codec::decode_inline_values_cooperatively_in_context(
             &request.arguments,
             runmat_execution::value::ValueLimits::default(),
-            None,
+            // Captured closures can be nested in aggregates. Resolve them
+            // against the validated region before the interpreter enters it.
+            Some(
+                std::rc::Rc::new(bytecode.function_registry())
+                    .execution_source_resolver_in(&runtime),
+            ),
             Some(&mut cooperation),
             &runtime,
         )
