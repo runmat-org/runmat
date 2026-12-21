@@ -1,22 +1,35 @@
-use super::parameters_output_ax_h1_h2::{
-    INPUTS_WITH_FUN, INPUTS_WITH_FUNS, INPUTS_X1_Y1_X2_Y2, OUTPUT_AX_H1_H2,
-};
+use super::parameters_output_ax_h1_h2::*;
 use crate::*;
 
-pub(super) const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
+pub(super) const SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "[ax,h1,h2] = plotyy(X1,Y1,X2,Y2)",
-        inputs: &INPUTS_X1_Y1_X2_Y2,
+        inputs: &[X1, Y1, X2, Y2],
         outputs: &OUTPUT_AX_H1_H2,
     },
     BuiltinSignatureDescriptor {
         label: "[ax,h1,h2] = plotyy(X1,Y1,X2,Y2,fun)",
-        inputs: &INPUTS_WITH_FUN,
+        inputs: &[X1, Y1, X2, Y2, FUN],
         outputs: &OUTPUT_AX_H1_H2,
     },
     BuiltinSignatureDescriptor {
         label: "[ax,h1,h2] = plotyy(X1,Y1,X2,Y2,fun1,fun2)",
-        inputs: &INPUTS_WITH_FUNS,
+        inputs: &[X1, Y1, X2, Y2, FUN1, FUN2],
+        outputs: &OUTPUT_AX_H1_H2,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[ax,h1,h2] = plotyy(ax,X1,Y1,X2,Y2)",
+        inputs: &[AX, X1, Y1, X2, Y2],
+        outputs: &OUTPUT_AX_H1_H2,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[ax,h1,h2] = plotyy(ax,X1,Y1,X2,Y2,fun)",
+        inputs: &[AX, X1, Y1, X2, Y2, FUN],
+        outputs: &OUTPUT_AX_H1_H2,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[ax,h1,h2] = plotyy(ax,X1,Y1,X2,Y2,fun1,fun2)",
+        inputs: &[AX, X1, Y1, X2, Y2, FUN1, FUN2],
         outputs: &OUTPUT_AX_H1_H2,
     },
 ];

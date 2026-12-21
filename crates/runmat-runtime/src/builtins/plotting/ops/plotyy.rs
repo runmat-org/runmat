@@ -50,12 +50,22 @@ async fn plotyy_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
 ) -> crate::BuiltinResult<Value> {
-    if args.len() < 4 || args.len() > 6 {
+    let split = super::op_common::text::split_axes_target_deferred(BUILTIN_NAME, args.view())?;
+    let has_axes = split.target.is_some();
+    let valid = runmat_builtins::PLOTYY_DESCRIPTOR
+        .signatures
+        .iter()
+        .any(|form| {
+            (form.inputs[0].ty == runmat_builtins::BuiltinParamType::AxesHandle) == has_axes
+                && form.accepts_input_count(args.len())
+        });
+    if !valid {
         return Err(invalid(
             "expected X1, Y1, X2, Y2 and optional plotting functions",
         ));
     }
 
+    let args = split.rest;
     let x1 = args[0].clone();
     let y1 = args[1].clone();
     let x2 = args[2].clone();
@@ -73,25 +83,17 @@ async fn plotyy_impl(
         _ => unreachable!(),
     };
 
-    let current_axes = current_axes_state();
-    let left_line = parse_plot_line(
-        runtime,
-        current_axes.handle,
-        current_axes.active_index,
-        x1,
-        y1,
-    )
-    .await?;
-    let right_line = parse_plot_line(
-        runtime,
-        current_axes.handle,
-        current_axes.active_index,
-        x2,
-        y2,
-    )
-    .await?;
+    let (figure, index) = split.target.unwrap_or_else(|| {
+        let current = current_axes_state();
+        (current.handle, current.active_index)
+    });
+    let left_line = parse_plot_line(runtime, figure, index, x1, y1).await?;
+    let right_line = parse_plot_line(runtime, figure, index, x2, y2).await?;
 
     work.check()?;
+    if let Some((figure, index)) = split.target {
+        select_axes_for_figure(figure, index).map_err(map_internal)?;
+    }
     let (figure, left_axes_index, right_axes_index, left_axes, right_axes) =
         prepare_plotyy_axes().map_err(map_internal)?;
     apply_selector_modes(figure, left_axes_index, left_selector)?;
@@ -356,7 +358,11 @@ mod tests {
     #[test]
     fn plotyy_function_selectors_set_log_modes_per_axes() {
         let _guard = setup();
+        let figure = current_axes_state().handle;
+        let target = super::super::state::current_axes_handle_for_figure(figure).unwrap();
+        super::super::state::create_axes_for_figure(Some(figure)).unwrap();
         let out = block_on(plotyy_builtin(vec![
+            Value::Num(target),
             tensor(&[1.0, 10.0]),
             tensor(&[3.0, 4.0]),
             tensor(&[1.0, 10.0]),
@@ -368,6 +374,7 @@ mod tests {
         let Value::Tensor(ax) = out else {
             panic!("expected axes handle vector");
         };
+        assert_eq!(ax.materialize_f64()[0], target);
         assert_eq!(
             get_builtin(vec![
                 Value::Num(ax.materialize_f64()[0]),
