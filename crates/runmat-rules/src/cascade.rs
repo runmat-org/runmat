@@ -547,13 +547,20 @@ impl<V: Clone, Id: Copy + Ord + fmt::Debug> Cascade<V, Id> {
     }
 
     fn rule_candidates(&self, id: Id, property: &str) -> Vec<(PrecKey, &Rule<V>, &V, &SourceKey)> {
+        let matched = self.item_rules.get(&id).into_iter().flatten();
+        self.candidates_of(matched.map(|(h, s)| (*h, *s)), property)
+    }
+
+    fn candidates_of(
+        &self,
+        matched: impl Iterator<Item = (RuleHandle, Specificity)>,
+        property: &str,
+    ) -> Vec<(PrecKey, &Rule<V>, &V, &SourceKey)> {
         let mut out = Vec::new();
-        if let Some(rs) = self.item_rules.get(&id) {
-            for (h, s) in rs {
-                let r = &self.rules[h];
-                if let Some(d) = r.declared(property) {
-                    out.push(((*s, r.priority, r.order, *h), r, &d.value, &d.source));
-                }
+        for (h, s) in matched {
+            let r = &self.rules[&h];
+            if let Some(d) = r.declared(property) {
+                out.push(((s, r.priority, r.order, h), r, &d.value, &d.source));
             }
         }
         // Highest key first.
@@ -562,6 +569,15 @@ impl<V: Clone, Id: Copy + Ord + fmt::Debug> Cascade<V, Id> {
     }
 
     fn own_value(&self, id: Id, property: &str) -> Option<Resolved<V, Id>> {
+        self.own_value_from(id, property, self.rule_candidates(id, property))
+    }
+
+    fn own_value_from(
+        &self,
+        id: Id,
+        property: &str,
+        c: Vec<(PrecKey, &Rule<V>, &V, &SourceKey)>,
+    ) -> Option<Resolved<V, Id>> {
         if let Some((v, src)) = self.inline.get(&(id, property.to_string())) {
             return Some(Resolved {
                 value: v.clone(),
@@ -570,7 +586,6 @@ impl<V: Clone, Id: Copy + Ord + fmt::Debug> Cascade<V, Id> {
                 },
             });
         }
-        let c = self.rule_candidates(id, property);
         c.first().map(|((s, p, o, h), r, v, src)| Resolved {
             value: (*v).clone(),
             origin: Origin::Rule {
@@ -591,14 +606,43 @@ impl<V: Clone, Id: Copy + Ord + fmt::Debug> Cascade<V, Id> {
         id: Id,
         property: &str,
     ) -> Option<Resolved<V, Id>> {
-        if let Some(r) = self.own_value(id, property) {
+        self.resolve_by(g, id, property, |i| self.own_value(i, property))
+    }
+
+    /// [`Cascade::resolve`] with every selector matched against `g` now, not taken from the
+    /// last [`Cascade::rebuild`]: for a graph that answers for one place an item passes
+    /// through, where its rules differ from the rest of the item.
+    pub fn resolve_matching<G: ItemGraph<Id = Id>>(
+        &self,
+        g: &G,
+        id: Id,
+        property: &str,
+    ) -> Option<Resolved<V, Id>> {
+        self.resolve_by(g, id, property, |i| {
+            let matched = self
+                .rules
+                .iter()
+                .filter(|(_, r)| r.declared(property).is_some())
+                .filter_map(|(h, r)| Some((*h, r.selector.matches(g, i)?)));
+            self.own_value_from(i, property, self.candidates_of(matched, property))
+        })
+    }
+
+    fn resolve_by<G: ItemGraph<Id = Id>>(
+        &self,
+        g: &G,
+        id: Id,
+        property: &str,
+        own: impl Fn(Id) -> Option<Resolved<V, Id>>,
+    ) -> Option<Resolved<V, Id>> {
+        if let Some(r) = own(id) {
             return Some(r);
         }
         let spec = self.props.get(property);
         if spec.is_some_and(|s| s.inherited) {
             let mut p = g.parent(id);
             while let Some(a) = p {
-                if let Some(r) = self.own_value(a, property) {
+                if let Some(r) = own(a) {
                     return Some(Resolved {
                         value: r.value,
                         origin: Origin::Inherited {
