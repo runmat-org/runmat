@@ -56,6 +56,15 @@ class ChangeRoutingTests(unittest.TestCase):
 
     @patch.object(module.subprocess, "run")
     @patch.object(module.subprocess, "check_output", return_value=b"docs/removed.md\0")
+    def test_push_to_main_always_runs_native(self, diff, run):
+        run.return_value.returncode = 0
+        event = {"ref": "refs/heads/main", "before": "a" * 40, "after": "b" * 40}
+        self.assertTrue(module.native_required(event, "push"))
+        diff.assert_not_called()
+        self.assertFalse(module.native_required({**event, "ref": "refs/heads/dev"}, "push"))
+
+    @patch.object(module.subprocess, "run")
+    @patch.object(module.subprocess, "check_output", return_value=b"docs/removed.md\0")
     def test_complete_push_tree_diff(self, diff, run):
         run.return_value.returncode = 0
         self.assertFalse(module.native_required({"before": "a" * 40, "after": "b" * 40}, "push"))

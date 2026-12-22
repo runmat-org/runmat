@@ -47,6 +47,10 @@ def non_native_changes_only(paths):
 def native_required(event, event_name):
     if event_name not in {"push", "pull_request"}:
         return True
+    # A push to main is a release qualification (release-ci-checkpoint.mjs):
+    # it runs every lane whatever the push changed.
+    if event_name == "push" and event.get("ref") == "refs/heads/main":
+        return True
     if event_name == "pull_request":
         base = event.get("pull_request", {}).get("base", {}).get("sha", "")
         head = event.get("pull_request", {}).get("head", {}).get("sha", "")

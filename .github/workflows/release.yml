@@ -116,7 +116,9 @@ jobs:
     timeout-minutes: 480
     env:
       RUNMAT_TELEMETRY_KEY: ${{ secrets.TELEMETRY_INGESTION_KEY }}
-      CARGO_BUILD_JOBS: ${{ matrix.platform.target == 'x86_64-unknown-linux-gnu' && '8' || '1' }}
+      # Mac builders take six slots as in ci.yml's cross build (the 0.7.6 macOS
+      # builds took 4 h 50 min at one slot); Windows raises its own in the build step.
+      CARGO_BUILD_JOBS: ${{ matrix.platform.target == 'x86_64-unknown-linux-gnu' && '8' || (contains(matrix.platform.target, 'apple-darwin') && '6' || '1') }}
       # The archive packer is a dev-profile host tool even for release products.
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
