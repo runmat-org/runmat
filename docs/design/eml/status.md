@@ -65,4 +65,4 @@ The docs describe Engineering Model Language (EML) and the MCAD and ECAD feature
 
 ### design.tools.cad-matlab-api
 
-**cad.evaluate, cad.study, cad.check and cad.inputs in MATLAB-language code.** A .m script regenerates a part or an assembly at input values with cad.evaluate and reads its mass properties, bounding box and published values; cad.study runs a .fea study at its inputs; cad.check judges limits and throws cad:limitFailed, which runmat test reports as a failure; cad.inputs lists the inputs; parfor runs one regeneration per worker.
+**Typed design imports in MATLAB-language scripts.** Scripts import parts, assemblies, circuits and studies. Each design_run call validates public inputs and returns fresh results. The editor reads the same declarations. Verify native regeneration, circuit connectivity and study publications in a script loop.

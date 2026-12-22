@@ -56,11 +56,11 @@
     },
     {
       "id": "design.tools.cad-matlab-api",
-      "title": "cad.evaluate, cad.study, cad.check and cad.inputs in MATLAB-language code",
+      "title": "Typed design imports in MATLAB-language scripts",
       "kind": "tooling",
       "area": "tooling",
       "status": "pending",
-      "acceptance": "A .m script regenerates a part or an assembly at input values with cad.evaluate and reads its mass properties, bounding box and published values; cad.study runs a .fea study at its inputs; cad.check judges limits and throws cad:limitFailed, which runmat test reports as a failure; cad.inputs lists the inputs; parfor runs one regeneration per worker."
+      "acceptance": "Scripts import parts, assemblies, circuits and studies. Each design_run call validates public inputs and returns fresh results. The editor reads the same declarations. Verify native regeneration, circuit connectivity and study publications in a script loop."
     },
     {
       "id": "design.mcad.mate.cam",
