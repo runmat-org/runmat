@@ -44,6 +44,7 @@ impl TypeName {
             "area" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_AREA)),
             "surface" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_SURFACE)),
             "patch" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_PATCH)),
+            "rectangle" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_RECTANGLE)),
             "contour" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_CONTOUR)),
             "constantline" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_CONSTANT_LINE)),
             "pie" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_PIE)),

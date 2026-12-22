@@ -1,5 +1,7 @@
 use crate::BuiltinCatalogEntry;
 mod shared;
+mod rectangle;
+pub use rectangle::*;
 mod sgtitle;
 mod subtitle;
 mod suptitle;
@@ -21,6 +23,7 @@ pub use ylabel::*;
 pub use yline::*;
 pub use zlabel::*;
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &rectangle::RECTANGLE_CATALOG_ENTRY,
     &sgtitle::SGTITLE_CATALOG_ENTRY,
     &subtitle::SUBTITLE_CATALOG_ENTRY,
     &suptitle::SUPTITLE_CATALOG_ENTRY,

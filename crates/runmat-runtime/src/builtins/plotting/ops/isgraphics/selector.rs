@@ -12,6 +12,7 @@ pub(crate) enum GraphicsType {
     Text,
     FunctionSurface,
     Patch,
+    Rectangle,
     Chart(StaticClassIdentity),
     Unknown,
 }
@@ -28,6 +29,7 @@ impl GraphicsType {
             "text" => Self::Text,
             "functionsurface" => Self::FunctionSurface,
             "patch" => Self::Patch,
+            "rectangle" => Self::Rectangle,
             "histogram" => Self::Chart(class::GRAPHICS_HISTOGRAM),
             "histogram2" => Self::Chart(class::GRAPHICS_HISTOGRAM2),
             "line" => Self::Chart(class::GRAPHICS_LINE),
@@ -65,6 +67,7 @@ impl GraphicsType {
                     || identity == class::GRAPHICS_PARAMETERIZED_FUNCTION_SURFACE
             }
             // Preserve existing public pie-as-patch semantics without stringifying a class.
+            Self::Rectangle => identity == class::GRAPHICS_RECTANGLE,
             Self::Patch => identity == class::GRAPHICS_PATCH || identity == class::GRAPHICS_PIE,
             Self::Chart(expected) => identity == *expected,
             _ => false,

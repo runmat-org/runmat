@@ -58,6 +58,8 @@ pub enum PatchEdgeColorMode {
 
 #[derive(Debug, Clone)]
 pub struct PatchPlot {
+    // Keep data-space geometry at source precision across scene copies.
+    rectangle: Option<([f64; 4], [f64; 2])>,
     vertices: Vec<Vec3>,
     faces: Vec<Vec<usize>>,
     face_color: Vec4,
@@ -91,6 +93,72 @@ pub struct PatchPlot {
 }
 
 impl PatchPlot {
+    pub fn rectangle_geometry(&self) -> Option<([f64; 4], [f64; 2])> {
+        self.rectangle
+    }
+    pub fn rectangle(position: [f64; 4], curvature: [f64; 2]) -> Result<Self, String> {
+        let [x, y, w, h] = position;
+        if !position.iter().all(|v| v.is_finite())
+            || w <= 0.
+            || h <= 0.
+            || !curvature.iter().all(|v| (0.0..=1.0).contains(v))
+        {
+            return Err("rectangle requires finite coordinates, positive dimensions and curvature between zero and one".into());
+        }
+        let rx = w * curvature[0] / 2.;
+        let ry = h * curvature[1] / 2.;
+        let mut vertices = Vec::new();
+        if rx == 0. || ry == 0. {
+            for (a, b) in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
+                vertices.push(Vec3::new(a as f32, b as f32, 0.));
+            }
+        } else {
+            for (quadrant, (cx, cy)) in [
+                (x + w - rx, y + h - ry),
+                (x + rx, y + h - ry),
+                (x + rx, y + ry),
+                (x + w - rx, y + ry),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for step in 0..=24 {
+                    let a = (quadrant * 24 + step) as f64 * std::f64::consts::FRAC_PI_2 / 24.;
+                    // Use exact cardinal points to avoid slivers at ellipse seams.
+                    let (sine, cosine) = if step == 0 || step == 24 {
+                        [(0., 1.), (1., 0.), (0., -1.), (-1., 0.)][(quadrant + step / 24) % 4]
+                    } else {
+                        a.sin_cos()
+                    };
+                    let point = Vec3::new((cx + rx * cosine) as f32, (cy + ry * sine) as f32, 0.);
+                    if vertices.last() != Some(&point) {
+                        vertices.push(point);
+                    }
+                }
+            }
+            if vertices.len() > 1 && vertices.first() == vertices.last() {
+                vertices.pop();
+            }
+        }
+        let face = (0..vertices.len()).collect();
+        let mut plot = Self::new(vertices, vec![face])?;
+        plot.rectangle = Some((position, curvature));
+        plot.set_face_color_mode(PatchFaceColorMode::None);
+        Ok(plot)
+    }
+    pub fn set_rectangle_geometry(
+        &mut self,
+        position: [f64; 4],
+        curvature: [f64; 2],
+    ) -> Result<(), String> {
+        let geometry = Self::rectangle(position, curvature)?;
+        self.vertices = geometry.vertices;
+        self.faces = geometry.faces;
+        self.rectangle = geometry.rectangle;
+        self.mark_dirty();
+        Ok(())
+    }
+
     pub fn new(vertices: Vec<Vec3>, faces: Vec<Vec<usize>>) -> Result<Self, String> {
         if vertices.is_empty() {
             return Err("patch: Vertices must not be empty".to_string());
@@ -102,6 +170,7 @@ impl PatchPlot {
         }
         validate_faces(&vertices, &faces)?;
         Ok(Self {
+            rectangle: None,
             vertices,
             faces,
             face_color: Vec4::new(0.0, 0.447, 0.741, 1.0),
@@ -1055,6 +1124,21 @@ mod tests {
         assert_eq!(face.indices.as_ref().unwrap(), &[0, 1, 2, 0, 2, 3]);
         let edge = patch.edge_render_data().unwrap();
         assert_eq!(edge.vertices.len(), 8);
+        let mut rect = PatchPlot::rectangle([1., 2., 3., 4.], [0., 0.]).unwrap();
+        assert_eq!(rect.edge_render_data().unwrap().vertices.len(), 8);
+        rect.set_rectangle_geometry([1., 2., 3., 4.], [1., 1.])
+            .unwrap();
+        rect.set_face_color_mode(PatchFaceColorMode::Color);
+        let face = rect.render_data();
+        let area = triangle_area_sum(&face.vertices, face.indices.as_ref().unwrap());
+        assert!((area - 3. * std::f32::consts::PI).abs() < 0.01);
+        assert!(rect
+            .set_rectangle_geometry([1., 2., 3., 4.], [1.1, 0.])
+            .is_err());
+        assert_eq!(
+            rect.rectangle_geometry(),
+            Some(([1., 2., 3., 4.], [1., 1.]))
+        );
     }
 
     #[test]

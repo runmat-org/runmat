@@ -1264,6 +1264,7 @@ pub enum PlotChildHandleState {
     FunctionContour(FunctionContourHandleState),
     Area(AreaHandleState),
     Surface(SimplePlotHandleState),
+    Rectangle(SimplePlotHandleState),
     Patch(SimplePlotHandleState),
     Line3(SimplePlotHandleState),
     Scatter3(SimplePlotHandleState),
@@ -1334,6 +1335,7 @@ impl PlotChildHandleState {
             | Self::Bar(state)
             | Self::Stairs(state)
             | Self::Surface(state)
+            | Self::Rectangle(state)
             | Self::Patch(state)
             | Self::Line3(state)
             | Self::Scatter3(state)
@@ -1372,6 +1374,7 @@ impl PlotChildHandleState {
             | Self::Bar(state)
             | Self::Stairs(state)
             | Self::Surface(state)
+            | Self::Rectangle(state)
             | Self::Patch(state)
             | Self::Line3(state)
             | Self::Scatter3(state)
@@ -1456,6 +1459,11 @@ impl PlotChildHandleState {
                 plot_index,
             }),
             Self::Patch(_) => Self::Patch(SimplePlotHandleState {
+                figure,
+                axes_index,
+                plot_index,
+            }),
+            Self::Rectangle(_) => Self::Rectangle(SimplePlotHandleState {
                 figure,
                 axes_index,
                 plot_index,
@@ -3910,6 +3918,19 @@ pub fn register_patch_handle(figure: FigureHandle, axes_index: usize, plot_index
     register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Patch)
 }
 
+pub fn register_rectangle_handle(
+    figure: FigureHandle,
+    axes_index: usize,
+    plot_index: usize,
+) -> f64 {
+    register_simple_plot_handle(
+        figure,
+        axes_index,
+        plot_index,
+        PlotChildHandleState::Rectangle,
+    )
+}
+
 pub fn register_line3_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
     register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Line3)
 }
@@ -4403,6 +4424,7 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
         | PlotChildHandleState::Bar(plot)
         | PlotChildHandleState::Stairs(plot)
         | PlotChildHandleState::Surface(plot)
+        | PlotChildHandleState::Rectangle(plot)
         | PlotChildHandleState::Patch(plot)
         | PlotChildHandleState::Line3(plot)
         | PlotChildHandleState::Scatter3(plot)

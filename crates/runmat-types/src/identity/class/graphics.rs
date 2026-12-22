@@ -108,6 +108,8 @@ pub const GRAPHICS_AREA: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.primitive.Area");
 pub const GRAPHICS_SURFACE: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.primitive.Surface");
+pub const GRAPHICS_RECTANGLE: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.primitive.Rectangle");
 pub const GRAPHICS_PATCH: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.primitive.Patch");
 pub const GRAPHICS_CONTOUR: StaticClassIdentity =

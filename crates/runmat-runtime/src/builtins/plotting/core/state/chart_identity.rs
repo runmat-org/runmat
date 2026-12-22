@@ -44,6 +44,7 @@ impl PlotChildHandleState {
             Self::Area(_) => (class::GRAPHICS_AREA, "area"),
             Self::Surface(_) => (class::GRAPHICS_SURFACE, "surface"),
             Self::Patch(_) => (class::GRAPHICS_PATCH, "patch"),
+            Self::Rectangle(_) => (class::GRAPHICS_RECTANGLE, "rectangle"),
             Self::Contour(_) | Self::ContourFill(_) => (class::GRAPHICS_CONTOUR, "contour"),
             Self::ReferenceLine(_) => (class::GRAPHICS_CONSTANT_LINE, "constantline"),
             Self::Pie(_) => (class::GRAPHICS_PIE, "pie"),

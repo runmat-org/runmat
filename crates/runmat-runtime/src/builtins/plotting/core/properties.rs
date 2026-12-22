@@ -2574,7 +2574,8 @@ fn get_plot_child_property(
         super::state::PlotChildHandleState::Surface(plot) => {
             get_surface_property(plot, property, builtin, source)
         }
-        super::state::PlotChildHandleState::Patch(plot) => {
+        super::state::PlotChildHandleState::Rectangle(plot)
+        | super::state::PlotChildHandleState::Patch(plot) => {
             get_patch_property(plot, property, builtin, source)
         }
         super::state::PlotChildHandleState::Line3(plot) => {
@@ -2687,6 +2688,20 @@ fn apply_plot_child_property(
         }
         super::state::PlotChildHandleState::Patch(plot) => {
             apply_patch_property(authority, plot, key, value, builtin)
+        }
+        super::state::PlotChildHandleState::Rectangle(plot) => {
+            super::state::try_update_plot_element_for_property(
+                authority,
+                plot.figure,
+                plot.plot_index,
+                |elem| {
+                    let runmat_plot::plots::figure::PlotElement::Patch(patch) = elem else {
+                        return Err(plotting_error(builtin, "invalid rectangle handle"));
+                    };
+                    super::rectangle::update(patch, key, value, builtin)
+                },
+            )
+            .map_err(|error| map_figure_error(builtin, error))?
         }
         super::state::PlotChildHandleState::Line3(plot) => {
             apply_line3_property(authority, plot, key, value, builtin)
@@ -4004,6 +4019,52 @@ fn get_patch_property(
             format!("{builtin}: invalid patch handle"),
         ));
     };
+    if let Some((position, curvature)) = patch.rectangle_geometry() {
+        let fields = [
+            ("Position", tensor_from_vec(position.to_vec())),
+            ("Curvature", tensor_from_vec(curvature.to_vec())),
+            (
+                "FaceColor",
+                patch_color_property(patch.face_color_mode(), patch.face_color()),
+            ),
+            (
+                "EdgeColor",
+                patch_edge_color_property(patch.edge_color_mode(), patch.edge_color()),
+            ),
+            ("LineWidth", Value::Num(patch.line_width() as f64)),
+            ("FaceAlpha", Value::Num(patch.face_alpha() as f64)),
+            ("EdgeAlpha", Value::Num(patch.edge_alpha() as f64)),
+            ("Visible", Value::Bool(patch.is_visible())),
+            (
+                "DisplayName",
+                Value::string(patch.label().unwrap_or_default().to_owned()),
+            ),
+        ];
+        let Some(property) = property else {
+            let mut st =
+                child_base_struct("rectangle", patch_handle.figure, patch_handle.axes_index);
+            for (key, value) in fields {
+                st.insert(key, value);
+            }
+            return Ok(Value::Struct(st.finish()));
+        };
+        let key = canonical_property_name(property);
+        return match key.as_ref() {
+            "type" => Ok(Value::string("rectangle")),
+            "parent" => Ok(child_parent_handle(
+                patch_handle.figure,
+                patch_handle.axes_index,
+            )),
+            "children" => Ok(handles_value(Vec::new())),
+            _ => fields
+                .into_iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(&key))
+                .map(|(_, v)| v)
+                .ok_or_else(|| {
+                    plotting_error(builtin, format!("unsupported rectangle property {key}"))
+                }),
+        };
+    }
     let (source_x, source_y, source_z, source_c, source_faces, source_vertices) =
         patch.source_data();
     match property.map(canonical_property_name).as_deref() {
