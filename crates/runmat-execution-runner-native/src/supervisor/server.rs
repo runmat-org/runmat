@@ -151,7 +151,10 @@ pub(super) async fn run_listener(
     if paths.socket.exists() {
         fs::remove_file(&paths.socket).map_err(protocol_io)?;
     }
-    let listener = tokio::net::UnixListener::bind(&paths.socket).map_err(protocol_io)?;
+    let listener = {
+        let (socket, _alias) = paths.socket_address().map_err(protocol_io)?;
+        tokio::net::UnixListener::bind(socket).map_err(protocol_io)?
+    };
     fs::set_permissions(&paths.socket, fs::Permissions::from_mode(0o600)).map_err(protocol_io)?;
     let token_owner = fs::metadata(&paths.token).map_err(protocol_io)?.uid();
     let token = Arc::new(token);

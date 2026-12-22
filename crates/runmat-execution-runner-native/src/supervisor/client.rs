@@ -479,7 +479,12 @@ impl LocalSupervisorClient {
 
     #[cfg(unix)]
     async fn connect(&self) -> NativeExecutionResult<impl AsyncRead + AsyncWrite + Unpin> {
-        tokio::net::UnixStream::connect(&self.config.paths.socket)
+        let (socket, _alias) = self
+            .config
+            .paths
+            .socket_address()
+            .map_err(|source| NativeExecutionError::SupervisorTransport { source })?;
+        tokio::net::UnixStream::connect(socket)
             .await
             .map_err(|source| NativeExecutionError::SupervisorTransport { source })
     }

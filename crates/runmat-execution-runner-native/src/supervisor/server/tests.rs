@@ -1,7 +1,11 @@
 #[cfg(unix)]
 #[tokio::test]
 async fn dropping_server_releases_authority_with_silent_connections_and_live_runtime() {
-    let temp = tempfile::tempdir().unwrap();
+    let base = tempfile::tempdir().unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix(&"long".repeat(30))
+        .tempdir_in(base.path())
+        .unwrap();
     let config = crate::supervisor::tests::test_config(&temp);
     let paths = config.paths.clone();
     let client = crate::supervisor::LocalSupervisorClient::new(config.clone());
@@ -16,9 +20,9 @@ async fn dropping_server_releases_authority_with_silent_connections_and_live_run
     })
     .await
     .unwrap();
-    let silent = tokio::net::UnixStream::connect(&paths.socket)
-        .await
-        .unwrap();
+    assert!(paths.socket.exists());
+    let (socket, _alias) = paths.socket_address().unwrap();
+    let silent = tokio::net::UnixStream::connect(socket).await.unwrap();
     // A real ping lets the listener accept and poll the silent connection too.
     client.ping().await.unwrap();
     server.abort();

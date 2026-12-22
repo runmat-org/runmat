@@ -108,6 +108,36 @@ pub struct SupervisorPaths {
 }
 
 impl SupervisorPaths {
+    /// Keep the endpoint in the authenticated state directory even when its
+    /// absolute path exceeds sockaddr_un.sun_path. Only bind/connect need
+    /// the shorter spelling. Keep the private alias alive through the call.
+    #[cfg(unix)]
+    pub(super) fn socket_address(&self) -> std::io::Result<(PathBuf, Option<tempfile::TempDir>)> {
+        use std::os::unix::{
+            ffi::OsStrExt,
+            fs::{symlink, PermissionsExt},
+        };
+        // Leave space for the terminator on platforms with a 104-byte field.
+        if self.socket.as_os_str().as_bytes().len() < 104 {
+            return Ok((self.socket.clone(), None));
+        }
+        let alias = tempfile::Builder::new()
+            .prefix("rm-sock-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")?;
+        let dir = alias.path().join("s");
+        let parent = self
+            .socket
+            .parent()
+            .ok_or(std::io::ErrorKind::InvalidInput)?;
+        let name = self
+            .socket
+            .file_name()
+            .ok_or(std::io::ErrorKind::InvalidInput)?;
+        symlink(parent, &dir)?;
+        Ok((dir.join(name), Some(alias)))
+    }
+
     pub fn new(root: PathBuf) -> NativeExecutionResult<Self> {
         if !root.is_absolute() {
             return Err(NativeExecutionError::Configuration(
