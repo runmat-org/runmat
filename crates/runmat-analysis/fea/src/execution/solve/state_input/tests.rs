@@ -12,6 +12,9 @@ fn workload(thermal: bool) -> StructuralLinearWorkload {
     let mut model =
         crate::fixtures::fixture_model(crate::fixtures::FixtureId::CantileverLinearStatic);
     let producer = if thermal {
+        model.thermal = Some(ThermalDomain {
+            reference_temperature: runmat_types::physical::Temperature::new(293.15),
+        });
         ProcedureStep::thermal_steady("producer")
     } else {
         ProcedureStep::structural_static("producer")
@@ -158,6 +161,15 @@ fn bound_transition(
         target_topology_digest: topology,
     })
     .unwrap()
+}
+
+#[test]
+fn retained_thermal_state_does_not_replace_the_producer_domain() {
+    let mut workload = workload(true);
+    workload.model.thermal = None;
+    let error = workload.validate().unwrap_err().to_string();
+    assert!(error.contains("producer"), "{error}");
+    assert!(error.contains("thermal { reference_temperature"), "{error}");
 }
 
 #[test]
