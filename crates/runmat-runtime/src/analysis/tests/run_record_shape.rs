@@ -13,8 +13,8 @@ use crate::analysis::storage::record_format::shape::{
 
 /// (ARTIFACT_SCHEMA_VERSION, shape digest of the stored run record).
 const PINNED_RUN_RECORD: (&str, &str) = (
-    "analysis_run_artifact/2026-12-002",
-    "sha256:fe82484c089ceaaed55b1d993ae58b07a40c35bd7716c36c299edb83cfd4ebfe",
+    "analysis_run_artifact/2026-12-003",
+    "sha256:69e4d08483e5d2608dce48825f2409d691892da58811de3922912839fe199b84",
 );
 
 /// (frequency record versions, shape digest of the study step record they embed).

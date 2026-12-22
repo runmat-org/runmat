@@ -1417,6 +1417,9 @@ pub struct AnalysisResultsSummary {
     pub electromagnetic_resonance_bandwidth_hz: Option<f64>,
     pub electromagnetic_resonance_quality_factor: Option<f64>,
     pub electromagnetic_resonance_flux_gain: Option<f64>,
+    /// Applied loads, support reactions and their balance of a static structural run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_load_balance: Option<runmat_analysis_fea::contracts::StructuralLoadBalance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

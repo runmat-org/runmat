@@ -405,6 +405,7 @@ pub fn solve_canonical_transient(
     let mut pending = Some((prescribed_1, g_1));
     let cancellation = crate::progress::cancellation_token();
     for step_index in 1..times.len() {
+        let _step = crate::progress::solver::StepScope::open(step_index, times.len() - 1);
         if cancellation.is_cancelled() {
             return Err(AcousticHarmonicError::Cancelled);
         }

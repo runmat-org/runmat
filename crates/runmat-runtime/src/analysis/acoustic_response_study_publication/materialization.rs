@@ -47,6 +47,7 @@ pub(super) fn admit(
         structural_static_convergence: None,
         structural_static_balance: None,
         structural_constraint_result: None,
+        structural_load_balance: None,
         structural_connector_result: None,
         observations: completed.observation_results.clone(),
         observation_histories: completed.observation_histories.clone(),

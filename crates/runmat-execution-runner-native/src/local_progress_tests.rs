@@ -132,6 +132,7 @@ fn analysis_frames_decode_back_to_fea_events() {
         total: Some(20),
         fraction: Some(0.5),
         metadata: BTreeMap::new(),
+        solver: None,
     };
     let frame = ProgramProgress {
         schema_version: crate::protocol::NATIVE_WORKER_MESSAGE_SCHEMA_V2,

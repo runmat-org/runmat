@@ -33,6 +33,8 @@ pub(in crate::contracts) struct FeaRunResultWire {
     #[serde(default)]
     structural_connector_result: Option<Box<crate::connectors::CanonicalStructuralConnectorResult>>,
     #[serde(default)]
+    structural_load_balance: Option<Box<crate::contracts::StructuralLoadBalance>>,
+    #[serde(default)]
     observations: Vec<crate::results::observation::ObservationResult>,
     observation_histories: Vec<crate::results::observation::ObservationHistory>,
     series_reductions: Vec<crate::results::observation::SeriesReductionResult>,
@@ -59,6 +61,7 @@ impl TryFrom<FeaRunResultWire> for FeaRunResult {
             structural_static_balance: wire.structural_static_balance,
             structural_constraint_result: wire.structural_constraint_result,
             structural_connector_result: wire.structural_connector_result,
+            structural_load_balance: wire.structural_load_balance,
             observations: wire.observations,
             observation_histories: wire.observation_histories,
             series_reductions: wire.series_reductions,

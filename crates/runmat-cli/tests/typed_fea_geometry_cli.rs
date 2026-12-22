@@ -28,6 +28,8 @@ mod electrical;
 mod harmonic;
 #[path = "typed_fea_geometry_cli/thermal_domain.rs"]
 mod thermal_domain;
+#[path = "typed_fea_geometry_cli/structural_load_balance.rs"]
+mod structural_load_balance;
 
 fn runmat(project: &TempDir, args: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
@@ -459,6 +461,9 @@ model structure {
     assign material.steel to geometry.relieved.region.body
     constraint base {
         structural.fixed { target = geometry.relieved.region.support }
+    }
+    load weight {
+        body_force on geometry.relieved.region.body = [0, 0, -77] kN/m^3
     }
 }
 

@@ -67,9 +67,10 @@ also use concentrated projection. `force`, `traction`, and `pressure` may use fo
 the other actions are fixed-frame. These rules are checked rather than inferred by a solver.
 
 Natural boundary operators use a separate closed set because they assemble an operator rather than
-a sampled excitation: `structural.pressure`, `thermal.heat_flux`, `thermal.convection`,
-`magnetic.insulation`, `acoustic.rigid_wall`, `acoustic.radiation`, `acoustic.impedance`, and
-`fluid.outlet_pressure`. The family guides show their exact fields and sign conventions.
+a sampled excitation: `thermal.heat_flux`, `thermal.convection`, `magnetic.insulation`,
+`acoustic.rigid_wall`, `acoustic.radiation`, `acoustic.impedance`, and `fluid.outlet_pressure`. The
+family guides show their exact fields and sign conventions. The `structural.pressure` block is
+written like a boundary but lowers to the same pressure excitation as `pressure on`.
 
 ## Which load families can I execute today?
 

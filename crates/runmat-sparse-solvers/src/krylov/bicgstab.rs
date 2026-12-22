@@ -261,5 +261,6 @@ pub async fn bicgstab_async<T: Scalar, O: KrylovOps<T>>(
         operator_applications: counters.operator,
         preconditioner_applications: counters.preconditioner,
         spectrum: None,
+        stall: None,
     })
 }
