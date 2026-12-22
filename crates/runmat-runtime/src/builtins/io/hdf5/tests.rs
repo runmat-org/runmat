@@ -583,7 +583,10 @@ fn mat73_publishes_only_after_all_variables_are_written() {
     assert!(mat_v73::is_header(&header[..128]));
     header[124..128].copy_from_slice(b"\x00\x01IM");
     assert!(!mat_v73::is_header(&header));
-    let result = mat_v73::read("load", path).unwrap();
+    assert!(mat_v73::read("load", path.clone(), |key| key == "other")
+        .unwrap()
+        .is_empty());
+    let result = mat_v73::read("load", path, |key| key == "x").unwrap();
     assert!(
         matches!(&result[0].1.data,MatData::Numeric{real:runmat_value::NumericStorage::F64(values),imag:None} if values == &[42.0])
     );

@@ -84,7 +84,9 @@ pub(super) async fn read_selection(
     };
     let mut arrays = if version_73 {
         drop(reader);
-        crate::builtins::io::hdf5::mat_v73::read("load", source.path().to_path_buf())?
+        crate::builtins::io::hdf5::mat_v73::read("load", source.path().to_path_buf(), |name| {
+            selection.is_none_or(|request| request.includes(name))
+        })?
     } else {
         decoder::read_selected_arrays(&mut reader, &mut cooperation, selection).await?
     };

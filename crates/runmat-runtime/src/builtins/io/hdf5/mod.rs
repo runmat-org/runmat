@@ -612,19 +612,20 @@ pub(in crate::builtins) mod mat_v73 {
     pub(in crate::builtins) fn read(
         builtin: &'static str,
         path: PathBuf,
+        include: impl Fn(&str) -> bool,
     ) -> BuiltinResult<Vec<(String, MatArray)>> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let lease =
                 super::path::capture(path, runmat_filesystem::NativePathIntent::Read, builtin)?;
-            let variables = super::native::mat73::read(lease.path())
+            let variables = super::native::mat73::read(lease.path(), include)
                 .map_err(|detail| failed(builtin, detail))?;
             super::path::check(&lease, builtin)?;
             Ok(variables)
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = path;
+            let _ = (path, include);
             Err(super::hdf5_error(
                 builtin,
                 &super::ERR_WASM,

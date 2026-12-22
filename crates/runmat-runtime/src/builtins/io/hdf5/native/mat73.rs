@@ -1041,9 +1041,9 @@ impl Reader<'_> {
     }
 }
 
-/// Read every variable of a version 7.3 MAT-file at a native path, in the
+/// Read selected variables of a version 7.3 MAT-file at a native path, in the
 /// file's member order (`#refs#` and `#subsystem#` are internal).
-pub(crate) fn read(path: &Path) -> Result<Vec<(String, MatArray)>> {
+pub(crate) fn read(path: &Path, include: impl Fn(&str) -> bool) -> Result<Vec<(String, MatArray)>> {
     let file = super::descriptors::with_close_on_exec(path, File::open).map_err(h5("open"))?;
     let mut reader = Reader {
         file: &file,
@@ -1051,7 +1051,7 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, MatArray)>> {
     };
     let mut variables = Vec::new();
     for name in file.member_names().map_err(h5("variables"))? {
-        if name.starts_with('#') {
+        if name.starts_with('#') || !include(&name) {
             continue;
         }
         let array = if let Ok(dataset) = file.dataset(&name) {
