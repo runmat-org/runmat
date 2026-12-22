@@ -9,7 +9,7 @@ use serde_json::Value;
 const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part");
 
 /// Two brackets side by side; the `service` state lifts `b` 50 mm along +Z.
-const RIG: &str = "import { bracket } from \"./parts/bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n    exploded service = { steps = [\n        { id = lift_b, occurrences = [[{ name = b }]], motion = translate(direction = { direction = vector, vector = [0, 0, 1] }, distance = 50 mm) }\n    ] }\n}\n";
+const RIG: &str = "import { bracket } from \"../parts/bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n    exploded service = { steps = [\n        { id = lift_b, occurrences = [[{ name = b }]], motion = translate(direction = { direction = vector, vector = [0, 0, 1] }, distance = 50 mm) }\n    ] }\n}\n";
 
 fn drawing(exploded: &str) -> String {
     format!(

@@ -292,7 +292,7 @@ fn edit_view(
         let state = word("exploded");
         let wanted = (state != "assembled").then(|| state.to_owned());
         if let Some(state) = &wanted {
-            let declared = declared_exploded(path, files, &view.model.file);
+            let declared = declared_exploded(path, files, view.model.file.as_str());
             if !declared.contains(state) {
                 let file = view.model.file.as_str();
                 return Err(model(if declared.is_empty() {
