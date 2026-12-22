@@ -89,6 +89,14 @@ async fn with_files<T>(
     }
 }
 
+fn record_builder(fields: &[(String, MValue)]) -> UnboundedStructValueBuilder {
+    let mut record = UnboundedStructValueBuilder::with_capacity(fields.len());
+    for (name, value) in fields {
+        record.insert(name.clone(), to_value(value));
+    }
+    record
+}
+
 fn to_value(value: &MValue) -> Value {
     match value {
         MValue::Number(n) => Value::Num(*n),
@@ -96,13 +104,7 @@ fn to_value(value: &MValue) -> Value {
         MValue::Matrix(rows, cols, data) => Tensor::new(data.clone(), vec![*rows, *cols])
             .map(Value::Tensor)
             .unwrap_or(Value::Num(f64::NAN)),
-        MValue::Record(fields) => {
-            let mut s = UnboundedStructValueBuilder::new();
-            for (name, v) in fields {
-                s.insert(name.clone(), to_value(v));
-            }
-            Value::Struct(s.finish())
-        }
+        MValue::Record(fields) => Value::Struct(record_builder(fields).finish()),
     }
 }
 
@@ -131,15 +133,12 @@ pub async fn import_from_builtin(
     if names.is_empty() {
         let (whole, read) = with_files(|files| m_import::namespace(files, &importer, from)).await;
         let whole = whole.map_err(import_error)?;
-        let Some(MValue::Text(path)) = whole.field("path") else {
+        let MValue::Record(fields) = &whole else {
             return Ok(to_value(&whole));
         };
-        let Value::Struct(value) = to_value(&whole) else {
-            return Err(import_error("expected a design namespace"));
-        };
-        let mut record = UnboundedStructValueBuilder::from_structure(value);
-        if !path.ends_with(".module") {
-            if let Some(Some(text)) = read.get(path) {
+        let mut record = record_builder(fields);
+        if let Some(MValue::Text(path)) = whole.field("path") {
+            if let Some(Some(text)) = read.get(path).filter(|_| !path.ends_with(".module")) {
                 add_geometry(&mut record, path, text).await?;
             }
         }
@@ -162,7 +161,7 @@ pub async fn import_from_builtin(
 
 fn matrix<const R: usize, const C: usize>(rows: [[f64; C]; R]) -> Value {
     let data = (0..C).flat_map(|c| rows.map(|row| row[c])).collect();
-    to_value(&MValue::Matrix(R, C, data))
+    Value::Tensor(Tensor::new(data, vec![R, C]).expect("fixed matrix dimensions"))
 }
 
 fn transform(t: &runmat_cad::regen::kernel::Transform) -> Value {

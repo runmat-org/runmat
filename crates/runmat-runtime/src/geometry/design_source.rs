@@ -345,7 +345,7 @@ mod kernel {
         runmat_geometry_io::with_step_imports(runmat_geometry_io::step_imports(files), f)
     }
 
-    pub(super) fn inspect<T>(files: &Files, read: impl FnOnce() -> T) -> Result<T, String> {
+    pub(super) fn inspect<T>(files: &Files, read: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         let _evaluation = EVALUATION.lock().unwrap_or_else(|e| e.into_inner());
         install();
         if runmat_cad_wasm::kernel::name() != "occt" {
@@ -354,7 +354,7 @@ mod kernel {
                 runmat_cad_wasm::kernel::name()
             ));
         }
-        Ok(with_imports(files, read))
+        with_imports(files, read)
     }
 }
 
@@ -375,7 +375,7 @@ pub async fn design_mass_async(
             } else {
                 runmat_cad_wasm::mass::part_mass(&root, &text, &files, None)
             }
-        }).and_then(std::convert::identity).map_err(|message| evaluation_error(path, &message))
+        }).map_err(|message| evaluation_error(path, &message))
     }
     #[cfg(not(all(not(target_arch = "wasm32"), feature = "occt-native")))]
     {
@@ -396,7 +396,7 @@ pub(crate) async fn script_geometry(
     {
         let root = design_path(path);
         let files = closure::capture(&root, text.to_owned()).await;
-        kernel::inspect(&files, || runmat_cad_wasm::mass::script::geometry(&root, text, &files)).ok()
+        kernel::inspect(&files, || Ok(runmat_cad_wasm::mass::script::geometry(&root, text, &files))).ok()
     }
     #[cfg(not(all(not(target_arch = "wasm32"), feature = "occt-native")))]
     {

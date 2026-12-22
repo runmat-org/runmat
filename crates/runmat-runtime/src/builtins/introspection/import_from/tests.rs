@@ -30,6 +30,7 @@ fn named_and_whole_file_imports_read_values_in_si_units() {
     let Value::Struct(shop) = shop else {
         panic!("a whole-file import is a struct")
     };
+    assert!(shop.fields.get("ok").is_none());
     let Some(Value::Struct(oak)) = shop.fields.get("oak") else {
         panic!("oak is a struct")
     };
