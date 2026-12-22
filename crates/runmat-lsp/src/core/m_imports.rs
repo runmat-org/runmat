@@ -3,7 +3,7 @@
 //!
 //! Each import line is read on its own, so the rest of a script may be mid-edit. Names resolve
 //! through [`runmat_cad::m_import`], the resolution the runtime uses (`//` paths from the project
-//! root included), against open documents first and then the files on disk. The browser server
+//! root included), against open documents first and then the project filesystem. The browser server
 //! reads no disk: the host supplies the files [`dependencies`] lists.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ use runmat_parser::{ImportFromNames, Stmt};
 use crate::core::position::{offset_to_position, position_to_offset};
 use crate::core::workspace::path_to_uri;
 
-/// Open documents by path, then the disk.
+/// Open documents by path, then the filesystem pinned to the blocking worker.
 pub struct ImportFiles<'a> {
     pub open: &'a BTreeMap<String, String>,
 }
@@ -31,7 +31,7 @@ impl ModuleFiles for ImportFiles<'_> {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            std::fs::read_to_string(path).ok()
+            futures::executor::block_on(runmat_filesystem::read_to_string_async(path)).ok()
         }
         #[cfg(target_arch = "wasm32")]
         {
