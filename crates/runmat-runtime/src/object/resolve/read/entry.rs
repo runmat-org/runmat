@@ -61,7 +61,7 @@ pub async fn read_dotted_statement_with_access(
         return crate::object::protocol::invoke_resolved_object_method_for_statement(
             Some(context),
             &method,
-            args.into(),
+            crate::execution::RootedValues::in_context(args, context)?.into(),
         )
         .await?
         .into_optional_first();
