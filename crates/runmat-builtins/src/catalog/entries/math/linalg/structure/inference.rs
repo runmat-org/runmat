@@ -32,7 +32,7 @@ impl StructureOperation {
     }
 }
 
-fn matrix_admission(
+pub(super) fn matrix_admission(
     input: &ValueFact,
     operation: StructureOperation,
     diagnostics: &mut Vec<InferenceDiagnostic>,
@@ -90,7 +90,7 @@ fn scalar_logical() -> ValueFact {
     fact
 }
 
-fn permutation(input: Option<&ValueFact>) -> ValueFact {
+pub(super) fn permutation(input: Option<&ValueFact>) -> ValueFact {
     let rows = input.and_then(|fact| {
         fact.shape
             .known_dims()

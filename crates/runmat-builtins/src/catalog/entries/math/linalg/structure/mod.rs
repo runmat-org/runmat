@@ -6,6 +6,7 @@ mod isdiag;
 mod istril;
 mod istriu;
 mod symamd;
+mod symbolic;
 mod symrcm;
 
 pub use bandwidth::*;
@@ -15,6 +16,7 @@ pub use issymmetric::*;
 pub use istril::*;
 pub use istriu::*;
 pub use symamd::*;
+pub use symbolic::*;
 pub use symrcm::*;
 
 pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
@@ -26,6 +28,8 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
         &ISTRIL_CATALOG_ENTRY,
         &ISTRIU_CATALOG_ENTRY,
         &SYMAMD_CATALOG_ENTRY,
+        &ETREE_CATALOG_ENTRY,
+        &SYMBFACT_CATALOG_ENTRY,
         &SYMRCM_CATALOG_ENTRY,
     ]);
 }

@@ -223,6 +223,23 @@ mod tests {
             super::super::sprank::structural_rank(&Value::SparseTensor(displaced), None).unwrap(),
             3
         );
+        // The first leaf becomes the center's parent in the lower pattern.
+        // Eliminating the center creates a chain through all four leaves.
+        {
+            let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+            let result = futures::executor::block_on(super::symbolic::symbfact_builtin(
+                None,
+                sparse.clone(),
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "lo".into(),
+                )]),
+            ))
+            .unwrap();
+            assert_eq!(
+                result,
+                Value::output_list(vec![row(vec![5., 4., 3., 2., 1.]).unwrap(), Value::Num(5.)])
+            );
+        }
         let (p, stats) = order(&sparse, 0.5).unwrap();
         assert_eq!(p, [1, 2, 3, 4, 0]);
         assert_eq!(&stats[..7], &[5, 5, 0, 0, 0, 0, 0]);
