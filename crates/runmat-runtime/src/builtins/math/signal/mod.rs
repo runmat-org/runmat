@@ -8,6 +8,7 @@ pub mod cheb2ord;
 pub(crate) mod common;
 pub(crate) mod conv;
 pub(crate) mod conv2;
+pub(crate) mod correlation;
 pub mod deconv;
 pub(crate) mod envelope;
 pub mod filter;

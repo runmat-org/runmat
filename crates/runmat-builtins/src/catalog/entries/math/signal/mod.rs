@@ -7,6 +7,7 @@ mod buttord;
 mod cheb2ord;
 mod conv;
 mod conv2;
+mod correlation;
 mod deconv;
 mod downsample;
 mod envelope;
@@ -42,6 +43,7 @@ pub use self::buttord::*;
 pub use self::cheb2ord::*;
 pub use self::conv::*;
 pub use self::conv2::*;
+pub use self::correlation::*;
 pub use self::deconv::*;
 pub use self::downsample::*;
 pub use self::envelope::*;
@@ -74,6 +76,11 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(cheb2ord::ENTRIES.iter().copied());
     values.extend(conv::ENTRIES.iter().copied());
     values.extend(conv2::ENTRIES.iter().copied());
+    values.extend([
+        &CCONV_CATALOG_ENTRY,
+        &RECTWIN_CATALOG_ENTRY,
+        &XCORR_CATALOG_ENTRY,
+    ]);
     values.extend(deconv::ENTRIES.iter().copied());
     values.extend(downsample::ENTRIES.iter().copied());
     values.extend(envelope::ENTRIES.iter().copied());

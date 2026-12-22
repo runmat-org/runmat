@@ -7638,6 +7638,15 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	hamming	some	default	crate::builtins::math::signal::hamming
     crate :: builtins :: math :: signal :: hamming ::
 __runmat_wasm_register_builtin_hamming_builtin_registered();
+    // @runmat-wasm-registration-v2	builtin	cconv	some	default	crate::builtins::math::signal::correlation
+    crate :: builtins :: math :: signal :: correlation ::
+__runmat_wasm_register_builtin_cconv_builtin();
+    // @runmat-wasm-registration-v2	builtin	rectwin	some	default	crate::builtins::math::signal::correlation
+    crate :: builtins :: math :: signal :: correlation ::
+__runmat_wasm_register_builtin_rectwin_builtin();
+    // @runmat-wasm-registration-v2	builtin	xcorr	some	default	crate::builtins::math::signal::correlation
+    crate :: builtins :: math :: signal :: correlation ::
+__runmat_wasm_register_builtin_xcorr_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::math::signal::hann
     crate :: builtins :: math :: signal :: hann ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();
