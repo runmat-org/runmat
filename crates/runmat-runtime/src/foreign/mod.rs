@@ -32,6 +32,39 @@ pub(crate) enum ForeignDottedMemberRole {
     StoredOrUnknown,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn pointer_sum(
+    runtime: Option<&crate::context::RuntimeContext>,
+    lhs: &runmat_value::Value,
+    rhs: &runmat_value::Value,
+) -> Option<Result<crate::execution::RootedValue, crate::RuntimeError>> {
+    use runmat_value::Value;
+    let (reference, offset) = match (lhs, rhs) {
+        (Value::Foreign(r), n) | (n, Value::Foreign(r)) => (r, n),
+        _ => return None,
+    };
+    native_ffi::declared_pointer_method(&reference.type_identity, "plus")?;
+    Some(
+        async {
+            let args = crate::call::BuiltinArguments::from_borrowed(
+                std::slice::from_ref(offset),
+                runtime,
+            )?;
+            require_foreign_single(
+                invoke_foreign_method_retained_text(
+                    runtime,
+                    reference.clone(),
+                    "plus".to_string().into(),
+                    args,
+                    1,
+                )
+                .await?,
+            )
+        }
+        .await,
+    )
+}
+
 pub(crate) fn dotted_member_role(
     reference: &runmat_value::ForeignRef,
     member: &str,

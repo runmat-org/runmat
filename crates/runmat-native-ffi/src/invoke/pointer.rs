@@ -1,5 +1,6 @@
-use std::cell::UnsafeCell;
+use std::cell::RefCell;
 use std::ffi::c_void;
+use std::rc::Rc;
 
 use runmat_value::Value;
 
@@ -14,7 +15,9 @@ use super::InvocationError;
 pub struct NativePointerResource {
     pointee: NativeType,
     ownership: PointerOwnership,
-    storage: UnsafeCell<Option<PointeeSlot>>,
+    storage: Rc<RefCell<Option<PointeeSlot>>>,
+    offset: usize,
+    view_shape: RefCell<Option<Vec<usize>>>,
 }
 
 impl std::fmt::Debug for NativePointerResource {
@@ -44,7 +47,9 @@ impl NativePointerResource {
         Ok(Self {
             pointee,
             ownership: PointerOwnership::CallerOwned,
-            storage: UnsafeCell::new(Some(storage)),
+            storage: Rc::new(RefCell::new(Some(storage))),
+            offset: 0,
+            view_shape: RefCell::new(None),
         })
     }
 
@@ -52,7 +57,9 @@ impl NativePointerResource {
         Self {
             pointee,
             ownership: PointerOwnership::CallerOwned,
-            storage: UnsafeCell::new(None),
+            storage: Rc::new(RefCell::new(None)),
+            offset: 0,
+            view_shape: RefCell::new(None),
         }
     }
 
@@ -65,21 +72,69 @@ impl NativePointerResource {
     }
 
     pub fn is_null(&self) -> bool {
-        // SAFETY: Reading whether the session-owned optional allocation is
-        // present does not expose or alias its contents.
-        unsafe { (&*self.storage.get()).is_none() }
+        self.storage.borrow().is_none()
+    }
+
+    /// Keep the backing allocation live, even if the original variable is cleared.
+    pub fn offset_by(&self, displacement: isize) -> Result<Self, InvocationError> {
+        let storage = self.storage.borrow();
+        let Some(PointeeSlot::Array { storage, .. }) = storage.as_ref() else {
+            return Err(pointer_output_error(
+                "pointer arithmetic requires a numeric array",
+            ));
+        };
+        let offset = self
+            .offset
+            .checked_add_signed(displacement)
+            .filter(|i| *i < storage.len())
+            .ok_or_else(|| pointer_output_error("pointer offset is outside the allocation"))?;
+        Ok(Self {
+            pointee: self.pointee.clone(),
+            ownership: self.ownership,
+            storage: Rc::clone(&self.storage),
+            offset,
+            view_shape: RefCell::new(Some(vec![1, 1])),
+        })
+    }
+
+    pub fn set_view_shape(&self, shape: Vec<usize>) -> Result<(), InvocationError> {
+        let storage = self.storage.borrow();
+        let Some(PointeeSlot::Array { storage, .. }) = storage.as_ref() else {
+            return Err(pointer_output_error(
+                "pointer view requires a numeric array",
+            ));
+        };
+        let count = shape.iter().try_fold(1usize, |n, d| n.checked_mul(*d));
+        if shape.is_empty() || !matches!(count,Some(n) if n>0 && n<=storage.len()-self.offset) {
+            return Err(pointer_output_error("pointer view exceeds the allocation"));
+        }
+        *self.view_shape.borrow_mut() = Some(shape);
+        Ok(())
     }
 
     pub fn value(&self, metadata: &NativeLibraryMetadata) -> Result<Value, InvocationError> {
-        // SAFETY: Native calls are synchronous and the session serializes use
-        // of this resource. No Rust reference to its storage crosses a call.
-        let storage = unsafe { &*self.storage.get() };
+        let storage = self.storage.borrow();
         let Some(storage) = storage.as_ref() else {
             return Ok(Value::Tensor(
                 runmat_value::Tensor::new(Vec::new(), vec![0, 0])
                     .expect("empty pointer value has a valid shape"),
             ));
         };
+        if let (Some(shape), PointeeSlot::Array { storage, .. }) =
+            (self.view_shape.borrow().as_ref(), storage)
+        {
+            let count = shape.iter().product::<usize>();
+            let mut out = runmat_value::NumericStorage::zeros(storage.numeric_dtype(), count);
+            for i in 0..count {
+                let value = storage
+                    .value_at(self.offset + i)
+                    .ok_or_else(|| pointer_output_error("pointer index outside allocation"))?;
+                out.set_value(i, value).map_err(pointer_output_error)?;
+            }
+            return runmat_value::Tensor::from_numeric_storage(out, shape.clone())
+                .map(Value::Tensor)
+                .map_err(pointer_output_error);
+        }
         decode_pointee("libpointer", &self.pointee, storage, metadata).map_err(|message| {
             InvocationError::Output {
                 symbol: "libpointer".into(),
@@ -101,10 +156,44 @@ impl NativePointerResource {
                 message,
             }
         })?;
-        // SAFETY: Session serialization prevents native access while the
-        // existing allocation is updated in place.
-        let storage = unsafe { &mut *self.storage.get() };
-        if let Some(storage) = storage {
+        let mut storage = self.storage.borrow_mut();
+        if let Some(storage) = storage.as_mut() {
+            if let (Some(shape), PointeeSlot::Array { storage, .. }) =
+                (self.view_shape.borrow().as_ref(), &mut *storage)
+            {
+                let count = shape.iter().product::<usize>();
+                match replacement {
+                    PointeeSlot::Array {
+                        storage: source, ..
+                    } if source.len() == count => {
+                        for i in 0..count {
+                            storage
+                                .set_value(
+                                    self.offset + i,
+                                    source.value_at(i).expect("validated element count"),
+                                )
+                                .map_err(pointer_output_error)?;
+                        }
+                    }
+                    PointeeSlot::Scalar(slot) if count == 1 => {
+                        let NativeType::Scalar { scalar } = &self.pointee else {
+                            return Err(pointer_output_error("expected scalar pointer"));
+                        };
+                        let typed = super::arguments::scalar_slot_value(*scalar, &slot);
+                        let value = super::arguments::numeric_scalar(&typed)
+                            .map_err(pointer_output_error)?;
+                        storage
+                            .set_value(self.offset, value)
+                            .map_err(pointer_output_error)?;
+                    }
+                    _ => {
+                        return Err(pointer_output_error(
+                            "replacement size differs from pointer view",
+                        ))
+                    }
+                }
+                return Ok(());
+            }
             replace_storage(storage, replacement).map_err(|message| InvocationError::Argument {
                 symbol: "libpointer".into(),
                 argument: 2,
@@ -118,13 +207,17 @@ impl NativePointerResource {
     }
 
     pub(super) fn address(&self) -> *mut c_void {
-        // SAFETY: The resource owns stable backing storage for its lifetime.
-        // Session serialization prevents overlapping native and Rust access.
-        let storage = unsafe { &mut *self.storage.get() };
-        storage
-            .as_mut()
-            .map(PointeeSlot::address)
-            .unwrap_or(std::ptr::null_mut())
+        let mut storage = self.storage.borrow_mut();
+        let Some(slot) = storage.as_mut() else {
+            return std::ptr::null_mut();
+        };
+        // Only checked numeric views can have nonzero offsets. Replacements
+        // preserve the element type and the allocation length.
+        let bytes = match slot {
+            PointeeSlot::Array { storage, .. } => self.offset * storage.numeric_dtype().byte_size(),
+            _ => 0,
+        };
+        slot.address().wrapping_byte_add(bytes)
     }
 }
 

@@ -119,6 +119,12 @@ async fn plus_builtin(
         &runmat_builtins::PLUS_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if rest.is_empty() && (matches!(lhs, Value::Foreign(_)) || matches!(rhs, Value::Foreign(_))) {
+        if let Some(result) = crate::foreign::pointer_sum(runtime.as_ref(), &lhs, &rhs).await {
+            return result;
+        }
+    }
     crate::execution::half::HalfArithmetic::Add.accepts(&lhs, &rhs, 2 + rest.len())?;
     if crate::builtins::common::validation::is_typed_complex_integer(&lhs)
         || crate::builtins::common::validation::is_typed_complex_integer(&rhs)

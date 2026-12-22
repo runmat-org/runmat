@@ -22,6 +22,7 @@ impl PointerMember {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointerMethod {
+    Plus,
     SetDataType,
     IsNull,
     Reshape,
@@ -47,7 +48,9 @@ pub(crate) fn declared_pointer_method(
 
 impl PointerMethod {
     pub(super) fn parse(name: &str) -> Option<Self> {
-        if name.eq_ignore_ascii_case("setdatatype") {
+        if name.eq_ignore_ascii_case("plus") {
+            Some(Self::Plus)
+        } else if name.eq_ignore_ascii_case("setdatatype") {
             Some(Self::SetDataType)
         } else if name.eq_ignore_ascii_case("isnull") {
             Some(Self::IsNull)

@@ -72,6 +72,13 @@ fn legacy_shared_library_calls_use_the_session_foreign_runtime() {
          ptr=libpointer('int32Ptr',[41;9]);\n\
          calllib('from_proto','fixture_increment',ptr);\n\
          assert(isequal(ptr.Value,int32([42;9])));\n\
+         tail=ptr+1;\n\
+         tail.setdatatype(ptr.DataType,1);\n\
+         calllib('from_proto','fixture_increment',tail);\n\
+         assert(isequal(ptr.Value,int32([42;10])));\n\
+         rejected=false;\n\
+         try, tail.setdatatype(ptr.DataType,2); catch, rejected=true; end\n\
+         assert(rejected && isequal(tail.Value,int32(10)));\n\
          unloadlibrary('from_proto');\n\
          assert(~libisloaded('from_proto'));\n\
          record_total\n\

@@ -400,7 +400,7 @@ fn scalar_from_numeric(scalar: NativeScalar, number: NumericScalar) -> Result<Sc
     }
 }
 
-fn numeric_scalar(value: &Value) -> Result<NumericScalar, String> {
+pub(super) fn numeric_scalar(value: &Value) -> Result<NumericScalar, String> {
     match value {
         Value::Num(value) => Ok(NumericScalar::F64(*value)),
         Value::Int(value) => Ok(NumericScalar::from(value.clone())),

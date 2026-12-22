@@ -229,6 +229,50 @@ impl NativeFfiAdapter {
         let role = PointerMethod::parse(&method)
             .ok_or_else(|| invalid_call(format!("native pointer has no method `{method}`")))?;
         match role {
+            PointerMethod::Plus => {
+                if arguments.len() != 3 {
+                    return Err(invalid_call("pointer addition requires one offset"));
+                }
+                let n = arguments.get(2).expect("validated offset");
+                let integer = |x: f64| {
+                    (x.is_finite()
+                        && x.fract() == 0.
+                        && x >= isize::MIN as f64
+                        && x < -(isize::MIN as f64))
+                        .then_some(x as isize)
+                };
+                let offset = match n {
+                    Value::Int(v) => v.try_to_isize(),
+                    Value::Num(x) => integer(*x),
+                    Value::Tensor(t) if t.len() == 1 => t
+                        .numeric_value_at(0)
+                        .and_then(|v| integer(v.materialize_f64())),
+                    _ => None,
+                }
+                .ok_or_else(|| invalid_call("pointer offset must be an integer scalar"))?;
+                let entry = self.state.borrow().pointers.get(&reference.handle).cloned();
+                let Some(PointerEntry::CallerOwned {
+                    pointer,
+                    metadata,
+                    type_name,
+                    library,
+                }) = entry
+                else {
+                    return Err(invalid_call(
+                        "pointer addition requires an owned numeric allocation",
+                    ));
+                };
+                let view = pointer
+                    .offset_by(offset)
+                    .map_err(|e| foreign_error_with_source(ForeignErrorKind::InvalidCall, e))?;
+                self.register_caller_owned_pointer(
+                    view,
+                    metadata,
+                    type_name,
+                    super::pointer_roles::POINTER_TYPE_NAME.into(),
+                    library,
+                )
+            }
             PointerMethod::SetDataType => self.set_pointer_datatype(
                 reference,
                 &ArgumentWindow {
@@ -280,10 +324,25 @@ impl NativeFfiAdapter {
                 "native pointer resource has been released",
             )
         })?;
-        let PointerEntry::Opaque { view, metadata, .. } = entry else {
-            return Err(invalid_call(
-                "setdatatype applies to opaque pointers returned by a native library",
-            ));
+        let (view, metadata) = match entry {
+            PointerEntry::CallerOwned {
+                pointer, metadata, ..
+            } => {
+                if pointer_view_type(&type_name, metadata)? != *pointer.pointee() {
+                    return Err(invalid_call(
+                        "an owned pointer view must retain its element type",
+                    ));
+                }
+                let mut shape = shape;
+                if shape.len() == 1 {
+                    shape.push(1);
+                }
+                pointer
+                    .set_view_shape(shape)
+                    .map_err(|e| foreign_error_with_source(ForeignErrorKind::InvalidCall, e))?;
+                return Ok(Value::Foreign(reference.clone()));
+            }
+            PointerEntry::Opaque { view, metadata, .. } => (view, metadata),
         };
         let pointee = pointer_view_type(&type_name, metadata)?;
         *view.borrow_mut() = Some(OpaquePointerView {
