@@ -21,22 +21,28 @@ use super::LocalSupervisorConfig;
 /// named in an imported profile. It receives the RunMat executable and
 /// driver argument separately and must wait for the scheduled command.
 /// Both nodes need the same paths and shared storage with file locking.
-fn route_driver(
-    command: &mut HostCommand,
+pub(super) fn scheduler_launcher(
     scheduler: runmat_execution::BatchScheduler,
-) -> NativeExecutionResult<()> {
+) -> NativeExecutionResult<std::path::PathBuf> {
     let key = match scheduler {
         runmat_execution::BatchScheduler::Slurm => "RUNMAT_SLURM_LAUNCHER",
         runmat_execution::BatchScheduler::Generic => "RUNMAT_GENERIC_LAUNCHER",
     };
-    let launcher = std::env::var_os(key)
+    std::env::var_os(key)
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute() && path.is_file())
         .ok_or_else(|| {
             NativeExecutionError::Configuration(format!(
                 "set {key} to an absolute path to a synchronous scheduler launcher"
             ))
-        })?;
+        })
+}
+
+fn route_driver(
+    command: &mut HostCommand,
+    scheduler: runmat_execution::BatchScheduler,
+) -> NativeExecutionResult<()> {
+    let launcher = scheduler_launcher(scheduler)?;
     let executable = command
         .executable
         .to_str()

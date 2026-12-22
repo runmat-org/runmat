@@ -249,6 +249,11 @@ impl DurableScheduler {
                 "task differs from its original supervisor execution context",
             ));
         }
+        // Invalid host settings cannot recover by retrying a lost worker.
+        // Reject them before either kind of submission creates a job.
+        if let Some(kind) = task.request.controls.scheduler {
+            super::service::scheduler_launcher(kind)?;
+        }
         Ok(())
     }
 
