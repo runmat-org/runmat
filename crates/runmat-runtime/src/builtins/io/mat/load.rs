@@ -149,6 +149,17 @@ struct LoadRequest {
     regex_tokens: Vec<String>,
 }
 
+impl LoadRequest {
+    fn includes(&self, name: &str) -> bool {
+        (self.variables.is_empty() && self.regex_patterns.is_empty())
+            || self.variables.iter().any(|key| key == name)
+            || self
+                .regex_patterns
+                .iter()
+                .any(|pattern| pattern.is_match(name))
+    }
+}
+
 struct LoadExecution {
     eval: LoadEval,
     receipt: Option<HostEffectReceipt>,
@@ -340,7 +351,8 @@ async fn evaluate_with_context(
     })?;
     let receipt = admission::select(runtime, &source, &request, output)?;
     let result = async {
-        let entries = read_mat_file_on_with_resource_liveness(
+        let entries = reader::read_selection(
+            Some(&request),
             &source,
             runtime,
             receipt

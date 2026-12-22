@@ -24,6 +24,16 @@ pub(super) fn parse_matrix(
     endian: Endian,
     text: TextEncoding,
 ) -> BuiltinResult<ParsedMatrix> {
+    parse_selected_matrix(buffer, endian, text, None)?
+        .ok_or_else(|| load_error("load: missing nested matrix"))
+}
+
+pub(super) fn parse_selected_matrix(
+    buffer: &[u8],
+    endian: Endian,
+    text: TextEncoding,
+    selection: Option<&super::super::LoadRequest>,
+) -> BuiltinResult<Option<ParsedMatrix>> {
     let mut cursor = Cursor::new(buffer);
 
     let flags = read_tagged(&mut cursor, false, endian)?
@@ -34,7 +44,18 @@ pub(super) fn parse_matrix(
     let flags0 = endian.read_u32(&flags.data[0..4]);
     let class_code = flags0 & 0xFF;
     if class_code == 17 {
-        return super::mcos::reference(cursor, endian);
+        if let Some(request) = selection {
+            let mut header = cursor.clone();
+            let field = read_tagged(&mut header, false, endian)?
+                .ok_or_else(|| load_error("load: missing object name"))?;
+            if field.data_type == MI_INT8
+                && !field.data.is_empty()
+                && std::str::from_utf8(&field.data).is_ok_and(|name| !request.includes(name))
+            {
+                return Ok(None);
+            }
+        }
+        return super::mcos::reference(cursor, endian).map(Some);
     }
     let mut class = MatClass::from_class_code(class_code)
         .ok_or_else(|| load_error("load: unsupported MATLAB class"))?;
@@ -93,6 +114,10 @@ pub(super) fn parse_matrix(
         }
     };
 
+    // The unnamed subsystem may supply data for any selected MCOS object.
+    if !name.is_empty() && selection.is_some_and(|request| !request.includes(&name)) {
+        return Ok(None);
+    }
     let array = match class {
         MatClass::Double => parse_numeric_array(&mut cursor, class, dims, has_imag, endian)?,
         MatClass::Single
@@ -127,7 +152,7 @@ pub(super) fn parse_matrix(
         )?,
     };
 
-    Ok(ParsedMatrix { name, array })
+    Ok(Some(ParsedMatrix { name, array }))
 }
 
 fn parse_numeric_array(

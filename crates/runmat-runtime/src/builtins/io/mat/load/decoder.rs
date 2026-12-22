@@ -177,6 +177,14 @@ pub(in crate::builtins::io::mat) async fn read_mat_arrays_cooperative<R: Read>(
     reader: &mut R,
     cooperation: &mut MatCodecCooperation<'_>,
 ) -> BuiltinResult<Vec<(String, MatArray)>> {
+    read_selected_arrays(reader, cooperation, None).await
+}
+
+pub(super) async fn read_selected_arrays<R: Read>(
+    reader: &mut R,
+    cooperation: &mut MatCodecCooperation<'_>,
+    selection: Option<&super::LoadRequest>,
+) -> BuiltinResult<Vec<(String, MatArray)>> {
     cooperation.completed(0).await?;
     let (endian, text) = read_mat_header(reader)?;
     cooperation.completed(MAT_HEADER_LEN).await?;
@@ -191,8 +199,11 @@ pub(in crate::builtins::io::mat) async fn read_mat_arrays_cooperative<R: Read>(
         };
         match tagged.data_type {
             MI_MATRIX => {
-                let parsed = parse_matrix(&tagged.data, endian, text)?;
-                variables.push((parsed.name, parsed.array));
+                if let Some(parsed) =
+                    arrays::parse_selected_matrix(&tagged.data, endian, text, selection)?
+                {
+                    variables.push((parsed.name, parsed.array));
+                }
                 cooperation.completed(tagged.data.len()).await?;
             }
             MI_COMPRESSED => {

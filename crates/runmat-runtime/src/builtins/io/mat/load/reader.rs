@@ -50,6 +50,15 @@ pub(crate) async fn read_mat_file_on_with_resource_liveness(
     runtime: Option<&crate::context::RuntimeContext>,
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
 ) -> BuiltinResult<RootedMatEntries> {
+    read_selection(None, source, runtime, resource_liveness).await
+}
+
+pub(super) async fn read_selection(
+    selection: Option<&LoadRequest>,
+    source: &MatFsPath,
+    runtime: Option<&crate::context::RuntimeContext>,
+    resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
+) -> BuiltinResult<RootedMatEntries> {
     let datetime_authority = MatDatetimeReadAuthority::capture(runtime);
     let mut cooperation =
         decoder::MatCodecCooperation::new(runtime, Some(source), "load", &LOAD_ERROR_IO)
@@ -73,13 +82,18 @@ pub(crate) async fn read_mat_file_on_with_resource_liveness(
         })?;
         crate::builtins::io::hdf5::mat_v73::is_header(head)
     };
-    let arrays = if version_73 {
+    let mut arrays = if version_73 {
         drop(reader);
         crate::builtins::io::hdf5::mat_v73::read("load", source.path().to_path_buf())?
     } else {
-        decoder::read_mat_arrays_cooperative(&mut reader, &mut cooperation).await?
+        decoder::read_selected_arrays(&mut reader, &mut cooperation, selection).await?
     };
     check_source_current(source)?;
+    // Apply selection before loadobj or any other class-specific restoration.
+    // The final selection still enforces missing names and output order.
+    if let Some(request) = selection {
+        arrays.retain(|(name, _)| request.includes(name));
+    }
     let entries = restore_mat_arrays(arrays, cooperation.runtime(), &datetime_authority).await?;
     restore_loaded_entries(entries, Some(source), Some(&mut cooperation)).await
 }

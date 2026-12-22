@@ -620,15 +620,28 @@ fn load_roundtrip_nominal_restores_its_class_and_typed_dictionary() {
 fn load_selected_variables() {
     let _state = crate::builtins::io::mat::tests::state_guard();
     ensure_test_resolver();
-    set_workspace(&[("signal", Value::Num(42.0)), ("noise", Value::Num(5.0))]);
+    set_workspace(&[
+        ("signal", Value::Num(42.0)),
+        ("noise", Value::FunctionHandle("sin".into())),
+    ]);
     let dir = tempdir().unwrap();
     let path = dir.path().join("selection.mat");
     let save_arg = Value::from(path.to_string_lossy().to_string());
     block_on(crate::call_builtin_async(
         "save",
-        std::slice::from_ref(&save_arg),
+        &[save_arg.clone(), Value::from("-v6")],
     ))
     .unwrap();
+
+    // Make the unselected handle unsafe to restore. Loading everything must
+    // reject it, but selecting just the signal must still succeed.
+    use crate::builtins::common::test_support::fs;
+    let mut bytes = fs::read(&path).unwrap();
+    let index = bytes.windows(6).position(|w| w == b"s\0i\0n\0").unwrap();
+    bytes[index] = b'!';
+    fs::write(&path, bytes).unwrap();
+    let err = block_on(evaluate(&[save_arg])).expect_err("invalid function name");
+    assert!(err.to_string().contains("simple named function handle"));
 
     let eval = block_on(evaluate(&[
         Value::from(path.to_string_lossy().to_string()),
