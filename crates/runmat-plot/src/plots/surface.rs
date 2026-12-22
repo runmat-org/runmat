@@ -110,6 +110,7 @@ pub struct SurfaceGpuColorGridSource {
 pub enum ColorMap {
     /// MATLAB-compatible colormaps
     Jet,
+    Hsv,
     Hot,
     Cool,
     Spring,
@@ -155,6 +156,7 @@ impl std::fmt::Debug for ColorMap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Jet => f.write_str("Jet"),
+            Self::Hsv => f.write_str("Hsv"),
             Self::Hot => f.write_str("Hot"),
             Self::Cool => f.write_str("Cool"),
             Self::Spring => f.write_str("Spring"),
@@ -214,6 +216,7 @@ impl ColorMap {
             "magma" => Some(Self::Magma),
             "turbo" => Some(Self::Turbo),
             "jet" => Some(Self::Jet),
+            "hsv" => Some(Self::Hsv),
             "hot" => Some(Self::Hot),
             "cool" => Some(Self::Cool),
             "spring" => Some(Self::Spring),
@@ -1606,6 +1609,7 @@ impl ColorMap {
 
         match self {
             ColorMap::Jet => self.jet_colormap(t),
+            ColorMap::Hsv => Vec3::from_array(Self::hue_rgb(t as f64).map(|x| x as f32)),
             ColorMap::Hot => self.hot_colormap(t),
             ColorMap::Cool => self.cool_colormap(t),
             ColorMap::Spring => self.spring_colormap(t),
@@ -1638,6 +1642,17 @@ impl ColorMap {
                 Vec3::new(color[0], color[1], color[2])
             }
         }
+    }
+
+    /// Full saturation and value, with a hue of one wrapping to red.
+    pub fn hue_rgb(t: f64) -> [f64; 3] {
+        let h = 6.0 * t.rem_euclid(1.0);
+        [
+            (h - 3.0).abs() - 1.0,
+            2.0 - (h - 2.0).abs(),
+            2.0 - (h - 4.0).abs(),
+        ]
+        .map(|x| x.clamp(0.0, 1.0))
     }
 
     /// MATLAB Jet colormap

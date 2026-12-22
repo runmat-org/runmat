@@ -26,7 +26,7 @@ fn request(arguments: Vec<ValueFact>, literals: Vec<LiteralValue>, outputs: usiz
 
 #[test]
 fn every_named_palette_has_two_identity_owned_forms_and_exact_integer_capability() {
-    assert_eq!(ENTRIES.len(), 19);
+    assert_eq!(ENTRIES.len(), 20);
     for entry in ENTRIES {
         let name = entry.identity.name;
         let labels = entry

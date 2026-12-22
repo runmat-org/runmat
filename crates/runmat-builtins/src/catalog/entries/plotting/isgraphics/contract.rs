@@ -46,6 +46,14 @@ const ERRORS: [BuiltinErrorDescriptor; 2] = [
     ISGRAPHICS_ERROR_INVALID_ARGUMENT,
     ISGRAPHICS_ERROR_TOO_MANY_OUTPUTS,
 ];
+pub const ISHGHANDLE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = ishghandle(h)",
+        inputs: &INPUTS,
+        outputs: &OUTPUT,
+    }],
+    ..ISGRAPHICS_DESCRIPTOR
+};
 pub const ISGRAPHICS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,

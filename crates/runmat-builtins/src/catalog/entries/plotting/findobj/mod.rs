@@ -68,5 +68,54 @@ pub const FINDALL_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     },
     ..FINDOBJ_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&FINDOBJ_CATALOG_ENTRY, &FINDALL_CATALOG_ENTRY];
+pub const ALLCHILD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "children = allchild(h)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "h",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "A numeric graphics handle or vector of handles.",
+        }],
+        outputs: &[BuiltinParamDescriptor {
+            name: "children",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Child handles, grouped by parent for multiple inputs.",
+        }],
+    }],
+    ..FINDOBJ_DESCRIPTOR
+};
+fn infer_children(
+    request: &runmat_types::CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> runmat_types::CallInference {
+    use runmat_types::*;
+    crate::catalog::inference::finish_fixed_outputs(
+        entry,
+        request,
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+        vec![],
+    )
+}
+pub const ALLCHILD_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+    identity:BuiltinCatalogIdentity{name:"allchild"},
+    provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
+    descriptor:&ALLCHILD_DESCRIPTOR,
+    contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_children)),async_behavior:BuiltinAsyncBehavior::NeverSuspends,..FINDOBJ_CATALOG_ENTRY.contract},
+    documentation:BuiltinDocumentation{
+        authority:BuiltinDocumentationAuthority::Catalog,title:Some("allchild"),
+        summary:"List immediate graphics children including hidden handles.",
+        description:"Pass a numeric graphics handle for a column of children or a handle vector for a cell array of child lists.",
+        status:Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    ..FINDOBJ_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &ALLCHILD_CATALOG_ENTRY,
+    &FINDOBJ_CATALOG_ENTRY,
+    &FINDALL_CATALOG_ENTRY,
+];

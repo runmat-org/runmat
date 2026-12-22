@@ -41,6 +41,30 @@ pub fn isgraphics_builtin(
         })
     })())
 }
+#[runtime_builtin(
+    name = "ishghandle",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::isgraphics"
+)]
+pub fn ishghandle_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let _scope = runtime.as_ref().map(|runtime| runtime.enter());
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::ISHGHANDLE_DESCRIPTOR,
+        &ISGRAPHICS_ERROR_TOO_MANY_OUTPUTS,
+        "ishghandle",
+    )
+    .map_err(super::coordinate_admission::terminal)?;
+    let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "ishghandle")?;
+    work.finish(match args.len() {
+        1 => Ok(handle_predicate_value(&args[0], "ishghandle")),
+        _ => Err(invalid_argument("ishghandle expects one candidate array")),
+    })
+}
+
 fn invalid_argument(detail: &str) -> crate::RuntimeError {
     super::coordinate_admission::terminal(crate::runtime_descriptor_error_with_detail(
         "isgraphics",

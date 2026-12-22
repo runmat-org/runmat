@@ -44,6 +44,39 @@ pub async fn findall_builtin(args: crate::call::BuiltinArguments) -> crate::Buil
     search(args, true).await
 }
 
+#[runtime_builtin(
+    name = "allchild",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::plotting::findobj"
+)]
+pub fn allchild_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    if args.len() != 1 {
+        return Err(invalid_argument(
+            "allchild expects one handle or handle vector",
+        ));
+    }
+    let (roots, _) = split_root_handles(args.view())?
+        .ok_or_else(|| invalid_argument("expected graphics handles"))?;
+    if roots.len() == 1 {
+        return Ok(handle_array(child_handles(roots[0])?));
+    }
+    let Value::Tensor(input) = &args[0] else {
+        return Err(invalid_argument("expected a handle vector"));
+    };
+    let (rows, cols) = match input.shape() {
+        [n] => (1, *n),
+        [r, c] if *r <= 1 || *c <= 1 => (*r, *c),
+        _ => return Err(invalid_argument("expected a handle vector")),
+    };
+    let cells = roots
+        .into_iter()
+        .map(|h| child_handles(h).map(handle_array))
+        .collect::<crate::BuiltinResult<Vec<_>>>()?;
+    runmat_value::CellArray::new(cells, rows, cols)
+        .map(Value::Cell)
+        .map_err(|e| invalid_argument(e.to_string()))
+}
+
 async fn search(
     args: crate::call::BuiltinArguments,
     include_hidden: bool,

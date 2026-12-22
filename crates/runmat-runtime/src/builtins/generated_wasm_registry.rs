@@ -8371,6 +8371,9 @@ __runmat_wasm_register_builtin_magma_builtin();
     // @runmat-wasm-registration-v2	builtin	turbo	some	default	crate::builtins::plotting::colormap_arrays
     crate :: builtins :: plotting :: colormap_arrays ::
 __runmat_wasm_register_builtin_turbo_builtin();
+    // @runmat-wasm-registration-v2	builtin	hsv	some	default	crate::builtins::plotting::colormap_arrays
+    crate :: builtins :: plotting :: colormap_arrays ::
+__runmat_wasm_register_builtin_hsv_builtin();
     // @runmat-wasm-registration-v2	builtin	jet	some	default	crate::builtins::plotting::colormap_arrays
     crate :: builtins :: plotting :: colormap_arrays ::
 __runmat_wasm_register_builtin_jet_builtin();
@@ -8566,6 +8569,12 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	fill3	some	default	crate::builtins::plotting::fill3
     crate :: builtins :: plotting :: fill3 ::
 __runmat_wasm_register_builtin_fill3_builtin();
+    // @runmat-wasm-registration-v2	builtin	allchild	some	default	crate::builtins::plotting::findobj
+    crate :: builtins :: plotting :: findobj ::
+__runmat_wasm_register_builtin_allchild_builtin();
+    // @runmat-wasm-registration-v2	builtin	findall	some	default	crate::builtins::plotting::findobj
+    crate :: builtins :: plotting :: findobj ::
+__runmat_wasm_register_builtin_findall_builtin();
     // @runmat-wasm-registration-v2	builtin	findobj	some	default	crate::builtins::plotting::findobj
     crate :: builtins :: plotting :: findobj ::
 __runmat_wasm_register_builtin_findobj_builtin_async();
@@ -8653,6 +8662,9 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	imshow	some	default	crate::builtins::plotting::imshow
     crate :: builtins :: plotting :: imshow ::
 __runmat_wasm_register_builtin_imshow_builtin();
+    // @runmat-wasm-registration-v2	builtin	ishghandle	some	default	crate::builtins::plotting::isgraphics
+    crate :: builtins :: plotting :: isgraphics ::
+__runmat_wasm_register_builtin_ishghandle_builtin();
     // @runmat-wasm-registration-v2	builtin	isgraphics	some	default	crate::builtins::plotting::isgraphics
     crate :: builtins :: plotting :: isgraphics ::
 __runmat_wasm_register_builtin_isgraphics_builtin();

@@ -30,6 +30,7 @@ define_colormap_builtin!(plasma_builtin, "plasma", ColorMap::Plasma);
 define_colormap_builtin!(inferno_builtin, "inferno", ColorMap::Inferno);
 define_colormap_builtin!(magma_builtin, "magma", ColorMap::Magma);
 define_colormap_builtin!(turbo_builtin, "turbo", ColorMap::Turbo);
+define_colormap_builtin!(hsv_builtin, "hsv", ColorMap::Hsv);
 define_colormap_builtin!(jet_builtin, "jet", ColorMap::Jet);
 define_colormap_builtin!(hot_builtin, "hot", ColorMap::Hot);
 define_colormap_builtin!(cool_builtin, "cool", ColorMap::Cool);
@@ -184,6 +185,9 @@ fn rgb_tensor_from_colors(colors: &[[f64; 3]]) -> Tensor {
 }
 
 fn sample_colormap(map: &ColorMap, idx: usize, len: usize) -> [f64; 3] {
+    if matches!(map, ColorMap::Hsv) {
+        return ColorMap::hue_rgb(idx as f64 / len as f64);
+    }
     let t = if len <= 1 {
         0.0
     } else {

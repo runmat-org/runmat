@@ -49,4 +49,19 @@ pub const ISGRAPHICS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: true,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&ISGRAPHICS_CATALOG_ENTRY];
+pub const ISHGHANDLE_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+    identity:BuiltinCatalogIdentity{name:"ishghandle"},
+    provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
+    descriptor:&ISHGHANDLE_DESCRIPTOR,
+
+    documentation:BuiltinDocumentation{
+        authority:BuiltinDocumentationAuthority::Catalog,title:Some("ishghandle"),
+        summary:"Test whether graphics handles are valid.",
+        description:"Return a logical mask with one result for each numeric handle. Deleted graphics handles return false.",
+        status:Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    ..ISGRAPHICS_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&ISHGHANDLE_CATALOG_ENTRY, &ISGRAPHICS_CATALOG_ENTRY];

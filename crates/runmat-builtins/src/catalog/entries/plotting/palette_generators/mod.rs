@@ -11,7 +11,9 @@ mod copper;
 mod gray;
 mod hot;
 mod inferno;
+mod hsv;
 mod jet;
+pub use hsv::HSV_CATALOG_ENTRY;
 mod lines;
 mod magma;
 mod parula;
@@ -52,6 +54,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &gray::GRAY_CATALOG_ENTRY,
     &hot::HOT_CATALOG_ENTRY,
     &inferno::INFERNO_CATALOG_ENTRY,
+    &HSV_CATALOG_ENTRY,
     &jet::JET_CATALOG_ENTRY,
     &lines::LINES_CATALOG_ENTRY,
     &magma::MAGMA_CATALOG_ENTRY,
