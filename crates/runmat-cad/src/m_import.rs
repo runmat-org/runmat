@@ -32,12 +32,12 @@ use std::collections::BTreeMap;
 mod design;
 mod circuit;
 mod study;
-pub use design::{quantity,run};
+pub use design::{quantity, run};
 
 /// A value `.m` code receives.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MValue {
-    Object(&'static str, Vec<(String,MValue)>),
+    Object(&'static str, Vec<(String, MValue)>),
     Pending(&'static str),
     Bool(bool),
     Number(f64),
@@ -48,13 +48,17 @@ pub enum MValue {
 }
 
 impl MValue {
-    fn push(&mut self,name:&str,value:MValue){
-        if let Self::Object(_,fields)|Self::Record(fields)=self{fields.push((name.into(),value))}
+    fn push(&mut self, name: &str, value: MValue) {
+        if let Self::Object(_, fields) | Self::Record(fields) = self {
+            fields.push((name.into(), value))
+        }
     }
     /// The field `name` of a record.
     pub fn field(&self, name: &str) -> Option<&MValue> {
         match self {
-            MValue::Object(_,fields)|MValue::Record(fields) => fields.iter().find(|(k, _)| k == name).map(|(_, v)| v),
+            MValue::Object(_, fields) | MValue::Record(fields) => {
+                fields.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+            }
             _ => None,
         }
     }
@@ -77,7 +81,13 @@ pub struct Export {
 }
 
 /// The files `.m` imports can name.
-pub const IMPORTABLE: &[Dialect] = &[Dialect::Module, Dialect::Part, Dialect::Assembly,Dialect::Circuit,Dialect::Fea];
+pub const IMPORTABLE: &[Dialect] = &[
+    Dialect::Module,
+    Dialect::Part,
+    Dialect::Assembly,
+    Dialect::Circuit,
+    Dialect::Fea,
+];
 
 /// `files` with `//` paths read from the project root, as design files read them.
 struct ProjectFiles<'a>(&'a dyn ModuleFiles);
@@ -156,9 +166,17 @@ pub fn exports(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<Ve
     let path = target(files, importer, from)?;
     match Dialect::for_path(&path) {
         Some(Dialect::Module) => Ok(module_exports(files, importer, from, &path)),
-        Some(Dialect::Fea)=>study::study(&path,&files.text(&path).unwrap_or_default(),&[]).map(|v|v.0),
-        Some(Dialect::Circuit)=>circuit::exports(files,&path,&files.text(&path).unwrap_or_default(),&[]),
-        _ => design::mechanical(files,&path,&files.text(&path).ok_or_else(||format!("missing {path}"))?),
+        Some(Dialect::Fea) => {
+            study::study(&path, &files.text(&path).unwrap_or_default(), &[]).map(|v| v.0)
+        }
+        Some(Dialect::Circuit) => {
+            circuit::exports(files, &path, &files.text(&path).unwrap_or_default(), &[])
+        }
+        _ => design::mechanical(
+            files,
+            &path,
+            &files.text(&path).ok_or_else(|| format!("missing {path}"))?,
+        ),
     }
 }
 
@@ -176,7 +194,10 @@ pub fn namespace(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<
         );
         return Ok(MValue::Record(fields));
     }
-    all.into_iter().last().ok_or_else(||format!("missing design in {path}"))?.value
+    all.into_iter()
+        .last()
+        .ok_or_else(|| format!("missing design in {path}"))?
+        .value
 }
 
 /// `import { name } from "…"`: the value of one name.
@@ -423,7 +444,10 @@ mod tests {
         assert!((length - 0.0882).abs() < 1e-12);
         assert!(inputs.field("hidden").is_none());
         let oak = arm.field("materials").unwrap().field("oak").unwrap();
-        assert_eq!(oak.field("mass_density").unwrap().field("si"), Some(&MValue::Number(700.0)));
+        assert_eq!(
+            oak.field("mass_density").unwrap().field("si"),
+            Some(&MValue::Number(700.0))
+        );
     }
 
     #[test]
@@ -443,7 +467,10 @@ mod tests {
         let e = named(&f, "run.m", "lib/missing.module", "oak").unwrap_err();
         assert!(e.contains("no file `lib/missing.module`"), "{e}");
         let e = named(&f, "run.m", "data.csv", "oak").unwrap_err();
-        assert!(e.contains("`.module`, `.part`, `.assembly`, `.circuit` or `.fea`"), "{e}");
+        assert!(
+            e.contains("`.module`, `.part`, `.assembly`, `.circuit` or `.fea`"),
+            "{e}"
+        );
         let e = named(&f, "run.m", "mech/arm.part", "hidden").unwrap_err();
         assert!(e.contains("has no `hidden`"), "{e}");
     }

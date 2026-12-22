@@ -225,26 +225,29 @@ pub async fn fea_plan_builtin(input: Value) -> BuiltinResult<Value> {
     }
 }
 
-pub(crate) async fn execute_imported_study(path:String,source:Option<String>)->BuiltinResult<(crate::analysis::AnalysisStudyRunData,Value)>{
-        let service = crate::context::legacy::active()
-            .and_then(|runtime| runtime.service_ports().analysis().cloned())
-            .ok_or_else(|| {
-                builtin_error(
-                    RUN_NAME,
-                    &ERROR_OPERATION,
-                    "running a .fea document requires a host study runner",
-                )
-            })?;
-        let publication = service
-            .execute_document(std::path::PathBuf::from(path),source)
-            .await?;
-        let object = serializable_to_object_value(
-            RUN_NAME,
-            &ERROR_INTERNAL,
-            FEA_RUN_RESULT_CLASS,
-            &publication,
-        )?;
-        Ok((publication,Value::Object(object)))
+pub(crate) async fn execute_imported_study(
+    path: String,
+    source: Option<String>,
+) -> BuiltinResult<(crate::analysis::AnalysisStudyRunData, Value)> {
+    let service = crate::context::legacy::active()
+        .and_then(|runtime| runtime.service_ports().analysis().cloned())
+        .ok_or_else(|| {
+            builtin_error(
+                RUN_NAME,
+                &ERROR_OPERATION,
+                "running a .fea document requires a host study runner",
+            )
+        })?;
+    let publication = service
+        .execute_document(std::path::PathBuf::from(path), source)
+        .await?;
+    let object = serializable_to_object_value(
+        RUN_NAME,
+        &ERROR_INTERNAL,
+        FEA_RUN_RESULT_CLASS,
+        &publication,
+    )?;
+    Ok((publication, Value::Object(object)))
 }
 
 #[runtime_builtin(
@@ -259,7 +262,9 @@ pub async fn fea_run_builtin(input: Value) -> BuiltinResult<Value> {
     ) {
         // A `.fea` path runs through the host's public study runner, as `runmat run`.
         let path = scalar_string(&input, RUN_NAME, &ERROR_INPUT)?;
-        return execute_imported_study(path,None).await.map(|(_,object)|object);
+        return execute_imported_study(path, None)
+            .await
+            .map(|(_, object)| object);
     }
     match resolve_document_input(input, RUN_NAME).await? {
         RuntimeResolvedDocument::Study(mut composed) => {

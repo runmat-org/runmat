@@ -15,7 +15,9 @@ use std::path::Path;
 
 use runmat_cad::m_import::{self, MValue};
 use runmat_language::shared::resolve::ModuleFiles;
-use runmat_value::{UnboundedObjectBuilder,StructArray, StructValue, Tensor, UnboundedStructValueBuilder, Value};
+use runmat_value::{
+    StructArray, StructValue, Tensor, UnboundedObjectBuilder, UnboundedStructValueBuilder, Value,
+};
 
 const ERROR_ID: &str = "RunMat:import:NotResolved";
 
@@ -99,9 +101,9 @@ fn record_builder(fields: &[(String, MValue)]) -> UnboundedStructValueBuilder {
 
 fn to_value(value: &MValue) -> Value {
     match value {
-        MValue::Object(class,fields)=>Value::Object(object_builder(class,fields).finish()),
-        MValue::Pending(_)=>Value::Tensor(Tensor::zeros2(0,0)),
-        MValue::Bool(v)=>Value::Bool(*v),
+        MValue::Object(class, fields) => Value::Object(object_builder(class, fields).finish()),
+        MValue::Pending(_) => Value::Tensor(Tensor::zeros2(0, 0)),
+        MValue::Bool(v) => Value::Bool(*v),
         MValue::Number(n) => Value::Num(*n),
         MValue::Text(t) => Value::string(t.clone()),
         MValue::Matrix(rows, cols, data) => Tensor::new(data.clone(), vec![*rows, *cols])
@@ -133,34 +135,55 @@ pub async fn import_from_builtin(
         return Err(import_error("an import names the file it reads"));
     };
     let importer = importer();
-    let (values,read)=with_files(|files|{
-        if names.is_empty(){return m_import::namespace(files,&importer,from).map(|v|vec![v])}
-        names.iter().map(|name|m_import::named(files,&importer,from,name)).collect()
-    }).await;
-    let mut out=Vec::new();
-    for value in values.map_err(import_error)?{
-        let text=match value.field("path"){Some(MValue::Text(path))=>read.get(path).and_then(Option::as_deref),_=>None};
-        out.push(materialize(&value,text).await?);
+    let (values, read) = with_files(|files| {
+        if names.is_empty() {
+            return m_import::namespace(files, &importer, from).map(|v| vec![v]);
+        }
+        names
+            .iter()
+            .map(|name| m_import::named(files, &importer, from, name))
+            .collect()
+    })
+    .await;
+    let mut out = Vec::new();
+    for value in values.map_err(import_error)? {
+        let text = match value.field("path") {
+            Some(MValue::Text(path)) => read.get(path).and_then(Option::as_deref),
+            _ => None,
+        };
+        out.push(materialize(&value, text).await?);
     }
-    if out.len()==1{return Ok(out.remove(0))}
+    if out.len() == 1 {
+        return Ok(out.remove(0));
+    }
     Ok(Value::output_list(out))
 }
 
-fn object_builder(class:&str,fields:&[(String,MValue)])->UnboundedObjectBuilder{
-    let mut obj=UnboundedObjectBuilder::new(class.to_owned());
-    for (key,v) in fields{
-        if matches!(v,MValue::Pending(_)) || matches!(v.field("si"),Some(MValue::Pending(_))){continue}
-        obj.insert(key.clone(),to_value(v));
+fn object_builder(class: &str, fields: &[(String, MValue)]) -> UnboundedObjectBuilder {
+    let mut obj = UnboundedObjectBuilder::new(class.to_owned());
+    for (key, v) in fields {
+        if matches!(v, MValue::Pending(_)) || matches!(v.field("si"), Some(MValue::Pending(_))) {
+            continue;
+        }
+        obj.insert(key.clone(), to_value(v));
     }
     obj
 }
 
-async fn materialize(value:&MValue,text:Option<&str>)->crate::BuiltinResult<Value>{
-    if let MValue::Object(class @ ("design.Part"|"design.Assembly"),fields)=value{
-        let Some(MValue::Text(path))=value.field("path") else{return Err(import_error("missing design path"))};
-        let mut obj=object_builder(class,fields);
-        add_geometry(&mut obj,path,text.ok_or_else(||import_error(format!("missing {path}")))? ,value).await?;
-        return Ok(Value::Object(obj.finish()))
+async fn materialize(value: &MValue, text: Option<&str>) -> crate::BuiltinResult<Value> {
+    if let MValue::Object(class @ ("design.Part" | "design.Assembly"), fields) = value {
+        let Some(MValue::Text(path)) = value.field("path") else {
+            return Err(import_error("missing design path"));
+        };
+        let mut obj = object_builder(class, fields);
+        add_geometry(
+            &mut obj,
+            path,
+            text.ok_or_else(|| import_error(format!("missing {path}")))?,
+            value,
+        )
+        .await?;
+        return Ok(Value::Object(obj.finish()));
     }
     Ok(to_value(value))
 }
@@ -170,69 +193,115 @@ async fn materialize(value:&MValue,text:Option<&str>)->crate::BuiltinResult<Valu
     binding_variant = "default",
     builtin_path = "crate::builtins::introspection::import_from"
 )]
-pub async fn design_run_builtin(args:crate::call::BuiltinArguments)->crate::BuiltinResult<Value>{
-    let view=args.view();
-    let mut args=view.iter();
-    let Some(Value::Object(design))=args.next() else{return Err(import_error("design_run expects an imported design"))};
-    if !matches!(design.class_name().display_name(),"design.Part"|"design.Assembly"|"design.Circuit"|"design.Study"){return Err(import_error("expected an imported design"))}
-    let path=text_argument(design.property("path").ok_or_else(||import_error("missing design path"))?)?;
-    let mut set=Vec::new();
-    while let Some(name)=args.next(){
-        let name=text_argument(name)?;
-        let v=args.next().ok_or_else(||import_error(format!("missing value for {name}")))?;
-        let written=match v{
-            Value::Num(n) if n.is_finite()=>n.to_string(),
-            Value::Object(q) if q.class_name().display_name()=="design.Quantity"=>{
-                let Some(Value::Num(n))=q.property("si") else{return Err(import_error("expected scalar quantity"))};
-                let kind=text_argument(q.property("kind").ok_or_else(||import_error("missing kind"))?)?;
-                let dim=runmat_cad::units::Units.kind(&runmat_cad::units::QuantityKindId::new(kind)).ok_or_else(||import_error("unknown quantity kind"))?;
-                format!("{n} {}",runmat_cad::value::si_symbol(dim))
-            }
-            _=>text_argument(v)?,
-        };
-        set.push((name,written));
+pub async fn design_run_builtin(
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let view = args.view();
+    let mut args = view.iter();
+    let Some(Value::Object(design)) = args.next() else {
+        return Err(import_error("design_run expects an imported design"));
+    };
+    if !matches!(
+        design.class_name().display_name(),
+        "design.Part" | "design.Assembly" | "design.Circuit" | "design.Study"
+    ) {
+        return Err(import_error("expected an imported design"));
     }
-    let (result,_)=with_files(|files|m_import::run(files,&path,&set)).await;
-    let (mut value,text)=result.map_err(import_error)?;
-    if let MValue::Object("design.Study",fields)=&mut value{
-        let (data,results)=crate::builtins::fea::execute_imported_study(path,Some(text)).await?;
-        for assessment in &data.assessments{
-            let result=&assessment.result;
-            let mut check=vec![
-                ("status".into(),MValue::Text(format!("{:?}",result.status))),
-                ("output".into(),MValue::Text(result.output_id.clone())),
+    let path = text_argument(
+        design
+            .property("path")
+            .ok_or_else(|| import_error("missing design path"))?,
+    )?;
+    let mut set = Vec::new();
+    while let Some(name) = args.next() {
+        let name = text_argument(name)?;
+        let v = args
+            .next()
+            .ok_or_else(|| import_error(format!("missing value for {name}")))?;
+        let written = match v {
+            Value::Num(n) if n.is_finite() => n.to_string(),
+            Value::Object(q) if q.class_name().display_name() == "design.Quantity" => {
+                let Some(Value::Num(n)) = q.property("si") else {
+                    return Err(import_error("expected scalar quantity"));
+                };
+                let kind = text_argument(
+                    q.property("kind")
+                        .ok_or_else(|| import_error("missing kind"))?,
+                )?;
+                let dim = runmat_cad::units::Units
+                    .kind(&runmat_cad::units::QuantityKindId::new(kind))
+                    .ok_or_else(|| import_error("unknown quantity kind"))?;
+                format!("{n} {}", runmat_cad::value::si_symbol(dim))
+            }
+            _ => text_argument(v)?,
+        };
+        set.push((name, written));
+    }
+    let (result, _) = with_files(|files| m_import::run(files, &path, &set)).await;
+    let (mut value, text) = result.map_err(import_error)?;
+    if let MValue::Object("design.Study", fields) = &mut value {
+        let (data, results) =
+            crate::builtins::fea::execute_imported_study(path, Some(text)).await?;
+        for assessment in &data.assessments {
+            let result = &assessment.result;
+            let mut check = vec![
+                (
+                    "status".into(),
+                    MValue::Text(format!("{:?}", result.status)),
+                ),
+                ("output".into(), MValue::Text(result.output_id.clone())),
             ];
-            if let Some(summary)=&assessment.summary_line{check.push(("summary_line".into(),MValue::Text(summary.clone())))}
-            for (key,group) in fields.iter_mut(){
-                let MValue::Record(items)=group else{continue};
-                if key=="checks"{
-                    let Some((_,slot))=items.iter_mut().find(|(name,_)|name==&result.assessment_id) else{return Err(import_error(format!("unknown published check {}",result.assessment_id)))};
-                    *slot=MValue::Object("design.Check",check.clone());
+            if let Some(summary) = &assessment.summary_line {
+                check.push(("summary_line".into(), MValue::Text(summary.clone())))
+            }
+            for (key, group) in fields.iter_mut() {
+                let MValue::Record(items) = group else {
+                    continue;
+                };
+                if key == "checks" {
+                    let Some((_, slot)) = items
+                        .iter_mut()
+                        .find(|(name, _)| name == &result.assessment_id)
+                    else {
+                        return Err(import_error(format!(
+                            "unknown published check {}",
+                            result.assessment_id
+                        )));
+                    };
+                    *slot = MValue::Object("design.Check", check.clone());
                 }
-                if key=="outputs"{
-                    if let Some(measured)=result.measured{
-                        let dim=measured.descriptor();
-                        let quantity=m_import::quantity(runmat_cad::value::kind_name(dim),runmat_cad::value::si_symbol(dim),MValue::Number(measured.canonical_value()));
-                        if let Some((_,MValue::Object(_,props)))=items.iter_mut().find(|(name,_)|name==&result.output_id){
-                            props.retain(|(k,_)|k!="value");
-                            props.push(("value".into(),quantity));
+                if key == "outputs" {
+                    if let Some(measured) = result.measured {
+                        let dim = measured.descriptor();
+                        let quantity = m_import::quantity(
+                            runmat_cad::value::kind_name(dim),
+                            runmat_cad::value::si_symbol(dim),
+                            MValue::Number(measured.canonical_value()),
+                        );
+                        if let Some((_, MValue::Object(_, props))) =
+                            items.iter_mut().find(|(name, _)| name == &result.output_id)
+                        {
+                            props.retain(|(k, _)| k != "value");
+                            props.push(("value".into(), quantity));
                         }
                     }
                 }
             }
         }
-        let mut object=object_builder("design.Study",fields);
-        object.insert("results".into(),results);
-        object.insert("ok".into(),Value::Bool(data.numerically_acceptable));
-        return Ok(Value::Object(object.finish()))
+        let mut object = object_builder("design.Study", fields);
+        object.insert("results".into(), results);
+        object.insert("ok".into(), Value::Bool(data.numerically_acceptable));
+        return Ok(Value::Object(object.finish()));
     }
-    materialize(&value,Some(&text)).await
+    materialize(&value, Some(&text)).await
 }
 
-fn measured(schema:&MValue,key:&str,value:Value)->Value{
-    let Some(MValue::Object(class,fields))=schema.field(key) else{unreachable!("unknown geometry result {key}")};
-    let mut object=object_builder(class,fields);
-    object.insert("si".into(),value);
+fn measured(schema: &MValue, key: &str, value: Value) -> Value {
+    let Some(MValue::Object(class, fields)) = schema.field(key) else {
+        unreachable!("unknown geometry result {key}")
+    };
+    let mut object = object_builder(class, fields);
+    object.insert("si".into(), value);
     Value::Object(object.finish())
 }
 
@@ -255,28 +324,37 @@ async fn add_geometry(
     record: &mut UnboundedObjectBuilder,
     path: &str,
     text: &str,
-    schema:&MValue,
+    schema: &MValue,
 ) -> crate::BuiltinResult<()> {
     let snapshot = crate::geometry::design_source::script_geometry(Path::new(path), text).await;
     record.insert("units".into(), Value::string("SI".to_owned()));
     record.insert("available".into(), Value::Bool(snapshot.is_some()));
-    let snapshot_missing=snapshot.is_none();
+    let snapshot_missing = snapshot.is_none();
     let report = snapshot.unwrap_or_default();
     record.insert("ok".into(), Value::Bool(report.ok));
     record.insert(
         "diagnostic_count".into(),
         Value::Num(report.diagnostic_count as f64),
     );
-    let diagnostics=if snapshot_missing { "Geometry requires native OCCT".to_string() }else if !report.ok && report.diagnostics.is_empty(){format!("{path}: regeneration failed")}else{report.diagnostics.join("\n")};
-    record.insert("diagnostics".into(),Value::string(diagnostics));
+    let diagnostics = if snapshot_missing {
+        "Geometry requires native OCCT".to_string()
+    } else if !report.ok && report.diagnostics.is_empty() {
+        format!("{path}: regeneration failed")
+    } else {
+        report.diagnostics.join("\n")
+    };
+    record.insert("diagnostics".into(), Value::string(diagnostics));
     if !report.ok {
         return Ok(());
     }
     if let Some(area) = report.area {
-        record.insert("area".into(), measured(schema,"area",Value::Num(area)));
+        record.insert("area".into(), measured(schema, "area", Value::Num(area)));
     }
     if let Some(b) = report.bbox {
-        record.insert("bbox".into(), measured(schema,"bbox",matrix([b.min, b.max])));
+        record.insert(
+            "bbox".into(),
+            measured(schema, "bbox", matrix([b.min, b.max])),
+        );
     }
     if path.ends_with(".assembly") {
         let count = report.occurrences.len();
@@ -305,21 +383,34 @@ async fn add_geometry(
         let occurrences = StructArray::new(rows, vec![count, 1]).map_err(import_error)?;
         record.insert("occurrences".into(), Value::StructArray(occurrences));
     } else {
-        let areas = StructValue::from_fields_unbounded(
-            report
-                .region_areas
-                .into_iter()
-                .map(|(name, area)| (name,to_value(&m_import::quantity("area","m^2",MValue::Number(area))))),
-        );
+        let areas = StructValue::from_fields_unbounded(report.region_areas.into_iter().map(
+            |(name, area)| {
+                (
+                    name,
+                    to_value(&m_import::quantity("area", "m^2", MValue::Number(area))),
+                )
+            },
+        ));
         record.insert("region_areas".into(), Value::Struct(areas));
     }
     if let Some(mass) = report.mass {
-        record.insert("volume".into(), measured(schema,"volume",Value::Num(mass.volume)));
-        if let Some(issue)=mass.unknown{record.insert("mass_issue".into(),Value::string(issue));}
+        record.insert(
+            "volume".into(),
+            measured(schema, "volume", Value::Num(mass.volume)),
+        );
+        if let Some(issue) = mass.unknown {
+            record.insert("mass_issue".into(), Value::string(issue));
+        }
         if let Some(total) = mass.total {
-            record.insert("mass".into(), measured(schema,"mass",Value::Num(total.mass)));
-            record.insert("cg".into(), measured(schema,"cg",matrix([total.center])));
-            record.insert("inertia".into(), measured(schema,"inertia",matrix(total.inertia)));
+            record.insert(
+                "mass".into(),
+                measured(schema, "mass", Value::Num(total.mass)),
+            );
+            record.insert("cg".into(), measured(schema, "cg", matrix([total.center])));
+            record.insert(
+                "inertia".into(),
+                measured(schema, "inertia", matrix(total.inertia)),
+            );
         }
     }
     Ok(())

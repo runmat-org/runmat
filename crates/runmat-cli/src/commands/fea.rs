@@ -93,13 +93,21 @@ impl runmat_runtime::context::RuntimeAnalysisService for NativeAnalysisService {
     fn execute_document(
         &self,
         path: PathBuf,
-        source:Option<String>,
+        source: Option<String>,
     ) -> runmat_runtime::context::RuntimeServiceFuture<
         Result<AnalysisStudyRunData, runmat_runtime::RuntimeError>,
     > {
         Box::pin(async move {
-            let Some(source)=source else{return run_document_through_cli(&path)};
-            let point=study_point(&path,&source).map_err(|e|runmat_runtime::build_runtime_error(format!("cannot stage study beside {}: {e}",path.display())).build())?;
+            let Some(source) = source else {
+                return run_document_through_cli(&path);
+            };
+            let point = study_point(&path, &source).map_err(|e| {
+                runmat_runtime::build_runtime_error(format!(
+                    "cannot stage study beside {}: {e}",
+                    path.display()
+                ))
+                .build()
+            })?;
             run_document_through_cli(point.path())
         })
     }
@@ -107,26 +115,32 @@ impl runmat_runtime::context::RuntimeAnalysisService for NativeAnalysisService {
 
 // Keep the root beside its dependencies. Each child sees its own source
 // and the ordinary runner fingerprints the exact document it solved.
-fn study_point(path:&std::path::Path,source:&str)->std::io::Result<tempfile::NamedTempFile>{
+fn study_point(path: &std::path::Path, source: &str) -> std::io::Result<tempfile::NamedTempFile> {
     use std::io::Write;
-    let dir=path.parent().filter(|d|!d.as_os_str().is_empty()).unwrap_or_else(||std::path::Path::new("."));
-    let mut point=tempfile::Builder::new().prefix("study_point_").suffix(".fea").tempfile_in(dir)?;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let mut point = tempfile::Builder::new()
+        .prefix("study_point_")
+        .suffix(".fea")
+        .tempfile_in(dir)?;
     point.write_all(source.as_bytes())?;
     point.flush()?;
     Ok(point)
 }
 
 #[test]
-fn study_points_are_isolated_and_keep_relative_dependencies(){
-    let dir=tempfile::tempdir().unwrap();
-    let path=dir.path().join("beam.fea");
-    std::fs::write(&path,"original").unwrap();
-    let a=study_point(&path,"first").unwrap();
-    let b=study_point(&path,"second").unwrap();
-    assert_ne!(a.path(),b.path());
-    assert_eq!(a.path().parent(),path.parent());
-    assert_eq!(std::fs::read_to_string(a.path()).unwrap(),"first");
-    assert_eq!(std::fs::read_to_string(path).unwrap(),"original");
+fn study_points_are_isolated_and_keep_relative_dependencies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("beam.fea");
+    std::fs::write(&path, "original").unwrap();
+    let a = study_point(&path, "first").unwrap();
+    let b = study_point(&path, "second").unwrap();
+    assert_ne!(a.path(), b.path());
+    assert_eq!(a.path().parent(), path.parent());
+    assert_eq!(std::fs::read_to_string(a.path()).unwrap(), "first");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
 }
 
 /// Runs a `.fea` document with this executable's public `run` command, then reads the

@@ -54,11 +54,12 @@ pub const IMPORT_FROM_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-pub const DESIGN_RUN_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
-    identity:BuiltinCatalogIdentity{name:"design_run"},
-    documentation:documentation::RUN,
-    descriptor:&DESIGN_RUN_DESCRIPTOR,
+pub const DESIGN_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "design_run" },
+    documentation: documentation::RUN,
+    descriptor: &DESIGN_RUN_DESCRIPTOR,
     ..IMPORT_FROM_CATALOG_ENTRY
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&IMPORT_FROM_CATALOG_ENTRY,&DESIGN_RUN_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&IMPORT_FROM_CATALOG_ENTRY, &DESIGN_RUN_CATALOG_ENTRY];

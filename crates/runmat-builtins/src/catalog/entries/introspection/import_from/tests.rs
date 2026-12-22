@@ -18,15 +18,15 @@ fn import_from_is_hidden_and_takes_a_path() {
 }
 
 #[test]
-fn infer_import_and_run_as_value_objects(){
-    let mut call=CallRequest{
-        literals:LiteralContext::new(vec![LiteralValue::String("p.part".into())]),
-        arguments:vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
-        outputs:OutputSelection::new(RequestedOutputCount::Exactly(1)),
+fn infer_import_and_run_as_value_objects() {
+    let mut call = CallRequest {
+        literals: LiteralContext::new(vec![LiteralValue::String("p.part".into())]),
+        arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+        outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
     };
-    let result=inference::infer(&call,&IMPORT_FROM_CATALOG_ENTRY);
-    assert!(matches!(result.outputs[0].kind,ValueKindFact::Object(_)));
-    call.arguments=result.outputs;
-    let fresh=inference::infer(&call,&DESIGN_RUN_CATALOG_ENTRY);
-    assert_eq!(fresh.outputs[0].kind,call.arguments[0].kind);
+    let result = inference::infer(&call, &IMPORT_FROM_CATALOG_ENTRY);
+    assert!(matches!(result.outputs[0].kind, ValueKindFact::Object(_)));
+    call.arguments = result.outputs;
+    let fresh = inference::infer(&call, &DESIGN_RUN_CATALOG_ENTRY);
+    assert_eq!(fresh.outputs[0].kind, call.arguments[0].kind);
 }

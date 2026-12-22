@@ -54,7 +54,10 @@ impl Geometry {
         Self {
             ok: diagnostics.iter().all(|d| d.severity != "error"),
             diagnostic_count: diagnostics.len(),
-            diagnostics:diagnostics.iter().map(|d|format!("{}: {}",d.path,d.message)).collect(),
+            diagnostics: diagnostics
+                .iter()
+                .map(|d| format!("{}: {}", d.path, d.message))
+                .collect(),
             ..Self::default()
         }
     }
@@ -69,7 +72,7 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
         Ok(part) => part,
         Err(d) => {
             return Geometry {
-                ok:false,
+                ok: false,
                 ..Geometry::status(&d)
             }
         }
@@ -78,12 +81,19 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
     if !out.ok {
         return out;
     }
-    match part_report(path, text, files, None, &part) { Ok((mass, surface))=>{
-        out.mass = Some(mass);
-        out.area = Some(surface.area);
-        out.bbox = Some(surface.bbox);
+    match part_report(path, text, files, None, &part) {
+        Ok((mass, surface)) => {
+            out.mass = Some(mass);
+            out.area = Some(surface.area);
+            out.bbox = Some(surface.bbox);
+        }
+        Err(e) => {
+            out.diagnostics.push(e);
+            out.diagnostic_count += 1;
+            out.ok = false;
+            return out;
+        }
     }
-Err(e)=>{out.diagnostics.push(e);out.diagnostic_count+=1;out.ok=false;return out;} }
     // Face membership comes from the resolved regions, area from exact kernel topology.
     for body in &part.display.bodies {
         let topology = &part.result.state.bodies[body.index as usize].topology;
@@ -111,7 +121,7 @@ fn assembly(path: &str, text: &str, files: &Files) -> Geometry {
         Ok(r) => r,
         Err(d) => {
             return Geometry {
-                ok:false,
+                ok: false,
                 ..Geometry::status(&d)
             }
         }

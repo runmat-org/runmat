@@ -128,7 +128,7 @@ assembly rack {
         panic!()
     };
     let close = |value: Option<&Value>, expected: f64| {
-        let value=si(value);
+        let value = si(value);
         assert!(
             matches!(value, Some(Value::Num(x)) if (x - expected).abs() < 1e-9),
             "{value:?} vs {expected}"
@@ -140,13 +140,24 @@ assembly rack {
     close(puck.property("area"), area);
     close(puck.property("volume"), top * 0.005);
     let rack = import(dir, "rack.assembly");
-    for x in [25.,75.,25.]{
-        let args=crate::execution::RootedValues::new(vec![Value::Object(rack.clone()),Value::string("shift".into()),Value::string(format!("{x} mm"))]).unwrap();
-        let Value::Object(point)=block_on(design_run_builtin(args.into())).unwrap() else{panic!()};
-        let Some(Value::StructArray(rows))=point.property("occurrences") else{panic!("{point:?}")};
-        let row=rows.get_linear(1).unwrap();
-        let Some(Value::Tensor(t))=row.fields.get("world") else{panic!()};
-        assert!((t.as_f64_slice().unwrap()[12]-x/1000.).abs()<1e-10);
+    for x in [25., 75., 25.] {
+        let args = crate::execution::RootedValues::new(vec![
+            Value::Object(rack.clone()),
+            Value::string("shift".into()),
+            Value::string(format!("{x} mm")),
+        ])
+        .unwrap();
+        let Value::Object(point) = block_on(design_run_builtin(args.into())).unwrap() else {
+            panic!()
+        };
+        let Some(Value::StructArray(rows)) = point.property("occurrences") else {
+            panic!("{point:?}")
+        };
+        let row = rows.get_linear(1).unwrap();
+        let Some(Value::Tensor(t)) = row.fields.get("world") else {
+            panic!()
+        };
+        assert!((t.as_f64_slice().unwrap()[12] - x / 1000.).abs() < 1e-10);
     }
     assert_eq!(rack.property("ok"), Some(&Value::Bool(true)), "{rack:?}");
     close(rack.property("area"), area);
@@ -195,15 +206,18 @@ assembly rack {
     assert_eq!(rack.property("bbox"), row.fields.get("bbox"));
 }
 
-fn si(value:Option<&Value>)->Option<&Value>{
-    match value?{Value::Object(q)=>q.property("si"),_=>None}
+fn si(value: Option<&Value>) -> Option<&Value> {
+    match value? {
+        Value::Object(q) => q.property("si"),
+        _ => None,
+    }
 }
 
-#[cfg(all(not(target_arch="wasm32"),feature="occt-native"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
 #[test]
-fn named_part_regenerates_without_mutating_the_import(){
-    let dir=tempfile::tempdir().unwrap();
-    let source=r#"part disc {
+fn named_part_regenerates_without_mutating_the_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"part disc {
     input h : length = 5 mm
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 7 mm)
@@ -212,14 +226,28 @@ fn named_part_regenerates_without_mutating_the_import(){
     output disc = { body = feature.disc.body }
 }
 "#;
-    write(dir.path(),"disc.part",source);
-    let path=dir.path().join("disc.part");
-    let original=call(vec![Value::string(path.to_string_lossy().into_owned()),Value::string("disc".into())]).unwrap();
-    for h in [2.,8.,2.]{
-        let args=crate::execution::RootedValues::new(vec![original.clone(),Value::string("h".into()),Value::string(format!("{h} mm"))]).unwrap();
-        let Value::Object(p)=block_on(design_run_builtin(args.into())).unwrap() else{panic!()};
-        assert!(matches!(si(p.property("volume")),Some(Value::Num(n)) if (n-std::f64::consts::PI*0.007_f64.powi(2)*h*0.001).abs()<1e-12),"{p:?}");
+    write(dir.path(), "disc.part", source);
+    let path = dir.path().join("disc.part");
+    let original = call(vec![
+        Value::string(path.to_string_lossy().into_owned()),
+        Value::string("disc".into()),
+    ])
+    .unwrap();
+    for h in [2., 8., 2.] {
+        let args = crate::execution::RootedValues::new(vec![
+            original.clone(),
+            Value::string("h".into()),
+            Value::string(format!("{h} mm")),
+        ])
+        .unwrap();
+        let Value::Object(p) = block_on(design_run_builtin(args.into())).unwrap() else {
+            panic!()
+        };
+        assert!(
+            matches!(si(p.property("volume")),Some(Value::Num(n)) if (n-std::f64::consts::PI*0.007_f64.powi(2)*h*0.001).abs()<1e-12),
+            "{p:?}"
+        );
         assert!(p.property("mass_issue").is_some());
     }
-    assert_eq!(std::fs::read_to_string(path).unwrap(),source);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
