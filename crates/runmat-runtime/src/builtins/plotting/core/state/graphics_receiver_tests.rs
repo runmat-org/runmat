@@ -3993,6 +3993,28 @@ fn menu_callback_runtime() -> (
     (runtime, queue, commands, opening_context, host)
 }
 
+#[test]
+fn menu_host_defers_callbacks_without_a_render_surface() {
+    use crate::context::{
+        GraphicsCallbackPolicy, GraphicsCallbackReceipt, GraphicsFlushRate, GraphicsFlushRequest,
+        GraphicsPresentation, RuntimeGraphicsPresentationService,
+    };
+
+    let _guard = setup();
+    runmat_gc::gc_test_context(|| {
+        let (runtime, _queue, _, _, host) = menu_callback_runtime();
+        let _scope = runtime.enter();
+        let request = GraphicsFlushRequest {
+            rate: GraphicsFlushRate::Immediate,
+            callbacks: GraphicsCallbackPolicy::Defer,
+        };
+        let flush = host.prepare_flush_in_context(&runtime, request).unwrap();
+        let receipt = futures::executor::block_on(flush).unwrap();
+        assert_eq!(receipt.presentation, GraphicsPresentation::NoFigure);
+        assert_eq!(receipt.callbacks, GraphicsCallbackReceipt::Deferred);
+    });
+}
+
 /// A menu bar item whose callback plots into its own Figure and then
 /// writes a property (impeller-viewer.m: View > Isometric runs
 /// `setView`) completes on every selection, and the session keeps
