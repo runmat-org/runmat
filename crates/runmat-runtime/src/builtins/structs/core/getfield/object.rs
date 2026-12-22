@@ -3,12 +3,13 @@ mod property;
 fn can_read(
     frame: Option<&crate::object::protocol::ObjectAccessContext>,
     runtime: Option<&crate::context::RuntimeContext>,
-    projection: &crate::class_registry::SelectedReceiverView,
+    projection: Option<&crate::class_registry::SelectedReceiverView>,
     owner: &runmat_types::ClassIdentity,
     access: &runmat_types::MemberAccess,
 ) -> bool {
-    let check = |caller: Option<&runmat_types::ClassIdentity>| {
-        projection.receiver_member_accessible(owner, access, caller)
+    let check = |caller: Option<&runmat_types::ClassIdentity>| match projection {
+        Some(view) => view.receiver_member_accessible(owner, access, caller),
+        None => crate::call::closures::method_access_permitted_for_class(owner, access, caller),
     };
     // An explicit caller frame also represents a free function when its
     // class is absent. Never inherit an outer method's access in that case.
@@ -145,11 +146,14 @@ async fn get_handle_field(
                 projection
                     .receiver_property(obj.class_name(), &name.into())
                     .is_some_and(|(p, owner)| {
-                        !p.is_static && can_read(frame, runtime, &projection, &owner, &p.get_access)
+                        !p.is_static
+                            && can_read(frame, runtime, Some(&projection), &owner, &p.get_access)
                     })
             } else {
                 crate::class_registry::lookup_property(obj.class_name(), &name.into()).is_some_and(
-                    |(p, _)| !p.is_static && p.get_access != runmat_types::MemberAccess::Private,
+                    |(p, owner)| {
+                        !p.is_static && can_read(frame, runtime, None, &owner, &p.get_access)
+                    },
                 )
             };
             if !accessible && !obj.has_dynamic_property(name) {

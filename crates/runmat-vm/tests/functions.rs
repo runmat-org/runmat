@@ -3743,6 +3743,9 @@ fn member_get_set_and_method_call_skeleton() {
 fn statement_method_calls_run_at_nargout_zero() {
     let input = r#"
         classdef StatementCounterFixture < handle
+            properties (Access=private)
+                Factor = 10
+            end
             properties
                 N = 0
             end
@@ -3751,7 +3754,7 @@ fn statement_method_calls_run_at_nargout_zero() {
                     obj.N = obj.N + 1;
                 end
                 function n = current(obj)
-                    n = obj.N * 10;
+                    n = obj.N * obj.Factor;
                 end
                 function f = maker(obj)
                     f = @(src, evt) bump(obj);
@@ -3774,6 +3777,13 @@ fn statement_method_calls_run_at_nargout_zero() {
         assert(c.N == 7);
         c.current;
         assert(ans == 70);
+        denied = false;
+        try
+            leaked = c.Factor;
+        catch err
+            denied = contains(err.identifier, 'PrivateAccess');
+        end
+        assert(denied);
     "#;
     let vars = execute_source_with_extensions(input);
     assert!(vars

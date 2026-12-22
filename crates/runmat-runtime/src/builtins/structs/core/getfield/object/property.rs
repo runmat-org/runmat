@@ -4,7 +4,6 @@ use crate::execution::RootedValue;
 use crate::sequence::ResolveValueSequence;
 use crate::{call_builtin_async, object_property_getter_name, BuiltinResult};
 use runmat_builtins::{GETFIELD_ERROR_OBJECT_PROPERTY, GETFIELD_ERROR_PROPERTY_PRIVATE_ACCESS};
-use runmat_types::MemberAccess;
 use runmat_value::{ObjectInstance, Value};
 
 pub(super) async fn get_object_field(
@@ -37,7 +36,7 @@ pub(super) async fn get_object_field(
                     &GETFIELD_ERROR_OBJECT_PROPERTY,
                 ));
             }
-            if !super::can_read(frame, runtime, &projection, owner, &prop.get_access) {
+            if !super::can_read(frame, runtime, Some(&projection), owner, &prop.get_access) {
                 return Err(private_access(format!(
                     "You cannot get the '{}' property of '{}' class.",
                     name,
@@ -118,7 +117,7 @@ pub(super) async fn get_object_field(
                 &GETFIELD_ERROR_OBJECT_PROPERTY,
             ));
         }
-        if prop.get_access == MemberAccess::Private {
+        if !super::can_read(frame, runtime, None, &owner, &prop.get_access) {
             return Err(private_access(format!(
                 "You cannot get the '{}' property of '{}' class.",
                 name,
@@ -172,15 +171,7 @@ pub(super) async fn get_object_field(
     if let Some(value) = obj.properties().get(name) {
         return crate::builtins::structs::core::construction::root(runtime, value.clone());
     }
-    if let Some((prop, _)) = crate::class_registry::lookup_property(obj.class_name(), &name.into())
-    {
-        if prop.get_access == MemberAccess::Private {
-            return Err(private_access(format!(
-                "You cannot get the '{}' property of '{}' class.",
-                name,
-                obj.class_name()
-            )));
-        }
+    if crate::class_registry::lookup_property(obj.class_name(), &name.into()).is_some() {
         return Err(errors::with_message(
             format!(
                 "No public property '{}' for class '{}'.",
