@@ -209,6 +209,34 @@ fn percent_decode(text: &str) -> BuiltinResult<String> {
     String::from_utf8(out).map_err(|_| urldecode_error(UrldecodeFailure::InvalidUtf8))
 }
 
+mod download;
+
+#[runtime_builtin(
+    name = "urlread",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::http::compat"
+)]
+async fn urlread_builtin(
+    context: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    download::run("urlread", context.as_ref(), args).await
+}
+
+#[runtime_builtin(
+    name = "urlwrite",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::io::http::compat"
+)]
+async fn urlwrite_builtin(
+    context: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    download::run("urlwrite", context.as_ref(), args).await
+}
+
 #[runtime_builtin(
     name = "websave",
     binding_variant = "default",

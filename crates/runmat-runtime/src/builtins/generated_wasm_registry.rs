@@ -4977,6 +4977,12 @@ __runmat_wasm_register_builtin_urlencode_builtin();
     // @runmat-wasm-registration-v2	builtin	urldecode	some	default	crate::builtins::io::http::compat
     crate :: builtins :: io :: http :: compat ::
 __runmat_wasm_register_builtin_urldecode_builtin();
+    // @runmat-wasm-registration-v2	builtin	urlread	some	default	crate::builtins::io::http::compat
+    crate :: builtins :: io :: http :: compat ::
+__runmat_wasm_register_builtin_urlread_builtin();
+    // @runmat-wasm-registration-v2	builtin	urlwrite	some	default	crate::builtins::io::http::compat
+    crate :: builtins :: io :: http :: compat ::
+__runmat_wasm_register_builtin_urlwrite_builtin();
     // @runmat-wasm-registration-v2	builtin	websave	some	default	crate::builtins::io::http::compat
     crate :: builtins :: io :: http :: compat ::
 __runmat_wasm_register_builtin_websave_builtin();

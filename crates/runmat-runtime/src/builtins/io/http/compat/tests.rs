@@ -67,6 +67,11 @@ fn websave_rejects_excess_outputs_before_input_or_http_service() {
     let _outputs = crate::output_count::push_output_count(Some(2)).expect("output-count scope");
     let error = run(websave_builtin(None, vec![Value::Num(1.0)])).expect_err("excess outputs");
     assert_eq!(error.identifier(), Some("RunMat:websave:TooManyOutputs"));
+    let _three = crate::output_count::push_output_count(Some(3)).unwrap();
+    for name in ["urlread", "urlwrite"] {
+        let args = crate::builtins::common::test_support::builtin_arguments(vec![]);
+        assert!(run(super::download::run(name, None, args)).is_err());
+    }
 }
 
 #[test]
