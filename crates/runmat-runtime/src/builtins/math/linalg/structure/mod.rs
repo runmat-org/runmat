@@ -9,6 +9,7 @@ mod sparse_symmetry;
 pub mod sprank;
 pub mod ishermitian;
 pub mod issymmetric;
+pub mod ordering;
 pub mod symbolic;
 pub mod symamd;
 pub mod symrcm;

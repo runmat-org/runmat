@@ -5,6 +5,7 @@ mod issymmetric;
 mod isdiag;
 mod istril;
 mod istriu;
+mod ordering;
 mod symamd;
 mod symbolic;
 mod symrcm;
@@ -15,6 +16,7 @@ pub use ishermitian::*;
 pub use issymmetric::*;
 pub use istril::*;
 pub use istriu::*;
+pub use ordering::*;
 pub use symamd::*;
 pub use symbolic::*;
 pub use symrcm::*;
@@ -27,6 +29,9 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
         &ISDIAG_CATALOG_ENTRY,
         &ISTRIL_CATALOG_ENTRY,
         &ISTRIU_CATALOG_ENTRY,
+        &AMD_CATALOG_ENTRY,
+        &COLAMD_CATALOG_ENTRY,
+        &DISSECT_CATALOG_ENTRY,
         &SYMAMD_CATALOG_ENTRY,
         &ETREE_CATALOG_ENTRY,
         &SYMBFACT_CATALOG_ENTRY,
