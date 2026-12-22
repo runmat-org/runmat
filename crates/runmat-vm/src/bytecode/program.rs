@@ -1823,6 +1823,43 @@ impl FunctionRegistry {
             | Instr::CallSuperMethodMulti { .. } => {
                 runmat_types::ExecutionStackRequirement::Process
             }
+            // A runtime member may belong to a foreign resource, including
+            // one returned by a preceding property read. Registered class
+            // accessors alone cannot prove that the whole path is segmentable.
+            Instr::LoadMember(_)
+            | Instr::LoadMemberOrInit(_)
+            | Instr::LoadMemberDynamic
+            | Instr::LoadMemberDynamicOrInit
+            | Instr::LoadMemberSequence { .. }
+            | Instr::LoadMemberDynamicSequence { .. }
+            | Instr::LoadMemberSequenceUsingOutputSlot { .. }
+            | Instr::LoadMemberDynamicSequenceUsingOutputSlot { .. }
+            | Instr::CaptureMemberSequence { .. }
+            | Instr::CaptureMemberDynamicSequence { .. }
+            | Instr::StoreMember(_)
+            | Instr::StoreMemberOrInit(_)
+            | Instr::StoreMemberDynamic
+            | Instr::StoreMemberDynamicOrInit
+            | Instr::StoreMemberSequence(_)
+            | Instr::StoreMemberDynamicSequence
+            | Instr::PrepareMemberPathStep { .. }
+            | Instr::PrepareDynamicMemberPathStep { .. } => {
+                runmat_types::ExecutionStackRequirement::Process
+            }
+            Instr::ReadSubscriptPath { steps, .. }
+            | Instr::CaptureSubscriptPath { steps, .. }
+            | Instr::BeginSubscriptEndReceiver { prefix: steps }
+                if steps.iter().any(|step| {
+                    matches!(
+                        step,
+                        crate::bytecode::BytecodeSubscriptStep::Member(_)
+                            | crate::bytecode::BytecodeSubscriptStep::DynamicMember
+                            | crate::bytecode::BytecodeSubscriptStep::DottedInvoke { .. }
+                    )
+                }) =>
+            {
+                runmat_types::ExecutionStackRequirement::Process
+            }
             instruction => self.registered_method_execution_stack(instruction, calls),
         }
     }
@@ -1965,16 +2002,6 @@ fn instruction_has_dynamic_dispatch(instruction: &Instr) -> bool {
                 | Instr::StoreIndexCellDelete { .. }
                 | Instr::StoreSlice(..)
                 | Instr::StoreSliceDelete(..)
-                | Instr::LoadMember(_)
-                | Instr::LoadMemberOrInit(_)
-                | Instr::LoadMemberDynamic
-                | Instr::LoadMemberDynamicOrInit
-                | Instr::LoadMemberSequence { .. }
-                | Instr::LoadMemberDynamicSequence { .. }
-                | Instr::StoreMember(_)
-                | Instr::StoreMemberOrInit(_)
-                | Instr::StoreMemberDynamic
-                | Instr::StoreMemberDynamicOrInit
         )
 }
 
@@ -2000,26 +2027,6 @@ fn instruction_may_dispatch_method(
         | Instr::StoreIndexCellDelete { .. }
         | Instr::StoreSlice(..)
         | Instr::StoreSliceDelete(..) => runmat_runtime::OBJECT_SUBSASGN_METHOD.is(method_name),
-        Instr::LoadMember(name)
-        | Instr::LoadMemberOrInit(name)
-        | Instr::LoadMemberSequence { member: name, .. } => {
-            runmat_runtime::OBJECT_SUBSREF_METHOD.is(method_name)
-                || method_name == &runmat_types::MethodName::property_getter(name)
-        }
-        Instr::LoadMemberDynamic
-        | Instr::LoadMemberDynamicOrInit
-        | Instr::LoadMemberDynamicSequence { .. } => {
-            runmat_runtime::OBJECT_SUBSREF_METHOD.is(method_name)
-                || method_name.is_property_getter()
-        }
-        Instr::StoreMember(name) | Instr::StoreMemberOrInit(name) => {
-            runmat_runtime::OBJECT_SUBSASGN_METHOD.is(method_name)
-                || method_name == &runmat_types::MethodName::property_setter(name)
-        }
-        Instr::StoreMemberDynamic | Instr::StoreMemberDynamicOrInit => {
-            runmat_runtime::OBJECT_SUBSASGN_METHOD.is(method_name)
-                || method_name.is_property_setter()
-        }
         _ => false,
     }
 }
@@ -2923,14 +2930,31 @@ mod function_registry_tests {
 
     #[test]
     fn execution_stack_requirement_is_conservative_at_dynamic_boundaries() {
-        let mut callback = test_function(1, "callback", "");
-        callback.instructions = vec![Instr::CallFevalMulti(1, 1)];
-        let registry = FunctionRegistry::new(HashMap::from([(FunctionId(1), callback)]));
-
-        assert_eq!(
-            registry.execution_stack(FunctionId(1)),
-            runmat_types::ExecutionStackRequirement::Process
-        );
+        for instruction in [
+            Instr::CallFevalMulti(1, 1),
+            Instr::LoadMember("Value".into()),
+            Instr::StoreMemberDynamic,
+            Instr::CaptureMemberSequence {
+                member: "Value".into(),
+                sequence_slot: 0,
+            },
+            Instr::CaptureSubscriptPath {
+                steps: vec![
+                    crate::bytecode::BytecodeSubscriptStep::Member("pointer".into()),
+                    crate::bytecode::BytecodeSubscriptStep::Member("Value".into()),
+                ],
+                sequence_slot: 0,
+                context: runmat_types::ObjectIndexingContext::Expression,
+            },
+        ] {
+            let mut callback = test_function(1, "callback", "");
+            callback.instructions = vec![instruction];
+            let registry = FunctionRegistry::new(HashMap::from([(FunctionId(1), callback)]));
+            assert_eq!(
+                registry.execution_stack(FunctionId(1)),
+                runmat_types::ExecutionStackRequirement::Process
+            );
+        }
     }
 
     #[test]
