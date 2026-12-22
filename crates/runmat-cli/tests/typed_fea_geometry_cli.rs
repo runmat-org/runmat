@@ -26,6 +26,8 @@ mod assessments;
 mod electrical;
 #[path = "typed_fea_geometry_cli/harmonic.rs"]
 mod harmonic;
+#[path = "typed_fea_geometry_cli/thermal_domain.rs"]
+mod thermal_domain;
 
 fn runmat(project: &TempDir, args: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));

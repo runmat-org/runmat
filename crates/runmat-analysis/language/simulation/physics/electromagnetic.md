@@ -89,6 +89,7 @@ pivoting); the residual of the original equations is measured after the solve.
 
 ```fea
 model hardening_cell {
+    thermal { reference_temperature = 293.15 K }
     assign material.steel_4140 to geometry.cell.region.gear
     assign material.copper to geometry.cell.region.coil
     assign material.air to geometry.cell.region.air
