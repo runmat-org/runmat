@@ -63,6 +63,24 @@ pub(super) fn stackup_text(s: &Stackup) -> String {
             name_text(&s.finish)
         ));
     }
+    if s.flexible {
+        out.push_str(&format!("{inner}{} = true\n", words::FLEXIBLE));
+    }
+    if !s.lamination.is_empty() {
+        let presses: Vec<String> = s
+            .lamination
+            .iter()
+            .map(|p| {
+                let names: Vec<String> = p.iter().map(|n| name_text(n)).collect();
+                format!("[{}]", names.join(", "))
+            })
+            .collect();
+        out.push_str(&format!(
+            "{inner}{} = [{}]\n",
+            words::LAMINATION,
+            presses.join(", ")
+        ));
+    }
     for l in &s.layers {
         let mut r = Rec::new();
         match l.kind {
@@ -71,9 +89,11 @@ pub(super) fn stackup_text(s: &Stackup) -> String {
                 r.len("thickness", l.thickness);
                 r.put("weight", f64_text(weight_oz));
             }
-            StackKind::Dielectric { core } => {
-                r.put("kind", if core { "core" } else { "prepreg" });
-                r.len("thickness", l.thickness);
+            StackKind::Dielectric { role } => {
+                r.put("kind", role.word()).len("thickness", l.thickness);
+            }
+            StackKind::Coverlay => {
+                r.put("kind", "coverlay").len("thickness", l.thickness);
             }
             StackKind::SolderMask => {
                 r.put("kind", "mask").len("thickness", l.thickness);
@@ -85,6 +105,7 @@ pub(super) fn stackup_text(s: &Stackup) -> String {
                 r.put("kind", "paste").len("thickness", l.thickness);
             }
         }
+        layer_fields(&mut r, l);
         r.put("material", material_text(&l.material));
         out.push_str(&format!(
             "{inner}{} {} = {}\n",
@@ -139,30 +160,19 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         let mut rec = Rec::new();
         rec.put(words::STACKUP, name_text(&r.stackup));
         polygon_fields(&mut rec, &r.outline);
-        if !r.bends.is_empty() {
-            let bends: Vec<String> = r
-                .bends
-                .iter()
-                .map(|b| {
-                    let mut x = Rec::new();
-                    x.pt("from", b.a)
-                        .pt("to", b.b)
-                        .len("radius", b.radius)
-                        .put("angle", deg_text(b.angle));
-                    if b.keepout != 0 {
-                        x.len("keepout", b.keepout);
-                    }
-                    x.text()
-                })
-                .collect();
-            rec.put("bends", format!("[{}]", bends.join(", ")));
-        }
         push!(
             Group::Region,
             sites.named(words::REGION, &r.name),
             format!("{} {} = {}", words::REGION, name_text(&r.name), rec.text()),
             None,
         );
+    }
+    for (group, word, name, text) in flex_statements(&board.flex) {
+        let site = match name {
+            Some(name) => sites.named(word, name),
+            None => word.to_owned(),
+        };
+        push!(group, site, text, None);
     }
     if !board.outline.outer.is_empty() {
         push!(
@@ -282,6 +292,9 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         }
         if f.side != Side::Top {
             r.put("side", side_name(f.side));
+        }
+        if let Some(l) = f.land {
+            r.put("land", layers.copper_text(l));
         }
         r.flag("locked", f.locked);
         if !f.value.is_empty() {

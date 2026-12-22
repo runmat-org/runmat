@@ -581,6 +581,7 @@ fn same_but_items(a: &Board, b: &Board) -> bool {
         && a.stackup == b.stackup
         && a.stackups == b.stackups
         && a.regions == b.regions
+        && a.flex == b.flex
         && a.nets == b.nets
         && a.rooms == b.rooms
         && a.limits == b.limits

@@ -6,6 +6,7 @@ use crate::board_rules::BoardRules;
 use crate::connectivity::{islands, net_nodes};
 use crate::drc::Drc;
 use crate::elab::{Diagnostic, Severity};
+use crate::flex::FixedAt;
 use crate::layout::{Board, ItemId, NetId, Room, Side};
 use crate::library::Pool;
 use std::collections::{BTreeMap, BTreeSet};
@@ -250,6 +251,17 @@ pub fn apply(
                     }
                     if let Some(r) = rec {
                         next.sync.components.insert(path.clone(), r);
+                    }
+                    // Read from the board before the edit, so two parts that swap designators
+                    // don't rename it twice.
+                    let fixed = |b: &Board| match b.flex.folding.as_ref().map(|f| &f.fixed) {
+                        Some(FixedAt::Footprint(r)) => r == reference,
+                        _ => false,
+                    };
+                    if fixed(&before) {
+                        if let Some(folding) = next.flex.folding.as_mut() {
+                            folding.fixed = FixedAt::Footprint(to.clone());
+                        }
                     }
                     for r in next.rooms.iter_mut() {
                         for m in r.members.iter_mut().filter(|m| *m == reference) {

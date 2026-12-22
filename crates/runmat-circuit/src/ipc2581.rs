@@ -555,12 +555,18 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
         );
     }
     for (k, sl) in board.stackup.layers.iter().enumerate() {
-        if let crate::layout::StackKind::Dielectric { core } = sl.kind {
+        if let Some(role) = sl.role() {
+            use crate::layout::DielectricRole;
             let _ = writeln!(
                 x,
                 "      <Layer name=\"{}\" layerFunction=\"{}\" side=\"INTERNAL\" polarity=\"POSITIVE\"/>",
                 stack_layer_name(board, k),
-                if core { "DIELCORE" } else { "DIELPREG" }
+                match role {
+                    DielectricRole::Core | DielectricRole::Air => "DIELCORE",
+                    DielectricRole::Adhesive => "DIELADHV",
+                    DielectricRole::Bondply => "DIELBOND",
+                    DielectricRole::Prepreg | DielectricRole::LowFlow => "DIELPREG",
+                }
             );
         }
     }
@@ -748,7 +754,7 @@ fn stack_layer_name(board: &Board, k: usize) -> String {
         .unwrap_or(0);
     let side = if k < first_cu { "TOP" } else { "BOTTOM" };
     match board.stackup.layers[k].kind {
-        StackKind::SolderMask => format!("MASK_{side}"),
+        StackKind::SolderMask | StackKind::Coverlay => format!("MASK_{side}"),
         StackKind::Paste => format!("PASTE_{side}"),
         StackKind::Silkscreen => format!("SILK_{side}"),
         _ => format!("DIELECTRIC_{k}"),

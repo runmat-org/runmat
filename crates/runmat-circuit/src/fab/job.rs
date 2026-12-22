@@ -74,14 +74,15 @@ pub fn gerber_job(
                     v["Name"] = crate::layout::copper_name(cu, n).into();
                     cu += 1;
                 }
-                StackKind::Dielectric { core } => {
+                StackKind::Dielectric { role } => {
                     v["Type"] = "Dielectric".into();
                     v["Material"] = s.material.name.clone().into();
                     v["DielectricConstant"] = s.material.dk.into();
                     v["LossTangent"] = s.material.df.into();
-                    v["Notes"] = if *core { "Core" } else { "Prepreg" }.into();
+                    let note = role.label();
+                    v["Notes"] = format!("{}{}", note[..1].to_uppercase(), &note[1..]).into();
                 }
-                StackKind::SolderMask => {
+                StackKind::SolderMask | StackKind::Coverlay => {
                     v["Type"] = "SolderMask".into();
                     v["Material"] = s.material.name.clone().into();
                 }

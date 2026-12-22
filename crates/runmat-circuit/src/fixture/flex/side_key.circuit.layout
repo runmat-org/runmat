@@ -1,0 +1,40 @@
+layout side_key {
+    stackup flex {
+        finish = ENIG
+        flexible = true
+        layer "F.Coverlay" = { kind = coverlay, thickness = 0.0125 mm, material = polyimide }
+        layer "F.Coverlay adhesive" = { kind = adhesive, thickness = 0.0145 mm, material = acrylic_adhesive }
+        layer "F.Cu" = { kind = copper, thickness = 0.018 mm, weight = 0.5, foil = rolled_annealed, grain = 0 deg, material = copper }
+        layer base = { kind = core, thickness = 0.025 mm, material = polyimide }
+    }
+    bend side = { from = [15, 0] mm, to = [15, 5] mm, radius = 0.7 mm, angle = 90 deg, keepout = 1.2 mm, duty = install }
+    folding = { fixed = J1 }
+    fold_state installed = { kind = service }
+    coverlay top = { side = top, windows = [{ outline = [[1, 0.5], [5, 0.5], [5, 4.5], [1, 4.5]] mm, exposure = 1 mm, exposure_length = 3 mm }, { outline = [[19.8, 0.8], [23.2, 0.8], [23.2, 4.2], [19.8, 4.2]] mm, exposure = 1.1 mm, exposure_length = 2.5 mm }] }
+    stiffener tongue = { side = bottom, outline = [[0, 0], [6, 0], [6, 5], [0, 5]] mm, material = polyimide, thickness = 0.225 mm, attach = { kind = bonded, material = acrylic_adhesive, thickness = 0.025 mm }, finished = { thickness = 0.3 mm, tolerance = 0.03 mm } }
+    tape mount = { side = bottom, outline = [[18, 0], [25, 0], [25, 5], [18, 5]] mm, material = psa, thickness = 0.05 mm }
+    outline = [[0, 0], [25, 0], [25, 5], [0, 5]] mm
+    limits = { clearance = 0.1 mm, track = 0.1 mm, copper_to_edge = 0.2 mm }
+    net KEY
+    net RET
+    footprint J1 = { package = fingers, at = [3, 2.5] mm, pads = { "1" = KEY, "2" = RET } }
+    footprint SW1 = { package = dome, at = [21.5, 2.5] mm, pads = { "1" = KEY, "2" = RET } }
+    route KEY = {
+        tracks = [{ layer = F.Cu, width = 0.2 mm, from = [3, 1.5] mm, to = [21.5, 1.5] mm }]
+    }
+    route RET = {
+        tracks = [{ layer = F.Cu, width = 0.2 mm, from = [3, 3.5] mm, to = [21.5, 3.5] mm }]
+    }
+    package fingers = {
+        pads = [
+            { number = "1", shape = rect, size = [5, 1] mm, at = [0, -1] mm, layers = smd },
+            { number = "2", shape = rect, size = [5, 1] mm, at = [0, 1] mm, layers = smd }
+        ]
+    }
+    package dome = {
+        pads = [
+            { number = "1", shape = rect, size = [3, 1.2] mm, at = [0, -0.9] mm, layers = smd },
+            { number = "2", shape = rect, size = [3, 1.2] mm, at = [0, 0.9] mm, layers = smd }
+        ]
+    }
+}

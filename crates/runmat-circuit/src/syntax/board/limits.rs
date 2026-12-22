@@ -1,23 +1,10 @@
-//! Reading the layout's values that aren't items: flex bends, fabrication limits, via kinds
+//! Reading the layout's values that aren't items: fabrication limits, via kinds
 //! and design rules, and printing a rule's value back.
 
 use super::*;
 use crate::board_rules::{RuleSpec, RuleValue};
 use crate::geom::Coord;
 use runmat_language::json::quote;
-
-pub(super) fn read_bend(v: &Val) -> Read<Bend> {
-    let mut f = Fields::of(v, "bend")?;
-    let b = Bend {
-        a: point(f.need("from")?)?,
-        b: point(f.need("to")?)?,
-        radius: len(f.need("radius")?)?,
-        angle: angle(f.need("angle")?)?,
-        keepout: f.or("keepout", 0, len)?,
-    };
-    f.finish()?;
-    Ok(b)
-}
 
 /// The `limits` key that names a board-house capability set.
 pub(super) const CAPABILITY: &str = "capability";

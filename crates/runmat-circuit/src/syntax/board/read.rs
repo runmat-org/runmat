@@ -742,15 +742,11 @@ impl Reader<'_> {
                         let mut f = Fields::of(need_value(&h)?, "region")?;
                         let stackup = text(f.need(words::STACKUP)?)?;
                         let outline = polygon(&mut f)?;
-                        let bends = f.or("bends", Vec::new(), |v| {
-                            list(v)?.iter().map(read_bend).collect()
-                        })?;
                         f.finish()?;
                         Ok(StackRegion {
                             name,
                             outline,
                             stackup,
-                            bends,
                         })
                     });
                     let site = self
@@ -760,6 +756,23 @@ impl Reader<'_> {
                     if let Some(r) = self.note(r) {
                         board.regions.push(r);
                     }
+                }
+                w if FLEX_WORDS.contains(&w) => {
+                    let site = match (&h.name, w) {
+                        (_, words::FOLDING | words::FLEX_LIMITS) => w.to_owned(),
+                        (name, _) => self.sites.named(w, &name.clone().unwrap_or_default().0),
+                    };
+                    let twice = self.out.spans.contains_key(&site);
+                    self.record(Group::Flex, site, at, None);
+                    if twice {
+                        self.out.diagnostics.push(diagnostic(
+                            "circuit.record.duplicate_field",
+                            at,
+                            format!("`{w}` is given twice"),
+                        ));
+                    }
+                    let r = read_flex(&mut board.flex, &h, self.path);
+                    self.note(r);
                 }
                 words::NET_CLASS => {
                     let name = h.name.clone().unwrap_or_default().0;
@@ -876,12 +889,30 @@ impl Reader<'_> {
                     at,
                     format!(
                         "`{other}` does not start a board statement; expected stackup, region, \
+                         bend, folding, fold_state, coverlay, stiffener, tape, flex_limits, \
                          outline, cutout, limits, net_class, rule, net, room, footprint, \
                          fiducial, route, pour, keepout, text, graphic, dimension, package or \
                          sync"
                     ),
                 )),
             }
+        }
+        for (source, message) in crate::flex::names::rule_faults(&board) {
+            let span = runmat_types::Span {
+                start: source.start as usize,
+                end: source.end as usize,
+            };
+            self.out
+                .diagnostics
+                .push(diagnostic("circuit.board.rules", span, message));
+        }
+        for (subject, message) in crate::flex::names::faults(&board) {
+            let span = subject_site(&board, subject)
+                .and_then(|site| self.out.spans.get(&site).copied())
+                .unwrap_or(d.span());
+            self.out
+                .diagnostics
+                .push(diagnostic("circuit.board.flex", span, message));
         }
         self.out.statements.sort_by_key(|s| s.span.start);
         self.out.routes.sort_by_key(|r| r.span.start);

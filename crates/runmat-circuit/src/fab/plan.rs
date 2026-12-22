@@ -44,7 +44,7 @@ pub fn layer_rows(board: &Board) -> Vec<LayerRow> {
         .stackup
         .layers
         .iter()
-        .find(|l| matches!(l.kind, StackKind::SolderMask));
+        .find(|l| matches!(l.kind, StackKind::SolderMask | StackKind::Coverlay));
     let side_rows = |s: Side, top: bool| -> Vec<LayerRow> {
         let p = side_name(s);
         let row = |name: String, kind: &str, layer: GerberLayer, suffix: &str| LayerRow {
@@ -92,12 +92,7 @@ pub fn layer_rows(board: &Board) -> Vec<LayerRow> {
                 cu += 1;
                 (name, "copper", Some(*weight_oz), Some(g))
             }
-            StackKind::Dielectric { core } => (
-                l.name.clone(),
-                if *core { "core" } else { "prepreg" },
-                None,
-                None,
-            ),
+            StackKind::Dielectric { role } => (l.name.clone(), role.label(), None, None),
             // Mask, legend and paste rows come from the sides above and below.
             _ => continue,
         };

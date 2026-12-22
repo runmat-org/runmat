@@ -13,8 +13,10 @@
 //!   deterministic for a given [`LargeParams`].
 //! - [`eco_scenario`]: a board synced with a two-channel design, edited on the board side,
 //!   and the schematic since edited every way an ECO handles.
+//! - [`RIGID_FLEX_LAYOUT`] and [`SIDE_KEY_LAYOUT`]: flex boards, as layout text.
 
 mod eco;
+mod flex;
 mod large;
 mod pool;
 mod pool_daq;
@@ -22,6 +24,7 @@ mod pool_drone;
 mod project;
 
 pub use eco::*;
+pub use flex::*;
 pub use large::*;
 pub use pool::*;
 pub use project::*;

@@ -118,27 +118,27 @@ fn read_stackup(setup: Option<&SExpr>, n_copper: CopperIndex, thickness: Coord) 
             "copper" => StackKind::Copper {
                 weight_oz: t as f64 / 34_790.0,
             },
-            "core" => StackKind::Dielectric { core: true },
-            "prepreg" => StackKind::Dielectric { core: false },
+            "prepreg" => StackKind::Dielectric {
+                role: DielectricRole::Prepreg,
+            },
             t if t.contains("Mask") => StackKind::SolderMask,
             t if t.contains("Silk") => StackKind::Silkscreen,
             t if t.contains("Paste") => StackKind::Paste,
-            _ => StackKind::Dielectric { core: true },
+            _ => StackKind::Dielectric {
+                role: DielectricRole::Core,
+            },
         };
         if matches!(kind, StackKind::Silkscreen | StackKind::Paste) {
             continue;
         }
-        layers.push(StackLayer {
-            name,
-            kind,
-            thickness: t,
-            material: m,
-        });
+        layers.push(StackLayer::new(&name, kind, t, m));
     }
     Stackup {
         name: "rigid".into(),
         layers,
         finish: st.child_arg("copper_finish").unwrap_or("None").to_string(),
+        flexible: false,
+        lamination: Vec::new(),
     }
 }
 
@@ -148,9 +148,9 @@ fn write_stackup(s: &Stackup) -> SExpr {
         let mut v = vec![SExpr::str(&l.name)];
         let ty = match l.kind {
             StackKind::Copper { .. } => "copper".to_string(),
-            StackKind::Dielectric { core: true } => "core".into(),
-            StackKind::Dielectric { core: false } => "prepreg".into(),
-            StackKind::SolderMask => if l.name.starts_with('B') {
+            StackKind::Dielectric { role } if role.bonds() => "prepreg".into(),
+            StackKind::Dielectric { .. } => "core".into(),
+            StackKind::SolderMask | StackKind::Coverlay => if l.name.starts_with('B') {
                 "Bottom Solder Mask"
             } else {
                 "Top Solder Mask"
@@ -315,6 +315,7 @@ pub fn read(text: &str) -> Result<KicadPcb, String> {
                         at: f.at,
                         rotation: f.rotation,
                         side: f.side,
+                        land: None,
                         locked: f.locked,
                         pad_nets,
                         fitted: true,

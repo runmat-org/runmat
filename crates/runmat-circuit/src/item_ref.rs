@@ -10,6 +10,7 @@
 //! | `pad:U1.3` | a footprint pad: designator, then pad number |
 //! | `pin:U1.P0.1` | a schematic pin: designator, then pin name (which may hold dots) |
 //! | `track:12`, `via:4`, `zone:2` | board copper, by item id |
+//! | `region:tail`, `bend:side_key`, `stiffener:backing` | a flex statement: its word, then its name |
 //! | `room:power` | a placement room, by name |
 //! | `sheet:/power` | a schematic sheet, by instance path |
 //! | `text:/power/note` | a schematic note: its sheet path, then its name |
@@ -21,7 +22,20 @@
 
 use crate::geom::Point;
 use crate::layout::{Board, ItemId, NetId};
+use crate::syntax::layout::words;
 use std::fmt;
+
+/// The layout statements [`ItemRef::Flex`] names.
+pub const FLEX_WORDS: [&str; 8] = [
+    words::STACKUP,
+    words::REGION,
+    words::BEND,
+    words::FOLDING,
+    words::FOLD_STATE,
+    words::COVERLAY,
+    words::STIFFENER,
+    words::TAPE,
+];
 
 /// One design item, as a view picks it and an edit request names it.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,15 +43,32 @@ pub enum ItemRef {
     BoardOutline,
     Net(String),
     Component(String),
-    Pad { component: String, pad: String },
-    Pin { component: String, pin: String },
+    Pad {
+        component: String,
+        pad: String,
+    },
+    Pin {
+        component: String,
+        pin: String,
+    },
     Track(u64),
     Via(u64),
     Zone(u64),
+    /// A flex statement ([`FLEX_WORDS`]); `folding:` has no name.
+    Flex {
+        word: &'static str,
+        name: String,
+    },
     Room(String),
     Sheet(String),
-    Text { sheet: String, name: String },
-    Point { x_mm: f64, y_mm: f64 },
+    Text {
+        sheet: String,
+        name: String,
+    },
+    Point {
+        x_mm: f64,
+        y_mm: f64,
+    },
 }
 
 impl ItemRef {
@@ -81,7 +112,16 @@ impl ItemRef {
                 }
                 ItemRef::Point { x_mm, y_mm }
             }
-            _ => return None,
+            _ => {
+                let word = *FLEX_WORDS.iter().find(|w| **w == kind)?;
+                if key.is_empty() != (word == words::FOLDING) {
+                    return None;
+                }
+                ItemRef::Flex {
+                    word,
+                    name: key.to_owned(),
+                }
+            }
         })
     }
 
@@ -184,6 +224,7 @@ impl fmt::Display for ItemRef {
             ItemRef::Track(id) => write!(f, "track:{id}"),
             ItemRef::Via(id) => write!(f, "via:{id}"),
             ItemRef::Zone(id) => write!(f, "zone:{id}"),
+            ItemRef::Flex { word, name } => write!(f, "{word}:{name}"),
             ItemRef::Room(r) => write!(f, "room:{r}"),
             ItemRef::Sheet(s) => write!(f, "sheet:{s}"),
             ItemRef::Text { sheet, name } => write!(f, "text:{sheet}/{name}"),

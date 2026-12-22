@@ -18,14 +18,16 @@
 //! | `courtyard-overlap` | courtyards on one side closer than `courtyard_clearance` (overlap by default) |
 //! | `edge-clearance` | copper closer than `edge_clearance` to the board edge or a cutout, or outside the board |
 //! | `keepout` | a track, via, pad or footprint inside a keepout that forbids it |
-//! | `layer-not-in-region` | copper on a layer the local (rigid-flex) stackup does not have |
-//! | `via-in-bend` | a via or pad inside a bend area |
 //! | `unrouted` | a net whose copper forms more than one island |
 //! | `length` | routed net length outside `length_min`..`length_max` |
 //! | `skew` | length spread in a `match_group` (or a differential pair) above `skew_max` |
 //! | `diff-pair-gap` | coupled differential-pair gap off `diff_gap` by more than 10 % |
 //! | `diff-pair-uncoupled` | uncoupled length above `diff_uncoupled_max` |
 //! | `min-spokes` | a thermal-relief pad with fewer connected spokes than `spoke_min` |
+//!
+//! Boards with regions, bends, coverlay or stiffeners are also checked by [`flex`],
+//! [`bends`] and [`coverlay`], which list their own codes. A rule that names a region or a
+//! bend applies to the part of each item there ([`regional`]).
 //!
 //! Impedance targets (`impedance`) are recorded in [`Drc::impedance_targets`] and checked track
 //! by track against the stackup's closed forms ([`crate::impedance`], `code = impedance`).
@@ -63,9 +65,15 @@ pub(crate) fn mm_pair(value: f64, limit: Coord) -> (String, String) {
     }
 }
 
+mod bends;
 mod copper;
+mod coverlay;
+mod flex;
 mod nets;
 mod parts;
+mod regional;
+
+pub use flex::layer_fragment;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrcFinding {
@@ -84,6 +92,31 @@ pub struct DrcFinding {
 }
 
 type FKey = (String, Vec<BItem>, Option<CopperIndex>);
+
+/// Findings by key: the worst instance of each.
+#[derive(Clone, Debug, Default)]
+struct Findings(BTreeMap<FKey, DrcFinding>);
+
+impl Findings {
+    fn put(&mut self, f: DrcFinding) {
+        let key = (f.code.clone(), f.items.clone(), f.layer);
+        // Keep the worst instance (smallest actual value) per key; ties go to the smaller
+        // location so the result does not depend on check order.
+        let worse = |new: &DrcFinding, old: &DrcFinding| {
+            let (a, b) = (
+                new.actual.unwrap_or(f64::MAX),
+                old.actual.unwrap_or(f64::MAX),
+            );
+            a < b || (a == b && (new.at.x, new.at.y) < (old.at.x, old.at.y))
+        };
+        match self.0.get(&key) {
+            Some(old) if !worse(&f, old) => {}
+            _ => {
+                self.0.insert(key, f);
+            }
+        }
+    }
+}
 
 /// A copper primitive in the DRC store, keyed in the spatial grid by its slot.
 #[derive(Clone, Debug)]
@@ -111,7 +144,9 @@ pub struct Drc {
     slots: Vec<Option<CPrim>>,
     free: Vec<u32>,
     owners: BTreeMap<BItem, Vec<u32>>,
-    findings: BTreeMap<FKey, DrcFinding>,
+    findings: Findings,
+    /// Findings about regions, bends, coverlay and stiffeners, checked whole on every run.
+    flex: Findings,
     pub impedance_targets: BTreeMap<String, f64>,
     diff_pairs: Vec<(NetId, NetId)>,
     spokes: Vec<FillReport>,
@@ -131,7 +166,7 @@ fn key_items(mut v: Vec<BItem>) -> Vec<BItem> {
 }
 
 /// Copper primitives of a non-zone owner as `(net, layer mask, primitive)`.
-fn owner_prims(board: &Board, it: BItem) -> Vec<(Option<NetId>, LayerSet, Prim)> {
+pub(crate) fn owner_prims(board: &Board, it: BItem) -> Vec<(Option<NetId>, LayerSet, Prim)> {
     match it {
         BItem::Track(t) => board
             .tracks
@@ -301,7 +336,8 @@ impl Drc {
             slots: Vec::new(),
             free: Vec::new(),
             owners: BTreeMap::new(),
-            findings: BTreeMap::new(),
+            findings: Findings::default(),
+            flex: Findings::default(),
             impedance_targets: BTreeMap::new(),
             diff_pairs: diff_pairs.to_vec(),
             spokes: spokes.to_vec(),
@@ -316,11 +352,12 @@ impl Drc {
         for o in &owners {
             d.check_owner(board, rules, &g, *o, true);
         }
-        d.check_zone_pairs(rules, None);
-        d.check_holes(board, rules, None);
+        d.check_zone_pairs(rules, &g, None);
+        d.check_holes(board, rules, &g, None);
         d.check_footprints(board, rules, &g, None);
         let nets: BTreeSet<NetId> = (0..board.nets.len() as u32).map(NetId).collect();
         d.check_nets(board, rules, &g, &nets);
+        d.check_flex(board, rules, &g);
         d
     }
 
@@ -367,30 +404,21 @@ impl Drc {
     }
 
     fn put(&mut self, f: DrcFinding) {
-        let key = (f.code.clone(), f.items.clone(), f.layer);
-        // Keep the worst instance (smallest actual value) per key; ties go to the smaller
-        // location so the result does not depend on check order.
-        let worse = |new: &DrcFinding, old: &DrcFinding| {
-            let (a, b) = (
-                new.actual.unwrap_or(f64::MAX),
-                old.actual.unwrap_or(f64::MAX),
-            );
-            a < b || (a == b && (new.at.x, new.at.y) < (old.at.x, old.at.y))
-        };
-        match self.findings.get(&key) {
-            Some(old) if !worse(&f, old) => {}
-            _ => {
-                self.findings.insert(key, f);
-            }
-        }
+        self.findings.put(f);
+    }
+
+    fn all(&self) -> impl Iterator<Item = &DrcFinding> {
+        self.findings.0.values().chain(self.flex.0.values())
     }
 
     /// Findings, sorted by key.
     pub fn findings(&self) -> Vec<&DrcFinding> {
-        self.findings.values().collect()
+        let mut v: Vec<&DrcFinding> = self.all().collect();
+        v.sort_by(|a, b| (&a.code, &a.items, a.layer).cmp(&(&b.code, &b.items, b.layer)));
+        v
     }
     pub fn count(&self, code: &str) -> usize {
-        self.findings.values().filter(|f| f.code == code).count()
+        self.all().filter(|f| f.code == code).count()
     }
 
     /// Re-checks after an edit. `changed` are copper items (and footprints) that were added
@@ -479,12 +507,13 @@ impl Drc {
         }
         nets_of(self, &mut nets, true);
         let net_items: BTreeSet<BItem> = nets.iter().map(|n| BItem::Net(n.0)).collect();
-        self.findings.retain(|(_, items, _), _| {
+        self.findings.0.retain(|(_, items, _), _| {
             !items
                 .iter()
                 .any(|i| touched.contains(i) || net_items.contains(i) || fps.contains(i))
         });
         self.findings
+            .0
             .retain(|(code, items, _), _| !(code == "silk-to-pad" && items.contains(&BItem::Edge)));
         if touched.iter().any(|t| matches!(t, BItem::Zone(_))) {
             self.zones = zone_fills(board);
@@ -504,7 +533,7 @@ impl Drc {
             .copied()
             .filter(|f| matches!(f, BItem::Footprint(id) if board.footprints.contains_key(id)))
             .collect();
-        self.check_holes(board, rules, Some(&touched));
+        self.check_holes(board, rules, &g, Some(&touched));
         self.check_footprints(board, rules, &g, Some(&fp_live));
         // Board-level silk is cheap; re-run its part.
         self.check_footprints(board, rules, &g, Some(&BTreeSet::from([BItem::Edge])));
@@ -523,12 +552,13 @@ impl Drc {
         }
         self.check_footprints(board, rules, &g, Some(&neighbours));
         self.check_nets(board, rules, &g, &nets);
+        self.check_flex(board, rules, &g);
     }
 
     /// A stable text digest of all findings, for determinism tests.
     pub fn digest(&self) -> String {
         let mut s = String::new();
-        for f in self.findings.values() {
+        for f in self.findings() {
             s.push_str(&format!(
                 "{} {:?} {:?} {:?} {:?}\n",
                 f.code,

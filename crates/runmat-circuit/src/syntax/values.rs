@@ -367,6 +367,38 @@ pub(crate) fn angle(v: &Val) -> Read<f64> {
     }
 }
 
+/// A temperature in °C: `85 degC`, or a plain number of degrees Celsius.
+pub(crate) fn celsius(v: &Val) -> Read<f64> {
+    match &v.v {
+        V::Num(t) => t
+            .parse()
+            .map_err(|_| diagnostic("circuit.value.invalid", v.span, "expected a temperature")),
+        V::Qty(t, u) if u == "degC" || u == "°C" => t
+            .parse()
+            .map_err(|_| diagnostic("circuit.value.invalid", v.span, "expected a temperature")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "a temperature is in degC (`85 degC`)",
+        )),
+    }
+}
+
+/// `[-40 degC, 85 degC]`, lowest first.
+pub(crate) fn temperatures(v: &Val) -> Read<(f64, f64)> {
+    if let [a, b] = list(v)? {
+        let (lo, hi) = (celsius(a)?, celsius(b)?);
+        if lo <= hi {
+            return Ok((lo, hi));
+        }
+    }
+    Err(diagnostic(
+        "circuit.value.invalid",
+        v.span,
+        "a temperature range is two values, lowest first: `[-40 degC, 85 degC]`",
+    ))
+}
+
 pub(crate) fn whole(v: &Val) -> Read<i64> {
     match &v.v {
         V::Num(t) => t
@@ -596,6 +628,10 @@ pub(crate) fn rings_text(rs: &[Vec<Point>]) -> String {
 /// Two lengths with one trailing unit: `[0.5, 0.6] mm`.
 pub(crate) fn pair_text(a: Coord, b: Coord) -> String {
     format!("[{}, {}] {MM}", mm_text(a), mm_text(b))
+}
+
+pub(crate) fn temperatures_text((lo, hi): (f64, f64)) -> String {
+    format!("[{} degC, {} degC]", format_f64(lo), format_f64(hi))
 }
 
 pub(crate) fn f64_text(v: f64) -> String {

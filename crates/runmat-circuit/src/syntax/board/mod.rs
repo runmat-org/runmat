@@ -16,7 +16,9 @@
 //!         layer core = { kind = core, thickness = 1.51 mm, material = fr4 }
 //!         layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
 //!     }
-//!     region flex = { stackup = flex2, outline = [[0, 0], [10, 0], [10, 5]] mm, bends = [{ from = [2, 0] mm, to = [2, 5] mm, radius = 1 mm, angle = 90 deg }] }
+//!     region flex = { stackup = flex2, outline = [[0, 0], [10, 0], [10, 5]] mm }
+//!     bend fold = { from = [2, 0] mm, to = [2, 5] mm, radius = 1 mm, angle = 90 deg, duty = install }
+//!     folding = { fixed = R1, steps = [[fold]] }
 //!     outline = [[0, 0], [100, 0], [100, 80], [0, 80]] mm
 //!     cutout = [[40, 30], [40, 50], [60, 50], [60, 30]] mm
 //!     limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, … }
@@ -94,10 +96,12 @@ mod items;
 mod limits;
 mod stackup;
 mod package;
+mod flex;
 mod graphic;
 mod print;
 pub mod authored;
 
+use flex::*;
 use graphic::*;
 use items::*;
 pub use limits::with_fabrication_settings;
@@ -133,6 +137,7 @@ const ITEM_WORDS: [&str; 8] = [
 pub enum Group {
     Stackup,
     Region,
+    Flex,
     Outline,
     Limits,
     NetClass,

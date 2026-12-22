@@ -252,7 +252,9 @@ pub fn pcb_source(
                 LayerKind::Copper,
                 reg(&format!("copper/{}", segment(&sl.name))),
             ),
-            StackKind::SolderMask => (LayerKind::Mask, reg(&format!("mask/{}", segment(&sl.name)))),
+            StackKind::SolderMask | StackKind::Coverlay => {
+                (LayerKind::Mask, reg(&format!("mask/{}", segment(&sl.name))))
+            }
             _ => (
                 LayerKind::Dielectric,
                 reg(&format!("dielectric/{}", segment(&sl.name))),

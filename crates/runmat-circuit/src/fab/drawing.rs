@@ -373,11 +373,10 @@ pub fn stackup_rows(board: &Board) -> Vec<Vec<String>> {
                     };
                     (label, "copper".to_string(), format!("{weight_oz} oz"))
                 }
-                StackKind::Dielectric { core } => (
-                    l.name.clone(),
-                    if *core { "core" } else { "prepreg" }.to_string(),
-                    String::new(),
-                ),
+                StackKind::Dielectric { role } => {
+                    (l.name.clone(), role.label().to_string(), String::new())
+                }
+                StackKind::Coverlay => (l.name.clone(), "coverlay".into(), String::new()),
                 StackKind::SolderMask => (l.name.clone(), "solder mask".into(), String::new()),
                 StackKind::Silkscreen => (l.name.clone(), "legend".into(), String::new()),
                 StackKind::Paste => (l.name.clone(), "paste".into(), String::new()),

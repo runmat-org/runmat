@@ -328,7 +328,7 @@ pub struct BoardPart {
 }
 
 pub fn board_part(file: &str, files: &Files) -> BoardPart {
-    use runmat_circuit::layout::StackKind;
+    use runmat_circuit::layout::{DielectricRole, StackKind};
     let layout = layout_path(file);
     let Some(board) = files
         .get(&layout)
@@ -339,7 +339,7 @@ pub fn board_part(file: &str, files: &Files) -> BoardPart {
     let layers = &board.stackup.layers;
     let core = layers
         .iter()
-        .find(|l| matches!(l.kind, StackKind::Dielectric { core: true }))
+        .find(|l| l.role() == Some(DielectricRole::Core))
         .or_else(|| {
             layers
                 .iter()

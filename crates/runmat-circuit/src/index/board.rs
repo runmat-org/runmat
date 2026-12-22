@@ -27,6 +27,13 @@ pub fn item_region(board: &Board, it: &BItem) -> Option<String> {
         BItem::Track(id) => ItemRef::Track(id.0),
         BItem::Via(id) => ItemRef::Via(id.0),
         BItem::Zone(id) => ItemRef::Zone(id.0),
+        BItem::Flex(s) => {
+            let (word, name) = crate::flex::names::written(board, *s)?;
+            ItemRef::Flex {
+                word,
+                name: name.to_owned(),
+            }
+        }
     };
     Some(r.to_string())
 }
@@ -217,13 +224,17 @@ pub struct PadRow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerRow {
     pub name: String,
-    /// `copper`, `dielectric`, `soldermask`, `silkscreen` or `paste`.
+    /// `copper`, `dielectric`, `coverlay`, `soldermask`, `silkscreen` or `paste`.
     pub kind: String,
     pub thickness_mm: f64,
     /// Copper weight, oz/ft² (informative; the thickness is authoritative).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_oz: Option<f64>,
-    /// Dielectric: a core rather than prepreg.
+    /// Dielectric: what it does in the stack (`core`, `prepreg`, `low_flow`, `bondply`,
+    /// `adhesive` or `air`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// Dielectric: a core rather than a bonding layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core: Option<bool>,
 }
@@ -641,19 +652,21 @@ pub fn add_board_reusing(
             .layers
             .iter()
             .map(|l| {
-                let (kind, weight_oz, core) = match l.kind {
-                    StackKind::Copper { weight_oz } => ("copper", Some(weight_oz), None),
-                    StackKind::Dielectric { core } => ("dielectric", None, Some(core)),
-                    StackKind::SolderMask => ("soldermask", None, None),
-                    StackKind::Silkscreen => ("silkscreen", None, None),
-                    StackKind::Paste => ("paste", None, None),
+                let (kind, weight_oz) = match l.kind {
+                    StackKind::Copper { weight_oz } => ("copper", Some(weight_oz)),
+                    StackKind::Dielectric { .. } => ("dielectric", None),
+                    StackKind::Coverlay => ("coverlay", None),
+                    StackKind::SolderMask => ("soldermask", None),
+                    StackKind::Silkscreen => ("silkscreen", None),
+                    StackKind::Paste => ("paste", None),
                 };
                 LayerRow {
                     name: l.name.clone(),
                     kind: kind.to_owned(),
                     thickness_mm: mm(l.thickness),
                     weight_oz,
-                    core,
+                    role: l.role().map(|r| r.word().to_owned()),
+                    core: l.role().map(|r| r == crate::layout::DielectricRole::Core),
                 }
             })
             .collect(),
@@ -857,6 +870,13 @@ pub fn item_label(board: &Board, it: &BItem) -> String {
             .zones
             .get(id)
             .map(|z| pour_label(board, z))
+            .unwrap_or_default(),
+        BItem::Flex(s) => crate::flex::names::written(board, *s)
+            .map(|(word, name)| {
+                format!("{} {name}", word.replace('_', " "))
+                    .trim()
+                    .to_owned()
+            })
             .unwrap_or_default(),
     }
 }
