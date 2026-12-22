@@ -4,6 +4,7 @@
 use super::*;
 use crate::builtins::common::validation::value_is_empty;
 use runmat_native_ffi::{CallingConvention, NativeLibrary, Parameter, PointerMutability};
+use sha2::{Digest, Sha256};
 
 fn cells<'a>(value: &'a Value, field: &str) -> Result<&'a CellArray, RuntimeError> {
     match value {
@@ -158,10 +159,15 @@ pub(super) fn metadata(
             variadic: false,
         });
     }
+    // The function supplies declarations at runtime. Hash the actual signature
+    // set, since one callable can return different definitions across loads.
+    let mut digest = Sha256::new();
+    serde_json::to_writer(&mut digest, &symbols)
+        .map_err(|error| foreign_error_with_source(ForeignErrorKind::LoadFailed, error))?;
     Ok(NativeLibraryMetadata {
         schema_version: NATIVE_FFI_METADATA_SCHEMA_VERSION,
         target_triple: target_lexicon::HOST.to_string(),
-        source_digest: "function-prototype".into(),
+        source_digest: hex::encode(digest.finalize()),
         libraries: vec![NativeLibrary {
             name: alias.to_owned(),
             path: path.to_owned(),
