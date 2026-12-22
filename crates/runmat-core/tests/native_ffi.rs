@@ -67,10 +67,26 @@ fn legacy_shared_library_calls_use_the_session_foreign_runtime() {
          record.right = int32(23);\n\
          record_total = calllib('core_fixture', 'fixture_record_sum', record);\n\
          loaded = libisloaded('core_fixture');\n\
-         record_total",
+         loadlibrary('{}', @fixture_prototype, 'alias', 'from_proto');\n\
+         assert(calllib('from_proto','plus_two',int32(19),int32(23))==42);\n\
+         ptr=libpointer('int32Ptr',int32(41));\n\
+         calllib('from_proto','fixture_increment',ptr);\n\
+         assert(ptr.Value==42);\n\
+         unloadlibrary('from_proto');\n\
+         assert(~libisloaded('from_proto'));\n\
+         record_total\n\
+         function [m,s,e,t]=fixture_prototype()\n\
+         s=[]; e=[]; t='';\n\
+         m.name={{'fixture_add','fixture_increment'}};\n\
+         m.calltype={{'cdecl','cdecl'}};\n\
+         m.LHS={{'int32',[]}};\n\
+         m.RHS={{{{'int32','int32'}},{{'int32Ptr'}}}};\n\
+         m.alias={{'plus_two',[]}};\n\
+         end",
         library_path.display(),
         header_path.display(),
         header_path.display(),
+        library_path.display(),
         library_path.display()
     );
     let mut session = RunMatSession::with_options(false, false).unwrap();

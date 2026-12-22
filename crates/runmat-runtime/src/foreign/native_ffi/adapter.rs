@@ -65,6 +65,7 @@ mod call;
 mod child_inventory;
 mod direct_snapshot;
 mod library;
+mod prototype;
 pub(super) use library::PreparedLibraryReadError;
 mod pointer_roles;
 pub(crate) use pointer_roles::declared_pointer_method;

@@ -140,7 +140,8 @@ async fn loadlibrary_builtin(
             "loadlibrary options must be supplied as name-value pairs",
         ));
     }
-    if arguments.len() > 1 {
+    let prototype = arguments.len() > 1 && arguments[1].is_function_handle();
+    if arguments.len() > 1 && !prototype {
         validate_text_argument(&arguments[1], "loadlibrary header")?;
     }
     let mut alias_index = None;
@@ -173,7 +174,12 @@ async fn loadlibrary_builtin(
             }
         }
     }
-    let library = if arguments.len() == 1 || alias_index.is_none() {
+    if prototype && preparation_count != 0 {
+        return Err(invalid_builtin_call(
+            "prototype functions do not accept header options",
+        ));
+    }
+    let library = if arguments.len() == 1 || alias_index.is_none() || prototype {
         Some(text_argument(
             &arguments[0],
             "loadlibrary library name",
@@ -183,6 +189,41 @@ async fn loadlibrary_builtin(
         None
     };
     let runtime = transform_runtime(context.as_ref())?;
+    let resolved_library = if prototype {
+        Some(
+            resolve_prototype_library(library.as_ref().expect("prototype library").as_str())
+                .await?,
+        )
+    } else {
+        None
+    };
+    let prototype_outputs = if prototype {
+        let args = crate::execution::RootedValues::in_context(Vec::new(), runtime)?;
+        let outputs = crate::call::feval::invoke_retained(
+            Some(runtime),
+            arguments[1].clone(),
+            args.into(),
+            4,
+            None,
+        )
+        .await?;
+        let [Value::Struct(_), structures, enums, _] = outputs.value().as_slice() else {
+            return Err(invalid_builtin_call(
+                "prototype must return method information, structures, enumerations and thunk name",
+            ));
+        };
+        if ![structures, enums]
+            .into_iter()
+            .all(crate::builtins::common::validation::value_is_empty)
+        {
+            return Err(invalid_builtin_call(
+                "structure and enum prototypes require a C header",
+            ));
+        }
+        Some(outputs)
+    } else {
+        None
+    };
     let header = if arguments.len() == 1 {
         Some(default_header(
             library.as_ref().expect("default header library"),
@@ -217,7 +258,16 @@ async fn loadlibrary_builtin(
         count,
         runtime,
         |slot, source| match slot {
-            0 => Ok(source[0].clone()),
+            0 => Ok(resolved_library
+                .as_ref()
+                .map(|p| Value::string(p.clone()))
+                .unwrap_or_else(|| source[0].clone())),
+            1 if prototype => Ok(prototype_outputs
+                .as_ref()
+                .expect("prototype outputs")
+                .value()
+                .as_slice()[0]
+                .clone()),
             1 => Ok(header
                 .as_ref()
                 .map(|text| Value::String(runmat_value::StringElement::Text(text.clone())))
@@ -549,6 +599,32 @@ fn validate_output_count(
 
 fn invalid_builtin_call(message: impl Into<String>) -> crate::RuntimeError {
     native_error(&ERROR_INVALID, "native_ffi", message)
+}
+
+async fn resolve_prototype_library(name: &str) -> BuiltinResult<String> {
+    use crate::builtins::common::path_search::{path_is_file, search_directories};
+    let mut path = std::path::PathBuf::from(name);
+    if path.extension().is_none() {
+        path.set_extension(std::env::consts::DLL_EXTENSION);
+    }
+    if path.is_absolute() || path.components().count() > 1 {
+        return Ok(path.to_string_lossy().into_owned());
+    }
+    for directory in search_directories("loadlibrary")
+        .map_err(|error| error.into_runtime_error("loadlibrary"))?
+    {
+        let candidate = directory.join(&path);
+        if path_is_file(&candidate)
+            .await
+            .map_err(|error| error.into_runtime_error("loadlibrary"))?
+        {
+            return candidate
+                .into_os_string()
+                .into_string()
+                .map_err(|_| invalid_builtin_call("library path is not UTF-8"));
+        }
+    }
+    Ok(path.to_string_lossy().into_owned())
 }
 
 fn validate_text_argument(value: &Value, label: &str) -> BuiltinResult<()> {

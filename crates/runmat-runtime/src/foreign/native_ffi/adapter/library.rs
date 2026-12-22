@@ -46,12 +46,29 @@ impl NativeFfiAdapter {
             ));
         }
         let library_path = string_argument(arguments, 0, "load")?;
-        let header_path = string_argument(arguments, 1, "load")?;
+
         let alias = optional_string_argument(arguments, 2, "load")?
             .map(Ok)
             .unwrap_or_else(|| default_alias(&library_path))?;
         let (include_directories, additional_headers) = parse_load_trailer(arguments)?;
         self.validate_available_alias(&alias)?;
+        if let Some(Value::Struct(info)) = arguments.get(1) {
+            if arguments.len() != 3 {
+                return Err(invalid_call(
+                    "prototype functions do not accept header options",
+                ));
+            }
+            let metadata = super::prototype::metadata(info, &alias, &library_path)?;
+            let identity = artifact_identity(&metadata)
+                .map_err(|error| foreign_error_with_source(ForeignErrorKind::LoadFailed, error))?;
+            let notfound = self.insert_library(&alias, &library_path, metadata, identity, true)?;
+            return Ok(LegacyLoadReport {
+                alias,
+                notfound,
+                warnings: String::new(),
+            });
+        }
+        let header_path = string_argument(arguments, 1, "load")?;
         let preparation = HeaderPreparation {
             header: PathBuf::from(header_path),
             library_name: alias.clone(),
