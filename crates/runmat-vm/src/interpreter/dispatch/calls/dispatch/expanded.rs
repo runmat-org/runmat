@@ -278,6 +278,15 @@ pub(super) async fn dispatch(
                 )
                 .and_then(runmat_runtime::call::arguments::adapt_legacy_builtin_result)
                 .and_then(calls::root_sequence)?
+            } else if let Some(result) = runmat_runtime::user_functions::try_path_override(
+                &context.runtime,
+                name,
+                args.values(),
+                out_count,
+            )
+            .await?
+            {
+                result
             } else {
                 crate::call::call_builtin_async_with_outputs(
                     &context.runtime,

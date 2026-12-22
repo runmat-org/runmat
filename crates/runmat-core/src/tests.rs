@@ -12914,6 +12914,16 @@ fn addpath_makes_function_callable_in_same_execution() {
     let functions = temp.path().join("functions");
     std::fs::create_dir_all(&functions).expect("create functions dir");
     std::fs::write(
+        functions.join("input.m"),
+        "function v = input(varargin)\n v=42;\nend\n",
+    )
+    .expect("write prompt replacement");
+    std::fs::write(
+        functions.join("uiputfile.m"),
+        "function [f,p] = uiputfile(varargin)\n f='picked.mat'; p='folder';\nend\n",
+    )
+    .expect("write dialog replacement");
+    std::fs::write(
         functions.join("path_increment.m"),
         "function y = path_increment(x)\n  y = x + 1;\nend\n",
     )
@@ -12946,6 +12956,9 @@ end
     let outcome = execute_text_request(
         &mut session,
         r#"addpath('functions');
+        assert(input('answer')==42);
+        [file,folder]=uiputfile('*.mat');
+        assert(strcmp(file,'picked.mat') && strcmp(folder,'folder'));
         located = which('path_increment');
         y = path_increment(41);
         assert(Counter.next(41) == y && Counter.next(0) == 1);

@@ -317,7 +317,11 @@ pub async fn handle_builtin_statement_call(
     let _access_guard = current_class_context
         .map(|class_name| runmat_runtime::push_class_access_context(Some(class_name)))
         .transpose()?;
-    let sequence =
+    let sequence = if let Some(result) =
+        runmat_runtime::user_functions::try_path_override(runtime, name, &args, 0).await?
+    {
+        result
+    } else {
         match runmat_runtime::dispatcher::try_call_builtin_sequence_for_statement_in_context(
             runtime, name, &args,
         )
@@ -327,7 +331,8 @@ pub async fn handle_builtin_statement_call(
             None => {
                 call_builtins::call_builtin_or_imported(runtime, name, imports, &args, 0).await?
             }
-        };
+        }
+    };
     if let Some(route) = runtime.vm_fusion_host_route() {
         route.retire_builtin_operands(runtime, args)?;
     }
@@ -397,9 +402,26 @@ pub async fn handle_builtin_call_multi(
         .map(|class_name| runmat_runtime::push_class_access_context(Some(class_name)))
         .transpose()?;
 
-    let result =
-        call_builtins::call_builtin_or_imported(runtime, name, imports, &args, requested_outputs)
-            .await;
+    let result = match runmat_runtime::user_functions::try_path_override(
+        runtime,
+        name,
+        &args,
+        requested_outputs,
+    )
+    .await?
+    {
+        Some(result) => Ok(result),
+        None => {
+            call_builtins::call_builtin_or_imported(
+                runtime,
+                name,
+                imports,
+                &args,
+                requested_outputs,
+            )
+            .await
+        }
+    };
     match result {
         Ok(sequence) => match runtime.vm_fusion_host_route() {
             Some(route) => route

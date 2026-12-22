@@ -684,6 +684,78 @@ pub fn resolve_semantic_function_by_name(name: &str) -> Option<usize> {
     resolver(name)
 }
 
+/// A path edit can introduce a source definition after lowering. Keep misses
+/// local to the session and revision. Hits always go through source admission.
+#[derive(Default)]
+pub(crate) struct BuiltinPathMisses {
+    owner: std::sync::Weak<crate::builtins::common::path_state::SearchPath>,
+    revision: u64,
+    names: std::collections::HashSet<String>,
+}
+
+pub async fn try_path_override(
+    runtime: &crate::context::RuntimeContext,
+    name: &str,
+    args: &[Value],
+    outputs: usize,
+) -> crate::BuiltinResult<Option<crate::execution::RootedValueSequence>> {
+    use std::ops::ControlFlow;
+    let Some(path) = runtime.search_path() else {
+        return Ok(None);
+    };
+    let revision = path.generation();
+    if revision == 0
+        || !runtime.session_source_lookup_allowed()
+        || name.contains('.')
+        || !name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        return Ok(None);
+    }
+    let misses = {
+        let call = runtime.state().call.borrow();
+        call.builtin_path_misses.clone()
+    };
+    {
+        let mut cache = misses.borrow_mut();
+        if cache.revision != revision || cache.owner.as_ptr() != Arc::as_ptr(path) {
+            cache.names.clear();
+            cache.owner = Arc::downgrade(path);
+            cache.revision = revision;
+        } else if cache.names.contains(name) {
+            return Ok(None);
+        }
+    }
+    let Some(loader) = runtime.state().call.borrow().dynamic_loader.clone() else {
+        return Ok(None);
+    };
+    let rooted = crate::call::RootedFunctionArguments::ordinary(
+        crate::execution::RootedValues::in_context(args.to_vec(), runtime)?,
+    );
+    match super::await_dynamic_function_load(loader(
+        runtime.clone(),
+        name.to_owned(),
+        rooted,
+        outputs,
+        DynamicFunctionLoadPhase::AfterSemantic,
+        crate::callsite::current_callsite(),
+    ))
+    .await
+    {
+        ControlFlow::Break(result) => result.map(Some),
+        ControlFlow::Continue(_) => {
+            let mut cache = misses.borrow_mut();
+            if cache.revision == revision
+                && cache.owner.as_ptr() == Arc::as_ptr(path)
+                && cache.names.len() < 4096
+            {
+                cache.names.insert(name.to_owned());
+            }
+            Ok(None)
+        }
+    }
+}
+
 pub async fn try_load_and_call_dynamic_function(
     name: String,
     args: crate::call::RootedFunctionArguments,

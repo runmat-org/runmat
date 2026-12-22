@@ -34,6 +34,13 @@ async fn change(value: Value) -> BuiltinResult<Value> {
                 format!("to '{raw}' ({error})"),
             )
         })?;
+    if let Some(runtime) = crate::context::legacy::active() {
+        if let Some(path) = runtime.search_path() {
+            path.refresh_generation().map_err(|_| {
+                runtime_descriptor_error(BUILTIN_NAME, &runmat_builtins::CD_ERROR_INTERNAL)
+            })?;
+        }
+    }
     working_directory::query(BUILTIN_NAME, &runmat_builtins::CD_ERROR_INTERNAL)?;
     Ok(working_directory::value(&previous))
 }
