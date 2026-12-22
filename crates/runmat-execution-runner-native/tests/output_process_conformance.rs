@@ -404,6 +404,7 @@ async fn witness() {
                     current_folder: None,
                     pool: None,
                     num_threads: None,
+                    scheduler: None,
                     job_storage_location: None,
                     task_hooks: Vec::new(),
                 },
@@ -1017,6 +1018,7 @@ async fn submit_explicit_hooks(
             current_folder: None,
             pool: None,
             num_threads: None,
+            scheduler: None,
             job_storage_location: None,
             task_hooks: Vec::new(),
         };

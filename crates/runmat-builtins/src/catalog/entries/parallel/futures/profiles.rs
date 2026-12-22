@@ -275,11 +275,56 @@ const fn member_documentation(name: &'static str) -> BuiltinDocumentation {
     }
 }
 
+fn infer_scheduler(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut result = infer_dynamic(request, entry);
+    if !request.arguments.is_empty() {
+        result
+            .diagnostics
+            .push(crate::catalog::inference::argument_error(
+                "RM-SCHEDULER-ARITY",
+                "The scheduler constructor accepts no inputs",
+                0,
+            ));
+    }
+    result
+}
+macro_rules! scheduler {
+    ($entry:ident,$descriptor:ident,$sigs:ident,$name:literal,$launcher:literal)=>{
+        const $sigs:&[BuiltinSignatureDescriptor]=&[BuiltinSignatureDescriptor{
+            label:concat!("c = ",$name,"()"),inputs:&[],outputs:&[BuiltinParamDescriptor{description:"Cluster handle for independent jobs.",..CLUSTER_INPUT}]
+        }];
+        profile_descriptor!($descriptor,$sigs,BuiltinCompletionPolicy::Public);
+        parallel_entry!($entry,$name,
+            BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_scheduler)),
+            BuiltinDocumentation{
+                description:concat!("Set JobStorageLocation to an absolute shared directory with file locking. Configure ",$launcher," in the supervisor environment with the absolute path to a launcher that schedules its arguments and waits for completion. The arguments are the absolute RunMat executable and its driver mode. Preserve the supplied job environment and mount paths on the worker. For Slurm, the launcher can invoke srun for one task. Use createJob and createTask for independent work."),
+                examples:&[BuiltinExample{id:"cluster",title:"Create a scheduler handle",program:concat!("c = ",$name,"();"),display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:concat!("assert(isa(c,'",$name,"'));")}}],
+                ..documentation($name,"Create a cluster handle for independent jobs on a shared filesystem.")
+            },
+            $descriptor,BuiltinContractMaturity::Incomplete,BuiltinAsyncBehavior::NeverSuspends,BuiltinPurity::Impure,
+            &[EffectKind::EnvironmentRead,EffectKind::MayThrow]
+        );
+    }
+}
+scheduler!(
+    SLURM_ENTRY,
+    SLURM_DESCRIPTOR,
+    SLURM_SIGNATURES,
+    "parallel.cluster.Slurm",
+    "RUNMAT_SLURM_LAUNCHER"
+);
+scheduler!(
+    GENERIC_ENTRY,
+    GENERIC_DESCRIPTOR,
+    GENERIC_SIGNATURES,
+    "parallel.cluster.Generic",
+    "RUNMAT_GENERIC_LAUNCHER"
+);
 const IMPORT_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "profile = parallel.importProfile(filename)",
     inputs: &[BuiltinParamDescriptor {
         name: "filename",
-        description: "Path to a JSON or MAT file containing a local profile.",
+        description: "Path to a JSON or MAT file containing a cluster profile.",
         ..PROFILE_INPUT
     }],
     outputs: &[BuiltinParamDescriptor {
@@ -317,8 +362,8 @@ parallel_entry!(
  "parallel.importProfile",
  BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_import)),
  BuiltinDocumentation{
- description:"Supply a JSON object or a MAT file containing one scalar struct. Set Name and Type (local or Processes). Optional fields are NumWorkers, NumThreads, PreferredPoolNumWorkers and JobStorageLocation. A duplicate gets a numbered suffix. Scheduler plugins and MLSETTINGS archives are unsupported.",
- ..documentation("parallel.importProfile","Save one local cluster profile without changing the default.")
+ description:"Supply a JSON object or a MAT file containing one scalar struct. Set Name and Type (local, Processes, Slurm or Generic). Set JobStorageLocation to an absolute shared path for scheduler profiles. Optional fields are NumWorkers, NumThreads and PreferredPoolNumWorkers. A duplicate gets a numbered suffix. MLSETTINGS archives are unsupported.",
+ ..documentation("parallel.importProfile","Save one cluster profile without changing the default.")
  },
  IMPORT_DESCRIPTOR,
  BuiltinContractMaturity::Incomplete,

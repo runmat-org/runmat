@@ -2322,6 +2322,10 @@ fn independent_jobs_create_submit_wait_and_fetch() {
     fs::write(
         &script,
         r#"
+slurm = parallel.cluster.Slurm();
+generic = parallel.cluster.Generic();
+assert(isa(slurm,'parallel.cluster.Slurm') && isa(generic,'parallel.cluster.Generic'));
+assert(strcmp(slurm.Type,'Slurm') && strcmp(generic.Type,'Generic'));
 c = parcluster;
 job = createJob(c);
 assert(strcmp(job.State, 'pending') && strcmp(job.Type, 'independent'));

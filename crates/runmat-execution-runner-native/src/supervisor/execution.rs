@@ -118,7 +118,14 @@ impl LocalSupervisor {
                         || store
                             .driver_marker(record.handle.id, Some(attempt.request.id))?
                             .is_some()
+                        // A synchronous launcher can be waiting for an allocation.
+                        // Only extend the startup grace before a worker takes its
+                        // lease. Cancellation still fences a late worker.
                         || record.state != LocalJobState::Queued
+                            && !(attempt.request.task.controls.scheduler.is_some()
+                                && record.state==LocalJobState::Running
+                                && record.driver_process_id.is_some_and(runmat_process_host::is_process_alive)
+                                && scheduler.driver.task_record(attempt.request.task_id)?.cancellation.is_none())
                             && unix_millis().saturating_sub(record.updated_unix_millis)
                                 >= super::service::STARTING_RECOVERY_GRACE_MILLIS
                     {

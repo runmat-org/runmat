@@ -1525,6 +1525,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             current_folder: None,
             pool: None,
             num_threads: None,
+            scheduler: None,
             job_storage_location: None,
             task_hooks: Vec::new(),
         })
@@ -1715,6 +1716,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
         let submitted = self.store_bridge(store.as_deref())?.submit(
             runmat_execution_artifact::ProgramExecutionRequest {
                 controls: runmat_execution::ProgramInvocationControls {
+                    scheduler: options.scheduler,
                     num_threads: options.num_threads,
                 },
                 schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

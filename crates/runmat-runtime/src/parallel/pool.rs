@@ -136,6 +136,13 @@ fn cluster_pool_request(
     let invalid = |message: String| {
         crate::runtime_error::semantic_error(IDENT_PARPOOL_INVALID_INPUT, message)
     };
+    if crate::parallel::cluster::class::session_cluster(context, cluster)
+        .is_some_and(|(_, s)| s.scheduler.is_some())
+    {
+        return Err(invalid(
+            "scheduler clusters require independent jobs".into(),
+        ));
+    }
     let (Some(preferred), Some(workers)) = (
         crate::parallel::cluster::class::preferred_pool_size(context, cluster),
         crate::parallel::cluster::class::cluster_num_workers(context, cluster),

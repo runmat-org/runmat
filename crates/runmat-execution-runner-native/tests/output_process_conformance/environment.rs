@@ -41,6 +41,7 @@ pub(super) async fn produce() {
                 current_folder: None,
                 pool: None,
                 num_threads: None,
+                scheduler: None,
                 job_storage_location: None,
                 task_hooks: Vec::new(),
             },

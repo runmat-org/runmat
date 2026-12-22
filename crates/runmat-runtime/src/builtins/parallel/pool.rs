@@ -64,6 +64,43 @@ async fn parcluster_builtin(
     crate::parallel::cluster::select(&active_context("parcluster")?, arguments.view()).await
 }
 
+fn scheduler_cluster(
+    name: &'static str,
+    kind: runmat_execution::BatchScheduler,
+) -> crate::BuiltinResult<Value> {
+    let runtime = active_context(name)?;
+    crate::parallel::cluster::require_local_jobs(&runtime)?;
+    let settings = crate::parallel::cluster::profiles::ProfileSettings {
+        scheduler: Some(kind),
+        ..Default::default()
+    };
+    crate::parallel::cluster::class::create(&runtime, settings.cluster_type(), &settings)
+}
+
+#[runtime_builtin(
+    name = "parallel.cluster.Generic",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn generic_cluster_builtin() -> crate::BuiltinResult<Value> {
+    scheduler_cluster(
+        "parallel.cluster.Generic",
+        runmat_execution::BatchScheduler::Generic,
+    )
+}
+
+#[runtime_builtin(
+    name = "parallel.cluster.Slurm",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn slurm_cluster_builtin() -> crate::BuiltinResult<Value> {
+    scheduler_cluster(
+        "parallel.cluster.Slurm",
+        runmat_execution::BatchScheduler::Slurm,
+    )
+}
+
 /// The save calls return no output; `x = saveProfile(c)` is an error.
 fn no_outputs(builtin: &str) -> crate::BuiltinResult<Value> {
     if crate::output_count::current_output_count().is_some_and(|count| count > 0) {

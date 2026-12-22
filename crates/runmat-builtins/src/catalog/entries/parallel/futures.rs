@@ -354,6 +354,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &jobs::BATCH_CATALOG_ENTRY,
     &jobs::PARCLUSTER_CATALOG_ENTRY,
     &profiles::PARALLEL_DEFAULT_PROFILE_CATALOG_ENTRY,
+    &profiles::SLURM_ENTRY,
+    &profiles::GENERIC_ENTRY,
     &profiles::PARALLEL_IMPORT_PROFILE_CATALOG_ENTRY,
     &profiles::PARALLEL_LIST_PROFILES_CATALOG_ENTRY,
     &profiles::SAVE_PROFILE_CATALOG_ENTRY,

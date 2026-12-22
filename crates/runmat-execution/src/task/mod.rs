@@ -118,11 +118,20 @@ pub struct TaskRequest {
     pub controls: ProgramInvocationControls,
 }
 
+/// The supervisor chooses the executable. Profiles carry no shell commands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub enum BatchScheduler {
+    Slurm,
+    Generic,
+}
+
 /// Session controls a worker applies before it runs one portable invocation.
 /// They travel with the task, never with the shared compiled artifact.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgramInvocationControls {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduler: Option<BatchScheduler>,
     /// Computational threads the worker session starts with (MATLAB cluster
     /// `NumThreads`). `None` keeps the worker's automatic selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,7 +140,7 @@ pub struct ProgramInvocationControls {
 
 impl ProgramInvocationControls {
     pub const fn is_empty(&self) -> bool {
-        self.num_threads.is_none()
+        self.num_threads.is_none() && self.scheduler.is_none()
     }
 
     pub fn validate(&self) -> Result<(), crate::ContractError> {

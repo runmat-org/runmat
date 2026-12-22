@@ -723,6 +723,7 @@ async fn submit_original_graph(
     // The high-level caller supplies capacity and additional worker constraints.
     // Derive decoder requirements from the materialized program before the
     // supervisor admits this original task; do not change any capacity grant.
+    validate_scheduler(&options)?;
     let mut resources = options.resources;
     resources
         .required_capabilities
@@ -731,7 +732,10 @@ async fn submit_original_graph(
         )?);
     let task = runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls {
+                scheduler: options.scheduler,
+                ..Default::default()
+            },
             id: runmat_execution::TaskId::derive(&[
                 context.scope_id.bytes(),
                 program.artifact.id.0.bytes(),
@@ -797,6 +801,7 @@ async fn submit_original(
             ]),
         )
         .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?;
+    validate_scheduler(&options)?;
     let task = runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
             controls: program.controls,
@@ -832,4 +837,26 @@ async fn submit_original(
             options.retention_millis,
         ))
         .await
+}
+
+fn validate_scheduler(
+    options: &runmat_runtime::execution::DurableJobOptions,
+) -> crate::NativeExecutionResult<()> {
+    if let Some(scheduler) = options.scheduler {
+        if !options
+            .job_storage_location
+            .as_ref()
+            .is_some_and(|dir| dir.is_absolute())
+        {
+            return Err(crate::NativeExecutionError::Configuration(format!(
+                "{scheduler:?} requires an absolute shared JobStorageLocation"
+            )));
+        }
+        if options.pool.is_some() {
+            return Err(crate::NativeExecutionError::Configuration(
+                "scheduled tasks require independent jobs".into(),
+            ));
+        }
+    }
+    Ok(())
 }

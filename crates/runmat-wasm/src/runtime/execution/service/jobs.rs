@@ -29,6 +29,7 @@ impl BrowserExecutionService {
             current_folder: None,
             pool: None,
             num_threads: None,
+            scheduler: None,
             job_storage_location: None,
             task_hooks: Vec::new(),
         }
@@ -42,6 +43,11 @@ impl BrowserExecutionService {
     ) -> Result<JobHandle, ExecutionServiceError> {
         if let runmat_types::SpawnSafetyFact::NotSpawnSafe { reason } = call.spawn_safety {
             return Err(ExecutionServiceError::SpawnUnsafe(reason));
+        }
+        if options.scheduler.is_some() {
+            return Err(ExecutionServiceError::Failed(
+                "scheduler jobs require the native supervisor".into(),
+            ));
         }
         if options.current_folder.is_some() || options.pool.is_some() {
             return Err(runmat_runtime::runtime_error::semantic_error(

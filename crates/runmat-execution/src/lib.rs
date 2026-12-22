@@ -81,10 +81,10 @@ pub use placement::{
 pub use runmat_types::ProgramFunctionId;
 pub use state::{CancellationReason, PoolState};
 pub use task::{
-    OwnedBuiltinBinding, OwnedBuiltinDenseOutputContract, OwnedBuiltinResponseContract,
-    OwnedBuiltinWorkRequest, OwnedBuiltinWorkResponse, ParallelChunk, ParallelRandomStream,
-    ParallelRandomnessContext, ParallelTaskContext, ParallelTaskGraph, ProgramCallFrame,
-    ProgramCallable, ProgramDetachedDiagnosticSource, ProgramExecutionAssignment,
+    BatchScheduler, OwnedBuiltinBinding, OwnedBuiltinDenseOutputContract,
+    OwnedBuiltinResponseContract, OwnedBuiltinWorkRequest, OwnedBuiltinWorkResponse, ParallelChunk,
+    ParallelRandomStream, ParallelRandomnessContext, ParallelTaskContext, ParallelTaskGraph,
+    ProgramCallFrame, ProgramCallable, ProgramDetachedDiagnosticSource, ProgramExecutionAssignment,
     ProgramInvocationContext, ProgramInvocationControls, ProgramRuntimeFailure, ProgramSourceSpan,
     RetryPolicy, SearchPathTaskHook, TaskExecutableIdentity, MAX_SEARCH_PATH_TASK_HOOK_BYTES,
     OWNED_BUILTIN_FAILURE_WIRE_BYTES, OWNED_BUILTIN_MAX_RESPONSE_WIRE_BYTES,

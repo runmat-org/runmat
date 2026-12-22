@@ -17,6 +17,51 @@ pub(super) const STARTING_RECOVERY_GRACE_MILLIS: u64 = 10_000;
 
 use super::LocalSupervisorConfig;
 
+/// A scheduler launcher is an explicit host configuration, never a file
+/// named in an imported profile. It receives the RunMat executable and
+/// driver argument separately and must wait for the scheduled command.
+/// Both nodes need the same paths and shared storage with file locking.
+fn route_driver(
+    command: &mut HostCommand,
+    scheduler: runmat_execution::BatchScheduler,
+) -> NativeExecutionResult<()> {
+    let key = match scheduler {
+        runmat_execution::BatchScheduler::Slurm => "RUNMAT_SLURM_LAUNCHER",
+        runmat_execution::BatchScheduler::Generic => "RUNMAT_GENERIC_LAUNCHER",
+    };
+    let launcher = std::env::var_os(key)
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file())
+        .ok_or_else(|| {
+            NativeExecutionError::Configuration(format!(
+                "set {key} to an absolute path to a synchronous scheduler launcher"
+            ))
+        })?;
+    let executable = command
+        .executable
+        .to_str()
+        .filter(|_| command.executable.is_absolute())
+        .ok_or_else(|| {
+            NativeExecutionError::Configuration(
+                "scheduled workers require an absolute UTF-8 executable path".into(),
+            )
+        })?;
+    command.arguments.insert(0, executable.to_owned());
+    command.executable = launcher;
+    // Never forward the interactive environment or its cloud credentials.
+    command.environment_policy = EnvironmentPolicy::Clear;
+    command.environment.remove("RUNMAT_ORG_ID");
+    for key in ["HOME", "PATH", "LANG", "LD_LIBRARY_PATH", "USER"] {
+        if let Ok(value) = std::env::var(key) {
+            command.environment.insert(key.into(), value);
+        }
+    }
+    command
+        .environment
+        .insert("RUNMAT_RUNTIME__TELEMETRY__ENABLED".into(), "false".into());
+    Ok(())
+}
+
 pub struct LocalSupervisor {
     // This guard outlives all service-owned reconciliation and connection futures.
     _authority: runmat_filesystem::ExclusiveFileLock,
@@ -494,10 +539,22 @@ impl LocalSupervisor {
         };
         command.max_stderr_bytes = self.config.execution.max_stderr_bytes;
         let launched = async {
+            let scheduler = assignment
+                .as_ref()
+                .and_then(|a| a.request.task.controls.scheduler);
+            if let Some(kind) = scheduler {
+                route_driver(&mut command, kind)?;
+            }
             #[cfg(target_os = "linux")]
             if record.workload_kind == super::LocalJobWorkloadKind::Graph {
                 let original = store.validated_request(record.handle.id)?;
                 if let Some(retained) = &original.graph_shared_roots {
+                    if scheduler.is_some() {
+                        return Err(NativeExecutionError::Configuration(
+                            "local directory descriptors cannot be transferred through a scheduler"
+                                .into(),
+                        ));
+                    }
                     let attempt = assignment.as_ref().ok_or_else(|| {
                         NativeExecutionError::Protocol(
                             "shared directories lack the original Graph assignment".into(),

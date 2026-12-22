@@ -13,6 +13,12 @@ use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeMethod, Runt
 use crate::context::RuntimeContext;
 use crate::BuiltinResult;
 
+use runmat_execution::BatchScheduler;
+const SLURM: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("parallel.cluster.Slurm");
+const GENERIC: runmat_types::StaticClassIdentity = super::REMOTE_CLUSTER_CLASS;
+static REGISTERED_SLURM: ClassRegistration = ClassRegistration::new(SLURM);
+static REGISTERED_GENERIC: ClassRegistration = ClassRegistration::new(GENERIC);
 static REGISTERED: ClassRegistration = ClassRegistration::new(CLUSTER_CLASS);
 
 /// Backing field of the `NumWorkers` dependent property.
@@ -82,8 +88,13 @@ pub(super) fn method(name: MethodName, binding: &'static str) -> RuntimeMethod {
     }
 }
 
-fn ensure_class() {
-    REGISTERED.ensure(|| {
+fn ensure_class(scheduler: Option<BatchScheduler>) -> runmat_types::StaticClassIdentity {
+    let (class, registration) = match scheduler {
+        None => (CLUSTER_CLASS, &REGISTERED),
+        Some(BatchScheduler::Slurm) => (SLURM, &REGISTERED_SLURM),
+        Some(BatchScheduler::Generic) => (GENERIC, &REGISTERED_GENERIC),
+    };
+    registration.ensure(|| {
         let mut properties = HashMap::new();
         for name in READ_ONLY {
             properties.insert(
@@ -147,10 +158,10 @@ fn ensure_class() {
             methods.insert(setter.clone(), method(setter, binding));
         }
         crate::class_registry::register_builtin_class(
-            CLUSTER_CLASS,
+            class,
             RuntimeClass {
                 display: None,
-                name: CLUSTER_CLASS.into(),
+                name: class.into(),
                 parent: Some(runmat_types::standard::HANDLE.into()),
                 methods,
                 properties,
@@ -158,15 +169,16 @@ fn ensure_class() {
             },
         );
     });
+    class
 }
 
-/// A new local cluster handle for `profile` with its saved settings applied.
+/// A new cluster handle for `profile` with its saved settings applied.
 pub(crate) fn create(
     runtime: &RuntimeContext,
     profile: &str,
     settings: &ProfileSettings,
 ) -> BuiltinResult<Value> {
-    ensure_class();
+    let class = ensure_class(settings.scheduler);
     let capacity = runtime.execution().local_cluster_capacity();
     let scope = runtime.execution().scope_id().to_string();
     let empty = Value::Tensor(
@@ -175,7 +187,7 @@ pub(crate) fn create(
     );
     let mut fields: Vec<(&str, Value)> = vec![
         ("Profile", Value::from(profile)),
-        ("Type", Value::from("local")),
+        ("Type", Value::from(settings.cluster_type())),
         ("Modified", Value::Bool(false)),
         ("Host", Value::from(super::host_name().as_str())),
         (
@@ -229,7 +241,7 @@ pub(crate) fn create(
     }
     let object = crate::execution::object::construct_object_from_borrowed_fields(
         Some(runtime),
-        CLUSTER_CLASS.display_name(),
+        class.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
     )?;
     object.with_owned(|object| {
@@ -240,7 +252,7 @@ pub(crate) fn create(
             )
         })?;
         let handle = Value::HandleObject(HandleRef {
-            class_name: CLUSTER_CLASS.into(),
+            class_name: class.into(),
             target: target.handle(),
             valid: true,
         });
@@ -259,11 +271,14 @@ fn live_object(value: &Value) -> Option<(HandleRef, runmat_value::ObjectInstance
     let Value::HandleObject(handle) = value else {
         return None;
     };
-    if !handle.class_name.is(CLUSTER_CLASS) || !handle.valid || !crate::is_handle_valid(handle) {
+    let class = [CLUSTER_CLASS, SLURM, GENERIC]
+        .into_iter()
+        .find(|&class| handle.class_name.is(class))?;
+    if !handle.valid || !crate::is_handle_valid(handle) {
         return None;
     }
     runmat_gc::gc_with_value(&handle.target, |target| match target {
-        Value::Object(object) if object.is_class(CLUSTER_CLASS) => Some(object.clone()),
+        Value::Object(object) if object.is_class(class) => Some(object.clone()),
         _ => None,
     })
     .ok()
@@ -294,6 +309,13 @@ pub(crate) fn session_cluster(
     };
     let explicit = |flag: &str| object.property(flag) == Some(&Value::Bool(true));
     let settings = ProfileSettings {
+        scheduler: if object.is_class(SLURM) {
+            Some(BatchScheduler::Slurm)
+        } else if object.is_class(GENERIC) {
+            Some(BatchScheduler::Generic)
+        } else {
+            None
+        },
         num_workers: count(NUM_WORKERS),
         num_threads: count("NumThreads").filter(|_| explicit(NUM_THREADS_SET)),
         preferred_pool_num_workers: count("PreferredPoolNumWorkers")

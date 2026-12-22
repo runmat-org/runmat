@@ -6,6 +6,7 @@
 //! same persistent store `getpref`/`setpref` use, under one reserved group
 //! that `getpref()` does not list. Hosts without a preference service
 //! report the service's capability error.
+use runmat_execution::BatchScheduler;
 use runmat_value::{CellArray, StructValue, Value};
 
 use crate::context::RuntimeContext;
@@ -23,6 +24,7 @@ pub const PROCESSES: &str = "Processes";
 /// host's default for that property.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProfileSettings {
+    pub scheduler: Option<BatchScheduler>,
     pub num_workers: Option<u32>,
     /// Computational threads each job worker starts with.
     pub num_threads: Option<u32>,
@@ -43,11 +45,19 @@ fn positive_integer(value: Option<&Value>) -> Result<Option<u32>, ()> {
 }
 
 impl ProfileSettings {
+    pub(crate) fn cluster_type(&self) -> &'static str {
+        match self.scheduler {
+            None => "local",
+            Some(BatchScheduler::Slurm) => "Slurm",
+            Some(BatchScheduler::Generic) => "Generic",
+        }
+    }
     fn to_value(&self) -> Value {
         let count =
             |name: &str, n: Option<u32>| n.map(|n| (name.to_string(), Value::Num(f64::from(n))));
         Value::Struct(StructValue::from_fields_unbounded(
             [
+                Some(("Type".to_owned(), Value::from(self.cluster_type()))),
                 count("NumWorkers", self.num_workers),
                 count("NumThreads", self.num_threads),
                 count("PreferredPoolNumWorkers", self.preferred_pool_num_workers),
@@ -68,7 +78,21 @@ impl ProfileSettings {
             None => None,
             Some(value) => Some(String::try_from(value).ok()?),
         };
+        let scheduler = match fields
+            .fields
+            .get("Type")
+            .map(String::try_from)
+            .transpose()
+            .ok()?
+            .as_deref()
+        {
+            None | Some("local" | "Processes" | "parallel.cluster.Local") => None,
+            Some("Slurm" | "parallel.cluster.Slurm") => Some(BatchScheduler::Slurm),
+            Some("Generic" | "parallel.cluster.Generic") => Some(BatchScheduler::Generic),
+            _ => return None,
+        };
         Some(Self {
+            scheduler,
             num_workers: positive_integer(fields.fields.get("NumWorkers")).ok()?,
             num_threads: positive_integer(fields.fields.get("NumThreads")).ok()?,
             preferred_pool_num_workers: positive_integer(
@@ -81,6 +105,7 @@ impl ProfileSettings {
 
     /// Apply the cluster's job settings to a job it submits.
     pub fn apply_to_job_options(&self, options: &mut crate::execution::DurableJobOptions) {
+        options.scheduler = self.scheduler;
         options.num_threads = self.num_threads;
         options.job_storage_location = self
             .job_storage_location
@@ -250,6 +275,11 @@ pub async fn save(
     settings: ProfileSettings,
 ) -> BuiltinResult<()> {
     let (_, mut profiles) = read(runtime, builtin).await?;
+    if settings.scheduler.is_some() && builtin_name(name).is_some() {
+        return Err(invalid_import(
+            "cannot replace the built-in local cluster with a scheduler",
+        ));
+    }
     let key = builtin_name(name).unwrap_or(name).to_owned();
     match profiles.iter_mut().find(|(saved, _)| *saved == key) {
         Some((_, existing)) => *existing = settings,
@@ -271,9 +301,9 @@ fn invalid_import(reason: &str) -> RuntimeError {
     )
 }
 
-/// Only accept explicit local settings. A plugin profile must never silently
+/// Only accept explicit cluster settings. A plugin profile must never silently
 /// turn into a local job because its scheduler type was ignored.
-fn parse_local(fields: &StructValue) -> BuiltinResult<(String, ProfileSettings)> {
+fn parse_profile(fields: &StructValue) -> BuiltinResult<(String, ProfileSettings)> {
     let mut props = Vec::new();
     let mut name = None;
     let mut kind = None;
@@ -297,12 +327,13 @@ fn parse_local(fields: &StructValue) -> BuiltinResult<(String, ProfileSettings)>
             !s.trim().is_empty() && !s.starts_with("remote:") && !s.chars().any(char::is_control)
         })
         .ok_or_else(|| invalid_import("expected a nonempty profile name"))?;
-    if !kind
-        .as_deref()
-        .is_some_and(|k| builtin_name(k).is_some() || k == "parallel.cluster.Local")
-    {
-        return Err(invalid_import("expected an explicit local cluster type"));
-    }
+    let kind = kind.ok_or_else(|| invalid_import("expected an explicit cluster type"))?;
+    let kind = if builtin_name(&kind).is_some() {
+        "local"
+    } else {
+        kind.as_str()
+    };
+    props.push(("Type".to_owned(), Value::from(kind)));
     let settings =
         ProfileSettings::from_value(&Value::Struct(StructValue::from_fields_unbounded(props)))
             .ok_or_else(|| invalid_import("invalid cluster settings"))?;
@@ -312,6 +343,11 @@ fn parse_local(fields: &StructValue) -> BuiltinResult<(String, ProfileSettings)>
         .is_some_and(|s| !std::path::Path::new(s).is_absolute() || s.contains(char::from(0)))
     {
         return Err(invalid_import("job storage must be an absolute path"));
+    }
+    if settings.scheduler.is_some() && settings.job_storage_location.is_none() {
+        return Err(invalid_import(
+            "scheduler profiles require a shared JobStorageLocation",
+        ));
     }
     Ok((name, settings))
 }
@@ -334,7 +370,7 @@ async fn read_profile(
             // selectors instead of keeping the last Type in the file.
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "PascalCase", deny_unknown_fields)]
-            struct LocalProfile {
+            struct ImportedProfile {
                 #[serde(alias = "Profile")]
                 name: String,
                 #[serde(rename = "Type", alias = "ClusterType")]
@@ -344,8 +380,8 @@ async fn read_profile(
                 preferred_pool_num_workers: Option<u32>,
                 job_storage_location: Option<String>,
             }
-            let p: LocalProfile = serde_json::from_slice(&data)
-                .map_err(|_| invalid_import("expected a JSON local profile object"))?;
+            let p: ImportedProfile = serde_json::from_slice(&data)
+                .map_err(|_| invalid_import("expected a JSON cluster profile object"))?;
             let mut fields = vec![
                 ("Name".to_owned(), Value::from(p.name.as_str())),
                 ("Type".to_owned(), Value::from(p.kind.as_str())),
@@ -362,7 +398,7 @@ async fn read_profile(
             if let Some(path) = p.job_storage_location {
                 fields.push(("JobStorageLocation".to_owned(), Value::from(path.as_str())));
             }
-            parse_local(&StructValue::from_fields_unbounded(fields))
+            parse_profile(&StructValue::from_fields_unbounded(fields))
         }
         Some("mat") => {
             let data = crate::builtins::io::mat::load::read_mat_file_for_builtin(
@@ -374,7 +410,7 @@ async fn read_profile(
             let [(_, Value::Struct(fields))] = data.value().0.as_slice() else {
                 return Err(invalid_import("expected one profile struct"));
             };
-            parse_local(fields)
+            parse_profile(fields)
         }
         _ => Err(invalid_import("expected a JSON or MAT profile file")),
     }

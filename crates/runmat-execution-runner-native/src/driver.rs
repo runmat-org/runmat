@@ -532,6 +532,7 @@ impl LocalDriver {
             crate::process_output::RawOutputBudget::local_scratch_bytes(1024 * 1024, console)?;
         let request = TaskRequest {
             controls: runmat_execution::ProgramInvocationControls {
+                scheduler: None,
                 num_threads: self.pool_num_threads(),
             },
             id: task_id,

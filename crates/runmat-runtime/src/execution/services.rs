@@ -189,6 +189,8 @@ pub struct LocalClusterCapacity {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DurableJobOptions {
+    /// Explicit external launcher for independent jobs in a shared job store.
+    pub scheduler: Option<runmat_execution::BatchScheduler>,
     pub idempotency_key: Option<String>,
     pub retention_millis: u64,
     pub resources: ResourceRequest,
