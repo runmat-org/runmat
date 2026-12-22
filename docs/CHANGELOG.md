@@ -2,6 +2,63 @@
 
 _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
 
+## v0.7.7 - December 2026
+
+### Simulation
+
+#### Fixed
+
+* When you run a study from a cloud project on your computer, RunMat now publishes the results to the project. In 0.7.6, the solve finished but publication failed with "workspace publication journal is reserved".
+
+## v0.7.6 - December 2026
+
+### Simulation
+
+#### Changed
+
+* Desktop now bases a study's memory budget on installed memory. If the study fits that budget but other programs leave too little memory free, Desktop warns that the run may slow down and lets it proceed. If the estimate exceeds the budget, Desktop stops before meshing and suggests a coarser mesh or a run in the cloud.
+* A steady flow study can now converge when fluid flows back through part of a pressure outlet. The solver treats the specified pressure as total pressure where fluid enters and static pressure where it leaves. The run log shows convergence at each step, how many outlet faces have backflow and what share of the outlet flux flows back.
+
+#### Fixed
+
+* In nearly stagnant cells, such as those at the closed end of a manifold, the steady flow solver now checks mass balance against the cell's share of the inlet flow by volume. Round-off in a tiny local flow could previously keep the study from converging.
+
+### Meshing
+
+#### Fixed
+
+* `cells_across_gap` now counts only gaps through material, such as the thickness of a tube wall. An empty slot or the space between parts no longer triggers extra refinement. In a row of pins or fins, the mesher skips pairs separated by another edge.
+* The mesher now checks the angles between a tetrahedron's faces in physical space. This catches nearly flat elements that could pass the shape check in a mesh stretched along one direction and cause a flow solve to diverge.
+
+### MCAD
+
+#### Added
+
+* Set `basic = true` on a drawing dimension to put a box around its value. A basic dimension gives the theoretically exact value that locates a tolerance zone.
+
+#### Fixed
+
+* You can select edges in a section view to dimension them. **Smart dimension** on a single straight edge now shows its length on the sheet. An angular dimension draws its arc through the point you picked.
+* In perspective view, zooming in could make a click select a face behind the visible one. A click now selects the visible face.
+* Motion plots track the center of the box around a subassembly's parts. A hinged subassembly with its origin on the hinge axis could show zero speed as it swung.
+* **Auto-explode** now moves components whose connectors use axis-angle or Euler rotations.
+
+### ECAD
+
+#### Fixed
+
+* KiCad imports keep symbol pin names when each name is unique and doesn't match another pin's number. This fixes LEDs drawn backwards in the schematic. Connections still use pin numbers.
+
+### Licensing
+
+#### Changed
+
+* The [Free Use Grant](https://github.com/runmat-org/runmat/blob/v0.7.6/FREE-USE.md) now lists CAD models among the things you can build and share and includes them in the definition of a competing offering. It no longer has separate terms for simulation.
+
+### Documentation
+
+* The fluid and meshing guides describe k–ω SST turbulence, graded wall layers and a limit on face non-orthogonality. All three are marked as planned.
+
 ## v0.7.5 - December 2026
 
 ### Products and documentation
