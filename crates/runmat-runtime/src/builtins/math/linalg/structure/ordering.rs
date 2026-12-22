@@ -43,7 +43,7 @@ fn minimum_degree(cols: Vec<Vec<usize>>, opts: Option<&Value>) -> BuiltinResult<
         };
         for (key, value) in &s.fields {
             let x = scalar("amd", value)?;
-            match key.as_str() {
+            match key {
                 "dense" if x >= 0. => control.dense = x,
                 "aggressive" => control.aggressive = x != 0.,
                 _ => {

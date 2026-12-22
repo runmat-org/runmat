@@ -135,8 +135,8 @@ fn profile_name(builtin: &str, value: &Value) -> crate::BuiltinResult<String> {
     builtin_path = "crate::builtins::parallel::pool"
 )]
 async fn import_profile_builtin(
-    path: Value,
     requested_outputs: Option<usize>,
+    path: Value,
 ) -> crate::BuiltinResult<Value> {
     if requested_outputs.is_some_and(|count| count > 1) {
         return Err(crate::runtime_error::semantic_error(
