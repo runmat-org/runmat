@@ -34,6 +34,12 @@ fn log_preserves_rank_zero_scalar_and_rank_one_positive_real_geometry() {
 
 #[test]
 fn scalar_complex_single_and_invalid_inputs_preserve_contract() {
+    use super::super::super::reallog::reallog_builtin;
+    for x in [Value::Num(-1.), Value::Complex(1., 1.), Value::Bool(true)] {
+        assert!(block_on(reallog_builtin(None, x)).is_err());
+    }
+    let zero = block_on(reallog_builtin(None, Value::Num(0.))).unwrap();
+    assert_eq!(zero.value(), &Value::Num(f64::NEG_INFINITY));
     assert_eq!(LOG_DESCRIPTOR.signatures[0].label, "Y = log(X)");
     let Value::Complex(real, imag) = call(Value::Num(-1.0)).expect("negative log") else {
         panic!("expected complex")

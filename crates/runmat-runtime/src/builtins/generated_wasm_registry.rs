@@ -5928,6 +5928,9 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	log2	some	default	crate::builtins::math::elementwise::logarithms::log2
     crate :: builtins :: math :: elementwise :: logarithms :: log2 ::
 __runmat_wasm_register_builtin_log2_builtin();
+    // @runmat-wasm-registration-v2	builtin	reallog	some	default	crate::builtins::math::elementwise::logarithms::reallog
+    crate :: builtins :: math :: elementwise :: logarithms :: reallog ::
+__runmat_wasm_register_builtin_reallog_builtin();
     // @runmat-wasm-registration-v2	builtin	abs	some	default	crate::builtins::math::elementwise::magnitude_phase_sign::abs
     crate :: builtins :: math :: elementwise :: magnitude_phase_sign :: abs ::
 __runmat_wasm_register_builtin_abs_builtin();
