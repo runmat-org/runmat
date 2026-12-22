@@ -181,6 +181,10 @@ pub fn run(files:&dyn ModuleFiles,path:&str,set:&[(String,String)])->Result<(MVa
     for (name,_) in set{
         if !seen.insert(name){return Err(format!("duplicate input {name}"))}
     }
+    if path.ends_with(".circuit"){
+        let design=circuit::exports(files,path,&text,set)?.pop().ok_or_else(||format!("missing circuit {path}"))?.value?;
+        return Ok((design,text))
+    }
     let changed=match Dialect::for_path(path){
         Some(Dialect::Part)=>{
             let scope=scope(files,path,&text);

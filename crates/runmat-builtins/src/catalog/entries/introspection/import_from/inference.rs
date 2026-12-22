@@ -20,6 +20,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     if request.arguments.len()==1{
         let path=request.literals.literal_string_at(0).unwrap_or_default();
         let class=match path.rsplit('.').next(){
+            Some("circuit")=>Some("design.Circuit"),
             Some("part")=>Some("design.Part"),
             Some("assembly")=>Some("design.Assembly"),
             _=>None

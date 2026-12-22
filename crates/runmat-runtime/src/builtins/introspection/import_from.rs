@@ -101,6 +101,7 @@ fn to_value(value: &MValue) -> Value {
     match value {
         MValue::Object(class,fields)=>Value::Object(object_builder(class,fields).finish()),
         MValue::Pending(_)=>Value::Tensor(Tensor::zeros2(0,0)),
+        MValue::Bool(v)=>Value::Bool(*v),
         MValue::Number(n) => Value::Num(*n),
         MValue::Text(t) => Value::string(t.clone()),
         MValue::Matrix(rows, cols, data) => Tensor::new(data.clone(), vec![*rows, *cols])
@@ -173,7 +174,7 @@ pub async fn design_run_builtin(args:crate::call::BuiltinArguments)->crate::Buil
     let view=args.view();
     let mut args=view.iter();
     let Some(Value::Object(design))=args.next() else{return Err(import_error("design_run expects an imported design"))};
-    if !matches!(design.class_name().display_name(),"design.Part"|"design.Assembly"){return Err(import_error("expected an imported design"))}
+    if !matches!(design.class_name().display_name(),"design.Part"|"design.Assembly"|"design.Circuit"){return Err(import_error("expected an imported design"))}
     let path=text_argument(design.property("path").ok_or_else(||import_error("missing design path"))?)?;
     let mut set=Vec::new();
     while let Some(name)=args.next(){

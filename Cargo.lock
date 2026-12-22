@@ -8994,6 +8994,7 @@ name = "runmat-cad"
 version = "0.7.7"
 dependencies = [
  "hex",
+ "runmat-circuit",
  "runmat-constraint",
  "runmat-design-commands",
  "runmat-geometry-kernel",

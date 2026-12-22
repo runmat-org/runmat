@@ -17,6 +17,7 @@ categories = ["science", "graphics", "parser-implementations"]
 # kernel trait is the kernel-neutral runmat-geometry-kernel contract,
 # so K1, A1, the `.fea` unit registry and the value phase plug in through adapters.
 [dependencies]
+runmat-circuit = { path = "../runmat-circuit", version = "=0.7.7" }
 # The shared design grammar: lossless tree, document engine, edits (the syntax front ends).
 runmat-language = { workspace = true }
 runmat-types = { workspace = true }

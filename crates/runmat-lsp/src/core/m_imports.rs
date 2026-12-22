@@ -269,6 +269,7 @@ fn target_at(text: &str, offset: usize, importer: &str, files: &dyn ModuleFiles)
 
 fn show(value: &MValue) -> String {
     match value {
+        MValue::Bool(v)=>v.to_string(),
         MValue::Number(n) => format!("{n}"),
         MValue::Text(t) => format!("\"{t}\""),
         MValue::Matrix(rows, cols, _) => format!("{rows}×{cols} matrix"),
