@@ -24,7 +24,11 @@ struct ProjectFiles<'a> {
 
 impl ModuleFiles for ProjectFiles<'_> {
     fn text(&self, path: &str) -> Option<String> {
-        if self.root.as_ref().is_some_and(|root| !Path::new(path).starts_with(root)) {
+        if self
+            .root
+            .as_ref()
+            .is_some_and(|root| !Path::new(path).starts_with(root))
+        {
             return None;
         }
         self.files.text(path)
@@ -61,21 +65,37 @@ impl RunMatLanguageServer {
             Ok(project) => (project, Some(PathBuf::from("/"))),
             Err(_) => (
                 runmat_filesystem::current_provider(),
-                state.workspace_roots.iter().filter(|root| path.starts_with(root))
-                    .max_by_key(|root| root.components().count()).cloned(),
+                state
+                    .workspace_roots
+                    .iter()
+                    .filter(|root| path.starts_with(root))
+                    .max_by_key(|root| root.components().count())
+                    .cloned(),
             ),
         };
-        let open: BTreeMap<_, _> = state.documents.iter().filter_map(|(uri, doc)| {
-            Some((uri_to_path(uri)?.to_string_lossy().replace('\\', "/"), doc.text.clone()))
-        }).collect();
+        let open: BTreeMap<_, _> = state
+            .documents
+            .iter()
+            .filter_map(|(uri, doc)| {
+                Some((
+                    uri_to_path(uri)?.to_string_lossy().replace('\\', "/"),
+                    doc.text.clone(),
+                ))
+            })
+            .collect();
         drop(state);
         let importer = path.to_string_lossy().replace('\\', "/");
         let text = text.to_owned();
         tokio::task::spawn_blocking(move || {
             let _reads = runmat_filesystem::pin_thread_provider(provider);
-            let files = ProjectFiles { files: ImportFiles { open: &open }, root };
+            let files = ProjectFiles {
+                files: ImportFiles { open: &open },
+                root,
+            };
             analyze(&text, &importer, &files)
-        }).await.unwrap_or_else(|error| {
+        })
+        .await
+        .unwrap_or_else(|error| {
             log::error!("script import analysis stopped: {error}");
             T::default()
         })
@@ -90,7 +110,8 @@ impl RunMatLanguageServer {
         let position = *position;
         self.with_imports(uri, text, move |text, importer, files| {
             m_imports::lsp_hover(text, &position, importer, files)
-        }).await
+        })
+        .await
     }
 
     pub(super) async fn m_import_completion(
@@ -102,7 +123,8 @@ impl RunMatLanguageServer {
         let position = *position;
         self.with_imports(uri, text, move |text, importer, files| {
             m_imports::lsp_completion(text, &position, importer, files)
-        }).await
+        })
+        .await
     }
 
     pub(super) async fn m_import_definition(
@@ -114,11 +136,13 @@ impl RunMatLanguageServer {
         let position = *position;
         self.with_imports(uri, text, move |text, importer, files| {
             m_imports::lsp_definition(text, &position, importer, files)
-        }).await
+        })
+        .await
     }
 
     pub(super) async fn m_import_diagnostics(&self, uri: &Url, text: &str) -> Vec<Diagnostic> {
-        self.with_imports(uri, text, m_imports::lsp_diagnostics).await
+        self.with_imports(uri, text, m_imports::lsp_diagnostics)
+            .await
     }
 }
 
@@ -131,34 +155,57 @@ mod tests {
     #[tokio::test]
     async fn unopened_project_part_resolves_from_root_and_subfolder() {
         let provider = runmat_filesystem::MemoryFsProvider::new();
-        provider.write_project_path("/mechanical/parts/B01.part", b"part board {\n input width : length = 2 mm\n}\n").unwrap();
+        provider
+            .write_project_path(
+                "/mechanical/parts/B01.part",
+                b"part B01 {\n    input width : length = 2 mm\n}\n",
+            )
+            .unwrap();
         let _pin = runmat_filesystem::pin_thread_provider(Arc::new(provider));
         let (service, _socket) = crate::native::service();
         let server = service.inner();
-        server.initialize(InitializeParams {
-            root_uri: Some(Url::parse("file:///").unwrap()),
-            ..Default::default()
-        }).await.unwrap();
+        server
+            .initialize(InitializeParams {
+                root_uri: Some(Url::parse("file:///").unwrap()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
         for (path, prefix) in [("P2_geometry.m", ""), ("scripts/check.m", "../")] {
             let uri = Url::parse(&format!("file:///{path}")).unwrap();
             let source = format!("import * as mainBoard from \"{prefix}mechanical/parts/B01.part\"\nmainBoard.volume");
             let diagnostics = server.m_import_diagnostics(&uri, &source).await;
             assert!(diagnostics.is_empty(), "{diagnostics:?}");
-            let items = server.m_import_completion(&uri, &source, &Position::new(1, 10)).await;
+            let items = server
+                .m_import_completion(&uri, &source, &Position::new(1, 10))
+                .await;
             for field in ["inputs", "volume"] {
                 assert!(items.iter().any(|item| item.label == field), "{items:?}");
             }
         }
         let uri = Url::parse("file:///scripts/check.m").unwrap();
-        let source = "import * as mainBoard from \"../mechanical/parts/B01.part\"\nmainBoard.inputs.width";
+        let source =
+            "import * as mainBoard from \"../mechanical/parts/B01.part\"\nmainBoard.inputs.width";
         let position = Position::new(1, 19);
-        let location = server.m_import_definition(&uri, source, &position).await.unwrap();
+        let location = server
+            .m_import_definition(&uri, source, &position)
+            .await
+            .unwrap();
         assert_eq!(location.uri.as_str(), "file:///mechanical/parts/B01.part");
-        assert!(server.m_import_hover(&uri, source, &position).await.is_some());
+        assert!(server
+            .m_import_hover(&uri, source, &position)
+            .await
+            .is_some());
 
         // An unsaved edit takes precedence over the provider's copy.
-        server.state.write().await.documents.entry(location.uri).or_default().text =
-            "part board {\n input height : length = 4 mm\n}\n".into();
+        server
+            .state
+            .write()
+            .await
+            .documents
+            .entry(location.uri)
+            .or_default()
+            .text = "part B01 {\n    input height : length = 4 mm\n}\n".into();
         let items = server.m_import_completion(&uri, source, &position).await;
         assert!(items.iter().any(|item| item.label == "height"), "{items:?}");
         assert!(!items.iter().any(|item| item.label == "width"));
