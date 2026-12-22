@@ -237,6 +237,17 @@ fn repeated_pin_names_print_as_one_pad_list() {
 }
 
 #[test]
+fn mixed_pad_lists_and_single_pads_keep_declaration_order() {
+    let text = SHARED_PIN
+        .replace(r#"pad = "3""#, r#"pads = ["9", "3"]"#)
+        .replace(r#"{ name = VSS, pad = "9", type = power_in },"#, "");
+    let design = parse_circuit("test.circuit", &text).design.unwrap();
+    let pins = &design.parts["SENSOR"].pins;
+    assert_eq!(pins[0].pads, ["9", "3", "8"]);
+    assert_eq!(pins[1].name, "SDI_ADDR");
+}
+
+#[test]
 fn one_connection_reaches_every_pad_and_erc_counts_one_pin() {
     let (nl, _) = runtime::netlist_and_pool(
         "/p/test.circuit",
