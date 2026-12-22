@@ -3,8 +3,8 @@
 //! The compiler lowers each such line to `__runmat_import_from(from, names…)`. The names resolve
 //! as a design file's imports do ([`runmat_cad::m_import`]), relative to the folder of the script
 //! that holds the import (the working folder at the command line), and `//` paths from the
-//! project root, the outermost folder above it that holds a `runmat.toml`. Values arrive in SI
-//! units: numbers, text, and structs for materials and whole files.
+//! project root, the outermost folder above it that holds a `runmat.toml`. Design quantities
+//! retain their declared units and expose SI numbers for arithmetic.
 //!
 //! A part or an assembly imported whole also carries geometry and mass properties
 //! when this process can regenerate it (native builds with the OCCT kernel).
@@ -61,16 +61,19 @@ impl ModuleFiles for Recorded<'_> {
     }
 }
 
-async fn read_text(path: &str) -> Option<String> {
-    let bytes = runmat_filesystem::read_async(Path::new(path)).await.ok()?;
-    String::from_utf8(bytes).ok()
+async fn read_text(path:&str)->crate::BuiltinResult<Option<String>>{
+    match runmat_filesystem::read_async(Path::new(path)).await{
+        Ok(bytes)=>String::from_utf8(bytes).map(Some).map_err(|e|import_error(format!("{path}: expected UTF-8: {e}"))),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(None),
+        Err(e)=>Err(import_error(format!("cannot read {path}: {e}"))),
+    }
 }
 
 /// Runs `resolve` over the files it asks for, reading each missing one asynchronously, until it
 /// asks for nothing new. Returns the result and the files read.
 async fn with_files<T>(
     resolve: impl Fn(&dyn ModuleFiles) -> T,
-) -> (T, BTreeMap<String, Option<String>>) {
+) -> crate::BuiltinResult<(T, BTreeMap<String, Option<String>>)> {
     let mut read = BTreeMap::new();
     loop {
         let (result, wanted) = {
@@ -82,10 +85,10 @@ async fn with_files<T>(
             (result, files.wanted.into_inner())
         };
         if wanted.is_empty() {
-            return (result, read);
+            return Ok((result, read));
         }
         for path in wanted {
-            let text = read_text(&path).await;
+            let text = read_text(&path).await?;
             read.insert(path, text);
         }
     }
@@ -144,7 +147,7 @@ pub async fn import_from_builtin(
             .map(|name| m_import::named(files, &importer, from, name))
             .collect()
     })
-    .await;
+    .await?;
     let mut out = Vec::new();
     for value in values.map_err(import_error)? {
         let text = match value.field("path") {
@@ -162,6 +165,7 @@ pub async fn import_from_builtin(
 fn object_builder(class: &str, fields: &[(String, MValue)]) -> UnboundedObjectBuilder {
     let mut obj = UnboundedObjectBuilder::new(class.to_owned());
     for (key, v) in fields {
+        if matches!(key.as_str(),"occurrences"|"region_areas") && matches!(class,"design.Part"|"design.Assembly"){continue}
         if matches!(v, MValue::Pending(_)) || matches!(v.field("si"), Some(MValue::Pending(_))) {
             continue;
         }
@@ -224,20 +228,14 @@ pub async fn design_run_builtin(
                 let Some(Value::Num(n)) = q.property("si") else {
                     return Err(import_error("expected scalar quantity"));
                 };
-                let kind = text_argument(
-                    q.property("kind")
-                        .ok_or_else(|| import_error("missing kind"))?,
-                )?;
-                let dim = runmat_cad::units::Units
-                    .kind(&runmat_cad::units::QuantityKindId::new(kind))
-                    .ok_or_else(|| import_error("unknown quantity kind"))?;
-                format!("{n} {}", runmat_cad::value::si_symbol(dim))
+                let unit=text_argument(q.property("si_unit").ok_or_else(||import_error("missing SI unit"))?)?;
+                format!("{n} {unit}")
             }
             _ => text_argument(v)?,
         };
         set.push((name, written));
     }
-    let (result, _) = with_files(|files| m_import::run(files, &path, &set)).await;
+    let (result, _) = with_files(|files| m_import::run(files, &path, &set)).await?;
     let (mut value, text) = result.map_err(import_error)?;
     if let MValue::Object("design.Study", fields) = &mut value {
         let (data, results) =
@@ -328,16 +326,16 @@ async fn add_geometry(
 ) -> crate::BuiltinResult<()> {
     let snapshot = crate::geometry::design_source::script_geometry(Path::new(path), text).await;
     record.insert("units".into(), Value::string("SI".to_owned()));
-    record.insert("available".into(), Value::Bool(snapshot.is_some()));
-    let snapshot_missing = snapshot.is_none();
+    record.insert("available".into(), Value::Bool(snapshot.is_ok()));
+    let issue=snapshot.as_ref().err().cloned();
     let report = snapshot.unwrap_or_default();
     record.insert("ok".into(), Value::Bool(report.ok));
     record.insert(
         "diagnostic_count".into(),
         Value::Num(report.diagnostic_count as f64),
     );
-    let diagnostics = if snapshot_missing {
-        "Geometry requires native OCCT".to_string()
+    let diagnostics = if let Some(issue)=issue {
+        issue
     } else if !report.ok && report.diagnostics.is_empty() {
         format!("{path}: regeneration failed")
     } else {
@@ -346,6 +344,32 @@ async fn add_geometry(
     record.insert("diagnostics".into(), Value::string(diagnostics));
     if !report.ok {
         return Ok(());
+    }
+    if let Some(MValue::Record(outputs))=schema.field("outputs"){
+        let mut resolved=UnboundedStructValueBuilder::with_capacity(outputs.len());
+        for (name,value) in outputs{
+            let MValue::Object(class,fields)=value else{continue};
+            let mut body=object_builder(class,fields);
+            if let Some(result)=report.outputs.get(name){
+                body.insert("volume".into(),measured(value,"volume",Value::Num(result.volume)));
+                body.insert("area".into(),measured(value,"area",Value::Num(result.area)));
+                match &result.mass{
+                    Ok(m)=>body.insert("mass".into(),measured(value,"mass",Value::Num(*m))),
+                    Err(e)=>body.insert("mass_issue".into(),Value::string(e.clone())),
+                };
+            }
+            resolved.insert(name.clone(),Value::Object(body.finish()));
+        }
+        record.insert("outputs".into(),Value::Struct(resolved.finish()));
+    }
+    if let Some(MValue::Record(published))=schema.field("published"){
+        let mut resolved=record_builder(published);
+        for (name,si) in report.published{
+            if let Some(group)=schema.field("published").filter(|group|group.field(&name).is_some()){
+                resolved.insert(name.clone(),measured(group,&name,Value::Num(si)));
+            }
+        }
+        record.insert("published".into(),Value::Struct(resolved.finish()));
     }
     if let Some(area) = report.area {
         record.insert("area".into(), measured(schema, "area", Value::Num(area)));

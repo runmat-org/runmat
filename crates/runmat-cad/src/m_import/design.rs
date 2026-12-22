@@ -4,12 +4,16 @@ use super::*;
 use crate::value::{kind_name, si_symbol, InputDecl, Quantity};
 
 pub fn quantity(kind: &str, unit: &str, si: MValue) -> MValue {
+    let canonical=Units.kind(&QuantityKindId::new(kind))
+        .or_else(||Units.unit(unit).map(|u|crate::units::dimension_of(&u)))
+        .map(si_symbol).filter(|symbol|!symbol.is_empty()).unwrap_or(unit);
     MValue::Object(
         "design.Quantity",
         vec![
             ("kind".into(), MValue::Text(kind.into())),
             ("unit".into(), MValue::Text(unit.into())),
             ("si".into(), si),
+            ("si_unit".into(),MValue::Text(canonical.into())),
         ],
     )
 }
@@ -62,6 +66,7 @@ fn material(m: &Material) -> Result<MValue, String> {
         v: &SharedValue,
     ) -> Result<MValue, String> {
         match v {
+            SharedValue::Reference(words)=>Ok(MValue::Text(words.join("."))),
             SharedValue::Text(t) => Ok(MValue::Text(t.clone())),
             SharedValue::Record(entries) => Ok(MValue::Record(
                 entries
@@ -208,9 +213,7 @@ pub(super) fn mechanical(
         return Err(format!("{path}: {e}"));
     }
     for (name, m) in materials {
-        if name.contains('.') {
-            continue;
-        }
+
         let at = files
             .text(&m.file)
             .and_then(|t| read_module(&t).declaration(&m.name).map(|d| d.name_span))
@@ -240,7 +243,12 @@ pub(super) fn mechanical(
                 .into_iter()
                 .map(|p| {
                     let name = p.name.to_string();
-                    Ok((name.clone(), reference(path, &name, &p.body)?))
+                    let mut body=reference(path,&name,&p.body)?;
+                    body.push("volume",quantity("volume","m^3",MValue::Pending("solid volume")));
+                    body.push("area",quantity("area","m^2",MValue::Pending("surface area")));
+                    body.push("mass",quantity("mass","kg",MValue::Pending("mass if density is known")));
+                    body.push("mass_issue",MValue::Pending("missing density reason"));
+                    Ok((name,body))
                 })
                 .collect::<Result<_, String>>()?,
         ),
@@ -347,13 +355,9 @@ pub(super) fn base(path: &str, class: &'static str, exports: &[Export]) -> MValu
     ] {
         root.push(
             key,
-            MValue::Record(
-                exports
-                    .iter()
-                    .filter(|e| e.kind == kind)
-                    .filter_map(|e| Some((e.name.clone(), e.value.clone().ok()?)))
-                    .collect(),
-            ),
+            MValue::Record(exports.iter().filter(|e|e.kind==kind).map(|e|
+                (e.name.clone(),e.value.as_ref().expect("design members are checked before grouping").clone())
+            ).collect()),
         );
     }
     root
@@ -367,6 +371,9 @@ pub(super) fn finish(
     root: MValue,
     mut out: Vec<Export>,
 ) -> Result<Vec<Export>, String> {
+    // Direct imports prefer the declared design. Its groups retain every
+    // member even when a publication and an input share a name.
+    out.retain(|e|e.name!=name);
     out.push(export(path, text, kind, name, root));
     Ok(out)
 }

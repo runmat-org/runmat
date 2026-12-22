@@ -17,6 +17,9 @@ fn admit(
     caller: MemberCaller<'_>,
 ) -> Result<Store, RuntimeError> {
     crate::object::handle_validity::require_language_property(field)?;
+    if matches!(obj.class_name().display_name(),"design.Part"|"design.Assembly"|"design.Circuit"|"design.Study"|"design.Quantity"|"design.Material"|"design.Reference"|"design.Pin"|"design.Pad"|"design.Net"|"design.Component"|"design.Finding"|"design.Check"|"design.Output"){
+        return Err(mex(IDENT_PROPERTY_READ_ONLY,"Imported design properties are read-only. Use design_run to change inputs."));
+    }
     if let Some(layout) = obj.bootstrapped_value_class() {
         let access = crate::class_registry::with_bootstrapped_value_property(
             context,

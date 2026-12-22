@@ -4,12 +4,8 @@
 //!
 //! The names resolve exactly as a design file's imports do
 //! ([`runmat_language::shared::resolve::import_target`]): a module exports its public
-//! declarations and its re-exports; a part or an assembly passes on its inputs and the materials
-//! it imports. Values are plain data in SI units, which the runtime turns into MATLAB values:
-//!
-//! - an input or a module value: its value in SI units (`88.2 mm` reads as `0.0882`);
-//! - a material: a record of its properties in SI units, groups as nested records
-//!   (`oak.mass_density`, `steel.elastic.youngs_modulus`), with `color` and `source` as text.
+//! declarations and re-exports. Designs export their declared object and public
+//! members. Quantities carry the declared kind, source unit and SI magnitude.
 //!
 //! A `from` path resolves as in design files: `./` and `../` paths and bare paths from the
 //! importer's folder, and `//` paths from the project root, the outermost folder above the

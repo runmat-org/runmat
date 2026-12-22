@@ -203,7 +203,7 @@ assembly rack {
         rows.get_linear(0).unwrap().fields.get("bbox"),
         row.fields.get("bbox")
     );
-    assert_eq!(rack.property("bbox"), row.fields.get("bbox"));
+    assert_eq!(si(rack.property("bbox")), row.fields.get("bbox"));
 }
 
 fn si(value: Option<&Value>) -> Option<&Value> {
@@ -248,6 +248,32 @@ fn named_part_regenerates_without_mutating_the_import() {
             "{p:?}"
         );
         assert!(p.property("mass_issue").is_some());
+        let Some(Value::Struct(outputs))=p.property("outputs") else{panic!()};
+        let Some(Value::Object(body))=outputs.fields.get("disc") else{panic!()};
+        assert_eq!(si(body.property("volume")),si(p.property("volume")));
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn script_member_access_keeps_imported_values_read_only(){
+    use crate::object::resolve::{load_member,store_member};
+    let dir=tempfile::tempdir().unwrap();
+    write(dir.path(),"p.part","part p {\n input width : length = 3 mm\n}\n");
+    let value=Value::Object(import(dir.path(),"p.part"));
+    let group=block_on(load_member(value.clone(),"inputs".into(),false,None)).unwrap();
+    let width=block_on(load_member((*group).clone(),"width".into(),false,None)).unwrap();
+    let n=block_on(load_member((*width).clone(),"si".into(),false,None)).unwrap();
+    assert_eq!(*n,Value::Num(0.003));
+    assert!(block_on(store_member(value,"inputs".into(),Value::Num(9.),None,|_,_|{})).is_err());
+}
+
+#[test]
+fn study_import_needs_a_runner_only_at_execution(){
+    let dir=tempfile::tempdir().unwrap();
+    write(dir.path(),"beam.fea","study beam {\n input width : length { default = 3 mm }\n}\n");
+    let study=Value::Object(import(dir.path(),"beam.fea"));
+    let args=crate::execution::RootedValues::new(vec![study]).unwrap();
+    let err=block_on(design_run_builtin(args.into())).unwrap_err();
+    assert!(err.message().contains("host study runner") || err.message().contains("cannot execute"),"{}",err.message());
 }
