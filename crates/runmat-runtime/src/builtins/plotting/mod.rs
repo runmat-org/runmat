@@ -170,6 +170,8 @@ pub(crate) mod op_common;
 pub(crate) mod opengl;
 #[path = "ops/pan.rs"]
 pub(crate) mod pan;
+#[path = "ops/annotation.rs"]
+pub(crate) mod annotation;
 #[path = "ops/rectangle.rs"]
 pub(crate) mod rectangle;
 #[path = "ops/patch.rs"]

@@ -227,6 +227,16 @@ fn ancestor_chain(raw_handle: f64, handle: PlotHandle) -> Vec<AncestorCandidate>
                 return ancestor_chain(raw_handle, role);
             }
             let (figure, axes_index) = state.figure_axes();
+            if matches!(
+                state.as_ref(),
+                super::state::PlotChildHandleState::Canvas { .. }
+            ) {
+                return vec![
+                    AncestorCandidate::new(AncestorKind::Chart(state.class_identity()), raw_handle),
+                    AncestorCandidate::new(AncestorKind::Figure, figure.as_u32() as f64),
+                    AncestorCandidate::new(AncestorKind::Root, 0.),
+                ];
+            }
             chain_from_axes(
                 AncestorKind::Chart(state.class_identity()),
                 raw_handle,

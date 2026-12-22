@@ -111,6 +111,11 @@ pub(super) fn project(
         position: source.position,
         position_explicit: source.position_explicit,
         title: None,
+        annotations: if plan.include_super_title {
+            source.annotations.clone()
+        } else {
+            Vec::new()
+        },
         sg_title: plan
             .include_super_title
             .then(|| source.sg_title.clone())

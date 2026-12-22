@@ -2596,6 +2596,22 @@ fn get_plot_child_property(
         super::state::PlotChildHandleState::Pie(plot) => {
             get_pie_property(plot, property, builtin, source)
         }
+        super::state::PlotChildHandleState::Canvas { figure, id, .. } => {
+            let snapshot = source
+                .figure(*figure)
+                .ok_or_else(|| plotting_error(builtin, "invalid figure"))?;
+            let a = snapshot
+                .annotations
+                .iter()
+                .find(|a| a.id == *id)
+                .ok_or_else(|| plotting_error(builtin, "invalid annotation"))?;
+            super::annotation::read(
+                a,
+                *figure,
+                property.map(canonical_property_name).as_deref(),
+                builtin,
+            )
+        }
         super::state::PlotChildHandleState::Text(text) => {
             get_world_text_property(text, property, builtin, source)
         }
@@ -2720,6 +2736,20 @@ fn apply_plot_child_property(
         }
         super::state::PlotChildHandleState::Pie(plot) => {
             apply_pie_property(authority, plot, key, value, builtin)
+        }
+        super::state::PlotChildHandleState::Canvas { figure, id, .. } => {
+            let snapshot = authority
+                .figure_snapshot(*figure)
+                .map_err(|e| map_figure_error(builtin, e))?;
+            let mut a = snapshot
+                .annotations
+                .iter()
+                .find(|a| a.id == *id)
+                .cloned()
+                .ok_or_else(|| plotting_error(builtin, "invalid annotation"))?;
+            super::annotation::update(&mut a, key, value, builtin)?;
+            super::state::update_canvas_shape(authority, *figure, a)
+                .map_err(|e| map_figure_error(builtin, e))
         }
         super::state::PlotChildHandleState::Text(text) => {
             apply_world_text_property(authority, text, key, value, builtin)

@@ -102,6 +102,7 @@ pub struct Figure {
     /// native window for a plot figure then opens at that size.
     pub position_explicit: bool,
     pub title: Option<String>,
+    pub annotations: Vec<FigureAnnotation>,
     pub sg_title: Option<String>,
     pub x_label: Option<String>,
     pub y_label: Option<String>,
@@ -159,6 +160,22 @@ pub struct Figure {
     /// The geometry scene (a field result or model) this figure was imported from; see
     /// `figure/geometry_source.rs`.
     geometry_source: Option<std::sync::Arc<crate::geometry_scene::GeometryScene>>,
+}
+
+/// A normalized canvas overlay. Segment extents are signed, so the
+/// original direction is preserved when the figure is resized.
+#[derive(Debug, Clone)]
+pub struct FigureAnnotation {
+    pub id: u64,
+    pub kind: &'static str,
+    pub position: [f64; 4],
+    pub text: String,
+    pub color: Option<Vec4>,
+    pub edge: Option<Vec4>,
+    pub fill: Option<Vec4>,
+    pub font_size: f32,
+    pub width: f32,
+    pub visible: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -667,6 +684,13 @@ impl Figure {
             &mut total,
             self.default_colormap.retained_snapshot_bytes()?,
         )?;
+        crate::plots::clone_budget::add(
+            &mut total,
+            crate::plots::clone_budget::vec::<FigureAnnotation>(self.annotations.capacity())?,
+        )?;
+        for shape in &self.annotations {
+            crate::plots::clone_budget::add(&mut total, shape.text.capacity())?;
+        }
         for value in [
             self.name.as_ref(),
             self.title.as_ref(),
@@ -756,6 +780,7 @@ impl Figure {
             position: [0.0, 0.0, 560.0, 420.0],
             position_explicit: false,
             title: None,
+            annotations: Vec::new(),
             sg_title: None,
             x_label: None,
             y_label: None,
@@ -1644,7 +1669,8 @@ impl Figure {
 
     pub fn has_any_titles(&self) -> bool {
         let non_empty = |s: Option<&str>| s.map(str::trim).is_some_and(|t| !t.is_empty());
-        non_empty(self.sg_title.as_deref())
+        self.annotations.iter().any(|a| a.visible)
+            || non_empty(self.sg_title.as_deref())
             || non_empty(self.title.as_deref())
             || self
                 .axes_metadata

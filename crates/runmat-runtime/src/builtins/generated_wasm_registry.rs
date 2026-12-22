@@ -9184,6 +9184,9 @@ __runmat_wasm_register_builtin_trnd_builtin();
     // @runmat-wasm-registration-v2	builtin	unifrnd	some	default	crate::builtins::stats::random::unifrnd
     crate :: builtins :: stats :: random :: unifrnd ::
 __runmat_wasm_register_builtin_unifrnd_builtin();
+    // @runmat-wasm-registration-v2	builtin	annotation	some	default	crate::builtins::plotting::annotation
+    crate :: builtins :: plotting :: annotation ::
+__runmat_wasm_register_builtin_annotation_builtin();
     // @runmat-wasm-registration-v2	builtin	anova1	some	default	crate::builtins::stats::summary::anova1
     crate :: builtins :: stats :: summary :: anova1 ::
 __runmat_wasm_register_builtin_anova1_builtin();

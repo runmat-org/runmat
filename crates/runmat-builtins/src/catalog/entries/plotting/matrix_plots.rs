@@ -13,7 +13,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             0,
         ));
     }
-    let outputs = if !matches!(plot, "pcolor" | "surfl") {
+    let outputs = if !matches!(plot, "pcolor" | "surfl" | "annotation") {
         vec![]
     } else {
         vec![ValueFact::unknown(DynamicReason::RuntimeValue)]
@@ -71,6 +71,9 @@ output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::
 pub const SURFL_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("surfl","Shade a surface using a directional light.","Pass Z or X, Y and Z with at least three rows and columns. Supply a direction as two angles or three coordinates and optional ambient, diffuse, specular and shine coefficients. Lighting uses color data. Separate light objects are unavailable.",&BuiltinDescriptor{
 signatures:&[BuiltinSignatureDescriptor{label:"s = surfl(Z, ...)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"s",ty:BuiltinParamType::NumericScalar,arity:BuiltinParamArity::Required,default:None,description:"Surface handle."}]}],
 output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
+pub const ANNOTATION_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("annotation","Add a shape or text box to a figure.","Supply normalized endpoints for lines and arrows or a position vector for a text box, ellipse or rectangle. An optional leading figure selects the canvas.",&BuiltinDescriptor{
+signatures:&[BuiltinSignatureDescriptor{label:"h = annotation(shape, ...)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"h",ty:BuiltinParamType::NumericScalar,arity:BuiltinParamArity::Required,default:None,description:"Annotation handle."}]}],
+output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
 pub const PCOLOR_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("pcolor","Plot matrix colors on a flat surface.","Pass C alone or X, Y and C. The view looks down on the grid. An optional first axes argument selects the target.",&BuiltinDescriptor{
 signatures:&[BuiltinSignatureDescriptor{label:"s = pcolor(C, ...)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"s",ty:BuiltinParamType::NumericScalar,arity:BuiltinParamArity::Required,default:None,description:"Surface handle."}]}],
 output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
@@ -81,5 +84,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ALPHA_CATALOG_ENTRY,
     &SPY_CATALOG_ENTRY,
     &PCOLOR_CATALOG_ENTRY,
+    &ANNOTATION_CATALOG_ENTRY,
     &SURFL_CATALOG_ENTRY,
 ];

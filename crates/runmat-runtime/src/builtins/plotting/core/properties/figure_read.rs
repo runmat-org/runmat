@@ -153,6 +153,7 @@ fn render(
         if let Some(app_children) = &app_children {
             return app_children.value().clone();
         }
+        axes.extend(figure.annotations.iter().rev().map(|a| a.id as f64));
         axes.extend(sg_title);
         handles_value(axes)
     };

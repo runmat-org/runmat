@@ -1272,6 +1272,11 @@ pub enum PlotChildHandleState {
     ContourFill(SimplePlotHandleState),
     ReferenceLine(SimplePlotHandleState),
     Pie(SimplePlotHandleState),
+    Canvas {
+        figure: FigureHandle,
+        id: u64,
+        kind: &'static str,
+    },
     Text(TextAnnotationHandleState),
     TextScatter(TextScatterHandleState),
     WordCloud(WordCloudHandleState),
@@ -1353,6 +1358,8 @@ impl PlotChildHandleState {
             Self::FunctionSurface(state) => (state.figure, state.axes_index),
             Self::FunctionContour(state) => (state.figure, state.axes_index),
             Self::Area(state) => (state.figure, state.axes_index),
+            // Canvas children belong to the figure and never match a live axes.
+            Self::Canvas { figure, .. } => (*figure, usize::MAX),
             Self::Text(state) => (state.figure, state.axes_index),
             Self::TextScatter(state) => (state.figure, state.axes_index),
             Self::WordCloud(state) => (state.figure, state.axes_index),
@@ -1392,7 +1399,7 @@ impl PlotChildHandleState {
             Self::FunctionSurface(state) => state.plot_index,
             Self::FunctionContour(state) => state.plot_index,
             Self::Area(state) => state.plot_index,
-            Self::Text(_) => return None,
+            Self::Canvas { .. } | Self::Text(_) => return None,
             Self::TextScatter(state) => return state.marker_plot_index,
             Self::WordCloud(_) => return None,
             Self::StackedPlot(state) => return state.line_plot_indices.first().copied(),
@@ -1580,9 +1587,11 @@ impl PlotChildHandleState {
                 axes_index,
                 plot_index,
             }),
-            Self::ColorBar(_) | Self::Decoration(_) | Self::Text(_) | Self::TextScatter(_) => {
-                return None
-            }
+            Self::ColorBar(_)
+            | Self::Decoration(_)
+            | Self::Canvas { .. }
+            | Self::Text(_)
+            | Self::TextScatter(_) => return None,
             Self::WordCloud(_) => return None,
             Self::StackedPlot(_) => return None,
         })
@@ -3970,6 +3979,55 @@ pub fn register_pie_handle(figure: FigureHandle, axes_index: usize, plot_index: 
     register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Pie)
 }
 
+pub(crate) fn add_canvas_shape(
+    figure: FigureHandle,
+    mut shape: runmat_plot::plots::figure::FigureAnnotation,
+) -> Result<f64, FigureError> {
+    let id = next_chart_alias();
+    shape.id = id;
+    let kind = shape.kind;
+    let (_, snapshot) = with_figure_mut(figure, |state| state.figure.annotations.push(shape))?;
+    registry()
+        .plot_children
+        .insert(id, PlotChildHandleState::Canvas { figure, id, kind });
+    notify_with_figure(figure, &snapshot, FigureEventKind::Updated);
+    Ok(id as f64)
+}
+
+pub(crate) fn update_canvas_shape(
+    authority: &PropertyMutationTarget,
+    figure: FigureHandle,
+    shape: runmat_plot::plots::figure::FigureAnnotation,
+) -> Result<(), FigureError> {
+    let (result, snapshot) = with_figure_mut_for_property(authority, figure, |state| {
+        let slot = state
+            .figure
+            .annotations
+            .iter_mut()
+            .find(|a| a.id == shape.id)
+            .ok_or(FigureError::InvalidPlotObjectHandle)?;
+        *slot = shape;
+        Ok::<_, FigureError>(())
+    })?;
+    result?;
+    authority.notify(figure, &snapshot, FigureEventKind::Updated)
+}
+
+pub(crate) fn canvas_handles(figure: FigureHandle) -> Vec<f64> {
+    registry()
+        .figures
+        .get(&figure)
+        .map(|s| {
+            s.figure
+                .annotations
+                .iter()
+                .rev()
+                .map(|a| a.id as f64)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub fn register_text_annotation_handle_with_source(
     figure: FigureHandle,
     axes_index: usize,
@@ -4446,6 +4504,7 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
             function_contour.figure != handle
         }
         PlotChildHandleState::Area(area) => area.figure != handle,
+        PlotChildHandleState::Canvas { figure, .. } => *figure != handle,
         PlotChildHandleState::Text(text) => text.figure != handle,
         PlotChildHandleState::TextScatter(textscatter) => textscatter.figure != handle,
         PlotChildHandleState::WordCloud(wordcloud) => wordcloud.figure != handle,

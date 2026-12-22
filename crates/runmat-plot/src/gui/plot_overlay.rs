@@ -1567,6 +1567,14 @@ impl PlotOverlay {
                         }
                     }
                 }
+                if let Some(fig) = &plot_renderer.last_figure {
+                    draw_canvas_annotations(
+                        ui.painter(),
+                        viewport,
+                        &fig.annotations,
+                        config.font_scale,
+                    );
+                }
             });
 
         if config.show_toolbar {
@@ -5733,5 +5741,88 @@ mod positioned_axes_tests {
         let expected_y = rect.min.y + (1.0 - (ndc.y + 1.0) * 0.5) * rect.height();
         assert!((screen.x - expected_x).abs() < 1.0e-4);
         assert!((screen.y - expected_y).abs() < 1.0e-4);
+    }
+}
+
+fn draw_canvas_annotations(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    items: &[crate::plots::figure::FigureAnnotation],
+    scale: f32,
+) {
+    use egui::{Align2, Color32, FontId, Pos2, Shape, Stroke};
+    let rgba = |c: Option<glam::Vec4>| {
+        c.map_or(Color32::TRANSPARENT, |v| {
+            Color32::from(egui::Rgba::from_rgba_unmultiplied(v.x, v.y, v.z, v.w))
+        })
+    };
+    let point = |u: f64, v: f64| {
+        Pos2::new(
+            rect.left() + u as f32 * rect.width(),
+            rect.bottom() - v as f32 * rect.height(),
+        )
+    };
+    for a in items.iter().filter(|a| a.visible) {
+        let [x, y, w, h] = a.position;
+        let start = point(x, y);
+        let end = point(x + w, y + h);
+        let bounds = egui::Rect::from_two_pos(start, end);
+        let stroke = Stroke::new(a.width * scale, rgba(a.edge));
+        let fill = rgba(a.fill);
+        let font = FontId::proportional(a.font_size * scale);
+        match a.kind {
+            "rectangle" | "textbox" => {
+                painter.rect(bounds, 0., fill, stroke, egui::StrokeKind::Middle);
+                if a.kind == "textbox" {
+                    painter
+                        .with_clip_rect(bounds.intersect(painter.clip_rect()))
+                        .text(
+                            bounds.left_center() + egui::vec2(4. * scale, 0.),
+                            Align2::LEFT_CENTER,
+                            &a.text,
+                            font,
+                            rgba(a.color),
+                        );
+                }
+            }
+            "ellipse" => {
+                let vertices = (0..64)
+                    .map(|i| {
+                        let (s, c) = (std::f32::consts::TAU * i as f32 / 64.).sin_cos();
+                        bounds.center() + egui::vec2(c * bounds.width(), s * bounds.height()) * 0.5
+                    })
+                    .collect();
+                painter.add(Shape::convex_polygon(vertices, fill, stroke));
+            }
+            _ => {
+                painter.line_segment([start, end], stroke);
+                let head = |tail: Pos2, tip: Pos2| {
+                    let len = (tip - tail).length().min(10. * scale);
+                    if len > 0. {
+                        let axis = (tip - tail).normalized() * len;
+                        let side = egui::vec2(-axis.y, axis.x) * 0.38;
+                        painter.add(Shape::convex_polygon(
+                            vec![tip, tip - axis + side, tip - axis - side],
+                            stroke.color,
+                            Stroke::NONE,
+                        ));
+                    }
+                };
+                if a.kind != "line" {
+                    head(start, end)
+                }
+                if a.kind == "doublearrow" {
+                    head(end, start)
+                }
+                if a.kind == "textarrow" {
+                    let align = if end.x >= start.x {
+                        Align2::RIGHT_CENTER
+                    } else {
+                        Align2::LEFT_CENTER
+                    };
+                    painter.text(start, align, &a.text, font, rgba(a.color));
+                }
+            }
+        }
     }
 }

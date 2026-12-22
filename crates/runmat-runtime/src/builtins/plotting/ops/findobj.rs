@@ -682,6 +682,7 @@ fn child_handles(handle: f64) -> crate::BuiltinResult<Vec<f64>> {
 fn figure_children(figure: FigureHandle) -> crate::BuiltinResult<Vec<f64>> {
     let mut children = state::axes_handles_for_figure(figure)
         .map_err(|err| map_figure_error(BUILTIN_NAME, err))?;
+    children.extend(state::canvas_handles(figure));
     children.extend(
         state::decoration_handle(figure, 0, PlotObjectKind::SuperTitle)
             .map_err(|err| map_figure_error(BUILTIN_NAME, err))?,

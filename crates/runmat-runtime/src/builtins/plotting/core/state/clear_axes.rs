@@ -331,6 +331,7 @@ fn remap_indices(child: &mut PlotChildHandleState, mapping: &[Option<usize>]) ->
         }
         PlotChildHandleState::StackedPlot(state) => state.line_plot_indices.iter_mut().all(remap),
         PlotChildHandleState::ColorBar(_)
+        | PlotChildHandleState::Canvas { .. }
         | PlotChildHandleState::Text(_)
         | PlotChildHandleState::Decoration(_)
         | PlotChildHandleState::WordCloud(_) => true,
@@ -469,6 +470,12 @@ fn delete_registered_child(
     let invalid = |_: String| FigureError::InvalidPlotObjectHandle;
     let handle = child.figure_axes().0;
     match child {
+        PlotChildHandleState::Canvas { .. } => {
+            get_state_mut(reg, handle)
+                .figure
+                .annotations
+                .retain(|a| a.id != id);
+        }
         PlotChildHandleState::Text(text) => {
             remove_registered_annotations(reg, handle, text.axes_index, &[text.annotation_index]);
         }

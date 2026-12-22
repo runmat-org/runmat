@@ -30,6 +30,13 @@ impl GraphicsType {
             "functionsurface" => Self::FunctionSurface,
             "patch" => Self::Patch,
             "rectangle" => Self::Rectangle,
+            "textbox" => Self::Chart(StaticClassIdentity::new("matlab.graphics.shape.TextBox")),
+            "ellipse" => Self::Chart(StaticClassIdentity::new("matlab.graphics.shape.Ellipse")),
+            "arrow" => Self::Chart(StaticClassIdentity::new("matlab.graphics.shape.Arrow")),
+            "textarrow" => Self::Chart(StaticClassIdentity::new("matlab.graphics.shape.TextArrow")),
+            "doublearrow" => Self::Chart(StaticClassIdentity::new(
+                "matlab.graphics.shape.DoubleEndArrow",
+            )),
             "histogram" => Self::Chart(class::GRAPHICS_HISTOGRAM),
             "histogram2" => Self::Chart(class::GRAPHICS_HISTOGRAM2),
             "line" => Self::Chart(class::GRAPHICS_LINE),
@@ -67,7 +74,14 @@ impl GraphicsType {
                     || identity == class::GRAPHICS_PARAMETERIZED_FUNCTION_SURFACE
             }
             // Preserve existing public pie-as-patch semantics without stringifying a class.
-            Self::Rectangle => identity == class::GRAPHICS_RECTANGLE,
+            Self::Rectangle => {
+                identity == class::GRAPHICS_RECTANGLE
+                    || identity == StaticClassIdentity::new("matlab.graphics.shape.Rectangle")
+            }
+            Self::Chart(expected) if *expected == class::GRAPHICS_LINE => {
+                identity == *expected
+                    || identity == StaticClassIdentity::new("matlab.graphics.shape.Line")
+            }
             Self::Patch => identity == class::GRAPHICS_PATCH || identity == class::GRAPHICS_PIE,
             Self::Chart(expected) => identity == *expected,
             _ => false,
