@@ -172,7 +172,9 @@ impl VolumePlot {
         if self.dirty || self.vertices.is_none() {
             log::debug!(
                 "Generating volume vertices for {} x {} x {} grid",
-                self.dimensions.0, self.dimensions.1, self.dimensions.2
+                self.dimensions.0,
+                self.dimensions.1,
+                self.dimensions.2
             );
 
             let mut vertices = Vec::new();
