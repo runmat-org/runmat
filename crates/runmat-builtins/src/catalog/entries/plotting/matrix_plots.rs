@@ -1,0 +1,74 @@
+use crate::catalog::inference::{argument_error, finish_fixed_outputs};
+use crate::*;
+use runmat_types::{CallInference, CallRequest, DynamicReason, ValueFact};
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    let plot = entry.identity.name;
+    let n = request.arguments.len();
+    if n == 0 || (plot == "spy" && n > 3) {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-MATRIX-PLOT-INPUTS",
+            "expected a matrix and valid plotting options",
+            0,
+        ));
+    }
+    let outputs = if plot == "spy" {
+        vec![]
+    } else {
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue)]
+    };
+    finish_fixed_outputs(entry, request, outputs, diagnostics)
+}
+
+const fn matrix_plot(
+    name: &'static str,
+    summary: &'static str,
+    description: &'static str,
+    descriptor: &'static BuiltinDescriptor,
+) -> BuiltinCatalogEntry {
+    BuiltinCatalogEntry {
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        identity: BuiltinCatalogIdentity { name },
+        documentation: BuiltinDocumentation {
+            authority: BuiltinDocumentationAuthority::Catalog,
+            title: Some(name),
+            summary,
+            description,
+            status: Some(BuiltinDocumentationStatus::Partial),
+            ..BuiltinDocumentation::EMPTY
+        },
+        descriptor,
+        contract: BuiltinContractDeclaration {
+            inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
+            ..super::SURF_CATALOG_ENTRY.contract
+        },
+        extensions: &[],
+        integer_capabilities: &[],
+        integer_audit: None,
+        ..super::SURF_CATALOG_ENTRY
+    }
+}
+const INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "data",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Input matrix or first coordinate or axes argument.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Remaining plot data and options.",
+    },
+];
+pub const SPY_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("spy","Plot nonzero entries by matrix row and column.","Pass a matrix, optionally followed by a line specification and a marker size. Row numbers increase down the plot.",&BuiltinDescriptor{
+signatures:&[BuiltinSignatureDescriptor{label:"spy(S, ...)",inputs:INPUTS,outputs:&[]}],
+output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
+pub const PCOLOR_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("pcolor","Plot matrix colors on a flat surface.","Pass C alone or X, Y and C. The view looks down on the grid. An optional first axes argument selects the target.",&BuiltinDescriptor{
+signatures:&[BuiltinSignatureDescriptor{label:"s = pcolor(C, ...)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"s",ty:BuiltinParamType::NumericScalar,arity:BuiltinParamArity::Required,default:None,description:"Surface handle."}]}],
+output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SPY_CATALOG_ENTRY, &PCOLOR_CATALOG_ENTRY];

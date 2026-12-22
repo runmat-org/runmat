@@ -234,6 +234,8 @@ pub(crate) mod subtitle;
 pub(crate) mod suptitle;
 #[path = "ops/slice.rs"]
 pub(crate) mod slice;
+#[path = "ops/matrix_plots.rs"]
+pub(crate) mod matrix_plots;
 #[path = "ops/surf.rs"]
 pub(crate) mod surf;
 #[path = "ops/surfc.rs"]

@@ -29,6 +29,8 @@ mod set;
 mod shading;
 mod slice;
 mod surf;
+mod matrix_plots;
+pub use matrix_plots::*;
 mod view;
 mod waitbar;
 mod drawnow;
@@ -211,6 +213,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(shading::ENTRIES.iter().copied());
     values.extend(slice::ENTRIES.iter().copied());
     values.extend(surf::ENTRIES.iter().copied());
+    values.extend(matrix_plots::ENTRIES.iter().copied());
     values.extend(view::ENTRIES.iter().copied());
     values.extend(waitbar::ENTRIES.iter().copied());
     values.extend(palette_generators::ENTRIES.iter().copied());

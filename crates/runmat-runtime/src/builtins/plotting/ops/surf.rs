@@ -72,6 +72,12 @@ fn map_surf_internal(err: RuntimeError) -> RuntimeError {
     builtin_path = "crate::builtins::plotting::surf"
 )]
 pub async fn surf_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<f64> {
+    render_with_shading(args, ShadingMode::Smooth).await
+}
+pub(super) async fn render_with_shading(
+    args: crate::call::BuiltinArguments,
+    shading: ShadingMode,
+) -> crate::BuiltinResult<f64> {
     let (axes_target, args) =
         split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_surf_invalid_argument)?;
     let color_input::ParsedSurfaceInput {
@@ -105,14 +111,7 @@ pub async fn surf_builtin(args: crate::call::BuiltinArguments) -> crate::Builtin
         parse_surface_style_args(
             "surf",
             rest.view(),
-            SurfaceStyleDefaults::new(
-                ColorMap::Parula,
-                ShadingMode::Smooth,
-                false,
-                1.0,
-                false,
-                true,
-            ),
+            SurfaceStyleDefaults::new(ColorMap::Parula, shading, false, 1.0, false, true),
         )
         .map_err(map_surf_invalid_argument)?,
     );
