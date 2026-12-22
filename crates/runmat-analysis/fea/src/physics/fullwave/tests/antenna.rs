@@ -276,13 +276,18 @@ fn half_wave_dipole_converges_under_mesh_refinement() {
     assert!(change < 0.02);
 }
 
-/// Half-wave dipoles of decreasing radius. Finite-radius theory (Hallén, King) expands
-/// Zin in powers of 1/Ω with Ω = 2 ln(L/a); the thin-wire limit 1/Ω → 0 is the
-/// induced-EMF value 73.08 + j42.52 Ω. The FEM values are extrapolated linearly in 1/Ω
-/// from the two thinnest rods. The resonant length must rise toward λ/2 as the rod thins.
+/// Half-wave dipoles of decreasing radius against an independent finite-radius
+/// reference: Hallén's equation with the reduced kernel, pulse basis, I(±L/2) = 0 and a
+/// delta gap (Orfanidis, *Electromagnetic Waves and Antennas*, ch. 22), 40 pulses per
+/// half-length. It is valid only while the pulse length exceeds the radius, so it covers
+/// the two thinnest rods. As a → 0 the same Hallén model tends to 77.3 + j43.0 Ω at this
+/// discretization, and the induced-EMF thin-wire limit is 73.08 + j42.52 Ω. The FEM
+/// resonant length must rise toward λ/2 as the rod thins.
+const HALLEN_HALF_WAVE: [(f64, f64, f64); 2] = [(0.005, 94.43, 44.88), (0.0025, 87.74, 45.37)];
+
 #[test]
-#[ignore = "qualification: thin-wire limit and resonance against radius"]
-fn dipole_tends_to_the_thin_wire_limit_and_resonance_moves_toward_half_wave() {
+#[ignore = "qualification: finite-radius dipole against Hallén and resonance against radius"]
+fn dipole_matches_hallen_and_resonance_moves_toward_half_wave_as_radius_shrinks() {
     let mut points = Vec::new();
     let mut previous_resonance = 0.0;
     for width in [0.02, 0.01, 0.005, 0.0025] {
@@ -311,6 +316,11 @@ fn dipole_tends_to_the_thin_wire_limit_and_resonance_moves_toward_half_wave() {
             z.re,
             z.im
         );
+        if let Some(&(_, r, x)) = HALLEN_HALF_WAVE.iter().find(|row| row.0 == width) {
+            eprintln!("RFQ radius w={width}λ Hallén {r:.2}{x:+.2}j");
+            assert!((z.re - r).abs() < 0.08 * r, "R {z} vs Hallén {r}");
+            assert!((z.im - x).abs() < 8.0, "X {z} vs Hallén {x}");
+        }
         assert!(
             resonance > previous_resonance && resonance < 0.5,
             "resonance {resonance}"
@@ -323,11 +333,9 @@ fn dipole_tends_to_the_thin_wire_limit_and_resonance_moves_toward_half_wave() {
     };
     let limit = z2 - (z1 - z2) * (u2 / (u1 - u2));
     eprintln!(
-        "RFQ thin-wire limit (1/Ω → 0): {:.2}{:+.2}j vs induced EMF 73.08+42.52j",
+        "RFQ linear 1/Ω extrapolation of the two thinnest rods: {:.2}{:+.2}j (induced EMF 73.08+42.52j)",
         limit.re, limit.im
     );
-    assert!((limit.re - 73.08).abs() < 0.08 * 73.08, "R limit {limit}");
-    assert!((limit.im - 42.52).abs() < 8.0, "X limit {limit}");
 }
 
 #[test]
