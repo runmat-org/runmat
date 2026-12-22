@@ -646,11 +646,15 @@ jobs:
     # events; anything else takes the entry's fork_os (WarpBuild) when it has one.
     runs-on: ${{ (contains(fromJSON('["push","workflow_dispatch","schedule"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && matrix.platform.os || matrix.platform.fork_os || matrix.platform.os }}
     env:
-      # Keep one Cargo producer per job. Hosted Windows has 64 GiB; its two
-      # compiler slots can overlap dependencies. The dedicated Windows build VM
-      # raises this to its core count in the build step. Smaller Mac builders
-      # retain one slot.
-      CARGO_BUILD_JOBS: ${{ matrix.platform.target == 'x86_64-unknown-linux-gnu' && '8' || (matrix.platform.target == 'x86_64-pc-windows-msvc' && '2' || '1') }}
+      # Hosted Windows has 64 GiB; its two compiler slots can overlap
+      # dependencies. The dedicated Windows build VM raises this to its core
+      # count in the build step. The 12-core Mac builders take six slots, as the
+      # Desktop release does on the same runner for the same Runtime crates
+      # (thin LTO, about an hour). rustc takes its codegen threads from Cargo's
+      # job slots, so one slot also ran each 8-unit crate's codegen serially:
+      # the 0.7.7 macOS cross build took 4 h 43 min in three phases of 68, 81
+      # and 131 min.
+      CARGO_BUILD_JOBS: ${{ matrix.platform.target == 'x86_64-unknown-linux-gnu' && '8' || (matrix.platform.target == 'x86_64-pc-windows-msvc' && '2' || '6') }}
       # Archive packaging executes a host-side Cargo tool in the dev profile.
       # Bound that tool's artifacts as well as the final release executable.
       CARGO_INCREMENTAL: '0'
