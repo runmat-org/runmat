@@ -53,6 +53,10 @@ impl ExecutionBackend {
 
 mod solver_method;
 pub use solver_method::SolverMethod;
+mod structural_load_balance;
+pub use structural_load_balance::{
+    StructuralAppliedLoad, StructuralLoadBalance, StructuralSupportReaction,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -122,6 +126,9 @@ pub struct FeaRunResult {
     #[serde(default)]
     pub structural_connector_result:
         Option<Box<crate::connectors::CanonicalStructuralConnectorResult>>,
+    /// Applied loads, support reactions and their balance (static structural steps).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structural_load_balance: Option<Box<StructuralLoadBalance>>,
     #[serde(default)]
     pub observations: Vec<crate::results::observation::ObservationResult>,
     pub observation_histories: Vec<crate::results::observation::ObservationHistory>,

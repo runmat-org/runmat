@@ -255,11 +255,36 @@ quasi-static assumption are explicit.
 
 ## When should I use `pressure` versus `structural.pressure`?
 
-Both represent structural surface pressure. `structural.pressure` is the explicit constant natural-
-boundary block with `target` and `value`. The direct `pressure on region = value` form creates a
-constant signal/excitation and participates naturally in load cases; an explicit excitation is used
-for varying signals, direction/kinematics metadata, and step/case activation. The resolved physics
-must be the same for equivalent constant inputs, and evidence should show the exact source path.
+Use either one for a pressure that does not vary. The `structural.pressure` block, with `target`
+and `value`, and the direct `pressure on region = value` form lower to the same pressure load, with
+the load id `load.<name>`. Both join the model's default load case. A model that declares a
+`load_case` must include either form with `include load.<name>`. Use an explicit `excitation` for
+varying signals, direction or kinematics metadata, and step or case activation.
+
+## What does a static run report about its loads?
+
+A static structural run publishes a load balance for each static step. `runmat run --json` prints
+it under `load_balance`, and the step's results summary carries it as `structural_load_balance`:
+
+| Field | Meaning |
+| --- | --- |
+| `loads[].net_force_n` | Net force of the load over its selection, in N. For a pressure, the integral of the pressure over the loaded faces; positive pressure pushes into the surface. |
+| `loads[].integrated_magnitude_n` | `|p| A` for a pressure, `|t| A` for a traction, and the net force magnitude for other loads, in N. |
+| `loads[].loaded_area_m2` | Loaded area of a pressure or traction, in m². |
+| `loads[].face_count`, `loads[].node_count` | Boundary faces and mesh nodes the load's selection resolved to. |
+| `supports[].reaction_force_n` | Force the support exerts on the structure, in N. |
+| `supports[].face_count`, `supports[].node_count` | Faces and nodes the support's selection resolved to. |
+| `applied_force_n`, `reaction_force_n` | Sums over all loads and all supports. |
+| `residual_force_n`, `relative_residual` | `applied_force_n + reaction_force_n`, and its magnitude over the larger of the two sums. A balanced solve has a residual near zero. |
+
+A run fails instead of reporting an unloaded result in these cases:
+
+- A load written with a nonzero value integrates to zero over its selection. The error names the
+  load and its region.
+- A static step's solution is zero everywhere because no load, prescribed displacement or thermal
+  strain reaches the structure. A load written explicitly as zero is the exception.
+- An output's `over` region, or a load or support target, resolves to no mesh entities. The error
+  names the output, load or support.
 
 ## How do I model a bearing load on a hole?
 

@@ -1,0 +1,164 @@
+//! The applied-load and reaction balance a static structural run publishes, and the check that
+//! a static step actually loads the structure.
+use std::collections::BTreeSet;
+
+use runmat_meshing_core::SolverMeshArtifact;
+
+use crate::{
+    constraints::{CanonicalStructuralConstraintPlan, CanonicalStructuralConstraintResult},
+    contracts::{
+        FeaRunError, StructuralAppliedLoad, StructuralLoadBalance, StructuralSupportReaction,
+    },
+    excitation::{
+        RealizedExcitationKind, RealizedExcitationTarget, RealizedExcitations,
+        SpatialProjectionBalance, SpatialProjectionEvidence,
+    },
+    topology::AnalysisProjection,
+};
+
+pub(super) fn structural_load_balance(
+    excitations: &RealizedExcitations,
+    evidence: &[SpatialProjectionEvidence],
+    constraint_plan: &CanonicalStructuralConstraintPlan,
+    constraint_result: &CanonicalStructuralConstraintResult,
+    mesh: Option<&SolverMeshArtifact>,
+) -> Result<StructuralLoadBalance, FeaRunError> {
+    let needs_area = excitations.iter().any(|load| {
+        matches!(
+            load.kind,
+            RealizedExcitationKind::Pressure(_) | RealizedExcitationKind::Traction(_)
+        )
+    });
+    let projection = match mesh {
+        Some(mesh) if needs_area => Some(
+            AnalysisProjection::derive(mesh)
+                .map_err(|error| FeaRunError::Assembly(error.to_string()))?,
+        ),
+        _ => None,
+    };
+    let loads = excitations
+        .iter()
+        .filter(|load| load.kind.is_structural_load())
+        .map(|load| {
+            let own = evidence
+                .iter()
+                .filter(|item| item.excitation_id == load.excitation_id.0);
+            let net_force_n = own.clone().fold([0.0; 3], |sum, item| match item.balance {
+                SpatialProjectionBalance::VectorResultant {
+                    requested_resultant,
+                    ..
+                } => std::array::from_fn(|axis| sum[axis] + requested_resultant.real[axis]),
+                SpatialProjectionBalance::ScalarIntegral { .. } => sum,
+            });
+            let loaded_area_m2 = match (&load.target, projection.as_ref()) {
+                (RealizedExcitationTarget::Region(target), Some(projection))
+                    if matches!(
+                        load.kind,
+                        RealizedExcitationKind::Pressure(_) | RealizedExcitationKind::Traction(_)
+                    ) =>
+                {
+                    Some(
+                        projection
+                            .boundary_faces
+                            .iter()
+                            .filter(|face| {
+                                face.provenance
+                                    .iter()
+                                    .any(|entity| target.matches_persistent_entity(entity))
+                            })
+                            .map(|face| face.area_m2.canonical_value())
+                            .sum::<f64>(),
+                    )
+                }
+                _ => None,
+            };
+            let integrated_magnitude_n = match (&load.kind, loaded_area_m2) {
+                (RealizedExcitationKind::Pressure(value), Some(area)) => {
+                    value.real.hypot(value.imaginary) * area
+                }
+                (RealizedExcitationKind::Traction(value), Some(area)) => norm(value.real) * area,
+                _ => norm(net_force_n),
+            };
+            StructuralAppliedLoad {
+                load_id: load.excitation_id.0.clone(),
+                kind: load_kind(&load.kind).to_string(),
+                region_id: load.target.solver_region_id().map(str::to_string),
+                net_force_n,
+                integrated_magnitude_n,
+                loaded_area_m2,
+                face_count: own.clone().map(|item| item.resolved_entity_count).sum(),
+                node_count: own.map(|item| item.resolved_node_count).sum(),
+            }
+        })
+        .collect();
+    let supports = constraint_result
+        .groups
+        .iter()
+        .map(|group| {
+            let (faces, nodes) = constraint_plan
+                .groups
+                .iter()
+                .filter(|planned| planned.constraint_id == group.constraint_id)
+                .flat_map(|planned| &planned.targets)
+                .fold(
+                    (
+                        BTreeSet::new(),
+                        BTreeSet::<&runmat_meshing_core::StableDigest>::new(),
+                    ),
+                    |(mut faces, mut nodes), target| {
+                        faces.extend(target.matched_entities.iter());
+                        nodes.extend(target.matched_node_identities.iter());
+                        (faces, nodes)
+                    },
+                );
+            StructuralSupportReaction {
+                constraint_id: group.constraint_id.clone(),
+                reaction_force_n: group.resultant_force_newtons,
+                face_count: faces.len(),
+                node_count: nodes.len(),
+            }
+        })
+        .collect();
+    Ok(StructuralLoadBalance::new(
+        loads,
+        supports,
+        constraint_result.resultant_force_newtons,
+    ))
+}
+
+/// A static step whose solution is identically zero applied nothing to the structure: no load,
+/// prescribed displacement or thermal strain reached it. Every output would then report the
+/// unloaded state, and every assessment of it would pass. A load the author wrote as zero is
+/// the one exception.
+pub(super) fn require_loaded_solution(
+    step_id: &str,
+    excitations: &RealizedExcitations,
+    solution: &[f64],
+) -> Result<(), FeaRunError> {
+    if solution.iter().any(|value| *value != 0.0)
+        || excitations
+            .iter()
+            .any(|load| load.kind.structural_value_is_zero() == Some(true))
+    {
+        return Ok(());
+    }
+    Err(FeaRunError::InvalidModel(format!(
+        "static step `{step_id}` applies no load: no load, prescribed displacement or thermal strain reaches the structure, so every displacement is zero. Check that each load targets a loaded region; write a load as zero explicitly to run an unloaded step"
+    )))
+}
+
+fn load_kind(kind: &RealizedExcitationKind) -> &'static str {
+    match kind {
+        RealizedExcitationKind::Force(_) => "force",
+        RealizedExcitationKind::Moment(_) => "moment",
+        RealizedExcitationKind::Traction(_) => "traction",
+        RealizedExcitationKind::Pressure(_) => "pressure",
+        RealizedExcitationKind::BodyForce(_) => "body_force",
+        RealizedExcitationKind::BodyForceField(_) => "body_force_field",
+        _ => "other",
+    }
+}
+
+fn norm(value: [f64; 3]) -> f64 {
+    value.iter().map(|v| v * v).sum::<f64>().sqrt()
+}

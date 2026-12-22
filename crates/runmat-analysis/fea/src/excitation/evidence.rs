@@ -51,6 +51,22 @@ pub enum ProjectionSample {
 }
 
 impl SpatialProjectionEvidence {
+    /// The summed magnitude of every requested and projected contribution: zero exactly when
+    /// the load put nothing on the selection.
+    pub fn integrated_scale(&self) -> f64 {
+        match self.balance {
+            SpatialProjectionBalance::ScalarIntegral {
+                normalization_scale,
+                ..
+            } => normalization_scale,
+            SpatialProjectionBalance::VectorResultant {
+                resultant_scale,
+                moment_scale,
+                ..
+            } => resultant_scale.max(moment_scale),
+        }
+    }
+
     pub fn resultant_relative_error(&self) -> f64 {
         match self.balance {
             SpatialProjectionBalance::ScalarIntegral { relative_error, .. }

@@ -136,6 +136,7 @@ pub(super) fn recover(
         structural_static_convergence: None,
         structural_static_balance: None,
         structural_constraint_result: Some(Box::new(constraint_result)),
+        structural_load_balance: None,
         structural_connector_result: None,
         observations: Vec::new(),
         observation_histories: Vec::new(),

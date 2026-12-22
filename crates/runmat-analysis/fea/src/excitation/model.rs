@@ -112,6 +112,21 @@ pub(crate) enum RealizedExcitationKind {
 }
 
 impl RealizedExcitationKind {
+    /// Whether a structural load's sampled value is exactly zero, as authored. `None` for nodal
+    /// fields, whose values are not summarized here.
+    pub(crate) fn structural_value_is_zero(&self) -> Option<bool> {
+        let vector =
+            |value: &ComplexVector3| value.real.iter().chain(&value.imaginary).all(|v| *v == 0.0);
+        match self {
+            Self::Force(value)
+            | Self::Moment(value)
+            | Self::Traction(value)
+            | Self::BodyForce(value) => Some(vector(value)),
+            Self::Pressure(value) => Some(value.real == 0.0 && value.imaginary == 0.0),
+            _ => None,
+        }
+    }
+
     pub(crate) fn is_structural_load(&self) -> bool {
         matches!(
             self,

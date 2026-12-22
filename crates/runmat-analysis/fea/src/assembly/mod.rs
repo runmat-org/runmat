@@ -369,6 +369,10 @@ pub enum StructuralAssemblyError {
         region_id: String,
         load_kind: StructuralLoadKind,
     },
+    UnappliedStructuralPressureBoundary {
+        boundary_id: String,
+        region_id: String,
+    },
     UnsupportedStructuralConstraint {
         constraint_id: String,
         constraint_kind: &'static str,
@@ -554,6 +558,13 @@ impl fmt::Display for StructuralAssemblyError {
                     )
                 }
             }
+            Self::UnappliedStructuralPressureBoundary {
+                boundary_id,
+                region_id,
+            } => write!(
+                f,
+                "structural pressure boundary `{boundary_id}` on region `{region_id}` is not applied by the structural solver; author it as a pressure load (`pressure on <region> = <value>` or `load {{ structural.pressure {{ … }} }}`)"
+            ),
             Self::UnmappedStructuralLoad {
                 load_id,
                 region_id,
@@ -4065,6 +4076,33 @@ mod tests {
                 .sum::<f64>()
         });
         assert_eq!(solid_resultant, [0.0, 2.0, 0.0]);
+    }
+
+    #[test]
+    fn structural_validation_rejects_a_structural_pressure_boundary_naming_it() {
+        let mut model = fixture_model(FixtureId::CantileverLinearStatic);
+        model
+            .boundaries
+            .push(runmat_analysis_core::AnalysisBoundary {
+                boundary_id: "fixture".into(),
+                target: runmat_analysis_core::RegionTarget::boundary("surface"),
+                operator: runmat_analysis_core::BoundaryOperator::StructuralPressure {
+                    value: runmat_analysis_core::PrescribedValue::Constant(
+                        runmat_analysis_core::Pressure::new(1.0e3),
+                    ),
+                },
+            });
+        let error = validate_structural_inputs(
+            &model,
+            &RealizedExcitations::new(Vec::new()),
+            StructuralProjectionBasis::CanonicalSolid,
+        )
+        .expect_err("a structural pressure boundary contributes no load and must not solve");
+        let message = error.to_string();
+        assert!(
+            message.contains("structural pressure boundary `fixture` on region `surface`"),
+            "{message}"
+        );
     }
 
     #[test]
