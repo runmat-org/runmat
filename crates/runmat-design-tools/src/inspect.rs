@@ -41,7 +41,8 @@ pub struct InspectInput {
     /// whose references mention it.
     #[serde(default)]
     pub filter: Option<String>,
-    /// Density for mass properties, kg/m³; with it, every body takes this density. Without it
+    /// Density for mass properties, kg/m³; with it, every body takes this density, in an
+    /// assembly every part occurrence at any depth of sub-assemblies. Without it
     /// each part uses its own `density` property or material, as the Evaluate tab does. No
     /// density is assumed: a part with neither has its mass, centre of mass and inertia
     /// reported as unknown, with the reason (naming the material it looked for) in `notes`.
@@ -542,72 +543,83 @@ fn assembly(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<(
         });
         s.value("mass", value);
     } else if let Some(density) = s.input.density.filter(|_| s.wants("mass")) {
-        // The assembly's mass: each occurrence's part mass at the given density.
-        let mut total = 0.0;
-        let mut weighted = [0.0; 3];
-        let mut counted = 0;
-        let mut cache: BTreeMap<String, Option<runmat_cad::evaluate::MassProperties>> =
-            BTreeMap::new();
-        for occ in index["occurrences"].as_array().into_iter().flatten() {
-            let Some(file) = occ["file"].as_str() else {
-                continue;
-            };
-            if !file.ends_with(".part") {
-                continue;
-            }
-            let at = runmat_cad_wasm::runtime::resolve_path(path, file, files);
-            let props = cache
-                .entry(at.clone())
-                .or_insert_with(|| {
-                    let t = files.get(&at)?;
-                    let p =
-                        runmat_cad_wasm::runtime::regenerate_part_in_files(&at, t, files).ok()?;
-                    let handles: Vec<_> = p.result.state.bodies.iter().map(|b| &b.handle).collect();
-                    match p
-                        .kernel
-                        .analyze(&AnalysisRequest::MassProperties { density: 1.0 }, &handles)
-                    {
-                        Ok(AnalysisResult::MassProperties(m)) => Some(m),
-                        _ => None,
-                    }
-                })
-                .clone();
-            if let Some(m) = props {
-                let t: Vec<f64> = occ["transform"]
-                    .as_array()
-                    .map(|a| a.iter().filter_map(Value::as_f64).collect())
-                    .unwrap_or_default();
-                let c = if t.len() >= 12 {
-                    let x = m.centroid;
-                    [
-                        t[0] * x[0] + t[1] * x[1] + t[2] * x[2] + t[9],
-                        t[3] * x[0] + t[4] * x[1] + t[5] * x[2] + t[10],
-                        t[6] * x[0] + t[7] * x[1] + t[8] * x[2] + t[11],
-                    ]
-                } else {
-                    m.centroid
-                };
-                let mass = m.volume * density;
-                total += mass;
-                for k in 0..3 {
-                    weighted[k] += c[k] * mass;
+        // Every part occurrence, in sub-assemblies at any depth, at the given density.
+        let value =
+            match runmat_cad_wasm::mass::assembly_mass_at(path, text, files, None, Some(density)) {
+                Ok(report) => override_mass_value(&report, density, &mut s.out.notes),
+                Err(e) => {
+                    s.out.notes.push(format!("mass properties: {e}"));
+                    json!({
+                        "density": density,
+                        "mass_kg": null,
+                        "centroid_mm": null,
+                        "parts_counted": 0,
+                        "unknown": e,
+                    })
                 }
-                counted += 1;
-            }
-        }
-        // No part measured: there is no centre of mass to report.
-        let centroid = (total > 0.0).then(|| mm3(weighted.map(|v| v / total)));
-        s.value(
-            "mass",
-            json!({
-                "density": density,
-                "mass_kg": round(total, 6),
-                "centroid_mm": centroid,
-                "parts_counted": counted,
-            }),
-        );
+            };
+        s.value("mass", value);
     }
     Ok(())
+}
+
+/// An assembly's mass at one density: the total, its centre of mass and inertia, and each
+/// occurrence counted. When a part can't be weighed (it has no solid body, or the kernel
+/// can't integrate it), the total is unknown and `unknown` says why; when no part is
+/// counted at all, `unknown` says that too. A zero mass is never reported for parts it
+/// couldn't count.
+fn override_mass_value(
+    report: &runmat_cad_wasm::mass::MassReport,
+    density: f64,
+    notes: &mut Vec<String>,
+) -> Value {
+    for p in &report.problems {
+        let note = format!("mass: {p}");
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+    let counted: Vec<&runmat_cad_wasm::mass::PartMass> =
+        report.parts.iter().filter(|p| p.mass.is_some()).collect();
+    let unknown = if counted.is_empty() {
+        Some(match report.problems.first() {
+            Some(first) => format!(
+                "no part occurrence could be weighed ({} problems); {first}",
+                report.problems.len()
+            ),
+            None => "the assembly places no part occurrences with solid bodies".to_owned(),
+        })
+    } else {
+        report.unknown.clone()
+    };
+    let total = report.total.as_ref().filter(|_| !counted.is_empty());
+    let parts: Vec<Value> = report
+        .parts
+        .iter()
+        .map(|p| {
+            json!({
+                "path": p.path,
+                "file": p.file,
+                "volume_mm3": round(p.volume * 1e9, 3),
+                "mass_kg": p.mass.map(|m| round(m, 6)),
+                "centroid_mm": p.center.map(mm3),
+            })
+        })
+        .collect();
+    let mut value = json!({
+        "density": density,
+        "density_source": "input",
+        "volume_mm3": round(report.volume * 1e9, 3),
+        "mass_kg": total.map(|t| round(t.mass, 6)),
+        "centroid_mm": total.map(|t| mm3(t.center)),
+        "inertia_kg_mm2": total.map(|t| t.inertia.map(|row| row.map(|v| round(v * 1e6, 6)))),
+        "parts_counted": counted.len(),
+        "parts": parts,
+    });
+    if let Some(reason) = unknown {
+        value["unknown"] = json!(reason);
+    }
+    value
 }
 
 /// An Evaluate command's result on an assembly: its one-line summary, the typed result and what

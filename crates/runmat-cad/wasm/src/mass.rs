@@ -14,6 +14,10 @@
 //! table doesn't know, or no material) is listed with its volume and the reason, carries no mass
 //! and no centre of mass, and leaves the total's mass, centre of mass and inertia unknown.
 //!
+//! [`assembly_mass_at`] with a density weighs every part occurrence's solids at that density in
+//! place of its own (and its occurrence's material override): every part with a solid body
+//! then has a mass, so the total is known unless the kernel can't integrate a part.
+//!
 //! A component at the envelope representation (a sub-assembly's, everything under it) weighs
 //! its parts as above: the envelope changes what is drawn and checked for interference.
 //!
@@ -482,6 +486,19 @@ pub fn assembly_mass(
     files: &Files,
     configuration: Option<&str>,
 ) -> Result<MassReport, String> {
+    assembly_mass_at(path, text, files, configuration, None)
+}
+
+/// [`assembly_mass`], with every part occurrence's solids at `density` (kg/m³) when given, in
+/// place of each part's own density and its occurrence's material. Parts in sub-assemblies at
+/// any depth take it too. A circuit board keeps the mass its layout gives.
+pub fn assembly_mass_at(
+    path: &str,
+    text: &str,
+    files: &Files,
+    configuration: Option<&str>,
+    density: Option<f64>,
+) -> Result<MassReport, String> {
     let resolution = resolve_assembly_in(path, text, files, configuration)
         .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
     let resolved = &resolution.resolved;
@@ -547,8 +564,12 @@ pub fn assembly_mass(
             }
             found
         });
-        let overridden = entry.as_ref().ok().and_then(|part| {
-            occurrence_material(node, part, resolution.documents.get(&file), files)
+        let overridden = entry.as_ref().ok().and_then(|part| match density {
+            Some(d) => Some(Integrated {
+                density: Ok((d, DensitySource::Input)),
+                ..part.clone()
+            }),
+            None => occurrence_material(node, part, resolution.documents.get(&file), files),
         });
         let entry = overridden.map(Ok).unwrap_or_else(|| entry.clone());
         match &entry {

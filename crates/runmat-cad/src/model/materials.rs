@@ -334,6 +334,9 @@ pub enum DensitySource {
     Property,
     /// Its material's `mass_density`, from the module that declares it.
     Material,
+    /// One density given for the run (the design tools' `density`), in place of every part's
+    /// own.
+    Input,
 }
 
 /// The densities of the materials a file imports, by material name (without `material.`), or
