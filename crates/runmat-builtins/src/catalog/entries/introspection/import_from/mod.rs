@@ -21,8 +21,8 @@ pub const IMPORT_FROM_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             inference::infer,
         )),
         compatibility: BuiltinCompatibility::RunMat,
-        async_behavior: BuiltinAsyncBehavior::NeverSuspends,
-        purity: BuiltinPurity::DeterministicReadOnly,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::Impure,
         semantic_kind: BuiltinSemanticKind::General,
         workspace_effect: None,
         environment_effect: None,
@@ -54,4 +54,11 @@ pub const IMPORT_FROM_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&IMPORT_FROM_CATALOG_ENTRY];
+pub const DESIGN_RUN_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+    identity:BuiltinCatalogIdentity{name:"design_run"},
+    documentation:documentation::RUN,
+    descriptor:&DESIGN_RUN_DESCRIPTOR,
+    ..IMPORT_FROM_CATALOG_ENTRY
+};
+
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&IMPORT_FROM_CATALOG_ENTRY,&DESIGN_RUN_CATALOG_ENTRY];

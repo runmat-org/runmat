@@ -5,7 +5,7 @@ const IMPORT_FROM_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor 
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "The whole file as a struct, or one value per name.",
+    description: "The whole design or module, or one value per name.",
 }];
 
 const IMPORT_FROM_INPUTS: [BuiltinParamDescriptor; 2] = [
@@ -44,4 +44,18 @@ pub const IMPORT_FROM_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::HiddenInternal,
     errors: &IMPORT_FROM_ERRORS,
+};
+
+pub const DESIGN_RUN_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor{
+    signatures:&[BuiltinSignatureDescriptor{
+        label:"result = design_run(design, overrides)",
+        inputs:&[
+            BuiltinParamDescriptor{name:"design",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Required,default:None,description:"An imported design."},
+            BuiltinParamDescriptor{name:"overrides",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Variadic,default:None,description:"Alternating public input names and literal values."},
+        ],
+        outputs:&[BuiltinParamDescriptor{name:"result",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Required,default:None,description:"A fresh design evaluated with these inputs."}],
+    }],
+    completion_policy:BuiltinCompletionPolicy::Public,
+    output_mode:BuiltinOutputMode::Fixed,
+    errors:&IMPORT_FROM_ERRORS,
 };

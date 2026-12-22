@@ -50,8 +50,24 @@ fn material(m:&Material)->Result<MValue,String>{
     Ok(MValue::Object("design.Material",m.fields.iter().map(|(k,v)|Ok((k.clone(),property(m,None,k,v)?))).collect::<Result<_,String>>()?))
 }
 
+fn scope(files:&dyn ModuleFiles,path:&str,text:&str)->crate::modules::ModuleScope{
+    let mut sources=BTreeMap::from([(path.to_string(),text.to_string())]);
+    let mut pending=vec![path.to_string()];
+    while let Some(file)=pending.pop(){
+        for dep in crate::modules::dependencies(&file,&sources[&file]){
+            if dep.ends_with('/') || sources.contains_key(&dep){continue}
+            if let Some(source)=files.text(&dep){
+                if dep.ends_with(".module"){pending.push(dep.clone())}
+                sources.insert(dep,source);
+            }
+        }
+    }
+    crate::modules::ModuleScope::from_files(sources.iter().map(|(k,v)|(k.as_str(),v.as_str())))
+}
+
 pub(super) fn mechanical(files:&dyn ModuleFiles,path:&str,text:&str)->Result<Vec<Export>,String>{
     let mut out=Vec::new();
+    let scope=scope(files,path,text);
     let mut publishes=Vec::new();
     let mut outputs=Vec::new();
     let mut regions=Vec::new();
@@ -61,7 +77,7 @@ pub(super) fn mechanical(files:&dyn ModuleFiles,path:&str,text:&str)->Result<Vec
         let d=parsed.document.ok_or_else(||parsed.diagnostics.first().map(|d|d.message.clone()).unwrap_or_else(||format!("invalid assembly {path}")))?;
         (d.inputs,d.lets)
     }else{
-        let parsed=crate::syntax::parse_part(path,text);
+        let parsed=crate::syntax::grammar_parse_in::<crate::model::PartDocument>(&crate::syntax::PART,path,text,&scope);
         let d=parsed.document.ok_or_else(||parsed.diagnostics.first().map(|d|d.message.clone()).unwrap_or_else(||format!("invalid part {path}")))?;
         publishes=d.publishes;
         outputs=d.parts;
@@ -131,7 +147,7 @@ fn reference(path:&str,name:&str,target:&impl serde::Serialize)->Result<MValue,S
 }
 
 pub(super) fn export(path:&str,text:&str,word:&str,name:String,value:MValue)->Export{
-    Export{at:declared_at(text,word,&name),name,kind:word.into(),file:path.into(),doc:None,value:Ok(value)}
+    Export{at:declared_at(text,if word=="publish"{"export"}else{word},&name),name,kind:word.into(),file:path.into(),doc:None,value:Ok(value)}
 }
 
 pub(super) fn base(path:&str,class:&'static str,exports:&[Export])->MValue{
@@ -156,9 +172,19 @@ pub fn run(files:&dyn ModuleFiles,path:&str,set:&[(String,String)])->Result<(MVa
         if !seen.insert(name){return Err(format!("duplicate input {name}"))}
     }
     let changed=match Dialect::for_path(path){
-        Some(Dialect::Part)=>crate::run_inputs::set_part_inputs(path,&text,set),
+        Some(Dialect::Part)=>{
+            let scope=scope(files,path,&text);
+            let parsed=crate::syntax::grammar_parse_in::<crate::model::PartDocument>(&crate::syntax::PART,path,&text,&scope);
+            let mut doc=parsed.document.ok_or_else(||format!("{path}: {:?}",parsed.diagnostics))?;
+            for (name,v) in set{
+                let decl=doc.inputs.iter_mut().find(|i|!i.private && i.name.as_str()==name).ok_or_else(||format!("no public input {name}"))?;
+                decl.default=crate::run_inputs::literal(name,v).map_err(|e|e.to_string())?;
+                for c in &mut doc.configurations{c.overrides.remove(&decl.name);}
+            }
+            crate::syntax::edit::diff_source_in(&crate::syntax::PART,path,&text,&doc,&parsed.uses,&[],&scope).map_err(|e|e.to_string())?.source
+        }
         _=>return Err(format!("cannot run {path}")),
-    }.map_err(|e|e.to_string())?;
+    };
     let mut values=mechanical(&ProjectFiles(files),path,&changed)?;
     let root=values.pop().ok_or_else(||format!("missing design {path}"))?.value?;
     for (name,_) in set{
@@ -174,7 +200,7 @@ mod tests{
     use super::*;
     #[test]
     fn fresh_bounded_part_points(){
-        let source="part plate {\n input width : length = { default = 4 mm, minimum = 2 mm, maximum = 10 mm }\n private input secret : length = 1 mm\n let twice = input.width * 2\n publish span = let.twice\n}\n";
+        let source="part plate {\n input width : length = { default = 4 mm, minimum = 2 mm, maximum = 10 mm }\n private input secret : length = 1 mm\n let twice = input.width * 2\n export span = let(name = twice)\n}\n";
         let files=BTreeMap::from([("plate.part".into(),source.to_owned())]);
         let point=|name:&str,v:&str|run(&files,"plate.part",&[(name.into(),v.into())]).map(|r|r.0);
         for (literal,si) in [("3 mm",0.006),("0.8 cm",0.016),("3 mm",0.006)]{
