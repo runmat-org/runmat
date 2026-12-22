@@ -228,7 +228,9 @@ pub(super) async fn read_selected_arrays<R: Read>(
 
 mod mcos;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use mcos::{object_payload_indices, resolve_hdf_row_times, string_payload};
+pub(crate) use mcos::{
+    object_payload_indices, resolve_hdf_dictionary, resolve_hdf_row_times, string_payload,
+};
 mod arrays;
 use arrays::parse_matrix;
 mod numeric;

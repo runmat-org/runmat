@@ -109,6 +109,7 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
     let kind = match fields.field(MI_INT8)? {
         b"string" => "string",
         b"table" => "table",
+        b"dictionary" => "dictionary",
         b"timetable" => "timetable",
         b"containers.Map" => "containers.Map",
         b"graph" => "graph",
@@ -235,7 +236,15 @@ impl<'a> Directory<'a> {
 // to an eight-byte boundary. Only values stored in the wrapper are accepted.
 fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinResult<Vec<usize>> {
     let expected = crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?;
-    properties(m, e, object, class, name, expected, name == "timetable")
+    properties(
+        m,
+        e,
+        object,
+        class,
+        name,
+        expected,
+        matches!(name, "timetable" | "dictionary"),
+    )
 }
 
 fn properties(
@@ -458,6 +467,11 @@ impl Directory<'_> {
                 self.field(seen, index, false)
             })?;
         }
+        if name == "dictionary" {
+            resolve_dictionary_strings(self.metadata, self.e, &mut fields, |index| {
+                self.field(seen, index, true)
+            })?;
+        }
         Ok(fields)
     }
 
@@ -574,6 +588,69 @@ pub(crate) fn resolve_hdf_row_times(
 ) -> Result<(), String> {
     resolve_row_times(metadata, Endian::Little, fields, |index| {
         read(index).map_err(|e| load_error(format!("load: {e}")))
+    })
+    .map_err(|e| e.to_string())
+}
+
+// Combined dictionary columns and their immediate cell elements can
+// reference string payloads. Never dispatch a class constructor from disk.
+fn resolve_dictionary_strings(
+    metadata: &[u8],
+    e: Endian,
+    fields: &mut [MatArray],
+    mut read: impl FnMut(usize) -> BuiltinResult<MatArray>,
+) -> BuiltinResult<()> {
+    let [record] = fields else {
+        return Err(invalid());
+    };
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = &mut record.data
+    else {
+        return Err(invalid());
+    };
+    for (name, field) in field_names.iter().zip(field_values) {
+        if !matches!(name.as_str(), "Key" | "Value") {
+            continue;
+        }
+        let mut resolve = |value: &mut MatArray| -> BuiltinResult<()> {
+            if let MatData::Numeric {
+                real: NumericStorage::U32(words),
+                imag: None,
+            } = &value.data
+            {
+                if let [0xdd000000, 2, 1, 1, id, class] = words.as_slice() {
+                    if value.dims == [6, 1] {
+                        let indices =
+                            properties(metadata, e, *id, *class, "string", &["any"], true)?;
+                        let [index] = indices.as_slice() else {
+                            return Err(invalid());
+                        };
+                        *value = read(*index)?;
+                    }
+                }
+            }
+            Ok(())
+        };
+        if let MatData::Cell { elements } = &mut field.data {
+            for element in elements {
+                resolve(element)?;
+            }
+        } else {
+            resolve(field)?;
+        }
+    }
+    Ok(())
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn resolve_hdf_dictionary(
+    metadata: &[u8],
+    fields: &mut [MatArray],
+    mut read: impl FnMut(usize) -> Result<MatArray, String>,
+) -> Result<(), String> {
+    resolve_dictionary_strings(metadata, Endian::Little, fields, |i| {
+        read(i).map_err(|e| load_error(format!("load: {e}")))
     })
     .map_err(|e| e.to_string())
 }

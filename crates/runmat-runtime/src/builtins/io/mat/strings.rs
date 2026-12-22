@@ -5,6 +5,7 @@ use runmat_value::StringElement;
 pub(crate) fn schema(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
         "string" | "timetable" => &["any"],
+        "dictionary" => &["data"],
         "containers.Map" => &["serialization"],
         "table" => &[
             "data", "varnames", "nrows", "nvars", "rownames", "ndims", "props",

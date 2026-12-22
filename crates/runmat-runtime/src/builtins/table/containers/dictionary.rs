@@ -12,7 +12,7 @@ use stream::{element_at, element_count, element_shape, Element, Query};
 /// The constructor's selected binding retains its explicit Unbounded metadata
 /// frontier. Borrow native elements through normalization and duplicate
 /// resolution; only surviving entries are materialized into the Cell storage.
-pub(in crate::builtins::table) fn dictionary_from_args(
+pub(crate) fn dictionary_from_args(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
     if !args.len().is_multiple_of(2) {

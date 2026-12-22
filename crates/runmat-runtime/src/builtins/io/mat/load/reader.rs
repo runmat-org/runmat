@@ -413,6 +413,86 @@ async fn restore_time_fields(
     .await
 }
 
+fn restore_dictionary(
+    fields: Vec<MatArray>,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::table::{dictionary_entries, dictionary_from_args};
+    let invalid = || load_error("load: malformed or unsupported dictionary serialization");
+    let [record]: [MatArray; 1] = fields.try_into().map_err(|_| invalid())?;
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = record.data
+    else {
+        return Err(invalid());
+    };
+    if record.dims != [1, 1]
+        || field_names.len() != field_values.len()
+        || !matches!(field_names.len(), 2 | 5)
+    {
+        return Err(invalid());
+    }
+    let n = field_names.len();
+    let mut fields: std::collections::HashMap<_, _> =
+        field_names.into_iter().zip(field_values).collect();
+    if fields.len() != n {
+        return Err(invalid());
+    }
+    let version = fields.remove("Version").ok_or_else(invalid)?;
+    if version.dims != [1, 1]
+        || !matches!(version.data,MatData::Numeric{real:runmat_value::NumericStorage::U64(v),imag:None} if v==[1])
+    {
+        return Err(invalid());
+    }
+    let flag = |key: &str| matches!(fields.get(key),Some(MatArray{dims,data:MatData::Logical{data},..}) if dims==&[1,1] && data==&[1]);
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "load",
+        "dictionary MAT restoration requires owned entries",
+    )?;
+    let mut args = Vec::new();
+    let mut count = 0;
+    if n == 2 {
+        if !flag("Unconfigured") {
+            return Err(invalid());
+        }
+    } else {
+        if !flag("IsKeyCombined") || !flag("IsValueCombined") {
+            return Err(invalid());
+        }
+        for key in ["Key", "Value"] {
+            let column = fields.remove(key).ok_or_else(invalid)?;
+            let [len, 1] = column.dims.as_slice() else {
+                return Err(invalid());
+            };
+            if key == "Key" {
+                count = *len
+            } else if count != *len {
+                return Err(invalid());
+            }
+            args.push(if let MatData::Cell { elements } = column.data {
+                let values = elements
+                    .into_iter()
+                    .map(decoder::mat_array_to_value)
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                Value::Cell(
+                    runmat_value::CellArray::from_column_major(values, column.dims)
+                        .map_err(load_error)?,
+                )
+            } else {
+                decoder::mat_array_to_value(column)?
+            });
+        }
+    }
+    let arguments = crate::call::BuiltinArguments::from_borrowed(&args, runtime)?;
+    let value = dictionary_from_args(arguments.view())?;
+    if dictionary_entries(&value).ok_or_else(invalid)?.0.len() != count {
+        return Err(invalid());
+    }
+    RootedValue::in_optional_context(value, runtime)
+}
+
 fn restore_map(fields: Vec<MatArray>) -> BuiltinResult<RootedValue> {
     let invalid = || load_error("load: malformed containers.Map serialization");
     let [record]: [MatArray; 1] = fields.try_into().map_err(|_| invalid())?;
@@ -483,6 +563,10 @@ fn restore_mat_array<'a>(
                 name: "containers.Map",
                 fields,
             } => restore_map(fields),
+            MatData::McosProperties {
+                name: "dictionary",
+                fields,
+            } => restore_dictionary(fields, runtime),
             MatData::McosProperties {
                 name: "timetable",
                 fields,

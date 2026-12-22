@@ -569,6 +569,13 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
     let meta = field(0, "uint8")?
         .read_raw::<u8>()
         .map_err(h5("string metadata"))?;
+    let read_string = |index: usize| -> Result<MatArray, String> {
+        let words = field(2 + index, "uint64")?
+            .read_raw::<u64>()
+            .map_err(h5("string data"))?;
+        let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        crate::builtins::io::mat::load::string_payload(&bytes).map_err(|e| e.to_string())
+    };
     let mut seen = std::collections::HashSet::new();
     let mut reader = Reader { file, depth: 0 };
     for (_, array) in vars {
@@ -587,15 +594,22 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
                     return Err("invalid MAT object payload index".into());
                 }
                 if name == "string" {
-                    let words = field(2 + index, "uint64")?
-                        .read_raw::<u64>()
-                        .map_err(h5("string data"))?;
-                    let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-                    *array = crate::builtins::io::mat::load::string_payload(&bytes)
-                        .map_err(|e| e.to_string())?;
+                    *array = read_string(index)?;
                 } else {
                     fields.push(reader.dereference(&refs[2 + index])?);
                 }
+            }
+            if name == "dictionary" {
+                crate::builtins::io::mat::load::resolve_hdf_dictionary(
+                    &meta,
+                    &mut fields,
+                    |index| {
+                        if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
+                            return Err("invalid dictionary payload index".into());
+                        }
+                        read_string(index)
+                    },
+                )?;
             }
             if name == "timetable" {
                 crate::builtins::io::mat::load::resolve_hdf_row_times(
@@ -846,6 +860,7 @@ impl Reader<'_> {
             "string" => Some("string"),
             "datetime" => Some("datetime"),
             "table" => Some("table"),
+            "dictionary" => Some("dictionary"),
             "timetable" => Some("timetable"),
             "containers.Map" => Some("containers.Map"),
             "categorical" => Some("categorical"),
