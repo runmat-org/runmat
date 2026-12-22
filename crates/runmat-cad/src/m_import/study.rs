@@ -99,7 +99,15 @@ pub(super) fn study(
                             ),
                             (
                                 "value".into(),
-                                MValue::Pending("published scalar when assessed"),
+                                MValue::Object(
+                                    "design.Quantity",
+                                    vec![
+                                        ("si".into(), MValue::Pending("published scalar when assessed")),
+                                        ("kind".into(), MValue::Pending("measurement kind")),
+                                        ("unit".into(), MValue::Pending("measurement unit")),
+                                        ("si_unit".into(), MValue::Pending("SI unit")),
+                                    ],
+                                ),
                             ),
                         ],
                     ),

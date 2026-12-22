@@ -126,14 +126,25 @@ fn chain_at(text: &str, offset: usize) -> Option<(Vec<String>, (usize, usize))> 
     let mut chain = vec![text[start..end].to_string()];
     let mut at = start;
     while at > 0 && bytes[at - 1] == b'.' {
-        let mut s = at - 1;
+        let mut end = at - 1;
+        // A scalar index selects an element with the same member schema.
+        if end > 0 && bytes[end - 1] == b')' {
+            let before = &text[..end - 1];
+            let Some(open) = before.rfind('(') else { break };
+            let index = before[open + 1..].trim();
+            if index.is_empty() || !index.bytes().all(is_ident) {
+                break;
+            }
+            end = open;
+        }
+        let mut s = end;
         while s > 0 && is_ident(bytes[s - 1]) {
             s -= 1;
         }
-        if s == at - 1 {
+        if s == end {
             break;
         }
-        chain.insert(0, text[s..at - 1].to_string());
+        chain.insert(0, text[s..end].to_string());
         at = s;
     }
     Some((chain, (start, end)))
@@ -165,6 +176,16 @@ fn group_export(exports: &[Export], rest: &[String]) -> Option<Export> {
         .iter()
         .find(|e| e.kind == kind && &e.name == name)
         .cloned()
+}
+
+fn after_index(tokens: &[runmat_lexer::SpannedToken], at: usize) -> usize {
+    if let Some([open, index, close]) = tokens.get(at..at+3) {
+        if open.lexeme == "(" && close.lexeme == ")" &&
+            (index.token.can_be_identifier() || index.lexeme.parse::<usize>().is_ok()) {
+            return at+3;
+        }
+    }
+    at
 }
 
 // Propagate the receiver of a value copy or a run through a script, including loop bodies.
@@ -207,6 +228,7 @@ fn bindings(text: &str, offset: usize) -> Vec<ImportLine> {
                 };
                 line.selection.push(field.lexeme.clone());
                 j += 2;
+                j = after_index(&tokens, j);
             }
             if tokens.get(j).is_some_and(|t| {
                 t.start < offset
@@ -628,7 +650,7 @@ pub fn diagnostics(
                 break;
             };
             current = child;
-            j += 2;
+            j = after_index(&tokens, j + 2);
             if tokens.get(j).is_some_and(|t| t.lexeme == "=") {
                 out.push((
                     (field.start, field.end),
@@ -882,6 +904,16 @@ mod tests {
         );
     }
     #[test]
+    fn indexed_occurrences_keep_their_schema() {
+        let mut open = files();
+        open.insert("/w/rack.assembly".into(), "assembly rack {}".into());
+        let text = "import { rack } from \"rack.assembly\"\nx=rack.occurrences(i);\nx.wrong\nrack.occurrences(1).bad\nrack.occurrences(i).";
+        let fields = completion(text, text.len(), "/w/run.m", &open);
+        assert!(fields.iter().any(|(name,_)| name == "world"));
+        assert_eq!(diagnostics(text, "/w/run.m", &open).len(), 2);
+    }
+
+    #[test]
     fn named_runs_keep_schema_and_check_literals() {
         let open = files();
         let text="import { arm as a } from \"arm.part\"\nfor i=1:3\n b=design_run(a,\"length\",\"3 s\");\n b.inputs.lenght\n b.volume.\nend";
@@ -902,6 +934,7 @@ mod tests {
             ("sensor.circuit", "sensor", "pins.U1.VOUT", "U1"),
             ("beam.fea", "beam", "checks.limit.status", "limit"),
             ("beam.fea", "beam", "outputs.tip.name", "tip"),
+            ("beam.fea", "beam", "outputs.tip.value.si", "tip"),
         ] {
             let source = format!("import {{ {name} as a }} from \"{file}\"\nb = a;\nb.{field}");
             let (file, range) = definition(&source, source.len(), "/w/run.m", &open).unwrap();
