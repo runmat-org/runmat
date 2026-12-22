@@ -5586,6 +5586,9 @@ __runmat_wasm_register_builtin_lcm_builtin();
     // @runmat-wasm-registration-v2	builtin	primes	some	default	crate::builtins::math::discrete::primes
     crate :: builtins :: math :: discrete :: primes ::
 __runmat_wasm_register_builtin_primes_builtin();
+    // @runmat-wasm-registration-v2	builtin	rat	some	default	crate::builtins::math::discrete::rat
+    crate :: builtins :: math :: discrete :: rat ::
+__runmat_wasm_register_builtin_rat_builtin();
     // @runmat-wasm-registration-v2	builtin	besselj	some	default	crate::builtins::math::elementwise::bessel_functions::besselj
     crate :: builtins :: math :: elementwise :: bessel_functions :: besselj ::
 __runmat_wasm_register_builtin_besselj_builtin();

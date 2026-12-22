@@ -7,3 +7,4 @@ pub(crate) mod isprime;
 pub(crate) mod lcm;
 mod number_theory;
 pub(crate) mod primes;
+pub(crate) mod rat;
