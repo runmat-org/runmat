@@ -68,6 +68,46 @@ fn pin_of(expr: Expr, span: Span) -> Read<PartPin> {
     Ok(pin)
 }
 
+/// Keep the first occurrence's symbol position and collect its pads in source order.
+/// Catalog validation and elaboration expect one record per logical pin.
+fn pins_of(items: Vec<Expr>, mpn: &str, span: Span) -> Read<Vec<PartPin>> {
+    let mut pins: Vec<PartPin> = Vec::new();
+    let mut indices = BTreeMap::<String, usize>::new();
+    for item in items {
+        let at = item.span();
+        let pin = pin_of(item, span)?;
+        let Some(&index) = indices.get(&pin.name) else {
+            indices.insert(pin.name.clone(), pins.len());
+            pins.push(pin);
+            continue;
+        };
+        let first = &mut pins[index];
+        let invalid = |reason: &str| {
+            diagnostic(
+                "circuit.part.invalid",
+                at,
+                format!("part `{mpn}`: pin `{}` {reason}", first.name),
+            )
+        };
+        if first.kind != pin.kind {
+            return Err(invalid(&format!(
+                "has conflicting types `{}` and `{}`",
+                first.kind, pin.kind
+            )));
+        }
+        if first.pads.is_empty() || pin.pads.is_empty() {
+            return Err(invalid("needs distinct pads when listed more than once"));
+        }
+        for pad in pin.pads {
+            if first.pads.contains(&pad) {
+                return Err(invalid(&format!("lists pad `{pad}` twice")));
+            }
+            first.pads.push(pad);
+        }
+    }
+    Ok(pins)
+}
+
 fn spice_of(expr: Expr, span: Span) -> Read<PartSpice> {
     let mut spice = PartSpice::default();
     for (field, value) in record_of(Some(expr), span)? {
@@ -134,7 +174,7 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
             }
             "pins" => match value {
                 Expr::List(items) => {
-                    part.pins = items.items().into_iter().map(|item| pin_of(item, span)).collect::<Read<_>>()?
+                    part.pins = pins_of(items.items(), &part.mpn, span)?
                 }
                 other => return Err(diagnostic("circuit.part.invalid", other.span(), "a part's `pins` is a list of `{ name, pad, type }` records")),
             },
