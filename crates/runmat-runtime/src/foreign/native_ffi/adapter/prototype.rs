@@ -161,13 +161,12 @@ pub(super) fn metadata(
     }
     // The function supplies declarations at runtime. Hash the actual signature
     // set, since one callable can return different definitions across loads.
-    let mut digest = Sha256::new();
-    serde_json::to_writer(&mut digest, &symbols)
+    let declarations = serde_json::to_vec(&symbols)
         .map_err(|error| foreign_error_with_source(ForeignErrorKind::LoadFailed, error))?;
     Ok(NativeLibraryMetadata {
         schema_version: NATIVE_FFI_METADATA_SCHEMA_VERSION,
         target_triple: target_lexicon::HOST.to_string(),
-        source_digest: hex::encode(digest.finalize()),
+        source_digest: hex::encode(Sha256::digest(&declarations)),
         libraries: vec![NativeLibrary {
             name: alias.to_owned(),
             path: path.to_owned(),
