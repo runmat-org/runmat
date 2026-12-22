@@ -813,6 +813,8 @@ fn occurrence_box(ctx: &Ctx<'_>, v: &ViewPlan, occurrence: &Value) -> Option<Box
         return None;
     }
     let data = &display["data"];
+    // An exploded view draws its moved occurrences at their exploded transforms.
+    let moved = &ctx.data["hlr"][v.name.as_str()]["exploded"]["occurrences"];
     // The occurrence itself, or everything under it when it is a sub-assembly (which has no
     // prototype of its own).
     let under = format!("{path}/");
@@ -834,7 +836,12 @@ fn occurrence_box(ctx: &Ctx<'_>, v: &ViewPlan, occurrence: &Value) -> Option<Box
             &proto["bounds"]
         };
         let (lo, hi) = (floats(&bounds["min"]), floats(&bounds["max"]));
-        let t = floats(&occ["transform"]);
+        let t = floats(
+            occ["path"]
+                .as_str()
+                .and_then(|p| moved.get(p))
+                .unwrap_or(&occ["transform"]),
+        );
         if lo.len() < 3 || hi.len() < 3 || t.len() < 12 {
             continue;
         }

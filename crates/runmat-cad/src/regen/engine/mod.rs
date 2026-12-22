@@ -12,6 +12,7 @@ mod conversions;
 mod apply;
 mod blend_edges;
 mod sketch_status;
+mod corner_arcs;
 mod pieces;
 mod profiles;
 use profiles::*;
