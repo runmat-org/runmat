@@ -364,7 +364,6 @@ impl AdmittedExecutableUnit {
             .program
             .identity_digest()
             .map_err(|error| ExecutableUnitAdmissionError::SourceBinding(error.to_string()))?;
-        let receipt = product.interop_receipt().cloned();
         let ids = self.registry.functions.keys().copied().collect::<Vec<_>>();
         self.registry
             .attach_selected_program_source_owner(ids, program, &source_owner)
@@ -458,6 +457,7 @@ impl RuntimeBoundExecutableUnit {
                 dynamic_admission,
             )?
         };
+        let receipt = product.interop_receipt().cloned();
         let ids = self.registry.functions.keys().copied().collect::<Vec<_>>();
         self.registry
             .attach_current_selected_executable_product(ids.iter().copied(), product)
