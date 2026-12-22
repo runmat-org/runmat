@@ -369,50 +369,138 @@ fn surface_tangential_square(
     Ok(total)
 }
 
-/// Outward ½ Re ∮ (E × H*)·n over the boundary of the flux region, with fields taken from
-/// the region's side of each face.
+/// One triangle of the flux-region boundary, with quadrature points lifted into the
+/// region-side tetrahedron.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceFacet {
+    pub tet: usize,
+    pub triangle: [usize; 3],
+    /// Unit normal pointing out of the flux region.
+    pub outward_normal: [f64; 3],
+    /// (tetrahedron barycentrics, weight in m²) per quadrature point.
+    pub quadrature: Vec<([f64; 4], f64)>,
+}
+
+/// Evaluates E and H of a solved excitation anywhere in the mesh, and lists the closed
+/// surface around `flux_region` (the Huygens surface for near-to-far-field transforms).
+pub struct FieldEvaluator<'a> {
+    problem: &'a FullWaveProblem,
+    space: SpaceRef<'a>,
+}
+
+enum SpaceRef<'a> {
+    Owned(Box<WaveSpace>),
+    Borrowed(&'a WaveSpace),
+}
+
+impl std::ops::Deref for SpaceRef<'_> {
+    type Target = WaveSpace;
+    fn deref(&self) -> &WaveSpace {
+        match self {
+            Self::Owned(space) => space,
+            Self::Borrowed(space) => space,
+        }
+    }
+}
+
+impl<'a> FieldEvaluator<'a> {
+    pub fn new(problem: &'a FullWaveProblem) -> Result<Self, FullWaveError> {
+        Ok(Self {
+            problem,
+            space: SpaceRef::Owned(Box::new(WaveSpace::build(problem)?)),
+        })
+    }
+
+    /// Physical position of a barycentric point of tetrahedron `tet`.
+    pub fn position(&self, tet: usize, lambda: &[f64; 4]) -> [f64; 3] {
+        self.space.geometry[tet].position(lambda)
+    }
+
+    /// (E in V/m, H in A/m) of `coefficients` (a `FullWaveExcitation`) at a point.
+    pub fn fields(
+        &self,
+        coefficients: &[c64],
+        frequency_hz: f64,
+        tet: usize,
+        lambda: &[f64; 4],
+    ) -> Result<([c64; 3], [c64; 3]), FullWaveError> {
+        let wave = Wave::new(frequency_hz)?;
+        let x = self.position(tet, lambda);
+        let (_, nu) = material_tensors(self.problem, wave, tet, x);
+        let (e, curl) = field(&self.space, coefficients, tet, lambda);
+        // curl E = −iωμ0 μ H  ⇒  H = (i/(ωμ0)) ν curl E
+        let h = std::array::from_fn(|k| {
+            c64::new(0.0, 1.0 / (wave.omega * MU0_H_PER_M)) * nu[k] * curl[k]
+        });
+        Ok((e, h))
+    }
+
+    /// Boundary triangles of `flux_region` that do not face another region tetrahedron.
+    pub fn flux_surface(&self) -> Result<Vec<SurfaceFacet>, FullWaveError> {
+        let problem = self.problem;
+        let region: HashSet<usize> = problem.flux_region.iter().copied().collect();
+        let rule = surface_rule();
+        let mut facets = Vec::new();
+        for &t in &problem.flux_region {
+            let tet = *problem.mesh.tets.get(t).ok_or_else(|| invalid("flux region tetrahedron"))?;
+            for (f, corners) in TET_FACES.iter().enumerate() {
+                let tri = corners.map(|c| tet[c]);
+                if self
+                    .space
+                    .face_tets(tri)?
+                    .iter()
+                    .any(|&(other, _)| other != t && region.contains(&other))
+                {
+                    continue;
+                }
+                let (area, mut normal) = triangle_area_normal(&problem.mesh.nodes, &tri);
+                let opposite = problem.mesh.nodes[tet[f]];
+                let to_opposite: [f64; 3] =
+                    std::array::from_fn(|k| opposite[k] - problem.mesh.nodes[tri[0]][k]);
+                if dot(normal, to_opposite) > 0.0 {
+                    normal = normal.map(|v| -v);
+                }
+                facets.push(SurfaceFacet {
+                    tet: t,
+                    triangle: tri,
+                    outward_normal: normal,
+                    quadrature: rule
+                        .iter()
+                        .map(|(mu, weight)| (lift_to_tet(&tet, &tri, mu), weight * area))
+                        .collect(),
+                });
+            }
+        }
+        Ok(facets)
+    }
+}
+
+/// Outward ½ Re ∮ (E × H*)·n over the boundary of the flux region.
 fn poynting_flux(
     problem: &FullWaveProblem,
     space: &WaveSpace,
     wave: Wave,
     coefficients: &[c64],
 ) -> Result<f64, FullWaveError> {
-    let region: HashSet<usize> = problem.flux_region.iter().copied().collect();
+    let evaluator = FieldEvaluator {
+        problem,
+        space: SpaceRef::Borrowed(space),
+    };
+    let frequency = wave.omega / (2.0 * std::f64::consts::PI);
     let mut flux = 0.0;
-    for &t in &problem.flux_region {
-        let tet = problem.mesh.tets[t];
-        for (f, corners) in TET_FACES.iter().enumerate() {
-            let tri = corners.map(|c| tet[c]);
-            let neighbours = space.face_tets(tri)?;
-            if neighbours.iter().any(|&(other, _)| other != t && region.contains(&other)) {
-                continue;
-            }
-            let (area, mut normal) = triangle_area_normal(&problem.mesh.nodes, &tri);
-            let opposite = problem.mesh.nodes[tet[f]];
-            let to_opposite: [f64; 3] =
-                std::array::from_fn(|k| opposite[k] - problem.mesh.nodes[tri[0]][k]);
-            if dot(normal, to_opposite) > 0.0 {
-                normal = normal.map(|v| -v);
-            }
-            for (mu, weight) in &surface_rule() {
-                let lambda = lift_to_tet(&tet, &tri, mu);
-                let x = space.geometry[t].position(&lambda);
-                let (_, nu) = material_tensors(problem, wave, t, x);
-                let (e, curl) = field(space, coefficients, t, &lambda);
-                // H = (i/(ω μ0)) ν curl E
-                let h: [c64; 3] = std::array::from_fn(|k| {
-                    c64::new(0.0, 1.0 / (wave.omega * MU0_H_PER_M)) * nu[k] * curl[k]
-                });
-                let hc = h.map(|v| v.conj());
-                let poynting = [
-                    e[1] * hc[2] - e[2] * hc[1],
-                    e[2] * hc[0] - e[0] * hc[2],
-                    e[0] * hc[1] - e[1] * hc[0],
-                ];
-                let normal_component: f64 =
-                    (0..3).map(|k| 0.5 * poynting[k].re * normal[k]).sum();
-                flux += weight * area * normal_component;
-            }
+    for facet in evaluator.flux_surface()? {
+        for (lambda, weight) in &facet.quadrature {
+            let (e, h) = evaluator.fields(coefficients, frequency, facet.tet, lambda)?;
+            let hc = h.map(|v| v.conj());
+            let poynting = [
+                e[1] * hc[2] - e[2] * hc[1],
+                e[2] * hc[0] - e[0] * hc[2],
+                e[0] * hc[1] - e[1] * hc[0],
+            ];
+            flux += weight
+                * (0..3)
+                    .map(|k| 0.5 * poynting[k].re * facet.outward_normal[k])
+                    .sum::<f64>();
         }
     }
     Ok(flux)

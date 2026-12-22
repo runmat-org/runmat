@@ -43,8 +43,8 @@ mod space;
 mod tests;
 
 pub use response::{
-    FullWaveExcitation, FullWaveSolution, FullWaveSweepPoint, PortResponse, PowerBalance,
-    SolveDiagnostics,
+    FieldEvaluator, FullWaveExcitation, FullWaveSolution, FullWaveSweepPoint, PortResponse,
+    PowerBalance, SolveDiagnostics, SurfaceFacet,
 };
 pub use runmat_sparse_solvers::c64;
 use thiserror::Error;

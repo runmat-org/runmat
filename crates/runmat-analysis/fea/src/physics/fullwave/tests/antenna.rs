@@ -312,3 +312,197 @@ fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
         assert!(change < 0.01);
     }
 }
+
+/// Rectangular microstrip patch of Balanis, *Antenna Theory* 4th ed., Example 14.1:
+/// εr = 2.2, h = 1.588 mm, W = 11.86 mm, L = 9.06 mm, designed by the transmission-line
+/// model for 10.0 GHz (ε_eff = 1.972, ΔL = 0.811 mm). The substrate and ground plane fill
+/// the domain into the PML. A resistive block across the substrate feeds the patch at
+/// the 50 Ω inset of Example 14.2 (3.126 mm from the radiating edge). The magnetic wall
+/// y = 0 halves the model.
+pub(super) fn patch_problem(order: usize, h_plane: f64) -> FullWaveProblem {
+    let (eps_r, h, w, l) = (2.2, 1.588e-3, 11.86e-3, 9.06e-3);
+    let feed_x = -0.5 * l + 3.126e-3;
+    let feed = 0.25e-3;
+    let margin = 7.5e-3;
+    let pml = 4.5e-3;
+    let far = 3.0e-3;
+    let sub = h / 3.0;
+    let x_air = 0.5 * l + margin;
+    let x = graded_axis(&[
+        (-x_air - pml, far),
+        (-x_air, far),
+        (-0.5 * l, h_plane),
+        (feed_x - feed, feed),
+        (feed_x + feed, feed),
+        (0.5 * l, h_plane),
+        (x_air, far),
+        (x_air + pml, far),
+    ]);
+    let y_air = 0.5 * w + margin;
+    let y = graded_axis(&[
+        (0.0, feed),
+        (feed, feed),
+        (0.5 * w, h_plane),
+        (y_air, far),
+        (y_air + pml, far),
+    ]);
+    let z_air = h + margin;
+    let z = graded_axis(&[(0.0, sub), (h, sub), (z_air, far), (z_air + pml, far)]);
+    let grid = StructuredGrid::new(x, y, z);
+    let mesh = grid.mesh(|c| usize::from(c[2] < h));
+    let big = [1.0; 3];
+    let outer = [x_air + pml, y_air + pml, z_air + pml];
+    let mut pec = faces_on_plane(&mesh, 2, 0.0, [-1.0; 3], big);
+    pec.extend(faces_on_plane(&mesh, 2, h, [-0.5 * l, -1.0, -1.0], [0.5 * l, 0.5 * w, 1.0]));
+    pec.extend(faces_on_plane(&mesh, 2, outer[2], [-1.0; 3], big));
+    pec.extend(faces_on_plane(&mesh, 1, outer[1], [-1.0; 3], big));
+    for x_wall in [-outer[0], outer[0]] {
+        pec.extend(faces_on_plane(&mesh, 0, x_wall, [-1.0; 3], big));
+    }
+    let port = tets_in_box(&mesh, [feed_x - feed, -1.0, 0.0], [feed_x + feed, feed, h]);
+    FullWaveProblem {
+        ports: vec![LumpedPort {
+            id: "probe".into(),
+            support: PortSupport::Volume(port),
+            direction: [0.0, 0.0, 1.0],
+            length_m: h,
+            reference_impedance_ohm: 50.0,
+            symmetry_impedance_factor: 2.0,
+        }],
+        mesh,
+        materials: vec![WaveMaterial::VACUUM, WaveMaterial::dielectric(eps_r, 0.0)],
+        element_order: order,
+        pml: Some(CartesianPml {
+            inner_min_m: [-x_air, -1.0, -1.0],
+            inner_max_m: [x_air, y_air, z_air],
+            thickness_m: [pml; 3],
+            grading_order: 2.0,
+            target_reflection: 1e-8,
+        }),
+        surfaces: vec![WaveSurface {
+            triangles: pec,
+            boundary: WaveBoundary::Pec,
+        }],
+        pec_edges: vec![],
+        pec_tets: vec![],
+        flux_region: tets_in_box(&mesh, [-x_air, -1.0, -1.0], [x_air, y_air, z_air]),
+    }
+}
+
+#[test]
+#[ignore = "qualification: microstrip patch resonance against the transmission-line model"]
+fn microstrip_patch_resonates_at_the_transmission_line_model_frequency() {
+    let reference_hz = 10.0e9;
+    let frequencies: Vec<f64> = (0..9).map(|i| 9.2e9 + 0.2e9 * i as f64).collect();
+    let solutions = sweep(&patch_problem(2, 0.6e-3), &frequencies).expect("patch sweep");
+    for s in &solutions {
+        report("patch", s);
+    }
+    let r: Vec<f64> = solutions.iter().map(|s| s.input_impedance_ohm[0].re).collect();
+    let peak = (1..r.len() - 1).max_by(|&a, &b| r[a].total_cmp(&r[b])).unwrap();
+    // Parabola through the three samples around the peak.
+    let (y0, y1, y2) = (r[peak - 1], r[peak], r[peak + 1]);
+    let offset = 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2);
+    let resonance = frequencies[peak] + offset * 0.2e9;
+    let p = &solutions[peak].excitations[0].power;
+    eprintln!(
+        "RFQ patch resonance {:.4} GHz vs transmission-line model {:.4} GHz ({:+.2}%), peak R {:.1} Ω, radiation efficiency {:.3}",
+        resonance / 1e9,
+        reference_hz / 1e9,
+        100.0 * (resonance / reference_hz - 1.0),
+        y1,
+        p.radiation_efficiency()
+    );
+    check_energy(&solutions[peak]);
+    assert!((resonance / reference_hz - 1.0).abs() < 0.04);
+}
+
+/// Phone project V09 screen (analysis/V09/installed_screen.m): two collinear 26 mm wires,
+/// radius 0.1 mm, centres 36.8 mm apart along x, 0.2 mm centre gaps, 50 Ω ports.
+/// "Isolated" is one wire in free space; "plane" puts the pair 2.85 mm above an infinite
+/// PEC plane. The script's thin-wire MoM gives, per frequency (GHz, plane Z11, plane S11
+/// and S21 dB, isolated Z):
+const V09_MOM: [(f64, (f64, f64), f64, f64, (f64, f64)); 3] = [
+    (5.15, (4.446, -35.645), -1.024, -28.732, (59.679, -38.338)),
+    (5.50, (6.336, 9.806), -2.129, -25.543, (75.347, 8.075)),
+    (5.85, (9.103, 57.798), -1.345, -30.892, (95.415, 54.940)),
+];
+
+pub(super) fn v09_wire(order: usize) -> RodDipole {
+    RodDipole {
+        length: 26e-3,
+        width: 0.1e-3 / 0.5902,
+        gap: 0.2e-3,
+        center_x: 0.0,
+        mid_wall: MidWall::Pec,
+        height: None,
+        order,
+        h_rod: 1.5e-3,
+        h_far: 5e-3,
+        margin: 12e-3,
+        pml: 8e-3,
+    }
+}
+
+fn s11_db(z: c64) -> f64 {
+    let z0 = c64::new(50.0, 0.0);
+    20.0 * ((z - z0) / (z + z0)).norm().log10()
+}
+
+#[test]
+#[ignore = "qualification: V09 installed-screen detuning (wish list RM-W03 acceptance)"]
+fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
+    let order = 1;
+    let isolated = v09_wire(order);
+    assert!((isolated.equivalent_radius() - 0.1e-3).abs() < 1e-9);
+    let pair = |wall| RodDipole {
+        center_x: 18.4e-3,
+        mid_wall: wall,
+        height: Some(2.85e-3),
+        ..isolated
+    };
+    let frequencies: Vec<f64> = V09_MOM.iter().map(|row| row.0 * 1e9).collect();
+    let iso = sweep(&isolated.problem(), &frequencies).expect("isolated");
+    // Ports on both wires point along +x. A PEC wall at x = 0 images the current with the
+    // same direction (I2 = I1); a magnetic wall reverses it (I2 = −I1).
+    let even = sweep(&pair(MidWall::Pec).problem(), &frequencies).expect("pec wall");
+    let odd = sweep(&pair(MidWall::Natural).problem(), &frequencies).expect("magnetic wall");
+    for (k, row) in V09_MOM.iter().enumerate() {
+        report(&format!("V09 isolated {} GHz", row.0), &iso[k]);
+        report(&format!("V09 plane, PEC mid wall {} GHz", row.0), &even[k]);
+        report(&format!("V09 plane, magnetic mid wall {} GHz", row.0), &odd[k]);
+        let (ze, zo) = (even[k].input_impedance_ohm[0], odd[k].input_impedance_ohm[0]);
+        let z11 = 0.5 * (ze + zo);
+        let z21 = 0.5 * (ze - zo);
+        // Two-port S from Z with 50 Ω on both ports.
+        let z0 = c64::new(50.0, 0.0);
+        let det = (z11 + z0) * (z11 + z0) - z21 * z21;
+        let s11 = ((z11 - z0) * (z11 + z0) - z21 * z21) / det;
+        let s21 = 2.0 * z21 * z0 / det;
+        let (s11_db, s21_db) = (20.0 * s11.norm().log10(), 20.0 * s21.norm().log10());
+        let zin = z0 * (1.0 + s11) / (1.0 - s11);
+        let z_iso = iso[k].input_impedance_ohm[0];
+        let mom_iso = c64::new(row.4 .0, row.4 .1);
+        let mom_plane = c64::new(row.1 .0, row.1 .1);
+        eprintln!(
+            "RFQ V09 {:.2} GHz | isolated FEM {:.2}{:+.2}j ({:.2} dB) MoM {:.2}{:+.2}j ({:.2} dB) | plane FEM Zin {:.2}{:+.2}j S11 {:.2} dB S21 {:.2} dB; MoM {:.2}{:+.2}j S11 {:.2} dB S21 {:.2} dB",
+            row.0, z_iso.re, z_iso.im, s11_db(z_iso), mom_iso.re, mom_iso.im, s11_db(mom_iso),
+            zin.re, zin.im, s11_db, s21_db, mom_plane.re, mom_plane.im, row.2, row.3
+        );
+        for s in [&iso[k], &even[k], &odd[k]] {
+            assert!(s.excitations[0].power.relative_balance_error < 0.01);
+        }
+        // Sign and scale: the plane collapses the radiation resistance by about an order
+        // of magnitude and the match degrades to a few dB of return loss.
+        let ratio = zin.re / z_iso.re;
+        let mom_ratio = mom_plane.re / mom_iso.re;
+        assert!(ratio < 2.0 * mom_ratio && ratio > 0.5 * mom_ratio, "R ratio {ratio} vs MoM {mom_ratio}");
+        assert!(s11_db > -4.0 && s11_db < -0.3, "plane S11 {s11_db}");
+        assert!(s11_db > s11_db_of(z_iso) + 3.0, "plane must detune against isolated");
+        assert!((s21_db - row.3).abs() < 6.0, "S21 {s21_db} vs {}", row.3);
+    }
+}
+
+fn s11_db_of(z: c64) -> f64 {
+    s11_db(z)
+}
