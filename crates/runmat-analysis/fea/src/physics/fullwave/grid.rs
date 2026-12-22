@@ -4,25 +4,53 @@
 use super::WaveMesh;
 use std::collections::BTreeSet;
 
-/// Axis nodes passing through every key position. Between consecutive keys the spacing
-/// varies geometrically from the first key's target size to the second's.
+/// Largest ratio between neighbouring cell sizes that `graded_axis` produces.
+pub const MAX_GROWTH: f64 = 1.3;
+
+/// Axis nodes passing through every key position `(x, h)`, where `h` is the target cell
+/// size at `x`. Between consecutive keys the size ramps geometrically (ratio at most
+/// `MAX_GROWTH`) from the smaller target to the larger and stays at the larger one for the
+/// rest of the segment.
 pub fn graded_axis(keys: &[(f64, f64)]) -> Vec<f64> {
     let mut nodes = vec![keys[0].0];
     for pair in keys.windows(2) {
         let ((a, ha), (b, hb)) = (pair[0], pair[1]);
         let length = b - a;
         assert!(length > 0.0 && ha > 0.0 && hb > 0.0, "axis keys must increase");
-        let n = (length / (0.5 * (ha + hb))).ceil().max(1.0) as usize;
-        let sizes: Vec<f64> = (0..n)
-            .map(|i| {
-                let t = if n == 1 { 0.0 } else { i as f64 / (n - 1) as f64 };
-                ha * (hb / ha).powf(t)
-            })
-            .collect();
+        let (small, large) = (ha.min(hb), ha.max(hb));
+        let mut ramp = Vec::new();
+        let mut size = small;
+        while size < large {
+            ramp.push(size);
+            size *= MAX_GROWTH;
+        }
+        let ramp_length: f64 = ramp.iter().sum();
+        let mut sizes = if ramp_length >= length {
+            // Too short for the full ramp: keep the ramp's shape and shrink it to fit.
+            let mut taken = Vec::new();
+            let mut sum = 0.0;
+            for &s in &ramp {
+                if sum + s > length && !taken.is_empty() {
+                    break;
+                }
+                taken.push(s);
+                sum += s;
+            }
+            taken
+        } else {
+            let rest = length - ramp_length;
+            let n = (rest / large).ceil().max(1.0) as usize;
+            ramp.extend(vec![rest / n as f64; n]);
+            ramp
+        };
         let total: f64 = sizes.iter().sum();
+        sizes.iter_mut().for_each(|s| *s *= length / total);
+        if ha > hb {
+            sizes.reverse();
+        }
         let mut x = a;
-        for size in &sizes[..n - 1] {
-            x += size * length / total;
+        for size in &sizes[..sizes.len() - 1] {
+            x += size;
             nodes.push(x);
         }
         nodes.push(b);

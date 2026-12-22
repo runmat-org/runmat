@@ -42,7 +42,6 @@ pub(super) struct WaveSpace {
     pub order: usize,
     pub basis_count: usize,
     pub edge_count: usize,
-    pub face_count: usize,
     edges: HashMap<[usize; 2], usize>,
     /// Sorted node triple -> (face index, adjacent tets with their local face).
     faces: HashMap<[usize; 3], (usize, Vec<(usize, usize)>)>,
@@ -115,7 +114,6 @@ impl WaveSpace {
             local_entities.push((edge_ids, face_ids));
         }
         let edge_count = edges.len();
-        let face_count = faces.len();
         let tet_dofs = local_entities
             .iter()
             .map(|(edge_ids, face_ids)| {
@@ -138,13 +136,12 @@ impl WaveSpace {
         let dof_total = if order == 1 {
             edge_count
         } else {
-            2 * edge_count + 2 * face_count
+            2 * edge_count + 2 * faces.len()
         };
         let mut space = Self {
             order,
             basis_count,
             edge_count,
-            face_count,
             edges,
             faces,
             frames,
