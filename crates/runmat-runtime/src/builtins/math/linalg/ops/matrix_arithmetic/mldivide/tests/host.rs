@@ -46,6 +46,19 @@ fn solves_native_precision_sparse_triangles_without_densifying_coefficients() {
         vec![2.0, 1.0, 3.0],
     )
     .unwrap();
+    let sparse_rhs =
+        runmat_value::SparseTensor::new(2, 3, vec![0, 1, 1, 3], vec![0, 0, 1], vec![6., 2., 1.])
+            .unwrap();
+    let Value::SparseTensor(x) = solve(
+        Value::SparseTensor(lower.clone()),
+        Value::SparseTensor(sparse_rhs),
+    )
+    .unwrap() else {
+        panic!("expected sparse solution")
+    };
+    assert_eq!(x.col_ptrs.as_ref(), &[0, 2, 2, 3]);
+    assert_eq!(x.row_indices.as_ref(), &[0, 1, 0]);
+    assert_eq!(x.as_f32_slice().unwrap(), &[3., -1., 1.]);
     let rhs = Tensor::from_f32(vec![2.0, 4.0, 4.0, 8.0], vec![2, 2]).unwrap();
     let Value::Tensor(solution) = solve(Value::SparseTensor(lower), Value::Tensor(rhs)).unwrap()
     else {

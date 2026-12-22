@@ -6,7 +6,7 @@ use runmat_value::LogicalArray;
 mod column;
 pub(super) use column::Column;
 #[derive(Clone, Copy)]
-pub(super) enum Operand<'a> {
+pub(in crate::builtins::math::linalg::ops::matrix_arithmetic) enum Operand<'a> {
     Floating(LinearOperator<'a>),
     LogicalDense(&'a LogicalArray, usize, usize),
     LogicalCsc(&'a SparseTensor),

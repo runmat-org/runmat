@@ -8,7 +8,7 @@ enum Values<'a> {
     Logical(&'a [u8]),
     Unit(usize),
 }
-pub(in crate::builtins::math::linalg::ops::matrix_arithmetic::product::sparse) struct Column<'a> {
+pub(in crate::builtins::math::linalg::ops::matrix_arithmetic) struct Column<'a> {
     values: Values<'a>,
     rows: Option<&'a [usize]>,
     next: usize,

@@ -2,6 +2,7 @@
 //! native precision; a general sparse system remains on the existing path.
 
 mod managed;
+mod sparse_rhs;
 use crate::builtins::common::random_args::complex_tensor_into_value;
 use crate::builtins::common::tensor::tensor_into_value;
 use crate::builtins::math::linalg::ops::triangular_operator::{
@@ -145,6 +146,9 @@ pub(in super::super) async fn try_solve(
     let order = sparse.rows;
     if order == 0 || order != sparse.cols {
         return Ok(None);
+    }
+    if matches!(rhs, Value::SparseTensor(_)) {
+        return sparse_rhs::solve(lhs, rhs, context).await;
     }
     let columns = match rhs {
         Value::Tensor(tensor) => rhs_shape(tensor.shape(), order).filter(|_| {

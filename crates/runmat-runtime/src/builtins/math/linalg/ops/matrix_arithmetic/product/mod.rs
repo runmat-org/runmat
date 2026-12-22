@@ -16,7 +16,7 @@ mod errors;
 mod host;
 mod integer;
 mod provider;
-mod sparse;
+pub(super) mod sparse;
 pub(crate) use errors::ProductError;
 type ProductResult<T> = Result<T, ProductError>;
 // Mathematical operation label retained for established helper error messages.

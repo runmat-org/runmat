@@ -1,6 +1,8 @@
 //! Native output class follows the existing floating matrix-product policy.
 use super::*;
-pub(super) trait Element: LinearOperatorScalar {
+pub(in crate::builtins::math::linalg::ops::matrix_arithmetic) trait Element:
+    LinearOperatorScalar
+{
     fn convert(value: Complex64) -> Option<Self>;
     fn is_zero(value: Self) -> bool;
     fn full(values: Vec<Self>, m: usize, n: usize) -> Result<Value, String>;

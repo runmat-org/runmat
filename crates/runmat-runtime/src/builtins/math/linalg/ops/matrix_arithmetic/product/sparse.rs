@@ -14,8 +14,8 @@ mod csc;
 mod element;
 mod full;
 mod operand;
-use element::Element;
-use operand::Operand;
+pub(in crate::builtins::math::linalg::ops::matrix_arithmetic) use element::Element;
+pub(in crate::builtins::math::linalg::ops::matrix_arithmetic) use operand::Operand;
 
 fn failure(
     error: impl std::error::Error + Send + Sync + 'static,
