@@ -523,6 +523,28 @@ fn digraph_preserves_direction_for_neighbors_and_degree() {
         ]),
     ))
     .expect("digraph");
+    use super::entrypoints::{
+        findnode_builtin, inedges_builtin, laplacian_builtin, outedges_builtin,
+    };
+    assert_eq!(
+        tensor_data(
+            block_on(findnode_builtin(
+                graph.clone(),
+                numeric(vec![3., 4., 1.], 1, 3)
+            ))
+            .unwrap()
+        ),
+        vec![3., 0., 1.]
+    );
+    assert_eq!(
+        tensor_data(block_on(inedges_builtin(graph.clone(), Value::Num(3.))).unwrap()),
+        vec![2., 3.]
+    );
+    assert_eq!(
+        tensor_data(block_on(outedges_builtin(graph.clone(), Value::Num(1.))).unwrap()),
+        vec![1., 2.]
+    );
+    assert!(block_on(laplacian_builtin(graph.clone())).is_err());
     assert_eq!(
         tensor_data(block_on(outdegree_builtin(graph.clone())).unwrap()),
         vec![2.0, 1.0, 0.0]
@@ -1149,6 +1171,19 @@ fn topological_order_counts_parallel_edges_without_false_cycle() {
         numeric(vec![2., 2., 3., 1.], 1, 4),
     ])))
     .unwrap();
+    let Value::Cell(paths) = block_on(super::cycles::allpaths_builtin(
+        None,
+        undirected.clone(),
+        Value::Num(1.),
+        Value::Num(3.),
+        args(vec![]),
+    ))
+    .unwrap() else {
+        panic!("expected paths")
+    };
+    assert_eq!(paths.data().len(), 3);
+    assert_eq!(tensor_data(paths.data()[0].clone()), vec![1., 2., 3.]);
+    assert_eq!(tensor_data(paths.data()[2].clone()), vec![1., 3.]);
     let Value::Cell(cycles) = block_on(super::cycles::allcycles_builtin(
         None,
         undirected.clone(),
@@ -1451,6 +1486,14 @@ fn graph_table_attributes_follow_parallel_edges_and_reordered_nodes() {
         3
     );
     let original = block_on(graph_builtin(builtin_arguments(vec![edges, nodes]))).unwrap();
+    let permutation = block_on(super::isomorphism::isomorphism_builtin(
+        None,
+        original.clone(),
+        graph.clone(),
+        builtin_arguments(vec![Value::from("NodeVariables"), Value::from("Score")]),
+    ))
+    .unwrap();
+    assert_eq!(tensor_data(permutation), vec![1., 2., 3.]);
     let compare = |other: Value, args: Vec<Value>| {
         block_on(super::isomorphism::isisomorphic_builtin(
             None,

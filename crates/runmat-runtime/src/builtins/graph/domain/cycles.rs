@@ -56,21 +56,43 @@ fn indices(path: &[usize]) -> BuiltinResult<Value> {
     )
 }
 
+#[derive(Clone, Copy)]
+enum NodeFormat {
+    Indices,
+    Characters,
+    Strings,
+}
+
 struct Results {
+    format: NodeFormat,
     nodes: Vec<Value>,
     edges: Option<Vec<Value>>,
 }
 
 impl Results {
     fn append(&mut self, graph: &GraphData, path: &[usize], edges: &[usize]) -> BuiltinResult<()> {
-        let row = if let Some(names) = &graph.node_names {
-            cells(
-                path.iter()
-                    .map(|&n| Value::CharArray(runmat_value::CharArray::new_row(&names[n])))
-                    .collect(),
-                1,
-                path.len(),
-            )?
+        let row = if let Some(names) = graph
+            .node_names
+            .as_ref()
+            .filter(|_| !matches!(self.format, NodeFormat::Indices))
+        {
+            if matches!(self.format, NodeFormat::Strings) {
+                Value::StringArray(
+                    StringArray::new(
+                        path.iter().map(|&n| names[n].clone()).collect(),
+                        vec![1, path.len()],
+                    )
+                    .map_err(|e| internal_error(NAME, e))?,
+                )
+            } else {
+                cells(
+                    path.iter()
+                        .map(|&n| Value::CharArray(runmat_value::CharArray::new_row(&names[n])))
+                        .collect(),
+                    1,
+                    path.len(),
+                )?
+            }
         } else {
             indices(path)?
         };
@@ -96,10 +118,85 @@ pub(super) async fn allcycles_builtin(
     let outputs = entrypoints::checked_two_output_request(NAME)?;
     let limits = Limits::parse(rest)?;
     let graph = admission::graph_data_async(&graph, NAME).await?;
+    enumerate(
+        runtime,
+        graph,
+        limits,
+        outputs,
+        None,
+        NodeFormat::Characters,
+    )
+    .await
+}
+
+#[runtime_builtin(
+    name = "allpaths",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph",
+    context = true
+)]
+pub(super) async fn allpaths_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    graph: Value,
+    source: Value,
+    target: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "allpaths";
+    let outputs = entrypoints::checked_two_output_request(NAME)?;
+    let mut limits = Limits {
+        min: 0,
+        max: usize::MAX,
+        count: usize::MAX,
+    };
+    let mut args = rest.into_iter();
+    while let Some(key) = args.next() {
+        let key = parsing::scalar_text(&key)
+            .map_err(|e| graph_error(NAME, e))?
+            .ok_or_else(|| graph_error(NAME, "expected a path option name"))?;
+        let value = args
+            .next()
+            .ok_or_else(|| graph_error(NAME, "missing path limit"))?;
+        let n = parsing::positive_integer_scalar(&value, NAME)?;
+        match key.to_ascii_lowercase().as_str() {
+            "minpathlength" => limits.min = n,
+            "maxpathlength" => limits.max = n,
+            "maxnumpaths" => limits.count = n,
+            _ => return Err(graph_error(NAME, format!("unknown path option {key}"))),
+        }
+    }
+    let format = match source {
+        Value::String(_) | Value::StringArray(_) => NodeFormat::Strings,
+        Value::CharArray(_) | Value::Cell(_) => NodeFormat::Characters,
+        _ => NodeFormat::Indices,
+    };
+    let selectors = admission::admit_scalar_selectors([source, target], NAME)?;
+    let graph = admission::graph_data_async(&graph, NAME).await?;
+    let ids = admission::resolve_scalar_selectors(&graph, selectors, NAME).await?;
+    enumerate(
+        runtime,
+        graph,
+        limits,
+        outputs,
+        Some((ids[0], ids[1])),
+        format,
+    )
+    .await
+}
+
+async fn enumerate(
+    runtime: Option<crate::context::RuntimeContext>,
+    graph: GraphData,
+    limits: Limits,
+    outputs: TwoOutputRequest,
+    endpoints: Option<(usize, usize)>,
+    format: NodeFormat,
+) -> BuiltinResult<Value> {
     let mut budget = runtime
         .as_ref()
         .map(|r| CpuCooperationBudget::new(r.execution().clone(), r.cancellation()));
     let mut result = Results {
+        format,
         nodes: vec![],
         edges: matches!(outputs, TwoOutputRequest::Pair).then(Vec::new),
     };
@@ -120,14 +217,29 @@ pub(super) async fn allcycles_builtin(
     }
     let mut can_close = vec![usize::MAX; graph.node_count];
     let mut visited = vec![false; graph.node_count];
-    'roots: for start in 0..graph.node_count {
+    let roots = endpoints.map_or(0..graph.node_count, |(start, _)| start..start + 1);
+    'roots: for start in roots {
+        if limits.count == 0 || limits.min > limits.max {
+            break;
+        }
+        let (floor, goal) = if let Some((_, target)) = endpoints {
+            if start == target {
+                if limits.min == 0 {
+                    result.append(&graph, &[start], &[])?;
+                }
+                break;
+            }
+            (0, target)
+        } else {
+            (start, start)
+        };
         // Avoid walking every path in acyclic regions. Restrict the reverse search
         // to nodes at or above the canonical start, just like the forward walk.
-        if links[start].range(start..).next().is_none() {
+        if links[start].range(floor..).next().is_none() {
             continue;
         }
-        let mut pending = vec![start];
-        can_close[start] = start;
+        let mut pending = vec![goal];
+        can_close[goal] = start;
         while let Some(v) = pending.pop() {
             if let Some(b) = budget.as_mut() {
                 b.checkpoint(1)
@@ -135,13 +247,13 @@ pub(super) async fn allcycles_builtin(
                     .map_err(|e| e.into_runtime_error_in_context(runtime.as_ref()))?;
             }
             for &u in &reverse[v] {
-                if u >= start && can_close[u] != start {
+                if u >= floor && can_close[u] != start {
                     can_close[u] = start;
                     pending.push(u);
                 }
             }
         }
-        let mut stack = vec![links[start].range(start..)];
+        let mut stack = vec![links[start].range(floor..)];
         let mut path = vec![start];
         let mut choices: Vec<&[usize]> = Vec::new();
         visited[start] = true;
@@ -157,9 +269,9 @@ pub(super) async fn allcycles_builtin(
                 choices.pop();
                 continue;
             };
-            if node != start {
+            if node != goal {
                 if can_close[node] == start && !visited[node] && path.len() < limits.max {
-                    stack.push(links[node].range(start..));
+                    stack.push(links[node].range(floor..));
                     visited[node] = true;
                     path.push(node);
                     choices.push(edges);
@@ -169,7 +281,7 @@ pub(super) async fn allcycles_builtin(
             let n = path.len();
             if n < limits.min
                 || n > limits.max
-                || (!graph.directed && n > 2 && path[1] > path[n - 1])
+                || (endpoints.is_none() && !graph.directed && n > 2 && path[1] > path[n - 1])
             {
                 continue;
             }
@@ -187,8 +299,14 @@ pub(super) async fn allcycles_builtin(
                     selected[i] = choices[i][positions[i]];
                 }
                 // Traversing an undirected pair twice needs two different edges.
-                if graph.directed || n != 2 || selected[0] < selected[1] {
+                if endpoints.is_some() || graph.directed || n != 2 || selected[0] < selected[1] {
+                    if endpoints.is_some() {
+                        path.push(goal);
+                    }
                     result.append(&graph, &path, &selected)?;
+                    if endpoints.is_some() {
+                        path.pop();
+                    }
                     if result.nodes.len() == limits.count {
                         break 'roots;
                     }

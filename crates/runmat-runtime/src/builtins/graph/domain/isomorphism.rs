@@ -3,18 +3,24 @@ use crate::builtins::logical::rel::isequal::values_equal;
 use crate::builtins::table::{select_rows, table_variables_ref};
 use crate::execution::CpuCooperationBudget;
 
-const NAME: &str = "isisomorphic";
+use super::entrypoints::TwoOutputRequest;
 type Labels = Vec<Vec<Value>>;
 
-fn labels(graph: &Value, field: &str, names: &[String], count: usize) -> BuiltinResult<Labels> {
+fn labels(
+    name: &'static str,
+    graph: &Value,
+    field: &str,
+    names: &[String],
+    count: usize,
+) -> BuiltinResult<Labels> {
     if names.is_empty() {
         return Ok(Vec::new());
     }
     let Value::Object(object) = graph else {
-        return Err(graph_error(NAME, "expected graph"));
+        return Err(graph_error(name, "expected graph"));
     };
     let Some(Value::Object(table)) = object.property(field) else {
-        return Err(graph_error(NAME, "missing graph table"));
+        return Err(graph_error(name, "missing graph table"));
     };
     let variables = table_variables_ref(table)?;
     let columns = names
@@ -22,7 +28,7 @@ fn labels(graph: &Value, field: &str, names: &[String], count: usize) -> Builtin
         .map(|key| {
             variables
                 .and_then(|vars| vars.fields.get(key.as_str()))
-                .ok_or_else(|| graph_error(NAME, format!("unknown {field} variable '{key}'")))
+                .ok_or_else(|| graph_error(name, format!("unknown {field} variable '{key}'")))
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
     (0..count)
@@ -40,6 +46,7 @@ struct Network {
 
 impl Network {
     fn new(
+        name: &'static str,
         value: &Value,
         graph: &GraphData,
         nodes: &[String],
@@ -72,8 +79,8 @@ impl Network {
             adjacent,
             degree,
             arcs,
-            nodes: labels(value, "Nodes", nodes, graph.node_count)?,
-            edges: labels(value, "Edges", edges, graph.edges.len())?,
+            nodes: labels(name, value, "Nodes", nodes, graph.node_count)?,
+            edges: labels(name, value, "Edges", edges, graph.edges.len())?,
         })
     }
 
@@ -123,33 +130,85 @@ pub(super) async fn isisomorphic_builtin(
     second: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    let g = admission::graph_data_async(&first, NAME).await?;
-    let h = admission::graph_data_async(&second, NAME).await?;
+    compare("isisomorphic", runtime, first, second, rest, None).await
+}
+
+#[runtime_builtin(
+    name = "isomorphism",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph",
+    context = true
+)]
+pub(super) async fn isomorphism_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    first: Value,
+    second: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let outputs = entrypoints::checked_two_output_request("isomorphism")?;
+    compare("isomorphism", runtime, first, second, rest, Some(outputs)).await
+}
+
+fn answer(
+    name: &'static str,
+    outputs: Option<TwoOutputRequest>,
+    mapping: Option<&[usize]>,
+    edges: &[usize],
+) -> BuiltinResult<Value> {
+    let Some(outputs) = outputs else {
+        return Ok(Value::Bool(mapping.is_some()));
+    };
+    let column = |v: &[usize]| {
+        algorithms::tensor_value(
+            v.iter().map(|x| (x + 1) as f64).collect(),
+            vec![v.len(), usize::from(mapping.is_some())],
+            name,
+        )
+    };
+    let nodes = column(mapping.unwrap_or_default())?;
+    Ok(match outputs {
+        TwoOutputRequest::Discarded => Value::output_list(vec![]),
+        TwoOutputRequest::Single => Value::output_list(vec![nodes]),
+        TwoOutputRequest::Default => nodes,
+        TwoOutputRequest::Pair => Value::output_list(vec![nodes, column(edges)?]),
+    })
+}
+
+async fn compare(
+    name: &'static str,
+    runtime: Option<crate::context::RuntimeContext>,
+    first: Value,
+    second: Value,
+    rest: crate::call::BuiltinArguments,
+    outputs: Option<TwoOutputRequest>,
+) -> BuiltinResult<Value> {
+    let g = admission::graph_data_async(&first, name).await?;
+    let h = admission::graph_data_async(&second, name).await?;
     let (mut nodes, mut edges) = (None, None);
     let mut args = rest.into_iter();
     while let Some(key) = args.next() {
         let key = parsing::scalar_text(&key)
-            .map_err(|e| graph_error(NAME, e))?
-            .ok_or_else(|| graph_error(NAME, "expected option name"))?;
+            .map_err(|e| graph_error(name, e))?
+            .ok_or_else(|| graph_error(name, "expected option name"))?;
         let slot = match key.to_ascii_lowercase().as_str() {
             "nodevariables" => &mut nodes,
             "edgevariables" => &mut edges,
-            _ => return Err(graph_error(NAME, format!("unknown option '{key}'"))),
+            _ => return Err(graph_error(name, format!("unknown option '{key}'"))),
         };
         if slot.is_some() {
-            return Err(graph_error(NAME, "duplicate option"));
+            return Err(graph_error(name, "duplicate option"));
         }
         let names = args
             .next()
-            .ok_or_else(|| graph_error(NAME, "missing variable names"))?;
-        *slot = Some(parsing::parse_string_vector(&names).map_err(|e| graph_error(NAME, e))?);
+            .ok_or_else(|| graph_error(name, "missing variable names"))?;
+        *slot = Some(parsing::parse_string_vector(&names).map_err(|e| graph_error(name, e))?);
     }
     let nodes = nodes.unwrap_or_default();
     let edges = edges.unwrap_or_default();
-    let a = Network::new(&first, &g, &nodes, &edges)?;
-    let b = Network::new(&second, &h, &nodes, &edges)?;
+    let a = Network::new(name, &first, &g, &nodes, &edges)?;
+    let b = Network::new(name, &second, &h, &nodes, &edges)?;
     if g.directed != h.directed || g.node_count != h.node_count || g.edges.len() != h.edges.len() {
-        return Ok(Value::Bool(false));
+        return answer(name, outputs, None, &[]);
     }
     let n = g.node_count;
     let mut by_degree = HashMap::<_, Vec<usize>>::new();
@@ -164,7 +223,7 @@ pub(super) async fn isisomorphic_builtin(
         .iter()
         .any(|(k, v)| by_degree.get(k).map(Vec::len) != Some(*v))
     {
-        return Ok(Value::Bool(false));
+        return answer(name, outputs, None, &[]);
     }
     // Start components at a rare degree. Expand from mapped neighbors to
     // avoid trying arbitrary permutations of a whole side of a bipartite graph.
@@ -214,11 +273,11 @@ pub(super) async fn isisomorphic_builtin(
         } else if let Some(group) = by_degree.get(&a.degree[i]) {
             group
         } else {
-            return Ok(Value::Bool(false));
+            return answer(name, outputs, None, &[]);
         };
         let Some(&j) = group.get(cursor[depth]) else {
             if depth == 0 {
-                return Ok(Value::Bool(false));
+                return answer(name, outputs, None, &[]);
             }
             cursor[depth] = 0;
             depth -= 1;
@@ -247,5 +306,31 @@ pub(super) async fn isisomorphic_builtin(
             depth += 1;
         }
     }
-    Ok(Value::Bool(true))
+    let mut permutation = Vec::new();
+    if matches!(outputs, Some(TwoOutputRequest::Pair)) {
+        // edgeperm indexes the edge table *after* reordernodes. Endpoint
+        // groups are now aligned, with stable order inside each group.
+        permutation.extend(0..g.edges.len());
+        if !a.edges.is_empty() {
+            for (&(u, v), left) in &a.arcs {
+                if !g.directed && u > v {
+                    continue;
+                }
+                let right = &b.arcs[&(mapping[u], mapping[v])];
+                let mut used = vec![false; right.len()];
+                for &index in left {
+                    let pos = right
+                        .iter()
+                        .enumerate()
+                        .position(|(i, &j)| !used[i] && equal_labels(&a.edges, index, &b.edges, j))
+                        .ok_or_else(|| {
+                            internal_error(name, "parallel edge mapping is inconsistent")
+                        })?;
+                    used[pos] = true;
+                    permutation[index] = left[pos];
+                }
+            }
+        }
+    }
+    answer(name, outputs, Some(&mapping), &permutation)
 }

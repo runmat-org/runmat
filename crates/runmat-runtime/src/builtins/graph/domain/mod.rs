@@ -58,9 +58,15 @@ mod construction;
 mod cycles;
 mod isomorphism;
 #[cfg(target_arch = "wasm32")]
-pub(crate) use cycles::__runmat_wasm_register_builtin_allcycles_builtin;
+pub(crate) use cycles::{
+    __runmat_wasm_register_builtin_allcycles_builtin,
+    __runmat_wasm_register_builtin_allpaths_builtin,
+};
 #[cfg(target_arch = "wasm32")]
-pub(crate) use isomorphism::__runmat_wasm_register_builtin_isisomorphic_builtin;
+pub(crate) use isomorphism::{
+    __runmat_wasm_register_builtin_isisomorphic_builtin,
+    __runmat_wasm_register_builtin_isomorphism_builtin,
+};
 mod simplify;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use simplify::__runmat_wasm_register_builtin_simplify_builtin;
@@ -83,13 +89,17 @@ pub(crate) use entrypoints::{
     __runmat_wasm_register_builtin_digraph_builtin_context,
     __runmat_wasm_register_builtin_distances_builtin,
     __runmat_wasm_register_builtin_findedge_builtin,
+    __runmat_wasm_register_builtin_findnode_builtin,
     __runmat_wasm_register_builtin_graph_builtin_context,
     __runmat_wasm_register_builtin_incidence_builtin,
-    __runmat_wasm_register_builtin_indegree_builtin, __runmat_wasm_register_builtin_isdag_builtin,
+    __runmat_wasm_register_builtin_indegree_builtin,
+    __runmat_wasm_register_builtin_inedges_builtin, __runmat_wasm_register_builtin_isdag_builtin,
+    __runmat_wasm_register_builtin_laplacian_builtin,
     __runmat_wasm_register_builtin_neighbors_builtin,
     __runmat_wasm_register_builtin_numedges_builtin,
     __runmat_wasm_register_builtin_numnodes_builtin,
     __runmat_wasm_register_builtin_outdegree_builtin,
+    __runmat_wasm_register_builtin_outedges_builtin,
     __runmat_wasm_register_builtin_predecessors_builtin,
     __runmat_wasm_register_builtin_reordernodes_builtin,
     __runmat_wasm_register_builtin_rmedge_builtin, __runmat_wasm_register_builtin_rmnode_builtin,

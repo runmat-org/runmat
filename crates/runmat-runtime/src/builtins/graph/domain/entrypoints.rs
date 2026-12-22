@@ -744,3 +744,167 @@ pub(super) async fn rmedge_builtin(
     }
     super::construction::project_graph(&original, graph, rows, None, NAME)
 }
+
+fn node_column(indices: impl Iterator<Item = usize>, name: &'static str) -> BuiltinResult<Value> {
+    let data: Vec<_> = indices.map(|i| i as f64).collect();
+    let n = data.len();
+    tensor_value(data, vec![n, 1], name)
+}
+
+#[runtime_builtin(
+    name = "findnode",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn findnode_builtin(graph: Value, nodes: Value) -> BuiltinResult<Value> {
+    const NAME: &str = "findnode";
+    let nodes = gather_if_needed_async(&nodes).await?;
+    let graph = graph_data_async(&graph, NAME).await?;
+    if matches!(
+        &nodes,
+        Value::CharArray(_) | Value::String(_) | Value::StringArray(_) | Value::Cell(_)
+    ) {
+        let keys = parsing::parse_string_vector(&nodes).map_err(|e| graph_error(NAME, e))?;
+        let names: HashMap<_, _> = graph
+            .node_names
+            .iter()
+            .flatten()
+            .enumerate()
+            .map(|(i, label)| (label.as_str(), i + 1))
+            .collect();
+        node_column(
+            keys.iter()
+                .map(|key| names.get(key.as_str()).copied().unwrap_or(0)),
+            NAME,
+        )
+    } else {
+        node_column(
+            numeric_vector(&nodes, NAME)?.into_iter().map(|i| {
+                if i <= graph.node_count {
+                    i
+                } else {
+                    0
+                }
+            }),
+            NAME,
+        )
+    }
+}
+
+#[runtime_builtin(
+    name = "inedges",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn inedges_builtin(graph: Value, node: Value) -> BuiltinResult<Value> {
+    incident(graph, node, true, "inedges").await
+}
+
+#[runtime_builtin(
+    name = "outedges",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn outedges_builtin(graph: Value, node: Value) -> BuiltinResult<Value> {
+    incident(graph, node, false, "outedges").await
+}
+
+async fn incident(
+    value: Value,
+    node: Value,
+    incoming: bool,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let outputs = checked_two_output_request(name)?;
+    let by_name = matches!(
+        &node,
+        Value::String(_) | Value::StringArray(_) | Value::Cell(_) | Value::CharArray(_)
+    );
+    let args = admit_scalar_selectors([node], name)?;
+    let graph = graph_data_async(&value, name).await?;
+    if !graph.directed {
+        return Err(graph_error(name, "expected a directed graph"));
+    }
+    let id = resolve_scalar_selectors(&graph, args, name).await?[0];
+    let mut edges = Vec::new();
+    let mut neighbors = Vec::new();
+    for (index, e) in graph.edges.iter().enumerate() {
+        let (at, other) = if incoming {
+            (e.target, e.source)
+        } else {
+            (e.source, e.target)
+        };
+        if at == id {
+            edges.push(index + 1);
+            neighbors.push(other);
+        }
+    }
+    let ids = node_column(edges.into_iter(), name)?;
+    Ok(match outputs {
+        TwoOutputRequest::Discarded => Value::output_list(vec![]),
+        TwoOutputRequest::Default => ids,
+        TwoOutputRequest::Single => Value::output_list(vec![ids]),
+        TwoOutputRequest::Pair => {
+            let second = if by_name {
+                let names = graph
+                    .node_names
+                    .as_ref()
+                    .ok_or_else(|| graph_error(name, "expected named nodes"))?;
+                Value::Cell(
+                    runmat_value::CellArray::new(
+                        neighbors
+                            .iter()
+                            .map(|&i| Value::CharArray(runmat_value::CharArray::new_row(&names[i])))
+                            .collect(),
+                        neighbors.len(),
+                        1,
+                    )
+                    .map_err(|e| internal_error(name, e))?,
+                )
+            } else {
+                node_column(neighbors.iter().map(|i| i + 1), name)?
+            };
+            Value::output_list(vec![ids, second])
+        }
+    })
+}
+
+#[runtime_builtin(
+    name = "laplacian",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::graph"
+)]
+pub(super) async fn laplacian_builtin(value: Value) -> BuiltinResult<Value> {
+    const NAME: &str = "laplacian";
+    let graph = graph_data_async(&value, NAME).await?;
+    if graph.directed {
+        return Err(graph_error(NAME, "expected an undirected graph"));
+    }
+    // Count parallel edges separately. Graph weights do not enter the combinatorial Laplacian.
+    let mut columns = vec![std::collections::BTreeMap::<usize, f64>::new(); graph.node_count];
+    for e in &graph.edges {
+        if e.source == e.target {
+            return Err(graph_error(
+                NAME,
+                "the graph Laplacian is undefined for self-loops",
+            ));
+        }
+        for (i, j) in [(e.source, e.target), (e.target, e.source)] {
+            *columns[i].entry(i).or_default() += 1.;
+            *columns[i].entry(j).or_default() -= 1.;
+        }
+    }
+    let mut ptr = vec![0];
+    let mut rows = vec![];
+    let mut values = vec![];
+    for column in columns {
+        for (row, v) in column {
+            rows.push(row);
+            values.push(v);
+        }
+        ptr.push(rows.len());
+    }
+    runmat_value::SparseTensor::new(graph.node_count, graph.node_count, ptr, rows, values)
+        .map(Value::SparseTensor)
+        .map_err(|e| internal_error(NAME, e))
+}
