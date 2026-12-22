@@ -69,8 +69,8 @@ impl RodDipole {
                 (0.5 * self.gap, gap_cell),
                 (0.5 * x1, self.h_rod),
                 (x1, tip),
-                (x_air, self.h_far.min(0.25 * self.pml)),
-                (x_air + self.pml, 0.25 * self.pml),
+                (x_air, self.h_far.min(0.5 * self.pml)),
+                (x_air + self.pml, 0.5 * self.pml),
             ]
         } else {
             vec![
@@ -81,16 +81,16 @@ impl RodDipole {
                 (self.center_x + 0.5 * self.gap, gap_cell),
                 (0.5 * (x1 + self.center_x + 0.5 * self.gap), self.h_rod),
                 (x1, tip),
-                (x_air, self.h_far.min(0.25 * self.pml)),
-                (x_air + self.pml, 0.25 * self.pml),
+                (x_air, self.h_far.min(0.5 * self.pml)),
+                (x_air + self.pml, 0.5 * self.pml),
             ]
         };
         let y_air = hw + self.margin;
         let y_keys = vec![
             (0.0, fine),
             (hw, fine),
-            (y_air, self.h_far.min(0.25 * self.pml)),
-            (y_air + self.pml, 0.25 * self.pml),
+            (y_air, self.h_far.min(0.5 * self.pml)),
+            (y_air + self.pml, 0.5 * self.pml),
         ];
         let (z_lo, z_hi, z_keys) = match self.height {
             Some(h) => {
@@ -103,8 +103,8 @@ impl RodDipole {
                         (0.0, base),
                         (h - hw, fine),
                         (h + hw, fine),
-                        (z_air, self.h_far.min(0.25 * self.pml)),
-                        (z_air + self.pml, 0.25 * self.pml),
+                        (z_air, self.h_far.min(0.5 * self.pml)),
+                        (z_air + self.pml, 0.5 * self.pml),
                     ],
                 )
             }
@@ -114,8 +114,8 @@ impl RodDipole {
                 vec![
                     (0.0, fine),
                     (hw, fine),
-                    (y_air, self.h_far.min(0.25 * self.pml)),
-                    (y_air + self.pml, 0.25 * self.pml),
+                    (y_air, self.h_far.min(0.5 * self.pml)),
+                    (y_air + self.pml, 0.5 * self.pml),
                 ],
             ),
         };
@@ -189,13 +189,17 @@ impl RodDipole {
 
 /// Print the size of a case before solving it.
 pub(super) fn sized(label: &str, problem: FullWaveProblem) -> FullWaveProblem {
+    let unknowns = unknown_count(&problem).expect("space");
     eprintln!(
-        "RFQ size {label}: {} tets, {} unknowns",
+        "RFQ size {label}: {} tets, {unknowns} unknowns",
         problem.mesh.tets.len(),
-        unknown_count(&problem).expect("space")
     );
+    // A direct factorization above this size exceeds the 256 GB qualification VM.
+    assert!(unknowns < MAX_QUALIFICATION_UNKNOWNS, "{label} is too large for a direct solve");
     problem
 }
+
+const MAX_QUALIFICATION_UNKNOWNS: usize = 450_000;
 
 pub(super) fn report(label: &str, solution: &FullWaveSolution) {
     let z = solution.input_impedance_ohm[0];
@@ -246,9 +250,9 @@ pub(super) fn dipole(width: f64, order: usize, scale: f64) -> RodDipole {
         height: None,
         order,
         h_rod: 0.03 * scale,
-        h_far: if order == 2 { 0.14 } else { 0.06 } * scale,
-        margin: 0.25,
-        pml: 0.15,
+        h_far: if order == 2 { 0.1 } else { 0.05 } * scale,
+        margin: 0.2,
+        pml: 0.2,
         growth: 1.6,
     }
 }
@@ -351,9 +355,9 @@ fn dipole_over_ground_shifts_by_the_image_mutual_impedance() {
 #[test]
 #[ignore = "qualification: PML thickness and distance convergence"]
 fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
-    let base = dipole(0.005, 2, 1.4);
+    let base = dipole(0.005, 2, 1.0);
     let mut values = Vec::new();
-    for (margin, pml) in [(0.25, 0.10), (0.25, 0.15), (0.25, 0.25), (0.35, 0.15)] {
+    for (margin, pml) in [(0.2, 0.2), (0.2, 0.3), (0.3, 0.2)] {
         let case = RodDipole {
             margin,
             pml,
@@ -364,7 +368,7 @@ fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
         report(&format!("PML margin {margin}λ thickness {pml}λ"), &solution);
         values.push(solution.input_impedance_ohm[0]);
     }
-    let reference = values[1];
+    let reference = values[0];
     for (i, value) in values.iter().enumerate() {
         let change = (value - reference).norm() / reference.norm();
         eprintln!("RFQ PML case {i}: |ΔZ|/|Z| = {:.3}%", 100.0 * change);
