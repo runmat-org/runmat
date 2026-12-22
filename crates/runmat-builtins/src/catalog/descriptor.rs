@@ -39,7 +39,7 @@ pub enum BuiltinParamType {
     Callable,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct BuiltinParamDescriptor {
     pub name: &'static str,
     pub ty: BuiltinParamType,
