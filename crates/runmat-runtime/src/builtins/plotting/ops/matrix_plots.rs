@@ -134,3 +134,72 @@ pub async fn pcolor_builtin(
     state::set_view_for_axes(fig, ax, 0., 90.).map_err(|_| bad())?;
     Ok(handle)
 }
+
+#[runtime_builtin(
+    name = "alpha",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::matrix_plots"
+)]
+pub fn alpha_builtin(
+    runtime: Option<RuntimeContext>,
+    args: BuiltinArguments,
+) -> BuiltinResult<Value> {
+    use super::properties::{resolve_plot_handle, set_properties_with_runtime, PlotHandle};
+    use state::PlotChildHandleState as Chart;
+    let invalid = || {
+        plotting_error(
+            "alpha",
+            "expected optional graphics target and a scalar opacity from zero to one",
+        )
+    };
+    if !(1..=2).contains(&args.len())
+        || crate::output_count::current_output_count().unwrap_or(0) > 0
+    {
+        return Err(invalid());
+    }
+    let value = &args[args.len() - 1];
+    if matches!(value,Value::Tensor(t) if t.len()!=1) {
+        return Err(invalid());
+    }
+    let opacity = value_as_f64(value)
+        .or_else(|| value_as_string(value).ok().flatten()?.parse().ok())
+        .filter(|a| (0.0..=1.0).contains(a))
+        .ok_or_else(invalid)?;
+    let target = if args.len() == 2 {
+        resolve_plot_handle(&args[0], "alpha")?
+    } else {
+        let (fig, ax) = current_axes_target();
+        PlotHandle::Axes(fig, ax)
+    };
+    let handles = match target {
+        PlotHandle::Axes(fig, ax) => state::plot_child_handles_for_axes(fig, ax)
+            .into_iter()
+            .map(|id| resolve_plot_handle(&Value::Num(id), "alpha"))
+            .collect::<BuiltinResult<Vec<_>>>()?,
+        PlotHandle::PlotChild(..) => vec![target],
+        _ => return Err(invalid()),
+    };
+    for handle in handles {
+        let PlotHandle::PlotChild(_, child) = &handle else {
+            continue;
+        };
+        let key = match **child {
+            Chart::Surface(_)
+            | Chart::Patch(_)
+            | Chart::Histogram(_)
+            | Chart::Histogram2(_)
+            | Chart::Binscatter(_) => "FaceAlpha",
+            Chart::Scatter(_) => "MarkerFaceAlpha",
+            _ => continue,
+        };
+        let pair = [Value::String(key.into()), Value::Num(opacity)];
+        set_properties_with_runtime(
+            runtime.as_ref(),
+            handle,
+            FunctionArgumentView::from_slice(&pair),
+            "alpha",
+        )?;
+    }
+    Ok(Value::Bool(true))
+}

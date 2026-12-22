@@ -8893,6 +8893,9 @@ __runmat_wasm_register_builtin_suptitle_builtin();
     // @runmat-wasm-registration-v2	builtin	slice	some	default	crate::builtins::plotting::slice
     crate :: builtins :: plotting :: slice ::
 __runmat_wasm_register_builtin_slice_builtin();
+    // @runmat-wasm-registration-v2	builtin	alpha	some	default	crate::builtins::plotting::matrix_plots
+    crate :: builtins :: plotting :: matrix_plots ::
+__runmat_wasm_register_builtin_alpha_builtin();
     // @runmat-wasm-registration-v2	builtin	pcolor	some	default	crate::builtins::plotting::matrix_plots
     crate :: builtins :: plotting :: matrix_plots ::
 __runmat_wasm_register_builtin_pcolor_builtin();

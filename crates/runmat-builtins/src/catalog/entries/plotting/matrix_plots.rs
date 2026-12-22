@@ -6,14 +6,14 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let plot = entry.identity.name;
     let n = request.arguments.len();
-    if n == 0 || (plot == "spy" && n > 3) {
+    if n == 0 || (plot == "spy" && n > 3) || (plot == "alpha" && n > 2) {
         diagnostics.push(argument_error(
             "RM-CATALOG-MATRIX-PLOT-INPUTS",
             "expected a matrix and valid plotting options",
             0,
         ));
     }
-    let outputs = if plot == "spy" {
+    let outputs = if plot != "pcolor" {
         vec![]
     } else {
         vec![ValueFact::unknown(DynamicReason::RuntimeValue)]
@@ -71,4 +71,11 @@ output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::
 pub const PCOLOR_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("pcolor","Plot matrix colors on a flat surface.","Pass C alone or X, Y and C. The view looks down on the grid. An optional first axes argument selects the target.",&BuiltinDescriptor{
 signatures:&[BuiltinSignatureDescriptor{label:"s = pcolor(C, ...)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"s",ty:BuiltinParamType::NumericScalar,arity:BuiltinParamArity::Required,default:None,description:"Surface handle."}]}],
 output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SPY_CATALOG_ENTRY, &PCOLOR_CATALOG_ENTRY];
+pub const ALPHA_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("alpha","Set uniform opacity on supported plots.","Pass a number from zero to one. Target an axes or chart with an optional first numeric handle. Applies to surfaces, patches, histograms and scatter plots.",&BuiltinDescriptor{
+signatures:&[BuiltinSignatureDescriptor{label:"alpha(opacity)",inputs:&[BuiltinParamDescriptor{name:"opacity",ty:BuiltinParamType::Any,arity:BuiltinParamArity::Required,default:None,description:"Opacity from zero to one."}],outputs:&[]},BuiltinSignatureDescriptor{label:"alpha(h, opacity)",inputs:INPUTS,outputs:&[]}],
+output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &ALPHA_CATALOG_ENTRY,
+    &SPY_CATALOG_ENTRY,
+    &PCOLOR_CATALOG_ENTRY,
+];

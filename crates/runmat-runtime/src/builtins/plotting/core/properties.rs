@@ -3588,6 +3588,10 @@ fn scatter_property_with_data(
                 Value::String(marker_style_name(scatter.marker_style).into()),
             );
             st.insert("SizeData", scatter_size_data_value(scatter));
+            st.insert("CData", scatter_color_data(scatter));
+            st.insert("MarkerFaceAlpha", Value::Num(scatter.color.w as f64));
+            st.insert("MarkerEdgeAlpha", Value::Num(scatter.edge_color.w as f64));
+            st.insert("Visible", Value::string(on_off(scatter.visible)));
             st.insert("MarkerFaceColor", rgb_triplet_value(scatter.color));
             st.insert("MarkerEdgeColor", rgb_triplet_value(scatter.edge_color));
             st.insert("LineWidth", Value::Num(scatter.edge_thickness as f64));
@@ -3611,6 +3615,20 @@ fn scatter_property_with_data(
     }
 }
 
+fn scatter_color_data(scatter: &runmat_plot::plots::ScatterPlot) -> Value {
+    if let Some(values) = &scatter.color_values {
+        return Value::Tensor(
+            Tensor::new(values.clone(), vec![values.len(), 1]).expect("scalar color column"),
+        );
+    }
+    if let Some(colors) = &scatter.per_point_colors {
+        let data = (0..3)
+            .flat_map(|channel| colors.iter().map(move |c| c[channel] as f64))
+            .collect();
+        return Value::Tensor(Tensor::new(data, vec![colors.len(), 3]).expect("RGB rows"));
+    }
+    rgb_triplet_value(scatter.color)
+}
 fn scatter_property_without_data(
     scatter_handle: &super::state::SimplePlotHandleState,
     property: Option<&str>,
@@ -3632,6 +3650,10 @@ fn scatter_property_without_data(
         Some("rdata") => tensor_from_vec(scatter.r_data.clone().unwrap_or_default()),
         Some("marker") => Value::String(marker_style_name(scatter.marker_style).into()),
         Some("sizedata") => scatter_size_data_value(scatter),
+        Some("colordata") => scatter_color_data(scatter),
+        Some("markerfacealpha") => Value::Num(scatter.color.w as f64),
+        Some("markeredgealpha") => Value::Num(scatter.edge_color.w as f64),
+        Some("visible") => Value::string(on_off(scatter.visible)),
         Some("markerfacecolor") => rgb_triplet_value(scatter.color),
         Some("markeredgecolor") => rgb_triplet_value(scatter.edge_color),
         Some("linewidth") => Value::Num(scatter.edge_thickness as f64),
@@ -6374,18 +6396,40 @@ fn apply_scatter_style_pairs(
             }
             "markerfacecolor" => {
                 if let Ok(c) = parse_color_value(&LineStyleParseOptions::generic(builtin), value) {
-                    scatter.set_face_color(c);
+                    let mut color = c;
+                    color.w = scatter.color.w;
+                    scatter.set_face_color(color);
                 }
             }
             "markeredgecolor" => {
                 if let Ok(c) = parse_color_value(&LineStyleParseOptions::generic(builtin), value) {
-                    scatter.set_edge_color(c);
+                    let mut color = c;
+                    color.w = scatter.edge_color.w;
+                    scatter.set_edge_color(color);
                 }
             }
             "linewidth" => {
                 if let Some(v) = value_as_f64(value) {
                     scatter.set_edge_thickness(v as f32);
                 }
+            }
+            "visible" => {
+                scatter.visible = heatmap_on_off_value(value).expect("validated visibility")
+            }
+            "markerfacealpha" => {
+                let mut color = scatter.color;
+                color.w = patch_scalar_f64(value).expect("validated alpha") as f32;
+                if let Some(colors) = scatter.per_point_colors.as_mut() {
+                    for c in colors {
+                        c.w = color.w;
+                    }
+                }
+                scatter.set_face_color(color);
+            }
+            "markeredgealpha" => {
+                let mut color = scatter.edge_color;
+                color.w = patch_scalar_f64(value).expect("validated alpha") as f32;
+                scatter.set_edge_color(color);
             }
             "displayname" => scatter.label = text_input.text(),
             _ => {}

@@ -77,6 +77,21 @@ pub(super) fn prepare_scatter_data_updates(
             "rdata" => {
                 prepared.r = Some(line_numeric_data(value, "RData", builtin)?.materialize_f64());
             }
+            "markerfacealpha" | "markeredgealpha" => {
+                if !patch_scalar_f64(value).is_some_and(|v| (0.0..=1.0).contains(&v)) {
+                    return Err(plotting_error(
+                        builtin,
+                        "marker opacity must be a scalar from zero to one",
+                    ));
+                }
+                prepared.style_indices.push(index);
+            }
+            "visible" => {
+                if heatmap_on_off_value(value).is_none() {
+                    return Err(plotting_error(builtin, "Visible must be on or off"));
+                }
+                prepared.style_indices.push(index);
+            }
             _ => prepared.style_indices.push(index),
         }
     }
