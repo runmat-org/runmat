@@ -1,5 +1,5 @@
 //! Shared MCOS class directory and string payloads for both MAT containers.
-use super::format::MatData;
+use super::format::{MatArray, MatClass, MatData};
 use runmat_value::StringElement;
 
 pub(crate) fn schema(name: &str) -> Option<&'static [&'static str]> {
@@ -21,6 +21,70 @@ pub(crate) fn class(data: &MatData) -> Option<&'static str> {
         MatData::McosProperties { name, .. } => Some(name),
         _ => None,
     }
+}
+
+// Both writers traverse objects in workspace order. The nested time
+// object precedes its timetable so class IDs can be reused across axes.
+pub(super) fn bind_row_times(vars: &mut [super::encoding::MatVar]) -> Option<()> {
+    if !vars
+        .iter()
+        .any(|v| class(&v.array.data) == Some("timetable"))
+    {
+        return Some(());
+    }
+    let mut directory = Directory::default();
+    for var in vars {
+        let data = &mut var.array.data;
+        if class(data).is_none() {
+            continue;
+        }
+        let (id, _) = directory.add(data)?;
+        if let MatData::McosProperties {
+            name: "timetable",
+            fields,
+        } = data
+        {
+            let [axis, record] = fields.as_mut_slice() else {
+                return None;
+            };
+            let cid = directory
+                .classes
+                .iter()
+                .position(|&name| Some(name) == class(&axis.data))? as u32
+                + 1;
+            let MatData::Struct {
+                field_names,
+                field_values,
+            } = &mut record.data
+            else {
+                return None;
+            };
+            let i = field_names.iter().position(|name| name == "rowTimes")?;
+            *field_values.get_mut(i)? = MatArray {
+                class: MatClass::UInt32,
+                dims: vec![6, 1],
+                data: MatData::Numeric {
+                    real: runmat_value::NumericStorage::U32(vec![
+                        0xdd000000,
+                        2,
+                        1,
+                        1,
+                        id.checked_sub(1)?,
+                        cid,
+                    ]),
+                    imag: None,
+                },
+            };
+        }
+    }
+    Some(())
+}
+
+pub(crate) fn payload_fields(fields: &[MatArray]) -> impl Iterator<Item = &MatArray> {
+    fields.iter().flat_map(|field| match &field.data {
+        MatData::McosProperties { fields, .. } => fields.as_slice(),
+        _ => std::slice::from_ref(field),
+    })
 }
 
 #[derive(Default)]
@@ -51,13 +115,22 @@ impl Directory {
     pub fn add(&mut self, data: &MatData) -> Option<(u32, u32)> {
         let name = class(data)?;
         let keys = schema(name)?;
-        if matches!(data,MatData::McosProperties{fields,..} if fields.len()!=keys.len() || name=="string")
-        {
-            return None;
+        if let MatData::McosProperties { fields, .. } = data {
+            if name == "timetable" {
+                let [axis, _] = fields.as_slice() else {
+                    return None;
+                };
+                if !matches!(class(&axis.data)?, "datetime" | "duration") {
+                    return None;
+                }
+                self.add(&axis.data)?;
+            } else if fields.len() != keys.len() || name == "string" {
+                return None;
+            }
         }
         let cid = Self::intern(&mut self.classes, name);
         let id = u32::try_from(self.objects.len() / 6).ok()?.checked_add(1)?;
-        let regular = usize::from(name != "string");
+        let regular = usize::from(!matches!(name, "string" | "timetable"));
         let record = if regular == 1 {
             &mut self.regular
         } else {

@@ -108,6 +108,16 @@ pub(crate) fn default_mat_table_rows(
         return Ok(None);
     };
     let rows = text_list_names(rows, ROW_NAMES)?;
+    if object.is_class(TIMETABLE_CLASS) {
+        let expected = default_properties_for_class(TIMETABLE_CLASS, names.to_vec(), None);
+        return Ok((props.fields.len() == expected.fields.len() + 1
+            && props.fields.contains_key(ROW_TIMES)
+            && expected
+                .fields
+                .iter()
+                .all(|(key, value)| props.fields.get(key) == Some(value)))
+        .then_some(rows));
+    }
     let expected = default_properties(names.to_vec(), (!rows.is_empty()).then(|| rows.clone()));
     Ok((props == &expected).then_some(rows))
 }

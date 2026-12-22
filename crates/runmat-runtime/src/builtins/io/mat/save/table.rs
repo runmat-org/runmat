@@ -223,6 +223,35 @@ pub(super) async fn encode(
         }
         data.push(array);
     }
+    if object.is_class(crate::builtins::table::TIMETABLE_CLASS) {
+        use crate::builtins::{datetime, duration};
+        let Some(times) = crate::builtins::table::timetable_row_times(object)? else {
+            return Ok(None);
+        };
+        let axis = if duration::is_duration_object(&times) {
+            time_array(
+                duration::duration_tensor_from_duration_value(&times)?,
+                duration::duration_format_from_value(&times)?,
+                false,
+                cooperation,
+            )
+            .await?
+        } else if let Value::Object(obj) = &times {
+            if !datetime::is_datetime_object(&times) || datetime::is_zoned_datetime(&times)? {
+                return Ok(None);
+            }
+            time_array(
+                datetime::serial_tensor_for_object(obj)?,
+                datetime::datetime_format_from_value(&times)?,
+                true,
+                cooperation,
+            )
+            .await?
+        } else {
+            return Ok(None);
+        };
+        return Ok(Some(timetable(axis, names, data, height)));
+    }
     let fields = vec![
         cell(data, vec![1, width]),
         cell(names.iter().map(|n| label(n)).collect(), vec![1, width]),
@@ -240,4 +269,82 @@ pub(super) async fn encode(
             fields,
         },
     }))
+}
+
+fn timetable(axis: MatArray, names: Vec<String>, data: Vec<MatArray>, height: usize) -> MatArray {
+    fn record(fields: impl IntoIterator<Item = (&'static str, MatArray)>) -> MatArray {
+        let (field_names, field_values) =
+            fields.into_iter().map(|(n, v)| (n.to_owned(), v)).unzip();
+        MatArray {
+            class: MatClass::Struct,
+            dims: vec![1, 1],
+            data: MatData::Struct {
+                field_names,
+                field_values,
+            },
+        }
+    }
+    let width = names.len();
+    let empty = || cell(vec![], vec![0, 0]);
+    let text = || MatArray {
+        class: MatClass::Char,
+        dims: vec![0, 0],
+        data: MatData::Char { data: vec![] },
+    };
+    let none = || MatArray {
+        class: MatClass::Double,
+        dims: vec![0, 0],
+        data: MatData::Numeric {
+            real: NumericStorage::F64(vec![]),
+            imag: None,
+        },
+    };
+    let off = || MatArray {
+        class: MatClass::Logical,
+        dims: vec![1, 1],
+        data: MatData::Logical { data: vec![0] },
+    };
+    let props = record([
+        ("Description", text()),
+        ("UserData", none()),
+        ("TableCustomProperties", record([])),
+    ]);
+    let saved = record([
+        ("data", cell(data, vec![1, width])),
+        (
+            "dimNames",
+            cell(vec![label("Time"), label("Variables")], vec![1, 2]),
+        ),
+        (
+            "varNames",
+            cell(names.iter().map(|n| label(n)).collect(), vec![1, width]),
+        ),
+        ("numRows", number(height)),
+        ("numVars", number(width)),
+        // Bound once every top-level object has its final position.
+        ("rowTimes", none()),
+        ("CustomProps", record([])),
+        ("VariableCustomProps", record([])),
+        ("versionSavedFrom", number(6)),
+        ("minCompatibleVersion", number(2)),
+        ("incompatibilityMsg", text()),
+        ("arrayProps", props),
+        ("numDims", number(2)),
+        ("useVarNamesOrig", off()),
+        ("useDimNamesOrig", off()),
+        ("dimNamesOrig", empty()),
+        ("varNamesOrig", empty()),
+        ("varDescriptions", empty()),
+        ("varUnits", empty()),
+        ("timeEvents", none()),
+        ("varContinuity", empty()),
+    ]);
+    MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::McosProperties {
+            name: "timetable",
+            fields: vec![axis, saved],
+        },
+    }
 }

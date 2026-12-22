@@ -113,7 +113,7 @@ pub(super) async fn subsystem(
     w.words(&[MI_MATRIX, 0])?;
     for var in vars {
         if let MatData::McosProperties { fields, .. } = &var.array.data {
-            for field in fields {
+            for field in strings::payload_fields(fields) {
                 let layout = super::plan::plan_matrix(field, None, owner, cooperation).await?;
                 reserve(w.bytes, layout.total_bytes, owner)?;
                 super::append_matrix(w.bytes, field, None, &layout, owner, cooperation).await?;

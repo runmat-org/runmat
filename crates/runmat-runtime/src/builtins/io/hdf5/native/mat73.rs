@@ -463,7 +463,7 @@ fn write_objects(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
         write_class(&marker, class)?;
         write_scalar_attr(&marker, "MATLAB_object_decode", 3i32)?;
         if let MatData::McosProperties { fields, .. } = &array.data {
-            for field in fields {
+            for field in strings::payload_fields(fields) {
                 refs.push(writer.reference(field)?);
             }
             continue;
