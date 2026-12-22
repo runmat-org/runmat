@@ -143,7 +143,7 @@ assembly rack {
     for x in [25., 75., 25.] {
         let args = crate::execution::RootedValues::new(vec![
             Value::Object(rack.clone()),
-            Value::string("shift".into()),
+            Value::string("shift"),
             Value::string(format!("{x} mm")),
         ])
         .unwrap();
@@ -230,13 +230,13 @@ fn named_part_regenerates_without_mutating_the_import() {
     let path = dir.path().join("disc.part");
     let original = call(vec![
         Value::string(path.to_string_lossy().into_owned()),
-        Value::string("disc".into()),
+        Value::string("disc"),
     ])
     .unwrap();
     for h in [2., 8., 2.] {
         let args = crate::execution::RootedValues::new(vec![
             original.clone(),
-            Value::string("h".into()),
+            Value::string("h"),
             Value::string(format!("{h} mm")),
         ])
         .unwrap();
