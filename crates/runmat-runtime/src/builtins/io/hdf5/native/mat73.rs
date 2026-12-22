@@ -72,6 +72,7 @@ fn class_name(class: MatClass) -> Result<&'static str> {
         MatClass::Logical => "logical",
         MatClass::Char => "char",
         MatClass::Cell => "cell",
+        MatClass::Function => "function_handle",
         MatClass::Struct => "struct",
         MatClass::Object | MatClass::Sparse => {
             return Err("objects are not written to version 7.3 MAT-files".into())
@@ -232,6 +233,18 @@ impl Writer {
 
     fn array(&mut self, parent: &Group, name: &str, array: &MatArray) -> Result<()> {
         let count = array.dims.iter().product::<usize>();
+        let is_handle = array.class == MatClass::Function;
+        let array = if is_handle {
+            let MatData::Cell { elements } = &array.data else {
+                return Err("invalid function record".into());
+            };
+            let [record] = elements.as_slice() else {
+                return Err("expected one function record".into());
+            };
+            record
+        } else {
+            array
+        };
         match &array.data {
             MatData::Numeric { real, imag } => {
                 let class = class_name(array.class)?;
@@ -288,7 +301,12 @@ impl Writer {
                     return write_fields(&dataset, field_names);
                 }
                 let group = parent.create_group(name).map_err(h5(name))?;
-                write_class(&group, "struct")?;
+                if is_handle {
+                    write_class(&group, "function_handle")?;
+                    write_scalar_attr(&group, "MATLAB_object_decode", 1i32)?;
+                } else {
+                    write_class(&group, "struct")?;
+                }
                 write_fields(&group, field_names)?;
                 let scalar = array.dims.iter().all(|&dim| dim == 1);
                 for (field_index, field) in field_names.iter().enumerate() {
@@ -780,7 +798,9 @@ fn empty_array(class: MatClass, dims: Vec<usize>, fields: Option<Vec<String>>) -
             real: NumericStorage::U64(Vec::new()),
             imag: None,
         },
-        MatClass::Object | MatClass::Sparse => return Err("unsupported empty class".into()),
+        MatClass::Function | MatClass::Object | MatClass::Sparse => {
+            return Err("unsupported empty class".into())
+        }
     };
     Ok(MatArray { class, dims, data })
 }
@@ -941,7 +961,17 @@ impl Reader<'_> {
                 },
             });
         }
-        if class_text != "struct" {
+        let is_handle = class_text == "function_handle";
+        if is_handle
+            && group
+                .attr("MATLAB_object_decode")
+                .and_then(|a| a.read_scalar::<i32>())
+                .map_err(h5("MATLAB_object_decode"))?
+                != 1
+        {
+            return Err("invalid function handle decoding hint".into());
+        }
+        if !is_handle && class_text != "struct" {
             return Err(format!(
                 "MATLAB class '{class_text}' is not supported in version 7.3 files"
             ));
@@ -986,14 +1016,28 @@ impl Reader<'_> {
             }
             dims = array_dims;
         }
-        Ok(MatArray {
+        let record = MatArray {
             class: MatClass::Struct,
             dims,
             data: MatData::Struct {
                 field_names: names,
                 field_values: columns.into_iter().flatten().collect(),
             },
-        })
+        };
+        if is_handle {
+            if record.dims != [1, 1] {
+                return Err("expected scalar function handle".into());
+            }
+            Ok(MatArray {
+                class: MatClass::Function,
+                dims: vec![1, 1],
+                data: MatData::Cell {
+                    elements: vec![record],
+                },
+            })
+        } else {
+            Ok(record)
+        }
     }
 }
 

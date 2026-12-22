@@ -55,6 +55,9 @@ pub enum MatClass {
     Char,
     Cell,
     Struct,
+    /// One Level-5 matrix per handle, stored as a scalar struct inside
+    /// the same sequence carrier as cells. Never evaluate expressions on load.
+    Function,
     Object,
     Sparse,
 }
@@ -77,6 +80,7 @@ impl MatClass {
             MatClass::Char => 4,
             MatClass::Cell => 1,
             MatClass::Struct => 2,
+            MatClass::Function => 16,
             MatClass::Object => 3,
             MatClass::Sparse => 5,
         }
@@ -98,6 +102,7 @@ impl MatClass {
             4 => Some(MatClass::Char),
             1 => Some(MatClass::Cell),
             2 => Some(MatClass::Struct),
+            16 => Some(MatClass::Function),
             3 => Some(MatClass::Object),
             5 => Some(MatClass::Sparse),
             _ => None,

@@ -104,7 +104,12 @@ pub(super) async fn validate_matrix(
                 .ok_or_else(|| invalid(owner, "MAT character payload exceeds uint32 length"))?;
         }
         MatData::Cell { elements } => {
-            if array.class != MatClass::Cell || elements.len() != count {
+            if !(array.class == MatClass::Cell
+                || (array.class == MatClass::Function
+                    && array.dims == [1, 1]
+                    && super::super::super::function::decode(elements).is_some()))
+                || elements.len() != count
+            {
                 return Err(invalid(owner, "cell MAT payload does not match its shape"));
             }
         }

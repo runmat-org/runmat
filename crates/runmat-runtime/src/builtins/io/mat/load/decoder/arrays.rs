@@ -40,7 +40,7 @@ pub(super) fn parse_matrix(
         .ok_or_else(|| load_error("load: unsupported MATLAB class"))?;
     let is_logical = (flags0 & FLAG_LOGICAL) != 0;
     let has_imag = (flags0 & FLAG_COMPLEX) != 0;
-    if class == MatClass::Object && (is_logical || has_imag) {
+    if matches!(class, MatClass::Object | MatClass::Function) && (is_logical || has_imag) {
         return Err(load_error(
             "load: object MAT arrays cannot carry logical or complex flags",
         ));
@@ -106,6 +106,14 @@ pub(super) fn parse_matrix(
         | MatClass::UInt64 => parse_numeric_array(&mut cursor, class, dims, has_imag, endian)?,
         MatClass::Logical => parse_logical_array(&mut cursor, dims, endian)?,
         MatClass::Char => parse_char_array(&mut cursor, dims, endian, text)?,
+        MatClass::Function => {
+            if dims != [1, 1] {
+                return Err(load_error("load: expected a scalar function handle"));
+            }
+            let mut wrapper = parse_cell_array(&mut cursor, dims, endian, text)?;
+            wrapper.class = MatClass::Function;
+            wrapper
+        }
         MatClass::Cell => parse_cell_array(&mut cursor, dims, endian, text)?,
         MatClass::Struct => parse_struct(&mut cursor, dims, endian, text)?,
         MatClass::Object => parse_object(&mut cursor, dims, endian, text)?,

@@ -131,6 +131,11 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
                 .map_err(|e| load_error(format!("load: {e}")))?;
             Ok(Value::CharArray(char_array))
         }
+        MatData::Cell { elements } if array.class == MatClass::Function => {
+            let name = super::super::super::function::decode(&elements)
+                .ok_or_else(|| load_error("load: expected a simple named function handle"))?;
+            Ok(Value::FunctionHandle(name.into()))
+        }
         MatData::Cell { elements } => {
             if let Some(strings) = cell_elements_to_strings(&elements) {
                 let string_array = StringArray::new(strings, array.dims.clone())

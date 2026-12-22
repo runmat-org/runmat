@@ -94,6 +94,9 @@ pub fn decode_workspace_from_mat_bytes(bytes: &[u8]) -> BuiltinResult<RootedMatE
 }
 
 fn contains_mat_object(array: &MatArray) -> bool {
+    if array.class == MatClass::Function {
+        return false;
+    }
     match &array.data {
         MatData::Object { .. } | MatData::McosProperties { .. } => true,
         MatData::Cell { elements } => elements.iter().any(contains_mat_object),

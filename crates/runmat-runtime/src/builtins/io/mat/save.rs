@@ -489,6 +489,12 @@ async fn encode_selected_entries(
                 )
                 .await?
             }
+            Value::FunctionHandle(name) => super::function::encode(&name).ok_or_else(|| {
+                save_error_with(
+                    &SAVE_ERROR_IO,
+                    "save: expected a simple named function handle",
+                )
+            })?,
             Value::String(s) => MatArray {
                 class: MatClass::Object,
                 dims: vec![1, 1],

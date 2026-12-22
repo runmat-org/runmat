@@ -4,6 +4,7 @@ mod admission;
 pub(crate) mod authority;
 mod cooperation;
 mod encoding;
+mod function;
 pub(crate) mod format;
 pub(crate) mod strings;
 pub mod load;
