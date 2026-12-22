@@ -1,0 +1,31 @@
+import { block } from "./block.part"
+import { steel } from "./materials.module"
+
+geometry specimen {
+    design = block
+    region body : solid { select name "block"; expect exactly_one }
+    region base : face { select name "bottom"; expect exactly_one }
+    region top : face { select name "top"; expect exactly_one }
+}
+
+mesh volume on geometry.specimen {
+    tetrahedra {
+        order = linear
+        target_size = 5 mm
+        maximum_deviation = 0.5 mm
+    }
+}
+
+model compression {
+    assign material.steel to geometry.specimen.region.body
+    constraint support { structural.fixed { target = geometry.specimen.region.base } }
+    load push { force on geometry.specimen.region.top = [0, 0, -1] N }
+}
+
+study compression {
+    geometry = geometry.specimen
+    mesh = mesh.volume
+    model = model.compression
+    analysis static { structural static {} }
+    output displacement = analysis.static.field.node.displacement
+}

@@ -1,3 +1,5 @@
+#![deny(clippy::print_stdout)]
+
 use anyhow::{Context, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -180,12 +182,12 @@ pub async fn execute_login(
         membership,
     );
     config.save()?;
-    println!("Stored credentials for {server_url}");
+    eprintln!("Stored credentials for {server_url}");
     match (outcome, previous_org) {
-        (organization::SavedContext::ClearedForServer, Some(_)) => println!(
+        (organization::SavedContext::ClearedForServer, Some(_)) => eprintln!(
             "Cleared the organization saved for {previous_server}. Choose one with `runmat login --org <id>`; `runmat org list` shows yours."
         ),
-        (organization::SavedContext::ClearedForMembership, Some(saved)) => println!(
+        (organization::SavedContext::ClearedForMembership, Some(saved)) => eprintln!(
             "The saved organization {} is not one of yours, so it was cleared. Choose one with `runmat login --org <id>`; `runmat org list` shows yours.",
             crate::ids::OrgId::from_uuid(saved)
         ),
@@ -736,7 +738,7 @@ async fn workos_device_login(client_id: &str) -> Result<AuthToken> {
         .unwrap_or(&device.verification_uri);
     let url = Url::parse(uri)?;
     anyhow::ensure!(url.scheme() == "https", "Invalid verification URL");
-    println!(
+    eprintln!(
         "Open {} and enter code {}",
         device.verification_uri, device.user_code
     );

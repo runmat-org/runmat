@@ -25,6 +25,9 @@
 #include <IGESCAFControl_Reader.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <IMeshTools_Parameters.hxx>
+#include <Message.hxx>
+#include <Message_Messenger.hxx>
+#include <Message_PrinterOStream.hxx>
 #include <Message_ProgressIndicator.hxx>
 #include <Message_ProgressRange.hxx>
 #include <Standard_Version.hxx>
@@ -101,6 +104,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -114,6 +118,21 @@
 
 namespace runmat_geometry_io {
 namespace occt_backend {
+
+// STEP transfer reports through OCCT's process-wide messenger. Configure it once
+// before either exchange or kernel work, preserving any host-installed log sinks.
+void configure_message_printers() {
+  static std::once_flag configured;
+  std::call_once(configured, [] {
+    auto& printers = Message::DefaultMessenger()->ChangePrinters();
+    for (int i = 1; i <= printers.Length(); ++i) {
+      const auto printer = Handle(Message_PrinterOStream)::DownCast(printers.Value(i));
+      if (!printer.IsNull() && &printer->GetStream() == &std::cout) {
+        printers.ChangeValue(i) = new Message_PrinterOStream("cerr", true, printer->GetTraceLevel());
+      }
+    }
+  });
+}
 
 rust::String exact_kernel_abi() {
   return rust::String(std::string("occt/") + OCC_VERSION_COMPLETE + "/brep-v3");
@@ -307,6 +326,7 @@ Handle(TDocStd_Document) new_xcaf_document() {
 // Serialize this unsafe boundary only; independent shape evaluation and meshing
 // keep their own parallelism. Waiting still observes the import's cancellation.
 std::unique_lock<std::recursive_timed_mutex> lock_cad_exchange(const OcctImportOptions& options) {
+  configure_message_printers();
   std::unique_lock<std::recursive_timed_mutex> lock(cad_exchange_mutex(), std::defer_lock);
   while (!lock.try_lock_for(std::chrono::milliseconds(25))) {
     check_cancelled(options);

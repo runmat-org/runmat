@@ -1,3 +1,5 @@
+#![deny(clippy::print_stdout)]
+
 use anyhow::{anyhow, Result};
 use runmat_accelerate_api::{ProviderExecutionError, ProviderExecutionResult as ExecutionResult};
 
@@ -1162,7 +1164,7 @@ pub async fn execute_explained_variance_placed(
 
     let debug_explained = std::env::var("RUNMAT_DEBUG_EXPLAINED").is_ok();
     if debug_explained {
-        println!(
+        eprintln!(
             "[explained] initial Q shape {:?}, G shape {:?}",
             q_handle.shape(),
             g_handle.shape()
@@ -1170,7 +1172,7 @@ pub async fn execute_explained_variance_placed(
         let started = Instant::now();
         if let Ok(info) = provider.download(&q_handle).await {
             observer.synchronize(started, host_f64_bytes(info.data.len()));
-            println!(
+            eprintln!(
                 "[explained] Q (sample) len={} first=[{:?}]",
                 info.data.len(),
                 info.data.get(0..4)
@@ -1229,7 +1231,7 @@ pub async fn execute_explained_variance_placed(
     observer.kernel_unmeasured();
 
     if debug_explained {
-        println!(
+        eprintln!(
             "[explained] after transpose(Q)*G tmp shape {:?}",
             tmp.shape()
         );
@@ -1246,7 +1248,7 @@ pub async fn execute_explained_variance_placed(
     observer.kernel_unmeasured();
 
     if debug_explained {
-        println!("[explained] product shape {:?}", product.shape());
+        eprintln!("[explained] product shape {:?}", product.shape());
     }
 
     let started = Instant::now();
@@ -1273,13 +1275,13 @@ pub async fn execute_explained_variance_placed(
 
     if debug_explained {
         if let Ok(host) = provider.download(&tmp).await {
-            println!("tmp runtime shape {:?} data {:?}", host.shape, host.data);
+            eprintln!("tmp runtime shape {:?} data {:?}", host.shape, host.data);
         }
         if let Ok(host) = provider.download(&product).await {
-            println!("prod runtime shape {:?} data {:?}", host.shape, host.data);
+            eprintln!("prod runtime shape {:?} data {:?}", host.shape, host.data);
         }
         if let Ok(host) = provider.download(&diag).await {
-            println!("diag runtime shape {:?} data {:?}", host.shape, host.data);
+            eprintln!("diag runtime shape {:?} data {:?}", host.shape, host.data);
         }
     }
 

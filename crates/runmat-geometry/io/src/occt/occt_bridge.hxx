@@ -7,6 +7,8 @@
 namespace runmat_geometry_io {
 namespace occt_backend {
 
+void configure_message_printers();
+
 // How far, in metres, an evaluated pcurve may run past its face's trimmed parameter domain in 3D
 // before evaluation clamps it, when that exceeds the face's edge tolerance (incidence validation
 // still holds the clamped point to the edge tolerance). Import no longer uses it: edge tolerance

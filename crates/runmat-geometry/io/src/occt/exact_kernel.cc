@@ -1,5 +1,6 @@
 #include "runmat-geometry-io/src/occt/kernel_ffi.rs.h"
 #include "exact_kernel.hxx"
+#include "occt_bridge.hxx"
 
 #include <BOPAlgo_Options.hxx>
 #include <BRepAlgo_Image.hxx>
@@ -169,6 +170,7 @@ void kernel_release(std::uint64_t id) {
 }
 
 std::unique_lock<std::recursive_mutex> kernel_lock() {
+  occt_backend::configure_message_printers();
   static std::recursive_mutex m;
   return std::unique_lock<std::recursive_mutex>(m);
 }

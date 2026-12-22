@@ -2,6 +2,8 @@
 //!
 //! GPU-accelerated volume visualization with raycasting and texture-based rendering.
 
+#![deny(clippy::print_stdout)]
+
 use crate::core::{BoundingBox, DrawCall, Material, PipelineType, RenderData, Vertex};
 use glam::{Vec3, Vec4};
 
@@ -168,8 +170,8 @@ impl VolumePlot {
     /// Generate vertices for volume rendering (bounding box for raycasting)
     fn generate_vertices(&mut self) -> &Vec<Vertex> {
         if self.dirty || self.vertices.is_none() {
-            println!(
-                "DEBUG: Generating volume vertices for {} x {} x {} grid",
+            log::debug!(
+                "Generating volume vertices for {} x {} x {} grid",
                 self.dimensions.0, self.dimensions.1, self.dimensions.2
             );
 
