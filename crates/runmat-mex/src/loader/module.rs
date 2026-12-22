@@ -1,3 +1,6 @@
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+mod classic;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -300,7 +303,21 @@ impl MexModule {
         let library = unsafe { Library::new(path) }.map_err(|source| MexLoadError::Load {
             path: path.display().to_string(),
             source,
-        })?;
+        });
+        #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+        let library = library.or_else(|error| {
+            if !require_manifest
+                && matches!(
+                    error.missing_dependency().as_deref(),
+                    Some("libmx.so" | "libmex.so" | "libmat.so")
+                )
+            {
+                classic::load(path)
+            } else {
+                Err(error)
+            }
+        });
+        let library = library?;
         // SAFETY: this no-argument query is part of RunMat's private module
         // interface and returns a fixed-width integer.
         let host_abi_version =

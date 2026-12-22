@@ -2192,6 +2192,55 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
     let module = MexModule::load_compatible_isolated(&artifact.module).unwrap();
     let result = module.invoke(&[], 1, module.api_mode()).unwrap();
     assert_eq!(result.outputs, vec![Value::Num(42.0)]);
+    #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+    {
+        // Link a standalone gateway, without the private host entry points
+        // or an rpath. Exercise versioned Matrix imports and host errors.
+        let binary = directory.path().join("classic.mexa64");
+        fs::write(
+            &source,
+            r#"
+#include <stddef.h>
+typedef struct mxArray mxArray;
+extern mxArray *mxCreateDoubleMatrix(size_t,size_t,int);
+extern double *mxGetPr(const mxArray *);
+extern void mexErrMsgIdAndTxt(const char *,const char *,...);
+void mexFunction(int n,mxArray **out,int m,const mxArray **in) {
+    if (n!=1 || m!=1) mexErrMsgIdAndTxt("Fixture:Arity","expected one input and output");
+    out[0]=mxCreateDoubleMatrix(1,1,0);
+    *mxGetPr(out[0])=*mxGetPr(in[0])+1;
+}
+"#,
+        )
+        .unwrap();
+        assert!(std::process::Command::new("cc")
+            .args(["-fPIC", "-shared", "-Wl,-z,defs", "-o"])
+            .arg(&binary)
+            .arg(&source)
+            .arg("-L")
+            .arg(env!("OUT_DIR"))
+            .args(["-Wl,--no-as-needed", "-lmx", "-lmex", "-lmat"])
+            .status()
+            .unwrap()
+            .success());
+        assert!(matches!(
+            MexModule::load(&binary),
+            Err(MexLoadError::ArtifactManifestRead { .. })
+        ));
+        let classic = MexModule::load_compatible_isolated(&binary).unwrap();
+        assert!(classic
+            .invoke(&[], 1, classic.api_mode())
+            .unwrap_err()
+            .to_string()
+            .contains("Fixture:Arity"));
+        assert_eq!(
+            classic
+                .invoke(&[Value::Num(41.)], 1, classic.api_mode())
+                .unwrap()
+                .outputs,
+            vec![Value::Num(42.)]
+        );
+    }
 }
 
 #[test]
