@@ -82,7 +82,11 @@ impl WaveSpace {
         if mesh.tets.is_empty() || mesh.tet_material.len() != mesh.tets.len() {
             return Err(invalid("mesh needs one material index per tetrahedron"));
         }
-        if mesh.tet_material.iter().any(|&m| m >= problem.materials.len()) {
+        if mesh
+            .tet_material
+            .iter()
+            .any(|&m| m >= problem.materials.len())
+        {
             return Err(invalid("tetrahedron references a missing material"));
         }
         let order = problem.element_order;
@@ -165,7 +169,10 @@ impl WaveSpace {
             }
         }
         for &t in &problem.pec_tets {
-            let tet = *mesh.tets.get(t).ok_or_else(|| invalid("PEC tetrahedron index"))?;
+            let tet = *mesh
+                .tets
+                .get(t)
+                .ok_or_else(|| invalid("PEC tetrahedron index"))?;
             for corners in TET_FACES {
                 space.eliminate_face(corners.map(|c| tet[c]), &mut eliminated)?;
             }
@@ -183,7 +190,10 @@ impl WaveSpace {
         for port in &problem.ports {
             if let PortSupport::Volume(tets) = &port.support {
                 if tets.iter().any(|&t| t >= mesh.tets.len()) {
-                    return Err(invalid(format!("port {} references a missing tetrahedron", port.id)));
+                    return Err(invalid(format!(
+                        "port {} references a missing tetrahedron",
+                        port.id
+                    )));
                 }
             }
         }
@@ -264,7 +274,10 @@ pub(super) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 /// Gauss–Legendre nodes and weights on [0, 1].
 fn gauss_unit(n: usize) -> Vec<(f64, f64)> {
     let table: &[(f64, f64)] = match n {
-        2 => &[(-0.577_350_269_189_625_8, 1.0), (0.577_350_269_189_625_8, 1.0)],
+        2 => &[
+            (-0.577_350_269_189_625_8, 1.0),
+            (0.577_350_269_189_625_8, 1.0),
+        ],
         3 => &[
             (-0.774_596_669_241_483_4, 5.0 / 9.0),
             (0.0, 8.0 / 9.0),
@@ -277,7 +290,10 @@ fn gauss_unit(n: usize) -> Vec<(f64, f64)> {
             (0.861_136_311_594_052_6, 0.347_854_845_137_453_9),
         ],
     };
-    table.iter().map(|&(x, w)| (0.5 * (x + 1.0), 0.5 * w)).collect()
+    table
+        .iter()
+        .map(|&(x, w)| (0.5 * (x + 1.0), 0.5 * w))
+        .collect()
 }
 
 /// Collapsed-coordinate (Duffy) tetrahedron rule: barycentric points and weights that sum
@@ -319,7 +335,10 @@ pub(super) fn triangle_rule(n: usize) -> Vec<([f64; 3], f64)> {
 pub(super) fn lift_to_tet(tet: &[usize; 4], tri: &[usize; 3], mu: &[f64; 3]) -> [f64; 4] {
     let mut lambda = [0.0; 4];
     for (k, node) in tri.iter().enumerate() {
-        let corner = tet.iter().position(|n| n == node).expect("face node in its tetrahedron");
+        let corner = tet
+            .iter()
+            .position(|n| n == node)
+            .expect("face node in its tetrahedron");
         lambda[corner] = mu[k];
     }
     lambda

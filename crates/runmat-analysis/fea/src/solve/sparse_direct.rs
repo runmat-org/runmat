@@ -250,7 +250,10 @@ pub fn solve_complex_columns(
             .map_err(|error| SparseDirectError::Factorization(error.to_string()))?;
         Ok::<_, SparseDirectError>((x, report, matrix))
     })?;
-    if values.iter().any(|v| !v.re.is_finite() || !v.im.is_finite()) {
+    if values
+        .iter()
+        .any(|v| !v.re.is_finite() || !v.im.is_finite())
+    {
         return Err(SparseDirectError::Breakdown);
     }
     Ok((0..k)

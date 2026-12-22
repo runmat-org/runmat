@@ -34,8 +34,11 @@ fn line(order: usize, cells_per_wavelength: f64, length: f64, end: End) -> FullW
     let lo = [-1.0; 3];
     let hi = [2.0, 2.0, 10.0];
     let mut surfaces = vec![WaveSurface {
-        triangles: [faces_on_plane(&mesh, 1, 0.0, lo, hi), faces_on_plane(&mesh, 1, B, lo, hi)]
-            .concat(),
+        triangles: [
+            faces_on_plane(&mesh, 1, 0.0, lo, hi),
+            faces_on_plane(&mesh, 1, B, lo, hi),
+        ]
+        .concat(),
         boundary: WaveBoundary::Pec,
     }];
     let far = faces_on_plane(&mesh, 2, length + pml_t, lo, hi);
@@ -110,15 +113,27 @@ fn shorted_line_converges_to_i_z_tan_kl_and_order_two_converges_faster() {
     let z = ETA0_OHM * B / A;
     let length = 0.125; // k ℓ = π/4, Zin = i Z
     let exact = c64::new(0.0, z * (2.0 * std::f64::consts::PI * length).tan());
-    let error = |order, density| (zin(&line(order, density, length, End::Short)).0 - exact).norm() / z;
+    let error =
+        |order, density| (zin(&line(order, density, length, End::Short)).0 - exact).norm() / z;
     let (e1_coarse, e1_fine) = (error(1, 16.0), error(1, 32.0));
     let (e2_coarse, e2_fine) = (error(2, 16.0), error(2, 32.0));
-    eprintln!("short: order 1 {e1_coarse:.2e} -> {e1_fine:.2e}; order 2 {e2_coarse:.2e} -> {e2_fine:.2e}");
+    eprintln!(
+        "short: order 1 {e1_coarse:.2e} -> {e1_fine:.2e}; order 2 {e2_coarse:.2e} -> {e2_fine:.2e}"
+    );
     // The port voltage averages the Whitney field over the port face, which is first-order
     // accurate; the order-2 field converges at least at second order.
-    assert!(e1_coarse / e1_fine > 1.5, "order 1 should converge at first order or better");
-    assert!(e2_coarse / e2_fine > 4.0, "order 2 should converge at second order or better");
-    assert!(e2_coarse < e1_fine, "order 2 on the coarse grid beats order 1 on the fine grid");
+    assert!(
+        e1_coarse / e1_fine > 1.5,
+        "order 1 should converge at first order or better"
+    );
+    assert!(
+        e2_coarse / e2_fine > 4.0,
+        "order 2 should converge at second order or better"
+    );
+    assert!(
+        e2_coarse < e1_fine,
+        "order 2 on the coarse grid beats order 1 on the fine grid"
+    );
     assert!(e2_fine < 1e-3);
 }
 
@@ -135,7 +150,10 @@ fn pml_terminated_line_is_matched_and_improves_with_thickness() {
             power.relative_discrete_identity_error
         );
         // Below about 1e-5 the reflection is the discretization floor of the line itself.
-        assert!(reflection < (previous * 1.05).max(1e-5), "{reflection} after {previous}");
+        assert!(
+            reflection < (previous * 1.05).max(1e-5),
+            "{reflection} after {previous}"
+        );
         previous = reflection;
         assert!(power.relative_discrete_identity_error < 1e-8);
         assert!(power.relative_balance_error < 1e-2);

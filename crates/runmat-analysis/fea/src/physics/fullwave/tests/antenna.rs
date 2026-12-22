@@ -57,7 +57,10 @@ impl RodDipole {
         let fine = 0.5 * hw;
         let gap_cell = (0.25 * self.gap).min(fine);
         let tip = 4.0 * fine;
-        let (x0, x1) = (self.center_x - 0.5 * self.length, self.center_x + 0.5 * self.length);
+        let (x0, x1) = (
+            self.center_x - 0.5 * self.length,
+            self.center_x + 0.5 * self.length,
+        );
         let half = self.center_x == 0.0;
         let x_air = x1 + self.margin;
         let x_keys: Vec<(f64, f64)> = if half {
@@ -135,7 +138,11 @@ impl RodDipole {
         let mut pec_tets = tets_in_box(&mesh, [rod_lo, -1.0, z_lo], [gap.0[0], hw, z_hi]);
         pec_tets.extend(tets_in_box(&mesh, [gap.1[0], -1.0, z_lo], [x1, hw, z_hi]));
         let port_tets = tets_in_box(&mesh, gap.0, gap.1);
-        let outer = [inner_max[0] + self.pml, inner_max[1] + self.pml, inner_max[2] + self.pml];
+        let outer = [
+            inner_max[0] + self.pml,
+            inner_max[1] + self.pml,
+            inner_max[2] + self.pml,
+        ];
         let (lo, hi) = ([-1.0; 3], [outer[0] + 1.0, outer[1] + 1.0, outer[2] + 1.0]);
         let mut pec = Vec::new();
         for axis in 0..3 {
@@ -219,7 +226,11 @@ fn check_energy(solution: &FullWaveSolution) {
     assert!(p.relative_discrete_identity_error < 1e-6, "{p:?}");
     assert!(p.relative_balance_error < 0.01, "balance {p:?}");
     let flux = p.poynting_flux_w.expect("flux region");
-    assert!((flux / p.pml_absorbed_w - 1.0).abs() < 0.03, "flux {flux} vs PML {}", p.pml_absorbed_w);
+    assert!(
+        (flux / p.pml_absorbed_w - 1.0).abs() < 0.03,
+        "flux {flux} vs PML {}",
+        p.pml_absorbed_w
+    );
 }
 
 /// λ = 1 m.
@@ -254,7 +265,10 @@ fn half_wave_dipole_converges_under_mesh_refinement() {
         results.push(solution.input_impedance_ohm[0]);
     }
     let change = (results[2] - results[1]).norm() / results[2].norm();
-    eprintln!("RFQ dipole convergence: last refinement changed Zin by {:.2}%", 100.0 * change);
+    eprintln!(
+        "RFQ dipole convergence: last refinement changed Zin by {:.2}%",
+        100.0 * change
+    );
     assert!(change < 0.02);
 }
 
@@ -328,7 +342,10 @@ fn dipole_over_ground_shifts_by_the_image_mutual_impedance() {
     check_energy(&z_ground);
     let shift = z_ground.input_impedance_ohm[0] - z_free.input_impedance_ohm[0];
     eprintln!("RFQ image shift {shift:.3} vs image theory {expected:.3}");
-    assert!((shift - expected).norm() < 0.15 * expected.norm(), "shift {shift}");
+    assert!(
+        (shift - expected).norm() < 0.15 * expected.norm(),
+        "shift {shift}"
+    );
 }
 
 #[test]
@@ -337,7 +354,11 @@ fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
     let base = dipole(0.005, 2, 1.0);
     let mut values = Vec::new();
     for (margin, pml) in [(0.25, 0.10), (0.25, 0.15), (0.25, 0.25), (0.35, 0.15)] {
-        let case = RodDipole { margin, pml, ..base };
+        let case = RodDipole {
+            margin,
+            pml,
+            ..base
+        };
         let solution = solve(&case.problem(), F1).expect("pml case");
         report(&format!("PML margin {margin}λ thickness {pml}λ"), &solution);
         values.push(solution.input_impedance_ohm[0]);
@@ -390,7 +411,13 @@ pub(super) fn patch_problem(order: usize, h_plane: f64) -> FullWaveProblem {
     let big = [1.0; 3];
     let outer = [x_air + pml, y_air + pml, z_air + pml];
     let mut pec = faces_on_plane(&mesh, 2, 0.0, [-1.0; 3], big);
-    pec.extend(faces_on_plane(&mesh, 2, h, [-0.5 * l, -1.0, -1.0], [0.5 * l, 0.5 * w, 1.0]));
+    pec.extend(faces_on_plane(
+        &mesh,
+        2,
+        h,
+        [-0.5 * l, -1.0, -1.0],
+        [0.5 * l, 0.5 * w, 1.0],
+    ));
     pec.extend(faces_on_plane(&mesh, 2, outer[2], [-1.0; 3], big));
     pec.extend(faces_on_plane(&mesh, 1, outer[1], [-1.0; 3], big));
     for x_wall in [-outer[0], outer[0]] {
@@ -432,12 +459,18 @@ pub(super) fn patch_problem(order: usize, h_plane: f64) -> FullWaveProblem {
 fn microstrip_patch_resonates_at_the_transmission_line_model_frequency() {
     let reference_hz = 10.0e9;
     let frequencies: Vec<f64> = (0..9).map(|i| 9.2e9 + 0.2e9 * i as f64).collect();
-    let solutions = sweep(&sized("patch", patch_problem(2, 0.6e-3)), &frequencies).expect("patch sweep");
+    let solutions =
+        sweep(&sized("patch", patch_problem(2, 0.6e-3)), &frequencies).expect("patch sweep");
     for s in &solutions {
         report("patch", s);
     }
-    let r: Vec<f64> = solutions.iter().map(|s| s.input_impedance_ohm[0].re).collect();
-    let peak = (1..r.len() - 1).max_by(|&a, &b| r[a].total_cmp(&r[b])).unwrap();
+    let r: Vec<f64> = solutions
+        .iter()
+        .map(|s| s.input_impedance_ohm[0].re)
+        .collect();
+    let peak = (1..r.len() - 1)
+        .max_by(|&a, &b| r[a].total_cmp(&r[b]))
+        .unwrap();
     // Parabola through the three samples around the peak.
     let (y0, y1, y2) = (r[peak - 1], r[peak], r[peak + 1]);
     let offset = 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2);
@@ -469,9 +502,27 @@ struct MomRow {
 }
 
 const V09_MOM: [MomRow; 3] = [
-    MomRow { ghz: 5.15, plane_z: (4.446, -35.645), plane_s11_db: -1.024, plane_s21_db: -28.732, isolated_z: (59.679, -38.338) },
-    MomRow { ghz: 5.50, plane_z: (6.336, 9.806), plane_s11_db: -2.129, plane_s21_db: -25.543, isolated_z: (75.347, 8.075) },
-    MomRow { ghz: 5.85, plane_z: (9.103, 57.798), plane_s11_db: -1.345, plane_s21_db: -30.892, isolated_z: (95.415, 54.940) },
+    MomRow {
+        ghz: 5.15,
+        plane_z: (4.446, -35.645),
+        plane_s11_db: -1.024,
+        plane_s21_db: -28.732,
+        isolated_z: (59.679, -38.338),
+    },
+    MomRow {
+        ghz: 5.50,
+        plane_z: (6.336, 9.806),
+        plane_s11_db: -2.129,
+        plane_s21_db: -25.543,
+        isolated_z: (75.347, 8.075),
+    },
+    MomRow {
+        ghz: 5.85,
+        plane_z: (9.103, 57.798),
+        plane_s11_db: -1.345,
+        plane_s21_db: -30.892,
+        isolated_z: (95.415, 54.940),
+    },
 ];
 
 pub(super) fn v09_wire(order: usize) -> RodDipole {
@@ -516,9 +567,18 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
     let odd = sweep(&pair(MidWall::Natural).problem(), &frequencies).expect("magnetic wall");
     for (k, row) in V09_MOM.iter().enumerate() {
         report(&format!("V09 isolated {} GHz", row.ghz), &iso[k]);
-        report(&format!("V09 plane, PEC mid wall {} GHz", row.ghz), &even[k]);
-        report(&format!("V09 plane, magnetic mid wall {} GHz", row.ghz), &odd[k]);
-        let (ze, zo) = (even[k].input_impedance_ohm[0], odd[k].input_impedance_ohm[0]);
+        report(
+            &format!("V09 plane, PEC mid wall {} GHz", row.ghz),
+            &even[k],
+        );
+        report(
+            &format!("V09 plane, magnetic mid wall {} GHz", row.ghz),
+            &odd[k],
+        );
+        let (ze, zo) = (
+            even[k].input_impedance_ohm[0],
+            odd[k].input_impedance_ohm[0],
+        );
         let z11 = 0.5 * (ze + zo);
         let z21 = 0.5 * (ze - zo);
         // Two-port S from Z with 50 Ω on both ports.
@@ -543,9 +603,19 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         // of magnitude and the match degrades to a few dB of return loss.
         let ratio = zin.re / z_iso.re;
         let mom_ratio = mom_plane.re / mom_iso.re;
-        assert!(ratio < 2.0 * mom_ratio && ratio > 0.5 * mom_ratio, "R ratio {ratio} vs MoM {mom_ratio}");
+        assert!(
+            ratio < 2.0 * mom_ratio && ratio > 0.5 * mom_ratio,
+            "R ratio {ratio} vs MoM {mom_ratio}"
+        );
         assert!(plane_db > -4.0 && plane_db < -0.3, "plane S11 {plane_db}");
-        assert!(plane_db > s11_db(z_iso) + 3.0, "plane must detune against isolated");
-        assert!((s21_db - row.plane_s21_db).abs() < 6.0, "S21 {s21_db} vs {}", row.plane_s21_db);
+        assert!(
+            plane_db > s11_db(z_iso) + 3.0,
+            "plane must detune against isolated"
+        );
+        assert!(
+            (s21_db - row.plane_s21_db).abs() < 6.0,
+            "S21 {s21_db} vs {}",
+            row.plane_s21_db
+        );
     }
 }

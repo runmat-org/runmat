@@ -42,7 +42,12 @@ pub(super) fn solve_columns(
     Ok(LinearSolution {
         columns: solved
             .into_iter()
-            .map(|s| s.solution.into_iter().map(|(a, b)| c64::new(a, b)).collect())
+            .map(|s| {
+                s.solution
+                    .into_iter()
+                    .map(|(a, b)| c64::new(a, b))
+                    .collect()
+            })
             .collect(),
         worst_relative_residual: worst,
     })

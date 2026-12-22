@@ -3,13 +3,14 @@
 //! planes they are the modelled fraction of the full structure's power, so ratios such as
 //! efficiency and the balance error are unaffected.
 use super::assemble::{
-    absorbing_admittance, material_tensors, port_constants, pml_stretch, surface_rule,
+    absorbing_admittance, material_tensors, pml_stretch, port_constants, surface_rule,
     triangle_area_normal, volume_rule, PortConstants, Wave,
 };
 use super::linear::LinearSolution;
 use super::space::{dot, lift_to_tet, WaveSpace, NOT_FREE};
 use super::{
-    c64, invalid, FullWaveError, FullWaveProblem, PortSupport, WaveBoundary, EPS0_F_PER_M, MU0_H_PER_M,
+    c64, invalid, FullWaveError, FullWaveProblem, PortSupport, WaveBoundary, EPS0_F_PER_M,
+    MU0_H_PER_M,
 };
 use crate::topology::nedelec::TET_FACES;
 use std::collections::HashSet;
@@ -141,7 +142,9 @@ fn port_voltage(
                 for (lambda, weight) in &rule {
                     let w = weight * space.geometry[t].volume_m3;
                     let (e, _) = field(space, coefficients, t, lambda);
-                    let eu = e[0] * port.direction[0] + e[1] * port.direction[1] + e[2] * port.direction[2];
+                    let eu = e[0] * port.direction[0]
+                        + e[1] * port.direction[1]
+                        + e[2] * port.direction[2];
                     integral += eu * w;
                     squared += eu.norm_sqr() * w;
                 }
@@ -149,12 +152,17 @@ fn port_voltage(
         }
         PortSupport::Surface(tris) => {
             for tri in tris {
-                let &(t, _) = space.face_tets(*tri)?.first().expect("face has a tetrahedron");
+                let &(t, _) = space
+                    .face_tets(*tri)?
+                    .first()
+                    .expect("face has a tetrahedron");
                 let (area, _) = triangle_area_normal(&problem.mesh.nodes, tri);
                 for (mu, weight) in &surface_rule() {
                     let lambda = lift_to_tet(&problem.mesh.tets[t], tri, mu);
                     let (e, _) = field(space, coefficients, t, &lambda);
-                    let eu = e[0] * port.direction[0] + e[1] * port.direction[1] + e[2] * port.direction[2];
+                    let eu = e[0] * port.direction[0]
+                        + e[1] * port.direction[1]
+                        + e[2] * port.direction[2];
                     integral += eu * (weight * area);
                     squared += eu.norm_sqr() * weight * area;
                 }
@@ -176,9 +184,8 @@ pub(super) fn recover(
     let mut s = vec![vec![c64::new(0.0, 0.0); n_ports]; n_ports];
     let mut input_impedance = Vec::with_capacity(n_ports);
     let mut excitations = Vec::with_capacity(n_ports);
-    let losses_by_column = runmat_cpu_execution::ordered_map(
-        &solved.columns.iter().collect::<Vec<_>>(),
-        |column| {
+    let losses_by_column =
+        runmat_cpu_execution::ordered_map(&solved.columns.iter().collect::<Vec<_>>(), |column| {
             let mut coefficients = vec![c64::new(0.0, 0.0); space.dof_row.len()];
             for (dof, &row) in space.dof_row.iter().enumerate() {
                 if row != NOT_FREE {
@@ -187,8 +194,7 @@ pub(super) fn recover(
             }
             let losses = field_losses(problem, space, wave, &coefficients);
             (coefficients, losses)
-        },
-    );
+        });
     for (j, (coefficients, losses)) in losses_by_column.into_iter().enumerate() {
         let losses = losses?;
         let mut responses = Vec::with_capacity(n_ports);
@@ -197,12 +203,17 @@ pub(super) fn recover(
         let mut accepted = 0.0;
         let mut source = 0.0;
         for (i, port) in ports.iter().enumerate() {
-            let (v, squared) =
-                port_voltage(problem, space, port, &problem.ports[i].support, &coefficients)?;
+            let (v, squared) = port_voltage(
+                problem,
+                space,
+                port,
+                &problem.ports[i].support,
+                &coefficients,
+            )?;
             let i_source = if i == j { 2.0 / port.z0_model } else { 0.0 };
             let current = c64::new(i_source, 0.0) - v / port.z0_model;
-            s[i][j] = (v - if i == j { 1.0 } else { 0.0 })
-                * (ports[j].z0_model / port.z0_model).sqrt();
+            s[i][j] =
+                (v - if i == j { 1.0 } else { 0.0 }) * (ports[j].z0_model / port.z0_model).sqrt();
             if i == j {
                 accepted = 0.5 * (v * current.conj()).re;
                 source = 0.5 * (v * i_source).re;
@@ -356,7 +367,10 @@ fn surface_tangential_square(
     coefficients: &[c64],
     tri: &[usize; 3],
 ) -> Result<f64, FullWaveError> {
-    let &(t, _) = space.face_tets(*tri)?.first().expect("face has a tetrahedron");
+    let &(t, _) = space
+        .face_tets(*tri)?
+        .first()
+        .expect("face has a tetrahedron");
     let (area, normal) = triangle_area_normal(&problem.mesh.nodes, tri);
     let mut total = 0.0;
     for (mu, weight) in &surface_rule() {
@@ -442,7 +456,11 @@ impl<'a> FieldEvaluator<'a> {
         let rule = surface_rule();
         let mut facets = Vec::new();
         for &t in &problem.flux_region {
-            let tet = *problem.mesh.tets.get(t).ok_or_else(|| invalid("flux region tetrahedron"))?;
+            let tet = *problem
+                .mesh
+                .tets
+                .get(t)
+                .ok_or_else(|| invalid("flux region tetrahedron"))?;
             for (f, corners) in TET_FACES.iter().enumerate() {
                 let tri = corners.map(|c| tet[c]);
                 if self
@@ -581,7 +599,9 @@ impl FullWaveSweepPoint {
         let n = port_ids.len();
         let expected = 2 + 2 * n * n + 2 * n + POWER_FIELDS * n + DIAGNOSTIC_FIELDS;
         if values.len() != expected || values[1] as usize != n {
-            return Err(invalid("sweep point encoding does not match the port count"));
+            return Err(invalid(
+                "sweep point encoding does not match the port count",
+            ));
         }
         let mut cursor = 2;
         let mut complex = || {
@@ -589,7 +609,9 @@ impl FullWaveSweepPoint {
             cursor += 2;
             z
         };
-        let s = (0..n).map(|_| (0..n).map(|_| complex()).collect()).collect();
+        let s = (0..n)
+            .map(|_| (0..n).map(|_| complex()).collect())
+            .collect();
         let input_impedance_ohm = (0..n).map(|_| complex()).collect();
         let mut cursor = 2 + 2 * n * n + 2 * n;
         let power = (0..n)

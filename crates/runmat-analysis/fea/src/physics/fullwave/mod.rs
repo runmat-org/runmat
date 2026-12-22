@@ -57,8 +57,7 @@ pub const SPEED_OF_LIGHT_M_PER_S: f64 = 299_792_458.0;
 /// Vacuum permeability, H/m (CODATA 2018).
 pub const MU0_H_PER_M: f64 = 1.256_637_062_12e-6;
 /// Vacuum permittivity, F/m.
-pub const EPS0_F_PER_M: f64 =
-    1.0 / (MU0_H_PER_M * SPEED_OF_LIGHT_M_PER_S * SPEED_OF_LIGHT_M_PER_S);
+pub const EPS0_F_PER_M: f64 = 1.0 / (MU0_H_PER_M * SPEED_OF_LIGHT_M_PER_S * SPEED_OF_LIGHT_M_PER_S);
 /// Free-space wave impedance, Ω.
 pub const ETA0_OHM: f64 = MU0_H_PER_M * SPEED_OF_LIGHT_M_PER_S;
 
@@ -202,7 +201,10 @@ pub fn surface_impedance_of_conductor(
 /// Solve one frequency with each port driven in turn, all other ports terminated in
 /// their reference impedance. Runs on the installed CPU pool, or on a pool of every
 /// available core when none is installed.
-pub fn solve(problem: &FullWaveProblem, frequency_hz: f64) -> Result<FullWaveSolution, FullWaveError> {
+pub fn solve(
+    problem: &FullWaveProblem,
+    frequency_hz: f64,
+) -> Result<FullWaveSolution, FullWaveError> {
     on_cpu_pool(|| {
         let space = space::WaveSpace::build(problem)?;
         solve_on_space(problem, &space, frequency_hz)
@@ -263,7 +265,9 @@ fn problem_port_ids(problem: &FullWaveProblem) -> Vec<String> {
     problem.ports.iter().map(|p| p.id.clone()).collect()
 }
 
-fn on_cpu_pool<T: Send>(work: impl FnOnce() -> Result<T, FullWaveError> + Send) -> Result<T, FullWaveError> {
+fn on_cpu_pool<T: Send>(
+    work: impl FnOnce() -> Result<T, FullWaveError> + Send,
+) -> Result<T, FullWaveError> {
     if runmat_cpu_execution::current_threads() > 1 {
         return work();
     }

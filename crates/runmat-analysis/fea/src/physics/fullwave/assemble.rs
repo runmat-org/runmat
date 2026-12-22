@@ -63,7 +63,10 @@ pub(super) fn material_tensors(
 ) -> ([c64; 3], [c64; 3]) {
     let material = problem.materials[problem.mesh.tet_material[t]];
     let eps = material.relative_permittivity
-        - c64::new(0.0, material.conductivity_s_per_m / (wave.omega * EPS0_F_PER_M));
+        - c64::new(
+            0.0,
+            material.conductivity_s_per_m / (wave.omega * EPS0_F_PER_M),
+        );
     let mu = material.relative_permeability;
     match &problem.pml {
         Some(pml) => {
@@ -154,12 +157,7 @@ struct LocalSystem {
     loads: Vec<(usize, usize, c64)>,
 }
 
-fn scatter(
-    space: &WaveSpace,
-    t: usize,
-    matrix: &[[c64; 20]; 20],
-    out: &mut Vec<ComplexEntry>,
-) {
+fn scatter(space: &WaveSpace, t: usize, matrix: &[[c64; 20]; 20], out: &mut Vec<ComplexEntry>) {
     let dofs = &space.tet_dofs[t];
     for i in 0..space.basis_count {
         let row = space.dof_row[dofs[i]];
@@ -227,7 +225,9 @@ pub(super) fn assemble(
                     let wc: [c64; 3] = std::array::from_fn(|k| nu[k] * curls[i][k] * w);
                     let wv: [c64; 3] = std::array::from_fn(|k| eps[k] * values[i][k] * (w * k0_sq));
                     for j in 0..n_basis {
-                        matrix[i][j] += wc[0] * curls[j][0] + wc[1] * curls[j][1] + wc[2] * curls[j][2]
+                        matrix[i][j] += wc[0] * curls[j][0]
+                            + wc[1] * curls[j][1]
+                            + wc[2] * curls[j][2]
                             - (wv[0] * values[j][0] + wv[1] * values[j][1] + wv[2] * values[j][2]);
                     }
                 }
@@ -239,8 +239,11 @@ pub(super) fn assemble(
                     for i in 0..n_basis {
                         port_load[slot][i] += c64::new(port_dot[slot][i] * w, 0.0);
                         for j in 0..n_basis {
-                            matrix[i][j] +=
-                                ik * (ports[p].conductance * w * port_dot[slot][i] * port_dot[slot][j]);
+                            matrix[i][j] += ik
+                                * (ports[p].conductance
+                                    * w
+                                    * port_dot[slot][i]
+                                    * port_dot[slot][j]);
                         }
                     }
                 }
@@ -251,7 +254,9 @@ pub(super) fn assemble(
                     let row = space.dof_row[space.tet_dofs[t][i]];
                     if row != NOT_FREE {
                         // −i k0 η0 J_imp ∫ w·û
-                        local.loads.push((p, row, -ik * ports[p].impressed * port_load[slot][i]));
+                        local
+                            .loads
+                            .push((p, row, -ik * ports[p].impressed * port_load[slot][i]));
                     }
                 }
             }
@@ -259,7 +264,9 @@ pub(super) fn assemble(
         local
     });
     if volume_ports.iter().any(|ports| ports.len() > 2) {
-        return Err(invalid("a tetrahedron belongs to more than two volume ports"));
+        return Err(invalid(
+            "a tetrahedron belongs to more than two volume ports",
+        ));
     }
     let free = space.free_count();
     let mut entries = Vec::with_capacity(locals.iter().map(|l| l.entries.len()).sum());

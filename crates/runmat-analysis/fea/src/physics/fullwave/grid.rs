@@ -22,7 +22,10 @@ pub fn graded_axis_with_growth(keys: &[(f64, f64)], growth: f64) -> Vec<f64> {
     for pair in keys.windows(2) {
         let ((a, ha), (b, hb)) = (pair[0], pair[1]);
         let length = b - a;
-        assert!(length > 0.0 && ha > 0.0 && hb > 0.0, "axis keys must increase");
+        assert!(
+            length > 0.0 && ha > 0.0 && hb > 0.0,
+            "axis keys must increase"
+        );
         let (small, large) = (ha.min(hb), ha.max(hb));
         let mut ramp = Vec::new();
         let mut size = small;
@@ -166,9 +169,13 @@ pub fn faces_on_plane(
             if tri.iter().any(|&node| mesh.nodes[node][axis] != value) {
                 continue;
             }
-            let c: [f64; 3] =
-                std::array::from_fn(|a| tri.iter().map(|&node| mesh.nodes[node][a]).sum::<f64>() / 3.0);
-            if (0..3).filter(|&a| a != axis).all(|a| c[a] > min[a] && c[a] < max[a]) {
+            let c: [f64; 3] = std::array::from_fn(|a| {
+                tri.iter().map(|&node| mesh.nodes[node][a]).sum::<f64>() / 3.0
+            });
+            if (0..3)
+                .filter(|&a| a != axis)
+                .all(|a| c[a] > min[a] && c[a] < max[a])
+            {
                 tri.sort_unstable();
                 seen.insert(tri);
             }

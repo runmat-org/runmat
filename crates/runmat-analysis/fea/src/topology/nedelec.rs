@@ -111,8 +111,9 @@ pub fn evaluate(
         values[12 + 2 * face] = std::array::from_fn(|axis| la * (lb * gc[axis] - lc * gb[axis]));
         values[13 + 2 * face] = std::array::from_fn(|axis| lb * (lc * ga[axis] - la * gc[axis]));
         let (ga_gc, ga_gb, gb_gc) = (cross(ga, gc), cross(ga, gb), cross(gb, gc));
-        curls[12 + 2 * face] =
-            std::array::from_fn(|axis| lb * ga_gc[axis] - lc * ga_gb[axis] + 2.0 * la * gb_gc[axis]);
+        curls[12 + 2 * face] = std::array::from_fn(|axis| {
+            lb * ga_gc[axis] - lc * ga_gb[axis] + 2.0 * la * gb_gc[axis]
+        });
         // curl f2 = λc ∇λb×∇λa − λa ∇λb×∇λc + 2 λb ∇λc×∇λa
         curls[13 + 2 * face] = std::array::from_fn(|axis| {
             -lc * ga_gb[axis] - la * gb_gc[axis] - 2.0 * lb * ga_gc[axis]
@@ -147,7 +148,12 @@ mod tests {
 
     #[test]
     fn curls_match_finite_differences() {
-        let corners = [[0.1, 0.0, 0.2], [1.3, 0.1, 0.0], [0.2, 1.1, 0.3], [0.0, 0.3, 0.9]];
+        let corners = [
+            [0.1, 0.0, 0.2],
+            [1.3, 0.1, 0.0],
+            [0.2, 1.1, 0.3],
+            [0.0, 0.3, 0.9],
+        ];
         let g = gradients_of(&corners);
         let frame = NedelecFrame::from_keys(&[7, 2, 9, 4]);
         let x = [0.4, 0.35, 0.3];
@@ -181,7 +187,12 @@ mod tests {
 
     #[test]
     fn whitney_has_unit_circulation_on_its_edge_only() {
-        let corners = [[0.0, 0.0, 0.0], [1.0, 0.2, 0.0], [0.1, 1.0, 0.0], [0.0, 0.2, 1.0]];
+        let corners = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.2, 0.0],
+            [0.1, 1.0, 0.0],
+            [0.0, 0.2, 1.0],
+        ];
         let g = gradients_of(&corners);
         let frame = NedelecFrame::from_keys(&[3, 1, 0, 2]);
         for (i, [a, b]) in frame.edges.iter().copied().enumerate() {
@@ -189,7 +200,11 @@ mod tests {
                 // Circulation along edge p -> q by 3-point Gauss rule on the segment.
                 let t: [f64; 3] = std::array::from_fn(|k| corners[q][k] - corners[p][k]);
                 let mut circulation = 0.0;
-                for (s, w) in [(0.5, 8.0 / 18.0), (0.5 - 0.3873, 5.0 / 18.0), (0.5 + 0.3873, 5.0 / 18.0)] {
+                for (s, w) in [
+                    (0.5, 8.0 / 18.0),
+                    (0.5 - 0.3873, 5.0 / 18.0),
+                    (0.5 + 0.3873, 5.0 / 18.0),
+                ] {
                     let x = std::array::from_fn(|k| corners[p][k] + s * t[k]);
                     let v = whitney(&lambda_at(&corners, &g, x), &g, a, b);
                     circulation += w * (v[0] * t[0] + v[1] * t[1] + v[2] * t[2]);

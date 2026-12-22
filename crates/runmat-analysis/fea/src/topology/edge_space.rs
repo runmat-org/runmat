@@ -4,10 +4,7 @@
 //! Covariant Piola values and contravariant Piola curls use the actual shared
 //! isoparametric Jacobian. No edge-length/triangle-area surrogate enters a form.
 
-use super::{
-    element::dot,
-    AnalysisProjection, AnalysisProjectionError, VolumeQuadraturePoint,
-};
+use super::{element::dot, AnalysisProjection, AnalysisProjectionError, VolumeQuadraturePoint};
 use runmat_execution::Digest;
 use runmat_meshing_core::{ElementOrder, StableDigest};
 use std::collections::{BTreeMap, BTreeSet};
