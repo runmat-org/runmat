@@ -22,15 +22,16 @@ pub(super) async fn load_member(request: Request<'_>) -> Result<bool, RuntimeErr
             ))?;
             let _base_roots = crate::call::root_values([&base])?;
             let access = super::frame_access(context.bytecode, runtime)?;
-            let value = obj_resolve::load_member_with_access(
-                Some(runtime),
+            let value = obj_resolve::read_dotted_sequence_with_access(
+                runtime,
                 base,
                 field.0.clone(),
-                false,
                 caller_function_name,
                 &access,
+                1,
             )
-            .await?;
+            .await?
+            .try_into_single()?;
             value.with_owned(|value| stack.try_push(value))?;
             Ok(true)
         }
@@ -174,13 +175,13 @@ pub(super) async fn load_member_sequence(request: Request<'_>) -> Result<bool, R
             ))?;
             let _base_roots = crate::call::root_values([&base])?;
             let access = super::frame_access(context.bytecode, runtime)?;
-            let values = obj_resolve::read_member_sequence_with_access(
-                Some(runtime),
+            let values = obj_resolve::read_dotted_sequence_with_access(
+                runtime,
                 base,
                 member.0.clone(),
-                false,
                 caller_function_name,
                 &access,
+                selection.output_count().unwrap_or(1),
             )
             .await?;
             stack.try_extend(values.resolve_values(*selection, Default::default())?)?;
@@ -283,13 +284,13 @@ pub(super) async fn load_member_sequence_using_output_slot(
             let _base_roots = crate::call::root_values([&base])?;
             let count = super::super::requested_outputs_from_slot(vars, *output_count_slot)?;
             let access = super::frame_access(context.bytecode, runtime)?;
-            let sequence = obj_resolve::read_member_sequence_with_access(
-                Some(runtime),
+            let sequence = obj_resolve::read_dotted_sequence_with_access(
+                runtime,
                 base,
                 member.0.clone(),
-                false,
                 caller_function_name,
                 &access,
+                count,
             )
             .await?;
             let values = sequence.resolve_values(

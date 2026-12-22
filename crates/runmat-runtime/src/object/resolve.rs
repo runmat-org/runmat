@@ -43,9 +43,9 @@ mod read;
 mod read_array;
 pub use read::{
     load_member, load_member_dynamic, load_member_dynamic_with_context, load_member_with_access,
-    load_member_with_context, read_member_sequence_text_with_access,
-    read_member_sequence_text_with_context, read_member_sequence_with_access,
-    read_member_sequence_with_context,
+    load_member_with_context, read_dotted_sequence_with_access,
+    read_member_sequence_text_with_access, read_member_sequence_text_with_context,
+    read_member_sequence_with_access, read_member_sequence_with_context,
 };
 pub(crate) use read::{
     read_default_member_sequence_text_with_optional_access, read_instance_constant,
