@@ -26,6 +26,158 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Point> {
     ]
 }
 
+/// Every flex statement, with every field.
+fn flex_statements(b: &mut Board) {
+    let ring = |x: f64| Polygon {
+        outer: rect(x, -9.0, x + 3.0, -6.0),
+        holes: vec![rect(x + 1.0, -8.0, x + 2.0, -7.0)],
+    };
+    {
+        let s = b.stackups.get_mut("flex 2").unwrap();
+        s.lamination = vec![vec![
+            "F.Coverlay adhesive".into(),
+            "B.Coverlay adhesive".into(),
+        ]];
+        s.layers[1].tolerance = 2_500;
+        let foil = &mut s.layers[2].foil;
+        foil.plating = 4_000;
+        foil.grain = Some(90.0);
+        foil.temper = Some("LP soft".into());
+        let film = &mut s.layers[0].material;
+        film.source = Some("Data sheet, rev \"B\"".into());
+        film.temperature = Some((-40.0, 150.0));
+        film.loss = vec![
+            LossPoint {
+                hz: 1e9,
+                dk: 3.4,
+                df: 0.002,
+            },
+            LossPoint {
+                hz: 1e10,
+                dk: 3.3,
+                df: 0.0035,
+            },
+        ];
+    }
+    let bend = |name: &str, y: f64, duty| Bend {
+        name: name.into(),
+        a: Point::mm(0.0, y),
+        b: Point::mm(10.0, y),
+        radius: mm(1.0),
+        angle: -90.0,
+        keepout: mm(0.5),
+        neutral: None,
+        duty,
+        exception: None,
+    };
+    let mut hinge = bend(
+        "hinge 2",
+        -15.0,
+        Some(Duty::Repeated(Motion {
+            from: -90.0,
+            to: 0.0,
+            cycles: 100_000,
+            travel: mm(2.0),
+            temperature: Some((-20.0, 60.0)),
+        })),
+    );
+    hinge.neutral = Some(mm(0.05));
+    hinge.exception = Some(BendException {
+        radius: mm(0.9),
+        reference: "Report 12".into(),
+    });
+    b.flex.bends = vec![
+        bend("fold", -5.0, Some(Duty::Install)),
+        hinge,
+        bend("loose", -18.0, None),
+    ];
+    let fixed = b.footprints.values().next().unwrap().reference.clone();
+    b.flex.folding = Some(Folding {
+        fixed: FixedAt::Footprint(fixed),
+        steps: vec![
+            FoldStep {
+                name: None,
+                bends: vec!["fold".into(), "loose".into()],
+            },
+            FoldStep {
+                name: Some("close".into()),
+                bends: vec!["hinge 2".into()],
+            },
+        ],
+    });
+    b.flex.states = vec![
+        FoldState {
+            name: "bare".into(),
+            kind: FoldKind::Flat,
+            angles: vec![],
+        },
+        FoldState {
+            name: "open".into(),
+            kind: FoldKind::Service,
+            angles: vec![("hinge 2".into(), 0.0), ("fold".into(), -45.0)],
+        },
+    ];
+    b.flex.coverlays = vec![Coverlay {
+        name: "top".into(),
+        side: Side::Top,
+        outline: Some(ring(0.0)),
+        overlap: mm(0.5),
+        windows: vec![
+            CoverWindow {
+                outline: ring(4.0),
+                exposure: mm(0.4),
+                exposure_length: mm(0.7),
+            },
+            CoverWindow {
+                outline: ring(5.0),
+                exposure: 0,
+                exposure_length: 0,
+            },
+        ],
+        pad_windows: Some(-mm(0.05)),
+    }];
+    b.flex.stiffeners = vec![
+        Stiffener {
+            name: "tape 1".into(),
+            side: Side::Bottom,
+            outline: ring(0.0),
+            plate: None,
+            attach: Attach {
+                pressure_sensitive: true,
+                material: Material::psa(),
+                thickness: mm(0.05),
+                tolerance: mm(0.01),
+                outline: None,
+            },
+            finished: None,
+        },
+        Stiffener {
+            name: "steel".into(),
+            side: Side::Top,
+            outline: ring(6.0),
+            plate: Some(Plate {
+                material: Material::stainless_steel(),
+                thickness: mm(0.2),
+                tolerance: mm(0.02),
+            }),
+            attach: Attach {
+                pressure_sensitive: false,
+                material: Material::epoxy_adhesive(),
+                thickness: mm(0.025),
+                tolerance: 0,
+                outline: Some(ring(6.0)),
+            },
+            finished: Some(Finished {
+                thickness: mm(0.5),
+                tolerance: mm(0.05),
+            }),
+        },
+    ];
+    let at = runmat_rules::SourceKey::default();
+    b.flex.limits.set("install_two_layer", 6.5, at.clone());
+    b.flex.limits.set("bend_setback", mm(0.4) as f64, at);
+}
+
 /// The ECO scenario's synced board with every other statement kind added.
 fn rich_board() -> Board {
     let mut b = eco_scenario().board;
@@ -43,14 +195,8 @@ fn rich_board() -> Board {
             holes: vec![rect(4.0, -12.0, 6.0, -10.0)],
         },
         stackup: "flex 2".into(),
-        bends: vec![Bend {
-            a: Point::mm(0.0, -10.0),
-            b: Point::mm(10.0, -10.0),
-            radius: mm(1.0),
-            angle: 90.0,
-            keepout: mm(0.5),
-        }],
     });
+    flex_statements(&mut b);
     b.outline.holes.push(rect(40.0, 30.0, 41.25, 31.0000005));
     b.limits.min_clearance = mm(0.1);
     b.net_class_rules.insert(
@@ -432,6 +578,7 @@ fn round_trip(board: &Board) -> String {
         assert_eq!(a.stackup, b.stackup);
         assert_eq!(a.stackups, b.stackups);
         assert_eq!(a.regions, b.regions);
+        assert_eq!(a.flex, b.flex);
         assert_eq!(a.outline, b.outline);
         assert_eq!(a.limits, b.limits);
         assert_eq!(a.rules, b.rules);
