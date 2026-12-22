@@ -360,6 +360,7 @@ pub(super) fn patch_problem(order: usize, h_plane: f64) -> FullWaveProblem {
         pec.extend(faces_on_plane(&mesh, 0, x_wall, [-1.0; 3], big));
     }
     let port = tets_in_box(&mesh, [feed_x - feed, -1.0, 0.0], [feed_x + feed, feed, h]);
+    let flux_region = tets_in_box(&mesh, [-x_air, -1.0, -1.0], [x_air, y_air, z_air]);
     FullWaveProblem {
         ports: vec![LumpedPort {
             id: "probe".into(),
@@ -385,7 +386,7 @@ pub(super) fn patch_problem(order: usize, h_plane: f64) -> FullWaveProblem {
         }],
         pec_edges: vec![],
         pec_tets: vec![],
-        flux_region: tets_in_box(&mesh, [-x_air, -1.0, -1.0], [x_air, y_air, z_air]),
+        flux_region,
     }
 }
 
@@ -479,7 +480,7 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         let det = (z11 + z0) * (z11 + z0) - z21 * z21;
         let s11 = ((z11 - z0) * (z11 + z0) - z21 * z21) / det;
         let s21 = 2.0 * z21 * z0 / det;
-        let (s11_db, s21_db) = (20.0 * s11.norm().log10(), 20.0 * s21.norm().log10());
+        let (plane_db, s21_db) = (20.0 * s11.norm().log10(), 20.0 * s21.norm().log10());
         let zin = z0 * (1.0 + s11) / (1.0 - s11);
         let z_iso = iso[k].input_impedance_ohm[0];
         let mom_iso = c64::new(row.4 .0, row.4 .1);
@@ -487,7 +488,7 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         eprintln!(
             "RFQ V09 {:.2} GHz | isolated FEM {:.2}{:+.2}j ({:.2} dB) MoM {:.2}{:+.2}j ({:.2} dB) | plane FEM Zin {:.2}{:+.2}j S11 {:.2} dB S21 {:.2} dB; MoM {:.2}{:+.2}j S11 {:.2} dB S21 {:.2} dB",
             row.0, z_iso.re, z_iso.im, s11_db(z_iso), mom_iso.re, mom_iso.im, s11_db(mom_iso),
-            zin.re, zin.im, s11_db, s21_db, mom_plane.re, mom_plane.im, row.2, row.3
+            zin.re, zin.im, plane_db, s21_db, mom_plane.re, mom_plane.im, row.2, row.3
         );
         for s in [&iso[k], &even[k], &odd[k]] {
             assert!(s.excitations[0].power.relative_balance_error < 0.01);
@@ -497,12 +498,8 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         let ratio = zin.re / z_iso.re;
         let mom_ratio = mom_plane.re / mom_iso.re;
         assert!(ratio < 2.0 * mom_ratio && ratio > 0.5 * mom_ratio, "R ratio {ratio} vs MoM {mom_ratio}");
-        assert!(s11_db > -4.0 && s11_db < -0.3, "plane S11 {s11_db}");
-        assert!(s11_db > s11_db_of(z_iso) + 3.0, "plane must detune against isolated");
+        assert!(plane_db > -4.0 && plane_db < -0.3, "plane S11 {plane_db}");
+        assert!(plane_db > s11_db(z_iso) + 3.0, "plane must detune against isolated");
         assert!((s21_db - row.3).abs() < 6.0, "S21 {s21_db} vs {}", row.3);
     }
-}
-
-fn s11_db_of(z: c64) -> f64 {
-    s11_db(z)
 }
