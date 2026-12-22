@@ -8923,6 +8923,9 @@ __runmat_wasm_register_builtin_pcolor_builtin();
     // @runmat-wasm-registration-v2	builtin	spy	some	default	crate::builtins::plotting::matrix_plots
     crate :: builtins :: plotting :: matrix_plots ::
 __runmat_wasm_register_builtin_spy_builtin();
+    // @runmat-wasm-registration-v2	builtin	surfl	some	default	crate::builtins::plotting::matrix_plots
+    crate :: builtins :: plotting :: matrix_plots ::
+__runmat_wasm_register_builtin_surfl_builtin();
     // @runmat-wasm-registration-v2	builtin	surf	some	default	crate::builtins::plotting::surf
     crate :: builtins :: plotting :: surf ::
 __runmat_wasm_register_builtin_surf_builtin();

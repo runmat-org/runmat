@@ -13,7 +13,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             0,
         ));
     }
-    let outputs = if plot != "pcolor" {
+    let outputs = if !matches!(plot, "pcolor" | "surfl") {
         vec![]
     } else {
         vec![ValueFact::unknown(DynamicReason::RuntimeValue)]
@@ -68,6 +68,9 @@ const INPUTS: &[BuiltinParamDescriptor] = &[
 pub const SPY_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("spy","Plot nonzero entries by matrix row and column.","Pass a matrix, optionally followed by a line specification and a marker size. Row numbers increase down the plot.",&BuiltinDescriptor{
 signatures:&[BuiltinSignatureDescriptor{label:"spy(S, ...)",inputs:INPUTS,outputs:&[]}],
 output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
+pub const SURFL_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("surfl","Shade a surface using a directional light.","Pass Z or X, Y and Z with at least three rows and columns. Supply a direction as two angles or three coordinates and optional ambient, diffuse, specular and shine coefficients. Lighting uses color data. Separate light objects are unavailable.",&BuiltinDescriptor{
+signatures:&[BuiltinSignatureDescriptor{label:"s = surfl(Z, ...)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"s",ty:BuiltinParamType::NumericScalar,arity:BuiltinParamArity::Required,default:None,description:"Surface handle."}]}],
+output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
 pub const PCOLOR_CATALOG_ENTRY:BuiltinCatalogEntry=matrix_plot("pcolor","Plot matrix colors on a flat surface.","Pass C alone or X, Y and C. The view looks down on the grid. An optional first axes argument selects the target.",&BuiltinDescriptor{
 signatures:&[BuiltinSignatureDescriptor{label:"s = pcolor(C, ...)",inputs:INPUTS,outputs:&[BuiltinParamDescriptor{name:"s",ty:BuiltinParamType::NumericScalar,arity:BuiltinParamArity::Required,default:None,description:"Surface handle."}]}],
 output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public,errors:&[]});
@@ -78,4 +81,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ALPHA_CATALOG_ENTRY,
     &SPY_CATALOG_ENTRY,
     &PCOLOR_CATALOG_ENTRY,
+    &SURFL_CATALOG_ENTRY,
 ];
