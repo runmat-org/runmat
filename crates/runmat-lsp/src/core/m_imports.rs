@@ -644,7 +644,15 @@ mod tests {
         ] {
             let text = format!("import * as x from \"{file}\"\nx.\n");
             let fields = completion(&text, text.len() - 1, "/w/run.m", &f);
-            for field in ["ok", "diagnostic_count", "units", "available", "area", "bbox", expected] {
+            for field in [
+                "ok",
+                "diagnostic_count",
+                "units",
+                "available",
+                "area",
+                "bbox",
+                expected,
+            ] {
                 assert!(fields.iter().any(|(name, _)| name == field));
             }
             assert!(!fields.iter().any(|(name, _)| name == other));

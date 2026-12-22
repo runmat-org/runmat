@@ -184,7 +184,10 @@ async fn add_geometry(
     record.insert("available", Value::Bool(snapshot.is_some()));
     let report = snapshot.unwrap_or_default();
     record.insert("ok", Value::Bool(report.ok));
-    record.insert("diagnostic_count", Value::Num(report.diagnostic_count as f64));
+    record.insert(
+        "diagnostic_count",
+        Value::Num(report.diagnostic_count as f64),
+    );
     if !report.ok {
         return Ok(());
     }
@@ -196,21 +199,37 @@ async fn add_geometry(
     }
     if path.ends_with(".assembly") {
         let count = report.occurrences.len();
-        let rows = report.occurrences.into_iter().map(|o| {
-            let b = o.bbox;
-            StructValue::from_fields_unbounded([
-                ("name".into(), Value::string(o.name)),
-                ("path".into(), Value::string(o.path)),
-                ("file".into(), Value::string(o.file)),
-                ("local".into(), transform(&o.local)),
-                ("world".into(), transform(&o.world)),
-                ("bbox".into(), if b.is_empty() { Value::Tensor(Tensor::zeros2(0, 0)) } else { matrix([b.min, b.max]) }),
-            ])
-        }).collect();
+        let rows = report
+            .occurrences
+            .into_iter()
+            .map(|o| {
+                let b = o.bbox;
+                StructValue::from_fields_unbounded([
+                    ("name".into(), Value::string(o.name)),
+                    ("path".into(), Value::string(o.path)),
+                    ("file".into(), Value::string(o.file)),
+                    ("local".into(), transform(&o.local)),
+                    ("world".into(), transform(&o.world)),
+                    (
+                        "bbox".into(),
+                        if b.is_empty() {
+                            Value::Tensor(Tensor::zeros2(0, 0))
+                        } else {
+                            matrix([b.min, b.max])
+                        },
+                    ),
+                ])
+            })
+            .collect();
         let occurrences = StructArray::new(rows, vec![count, 1]).map_err(import_error)?;
         record.insert("occurrences", Value::StructArray(occurrences));
     } else {
-        let areas = StructValue::from_fields_unbounded(report.region_areas.into_iter().map(|(name, area)| (name, Value::Num(area))));
+        let areas = StructValue::from_fields_unbounded(
+            report
+                .region_areas
+                .into_iter()
+                .map(|(name, area)| (name, Value::Num(area))),
+        );
         record.insert("region_areas", Value::Struct(areas));
     }
     if let Some(mass) = report.mass {

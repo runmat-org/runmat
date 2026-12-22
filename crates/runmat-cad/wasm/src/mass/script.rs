@@ -65,7 +65,12 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
     }
     let part = match regenerate_part_configured_in_files(path, text, files, None) {
         Ok(part) => part,
-        Err(d) => return Geometry { diagnostic_count: d.len(), ..Geometry::default() },
+        Err(d) => {
+            return Geometry {
+                diagnostic_count: d.len(),
+                ..Geometry::default()
+            }
+        }
     };
     let mut out = Geometry::status(&regen_diagnostics(path, &part));
     if !out.ok {
@@ -81,7 +86,11 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
         let topology = &part.result.state.bodies[body.index as usize].topology;
         for face in &body.faces {
             for name in &face.regions {
-                let scope = part.document.regions.iter().find(|r| r.name.as_str() == name)
+                let scope = part
+                    .document
+                    .regions
+                    .iter()
+                    .find(|r| r.name.as_str() == name)
                     .and_then(|r| r.body.as_ref());
                 if scope.is_some_and(|b| body.reference.as_deref() != Some(&b.to_string())) {
                     continue;
@@ -97,7 +106,12 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
 fn assembly(path: &str, text: &str, files: &Files) -> Geometry {
     let resolution = match resolve_assembly_in(path, text, files, None) {
         Ok(r) => r,
-        Err(d) => return Geometry { diagnostic_count: d.len(), ..Geometry::default() },
+        Err(d) => {
+            return Geometry {
+                diagnostic_count: d.len(),
+                ..Geometry::default()
+            }
+        }
     };
     let mut out = Geometry::status(&resolution.problems);
     let resolved = &resolution.resolved;
@@ -124,8 +138,13 @@ fn assembly(path: &str, text: &str, files: &Files) -> Geometry {
             if !node.reference {
                 area = None;
             }
-            if let Some(b) = resolution.displays.get(&node.source_key()).and_then(|d| d.bounds.as_ref()) {
-                boxes[id] = Aabb::new(b.min.map(f64::from), b.max.map(f64::from)).transformed(&node.world);
+            if let Some(b) = resolution
+                .displays
+                .get(&node.source_key())
+                .and_then(|d| d.bounds.as_ref())
+            {
+                boxes[id] =
+                    Aabb::new(b.min.map(f64::from), b.max.map(f64::from)).transformed(&node.world);
             }
         }
         boxes[parent as usize] = boxes[parent as usize].union(&boxes[id]);
