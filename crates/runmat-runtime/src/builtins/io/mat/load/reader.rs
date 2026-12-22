@@ -6,7 +6,6 @@ use crate::builtins::introspection::object_serialization::{
 use crate::builtins::io::mat::format::{MatArray, MatClass, MatData};
 use futures::future::LocalBoxFuture;
 
-#[cfg(test)]
 pub(crate) async fn read_mat_file_for_builtin(
     path: &Path,
     builtin: &str,

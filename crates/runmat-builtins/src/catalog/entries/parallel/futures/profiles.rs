@@ -275,6 +275,57 @@ const fn member_documentation(name: &'static str) -> BuiltinDocumentation {
     }
 }
 
+const IMPORT_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
+    label: "profile = parallel.importProfile(filename)",
+    inputs: &[BuiltinParamDescriptor {
+        name: "filename",
+        description: "Path to a JSON or MAT file containing a local profile.",
+        ..PROFILE_INPUT
+    }],
+    outputs: &[BuiltinParamDescriptor {
+        description: "Name of the imported profile as a character vector.",
+        ..PROFILE_OUTPUT[0]
+    }],
+}];
+profile_descriptor!(
+    IMPORT_DESCRIPTOR,
+    IMPORT_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+fn infer_import(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = vec![];
+    if request.arguments.len() != 1 {
+        diagnostics.push(crate::catalog::inference::argument_error(
+            "RM-PROFILE-IMPORT-ARITY",
+            "Expected one profile file",
+            0,
+        ));
+    }
+    crate::catalog::inference::finish_fixed(
+        entry,
+        request,
+        ValueFact::proven(
+            runmat_types::ValueKindFact::Character,
+            runmat_types::ShapeFact::from(vec![Some(1), None]),
+            runmat_types::StorageFact::Dense,
+        ),
+        diagnostics,
+    )
+}
+parallel_entry!(
+ PARALLEL_IMPORT_PROFILE_CATALOG_ENTRY,
+ "parallel.importProfile",
+ BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_import)),
+ BuiltinDocumentation{
+ description:"Supply a JSON object or a MAT file containing one scalar struct. Set Name and Type (local or Processes). Optional fields are NumWorkers, NumThreads, PreferredPoolNumWorkers and JobStorageLocation. A duplicate gets a numbered suffix. Scheduler plugins and MLSETTINGS archives are unsupported.",
+ ..documentation("parallel.importProfile","Save one local cluster profile without changing the default.")
+ },
+ IMPORT_DESCRIPTOR,
+ BuiltinContractMaturity::Incomplete,
+ BuiltinAsyncBehavior::MaySuspend,
+ BuiltinPurity::Impure,
+ &[EffectKind::EnvironmentRead,EffectKind::EnvironmentWrite,EffectKind::FilesystemRead,EffectKind::MaySuspend,EffectKind::MayThrow]
+);
 const LIST_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "[profiles, defaultProfile] = parallel.listProfiles",
     inputs: &[],

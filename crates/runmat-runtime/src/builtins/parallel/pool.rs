@@ -92,6 +92,29 @@ fn profile_name(builtin: &str, value: &Value) -> crate::BuiltinResult<String> {
 }
 
 #[runtime_builtin(
+    name = "parallel.importProfile",
+    binding_variant = "default",
+    requested_outputs = true,
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn import_profile_builtin(
+    path: Value,
+    requested_outputs: Option<usize>,
+) -> crate::BuiltinResult<Value> {
+    if requested_outputs.is_some_and(|count| count > 1) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:TooManyOutputs",
+            "parallel.importProfile returns one profile name",
+        ));
+    }
+    let name = profile_name("parallel.importProfile", &path)?;
+    let context = active_context("parallel.importProfile")?;
+    let saved =
+        crate::parallel::cluster::profiles::import(&context, std::path::Path::new(&name)).await?;
+    Ok(char_value(&saved))
+}
+
+#[runtime_builtin(
     name = "parallel.listProfiles",
     binding_variant = "default",
     requested_outputs = true,

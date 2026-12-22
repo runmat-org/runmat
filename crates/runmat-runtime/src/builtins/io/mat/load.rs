@@ -385,6 +385,9 @@ use controls::{normalise_path, parse_invocation, preflight_known_options, select
 mod reader;
 pub use reader::decode_workspace_from_mat_bytes;
 #[cfg(test)]
+pub(crate) use reader::read_mat_file;
+pub(crate) use reader::read_mat_file_for_builtin;
+#[cfg(test)]
 pub(crate) use reader::restore_typed_mat_array_for_test;
 #[cfg(test)]
 pub(crate) use reader::restore_typed_mat_entry_for_test;
@@ -392,8 +395,6 @@ pub(crate) use reader::{
     read_file_inventory, read_mat_file_for_builtin_on_with_resource_liveness,
     read_mat_file_on_with_resource_liveness,
 };
-#[cfg(test)]
-pub(crate) use reader::{read_mat_file, read_mat_file_for_builtin};
 
 mod decoder;
 #[cfg(test)]

@@ -8092,6 +8092,12 @@ __runmat_wasm_register_builtin_gcp_builtin();
     // @runmat-wasm-registration-v2	builtin	parcluster	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_parcluster_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.listProfiles	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_list_profiles_builtin();
+    // @runmat-wasm-registration-v2	builtin	parallel.importProfile	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_import_profile_builtin();
     // @runmat-wasm-registration-v2	builtin	parallel.defaultProfile	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_default_profile_builtin();

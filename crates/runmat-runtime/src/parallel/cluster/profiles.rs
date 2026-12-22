@@ -262,3 +262,146 @@ pub async fn save(
     )
     .await
 }
+
+const IMPORT: &str = "parallel.importProfile";
+fn invalid_import(reason: &str) -> RuntimeError {
+    crate::runtime_error::semantic_error(
+        "RunMat:parallel:importProfile:InvalidProfile",
+        format!("{IMPORT}: {reason}"),
+    )
+}
+
+/// Only accept explicit local settings. A plugin profile must never silently
+/// turn into a local job because its scheduler type was ignored.
+fn parse_local(fields: &StructValue) -> BuiltinResult<(String, ProfileSettings)> {
+    let mut props = Vec::new();
+    let mut name = None;
+    let mut kind = None;
+    for key in fields.field_names() {
+        let value = fields
+            .fields
+            .get(key)
+            .ok_or_else(|| invalid_import("missing property"))?;
+        let text = || String::try_from(value).map_err(|_| invalid_import("expected scalar text"));
+        match key {
+            "Name" | "Profile" if name.is_none() => name = Some(text()?),
+            "Type" | "ClusterType" if kind.is_none() => kind = Some(text()?),
+            "NumWorkers" | "NumThreads" | "PreferredPoolNumWorkers" | "JobStorageLocation" => {
+                props.push((key.to_owned(), value.clone()))
+            }
+            _ => return Err(invalid_import("unsupported or duplicate cluster property")),
+        }
+    }
+    let name = name
+        .filter(|s| {
+            !s.trim().is_empty() && !s.starts_with("remote:") && !s.chars().any(char::is_control)
+        })
+        .ok_or_else(|| invalid_import("expected a nonempty profile name"))?;
+    if !kind
+        .as_deref()
+        .is_some_and(|k| builtin_name(k).is_some() || k == "parallel.cluster.Local")
+    {
+        return Err(invalid_import("expected an explicit local cluster type"));
+    }
+    let settings =
+        ProfileSettings::from_value(&Value::Struct(StructValue::from_fields_unbounded(props)))
+            .ok_or_else(|| invalid_import("invalid cluster settings"))?;
+    if settings
+        .job_storage_location
+        .as_deref()
+        .is_some_and(|s| !std::path::Path::new(s).is_absolute() || s.contains(char::from(0)))
+    {
+        return Err(invalid_import("job storage must be an absolute path"));
+    }
+    Ok((name, settings))
+}
+
+async fn read_profile(
+    runtime: &RuntimeContext,
+    path: &std::path::Path,
+) -> BuiltinResult<(String, ProfileSettings)> {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("json") => {
+            let data = runmat_filesystem::read_async(path)
+                .await
+                .map_err(|e| invalid_import(&format!("could not read profile file: {e}")))?;
+            // Deriving a named schema also rejects duplicate scheduler
+            // selectors instead of keeping the last Type in the file.
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "PascalCase", deny_unknown_fields)]
+            struct LocalProfile {
+                #[serde(alias = "Profile")]
+                name: String,
+                #[serde(rename = "Type", alias = "ClusterType")]
+                kind: String,
+                num_workers: Option<u32>,
+                num_threads: Option<u32>,
+                preferred_pool_num_workers: Option<u32>,
+                job_storage_location: Option<String>,
+            }
+            let p: LocalProfile = serde_json::from_slice(&data)
+                .map_err(|_| invalid_import("expected a JSON local profile object"))?;
+            let mut fields = vec![
+                ("Name".to_owned(), Value::from(p.name.as_str())),
+                ("Type".to_owned(), Value::from(p.kind.as_str())),
+            ];
+            for (k, n) in [
+                ("NumWorkers", p.num_workers),
+                ("NumThreads", p.num_threads),
+                ("PreferredPoolNumWorkers", p.preferred_pool_num_workers),
+            ] {
+                if let Some(n) = n {
+                    fields.push((k.to_owned(), Value::Num(f64::from(n))));
+                }
+            }
+            if let Some(path) = p.job_storage_location {
+                fields.push(("JobStorageLocation".to_owned(), Value::from(path.as_str())));
+            }
+            parse_local(&StructValue::from_fields_unbounded(fields))
+        }
+        Some("mat") => {
+            let data = crate::builtins::io::mat::load::read_mat_file_for_builtin(
+                path,
+                IMPORT,
+                Some(runtime),
+            )
+            .await?;
+            let [(_, Value::Struct(fields))] = data.value().0.as_slice() else {
+                return Err(invalid_import("expected one profile struct"));
+            };
+            parse_local(fields)
+        }
+        _ => Err(invalid_import("expected a JSON or MAT profile file")),
+    }
+}
+
+pub(crate) async fn import(
+    runtime: &RuntimeContext,
+    path: &std::path::Path,
+) -> BuiltinResult<String> {
+    let (name, settings) = read_profile(runtime, path).await?;
+    let (_, mut profiles) = read(runtime, IMPORT).await?;
+    let existing = profiles
+        .iter()
+        .map(|(key, _)| key.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    let mut key = name.clone();
+    let mut suffix = 1;
+    while builtin_name(&key).is_some() || existing.contains(key.as_str()) {
+        key = format!("{name}_{suffix}");
+        suffix += 1;
+    }
+    profiles.push((key.clone(), settings));
+    write(
+        runtime,
+        IMPORT,
+        vec![(PROFILES_NAME.into(), profiles_value(&profiles)?)],
+    )
+    .await?;
+    Ok(key)
+}

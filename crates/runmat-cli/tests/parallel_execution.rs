@@ -2005,6 +2005,13 @@ catch err
     bad = err.identifier;
 end
 assert(strcmp(bad, 'RunMat:saveAsProfile:InvalidProfile'), bad);
+settings = struct('Name','OneWorker','Type','local','NumWorkers',1);
+file = [tempname '.mat'];
+save(file,'settings','-v7');
+imported = parallel.importProfile(file);
+delete(file);
+assert(ischar(imported) && ~strcmp(imported,'OneWorker'));
+assert(strcmp(parallel.defaultProfile,'OneWorker'));
 prefs = getpref;
 assert(~isfield(prefs, '__runmat_parallel_profiles'), 'profiles are not user preferences');
 fprintf('PROFILES_FIRST_OK\n');
@@ -2027,6 +2034,9 @@ assert(strcmp(parallel.defaultProfile, 'OneWorker'), 'the default persists');
 assert(iscell(profiles) && ischar(selected) && strcmp(selected, 'OneWorker'));
 assert(any(strcmp(profiles, 'Processes')) && sum(strcmp(profiles, selected)) == 1);
 assert(isequal(parallel.listProfiles(), profiles));
+assert(any(strcmp(profiles,'OneWorker_1')));
+imported = parcluster('OneWorker_1');
+assert(imported.NumWorkers == 1);
 c = parcluster;
 assert(strcmp(c.Profile, 'OneWorker') && c.NumWorkers == 1, 'the saved profile persists');
 old = parallel.defaultProfile('local');
