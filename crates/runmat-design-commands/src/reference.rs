@@ -82,10 +82,15 @@ fn field_line(field: &Field) -> String {
 
 fn command_entry(command: &CommandDescriptor) -> String {
     let mut out = format!("- `{}`: {}\n", command.id, command.description);
+    if command.id == "schematic.update-board" {
+        out.push_str(r#"  - Inspect with `design_inspect` and `{"path":"/io.circuit.layout","sections":["eco"]}`. If `sections.eco.rows` includes `add_net:SHIELD`, stage just that net with `design_propose_edit` and `{"path":"/io.circuit.layout","command":"schematic.update-board","selection":["add_net:SHIELD"]}`. Review the result, run its `keep` calls in order and inspect again. The net should leave the pending list.
+  - To stage all eligible rows, review and pass `sections.eco.applyInput` directly. After keeping a staged edit, use `diff.ecoApplyInput` for its remaining changes. Include each selected row's `requires` when narrowing the list. An explicit `values.changes` checklist such as `["eco:add_net:SHIELD"]` overrides `selection`.
+"#);
+    }
     let required: Vec<String> = command
         .inputs
         .iter()
-        .filter(|f| f.required)
+        .filter(|f| f.required && !(command.id == "schematic.update-board" && f.id == "changes"))
         .map(field_line)
         .collect();
     let optional: Vec<String> = command
