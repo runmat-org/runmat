@@ -18,6 +18,20 @@ fn request(outputs: usize) -> CallRequest {
 fn complete_contract_has_real_output_schema_and_closed_options() {
     let result = inference::infer(&request(4), &TTEST_CATALOG_ENTRY);
     assert!(result.diagnostics.is_empty());
+    let mut paired = request(1);
+    let numeric = paired.arguments[0].clone();
+    paired.arguments.push(numeric.clone());
+    paired
+        .arguments
+        .push(ValueFact::scalar(ValueKindFact::String));
+    assert!(inference::infer(&paired, &TTEST_CATALOG_ENTRY)
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "OPTION"));
+    paired.arguments.push(numeric);
+    assert!(inference::infer(&paired, &TTEST_CATALOG_ENTRY)
+        .diagnostics
+        .is_empty());
     assert_eq!(result.outputs.len(), 4);
     assert_eq!(
         result.outputs[1].shape,

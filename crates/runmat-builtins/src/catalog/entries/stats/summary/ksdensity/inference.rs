@@ -84,6 +84,26 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
+    // An unknown second argument could be either an option name or a
+    // positional numeric argument. Only diagnose an unambiguous tail.
+    if let Some(second) = request.arguments.get(1) {
+        let prefix = match second.kind {
+            ValueKindFact::Character | ValueKindFact::String => Some(1),
+            ValueKindFact::Numeric(_) => Some(2),
+            _ => None,
+        };
+        if prefix.is_some_and(|n| {
+            entry
+                .descriptor
+                .option_names(n, request.arguments.len())
+                .is_none()
+        }) {
+            result.diagnostics.push(InferenceDiagnostic::error(
+                "OPTION",
+                "ksdensity options require name-value pairs",
+            ));
+        }
+    }
     if request
         .outputs
         .requested

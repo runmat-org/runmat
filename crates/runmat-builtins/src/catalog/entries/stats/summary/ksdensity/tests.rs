@@ -19,6 +19,20 @@ fn double_estimates_positive_output_effects_and_native_point_class_are_truthful(
     };
     let result = inference::infer(&request, &KSDENSITY_CATALOG_ENTRY);
     assert!(result.diagnostics.is_empty());
+    let mut paired = request.clone();
+    let numeric = paired.arguments[0].clone();
+    paired.arguments.push(numeric.clone());
+    paired
+        .arguments
+        .push(ValueFact::scalar(ValueKindFact::String));
+    assert!(inference::infer(&paired, &KSDENSITY_CATALOG_ENTRY)
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "OPTION"));
+    paired.arguments.push(numeric);
+    assert!(inference::infer(&paired, &KSDENSITY_CATALOG_ENTRY)
+        .diagnostics
+        .is_empty());
     assert_eq!(
         result.outputs[0].shape,
         ShapeFact::from(vec![Some(1), Some(100)])
