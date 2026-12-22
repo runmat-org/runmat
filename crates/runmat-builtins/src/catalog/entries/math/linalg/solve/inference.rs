@@ -470,3 +470,36 @@ pub(super) fn infer_normest(request: &CallRequest, entry: &BuiltinCatalogEntry) 
         diagnostics(request, 2, entry.descriptor.errors[0].code),
     )
 }
+
+pub(super) fn infer_balance(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let a = input(request);
+    let mut errors = diagnostics(request, 2, "RM.BALANCE.INVALID_INPUT");
+    if let Some((Some(m), Some(n))) = dimensions(&a) {
+        if m != n {
+            errors.push(argument_error(
+                "RM.BALANCE.INVALID_INPUT",
+                "expected square matrix",
+                0,
+            ));
+        }
+    }
+    let mut b = output(&a, a.shape.clone(), false, false);
+    b.storage = StorageFact::Dense;
+    b.residency = ResidencyFact::Host;
+    let column = shape(dimensions(&a).and_then(|d| d.0), Some(1));
+    let out = match request.outputs.requested.known_count() {
+        Some(0 | 1) => vec![b],
+        Some(2) => vec![output(&a, a.shape.clone(), true, false), b],
+        Some(_) => vec![
+            output(&a, column.clone(), true, false),
+            output(&a, column, true, true),
+            b,
+        ],
+        None => vec![
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+            b,
+        ],
+    };
+    finish_fixed_outputs(entry, request, out, errors)
+}

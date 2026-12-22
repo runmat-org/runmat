@@ -69,3 +69,7 @@ solver!(LSQMINNORM,"lsqminnorm","X = lsqminnorm(A,B,tol,rankWarn,RegularizationF
  &[param("X","Minimum-norm solution columns.",Required)],Fixed,super::inference::infer_linsolve,
  "Find minimum-norm least-squares solutions.","A complete orthogonal decomposition selects the shortest solution for each right-hand side. RegularizationFactor adds a penalty on the solution norm.",
  "x=lsqminnorm([1 1],2);","assert(norm(x-[1;1])<1e-12);");
+
+solver!(BALANCE,"balance","[S,P,B] = balance(A,option)",&[A,param("option","Use noperm to disable permutation.",Optional)],&[param("S","Balanced matrix, transformation or scale vector depending on output count.",Required),param("P","Balanced matrix or permutation vector.",Optional),param("B","Balanced matrix.",Optional)],ByRequestedOutputCount,super::inference::infer_balance,
+"Balance a matrix by a similarity transformation.","Request two outputs for the transformation and balanced matrix or three for separate scale and permutation vectors.",
+"A=[1 1024;1 2];[T,B]=balance(A);","assert(norm(A*T-T*B)<1e-10);");

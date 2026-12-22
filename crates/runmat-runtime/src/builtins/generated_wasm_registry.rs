@@ -6393,6 +6393,9 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	transpose	some	default	crate::builtins::math::linalg::ops::transpose
     crate :: builtins :: math :: linalg :: ops :: transpose ::
 __runmat_wasm_register_builtin_transpose_builtin();
+    // @runmat-wasm-registration-v2	builtin	balance	some	default	crate::builtins::math::linalg::solve::balance
+    crate :: builtins :: math :: linalg :: solve :: balance ::
+__runmat_wasm_register_builtin_balance_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::math::linalg::solve::cond
     crate :: builtins :: math :: linalg :: solve :: cond ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

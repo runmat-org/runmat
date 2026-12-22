@@ -66,7 +66,7 @@ fn options(args: &[Value]) -> BuiltinResult<Options> {
     Ok(options)
 }
 
-fn dims(v: &Value) -> BuiltinResult<(usize, usize, bool)> {
+pub(super) fn dims(v: &Value) -> BuiltinResult<(usize, usize, bool)> {
     if !value_is_float(v) {
         return Err(error("expected floating point matrices"));
     }
@@ -89,7 +89,11 @@ fn dims(v: &Value) -> BuiltinResult<(usize, usize, bool)> {
     }
 }
 
-fn entries(v: &Value, m: usize, mut add: impl FnMut(usize, usize, C)) -> BuiltinResult<()> {
+pub(super) fn entries(
+    v: &Value,
+    m: usize,
+    mut add: impl FnMut(usize, usize, C),
+) -> BuiltinResult<()> {
     let mut store = |r, c, z: C| -> BuiltinResult<()> {
         if !z.is_finite() {
             return Err(error("nonfinite matrix entry"));
@@ -133,7 +137,7 @@ fn entries(v: &Value, m: usize, mut add: impl FnMut(usize, usize, C)) -> Builtin
     }
     Ok(())
 }
-fn workspace(r: usize, c: usize) -> BuiltinResult<Vec<C>> {
+pub(super) fn workspace(r: usize, c: usize) -> BuiltinResult<Vec<C>> {
     let len = r
         .checked_mul(c)
         .ok_or_else(|| error("matrix size overflow"))?;
@@ -142,7 +146,12 @@ fn workspace(r: usize, c: usize) -> BuiltinResult<Vec<C>> {
     v.resize(len, C::default());
     Ok(v)
 }
-fn output(values: Vec<C>, shape: Vec<usize>, single: bool, complex: bool) -> BuiltinResult<Value> {
+pub(super) fn output(
+    values: Vec<C>,
+    shape: Vec<usize>,
+    single: bool,
+    complex: bool,
+) -> BuiltinResult<Value> {
     if complex {
         let data = if single {
             ComplexStorage::F32(
