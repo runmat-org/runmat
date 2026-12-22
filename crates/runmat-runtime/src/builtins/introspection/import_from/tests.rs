@@ -110,8 +110,9 @@ assembly tray {
         "rack.assembly",
         r#"import { tray } from "./tray.assembly"
 assembly rack {
+    input shift : length = 100 mm
     instance shelf : tray = {
-        placement = offset(translation = [100 mm, 0 mm, 0 mm])
+        placement = offset(translation = [input.shift, 0 mm, 0 mm])
     }
 }
 "#,
@@ -139,6 +140,14 @@ assembly rack {
     close(puck.property("area"), area);
     close(puck.property("volume"), top * 0.005);
     let rack = import(dir, "rack.assembly");
+    for x in [25.,75.,25.]{
+        let args=crate::execution::RootedValues::new(vec![Value::Object(rack.clone()),Value::string("shift".into()),Value::string(format!("{x} mm"))]).unwrap();
+        let Value::Object(point)=block_on(design_run_builtin(args.into())).unwrap() else{panic!()};
+        let Some(Value::StructArray(rows))=point.property("occurrences") else{panic!("{point:?}")};
+        let row=rows.get_linear(1).unwrap();
+        let Some(Value::Tensor(t))=row.fields.get("world") else{panic!()};
+        assert!((t.as_f64_slice().unwrap()[12]-x/1000.).abs()<1e-10);
+    }
     assert_eq!(rack.property("ok"), Some(&Value::Bool(true)), "{rack:?}");
     close(rack.property("area"), area);
     let Some(Value::StructArray(rows)) = rack.property("occurrences") else {

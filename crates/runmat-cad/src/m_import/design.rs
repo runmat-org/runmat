@@ -73,8 +73,11 @@ pub(super) fn mechanical(files:&dyn ModuleFiles,path:&str,text:&str)->Result<Vec
     let mut regions=Vec::new();
     let assembly=path.ends_with(".assembly");
     let (inputs,lets)=if assembly {
-        let parsed=crate::syntax::parse_assembly(path,text);
+        let parsed=crate::syntax::parse_assembly_in(path,text,&scope);
         let d=parsed.document.ok_or_else(||parsed.diagnostics.first().map(|d|d.message.clone()).unwrap_or_else(||format!("invalid assembly {path}")))?;
+        for p in d.publishes{
+            out.push(export(path,text,"publish",p.name.to_string(),reference(path,&p.name.to_string(),&p.target)?));
+        }
         (d.inputs,d.lets)
     }else{
         let parsed=crate::syntax::grammar_parse_in::<crate::model::PartDocument>(&crate::syntax::PART,path,text,&scope);
@@ -131,7 +134,14 @@ pub(super) fn mechanical(files:&dyn ModuleFiles,path:&str,text:&str)->Result<Vec
         root.push(key,quantity(kind,unit,MValue::Pending("optional SI result")));
     }
     if assembly{
-        root.push("occurrences",MValue::Pending("occurrence array"));
+        root.push("occurrences",MValue::Record(vec![
+            ("name".into(),MValue::Pending("occurrence name")),
+            ("path".into(),MValue::Pending("hierarchical occurrence path")),
+            ("file".into(),MValue::Pending("definition file")),
+            ("local".into(),MValue::Pending("4×4 transform to parent, translation in m")),
+            ("world".into(),MValue::Pending("4×4 transform to root, translation in m")),
+            ("bbox".into(),MValue::Pending("2×3 bounds in m")),
+        ]));
     }else{
         root.push("region_areas",MValue::Record(regions.into_iter().map(|r|(r.name.to_string(),quantity("area","m^2",MValue::Pending("optional SI result")))).collect()));
     }
@@ -183,16 +193,50 @@ pub fn run(files:&dyn ModuleFiles,path:&str,set:&[(String,String)])->Result<(MVa
             }
             crate::syntax::edit::diff_source_in(&crate::syntax::PART,path,&text,&doc,&parsed.uses,&[],&scope).map_err(|e|e.to_string())?.source
         }
+        Some(Dialect::Assembly)=>assembly_point(files,path,&text,set)?,
         _=>return Err(format!("cannot run {path}")),
     };
     let mut values=mechanical(&ProjectFiles(files),path,&changed)?;
     let root=values.pop().ok_or_else(||format!("missing design {path}"))?.value?;
     for (name,_) in set{
-        if root.field("inputs").and_then(|i|i.field(name)).is_none(){
+        if !name.contains('.') && root.field("inputs").and_then(|i|i.field(name)).is_none(){
             return Err(format!("{path}: no public input {name}"))
         }
     }
     Ok((root,changed))
+}
+
+fn assembly_point(files:&dyn ModuleFiles,path:&str,text:&str,set:&[(String,String)])->Result<String,String>{
+    use crate::assembly::model::ConfigurationSelection;
+    use crate::syntax::{parse_assembly_in,edit::diff_source_in,ASSEMBLY};
+    let scope=scope(files,path,text);
+    let parsed=parse_assembly_in(path,text,&scope);
+    let mut doc=parsed.document.ok_or_else(||format!("{path}: {:?}",parsed.diagnostics))?;
+    for (key,v) in set{
+        let literal=crate::run_inputs::literal(key,v).map_err(|e|e.to_string())?;
+        if let Some((instance,name))=key.split_once('.'){
+            let mut matches=doc.occurrences.iter_mut().filter(|o|o.name==instance);
+            let occ=matches.next().ok_or_else(||format!("{path}: unknown instance {instance}"))?;
+            if matches.next().is_some(){return Err(format!("{path}: ambiguous instance {instance}"))}
+            let child=occ.source.definition.file.as_str();
+            let source=files.text(child).ok_or_else(||format!("missing definition {child}"))?;
+            let values=mechanical(files,child,&source)?;
+            if !values.iter().any(|e|e.kind=="input" && e.name==name){return Err(format!("{child}: no public input {name}"))}
+            let (base,mut values)=match std::mem::take(&mut occ.configuration){
+                ConfigurationSelection::Default=>(None,BTreeMap::new()),
+                ConfigurationSelection::Named{name}=>(Some(name),BTreeMap::new()),
+                ConfigurationSelection::Inputs{base,values}=>(base,values),
+                ConfigurationSelection::Switch{..}=>return Err(format!("{instance}: cannot override a switched configuration")),
+            };
+            values.insert(crate::ids::InputName::new(name),literal);
+            occ.configuration=ConfigurationSelection::Inputs{base,values};
+        }else{
+            let i=doc.inputs.iter_mut().find(|i|!i.private && i.name.as_str()==key).ok_or_else(||format!("{path}: no public input {key}"))?;
+            i.default=literal;
+            for c in &mut doc.configurations{c.overrides.remove(&i.name);}
+        }
+    }
+    diff_source_in(&ASSEMBLY,path,text,&doc,&parsed.uses,&[],&scope).map(|e|e.source).map_err(|e|e.to_string())
 }
 
 #[cfg(test)]
