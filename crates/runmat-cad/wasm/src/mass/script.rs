@@ -38,9 +38,9 @@ pub struct Occurrence {
 }
 
 pub struct Output {
-    pub volume:f64,
-    pub area:f64,
-    pub mass:Result<f64,String>,
+    pub volume: f64,
+    pub area: f64,
+    pub mass: Result<f64, String>,
 }
 
 #[derive(Default)]
@@ -49,8 +49,8 @@ pub struct Geometry {
     pub diagnostic_count: usize,
     pub diagnostics: Vec<String>,
     pub mass: Option<MassReport>,
-    pub outputs:BTreeMap<String,Output>,
-    pub published:BTreeMap<String,f64>,
+    pub outputs: BTreeMap<String, Output>,
+    pub published: BTreeMap<String, f64>,
     pub area: Option<f64>,
     pub bbox: Option<Aabb>,
     pub region_areas: BTreeMap<String, f64>,
@@ -102,35 +102,63 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
             return out;
         }
     }
-    for (name,target) in &part.result.publishes{
-        match target{
-            Ok(target)=>if let Some(q)=&target.value{out.published.insert(name.to_string(),q.si);},
-            Err(e)=>{out.ok=false;out.diagnostic_count+=1;out.diagnostics.push(format!("{name}: {e}"));}
+    for (name, target) in &part.result.publishes {
+        match target {
+            Ok(target) => {
+                if let Some(q) = &target.value {
+                    out.published.insert(name.to_string(), q.si);
+                }
+            }
+            Err(e) => {
+                out.ok = false;
+                out.diagnostic_count += 1;
+                out.diagnostics.push(format!("{name}: {e}"));
+            }
         }
     }
     // The mass report describes the first output. Reuse that integration
     // and select each further body from the same regenerated topology.
-    if let (Some(first),Some(report))=(part.document.parts.first(),&out.mass){
-        out.outputs.insert(first.name.to_string(),Output{
-            volume:report.volume,area:out.area.unwrap_or_default(),
-            mass:report.total.as_ref().map(|m|m.mass).ok_or_else(||report.unknown.clone().unwrap_or_else(||"unknown density".into()))
-        });
+    if let (Some(first), Some(report)) = (part.document.parts.first(), &out.mass) {
+        out.outputs.insert(
+            first.name.to_string(),
+            Output {
+                volume: report.volume,
+                area: out.area.unwrap_or_default(),
+                mass: report.total.as_ref().map(|m| m.mass).ok_or_else(|| {
+                    report
+                        .unknown
+                        .clone()
+                        .unwrap_or_else(|| "unknown density".into())
+                }),
+            },
+        );
     }
-    if part.document.parts.len()>1{
-        let mut sources=files.clone();
-        sources.insert(path.to_owned(),text.to_owned());
-        let materials=super::declared(path,&sources);
-        let mut doc=part.document.clone();
-        for index in 1..doc.parts.len(){
-            doc.parts.swap(0,index);
-            let name=doc.parts[0].name.to_string();
-            match super::integrate(&doc,&part.result,part.kernel.as_ref(),&materials){
-                Ok(body)=>{
-                    out.outputs.insert(name,Output{volume:body.unit.volume,area:body.surface.area,mass:body.density.map(|(density,_)|body.unit.volume*density)});
+    if part.document.parts.len() > 1 {
+        let mut sources = files.clone();
+        sources.insert(path.to_owned(), text.to_owned());
+        let materials = super::declared(path, &sources);
+        let mut doc = part.document.clone();
+        for index in 1..doc.parts.len() {
+            doc.parts.swap(0, index);
+            let name = doc.parts[0].name.to_string();
+            match super::integrate(&doc, &part.result, part.kernel.as_ref(), &materials) {
+                Ok(body) => {
+                    out.outputs.insert(
+                        name,
+                        Output {
+                            volume: body.unit.volume,
+                            area: body.surface.area,
+                            mass: body.density.map(|(density, _)| body.unit.volume * density),
+                        },
+                    );
                 }
-                Err(e)=>{out.ok=false;out.diagnostic_count+=1;out.diagnostics.push(format!("{name}: {e}"));}
+                Err(e) => {
+                    out.ok = false;
+                    out.diagnostic_count += 1;
+                    out.diagnostics.push(format!("{name}: {e}"));
+                }
             }
-            doc.parts.swap(0,index);
+            doc.parts.swap(0, index);
         }
     }
     // Face membership comes from the resolved regions, area from exact kernel topology.

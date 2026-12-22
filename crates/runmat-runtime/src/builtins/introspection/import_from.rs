@@ -61,11 +61,13 @@ impl ModuleFiles for Recorded<'_> {
     }
 }
 
-async fn read_text(path:&str)->crate::BuiltinResult<Option<String>>{
-    match runmat_filesystem::read_async(Path::new(path)).await{
-        Ok(bytes)=>String::from_utf8(bytes).map(Some).map_err(|e|import_error(format!("{path}: expected UTF-8: {e}"))),
-        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(None),
-        Err(e)=>Err(import_error(format!("cannot read {path}: {e}"))),
+async fn read_text(path: &str) -> crate::BuiltinResult<Option<String>> {
+    match runmat_filesystem::read_async(Path::new(path)).await {
+        Ok(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|e| import_error(format!("{path}: expected UTF-8: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(import_error(format!("cannot read {path}: {e}"))),
     }
 }
 
@@ -165,7 +167,11 @@ pub async fn import_from_builtin(
 fn object_builder(class: &str, fields: &[(String, MValue)]) -> UnboundedObjectBuilder {
     let mut obj = UnboundedObjectBuilder::new(class.to_owned());
     for (key, v) in fields {
-        if matches!(key.as_str(),"occurrences"|"region_areas") && matches!(class,"design.Part"|"design.Assembly"){continue}
+        if matches!(key.as_str(), "occurrences" | "region_areas")
+            && matches!(class, "design.Part" | "design.Assembly")
+        {
+            continue;
+        }
         if matches!(v, MValue::Pending(_)) || matches!(v.field("si"), Some(MValue::Pending(_))) {
             continue;
         }
@@ -228,7 +234,10 @@ pub async fn design_run_builtin(
                 let Some(Value::Num(n)) = q.property("si") else {
                     return Err(import_error("expected scalar quantity"));
                 };
-                let unit=text_argument(q.property("si_unit").ok_or_else(||import_error("missing SI unit"))?)?;
+                let unit = text_argument(
+                    q.property("si_unit")
+                        .ok_or_else(|| import_error("missing SI unit"))?,
+                )?;
                 format!("{n} {unit}")
             }
             _ => text_argument(v)?,
@@ -327,14 +336,14 @@ async fn add_geometry(
     let snapshot = crate::geometry::design_source::script_geometry(Path::new(path), text).await;
     record.insert("units".into(), Value::string("SI".to_owned()));
     record.insert("available".into(), Value::Bool(snapshot.is_ok()));
-    let issue=snapshot.as_ref().err().cloned();
+    let issue = snapshot.as_ref().err().cloned();
     let report = snapshot.unwrap_or_default();
     record.insert("ok".into(), Value::Bool(report.ok));
     record.insert(
         "diagnostic_count".into(),
         Value::Num(report.diagnostic_count as f64),
     );
-    let diagnostics = if let Some(issue)=issue {
+    let diagnostics = if let Some(issue) = issue {
         issue
     } else if !report.ok && report.diagnostics.is_empty() {
         format!("{path}: regeneration failed")
@@ -345,31 +354,42 @@ async fn add_geometry(
     if !report.ok {
         return Ok(());
     }
-    if let Some(MValue::Record(outputs))=schema.field("outputs"){
-        let mut resolved=UnboundedStructValueBuilder::with_capacity(outputs.len());
-        for (name,value) in outputs{
-            let MValue::Object(class,fields)=value else{continue};
-            let mut body=object_builder(class,fields);
-            if let Some(result)=report.outputs.get(name){
-                body.insert("volume".into(),measured(value,"volume",Value::Num(result.volume)));
-                body.insert("area".into(),measured(value,"area",Value::Num(result.area)));
-                match &result.mass{
-                    Ok(m)=>body.insert("mass".into(),measured(value,"mass",Value::Num(*m))),
-                    Err(e)=>body.insert("mass_issue".into(),Value::string(e.clone())),
+    if let Some(MValue::Record(outputs)) = schema.field("outputs") {
+        let mut resolved = UnboundedStructValueBuilder::with_capacity(outputs.len());
+        for (name, value) in outputs {
+            let MValue::Object(class, fields) = value else {
+                continue;
+            };
+            let mut body = object_builder(class, fields);
+            if let Some(result) = report.outputs.get(name) {
+                body.insert(
+                    "volume".into(),
+                    measured(value, "volume", Value::Num(result.volume)),
+                );
+                body.insert(
+                    "area".into(),
+                    measured(value, "area", Value::Num(result.area)),
+                );
+                match &result.mass {
+                    Ok(m) => body.insert("mass".into(), measured(value, "mass", Value::Num(*m))),
+                    Err(e) => body.insert("mass_issue".into(), Value::string(e.clone())),
                 };
             }
-            resolved.insert(name.clone(),Value::Object(body.finish()));
+            resolved.insert(name.clone(), Value::Object(body.finish()));
         }
-        record.insert("outputs".into(),Value::Struct(resolved.finish()));
+        record.insert("outputs".into(), Value::Struct(resolved.finish()));
     }
-    if let Some(MValue::Record(published))=schema.field("published"){
-        let mut resolved=record_builder(published);
-        for (name,si) in report.published{
-            if let Some(group)=schema.field("published").filter(|group|group.field(&name).is_some()){
-                resolved.insert(name.clone(),measured(group,&name,Value::Num(si)));
+    if let Some(MValue::Record(published)) = schema.field("published") {
+        let mut resolved = record_builder(published);
+        for (name, si) in report.published {
+            if let Some(group) = schema
+                .field("published")
+                .filter(|group| group.field(&name).is_some())
+            {
+                resolved.insert(name.clone(), measured(group, &name, Value::Num(si)));
             }
         }
-        record.insert("published".into(),Value::Struct(resolved.finish()));
+        record.insert("published".into(), Value::Struct(resolved.finish()));
     }
     if let Some(area) = report.area {
         record.insert("area".into(), measured(schema, "area", Value::Num(area)));

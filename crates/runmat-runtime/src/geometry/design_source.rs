@@ -395,7 +395,7 @@ pub async fn design_mass_async(
 pub(crate) async fn script_geometry(
     path: &Path,
     text: &str,
-) -> Result<runmat_cad_wasm::mass::script::Geometry,String> {
+) -> Result<runmat_cad_wasm::mass::script::Geometry, String> {
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     {
         let root = design_path(path);
@@ -403,7 +403,6 @@ pub(crate) async fn script_geometry(
         kernel::inspect(&files, || {
             Ok(runmat_cad_wasm::mass::script::geometry(&root, text, &files))
         })
-
     }
     #[cfg(not(all(not(target_arch = "wasm32"), feature = "occt-native")))]
     {
