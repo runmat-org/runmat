@@ -50,10 +50,10 @@ fn named_and_whole_file_imports_read_values_in_si_units() {
     assert!(err.message().contains("no file"), "{}", err.message());
 }
 
-fn import(dir: &Path, file: &str) -> StructValue {
+fn import(dir: &Path, file: &str) -> runmat_value::ObjectInstance {
     let path = dir.join(file).to_string_lossy().replace('\\', "/");
-    let Value::Struct(s) = call(vec![Value::string(path)]).unwrap() else {
-        panic!("expected an import struct");
+    let Value::Object(s) = call(vec![Value::string(path)]).unwrap() else {
+        panic!("expected a design object");
     };
     s
 }
@@ -63,17 +63,17 @@ fn unavailable_or_failed_geometry_keeps_inputs_readable() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "broken.part", "part broken {\n    input width : length = 3 mm\n    feature bad = extrude(profile = sketch.missing, distance = 1 mm)\n}\n");
     let broken = import(dir.path(), "broken.part");
-    let Some(Value::Struct(inputs)) = broken.fields.get("inputs") else {
+    let Some(Value::Struct(inputs)) = broken.property("inputs") else {
         panic!()
     };
-    assert_eq!(inputs.fields.get("width"), Some(&Value::Num(0.003)));
-    assert_eq!(broken.fields.get("ok"), Some(&Value::Bool(false)));
+    assert_eq!(si(inputs.fields.get("width")), Some(&Value::Num(0.003)));
+    assert_eq!(broken.property("ok"), Some(&Value::Bool(false)));
     let native = cfg!(all(not(target_arch = "wasm32"), feature = "occt-native"));
-    assert_eq!(broken.fields.get("available"), Some(&Value::Bool(native)));
+    assert_eq!(broken.property("available"), Some(&Value::Bool(native)));
     assert!(
-        matches!(broken.fields.get("diagnostic_count"), Some(Value::Num(n)) if (*n > 0.0) == native)
+        matches!(broken.property("diagnostic_count"), Some(Value::Num(n)) if (*n > 0.0) == native)
     );
-    assert!(broken.fields.get("area").is_none());
+    assert!(broken.property("area").is_none());
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
@@ -117,16 +117,17 @@ assembly rack {
 "#,
     );
     let puck = import(dir, "puck.part");
-    assert_eq!(puck.fields.get("ok"), Some(&Value::Bool(true)));
+    assert_eq!(puck.property("ok"), Some(&Value::Bool(true)));
     assert_eq!(
-        puck.fields.get("units"),
+        puck.property("units"),
         Some(&Value::string("SI".to_owned()))
     );
-    assert!(puck.fields.get("mass").is_none());
-    let Some(Value::Struct(areas)) = puck.fields.get("region_areas") else {
+    assert!(puck.property("mass").is_none());
+    let Some(Value::Struct(areas)) = puck.property("region_areas") else {
         panic!()
     };
     let close = |value: Option<&Value>, expected: f64| {
+        let value=si(value);
         assert!(
             matches!(value, Some(Value::Num(x)) if (x - expected).abs() < 1e-9),
             "{value:?} vs {expected}"
@@ -135,12 +136,12 @@ assembly rack {
     let top = std::f64::consts::PI * 0.007_f64.powi(2);
     let area = 2.0 * std::f64::consts::PI * 0.007 * 0.012;
     close(areas.fields.get("top"), top);
-    close(puck.fields.get("area"), area);
-    close(puck.fields.get("volume"), top * 0.005);
+    close(puck.property("area"), area);
+    close(puck.property("volume"), top * 0.005);
     let rack = import(dir, "rack.assembly");
-    assert_eq!(rack.fields.get("ok"), Some(&Value::Bool(true)), "{rack:?}");
-    close(rack.fields.get("area"), area);
-    let Some(Value::StructArray(rows)) = rack.fields.get("occurrences") else {
+    assert_eq!(rack.property("ok"), Some(&Value::Bool(true)), "{rack:?}");
+    close(rack.property("area"), area);
+    let Some(Value::StructArray(rows)) = rack.property("occurrences") else {
         panic!()
     };
     assert_eq!(rows.shape(), &[2, 1]);
@@ -182,5 +183,34 @@ assembly rack {
         rows.get_linear(0).unwrap().fields.get("bbox"),
         row.fields.get("bbox")
     );
-    assert_eq!(rack.fields.get("bbox"), row.fields.get("bbox"));
+    assert_eq!(rack.property("bbox"), row.fields.get("bbox"));
+}
+
+fn si(value:Option<&Value>)->Option<&Value>{
+    match value?{Value::Object(q)=>q.property("si"),_=>None}
+}
+
+#[cfg(all(not(target_arch="wasm32"),feature="occt-native"))]
+#[test]
+fn named_part_regenerates_without_mutating_the_import(){
+    let dir=tempfile::tempdir().unwrap();
+    let source=r#"part disc {
+    input h : length = 5 mm
+    sketch s on origin.xy {
+        c = circle(center = [0 mm, 0 mm], radius = 7 mm)
+    }
+    feature disc = extrude(profile = sketch.s, distance = input.h)
+    output disc = { body = feature.disc.body }
+}
+"#;
+    write(dir.path(),"disc.part",source);
+    let path=dir.path().join("disc.part");
+    let original=call(vec![Value::string(path.to_string_lossy().into_owned()),Value::string("disc".into())]).unwrap();
+    for h in [2.,8.,2.]{
+        let args=crate::execution::RootedValues::new(vec![original.clone(),Value::string("h".into()),Value::string(format!("{h} mm"))]).unwrap();
+        let Value::Object(p)=block_on(design_run_builtin(args.into())).unwrap() else{panic!()};
+        assert!(matches!(si(p.property("volume")),Some(Value::Num(n)) if (n-std::f64::consts::PI*0.007_f64.powi(2)*h*0.001).abs()<1e-12),"{p:?}");
+        assert!(p.property("mass_issue").is_some());
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap(),source);
 }

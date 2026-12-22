@@ -150,6 +150,34 @@ enum Target {
     Field(Export, Vec<String>),
 }
 
+fn group_export(exports:&[Export],rest:&[String])->Option<Export>{
+    let kind=match rest.first()?.as_str(){"inputs"=>"input","materials"=>"material","published"=>"publish",_=>return None};
+    let name=rest.get(1)?;
+    exports.iter().find(|e|e.kind==kind && &e.name==name).cloned()
+}
+
+// Propagate the receiver of a value copy or a run through a script, including loop bodies.
+fn bindings(text:&str,offset:usize)->Vec<ImportLine>{
+    let mut lines=import_lines(text);
+    lines.retain(|line|line.range.0<=offset);
+    let tokens=runmat_lexer::tokenize_detailed(&text[..offset]);
+    for t in tokens.windows(3){
+        if t[1].lexeme!="=" || !t[0].token.can_be_identifier(){continue}
+        let src=if t[2].lexeme=="design_run"{
+            let Some((_,r))=text[t[2].end..offset].trim_start().split_once('(') else{continue};
+            r.split([',',')']).next().unwrap_or("").trim()
+        }else{&t[2].lexeme};
+        let dst=&t[0].lexeme;
+        if let Some(mut line)=lines.iter().rev().find(|l|l.namespace.as_ref().is_some_and(|(n,_)|n==src)||l.names.iter().any(|(_,n,..)|n==src)).cloned(){
+            if let Some((n,_))=&mut line.namespace{n.clone_from(dst)}
+            line.names.retain(|(_,n,..)|n==src);
+            for (_,n,..) in &mut line.names{n.clone_from(dst)}
+            lines.push(line);
+        }
+    }
+    lines
+}
+
 fn resolve_chain(
     lines: &[ImportLine],
     chain: &[String],
@@ -171,23 +199,11 @@ fn resolve_chain(
                     path,
                 });
             };
-            let is_module = path.ends_with(".module");
-            let (export, deeper) = if is_module {
-                (exports.into_iter().find(|e| &e.name == next)?, &rest[1..])
-            } else {
-                let kind = match next.as_str() {
-                    "inputs" => "input",
-                    "materials" => "material",
-                    _ => return None,
-                };
-                let name = rest.get(1)?;
-                (
-                    exports
-                        .into_iter()
-                        .find(|e| e.kind == kind && &e.name == name)?,
-                    &rest[2..],
-                )
-            };
+            let (export,deeper)=if path.ends_with(".module"){
+                (exports.into_iter().find(|e|&e.name==next)?,&rest[1..])
+            }else if let Some(e)=group_export(&exports,rest){
+                (e,&rest[2..])
+            }else{(exports.last()?.clone(),rest)};
             return Some(if deeper.is_empty() {
                 Target::Name(export)
             } else {
@@ -195,10 +211,13 @@ fn resolve_chain(
             });
         }
         if let Some((name, ..)) = line.names.iter().find(|(_, local, ..)| local == first) {
-            let export = m_import::exports(files, importer, &line.from)
-                .ok()?
-                .into_iter()
-                .find(|e| &e.name == name)?;
+            let exports=m_import::exports(files,importer,&line.from).ok()?;
+            let export=exports.iter().find(|e|&e.name==name)?.clone();
+            if matches!(export.value,Ok(MValue::Object("design.Part"|"design.Assembly"|"design.Circuit"|"design.Study",_))){
+                if let Some(e)=group_export(&exports,&chain[1..]){
+                    return Some(if chain.len()==3{Target::Name(e)}else{Target::Field(e,chain[3..].to_vec())})
+                }
+            }
             return Some(if chain.len() == 1 {
                 Target::Name(export)
             } else {
@@ -212,7 +231,7 @@ fn resolve_chain(
 /// The target under `offset`: a name inside an import line, the path of one, or a use of an
 /// imported name.
 fn target_at(text: &str, offset: usize, importer: &str, files: &dyn ModuleFiles) -> Option<Target> {
-    let lines = import_lines(text);
+    let lines = bindings(text,offset);
     for line in &lines {
         if contains(line.from_range, offset) {
             let path = m_import::target(files, importer, &line.from).ok()?;
@@ -253,7 +272,8 @@ fn show(value: &MValue) -> String {
         MValue::Number(n) => format!("{n}"),
         MValue::Text(t) => format!("\"{t}\""),
         MValue::Matrix(rows, cols, _) => format!("{rows}×{cols} matrix"),
-        MValue::Record(fields) => {
+        MValue::Pending(ty)=>ty.to_string(),
+        MValue::Object(_,fields)|MValue::Record(fields) => {
             let inner: Vec<String> = fields
                 .iter()
                 .map(|(k, v)| format!("{k} = {}", show(v)))
@@ -282,12 +302,9 @@ pub fn hover(text: &str, offset: usize, importer: &str, files: &dyn ModuleFiles)
             let exports = m_import::exports(files, importer, &from).ok()?;
             let mut out = format!("`{path}` (imported as \"{from}\")");
             if !path.ends_with(".module") {
-                out.push_str("\n\nThe import includes `path`, `inputs`, `materials`, `units`, `available`, `ok` and `diagnostic_count`. After regeneration it can also include `mass`, `volume`, `cg`, `inertia`, `area`, `bbox` and ");
-                out.push_str(if path.ends_with(".assembly") {
-                    "`occurrences`."
-                } else {
-                    "`region_areas`."
-                });
+                if let Some(Ok(MValue::Object(class,fields)))=exports.last().map(|e|&e.value){
+                    out.push_str(&format!("\n\n{class} members: {}",fields.iter().map(|(k,_)|k.as_str()).collect::<Vec<_>>().join(", ")));
+                }
             }
             for e in exports.iter().filter(|e| e.value.is_ok()) {
                 out.push_str(&format!("\n- {} `{}`", e.kind, e.name));
@@ -361,74 +378,7 @@ pub fn completion(
         return Vec::new();
     }
     let parent = &chain[..chain.len() - 1];
-    let lines = import_lines(text);
-    // `arm.` on a part: its fields.
-    if parent.len() == 1 {
-        if let Some(line) = lines
-            .iter()
-            .find(|l| l.namespace.as_ref().is_some_and(|(a, _)| a == &parent[0]))
-        {
-            let Ok(path) = m_import::target(files, importer, &line.from) else {
-                return Vec::new();
-            };
-            if !path.ends_with(".module") {
-                return [
-                    "path",
-                    "inputs",
-                    "materials",
-                    "mass",
-                    "volume",
-                    "cg",
-                    "inertia",
-                    "units",
-                    "available",
-                    "ok",
-                    "diagnostic_count",
-                    "area",
-                    "bbox",
-                    if path.ends_with(".assembly") {
-                        "occurrences"
-                    } else {
-                        "region_areas"
-                    },
-                ]
-                .iter()
-                .map(|f| (f.to_string(), format!("field of {path}")))
-                .collect();
-            }
-            return m_import::exports(files, importer, &line.from)
-                .map(|all| {
-                    all.into_iter()
-                        .filter(|e| e.value.is_ok())
-                        .map(|e| (e.name, e.kind))
-                        .collect()
-                })
-                .unwrap_or_default();
-        }
-    }
-    // `arm.inputs.`: one kind of a part's names.
-    if parent.len() == 2 {
-        if let Some(line) = lines
-            .iter()
-            .find(|l| l.namespace.as_ref().is_some_and(|(a, _)| a == &parent[0]))
-        {
-            let kind = match parent[1].as_str() {
-                "inputs" => "input",
-                "materials" => "material",
-                _ => "",
-            };
-            if !kind.is_empty() {
-                return m_import::exports(files, importer, &line.from)
-                    .map(|all| {
-                        all.into_iter()
-                            .filter(|e| e.kind == kind && e.value.is_ok())
-                            .map(|e| (e.name, e.kind))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-            }
-        }
-    }
+    let lines = bindings(text,offset);
     // A record's fields (a material's properties).
     let value = match resolve_chain(&lines, parent, importer, files) {
         Some(Target::Name(e)) => e.value.ok(),
@@ -439,10 +389,11 @@ pub fn completion(
             }
             Some(at.clone())
         }),
+        Some(Target::File{from,..})=>m_import::namespace(files,importer,&from).ok(),
         _ => None,
     };
     match value {
-        Some(MValue::Record(fields)) => fields.into_iter().map(|(k, v)| (k, show(&v))).collect(),
+        Some(MValue::Object(_,fields)|MValue::Record(fields)) => fields.into_iter().map(|(k, v)| (k, show(&v))).collect(),
         _ => Vec::new(),
     }
 }
@@ -471,6 +422,50 @@ pub fn diagnostics(
         for (name, _, range, _) in &line.names {
             if let Err(e) = m_import::named(files, importer, &line.from, name) {
                 out.push((*range, e));
+            }
+        }
+    }
+    if !text.contains("import"){return out}
+    let tokens=runmat_lexer::tokenize_detailed(text);
+    let lines=bindings(text,text.len());
+    for (i,t) in tokens.iter().enumerate(){
+        if !t.token.can_be_identifier() || (i>0 && tokens[i-1].lexeme=="."){continue}
+        let call=t.lexeme=="design_run";
+        let Some(receiver)=tokens.get(if call{i+2}else{i}) else{continue};
+        let Some(line)=lines.iter().rev().find(|l|l.range.1<receiver.start && (l.namespace.as_ref().is_some_and(|(a,_)|a==&receiver.lexeme)||l.names.iter().any(|(_,n,..)|n==&receiver.lexeme))) else{continue};
+        if line.from.ends_with(".module"){continue}
+        let Ok(path)=m_import::target(files,importer,&line.from) else{continue};
+        if call{
+            let mut set=Vec::new();
+            let mut j=i+3;
+            while let Some([comma,name,sep,v])=tokens.get(j..j+4).and_then(|a|<&[_;4]>::try_from(a).ok()){
+                if comma.lexeme!=","||sep.lexeme!=","||!name.lexeme.starts_with(['"','\'']){break}
+                if !v.lexeme.starts_with(['"','\'']) && v.lexeme.parse::<f64>().is_err(){break}
+                if !tokens.get(j+4).is_some_and(|t|matches!(t.lexeme.as_str(),","|")")){break}
+                set.push((name.lexeme.trim_matches(['"','\'']).into(),v.lexeme.trim_matches(['"','\'']).into()));
+                j+=4;
+            }
+            if !set.is_empty() && tokens.get(j).is_some_and(|t|t.lexeme==")"){
+                if let Err(e)=m_import::run(files,&path,&set){out.push(((t.start,tokens[j].end),e))}
+            }
+            continue
+        }
+        if !tokens.get(i+1).is_some_and(|t|t.lexeme=="."){continue}
+        let value=if let Some((name,..))=line.names.iter().find(|(_,n,..)|n==&receiver.lexeme){
+            m_import::named(files,importer,&line.from,name)
+        }else{m_import::namespace(files,importer,&line.from)};
+        let Ok(mut current)=value.as_ref() else{continue};
+        let mut j=i+1;
+        while tokens.get(j).is_some_and(|t|t.lexeme=="."){
+            let Some(field)=tokens.get(j+1).filter(|t|t.token.can_be_identifier()) else{break};
+            let Some(child)=current.field(&field.lexeme) else{
+                out.push(((field.start,field.end),format!("{path}: unknown field {}",field.lexeme)));
+                break
+            };
+            current=child;
+            j+=2;
+            if tokens.get(j).is_some_and(|t|t.lexeme=="="){
+                out.push(((field.start,field.end),"Imported designs are read-only. Use design_run to change inputs.".into()));
             }
         }
     }
@@ -718,4 +713,14 @@ mod tests {
             ["/w/lib/x.module"]
         );
     }
+    #[test]
+    fn named_runs_keep_schema_and_check_literals(){
+        let open=files();
+        let text="import { arm as a } from \"arm.part\"\nfor i=1:3\n b=design_run(a,\"length\",\"3 s\");\n b.inputs.lenght\n b.volume.\nend";
+        let fields=completion(text,text.find("volume.").unwrap()+7,"/w/run.m",&open);
+        assert!(fields.iter().any(|(k,_)|k=="si"),"{fields:?}");
+        let d=diagnostics(text,"/w/run.m",&open);
+        assert_eq!(d.len(),2,"{d:?}");
+    }
+
 }

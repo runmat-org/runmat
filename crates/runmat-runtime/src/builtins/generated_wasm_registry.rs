@@ -4493,6 +4493,9 @@ __runmat_wasm_register_builtin_metaclass_builtin();
     // @runmat-wasm-registration-v2	builtin	__runmat_import_from	some	default	crate::builtins::introspection::import_from
     crate :: builtins :: introspection :: import_from ::
 __runmat_wasm_register_builtin_import_from_builtin();
+    // @runmat-wasm-registration-v2	builtin	design_run	some	default	crate::builtins::introspection::import_from
+    crate :: builtins :: introspection :: import_from ::
+__runmat_wasm_register_builtin_design_run_builtin();
     // @runmat-wasm-registration-v2	builtin	mfilename	some	default	crate::builtins::introspection::mfilename
     crate :: builtins :: introspection :: mfilename ::
 __runmat_wasm_register_builtin_mfilename_builtin_registered();
