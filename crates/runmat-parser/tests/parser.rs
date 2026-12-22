@@ -1243,6 +1243,9 @@ fn parse_for_loop() {
 
 #[test]
 fn parse_function_definition() {
+    let spaced = parse("function [x status value] = f(b)\nend").unwrap();
+    let commas = parse("function [x,status,value] = f(b)\nend").unwrap();
+    assert_eq!(spaced.body, commas.body);
     let empty = parse("function [] = f()\n[a,b,] = deal(1,2);").unwrap();
     assert!(
         matches!(&empty.body[0], Stmt::Function { outputs, body, .. }

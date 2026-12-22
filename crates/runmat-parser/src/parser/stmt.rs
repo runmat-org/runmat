@@ -428,7 +428,7 @@ impl Parser {
         if self.consume(&Token::LBracket) {
             if self.peek_token() != Some(&Token::RBracket) {
                 outputs.push(self.expect_ident_or_tilde()?);
-                while self.consume(&Token::Comma) {
+                while self.consume_output_separator() {
                     outputs.push(self.expect_ident_or_tilde()?);
                 }
             }
@@ -1047,6 +1047,16 @@ impl Parser {
 
     pub(super) fn expect_ident_syntax(&mut self) -> Result<String, SyntaxError> {
         self.expect_ident()
+    }
+
+    // Output lists in signatures and assignments accept whitespace, but
+    // adjacent targets like x(i)y still require a separator.
+    pub(super) fn consume_output_separator(&mut self) -> bool {
+        self.consume(&Token::Comma)
+            || (self
+                .peek_token()
+                .is_some_and(|t| t.can_be_identifier() || *t == Token::Tilde)
+                && !self.tokens_adjacent(self.pos - 1, self.pos))
     }
 
     pub(super) fn expect_ident_or_tilde(&mut self) -> Result<String, SyntaxError> {

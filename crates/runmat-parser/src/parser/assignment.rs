@@ -163,16 +163,7 @@ impl Parser {
         let start = self.tokens[self.pos.saturating_sub(1)].position;
         let mut targets = Vec::new();
         targets.push(self.parse_multi_assign_target()?);
-        loop {
-            let comma = self.consume(&Token::Comma);
-            if self.peek_token() == Some(&Token::RBracket) {
-                break;
-            }
-            // Output lists allow whitespace between completed targets.
-            // Adjacent tokens such as a(i)b still need a separator.
-            if !comma && self.tokens_adjacent(self.pos - 1, self.pos) {
-                break;
-            }
+        while self.consume_output_separator() && self.peek_token() != Some(&Token::RBracket) {
             targets.push(self.parse_multi_assign_target()?);
         }
         if !self.consume(&Token::RBracket) {
