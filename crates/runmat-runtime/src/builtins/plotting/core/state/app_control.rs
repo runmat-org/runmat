@@ -185,7 +185,7 @@ pub(super) use discovery::publish_retained_graphics_handles;
 #[cfg(any(test, feature = "app-ui"))]
 pub(crate) use discovery::{find_menu_roots, select_menu_figure_alias};
 pub(crate) use discovery::{
-    find_subtree, read_axes_children, read_figure_children, SubtreeTraversal,
+    find_subtree, read_axes_children, read_figure_children, resolve_children, SubtreeTraversal,
 };
 #[path = "app_control/clear.rs"]
 mod clear;

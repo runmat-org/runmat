@@ -55,10 +55,33 @@ pub fn allchild_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
             "allchild expects one handle or handle vector",
         ));
     }
+    let runtime = crate::context::legacy::active();
+    let children = |id| -> crate::BuiltinResult<crate::execution::RootedValue> {
+        let handles = child_handles(id)?;
+        // Root figure numbers and legacy numeric axes can lack an issued
+        // receiver. Never manufacture authority from a numeric coordinate.
+        if !handles.is_empty() {
+            let issued: Option<Vec<_>> = handles
+                .iter()
+                .map(|&h| {
+                    state::existing_plot_child_graphics_receiver(h as u64)
+                        .or_else(|| state::axes_receiver_for_alias(h as u64))
+                })
+                .collect();
+            if let Some(receivers) = issued {
+                return state::app_control::resolve_children(
+                    runtime.as_ref(),
+                    receivers,
+                    "allchild",
+                );
+            }
+        }
+        crate::execution::RootedValue::in_optional_context(handle_array(handles), runtime.as_ref())
+    };
     let (roots, _) = split_root_handles(args.view())?
         .ok_or_else(|| invalid_argument("expected graphics handles"))?;
     if roots.len() == 1 {
-        return Ok(handle_array(child_handles(roots[0])?));
+        return Ok(children(roots[0])?.with_owned(|v| v));
     }
     let Value::Tensor(input) = &args[0] else {
         return Err(invalid_argument("expected a handle vector"));
@@ -70,11 +93,15 @@ pub fn allchild_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
     };
     let cells = roots
         .into_iter()
-        .map(|h| child_handles(h).map(handle_array))
+        .map(children)
         .collect::<crate::BuiltinResult<Vec<_>>>()?;
-    runmat_value::CellArray::new(cells, rows, cols)
-        .map(Value::Cell)
-        .map_err(|e| invalid_argument(e.to_string()))
+    runmat_value::CellArray::new(
+        cells.iter().map(|root| root.value().clone()).collect(),
+        rows,
+        cols,
+    )
+    .map(Value::Cell)
+    .map_err(|e| invalid_argument(e.to_string()))
 }
 
 async fn search(

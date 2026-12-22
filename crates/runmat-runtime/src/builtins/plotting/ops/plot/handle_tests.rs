@@ -250,6 +250,20 @@ fn get_and_set_visit_every_handle_of_an_array() {
     ]);
     let ids = handles(&h);
     assert_eq!(ids.len(), 2);
+    let axes = crate::builtins::plotting::state::current_axes_state();
+    let id = crate::builtins::plotting::state::encode_axes_handle(axes.handle, axes.active_index);
+    let Value::ObjectArray(children) = crate::builtins::plotting::findobj::allchild_builtin(
+        builtin_arguments(vec![Value::Num(id)]),
+    )
+    .unwrap() else {
+        panic!("expected line and ruler objects")
+    };
+    for id in &ids {
+        let expected =
+            crate::builtins::plotting::state::existing_plot_child_graphics_receiver(*id as u64)
+                .unwrap();
+        assert_eq!(children.data().iter().filter(|v|matches!(v,Value::HandleObject(handle) if crate::object::handle_validity::graphics_handle_lease(handle).is_some_and(|r|r.shares_lease(&expected)))).count(),1);
+    }
     crate::builtins::plotting::set::set_builtin(vec![
         h.clone(),
         Value::String("LineWidth".into()),

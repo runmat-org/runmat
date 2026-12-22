@@ -920,6 +920,22 @@ pub(in super::super) fn publish_retained_graphics_handles(
     Ok(publish_handles(Some(runtime), work, selection, handles, name)?.with_owned(|value| value))
 }
 
+/// Assemble an ordered result from the registry's existing leases. Resolving
+/// the whole list together keeps earlier values rooted during allocation.
+pub(crate) fn resolve_children(
+    runtime: Option<&RuntimeContext>,
+    receivers: Vec<GraphicsReceiverRef>,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let work = CoordinateWork::admit(runtime, name)?;
+    resolve_handles(
+        runtime,
+        &work,
+        receivers.into_iter().map(DiscoveryHandle::Exact).collect(),
+        name,
+    )
+}
+
 pub(super) fn empty_handles(name: &'static str) -> BuiltinResult<Value> {
     let empty = ObjectArray::empty(runmat_types::standard::GRAPHICS_PLACEHOLDER, vec![0, 0])
         .map_err(|message| plotting_error(name, message))?;

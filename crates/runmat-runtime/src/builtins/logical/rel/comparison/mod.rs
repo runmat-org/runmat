@@ -120,6 +120,9 @@ pub(super) fn evaluate_host(
     rhs: Value,
     operator: RelationalOperator,
 ) -> crate::BuiltinResult<Value> {
+    if let Some(result) = identity::compare_arrays(&lhs, &rhs, operator) {
+        return result;
+    }
     if let Some(result) = identity::compare(&lhs, &rhs, operator) {
         return Ok(result);
     }
