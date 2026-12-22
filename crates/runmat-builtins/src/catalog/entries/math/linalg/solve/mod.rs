@@ -46,6 +46,7 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
         &additional::LSQMINNORM,
         &additional::BALANCE,
         &additional::CONDEST,
+        &additional::LSQR,
         &NORM_CATALOG_ENTRY,
         &NULL_CATALOG_ENTRY,
         &PINV_CATALOG_ENTRY,

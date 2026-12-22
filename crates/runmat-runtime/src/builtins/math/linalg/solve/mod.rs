@@ -4,6 +4,7 @@ pub mod condest;
 pub mod det;
 pub mod inv;
 pub mod linsolve;
+pub mod lsqr;
 pub mod least_norm;
 pub mod norm;
 pub mod null;

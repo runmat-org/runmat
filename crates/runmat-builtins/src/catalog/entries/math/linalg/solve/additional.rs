@@ -77,3 +77,8 @@ solver!(BALANCE,"balance","[S,P,B] = balance(A,option)",&[A,param("option","Use 
 solver!(CONDEST,"condest","[c,v] = condest(A,t)",&[A,param("t","Positive block size, default two.",Optional)],&[param("c","Lower bound on the 1-norm condition number.",Required),param("v","Unit 1-norm witness.",Optional)],ByRequestedOutputCount,super::inference::infer_condest,
 "Estimate the 1-norm condition number.","Block inverse and adjoint solves estimate the inverse norm without constructing the inverse. A larger block size tests more directions.",
 "A=sparse(diag([1 4 2]));[c,v]=condest(A);","assert(abs(c-4)<1e-10 && abs(norm(v,1)-1)<1e-10);");
+
+solver!(LSQR,"lsqr","[x,flag,relres,iter,resvec,lsvec] = lsqr(A,b,tol,maxit,M1,M2,x0)",&[param("A","Matrix or operator function handle.",Required),param("b","Right-hand side column.",Required),param("tol","Convergence tolerance.",Optional),param("maxit","Iteration limit.",Optional),param("M1","Right preconditioner or its first factor.",Optional),param("M2","Second factor.",Optional),param("x0","Starting vector.",Optional)],
+ &[param("x","Solution column.",Required),param("flag","Zero on convergence.",Optional),param("relres","Relative residual.",Optional),param("iter","Iteration of the returned solution.",Optional),param("resvec","Residual norm history.",Optional),param("lsvec","Scaled normal equation errors.",Optional)],ByRequestedOutputCount,super::inference::infer_lsqr,
+ "Iteratively solve rectangular least-squares systems.","Pass a matrix or a function that implements the notransp and transp products. Preconditioner functions solve the corresponding systems.",
+ "A=sparse([1 0;0 2;0 0]);[x,flag]=lsqr(A,[1;4;0]);","assert(flag==0 && norm(x-[1;2])<1e-10);");

@@ -531,3 +531,37 @@ pub(super) fn infer_condest(request: &CallRequest, entry: &BuiltinCatalogEntry) 
         errors,
     )
 }
+
+pub(super) fn infer_lsqr(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let a = input(request);
+    let mut errors = diagnostics(request, 7, "RM.LSQR.INVALID_INPUT");
+    if request.arguments.len() < 2 {
+        errors.push(argument_error(
+            "RM.LSQR.INVALID_INPUT",
+            "expected a right-hand side",
+            1,
+        ));
+    }
+    let column = |n| {
+        let mut v = ValueFact::unknown(DynamicReason::RuntimeValue);
+        v.shape = shape(n, Some(1));
+        v.storage = StorageFact::Dense;
+        v.residency = ResidencyFact::Host;
+        v
+    };
+    let x = column(a.numeric().and_then(|_| dimensions(&a)?.1));
+    let flag = scalar(&a, true, true);
+    finish_fixed_outputs(
+        entry,
+        request,
+        vec![
+            x,
+            flag.clone(),
+            flag.clone(),
+            flag,
+            column(None),
+            column(None),
+        ],
+        errors,
+    )
+}

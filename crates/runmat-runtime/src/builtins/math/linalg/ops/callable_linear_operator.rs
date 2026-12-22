@@ -193,7 +193,7 @@ fn root_argument(runtime: &RuntimeContext, input: Value) -> Result<RootedValues,
     RootedValues::from_output_storage_in_context(storage, runtime)
 }
 
-struct SemanticResolver;
+pub(in crate::builtins::math::linalg) struct SemanticResolver;
 
 impl FunctionNameResolver for SemanticResolver {
     fn resolve_function(&self, name: &str) -> Option<FunctionId> {
