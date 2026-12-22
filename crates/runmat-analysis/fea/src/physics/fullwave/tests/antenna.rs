@@ -351,7 +351,7 @@ fn dipole_over_ground_shifts_by_the_image_mutual_impedance() {
 #[test]
 #[ignore = "qualification: PML thickness and distance convergence"]
 fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
-    let base = dipole(0.005, 2, 1.0);
+    let base = dipole(0.005, 2, 1.4);
     let mut values = Vec::new();
     for (margin, pml) in [(0.25, 0.10), (0.25, 0.15), (0.25, 0.25), (0.35, 0.15)] {
         let case = RodDipole {
@@ -359,7 +359,8 @@ fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
             pml,
             ..base
         };
-        let solution = solve(&case.problem(), F1).expect("pml case");
+        let problem = sized(&format!("PML margin {margin} thickness {pml}"), case.problem());
+        let solution = solve(&problem, F1).expect("pml case");
         report(&format!("PML margin {margin}λ thickness {pml}λ"), &solution);
         values.push(solution.input_impedance_ohm[0]);
     }

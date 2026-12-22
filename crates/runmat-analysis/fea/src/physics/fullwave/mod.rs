@@ -211,15 +211,25 @@ pub fn solve(
     })
 }
 
-/// Solve a list of frequencies. Points run concurrently on the CPU pool (each with its own
-/// factorization); results are returned in input order and do not depend on the
-/// concurrency.
+/// Above this many unknowns a sweep solves its points one at a time: each factorization
+/// already uses every core, and concurrent factorizations multiply the peak memory.
+pub const CONCURRENT_SWEEP_UNKNOWN_LIMIT: usize = 50_000;
+
+/// Solve a list of frequencies. Small problems run their points concurrently on the CPU
+/// pool; large ones run them in sequence (see `CONCURRENT_SWEEP_UNKNOWN_LIMIT`). Results
+/// are in input order and do not depend on the concurrency.
 pub fn sweep(
     problem: &FullWaveProblem,
     frequencies_hz: &[f64],
 ) -> Result<Vec<FullWaveSolution>, FullWaveError> {
     on_cpu_pool(|| {
         let space = space::WaveSpace::build(problem)?;
+        if space.free_count() > CONCURRENT_SWEEP_UNKNOWN_LIMIT {
+            return frequencies_hz
+                .iter()
+                .map(|&frequency| solve_on_space(problem, &space, frequency))
+                .collect();
+        }
         runmat_cpu_execution::ordered_map(frequencies_hz, |&frequency| {
             solve_on_space(problem, &space, frequency)
         })
