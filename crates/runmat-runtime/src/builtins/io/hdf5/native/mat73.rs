@@ -569,7 +569,7 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
     let meta = field(0, "uint8")?
         .read_raw::<u8>()
         .map_err(h5("string metadata"))?;
-    let read_string = |index: usize| -> Result<MatArray, String> {
+    let read_string = |index: usize| -> Result<MatArray> {
         let words = field(2 + index, "uint64")?
             .read_raw::<u64>()
             .map_err(h5("string data"))?;
