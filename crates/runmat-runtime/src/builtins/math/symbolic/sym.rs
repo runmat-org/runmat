@@ -12,6 +12,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use super::{is_valid_identifier, symbolic_expr_to_value, text_scalar, value_to_symbolic_scalar};
 
 pub(crate) mod legendre;
+pub(crate) mod algebra;
 const BUILTIN_NAME: &str = "sym";
 
 #[runmat_macros::runtime_builtin(
@@ -158,6 +159,27 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(p(1., value.clone()), value);
+        let x = SymbolicExpr::variable("x");
+        let square = SymbolicExpr::pow_expr(
+            SymbolicExpr::add_expr(x, SymbolicExpr::constant(1.)),
+            SymbolicExpr::constant(2.),
+        );
+        for name in ["collect", "expand", "simplify"] {
+            let result = futures::executor::block_on(crate::call_builtin_async(
+                name,
+                &[Value::Symbolic(square.clone())],
+            ))
+            .unwrap();
+            let replaced = futures::executor::block_on(crate::call_builtin_async(
+                "subs",
+                &[(*result).clone(), value.clone(), Value::Num(2.)],
+            ))
+            .unwrap();
+            let Value::Symbolic(expr) = &*replaced else {
+                panic!("expected symbolic result")
+            };
+            assert_eq!(expr.numeric_constant_value(), Some(9.));
+        }
         assert_eq!(p(2., Value::Num(0.5)), Value::Num(-0.125));
         let Value::Symbolic(expr) = &*p(2., Value::Symbolic(SymbolicExpr::rational(1, 2).unwrap()))
         else {

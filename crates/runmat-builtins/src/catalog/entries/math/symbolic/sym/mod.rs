@@ -1,5 +1,6 @@
 use crate::*;
 mod legendre;
+mod algebra;
 mod contract;
 mod documentation;
 mod inference;
@@ -45,4 +46,10 @@ pub const SYM_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SYM_CATALOG_ENTRY, &legendre::ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &SYM_CATALOG_ENTRY,
+    &legendre::ENTRY,
+    &algebra::SUBS,
+    &algebra::EXPAND,
+    &algebra::COLLECT,
+];

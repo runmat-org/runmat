@@ -28,6 +28,9 @@ pub(super) async fn simplify_builtin(
     source: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    if matches!(source, Value::Symbolic(_) | Value::SymbolicArray(_)) {
+        return crate::builtins::math::symbolic::sym::algebra::simplify(&source, &rest);
+    }
     use Method::*;
     let requested = crate::output_count::current_output_count();
     if requested.is_some_and(|n| n > 3) || rest.len() > 4 {

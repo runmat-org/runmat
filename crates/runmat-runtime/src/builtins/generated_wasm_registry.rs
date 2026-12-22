@@ -7746,6 +7746,15 @@ __runmat_wasm_register_builtin_limit_builtin();
     // @runmat-wasm-registration-v2	builtin	piecewise	some	default	crate::builtins::math::symbolic::piecewise
     crate :: builtins :: math :: symbolic :: piecewise ::
 __runmat_wasm_register_builtin_piecewise_builtin();
+    // @runmat-wasm-registration-v2	builtin	subs	some	default	crate::builtins::math::symbolic::sym::algebra
+    crate :: builtins :: math :: symbolic :: sym :: algebra ::
+__runmat_wasm_register_builtin_subs_builtin();
+    // @runmat-wasm-registration-v2	builtin	collect	some	default	crate::builtins::math::symbolic::sym::algebra
+    crate :: builtins :: math :: symbolic :: sym :: algebra ::
+__runmat_wasm_register_builtin_collect_builtin();
+    // @runmat-wasm-registration-v2	builtin	expand	some	default	crate::builtins::math::symbolic::sym::algebra
+    crate :: builtins :: math :: symbolic :: sym :: algebra ::
+__runmat_wasm_register_builtin_expand_builtin();
     // @runmat-wasm-registration-v2	builtin	sym	some	default	crate::builtins::math::symbolic::sym
     crate :: builtins :: math :: symbolic :: sym ::
 __runmat_wasm_register_builtin_sym_builtin();

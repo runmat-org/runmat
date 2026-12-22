@@ -1,7 +1,7 @@
 use super::super::shared::{descriptor, param, signature};
 use crate::*;
 pub const SIMPLIFY_DESCRIPTOR: BuiltinDescriptor = descriptor(
-    &[signature(
+    &[signature("y = simplify(expr)",&[param("expr",BuiltinParamType::Any,"Symbolic expression.")],&[param("y",BuiltinParamType::Any,"Simplified expression.")]),signature(
         "[out, idx, count] = simplify(G, options...)",
         &[
             param("G", BuiltinParamType::Any, "Graph or digraph."),

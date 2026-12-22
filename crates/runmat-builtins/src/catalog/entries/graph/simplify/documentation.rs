@@ -15,7 +15,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("simplify"),
     slug: Some("simplify"),
     summary: "Combine parallel edges and optionally keep self-loops.",
-    description: "By default, keep the first edge for each pair and remove self-loops. Use last, min or max to select a different edge, or sum or mean to combine numeric edge variables. PickVariable selects the comparison column. AggregationVariables selects the columns to reduce. Both default to Weight.",
+    description: "For symbolic input, simplify constant terms and combine polynomial terms when that shortens the expression. For graphs, keep the first edge for each pair and remove self-loops. Use last, min or max to select a different edge, or sum or mean to combine numeric edge variables. PickVariable selects the comparison column. AggregationVariables selects the columns to reduce. Both default to Weight.",
     keywords: &[
         "simplify",
         "digraph",
