@@ -76,6 +76,9 @@ pub struct RuntimeBoundExecutableUnit {
     static_imports: Vec<runmat_execution::executable::ExecutableStaticImport>,
     linked_native_imports: Vec<runmat_execution::executable::LinkedNativeStaticImport>,
     declares_interop: bool,
+    // Dynamic binding issues the receipt before retained class selection.
+    // Keep that exact issuance even for units with no constructor body.
+    dynamic_receipt: Option<std::rc::Rc<SelectedUnitInteropReceipt>>,
 }
 
 #[derive(Debug)]
@@ -361,6 +364,7 @@ impl AdmittedExecutableUnit {
             .program
             .identity_digest()
             .map_err(|error| ExecutableUnitAdmissionError::SourceBinding(error.to_string()))?;
+        let receipt = product.interop_receipt().cloned();
         let ids = self.registry.functions.keys().copied().collect::<Vec<_>>();
         self.registry
             .attach_selected_program_source_owner(ids, program, &source_owner)
@@ -405,6 +409,7 @@ impl AdmittedExecutableUnit {
             static_imports: self.static_imports,
             linked_native_imports: self.linked_native_imports,
             declares_interop: has_interop,
+            dynamic_receipt: None,
         })
     }
 }
@@ -473,7 +478,12 @@ impl RuntimeBoundExecutableUnit {
             }
         }
         self.bytecode.function_registry = self.registry.clone();
+        self.dynamic_receipt = receipt;
         Ok(())
+    }
+
+    pub(crate) fn dynamic_receipt(&self) -> Option<&std::rc::Rc<SelectedUnitInteropReceipt>> {
+        self.dynamic_receipt.as_ref()
     }
 
     pub fn static_imports(&self) -> &[runmat_execution::executable::ExecutableStaticImport] {
@@ -612,6 +622,7 @@ impl RuntimeBoundExecutableUnit {
             static_imports: Vec::new(),
             linked_native_imports: Vec::new(),
             declares_interop: false,
+            dynamic_receipt: None,
         }
     }
 }

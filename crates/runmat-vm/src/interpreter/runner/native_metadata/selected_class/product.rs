@@ -325,7 +325,10 @@ impl SelectedClassProduct {
         units: &[&crate::RuntimeBoundExecutableUnit],
         class: &ClassIdentity,
     ) -> Result<Self, runmat_runtime::RuntimeError> {
-        let receipts = vec![None; units.len()];
+        let receipts = units
+            .iter()
+            .map(|unit| unit.dynamic_receipt().cloned())
+            .collect::<Vec<_>>();
         Self::from_bound_units_with_receipts(units, &receipts, class)
     }
 
