@@ -291,7 +291,6 @@ mod kernel {
     use std::sync::Mutex;
 
     use runmat_cad_wasm::exchange::study;
-    use runmat_cad_wasm::mass::MassReport;
     use runmat_cad_wasm::runtime::Files;
     use runmat_geometry_io::OcctKernel;
 
@@ -346,9 +345,10 @@ mod kernel {
         runmat_geometry_io::with_step_imports(runmat_geometry_io::step_imports(files), f)
     }
 
-    /// The mass properties of the part or assembly `root` (text `text`) in its default
-    /// configuration.
-    pub(super) fn mass(root: &str, text: &str, files: &Files) -> Result<MassReport, String> {
+    pub(super) fn inspect<T>(
+        files: &Files,
+        read: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
         let _evaluation = EVALUATION.lock().unwrap_or_else(|e| e.into_inner());
         install();
         if runmat_cad_wasm::kernel::name() != "occt" {
@@ -357,13 +357,7 @@ mod kernel {
                 runmat_cad_wasm::kernel::name()
             ));
         }
-        with_imports(files, || {
-            if root.ends_with(".assembly") {
-                runmat_cad_wasm::mass::assembly_mass(root, text, files, None)
-            } else {
-                runmat_cad_wasm::mass::part_mass(root, text, files, None)
-            }
-        })
+        with_imports(files, read)
     }
 }
 
@@ -378,7 +372,14 @@ pub async fn design_mass_async(
     {
         let root = design_path(path);
         let files = closure::capture(&root, text.clone()).await;
-        kernel::mass(&root, &text, &files).map_err(|message| evaluation_error(path, &message))
+        kernel::inspect(&files, || {
+            if root.ends_with(".assembly") {
+                runmat_cad_wasm::mass::assembly_mass(&root, &text, &files, None)
+            } else {
+                runmat_cad_wasm::mass::part_mass(&root, &text, &files, None)
+            }
+        })
+        .map_err(|message| evaluation_error(path, &message))
     }
     #[cfg(not(all(not(target_arch = "wasm32"), feature = "occt-native")))]
     {
@@ -387,6 +388,27 @@ pub async fn design_mass_async(
             path,
             kernel_unavailable().unwrap_or("this build has no OCCT design kernel"),
         ))
+    }
+}
+
+/// A script snapshot at default inputs. No snapshot means no in-process kernel.
+pub(crate) async fn script_geometry(
+    path: &Path,
+    text: &str,
+) -> Option<runmat_cad_wasm::mass::script::Geometry> {
+    #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
+    {
+        let root = design_path(path);
+        let files = closure::capture(&root, text.to_owned()).await;
+        kernel::inspect(&files, || {
+            Ok(runmat_cad_wasm::mass::script::geometry(&root, text, &files))
+        })
+        .ok()
+    }
+    #[cfg(not(all(not(target_arch = "wasm32"), feature = "occt-native")))]
+    {
+        let _ = (path, text);
+        None
     }
 }
 

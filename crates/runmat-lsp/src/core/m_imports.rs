@@ -282,9 +282,12 @@ pub fn hover(text: &str, offset: usize, importer: &str, files: &dyn ModuleFiles)
             let exports = m_import::exports(files, importer, &from).ok()?;
             let mut out = format!("`{path}` (imported as \"{from}\")");
             if !path.ends_with(".module") {
-                out.push_str(
-                    "\n\nFields: `path`, `inputs`, `materials`; `mass`, `volume`, `cg` and `inertia` when RunMat can regenerate it.",
-                );
+                out.push_str("\n\nThe import includes `path`, `inputs`, `materials`, `units`, `available`, `ok` and `diagnostic_count`. After regeneration it can also include `mass`, `volume`, `cg`, `inertia`, `area`, `bbox` and ");
+                out.push_str(if path.ends_with(".assembly") {
+                    "`occurrences`."
+                } else {
+                    "`region_areas`."
+                });
             }
             for e in exports.iter().filter(|e| e.value.is_ok()) {
                 out.push_str(&format!("\n- {} `{}`", e.kind, e.name));
@@ -377,6 +380,17 @@ pub fn completion(
                     "volume",
                     "cg",
                     "inertia",
+                    "units",
+                    "available",
+                    "ok",
+                    "diagnostic_count",
+                    "area",
+                    "bbox",
+                    if path.ends_with(".assembly") {
+                        "occurrences"
+                    } else {
+                        "region_areas"
+                    },
                 ]
                 .iter()
                 .map(|f| (f.to_string(), format!("field of {path}")))
@@ -617,6 +631,32 @@ mod tests {
         let after_arm = text.rfind("arm.").unwrap() + 4;
         let fields = labels(completion(text, after_arm, "/w/run.m", &f));
         assert!(fields.contains(&"inputs".to_string()) && fields.contains(&"mass".to_string()));
+    }
+
+    #[test]
+    fn geometry_completion_depends_on_the_design_kind() {
+        let mut open = files();
+        open.insert("/w/rack.assembly".into(), "assembly rack {}".into());
+        let f = ImportFiles { open: &open };
+        for (file, expected, other) in [
+            ("arm.part", "region_areas", "occurrences"),
+            ("rack.assembly", "occurrences", "region_areas"),
+        ] {
+            let text = format!("import * as x from \"{file}\"\nx.\n");
+            let fields = completion(&text, text.len() - 1, "/w/run.m", &f);
+            for field in [
+                "ok",
+                "diagnostic_count",
+                "units",
+                "available",
+                "area",
+                "bbox",
+                expected,
+            ] {
+                assert!(fields.iter().any(|(name, _)| name == field));
+            }
+            assert!(!fields.iter().any(|(name, _)| name == other));
+        }
     }
 
     #[test]

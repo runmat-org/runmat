@@ -59,6 +59,44 @@ fprintf("arm: %.1f g\n", arm.mass * 1e3);
 
 The import reads a design at its defaults. To regenerate it at other input values, use `cad.evaluate`, below.
 
+### Geometry at default inputs
+
+A whole-file part or assembly import is a snapshot. Changing the struct in a script leaves the design file unchanged. `units` is `"SI"`. Lengths and translations are in metres, areas in m² and volumes in m³.
+
+`available` says whether RunMat could run the geometry kernel in this process. `ok` says the design regenerated without errors. `diagnostic_count` counts diagnostics including warnings. When the kernel is unavailable, both flags are false and the count is zero. You can still read inputs and materials. Missing density can leave `mass`, `cg` and `inertia` absent even when `ok` is true.
+
+For a solid part with a face region declared as `region top : face`, read its area by the region's declared name. A region with several faces sums their surface areas.
+
+```matlab
+import * as puck from "puck.part"
+if puck.ok
+    total = puck.area;                 % surface area of the solid output
+    contact = puck.region_areas.top;   % m^2
+    extent = puck.bbox(2,:) - puck.bbox(1,:);
+end
+```
+
+An assembly's `occurrences` is a column of structs, one per resolved occurrence including subassemblies. Each row gives the local `name`, slash-separated occurrence `path` (such as `shelf/disc`) and source `file`. Multiply a homogeneous column vector by `local` to reach the parent frame or by `world` to reach the root frame. Both are 4×4 matrices with translation in the last column.
+
+```matlab
+import * as rack from "rack.assembly"
+if rack.ok
+    for k = 1:numel(rack.occurrences)
+        row = rack.occurrences(k);
+        parent_xyz = row.local(1:3,4);
+        root_xyz = row.world(1:3,4);
+        fprintf("%s at z = %.3f m\n", row.path, root_xyz(3));
+        if ~isempty(row.bbox)
+            span = row.bbox(2,:) - row.bbox(1,:);
+        end
+    end
+end
+```
+
+`bbox` has minimum and maximum XYZ corners as its two rows. Occurrence boxes enclose the transformed local bounds in root axes and can be conservative after rotation. A subassembly encloses its children. An occurrence without bounds has an empty box. The top-level `bbox` is omitted when no bounds are available.
+
+`area` follows the solid bodies used for volume. Assembly area sums placed parts, counting repeated instances and both sides of contacts, excluding reference geometry. It is omitted when a contributing component has no solid measurements. Surface area includes curved faces and differs from the silhouette projected onto a plane.
+
 ## Sweeps from a script
 
 The `cad` functions call the same tools from MATLAB-language code [not yet in the current release](pending:design.tools.cad-matlab-api).
