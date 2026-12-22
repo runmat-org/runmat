@@ -49,7 +49,7 @@ impl AccelProvider for Provider {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn pending_probe_owns_reduction_and_rejects_distinct_view_input_alias() {
-    for alias in [false, true] {
+    for (rows, alias) in [(2, false), (2, true), (1, false), (1, true)] {
         let provider = Box::leak(Box::new(Provider {
             owner: TestAllocationOwner::new(),
             alias,
@@ -58,12 +58,19 @@ fn pending_probe_owns_reduction_and_rejects_distinct_view_input_alias() {
         let _selected = ThreadProviderGuard::set(Some(provider));
         let input = provider
             .owner
-            .allocate_zeroed(vec![2, 1], NumericElementType::F64, GpuTensorStorage::Real)
+            .allocate_zeroed(
+                vec![rows, 1],
+                NumericElementType::F64,
+                GpuTensorStorage::Real,
+            )
             .unwrap();
         let mut future = Box::pin(probe_gpu_lower_bound(provider, &input.handle, 0.0));
         let waker = futures::task::noop_waker();
         let state = future.as_mut().poll(&mut Context::from_waker(&waker));
-        if alias {
+        if rows == 1 {
+            assert!(state.is_pending());
+            assert!(provider.outputs.lock().unwrap().is_empty());
+        } else if alias {
             assert!(matches!(
                 state,
                 Poll::Ready(Err(GpuDomainProbeError::AliasedReduction))
@@ -73,7 +80,7 @@ fn pending_probe_owns_reduction_and_rejects_distinct_view_input_alias() {
             assert_eq!(provider.outputs.lock().unwrap()[0].retirements(), 0);
         }
         drop(future);
-        if !alias {
+        if rows > 1 && !alias {
             assert_eq!(provider.outputs.lock().unwrap()[0].retirements(), 1);
         }
         assert_eq!(input.probe.retirements(), 0);

@@ -73,13 +73,16 @@ pub(super) async fn probe_gpu_lower_bound(
     if handle.shape().contains(&0) {
         return Ok(GpuLowerBoundResult::AtOrAbove);
     }
-    if handle
+    let count = handle
         .shape()
         .iter()
         .try_fold(1usize, |count, extent| count.checked_mul(*extent))
-        .is_none()
-    {
-        return Err(GpuDomainProbeError::MalformedInput);
+        .ok_or(GpuDomainProbeError::MalformedInput)?;
+    // A singleton already is its minimum. Providers can return the input
+    // for this identity operation, so borrow it directly for the read.
+    if count == 1 {
+        let _metadata = gpu_helpers::ResidencyRestoreGuard::new(handle);
+        return check_minimum(provider, handle, complex_below).await;
     }
 
     let reduction = {
@@ -114,7 +117,15 @@ pub(super) async fn probe_gpu_lower_bound(
     }
 
     let _metadata = gpu_helpers::ResidencyRestoreGuard::new(handle);
-    let host = gpu_helpers::download_floating_projection_async(provider, &minimum).await;
+    check_minimum(provider, &minimum, complex_below).await
+}
+
+async fn check_minimum(
+    provider: &'static dyn AccelProvider,
+    minimum: &GpuTensorHandle,
+    complex_below: f64,
+) -> Result<GpuLowerBoundResult, GpuDomainProbeError> {
+    let host = gpu_helpers::download_floating_projection_async(provider, minimum).await;
     let host = host.map_err(|error| GpuDomainProbeError::ProviderDownload(Box::new(error)))?;
     if host.data.iter().any(|value| value.is_nan()) {
         return Ok(GpuLowerBoundResult::Unknown);
