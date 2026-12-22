@@ -469,14 +469,18 @@ async fn source_identity(
     // nearest enclosing runmat.toml, as it does when the host hands the resolved project over
     // and as the editor checks it. So a study in a subfolder may import `../materials.module`
     // from the project root; an import that climbs above the project folder is still refused.
-    // A study outside any project reads from its own folder.
+    // Without a manifest, a provider with a virtual rooted namespace (Desktop's project sandbox,
+    // the browser's project) is itself the authorized project: its `/` is the project folder,
+    // so a study in `analysis/V03/` may import `../../mechanical/parts/M7001.part`, and nothing
+    // above the project can be named. On the native filesystem a study outside any project
+    // reads from its own folder.
     let source_root =
         match runmat_config::project::discover_project_manifest_from_async(&study_folder).await {
             Some(manifest) => manifest
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| study_folder.clone()),
-            None => study_folder,
+            None => authorized_namespace_root(requested_path).unwrap_or(study_folder),
         };
     let logical_path = runmat_runtime::analysis::logical_source_path(&source_root, requested_path)?;
     // The runtime rebuilds this file's path from its root and logical path. Use
@@ -485,6 +489,20 @@ async fn source_identity(
     let physical_path = runmat_runtime::analysis::physical_source_path(&source_root, &logical_path)
         .map_err(|diagnostic| diagnostic.message)?;
     Ok((source_root, physical_path, logical_path))
+}
+
+/// The root of the selected provider's namespace when that namespace is the authorized project
+/// (a virtual rooted provider), as the rooted `path` spells it; `None` on the native filesystem.
+fn authorized_namespace_root(path: &Path) -> Option<PathBuf> {
+    if runmat_filesystem::current_provider().path_namespace()
+        != runmat_filesystem::FsPathNamespace::VirtualRooted
+    {
+        return None;
+    }
+    path.ancestors()
+        .last()
+        .filter(|root| !root.as_os_str().is_empty())
+        .map(Path::to_path_buf)
 }
 
 /// `path` as a rooted path in the selected filesystem's namespace, joined to the current folder
