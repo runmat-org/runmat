@@ -73,3 +73,7 @@ solver!(LSQMINNORM,"lsqminnorm","X = lsqminnorm(A,B,tol,rankWarn,RegularizationF
 solver!(BALANCE,"balance","[S,P,B] = balance(A,option)",&[A,param("option","Use noperm to disable permutation.",Optional)],&[param("S","Balanced matrix, transformation or scale vector depending on output count.",Required),param("P","Balanced matrix or permutation vector.",Optional),param("B","Balanced matrix.",Optional)],ByRequestedOutputCount,super::inference::infer_balance,
 "Balance a matrix by a similarity transformation.","Request two outputs for the transformation and balanced matrix or three for separate scale and permutation vectors.",
 "A=[1 1024;1 2];[T,B]=balance(A);","assert(norm(A*T-T*B)<1e-10);");
+
+solver!(CONDEST,"condest","[c,v] = condest(A,t)",&[A,param("t","Positive block size, default two.",Optional)],&[param("c","Lower bound on the 1-norm condition number.",Required),param("v","Unit 1-norm witness.",Optional)],ByRequestedOutputCount,super::inference::infer_condest,
+"Estimate the 1-norm condition number.","Block inverse and adjoint solves estimate the inverse norm without constructing the inverse. A larger block size tests more directions.",
+"A=sparse(diag([1 4 2]));[c,v]=condest(A);","assert(abs(c-4)<1e-10 && abs(norm(v,1)-1)<1e-10);");

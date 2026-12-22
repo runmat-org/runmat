@@ -503,3 +503,31 @@ pub(super) fn infer_balance(request: &CallRequest, entry: &BuiltinCatalogEntry) 
     };
     finish_fixed_outputs(entry, request, out, errors)
 }
+
+pub(super) fn infer_condest(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let a = input(request);
+    let mut errors = diagnostics(request, 2, "RM.CONDEST.INVALID_INPUT");
+    if let Some((Some(m), Some(n))) = dimensions(&a) {
+        if m != n {
+            errors.push(argument_error(
+                "RM.CONDEST.INVALID_INPUT",
+                "expected square matrix",
+                0,
+            ));
+        }
+    }
+    let mut witness = output(
+        &a,
+        shape(dimensions(&a).and_then(|d| d.0), Some(1)),
+        false,
+        false,
+    );
+    witness.storage = StorageFact::Dense;
+    witness.residency = ResidencyFact::Host;
+    finish_fixed_outputs(
+        entry,
+        request,
+        vec![scalar(&a, true, false), witness],
+        errors,
+    )
+}
