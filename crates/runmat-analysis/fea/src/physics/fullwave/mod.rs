@@ -1,0 +1,293 @@
+//! Frequency-domain full-wave Maxwell solver for radiating problems (antennas, ports,
+//! S-parameters). Time convention exp(+iωt). The unknown is the electric field E in the
+//! first-kind Nédélec space of order 1 or 2 (`topology::nedelec`, the crate's one edge
+//! kernel). The weak form, scaled by μ0, is
+//!
+//! ∫ curl w · ν_r curl E − k0² w · ε_r E dV + i k0 η0 Σ_S Y ∫_S w_t · E_t dS
+//!     = −i k0 η0 ∫ w · J_imp dV,
+//!
+//! with ν_r = μ_r⁻¹ and ε_r = ε_r' − i ε_r'' − i σ/(ω ε0) per element. The boundary and
+//! source terms are:
+//!
+//! - Perfectly matched layer: Cartesian stretched coordinates. Inside the layer, ε_r and
+//!   μ_r are multiplied by Λ = diag(s_y s_z / s_x, s_x s_z / s_y, s_x s_y / s_z), with
+//!   s = 1 − i s''_max (d/T)^m. The tensors are diagonal only in the frame of an
+//!   axis-aligned box; `CartesianPml` is axis-aligned by construction and admission rejects
+//!   a box that is not.
+//! - First-order absorbing boundary (Silver–Müller): Y = 1/η of the adjacent medium.
+//! - Surface-impedance conductor (Leontovich): Y = 1/Z_s with Z_s = (1 + i)/(σδ).
+//! - Perfect electric conductor: the tangential degrees of freedom on PEC edges, faces and
+//!   volumes are eliminated.
+//! - Unlisted exterior faces carry the natural condition n × H = 0 (a magnetic wall, or a
+//!   symmetry plane for fields with no tangential H).
+//! - Lumped ports: a resistive sheet or block of reference impedance Z0 along a direction
+//!   û and length L, driven by a Norton current. The port voltage is
+//!   V = −(L/M) ∫ E·û over the support of measure M. The current delivered to the
+//!   structure is I = I_s − V/Z0. With V_s = 2 V the incident wave is 1 V, so
+//!   S_ij = (V_i − δ_ij) √(Z0_j / Z0_i).
+//!
+//! All ports share one LU factorization per frequency (`solve::sparse_direct`). The linear
+//! solve sits behind `linear::solve_columns`, so an iterative solver can replace it
+//! without touching assembly or recovery.
+//!
+//! References: J.-M. Jin, *The Finite Element Method in Electromagnetics*, 3rd ed.
+//! (2014), chapters 8–9 (vector elements, PML and ports); J. P. Webb, "Hierarchal vector
+//! basis functions of arbitrary order for triangular and tetrahedral finite elements",
+//! IEEE TAP 47(8), 1999.
+mod assemble;
+pub mod grid;
+mod linear;
+mod response;
+mod space;
+#[cfg(test)]
+mod tests;
+
+pub use response::{
+    FullWaveExcitation, FullWaveSolution, FullWaveSweepPoint, PortResponse, PowerBalance,
+    SolveDiagnostics,
+};
+pub use runmat_sparse_solvers::c64;
+use thiserror::Error;
+
+/// Speed of light in vacuum, m/s.
+pub const SPEED_OF_LIGHT_M_PER_S: f64 = 299_792_458.0;
+/// Vacuum permeability, H/m (CODATA 2018).
+pub const MU0_H_PER_M: f64 = 1.256_637_062_12e-6;
+/// Vacuum permittivity, F/m.
+pub const EPS0_F_PER_M: f64 =
+    1.0 / (MU0_H_PER_M * SPEED_OF_LIGHT_M_PER_S * SPEED_OF_LIGHT_M_PER_S);
+/// Free-space wave impedance, Ω.
+pub const ETA0_OHM: f64 = MU0_H_PER_M * SPEED_OF_LIGHT_M_PER_S;
+
+#[derive(Debug, Error, PartialEq)]
+pub enum FullWaveError {
+    #[error("invalid full-wave input: {0}")]
+    InvalidInput(String),
+    #[error("unsupported full-wave configuration: {0}")]
+    Unsupported(String),
+    #[error("full-wave solve failed: {0}")]
+    Solve(String),
+}
+
+/// Tetrahedral mesh in metres with one material index per tetrahedron. Node indices are
+/// the orientation keys of the Nédélec space.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaveMesh {
+    pub nodes: Vec<[f64; 3]>,
+    pub tets: Vec<[usize; 4]>,
+    pub tet_material: Vec<usize>,
+}
+
+/// Linear isotropic medium. Dielectric loss is a negative imaginary part of the relative
+/// permittivity (ε_r = ε_r' (1 − i tan δ)); conduction adds −iσ/(ωε0).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WaveMaterial {
+    pub relative_permittivity: c64,
+    pub relative_permeability: c64,
+    pub conductivity_s_per_m: f64,
+}
+
+impl WaveMaterial {
+    pub const VACUUM: Self = Self {
+        relative_permittivity: c64::new(1.0, 0.0),
+        relative_permeability: c64::new(1.0, 0.0),
+        conductivity_s_per_m: 0.0,
+    };
+
+    pub fn dielectric(relative_permittivity: f64, loss_tangent: f64) -> Self {
+        Self {
+            relative_permittivity: c64::new(
+                relative_permittivity,
+                -relative_permittivity * loss_tangent,
+            ),
+            ..Self::VACUUM
+        }
+    }
+}
+
+/// Axis-aligned Cartesian PML. Every point outside `[inner_min, inner_max]` is stretched
+/// along each axis by its distance beyond the inner box on that axis. The layer must be
+/// meshed: the mesh boundary is at most `thickness_m` beyond the inner box, and is
+/// usually backed by PEC or left natural.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CartesianPml {
+    pub inner_min_m: [f64; 3],
+    pub inner_max_m: [f64; 3],
+    /// Layer thickness per axis (both sides of that axis).
+    pub thickness_m: [f64; 3],
+    /// Polynomial grading order m of the stretch, typically 2–3.
+    pub grading_order: f64,
+    /// Theoretical normal-incidence reflection of the layer backed by PEC, e.g. 1e-6.
+    pub target_reflection: f64,
+}
+
+/// Condition imposed on a set of surface triangles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WaveBoundary {
+    /// Tangential E = 0.
+    Pec,
+    /// First-order (Silver–Müller) absorbing boundary into the adjacent medium.
+    Absorbing,
+    /// Leontovich surface impedance Z_s (Ω); see `surface_impedance_of_conductor`.
+    Impedance { surface_impedance_ohm: c64 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaveSurface {
+    pub triangles: Vec<[usize; 3]>,
+    pub boundary: WaveBoundary,
+}
+
+/// Region a lumped port spans: surface triangles (a resistive sheet) or tetrahedra (a
+/// resistive block).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PortSupport {
+    Surface(Vec<[usize; 3]>),
+    Volume(Vec<usize>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LumpedPort {
+    pub id: String,
+    pub support: PortSupport,
+    /// Unit vector from the port's negative terminal to its positive terminal.
+    pub direction: [f64; 3],
+    /// Terminal separation along `direction`, m.
+    pub length_m: f64,
+    /// Reference impedance of the full (unreduced) port, Ω.
+    pub reference_impedance_ohm: f64,
+    /// Ratio of the modelled port impedance to the full port impedance when symmetry
+    /// planes cut the port: for example 2 when a magnetic wall halves the width and the
+    /// gap is kept whole. Use 1 for an unreduced model. Reported Z and S are for the
+    /// full port.
+    pub symmetry_impedance_factor: f64,
+}
+
+/// One radiating study.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullWaveProblem {
+    pub mesh: WaveMesh,
+    pub materials: Vec<WaveMaterial>,
+    /// Nédélec order: 1 or 2.
+    pub element_order: usize,
+    pub pml: Option<CartesianPml>,
+    pub surfaces: Vec<WaveSurface>,
+    /// Thin-wire PEC edges (tangential E = 0 along each).
+    pub pec_edges: Vec<[usize; 2]>,
+    /// Solid PEC tetrahedra: all their edge and face unknowns are eliminated.
+    pub pec_tets: Vec<usize>,
+    pub ports: Vec<LumpedPort>,
+    /// Optional closed region (tetrahedra) whose boundary carries a Poynting flux
+    /// integral, an independent check on the radiated power.
+    pub flux_region: Vec<usize>,
+}
+
+/// Leontovich surface impedance of a good conductor at frequency f: (1 + i)/(σδ), with
+/// δ = sqrt(2/(ωμσ)). In exp(+iωt) the conductor's field lags, so the reactance is
+/// inductive (+i).
+pub fn surface_impedance_of_conductor(
+    conductivity_s_per_m: f64,
+    relative_permeability: f64,
+    frequency_hz: f64,
+) -> c64 {
+    let omega = 2.0 * std::f64::consts::PI * frequency_hz;
+    let delta = (2.0 / (omega * MU0_H_PER_M * relative_permeability * conductivity_s_per_m)).sqrt();
+    let r = 1.0 / (conductivity_s_per_m * delta);
+    c64::new(r, r)
+}
+
+/// Solve one frequency with each port driven in turn, all other ports terminated in
+/// their reference impedance. Runs on the installed CPU pool, or on a pool of every
+/// available core when none is installed.
+pub fn solve(problem: &FullWaveProblem, frequency_hz: f64) -> Result<FullWaveSolution, FullWaveError> {
+    on_cpu_pool(|| {
+        let space = space::WaveSpace::build(problem)?;
+        solve_on_space(problem, &space, frequency_hz)
+    })
+}
+
+/// Solve a list of frequencies. Points run concurrently on the CPU pool (each with its own
+/// factorization); results are returned in input order and do not depend on the
+/// concurrency.
+pub fn sweep(
+    problem: &FullWaveProblem,
+    frequencies_hz: &[f64],
+) -> Result<Vec<FullWaveSolution>, FullWaveError> {
+    on_cpu_pool(|| {
+        let space = space::WaveSpace::build(problem)?;
+        runmat_cpu_execution::ordered_map(frequencies_hz, |&frequency| {
+            solve_on_space(problem, &space, frequency)
+        })
+        .into_iter()
+        .collect()
+    })
+}
+
+/// Distributed sweep: frequencies are split over the communicator's ranks
+/// (`runmat_analysis_distributed::run_independent_items`) and every rank returns the
+/// summaries of all points in input order. Field coefficients stay on the rank that
+/// solved them.
+pub fn sweep_on_communicator<C: runmat_analysis_distributed::Communicator + ?Sized>(
+    problem: &FullWaveProblem,
+    frequencies_hz: &[f64],
+    comm: &mut C,
+) -> Result<Vec<FullWaveSweepPoint>, FullWaveError> {
+    let ranks = comm.size();
+    let packed = on_cpu_pool(|| {
+        let space = space::WaveSpace::build(problem)?;
+        runmat_analysis_distributed::run_independent_items(comm, frequencies_hz.len(), |item| {
+            solve_on_space(problem, &space, frequencies_hz[item]).map(|solution| {
+                let mut point = solution.summary();
+                point.diagnostics.ranks = ranks;
+                point.pack()
+            })
+        })
+        .map_err(|error| FullWaveError::Solve(error.to_string()))
+    })?;
+    packed
+        .iter()
+        .map(|values| FullWaveSweepPoint::unpack(&problem_port_ids(problem), values))
+        .collect()
+}
+
+fn problem_port_ids(problem: &FullWaveProblem) -> Vec<String> {
+    problem.ports.iter().map(|p| p.id.clone()).collect()
+}
+
+fn on_cpu_pool<T: Send>(work: impl FnOnce() -> Result<T, FullWaveError> + Send) -> Result<T, FullWaveError> {
+    if runmat_cpu_execution::current_threads() > 1 {
+        return work();
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if threads <= 1 {
+        return work();
+    }
+    runmat_cpu_execution::with_cpu_pool(threads, work)
+        .map_err(|error| FullWaveError::Solve(format!("CPU pool unavailable: {error}")))?
+}
+
+fn solve_on_space(
+    problem: &FullWaveProblem,
+    space: &space::WaveSpace,
+    frequency_hz: f64,
+) -> Result<FullWaveSolution, FullWaveError> {
+    let started = runmat_time::Instant::now();
+    let system = assemble::assemble(problem, space, frequency_hz)?;
+    let assembled = runmat_time::Instant::now();
+    let solved = linear::solve_columns(space.free_count(), &system.entries, &system.columns)?;
+    drop(system);
+    let factored = runmat_time::Instant::now();
+    let mut solution = response::recover(problem, space, frequency_hz, solved)?;
+    let recovered = runmat_time::Instant::now();
+    let d = &mut solution.diagnostics;
+    d.threads = runmat_cpu_execution::current_threads();
+    d.ranks = 1;
+    d.assembly_s = (assembled - started).as_secs_f64();
+    d.solve_s = (factored - assembled).as_secs_f64();
+    d.recovery_s = (recovered - factored).as_secs_f64();
+    Ok(solution)
+}
+
+fn invalid(message: impl Into<String>) -> FullWaveError {
+    FullWaveError::InvalidInput(message.into())
+}

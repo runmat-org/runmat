@@ -5,7 +5,7 @@
 //! isoparametric Jacobian. No edge-length/triangle-area surrogate enters a form.
 
 use super::{
-    element::{cross, dot},
+    element::dot,
     AnalysisProjection, AnalysisProjectionError, VolumeQuadraturePoint,
 };
 use runmat_execution::Digest;
@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod boundary;
 
-const EDGES: [[usize; 2]; 6] = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+const EDGES: [[usize; 2]; 6] = super::nedelec::TET_EDGES;
 
 /// Orientation is from the lesser persistent node identity to the greater one.
 /// Neither node-array order nor the caller's numeric node labels define it.
@@ -268,17 +268,15 @@ impl TetrahedralEdgeSpace {
 
 fn basis(point: VolumeQuadraturePoint, signs: [f64; 6]) -> EdgeQuadraturePoint {
     let gradients = point.physical_barycentric_gradients;
+    // One Whitney kernel for every edge space: `super::nedelec`.
     let values = std::array::from_fn(|edge| {
         let [a, b] = EDGES[edge];
-        std::array::from_fn(|axis| {
-            signs[edge]
-                * (point.barycentric[a] * gradients[b][axis]
-                    - point.barycentric[b] * gradients[a][axis])
-        })
+        super::nedelec::whitney(&point.barycentric, &gradients, a, b)
+            .map(|value| signs[edge] * value)
     });
     let curls = std::array::from_fn(|edge| {
         let [a, b] = EDGES[edge];
-        cross(gradients[a], gradients[b]).map(|value| 2.0 * signs[edge] * value)
+        super::nedelec::whitney_curl(&gradients, a, b).map(|value| signs[edge] * value)
     });
     EdgeQuadraturePoint {
         position_m: point.position_m,

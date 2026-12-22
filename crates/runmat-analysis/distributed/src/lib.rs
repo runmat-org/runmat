@@ -9,6 +9,9 @@
 //! number of subdomains grows. Ranks exchange only interface values with their neighbors and
 //! small reductions; no rank ever holds the global operator.
 //!
+//! The crate also spreads independent work items (sweep points, load cases, batches) across
+//! ranks: see [`run_independent_items`].
+//!
 //! The crate is placement neutral: a [`Communicator`] connects ranks that run as threads in one
 //! process, as worker processes on one machine, or as processes on several nodes.
 
@@ -22,6 +25,7 @@ mod partition;
 mod problem;
 mod rank;
 mod subdomain;
+mod work_items;
 
 pub use comm::{
     read_bytes, write_bytes, Communicator, TcpCommunicator, TcpRendezvous, ThreadCommunicator,
@@ -38,6 +42,8 @@ pub use rank::{
     run_rank, NeighborPlan, ProcessPlan, RankOutput, RankTimings, SubdomainElementResults,
     SubdomainInput, SubdomainOutput,
 };
+
+pub use work_items::{run_independent_items, work_item_range};
 
 #[cfg(test)]
 mod tests;

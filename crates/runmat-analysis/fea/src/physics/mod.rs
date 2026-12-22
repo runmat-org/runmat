@@ -6,6 +6,7 @@ pub mod coupling;
 pub mod electrical;
 pub mod fluid_structure;
 pub mod fsi;
+pub mod fullwave;
 pub mod magnetic;
 pub mod maxwell;
 pub(crate) mod scalar_constraints;

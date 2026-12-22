@@ -1,4 +1,5 @@
 use super::*;
+use crate::topology::element::cross;
 use crate::topology::quadrature::{
     tensor_tetrahedron_rule, visit_volume_rule, GAUSS_LEGENDRE_EIGHT_UNIT,
 };

@@ -6,6 +6,7 @@ mod derive;
 pub(crate) use derive::ProjectionCancellation;
 mod edge_space;
 mod element;
+pub mod nedelec;
 mod finite_volume;
 mod flow;
 mod identity;

@@ -213,6 +213,60 @@ pub(crate) fn complex_relative_residual(
     Ok(certified_residual(&matrix, &rhs, &values))
 }
 
+/// Factor one square complex system once and solve it for several right-hand sides
+/// (for example one per port). Each column carries its own certified residual on the
+/// factorized, duplicate-coalesced operator.
+pub fn solve_complex_columns(
+    dimension: usize,
+    entries: &[ComplexEntry],
+    columns: &[Vec<(f64, f64)>],
+    workspace: DirectWorkspacePolicy,
+) -> Result<Vec<ComplexDirectSolution>, SparseDirectError> {
+    if columns.is_empty() || dimension == 0 {
+        return Err(SparseDirectError::Invalid(
+            "multi-column solve needs a nonempty system and at least one column".into(),
+        ));
+    }
+    let matrix = complex_operator(dimension, entries)?;
+    let mut rhs = Vec::with_capacity(dimension * columns.len());
+    for column in columns {
+        rhs.extend(complex_rhs(dimension, column)?);
+    }
+    let k = columns.len();
+    let plan = super::shared_sparse::ambient_plan();
+    let (values, report, matrix) = super::shared_sparse::with_plan(plan, || {
+        let solver = DirectSolver::<c64>::new(
+            matrix.as_ref().into(),
+            DirectOptions {
+                workspace,
+                ..DirectOptions::new(FactorKind::Lu)
+            },
+            super::shared_sparse::control(),
+        )
+        .map_err(|error| SparseDirectError::Factorization(error.to_string()))?;
+        let mut x = vec![c64::new(0.0, 0.0); dimension * k];
+        let report = solver
+            .solve_refined(matrix.as_ref().into(), &rhs, &mut x, k)
+            .map_err(|error| SparseDirectError::Factorization(error.to_string()))?;
+        Ok::<_, SparseDirectError>((x, report, matrix))
+    })?;
+    if values.iter().any(|v| !v.re.is_finite() || !v.im.is_finite()) {
+        return Err(SparseDirectError::Breakdown);
+    }
+    Ok((0..k)
+        .map(|column| {
+            let range = column * dimension..(column + 1) * dimension;
+            let x = &values[range.clone()];
+            ComplexDirectSolution {
+                solution: x.iter().map(|z| (z.re, z.im)).collect(),
+                relative_residual: certified_residual(&matrix, &rhs[range], x),
+                refinement_relative_residual: report.relative_residual,
+                refinement_steps: report.refinement_steps,
+            }
+        })
+        .collect())
+}
+
 /// Solve a square real sparse system with LU and partial pivoting.
 pub fn solve_real(
     dimension: usize,
