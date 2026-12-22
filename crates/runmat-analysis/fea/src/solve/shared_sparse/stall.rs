@@ -499,13 +499,7 @@ fn reduced_pencil(stiffness: &[[f64; 6]; 6], mass: &[[f64; 6]; 6]) -> Option<Red
             half[i][j] = column[i];
         }
     }
-    let mut matrix = [[0.0f64; 6]; 6];
-    for i in 0..6 {
-        let row = solve_lower(half[i]);
-        for j in 0..6 {
-            matrix[i][j] = row[j];
-        }
-    }
+    let mut matrix = half.map(solve_lower);
     for i in 0..6 {
         for j in 0..i {
             let mean = 0.5 * (matrix[i][j] + matrix[j][i]);
