@@ -11,6 +11,12 @@ use runmat_execution::Digest;
 fn workload(thermal: bool) -> StructuralLinearWorkload {
     let mut model =
         crate::fixtures::fixture_model(crate::fixtures::FixtureId::CantileverLinearStatic);
+    if thermal {
+        // A thermal producer step reads the model's thermal domain block.
+        model.thermal = Some(runmat_analysis_core::ThermalDomain {
+            reference_temperature: runmat_analysis_core::Temperature::new(293.15),
+        });
+    }
     let producer = if thermal {
         ProcedureStep::thermal_steady("producer")
     } else {
