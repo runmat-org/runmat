@@ -71,7 +71,7 @@ Each file kind's declaration words head its file-level declarations; its stateme
 ### .circuit.layout
 
 - **Declarations:** `layout`
-- **Statements:** `arc`, `circuit`, `compare`, `component`, `component_class`, `cutout`, `diff_pair`, `dimension`, `fabrication`, `fiducial`, `finish`, `footprint`, `graphic`, `keepout`, `layer`, `layout`, `limits`, `name`, `net`, `net_class`, `outline`, `package`, `pour`, `region`, `room`, `route`, `rule`, `stackup`, `sync`, `text`, `track`, `tracks`, `version`, `via`, `vias`
+- **Statements:** `arc`, `bend`, `circuit`, `compare`, `component`, `component_class`, `coverlay`, `cutout`, `diff_pair`, `dimension`, `fabrication`, `fiducial`, `finish`, `flex_limits`, `flexible`, `fold_state`, `folding`, `footprint`, `graphic`, `keepout`, `lamination`, `layer`, `layout`, `limits`, `name`, `net`, `net_class`, `outline`, `package`, `pour`, `region`, `room`, `route`, `rule`, `stackup`, `stiffener`, `sync`, `tape`, `text`, `track`, `tracks`, `version`, `via`, `vias`
 
 ### .module
 

@@ -114,8 +114,8 @@ package R0402 = {
 |---|---|
 | `import { <name> } from "./<name>.circuit"` | the circuit the board belongs to (at file level): the file that declares it, or a folder holding that file |
 | `circuit = <name>` | the first statement of the layout block: the imported name of the circuit the board lays out. A name no import gives is an error. |
-| `stackup <name> { finish, layer … }` | the layer stack: copper, prepreg, core and mask layers with thickness, copper weight and material (`fr4`, or a record with `dk`, `df`, thermal conductivity, density and heat capacity) |
-| `region <name> = { stackup, outline, bends }` | a rigid-flex region with its own stackup and bend lines |
+| `stackup <name> { finish, flexible, lamination, layer … }` | the layer stack: copper, prepreg, core, coverlay and mask layers with thickness, copper weight and material (`fr4`, or a record with `dk`, `df`, thermal conductivity, density and heat capacity) |
+| `region`, `bend`, `folding`, `fold_state`, `coverlay`, `stiffener`, `tape`, `flex_limits` | [flex and rigid-flex construction](/docs/ecad/flex) |
 | `outline`, `cutout` | the board edge and holes in it, as point rings |
 | `limits = { clearance, track, via_diameter, drill, annular, hole_to_hole, copper_to_edge, silk_to_pad, microvia_drill }` | the fabricator's minimums |
 | `fabrication = { … }` | fabrication settings |
@@ -124,7 +124,7 @@ package R0402 = {
 | `net <name> [: <class>]` | a net of the board |
 | `diff_pair`, `component_class` | pairs and classes from the circuit, with board rules |
 | `room <name> = { outline, members }` | a placement area for a group, such as one channel |
-| `footprint <designator> = { package, at, rotation, side, locked, pads, value, properties }` | a placed component; `pads` maps each pad to its net |
+| `footprint <designator> = { package, at, rotation, side, land, locked, pads, value, properties }` | a placed component; `pads` maps each pad to its net. `land` names the foil its surface lands sit on where that isn't `F.Cu` or `B.Cu`. |
 | `package <name> = { pads, courtyard, silk, fab, body }` | a footprint's package, defined once in the file so the board is self-contained; the same record as a library's `footprint <name> = { … }` |
 | `route <net> = { tracks, vias }` | the net's copper, one route per net: `tracks` is a list of `{ layer, width, from, to }` segments, and a track with `mid` is an arc through that point; `vias` is a list of `{ at, size, drill, layers }`, where `layers` makes a via blind or buried. Copper with no net goes in one `route = { … }`. |
 | `pour <net> = { name, layers, outline, priority }` | a copper zone, filled around everything else |
@@ -199,7 +199,8 @@ DRC runs incrementally as the board is edited, and in full in a check:
 | `silk-to-pad`, `courtyard-overlap` | silkscreen on pads; courtyards that overlap |
 | `edge-clearance` | copper too close to the edge or a cutout |
 | `keepout` | an item inside a keepout that forbids it |
-| `layer-not-in-region`, `via-in-bend` | copper on a layer a flex region lacks; a via in a bend |
+| `layer-not-in-region`, `via-in-bend` and the other [flex checks](/docs/ecad/flex#checks) | copper on a layer a region doesn't have; regions, bends, coverlay and stiffeners |
+| `rule-conflict` | rules for one net in one region or bend that can't all be met |
 | `unrouted` | a net whose copper is in more than one piece |
 | `length`, `skew` | a net outside its length range; a match group or pair with too much skew, in length or in ps |
 | `length-match` | a match-group member outside its group's target by more than the tolerance, in mm or ps |
@@ -342,5 +343,6 @@ A board is a component of the product: an assembly places it as a part with its 
 
 ## Read next
 
+- [Flex and rigid-flex boards](/docs/ecad/flex)
 - [Fabrication outputs and netlists](/docs/ecad/fabrication)
 - [Import](/docs/ecad/import)

@@ -1780,6 +1780,43 @@
       ]
     },
     {
+      "id": "ecad-flex",
+      "route": "/docs/ecad/flex",
+      "title": "Flex and rigid-flex boards",
+      "summary": "Reference for flex and rigid-flex boards. Layer stacks per region, laminate materials and pressing order, bends and folding, coverlay, stiffeners and tape, rules by region and bend, and the bend-radius and spacing checks.",
+      "keywords": [
+        "flex PCB",
+        "rigid flex",
+        "flexible circuit",
+        "bend radius",
+        "dynamic flex",
+        "coverlay",
+        "stiffener",
+        "polyimide",
+        "rolled annealed copper",
+        "FPC connector",
+        "stackup"
+      ],
+      "group": "Electrical CAD reference",
+      "order": 8,
+      "narrative": "docs/design/ecad/flex.md",
+      "examples": [],
+      "related_topics": [
+        {
+          "title": "Board layout",
+          "href": "/docs/ecad/layout"
+        },
+        {
+          "title": "Fabrication outputs and netlists",
+          "href": "/docs/ecad/fabrication"
+        },
+        {
+          "title": "Values, units and expressions",
+          "href": "/docs/eml/values-and-units"
+        }
+      ]
+    },
+    {
       "id": "ecad-fabrication",
       "route": "/docs/ecad/fabrication",
       "title": "Fabrication outputs and netlists",
@@ -1801,7 +1838,7 @@
         "fabrication presets"
       ],
       "group": "Electrical CAD reference",
-      "order": 8,
+      "order": 9,
       "narrative": "docs/design/ecad/fabrication.md",
       "examples": [],
       "related_topics": [
@@ -1834,7 +1871,7 @@
         "migrate PCB design"
       ],
       "group": "Electrical CAD reference",
-      "order": 9,
+      "order": 10,
       "narrative": "docs/design/ecad/import.md",
       "examples": [],
       "related_topics": [
@@ -1869,7 +1906,7 @@
         "embedded part definitions"
       ],
       "group": "Electrical CAD reference",
-      "order": 10,
+      "order": 11,
       "narrative": "docs/design/ecad/parts-library.md",
       "examples": [],
       "related_topics": [
@@ -1908,7 +1945,7 @@
         "library .circuit"
       ],
       "group": "Electrical CAD reference",
-      "order": 11,
+      "order": 12,
       "narrative": "docs/design/ecad/footprints.md",
       "examples": [],
       "related_topics": [
