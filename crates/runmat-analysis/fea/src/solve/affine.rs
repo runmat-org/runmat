@@ -444,6 +444,13 @@ where
         )
         .await;
     };
+    diagnostics.extend(shared_sparse::stall::outcome_diagnostic(&outcome));
+    // Conjugate gradients that stall fall back to the factorization when it fits.
+    let strategy = if outcome.fallback_direct {
+        shared_sparse::SpdStrategy::Cholesky
+    } else {
+        strategy
+    };
     if outcome.cancelled {
         diagnostics.push(FeaDiagnostic {
             code: "FEA_SOLVER_CANCELLED".into(),

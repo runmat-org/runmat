@@ -430,6 +430,8 @@ impl Amg {
                 iteration: levels.len(),
                 residual: a.nrows() as f64,
                 converged: 0,
+                target: f64::NAN,
+                reduction_per_100: f64::NAN,
             });
             let inverse_blocks = match owner {
                 Some(owner) => inverse_diagonal_blocks_with_capacity(&a, block, owner).await?,

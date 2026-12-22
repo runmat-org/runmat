@@ -78,7 +78,7 @@ pub use progress::{
     emit_progress as emit_fea_progress, is_cancelled as is_fea_cancelled,
     replace_fea_progress_context, FeaCancellationToken, FeaProgressContext,
     FeaProgressContextGuard, FeaProgressEvent, FeaProgressHandler, FeaProgressPhase,
-    FeaProgressStatus,
+    FeaProgressStatus, FeaSolverProgress,
 };
 pub use signal_processing::{construct_shock_response_spectrum, ShockResponseSpectrumRequest};
 
