@@ -66,3 +66,38 @@ impl RunMatLanguageServer {
         m_imports::lsp_diagnostics(text, &importer, &ImportFiles { open: &open })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use tower_lsp::lsp_types::InitializeParams;
+    use tower_lsp::LanguageServer;
+
+    #[tokio::test]
+    async fn unopened_project_part_resolves_from_root_and_subfolder() {
+        let provider = runmat_filesystem::MemoryFsProvider::new();
+        provider.write_project_path("/mechanical/parts/B01.part", b"part board {\n input width : length = 2 mm\n}\n").unwrap();
+        let _pin = runmat_filesystem::pin_thread_provider(Arc::new(provider));
+        let (service, _socket) = crate::native::service();
+        let server = service.inner();
+        server.initialize(InitializeParams {
+            root_uri: Some(Url::parse("file:///").unwrap()),
+            ..Default::default()
+        }).await.unwrap();
+        for (path, prefix) in [("P2_geometry.m", ""), ("scripts/check.m", "../")] {
+            let uri = Url::parse(&format!("file:///{path}")).unwrap();
+            let source = format!("import * as mainBoard from \"{prefix}mechanical/parts/B01.part\"\nmainBoard.volume");
+            let diagnostics = server.m_import_diagnostics(&uri, &source).await;
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let items = server.m_import_completion(&uri, &source, &Position::new(1, 10)).await;
+            for field in ["inputs", "volume"] {
+                assert!(items.iter().any(|item| item.label == field), "{items:?}");
+            }
+        }
+        let uri = Url::parse("file:///scripts/check.m").unwrap();
+        // A clamped path would accidentally find the real board at the root.
+        let source = "import * as mainBoard from \"../../mechanical/parts/B01.part\"";
+        assert_eq!(server.m_import_diagnostics(&uri, source).await.len(), 1);
+    }
+}
