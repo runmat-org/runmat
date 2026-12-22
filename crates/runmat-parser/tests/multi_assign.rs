@@ -6,6 +6,11 @@ use parse::parse;
 #[test]
 fn multi_assign_parses() {
     let program = parse("[a,b] = f(x)").unwrap();
+    let spaced = parse("[a b] = f(x)").unwrap();
+    assert_eq!(program.body, spaced.body);
+    assert!(parse("[row col val] = find(S);").is_ok());
+    assert!(parse("[x(1) ~, y.z] = f(x)").is_ok());
+    assert!(parse("[x(1)y] = f(x)").is_err());
     assert_eq!(program.body.len(), 1);
     match &program.body[0] {
         Stmt::MultiAssign(targets, rhs, suppressed, _) => {
