@@ -28,6 +28,25 @@ pub struct Progress {
     pub residual: f64,
     /// Converged eigenpairs (eigen phases) or zero.
     pub converged: usize,
+    /// Relative residual the solve aims for; `NaN` when the phase has none.
+    pub target: f64,
+    /// Average factor by which the best residual fell per 100 iterations over the last stall
+    /// window (see [`crate::krylov::stall`]); `NaN` when not measured yet.
+    pub reduction_per_100: f64,
+}
+
+impl Progress {
+    /// A progress observation without a target or convergence rate.
+    pub fn new(phase: ProgressPhase, iteration: usize, residual: f64, converged: usize) -> Self {
+        Self {
+            phase,
+            iteration,
+            residual,
+            converged,
+            target: f64::NAN,
+            reduction_per_100: f64::NAN,
+        }
+    }
 }
 
 /// Borrowed hooks; both are optional. Callbacks run on the calling thread between parallel
@@ -66,6 +85,11 @@ impl<'a> SolveControl<'a> {
     }
 
     pub(crate) fn report_iteration(&self, phase: ProgressPhase, iteration: usize, residual: f64) {
+        self.report_iteration_toward(Progress::new(phase, iteration, residual, 0));
+    }
+
+    /// Reports `progress` on iteration 0 and 1 and every `progress_stride` iterations.
+    pub(crate) fn report_iteration_toward(&self, progress: Progress) {
         if self.progress.is_none() {
             return;
         }
@@ -74,13 +98,8 @@ impl<'a> SolveControl<'a> {
         } else {
             self.progress_stride
         };
-        if iteration <= 1 || iteration.is_multiple_of(stride) {
-            self.report(Progress {
-                phase,
-                iteration,
-                residual,
-                converged: 0,
-            });
+        if progress.iteration <= 1 || progress.iteration.is_multiple_of(stride) {
+            self.report(progress);
         }
     }
 }

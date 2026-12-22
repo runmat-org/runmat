@@ -45,6 +45,46 @@ pub struct FeaProgressEvent {
     pub fraction: Option<f64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub metadata: BTreeMap<String, String>,
+    /// The live state of a linear solve, on `Advanced` solve-phase events from the solver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver: Option<FeaSolverProgress>,
+}
+
+/// The live state of one linear solve: what is being solved, how, and how close it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeaSolverProgress {
+    /// Solver method: `pcg` or `sparse_cholesky`.
+    pub method: String,
+    /// Preconditioner: `amg`, `jacobi`, `block_jacobi`, `ilu0` or `none`.
+    pub preconditioner: String,
+    /// Equations (unknowns) in the solved system.
+    #[serde(with = "runmat_types::wire_integer")]
+    pub equations: u64,
+    /// Iterations completed; 0 for a direct solve.
+    #[serde(with = "runmat_types::wire_integer")]
+    pub iteration: u64,
+    /// Relative residual `‖b − A x‖ / ‖b‖` of the latest iteration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relative_residual: Option<f64>,
+    /// Relative residual the solve must reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_relative_residual: Option<f64>,
+    /// Average factor by which the best relative residual fell per 100 iterations over the
+    /// last convergence window (below 1 while converging); absent until a window completes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduction_per_hundred_iterations: Option<f64>,
+    /// The study step this solve belongs to (load step, frequency or mode), 1-based.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "runmat_types::wire_integer::option")]
+    pub step: Option<u64>,
+    /// Steps of that kind in the study.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "runmat_types::wire_integer::option")]
+    pub steps: Option<u64>,
+    /// Milliseconds since this solve started.
+    #[serde(with = "runmat_types::wire_integer")]
+    pub elapsed_ms: u64,
 }
 
 pub type FeaProgressHandler = Arc<dyn Fn(FeaProgressEvent) + Send + Sync + 'static>;
@@ -172,6 +212,7 @@ pub(crate) fn report_logged_step(operation: &str, step: usize, total: usize, mes
             (HOST_LOG_METADATA.to_string(), "true".to_string()),
             (rate::UNIT_METADATA.to_string(), format!("{operation} step")),
         ]),
+        solver: None,
     });
 }
 
@@ -196,6 +237,7 @@ pub fn emit_phase(
         total,
         fraction,
         metadata: BTreeMap::new(),
+        solver: None,
     });
 }
 

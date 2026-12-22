@@ -160,6 +160,7 @@ const progressConstants = [
   ["ELAPSED_METADATA", "FEA_PROGRESS_ELAPSED_METADATA"],
 ];
 const progressStructTypes = [
+  ["FeaSolverProgress", "FeaSolverProgress", { renameAll: "camelCase" }],
   ["FeaProgressEvent", "FeaProgressEvent", { renameAll: "camelCase" }],
 ];
 function readAnalysisConstant(source, rustName) {

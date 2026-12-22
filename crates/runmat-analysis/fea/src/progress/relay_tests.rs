@@ -19,6 +19,7 @@ fn event(status: FeaProgressStatus, current: Option<u64>) -> FeaProgressEvent {
         total: current.map(|_| 100),
         fraction: current.map(|current| current as f64 / 100.0),
         metadata: BTreeMap::new(),
+        solver: None,
     }
 }
 

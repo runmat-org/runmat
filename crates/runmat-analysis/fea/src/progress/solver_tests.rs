@@ -2,12 +2,7 @@ use super::*;
 use std::sync::{Arc, Mutex};
 
 fn report(phase: ProgressPhase, iteration: usize, residual: f64) {
-    report_solver_progress(Progress {
-        phase,
-        iteration,
-        residual,
-        converged: 0,
-    });
+    report_solver_progress(Progress::new(phase, iteration, residual, 0));
 }
 
 #[test]
@@ -41,4 +36,59 @@ fn krylov_iterations_and_factorization_reach_the_installed_handler() {
     assert_eq!(events[2].metadata["iteration"], "32");
     assert_eq!(events[2].metadata["residual"], "2.5e-6");
     assert_eq!(events[2].message, "Iteration 32, relative residual 2.50e-6");
+}
+
+#[test]
+fn an_open_solve_scope_adds_the_structured_solver_state() {
+    let events = Arc::new(Mutex::new(Vec::<FeaProgressEvent>::new()));
+    let sink = Arc::clone(&events);
+    let _context = super::super::replace_fea_progress_context(super::super::FeaProgressContext {
+        handler: Some(Arc::new(move |event| sink.lock().unwrap().push(event))),
+        ..Default::default()
+    });
+    std::thread::sleep(MINIMUM_EVENT_INTERVAL);
+    {
+        let _step = StepScope::open(1, 3);
+        let _solve = SolveScope::open("pcg", "amg", 61_542);
+        report_solver_progress(Progress {
+            target: 1.0e-8,
+            reduction_per_100: 0.5,
+            ..Progress::new(ProgressPhase::Krylov, 400, 3.0e-5, 0)
+        });
+    }
+    std::thread::sleep(MINIMUM_EVENT_INTERVAL);
+    // Outside the scope the event has no solver state.
+    report(ProgressPhase::Krylov, 416, 2.0e-5);
+
+    let events = events.lock().unwrap();
+    assert_eq!(events.len(), 2, "{events:?}");
+    let solver = events[0].solver.as_ref().expect("solver state");
+    assert_eq!(solver.method, "pcg");
+    assert_eq!(solver.preconditioner, "amg");
+    assert_eq!(solver.equations, 61_542);
+    assert_eq!(solver.iteration, 400);
+    assert_eq!(solver.relative_residual, Some(3.0e-5));
+    assert_eq!(solver.target_relative_residual, Some(1.0e-8));
+    assert_eq!(solver.reduction_per_hundred_iterations, Some(0.5));
+    assert_eq!((solver.step, solver.steps), (Some(1), Some(3)));
+    assert_eq!(
+        events[0].message,
+        "Iteration 400, relative residual 3.00e-5 (target 1.00e-8), 0.500 reduction per 100 iterations"
+    );
+    let json = serde_json::to_value(&events[0]).unwrap();
+    for key in [
+        "method",
+        "preconditioner",
+        "equations",
+        "iteration",
+        "relativeResidual",
+        "targetRelativeResidual",
+        "reductionPerHundredIterations",
+        "step",
+        "steps",
+        "elapsedMs",
+    ] {
+        assert!(json["solver"].get(key).is_some(), "{key} missing: {json}");
+    }
+    assert!(events[1].solver.is_none());
 }

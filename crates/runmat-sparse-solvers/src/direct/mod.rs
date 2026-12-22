@@ -311,6 +311,8 @@ impl SymbolicFactorization {
             iteration: 0,
             residual: 0.0,
             converged: 0,
+            target: f64::NAN,
+            reduction_per_100: f64::NAN,
         });
         let symbolic = match options.kind {
             FactorKind::Lu => lu::analyze::<T>(matrix, options)?,
@@ -322,6 +324,8 @@ impl SymbolicFactorization {
                     iteration: 0,
                     residual: 0.0,
                     converged: 0,
+                    target: f64::NAN,
+                    reduction_per_100: f64::NAN,
                 });
                 cholesky::analyze::<T>(matrix, kind, options.workspace, &permutation)?
             }
@@ -489,6 +493,8 @@ impl<T: FactorScalar> DirectSolver<T> {
             iteration: 0,
             residual: 0.0,
             converged: 0,
+            target: f64::NAN,
+            reduction_per_100: f64::NAN,
         });
         let factorizing = crate::trace::factorization_span(symbolic.kind, symbolic.dimension());
         let (numeric, regularized) = reference_work::with_direct_usage(
@@ -525,6 +531,8 @@ impl<T: FactorScalar> DirectSolver<T> {
             iteration: 0,
             residual: 0.0,
             converged: 0,
+            target: f64::NAN,
+            reduction_per_100: f64::NAN,
         });
         let symbolic = Arc::clone(&self.symbolic);
         let factorizing = crate::trace::factorization_span(symbolic.kind, symbolic.dimension());
@@ -1084,5 +1092,7 @@ const fn factorization_complete() -> Progress {
         iteration: 0,
         residual: 0.0,
         converged: 0,
+        target: f64::NAN,
+        reduction_per_100: f64::NAN,
     }
 }

@@ -233,6 +233,7 @@ fn event(
         total,
         fraction,
         metadata,
+        solver: None,
     }
 }
 

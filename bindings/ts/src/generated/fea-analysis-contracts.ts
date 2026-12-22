@@ -166,6 +166,19 @@ export interface FeaSequenceDependency { predecessor: string; successor: string;
 export interface FeaStateTransition { transition_id: string; producer_step: string; consumer_step: string; state_id: string; method: "reuse" | "conservative_projection" | "interpolation" | "linearize" | "derive_operator_contribution" | "initial_guess_only"; topology: "require_identical" | "project_with_evidence" | "adapted_mesh_lineage"; reference: "preserve" | "receiving_step_origin" | "explicit_linearization_point"; }
 export interface FeaSequenceBranch { branch_id: string; producer_step: string; state_ids: string[]; consumer_steps: string[]; }
 
+export interface FeaSolverProgress {
+  method: string;
+  preconditioner: string;
+  equations: number;
+  iteration: number;
+  relativeResidual?: number;
+  targetRelativeResidual?: number;
+  reductionPerHundredIterations?: number;
+  step?: number;
+  steps?: number;
+  elapsedMs: number;
+}
+
 export interface FeaProgressEvent {
   operation: string;
   phase: FeaProgressPhase;
@@ -175,6 +188,7 @@ export interface FeaProgressEvent {
   total?: number;
   fraction?: number;
   metadata?: Record<string, string>;
+  solver?: FeaSolverProgress;
 }
 
 export interface FeaExecutionDuration {
