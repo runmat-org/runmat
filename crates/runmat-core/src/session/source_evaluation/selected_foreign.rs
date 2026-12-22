@@ -61,6 +61,44 @@ impl SelectedForeignBasis {
         }
     }
 
+    // Retained methods have distinct entry points. Their native resources
+    // belong to the same class only when both registries agree on the exact
+    // definitions and the caller has already matched the unit receipt.
+    fn same_class_methods(&self, other: &Self) -> bool {
+        let (Self::Graph(left), Self::Graph(right)) = (self, other) else {
+            return false;
+        };
+        let (Some(a), Some(b)) = (left.retained_function(), right.retained_function()) else {
+            return false;
+        };
+        let (l, r) = (left.selected_registry(), right.selected_registry());
+        let (Some(first), Some(second)) = (l.get(a), r.get(b)) else {
+            return false;
+        };
+        let (Some(x), Some(y)) = (&first.class_method_owner, &second.class_method_owner) else {
+            return false;
+        };
+        x.declaring_class == y.declaring_class
+            && r.get(a)
+                .is_some_and(|peer| Arc::ptr_eq(&peer.definition_owner, &first.definition_owner))
+            && l.get(b)
+                .is_some_and(|peer| Arc::ptr_eq(&peer.definition_owner, &second.definition_owner))
+            && left.source_owner().same_issuance(right.source_owner())
+    }
+
+    fn same_host(
+        &self,
+        other: &Self,
+        owner: Option<&Arc<FunctionDefinitionOwner>>,
+        candidate: Option<&Arc<FunctionDefinitionOwner>>,
+    ) -> Result<bool, RuntimeError> {
+        Ok(match (owner, candidate) {
+            (Some(a), Some(b)) if !Arc::ptr_eq(a, b) => self.same_class_methods(other),
+            (Some(_), Some(_)) | (None, None) => self.same_callback_basis(other)?,
+            _ => false,
+        })
+    }
+
     fn same_callback_basis(&self, other: &Self) -> Result<bool, RuntimeError> {
         match (self, other) {
             (Self::Graph(left), Self::Graph(right)) => left
@@ -151,12 +189,9 @@ impl SelectedForeignHostEntry {
         basis: &SelectedForeignBasis,
     ) -> Result<bool, RuntimeError> {
         Ok(self.receipt.same_selected_admission(receipt)
-            && self.basis.same_callback_basis(basis)?
-            && match (&self.definition_owner, definition_owner) {
-                (None, None) => true,
-                (Some(left), Some(right)) => Arc::ptr_eq(left, right),
-                _ => false,
-            })
+            && self
+                .basis
+                .same_host(basis, self.definition_owner.as_ref(), definition_owner)?)
     }
 }
 
@@ -292,12 +327,11 @@ impl SelectedForeignHostCache {
         }
         for key in self.installing.borrow().iter() {
             if key.receipt.same_selected_admission(&receipt)
-                && key.basis.same_callback_basis(&basis)?
-                && match (&key.definition_owner, &definition_owner) {
-                    (None, None) => true,
-                    (Some(left), Some(right)) => Arc::ptr_eq(left, right),
-                    _ => false,
-                }
+                && key.basis.same_host(
+                    &basis,
+                    key.definition_owner.as_ref(),
+                    definition_owner.as_ref(),
+                )?
             {
                 return Err(selected_error(
                     "selected foreign host installation is already in progress",
