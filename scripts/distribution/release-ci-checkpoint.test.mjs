@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { BASELINE, CI_RUN, validateDelta, validateRun, requiredJobs, revertWindowsBuildRunner, revertEl9SlotMount } from "./release-ci-checkpoint.mjs";
+import { BASELINE, CI_RUN, PUSH_ONLY_JOBS, validateDelta, validateRun, requiredJobs, revertWindowsBuildRunner, revertEl9SlotMount } from "./release-ci-checkpoint.mjs";
 
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const matrix = readFileSync(new URL("../../.github/ci-test-matrix.json", import.meta.url), "utf8");
@@ -15,7 +15,7 @@ test("requires the complete successful cross-platform checkpoint", () => {
   assert.equal(names.length, 25);
   validateRun(run(), jobs(), names);
   for (const change of [{ status: "in_progress" }, { conclusion: "failure" }, { head_sha: "a".repeat(40) },
-    { head_branch: "dev" }, { event: "push" }, { event: "pull_request" }, { head_repository: { full_name: "other/runmat" } },
+    { head_branch: "dev" }, { event: "pull_request" }, { event: "schedule" }, { head_repository: { full_name: "other/runmat" } },
     { path: ".github/workflows/other.yml" }, { id: CI_RUN + 1 }]) {
     assert.throws(() => validateRun({ ...run(), ...change }, jobs(), names));
   }
@@ -25,6 +25,43 @@ test("admits only the two push-only jobs as skipped", () => {
   validateRun(run(), [...jobs(), skipped("Cross build ${{ matrix.platform.release_for }}"), skipped("runtime-artifacts-ready")], names);
   assert.throws(() => validateRun(run(), [...jobs(), skipped("other-job")], names));
   assert.throws(() => validateRun(run(), [...jobs(), { ...skipped("runtime-artifacts-ready"), conclusion: "failure" }], names));
+});
+test("accepts the push run on main with its cross builds and readiness marker", () => {
+  const push = () => ({ ...run(), event: "push" });
+  const pushJobs = () => [...jobs(), ...PUSH_ONLY_JOBS.map(name => ({ name, status: "completed", conclusion: "success" }))];
+  assert.equal(PUSH_ONLY_JOBS.length, 5);
+  validateRun(push(), pushJobs(), names);
+  // Same commit, repository, workflow and branch rules as a dispatched run.
+  for (const change of [{ head_branch: "dev" }, { head_branch: "release/0.7.8" }, { head_sha: "a".repeat(40) },
+    { head_repository: { full_name: "other/runmat" } }, { path: ".github/workflows/other.yml" }, { id: CI_RUN + 1 },
+    { status: "in_progress" }, { conclusion: "cancelled" }]) {
+    assert.throws(() => validateRun({ ...push(), ...change }, pushJobs(), names));
+  }
+  // A pull request from a branch named main (for example a fork's) is not a main push.
+  assert.throws(() => validateRun({ ...push(), event: "pull_request" }, pushJobs(), names));
+  assert.throws(() => validateRun({ ...push(), event: "pull_request", head_repository: { full_name: "fork/runmat" } }, pushJobs(), names));
+  // A push run must pass every push-only job; it may not skip them as a dispatched run does.
+  assert.throws(() => validateRun(push(), jobs(), names));
+  for (const name of PUSH_ONLY_JOBS) {
+    for (const conclusion of ["skipped", "failure", "cancelled"]) {
+      assert.throws(() => validateRun(push(), pushJobs().map(job => job.name === name ? { ...job, conclusion } : job), names));
+    }
+    assert.throws(() => validateRun(push(), pushJobs().filter(job => job.name !== name), names));
+  }
+  const skipped = { name: "Cross build ${{ matrix.platform.release_for }}", status: "completed", conclusion: "skipped" };
+  assert.throws(() => validateRun(push(), [...pushJobs(), skipped], names));
+  // A push run without the macOS suites (a push before ci.yml selected them on main) is incomplete.
+  assert.throws(() => validateRun(push(), pushJobs().filter(job => !job.name.startsWith("macos-")), names));
+  // A dispatched run that ran the push-only jobs has an unexpected inventory.
+  assert.throws(() => validateRun(run(), pushJobs(), names));
+});
+test("admits the named failures in a push run as in a dispatched run", () => {
+  const push = { ...run(), event: "push", conclusion: "failure" };
+  const pushJobs = [...jobs(), ...PUSH_ONLY_JOBS.map(name => ({ name, status: "completed", conclusion: "success" }))];
+  const failed = name => pushJobs.map(job => job.name === name ? { ...job, conclusion: "failure" } : job);
+  validateRun(push, failed("windows-tests-tooling-distributed"), names);
+  assert.throws(() => validateRun(push, failed("linux-tests-language"), names));
+  assert.throws(() => validateRun(push, failed("Cross build linux-x86_64"), names));
 });
 test("rejects missing, duplicate, skipped and failed jobs", () => {
   assert.throws(() => validateRun(run(), jobs().slice(1), names));

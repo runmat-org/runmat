@@ -4,9 +4,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// 0.7.6: the full CI run dispatched on main at the release commit. A dispatched run
-// skips the push-only cross builds and runtime-artifacts-ready; the Release workflow
-// builds the four native products itself.
+// 0.7.6: CI_RUN is the full CI run dispatched on main at the release commit. A release
+// may name either a run dispatched on main or the run a push to main started (see
+// validateRun). A dispatched run skips the push-only cross builds and
+// runtime-artifacts-ready; a push run on main must pass them. Either way the
+// Release workflow builds, signs and publishes the four native products itself.
 export const BASELINE = "6d3253eafc06d85afd5196bc187a615112196d29";
 export const CI_RUN = 50662397386;
 const REPOSITORY = "runmat-org/runmat";
@@ -121,9 +123,22 @@ export function requiredJobs(ci, expectedGroups = 21, matrix = null) {
   return [...groups, "changes", "distribution-contracts", "Verify committed scientific qualification", "docs-lint"];
 }
 
-// Push-only jobs a dispatched run reports as skipped; nothing else may be skipped.
-const PUSH_ONLY = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
-export const dispatchedJobs = jobs => jobs.filter(job => !(PUSH_ONLY.has(job.name) && job.conclusion === "skipped"));
+// ci.yml runs the cross builds and runtime-artifacts-ready only for a push to dev or main.
+// A dispatched run reports them as skipped under these names; nothing else may be skipped.
+const SKIPPED_IN_DISPATCH = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
+// A push run on main must pass every one of them, so its inventory names them.
+export const PUSH_ONLY_JOBS = [
+  ...["linux-x86_64", "macos-aarch64", "macos-x86_64", "windows-x86_64"].map(platform => `Cross build ${platform}`),
+  "runtime-artifacts-ready",
+];
+// The CI events a release accepts: the full run dispatched on main, or the run a push to
+// main started. ci.yml selects every test lane (macOS included) for both, and runs the
+// native lanes on a push to main whatever the push changed (ci-changes.py).
+const RELEASE_EVENTS = new Set(["workflow_dispatch", "push"]);
+export const qualifyingJobs = (run, jobs) => run.event === "workflow_dispatch"
+  ? jobs.filter(job => !(SKIPPED_IN_DISPATCH.has(job.name) && job.conclusion === "skipped"))
+  : jobs;
+export const expectedJobs = (run, required) => run.event === "push" ? [...required, ...PUSH_ONLY_JOBS] : required;
 // Jobs of CI_RUN admitted as failed, with the reason. Each job failed only
 // the tests named here; every other test in it passed (cargo test --no-fail-fast).
 const RESTART_TEST = "check_cli a_server_restart_mid_run_keeps_the_lease_and_meters_the_same_operations: " +
@@ -150,13 +165,15 @@ export const ADMITTED_FAILURES = new Map([
     "by earlier tests held it open; the skipped batch's 4 test targets passed separately at BASELINE"],
 ]);
 
-export function validateRun(run, allJobs, expected) {
-  const jobs = dispatchedJobs(allJobs);
+// `required` is the dispatched inventory (requiredJobs); a push run must also pass PUSH_ONLY_JOBS.
+export function validateRun(run, allJobs, required) {
   assert.equal(run.id, CI_RUN, "Wrong CI run");
   assert.equal(run.head_sha, BASELINE, "CI source does not match the qualified checkpoint");
   assert.equal(run.head_repository?.full_name, REPOSITORY, "CI ran on a different repository");
-  assert.equal(run.event, "workflow_dispatch", "CI was not the full dispatched qualification");
+  assert(RELEASE_EVENTS.has(run.event), "CI was not a dispatched or main-push qualification");
+  // For a push run, head_branch is the pushed branch: only a push to refs/heads/main qualifies.
   assert.equal(run.head_branch, "main", "CI was not the main qualification");
+  const jobs = qualifyingJobs(run, allJobs), expected = expectedJobs(run, required);
   assert.equal(run.path, ".github/workflows/ci.yml", "Unexpected CI workflow");
   assert.equal(run.status, "completed", "CI is not finished");
   assert(run.conclusion === "success" || (run.conclusion === "failure" && jobs.some(job => ADMITTED_FAILURES.has(job.name)
@@ -200,9 +217,9 @@ export function verifyCheckpoint() {
     if (response.jobs.length < 100) break;
   }
   validateRun(run, jobs, requiredJobs(ci, 21, matrix));
-  const accepted = dispatchedJobs(jobs);
+  const accepted = qualifyingJobs(run, jobs);
   const proof = { schema_version: 1, source_revision: source, source_tree: git("rev-parse", "HEAD^{tree}").trim(),
-    baseline_revision: BASELINE, ci_run: CI_RUN, ci_attempt: run.run_attempt, ci_url: run.html_url,
+    baseline_revision: BASELINE, ci_run: CI_RUN, ci_event: run.event, ci_attempt: run.run_attempt, ci_url: run.html_url,
     changed_paths: changed.map(change => change.path),
     admitted_failures: accepted.filter(job => job.conclusion === "failure")
       .map(job => ({ name: job.name, reason: ADMITTED_FAILURES.get(job.name), url: job.html_url })),

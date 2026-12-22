@@ -43,12 +43,13 @@ jobs:
         id: classify
         run: python3 scripts/development/ci-changes.py
       # The macOS test suites run only for a release candidate: a Release
-      # workflow call or a workflow_dispatch run. Pushes and pull requests run
-      # the Linux and Windows suites.
+      # workflow call, a workflow_dispatch run or a push to main. The push run
+      # on main is the release qualification that release-ci-checkpoint.mjs
+      # accepts. Other pushes and pull requests run the Linux and Windows suites.
       - name: Select test lanes
         id: matrix
         env:
-          RELEASE_CANDIDATE: ${{ (inputs.release_validation || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          RELEASE_CANDIDATE: ${{ (inputs.release_validation || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'true' || 'false' }}
         run: python3 scripts/development/ci-test-matrix.py
 
   scientific-receipts:
