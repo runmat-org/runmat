@@ -204,7 +204,10 @@ pub(super) fn sized(label: &str, problem: FullWaveProblem) -> FullWaveProblem {
         problem.mesh.tets.len(),
     );
     // A direct factorization above this size exceeds the 256 GB qualification VM.
-    assert!(unknowns < MAX_QUALIFICATION_UNKNOWNS, "{label} is too large for a direct solve");
+    assert!(
+        unknowns < MAX_QUALIFICATION_UNKNOWNS,
+        "{label} is too large for a direct solve"
+    );
     problem
 }
 
@@ -383,7 +386,10 @@ fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
             pml,
             ..base
         };
-        let problem = sized(&format!("PML margin {margin} thickness {pml}"), case.problem());
+        let problem = sized(
+            &format!("PML margin {margin} thickness {pml}"),
+            case.problem(),
+        );
         let solution = solve(&problem, F1).expect("pml case");
         report(&format!("PML margin {margin}λ thickness {pml}λ"), &solution);
         values.push(solution.input_impedance_ohm[0]);
