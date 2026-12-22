@@ -5,7 +5,7 @@ use runmat_value::Value;
 
 use crate::{NativeLibraryMetadata, NativePointer, NativeScalar, NativeType, PointerOwnership};
 
-use super::arguments::{pointee_from_value, PointeeSlot};
+use super::arguments::{owned_pointee, PointeeSlot};
 use super::outputs::decode_pointee;
 use super::InvocationError;
 
@@ -33,13 +33,14 @@ impl NativePointerResource {
         initial_value: &Value,
         metadata: &NativeLibraryMetadata,
     ) -> Result<Self, InvocationError> {
-        let storage = pointee_from_value("libpointer", &pointee, initial_value, metadata, true)
-            .map_err(|message| InvocationError::Argument {
+        let storage = owned_pointee(&pointee, initial_value, metadata).map_err(|message| {
+            InvocationError::Argument {
                 symbol: "libpointer".into(),
                 argument: 2,
                 name: "initial_value".into(),
                 message,
-            })?;
+            }
+        })?;
         Ok(Self {
             pointee,
             ownership: PointerOwnership::CallerOwned,
@@ -92,13 +93,14 @@ impl NativePointerResource {
         value: &Value,
         metadata: &NativeLibraryMetadata,
     ) -> Result<(), InvocationError> {
-        let replacement = pointee_from_value("libpointer", &self.pointee, value, metadata, true)
-            .map_err(|message| InvocationError::Argument {
+        let replacement = owned_pointee(&self.pointee, value, metadata).map_err(|message| {
+            InvocationError::Argument {
                 symbol: "libpointer".into(),
                 argument: 2,
                 name: "value".into(),
                 message,
-            })?;
+            }
+        })?;
         // SAFETY: Session serialization prevents native access while the
         // existing allocation is updated in place.
         let storage = unsafe { &mut *self.storage.get() };

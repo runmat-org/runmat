@@ -243,6 +243,55 @@ fn prepare_argument(
     })
 }
 
+/// Explicit libpointer storage owns a typed copy. Keep direct call arguments
+/// strict because their writeback storage must match the original array.
+pub(super) fn owned_pointee(
+    pointee: &NativeType,
+    value: &Value,
+    metadata: &NativeLibraryMetadata,
+) -> Result<PointeeSlot, String> {
+    if let (NativeType::Scalar { scalar }, Value::Tensor(tensor)) = (pointee, value) {
+        let source = tensor.host_buffer();
+        if ensure_storage_matches(*scalar, source.numeric_dtype()).is_err() {
+            use runmat_value::NumericStorage;
+            macro_rules! convert {
+                ($variant:ident) => {{
+                    let mut out = Vec::new();
+                    out.try_reserve_exact(tensor.len())
+                        .map_err(|e| e.to_string())?;
+                    for i in 0..tensor.len() {
+                        let number = source.value_at(i).ok_or("missing array element")?;
+                        let ScalarSlot::$variant(v) = scalar_from_numeric(*scalar, number)? else {
+                            return Err("inconsistent pointer storage type".into());
+                        };
+                        out.push(v);
+                    }
+                    NumericStorage::$variant(out)
+                }};
+            }
+            let converted = match zero_scalar(*scalar) {
+                ScalarSlot::I8(_) => convert!(I8),
+                ScalarSlot::I16(_) => convert!(I16),
+                ScalarSlot::I32(_) => convert!(I32),
+                ScalarSlot::I64(_) => convert!(I64),
+                ScalarSlot::U8(_) => convert!(U8),
+                ScalarSlot::U16(_) => convert!(U16),
+                ScalarSlot::U32(_) => convert!(U32),
+                ScalarSlot::U64(_) => convert!(U64),
+                ScalarSlot::F32(_) => convert!(F32),
+                ScalarSlot::F64(_) => convert!(F64),
+                _ => return Err("unsupported pointer storage width".into()),
+            };
+            return Ok(PointeeSlot::Array {
+                storage: HostNumericBuffer::from_numeric_storage(converted),
+                shape: tensor.shape().to_vec(),
+                writable: true,
+            });
+        }
+    }
+    pointee_from_value("libpointer", pointee, value, metadata, true)
+}
+
 pub(super) fn pointee_from_value(
     symbol: &str,
     pointee: &NativeType,
@@ -289,7 +338,10 @@ pub(super) fn pointee_from_value(
 }
 
 pub(super) fn scalar_from_value(scalar: NativeScalar, value: &Value) -> Result<ScalarSlot, String> {
-    let number = numeric_scalar(value)?;
+    scalar_from_numeric(scalar, numeric_scalar(value)?)
+}
+
+fn scalar_from_numeric(scalar: NativeScalar, number: NumericScalar) -> Result<ScalarSlot, String> {
     macro_rules! signed {
         ($variant:ident, $type:ty) => {{
             let value = exact_i128(number)?;

@@ -69,9 +69,9 @@ fn legacy_shared_library_calls_use_the_session_foreign_runtime() {
          loaded = libisloaded('core_fixture');\n\
          loadlibrary('{}', @fixture_prototype, 'alias', 'from_proto');\n\
          assert(calllib('from_proto','plus_two',int32(19),int32(23))==42);\n\
-         ptr=libpointer('int32Ptr',int32(41));\n\
+         ptr=libpointer('int32Ptr',[41;9]);\n\
          calllib('from_proto','fixture_increment',ptr);\n\
-         assert(ptr.Value==42);\n\
+         assert(isequal(ptr.Value,int32([42;9])));\n\
          unloadlibrary('from_proto');\n\
          assert(~libisloaded('from_proto'));\n\
          record_total\n\
