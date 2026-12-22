@@ -138,8 +138,8 @@ mod tests {
 
     fn lambda_at(corners: &[[f64; 3]; 4], g: &[[f64; 3]; 4], x: [f64; 3]) -> [f64; 4] {
         let mut l = [0.0; 4];
-        for i in 1..4 {
-            l[i] = (0..3).map(|a| g[i][a] * (x[a] - corners[0][a])).sum();
+        for (value, gradient) in l.iter_mut().zip(g).skip(1) {
+            *value = (0..3).map(|a| gradient[a] * (x[a] - corners[0][a])).sum();
         }
         l[0] = 1.0 - l[1] - l[2] - l[3];
         l
@@ -173,8 +173,8 @@ mod tests {
                 deriv(0, 2) - deriv(2, 0),
                 deriv(1, 0) - deriv(0, 1),
             ];
-            for a in 0..3 {
-                assert!((fd[a] - curls[i][a]).abs() < 1e-6, "basis {i} axis {a}");
+            for (a, (fd, exact)) in fd.iter().zip(curls[i]).enumerate() {
+                assert!((fd - exact).abs() < 1e-6, "basis {i} axis {a}");
             }
         }
     }

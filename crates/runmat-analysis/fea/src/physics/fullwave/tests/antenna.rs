@@ -66,8 +66,8 @@ impl RodDipole {
                 (0.5 * self.gap, gap_cell),
                 (0.5 * x1, self.h_rod),
                 (x1, tip),
-                (x_air, self.h_far),
-                (x_air + self.pml, self.h_far),
+                (x_air, self.h_far.min(0.25 * self.pml)),
+                (x_air + self.pml, 0.25 * self.pml),
             ]
         } else {
             vec![
@@ -78,16 +78,16 @@ impl RodDipole {
                 (self.center_x + 0.5 * self.gap, gap_cell),
                 (0.5 * (x1 + self.center_x + 0.5 * self.gap), self.h_rod),
                 (x1, tip),
-                (x_air, self.h_far),
-                (x_air + self.pml, self.h_far),
+                (x_air, self.h_far.min(0.25 * self.pml)),
+                (x_air + self.pml, 0.25 * self.pml),
             ]
         };
         let y_air = hw + self.margin;
         let y_keys = vec![
             (0.0, fine),
             (hw, fine),
-            (y_air, self.h_far),
-            (y_air + self.pml, self.h_far),
+            (y_air, self.h_far.min(0.25 * self.pml)),
+            (y_air + self.pml, 0.25 * self.pml),
         ];
         let (z_lo, z_hi, z_keys) = match self.height {
             Some(h) => {
@@ -100,8 +100,8 @@ impl RodDipole {
                         (0.0, base),
                         (h - hw, fine),
                         (h + hw, fine),
-                        (z_air, self.h_far),
-                        (z_air + self.pml, self.h_far),
+                        (z_air, self.h_far.min(0.25 * self.pml)),
+                        (z_air + self.pml, 0.25 * self.pml),
                     ],
                 )
             }
@@ -111,8 +111,8 @@ impl RodDipole {
                 vec![
                     (0.0, fine),
                     (hw, fine),
-                    (y_air, self.h_far),
-                    (y_air + self.pml, self.h_far),
+                    (y_air, self.h_far.min(0.25 * self.pml)),
+                    (y_air + self.pml, 0.25 * self.pml),
                 ],
             ),
         };
@@ -243,9 +243,8 @@ pub(super) fn dipole(width: f64, order: usize, scale: f64) -> RodDipole {
 }
 
 #[test]
-#[ignore = "qualification: half-wave dipole input impedance and mesh convergence"]
-fn half_wave_dipole_matches_induced_emf_and_converges() {
-    let reference = c64::new(73.08, 42.52);
+#[ignore = "qualification: half-wave dipole mesh convergence"]
+fn half_wave_dipole_converges_under_mesh_refinement() {
     let mut results = Vec::new();
     for scale in [1.4, 1.0, 0.75] {
         let case = dipole(0.005, 2, scale);
@@ -254,44 +253,63 @@ fn half_wave_dipole_matches_induced_emf_and_converges() {
         check_energy(&solution);
         results.push(solution.input_impedance_ohm[0]);
     }
-    let finest = *results.last().unwrap();
-    let change = (results[2] - results[1]).norm() / finest.norm();
+    let change = (results[2] - results[1]).norm() / results[2].norm();
     eprintln!("RFQ dipole convergence: last refinement changed Zin by {:.2}%", 100.0 * change);
     assert!(change < 0.02);
-    assert!((finest.re - reference.re).abs() < 0.08 * reference.re, "R {finest}");
-    assert!((finest.im - reference.im).abs() < 10.0, "X {finest}");
 }
 
-/// Frequency (as L/λ) where the reactance crosses zero, by linear interpolation.
-fn resonant_length(case: &RodDipole) -> f64 {
-    let ratios = [0.46, 0.48, 0.50];
-    let frequencies: Vec<f64> = ratios.iter().map(|r| r / case.length * SPEED_OF_LIGHT_M_PER_S).collect();
-    let solutions = sweep(&case.problem(), &frequencies).expect("sweep");
-    let x: Vec<f64> = solutions.iter().map(|s| s.input_impedance_ohm[0].im).collect();
-    for (i, s) in solutions.iter().enumerate() {
-        report(&format!("resonance w={} L/λ={}", case.width, ratios[i]), s);
-    }
-    for i in 0..2 {
-        if x[i] <= 0.0 && x[i + 1] >= 0.0 {
-            return ratios[i] + (ratios[i + 1] - ratios[i]) * (-x[i]) / (x[i + 1] - x[i]);
-        }
-    }
-    f64::NAN
-}
-
+/// Half-wave dipoles of decreasing radius. Finite-radius theory (Hallén, King) expands
+/// Zin in powers of 1/Ω with Ω = 2 ln(L/a); the thin-wire limit 1/Ω → 0 is the
+/// induced-EMF value 73.08 + j42.52 Ω. The FEM values are extrapolated linearly in 1/Ω
+/// from the two thinnest rods. The resonant length must rise toward λ/2 as the rod thins.
 #[test]
-#[ignore = "qualification: dipole resonance against radius"]
-fn dipole_resonance_moves_toward_half_wave_as_radius_shrinks() {
-    let mut previous = 0.0;
-    for width in [0.02, 0.01, 0.005] {
-        let resonance = resonant_length(&dipole(width, 2, 1.0));
-        eprintln!(
-            "RFQ resonance: a/λ = {:.4}, resonant L/λ = {resonance:.4}",
-            0.5902 * width
+#[ignore = "qualification: thin-wire limit and resonance against radius"]
+fn dipole_tends_to_the_thin_wire_limit_and_resonance_moves_toward_half_wave() {
+    let mut points = Vec::new();
+    let mut previous_resonance = 0.0;
+    for width in [0.02, 0.01, 0.005, 0.0025] {
+        let case = dipole(width, 2, 1.0);
+        let ratios = [0.47, 0.50];
+        let frequencies: Vec<f64> = ratios
+            .iter()
+            .map(|r| r / case.length * SPEED_OF_LIGHT_M_PER_S)
+            .collect();
+        let problem = sized(&format!("radius w={width}"), case.problem());
+        let solutions = sweep(&problem, &frequencies).expect("sweep");
+        for (s, r) in solutions.iter().zip(ratios) {
+            report(&format!("radius w={width}λ L/λ={r}"), s);
+            check_energy(s);
+        }
+        let (x0, x1) = (
+            solutions[0].input_impedance_ohm[0].im,
+            solutions[1].input_impedance_ohm[0].im,
         );
-        assert!(resonance > previous && resonance < 0.5, "resonance {resonance}");
-        previous = resonance;
+        let resonance = ratios[0] + (ratios[1] - ratios[0]) * (-x0) / (x1 - x0);
+        let omega = 2.0 * (case.length / case.equivalent_radius()).ln();
+        let z = solutions[1].input_impedance_ohm[0];
+        eprintln!(
+            "RFQ radius a/λ={:.5} Ω={omega:.2}: Zin(λ/2)={:.2}{:+.2}j, resonant L/λ={resonance:.4}",
+            case.equivalent_radius(),
+            z.re,
+            z.im
+        );
+        assert!(
+            resonance > previous_resonance && resonance < 0.5,
+            "resonance {resonance}"
+        );
+        previous_resonance = resonance;
+        points.push((1.0 / omega, z));
     }
+    let [.., (u1, z1), (u2, z2)] = points[..] else {
+        unreachable!()
+    };
+    let limit = z2 - (z1 - z2) * (u2 / (u1 - u2));
+    eprintln!(
+        "RFQ thin-wire limit (1/Ω → 0): {:.2}{:+.2}j vs induced EMF 73.08+42.52j",
+        limit.re, limit.im
+    );
+    assert!((limit.re - 73.08).abs() < 0.08 * 73.08, "R limit {limit}");
+    assert!((limit.im - 42.52).abs() < 8.0, "X limit {limit}");
 }
 
 #[test]
@@ -442,10 +460,18 @@ fn microstrip_patch_resonates_at_the_transmission_line_model_frequency() {
 /// "Isolated" is one wire in free space; "plane" puts the pair 2.85 mm above an infinite
 /// PEC plane. The script's thin-wire MoM gives, per frequency (GHz, plane Z11, plane S11
 /// and S21 dB, isolated Z):
-const V09_MOM: [(f64, (f64, f64), f64, f64, (f64, f64)); 3] = [
-    (5.15, (4.446, -35.645), -1.024, -28.732, (59.679, -38.338)),
-    (5.50, (6.336, 9.806), -2.129, -25.543, (75.347, 8.075)),
-    (5.85, (9.103, 57.798), -1.345, -30.892, (95.415, 54.940)),
+struct MomRow {
+    ghz: f64,
+    plane_z: (f64, f64),
+    plane_s11_db: f64,
+    plane_s21_db: f64,
+    isolated_z: (f64, f64),
+}
+
+const V09_MOM: [MomRow; 3] = [
+    MomRow { ghz: 5.15, plane_z: (4.446, -35.645), plane_s11_db: -1.024, plane_s21_db: -28.732, isolated_z: (59.679, -38.338) },
+    MomRow { ghz: 5.50, plane_z: (6.336, 9.806), plane_s11_db: -2.129, plane_s21_db: -25.543, isolated_z: (75.347, 8.075) },
+    MomRow { ghz: 5.85, plane_z: (9.103, 57.798), plane_s11_db: -1.345, plane_s21_db: -30.892, isolated_z: (95.415, 54.940) },
 ];
 
 pub(super) fn v09_wire(order: usize) -> RodDipole {
@@ -482,16 +508,16 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         height: Some(2.85e-3),
         ..isolated
     };
-    let frequencies: Vec<f64> = V09_MOM.iter().map(|row| row.0 * 1e9).collect();
+    let frequencies: Vec<f64> = V09_MOM.iter().map(|row| row.ghz * 1e9).collect();
     let iso = sweep(&sized("V09 isolated", isolated.problem()), &frequencies).expect("isolated");
     // Ports on both wires point along +x. A PEC wall at x = 0 images the current with the
     // same direction (I2 = I1); a magnetic wall reverses it (I2 = −I1).
     let even = sweep(&pair(MidWall::Pec).problem(), &frequencies).expect("pec wall");
     let odd = sweep(&pair(MidWall::Natural).problem(), &frequencies).expect("magnetic wall");
     for (k, row) in V09_MOM.iter().enumerate() {
-        report(&format!("V09 isolated {} GHz", row.0), &iso[k]);
-        report(&format!("V09 plane, PEC mid wall {} GHz", row.0), &even[k]);
-        report(&format!("V09 plane, magnetic mid wall {} GHz", row.0), &odd[k]);
+        report(&format!("V09 isolated {} GHz", row.ghz), &iso[k]);
+        report(&format!("V09 plane, PEC mid wall {} GHz", row.ghz), &even[k]);
+        report(&format!("V09 plane, magnetic mid wall {} GHz", row.ghz), &odd[k]);
         let (ze, zo) = (even[k].input_impedance_ohm[0], odd[k].input_impedance_ohm[0]);
         let z11 = 0.5 * (ze + zo);
         let z21 = 0.5 * (ze - zo);
@@ -503,12 +529,12 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         let (plane_db, s21_db) = (20.0 * s11.norm().log10(), 20.0 * s21.norm().log10());
         let zin = z0 * (1.0 + s11) / (1.0 - s11);
         let z_iso = iso[k].input_impedance_ohm[0];
-        let mom_iso = c64::new(row.4 .0, row.4 .1);
-        let mom_plane = c64::new(row.1 .0, row.1 .1);
+        let mom_iso = c64::new(row.isolated_z.0, row.isolated_z.1);
+        let mom_plane = c64::new(row.plane_z.0, row.plane_z.1);
         eprintln!(
             "RFQ V09 {:.2} GHz | isolated FEM {:.2}{:+.2}j ({:.2} dB) MoM {:.2}{:+.2}j ({:.2} dB) | plane FEM Zin {:.2}{:+.2}j S11 {:.2} dB S21 {:.2} dB; MoM {:.2}{:+.2}j S11 {:.2} dB S21 {:.2} dB",
-            row.0, z_iso.re, z_iso.im, s11_db(z_iso), mom_iso.re, mom_iso.im, s11_db(mom_iso),
-            zin.re, zin.im, plane_db, s21_db, mom_plane.re, mom_plane.im, row.2, row.3
+            row.ghz, z_iso.re, z_iso.im, s11_db(z_iso), mom_iso.re, mom_iso.im, s11_db(mom_iso),
+            zin.re, zin.im, plane_db, s21_db, mom_plane.re, mom_plane.im, row.plane_s11_db, row.plane_s21_db
         );
         for s in [&iso[k], &even[k], &odd[k]] {
             assert!(s.excitations[0].power.relative_balance_error < 0.01);
@@ -520,6 +546,6 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         assert!(ratio < 2.0 * mom_ratio && ratio > 0.5 * mom_ratio, "R ratio {ratio} vs MoM {mom_ratio}");
         assert!(plane_db > -4.0 && plane_db < -0.3, "plane S11 {plane_db}");
         assert!(plane_db > s11_db(z_iso) + 3.0, "plane must detune against isolated");
-        assert!((s21_db - row.3).abs() < 6.0, "S21 {s21_db} vs {}", row.3);
+        assert!((s21_db - row.plane_s21_db).abs() < 6.0, "S21 {s21_db} vs {}", row.plane_s21_db);
     }
 }

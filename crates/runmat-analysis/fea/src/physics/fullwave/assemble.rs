@@ -106,10 +106,10 @@ pub(super) fn port_constants(
         .iter()
         .map(|port| {
             let norm = dot(port.direction, port.direction).sqrt();
-            if !(norm - 1.0).abs().lt(&1e-9)
-                || !(port.length_m > 0.0)
-                || !(port.reference_impedance_ohm > 0.0)
-                || !(port.symmetry_impedance_factor > 0.0)
+            if (norm - 1.0).abs() >= 1e-9
+                || !positive(port.length_m)
+                || !positive(port.reference_impedance_ohm)
+                || !positive(port.symmetry_impedance_factor)
             {
                 return Err(invalid(format!(
                     "port {} needs a unit direction and positive length, impedance and symmetry factor",
@@ -123,7 +123,7 @@ pub(super) fn port_constants(
                     .map(|tri| triangle_area_normal(&problem.mesh.nodes, tri).0)
                     .sum::<f64>(),
             };
-            if !(measure > 0.0) {
+            if !positive(measure) {
                 return Err(invalid(format!("port {} has an empty support", port.id)));
             }
             let z0_model = port.reference_impedance_ohm * port.symmetry_impedance_factor;
@@ -350,7 +350,10 @@ fn assemble_surfaces(
                 WaveBoundary::Impedance {
                     surface_impedance_ohm,
                 } => {
-                    if !(surface_impedance_ohm.re >= 0.0) || surface_impedance_ohm.norm() == 0.0 {
+                    if surface_impedance_ohm.re.is_nan()
+                        || surface_impedance_ohm.re < 0.0
+                        || surface_impedance_ohm.norm() == 0.0
+                    {
                         return Err(invalid("surface impedance needs Re(Zs) >= 0 and Zs != 0"));
                     }
                     Some(c64::new(1.0, 0.0) / surface_impedance_ohm)
@@ -381,4 +384,8 @@ pub(super) fn absorbing_admittance(
         .ok_or_else(|| invalid("absorbing triangle has no tetrahedron"))?;
     let material = problem.materials[problem.mesh.tet_material[t]];
     Ok((material.relative_permittivity / material.relative_permeability).sqrt() / ETA0_OHM)
+}
+
+fn positive(value: f64) -> bool {
+    value.is_finite() && value > 0.0
 }

@@ -34,6 +34,9 @@
 //! (2014), chapters 8–9 (vector elements, PML and ports); J. P. Webb, "Hierarchal vector
 //! basis functions of arbitrary order for triangular and tetrahedral finite elements",
 //! IEEE TAP 47(8), 1999.
+// Element kernels index several parallel fixed-size arrays (basis values, curls, the
+// element matrix) by the same local basis index; iterator chains would obscure them.
+#![allow(clippy::needless_range_loop)]
 mod assemble;
 pub mod grid;
 mod linear;
