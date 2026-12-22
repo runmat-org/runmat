@@ -193,7 +193,19 @@ impl access::FilesystemAccess<'_> {
         run_id: &str,
     ) -> Result<Option<(PathBuf, Option<Digest>)>, AnalysisPublicationError> {
         match self.read_binding(run_id)? {
-            None | Some(RunBinding::Standalone) => Ok(Some((self.run_path(run_id)?, None))),
+            None | Some(RunBinding::Standalone) => {
+                let path = self.run_path(run_id)?;
+                // A file-only workspace snapshot omits empty directories. Only standalone
+                // records need this directory. Study records have their own validated
+                // runs directory under the committed publication.
+                if !self.owned_directory_exists(
+                    &self.root.join("runs"),
+                    "analysis artifact runs directory",
+                )? {
+                    return Ok(None);
+                }
+                Ok(Some((path, None)))
+            }
             Some(RunBinding::Study { publication }) => {
                 let Some(descriptor) = filesystem::descriptor(self, publication, LOOKUP_BYTES)?
                 else {

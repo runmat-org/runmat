@@ -119,8 +119,44 @@ pub fn analysis_generate_study_run_figures(
     run_id: &str,
     options: AnalysisFigureGenerationOptions,
 ) -> Result<Vec<AnalysisGeneratedFigure>, String> {
-    let current = storage::load_run_result(run_id)?
-        .ok_or_else(|| format!("FEA run_id '{run_id}' was not found"))?;
+    let Some(current) = storage::load_run_result(run_id)? else {
+        let step = storage::load_structural_frequency_result(run_id)?
+            .ok_or_else(|| format!("FEA run_id '{run_id}' was not found"))?;
+        let super::AnalysisStudyStepNumericalResultData::StructuralFrequency(result) =
+            step.numerical_result
+        else {
+            return Err("expected a structural frequency result".into());
+        };
+        // A sweep has no single representative field. Plot the entire schedule
+        // and leave individual phasors to the explicitly sampled field API.
+        let publication = &result.publication;
+        let frequencies = publication
+            .result()
+            .samples()
+            .iter()
+            .map(|sample| sample.plan_entry().frequency_hz())
+            .collect();
+        let residuals = publication
+            .receipt()
+            .samples()
+            .iter()
+            .map(|sample| sample.solver_relative_residual())
+            .collect();
+        return Ok(vec![line_figure(
+            AnalysisGeneratedFigureKind::Convergence,
+            "FEA frequency sweep residuals",
+            "Frequency (Hz)",
+            "Relative residual",
+            vec![(
+                "Solver".into(),
+                frequencies,
+                residuals,
+                Vec4::new(0.33, 0.66, 0.96, 1.0),
+            )],
+            Vec::new(),
+            false,
+        )]);
+    };
     let mut figures = generate_run_figures(&study.geometry, Some(&study.model), &current, options);
 
     if options.include_comparison {

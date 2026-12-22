@@ -2023,3 +2023,67 @@ fn sequence_result(
         states,
     })
 }
+
+#[test]
+fn fresh_cloud_project_resolves_first_local_attempt_after_commit() {
+    let _guard = analysis_test_guard();
+    let provider = Arc::new(runmat_filesystem::MemoryFsProvider::new());
+    let _mount = runmat_filesystem::replace_provider(provider.clone());
+    let root = PathBuf::from("/.artifacts");
+    let _config = scoped_fea_artifact_roots(&root);
+    storage::configure_artifact_store(storage::AnalysisArtifactStoreConfig::Filesystem {
+        root: root.clone(),
+    })
+    .unwrap();
+    assert!(
+        futures::executor::block_on(runmat_filesystem::FsProvider::metadata(
+            provider.as_ref(),
+            &root
+        ))
+        .is_err()
+    );
+
+    let mesh = ready_minimal_meshing_output();
+    let mut spec = sample_linear_static_study_spec();
+    spec.geometry.source.sha256 = digest_hex(mesh.artifact.geometry.source_digest);
+    let intent =
+        analysis_prepare_structural_study_intent_op(&spec, OperationContext::new(None, None))
+            .unwrap();
+    let executor = CanonicalStructuralExecutor {
+        calls: AtomicU64::new(0),
+    };
+    let result = executor
+        .execute(&only_workload(&intent), &mesh.artifact)
+        .unwrap();
+    let numerical = sequence_result(&intent, &mesh.artifact, result);
+    let completed = futures::executor::block_on(storage::with_artifact_access(true, |store| {
+        assert_eq!(store.filesystem_scope().unwrap().0, root);
+        analysis_complete_structural_study_intent_op(
+            intent,
+            mesh,
+            numerical,
+            AnalysisStudyCompletionIdentity::with_attempt("local", "a001").unwrap(),
+        )
+    }))
+    .unwrap()
+    .unwrap();
+    let id = &completed.data.steps[0].run_id;
+    let (definition, _) = split_attempt_run_id(id).unwrap();
+    assert_eq!(
+        storage::capture_artifact_store()
+            .unwrap()
+            .filesystem_scope()
+            .unwrap()
+            .0,
+        root
+    );
+    assert_eq!(storage::load_run_result(id).unwrap().unwrap().run_id, *id);
+    assert_eq!(
+        storage::load_run_result(definition)
+            .unwrap()
+            .unwrap()
+            .run_id,
+        *id
+    );
+    analysis_document_study_result("study.fea".into(), completed.data, vec![]).unwrap();
+}
