@@ -21,6 +21,8 @@
 //! stackup's laminate, copper and mask, and its placed components (each at the mass its part
 //! gives, else its package's default), in the board's 3D frame.
 
+pub mod script;
+
 use crate::configured::regenerate_configured;
 use crate::runtime::{regenerate_part_in, resolve_assembly_in, Files};
 use runmat_cad::assembly::model::DefinitionKind;
@@ -113,6 +115,7 @@ impl MassReport {
 /// A part's integrated bodies at unit density in its own frame, and its density.
 #[derive(Clone)]
 struct Integrated {
+    surface: script::Surface,
     unit: Mass,
     material: Option<String>,
     density: Result<(f64, DensitySource), String>,
@@ -154,7 +157,7 @@ fn output_bodies<'a>(
     document: &PartDocument,
     result: &'a RegenResult,
     kernel: &dyn crate::kernel::DesignKernel,
-) -> Vec<&'a runmat_cad::regen::kernel::BodyHandle> {
+) -> Vec<&'a runmat_cad::regen::engine::LiveBody> {
     let display = part_display(result, kernel, &TessellationOptions::default());
     let first = document.parts.first().map(|o| o.body.to_string());
     let single = (document.parts.len() < 2)
@@ -168,7 +171,6 @@ fn output_bodies<'a>(
         })
         .filter_map(|b| result.state.bodies.get(b.index as usize))
         .filter(|s| !s.topology.edges.iter().any(|e| e.laminar))
-        .map(|s| &s.handle)
         .collect()
 }
 
@@ -196,6 +198,8 @@ fn integrate(
     if bodies.is_empty() {
         return Err("it has no solid body".into());
     }
+    let surface = script::Surface::of(&bodies);
+    let bodies: Vec<_> = bodies.iter().map(|b| &b.handle).collect();
     let unit = match kernel.analyze(&AnalysisRequest::MassProperties { density: 1.0 }, &bodies) {
         Ok(AnalysisResult::MassProperties(m)) => Mass {
             volume: m.volume,
@@ -208,6 +212,7 @@ fn integrate(
     };
     let output = document.parts.first();
     Ok(Integrated {
+        surface,
         unit,
         material: output
             .and_then(|o| o.material.as_ref())
@@ -326,6 +331,16 @@ pub fn part_mass(
     let part =
         crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
             .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
+    part_report(path, text, files, configuration, &part).map(|(report, _)| report)
+}
+
+fn part_report(
+    path: &str,
+    text: &str,
+    files: &Files,
+    configuration: Option<&str>,
+    part: &crate::runtime::RegeneratedPart,
+) -> Result<(MassReport, script::Surface), String> {
     let mut with_self = files.clone();
     with_self.insert(path.to_owned(), text.to_owned());
     let integrated = integrate(
@@ -350,7 +365,7 @@ pub fn part_mass(
         integrated.unit.center,
     ));
     report.finish(&masses);
-    Ok(report)
+    Ok((report, integrated.surface))
 }
 
 /// The volume (m³) of every solid body the part makes, whichever output it belongs to: the
@@ -484,6 +499,14 @@ pub fn assembly_mass(
 ) -> Result<MassReport, String> {
     let resolution = resolve_assembly_in(path, text, files, configuration)
         .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
+    Ok(assembly_report(&resolution, files, |_, _| {}))
+}
+
+fn assembly_report(
+    resolution: &crate::runtime::AssemblyResolution,
+    files: &Files,
+    mut on_part: impl FnMut(usize, script::Surface),
+) -> MassReport {
     let resolved = &resolution.resolved;
     let mut integrated: BTreeMap<(String, String), Result<Integrated, String>> = BTreeMap::new();
     let mut report = MassReport::default();
@@ -554,6 +577,7 @@ pub fn assembly_mass(
         match &entry {
             Err(e) => report.problems.push(format!("{occurrence}: {e}")),
             Ok(part) => {
+                on_part(id, part.surface);
                 report.parts.push(share(
                     occurrence.clone(),
                     Some(format!("occurrence:{}", node.uuid)),
@@ -574,7 +598,7 @@ pub fn assembly_mass(
         }
     }
     report.finish(&placed_masses);
-    Ok(report)
+    report
 }
 
 /// `part` weighed in the material its occurrence `node` takes, when that is another
@@ -617,6 +641,7 @@ fn occurrence_material(
         )),
     };
     Some(Integrated {
+        surface: part.surface,
         unit: part.unit.clone(),
         material: node.material.as_ref().map(|m| m.as_str().to_owned()),
         density,

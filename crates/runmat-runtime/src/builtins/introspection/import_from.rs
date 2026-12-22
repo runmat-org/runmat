@@ -6,8 +6,8 @@
 //! project root, the outermost folder above it that holds a `runmat.toml`. Values arrive in SI
 //! units: numbers, text, and structs for materials and whole files.
 //!
-//! A part or an assembly imported whole also carries its mass properties (`mass`, `volume`,
-//! `cg`, `inertia`) when this process can regenerate it (native builds with the OCCT kernel).
+//! A part or an assembly imported whole also carries geometry and mass properties
+//! when this process can regenerate it (native builds with the OCCT kernel).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,7 +15,7 @@ use std::path::Path;
 
 use runmat_cad::m_import::{self, MValue};
 use runmat_language::shared::resolve::ModuleFiles;
-use runmat_value::{Tensor, UnboundedStructValueBuilder, Value};
+use runmat_value::{StructArray, StructValue, Tensor, UnboundedStructValueBuilder, Value};
 
 const ERROR_ID: &str = "RunMat:import:NotResolved";
 
@@ -130,13 +130,20 @@ pub async fn import_from_builtin(
     let importer = importer();
     if names.is_empty() {
         let (whole, read) = with_files(|files| m_import::namespace(files, &importer, from)).await;
-        let mut whole = whole.map_err(import_error)?;
-        if let Some(MValue::Text(path)) = whole.field("path").cloned() {
-            if let MValue::Record(fields) = &mut whole {
-                fields.extend(mass_fields(&path, &read).await);
+        let whole = whole.map_err(import_error)?;
+        let Some(MValue::Text(path)) = whole.field("path") else {
+            return Ok(to_value(&whole));
+        };
+        let Value::Struct(value) = to_value(&whole) else {
+            return Err(import_error("expected a design namespace"));
+        };
+        let mut record = UnboundedStructValueBuilder::from_structure(value);
+        if !path.ends_with(".module") {
+            if let Some(Some(text)) = read.get(path) {
+                add_geometry(&mut record, path, text).await?;
             }
         }
-        return Ok(to_value(&whole));
+        return Ok(Value::Struct(record.finish()));
     }
     let (values, _) = with_files(|files| {
         names
@@ -153,37 +160,69 @@ pub async fn import_from_builtin(
     Ok(Value::output_list(out))
 }
 
-/// `mass` (kg), `volume` (m³), `cg` (1×3, m) and `inertia` (3×3 about `cg`, kg·m²) of a part or
-/// assembly, when this process can regenerate it. A module, or a build without a kernel, adds
-/// nothing; a design that fails to regenerate adds nothing either, and its inputs and materials
-/// still read.
-async fn mass_fields(path: &str, read: &BTreeMap<String, Option<String>>) -> Vec<(String, MValue)> {
-    let Some(Some(text)) = read.get(path) else {
-        return Vec::new();
-    };
-    if path.ends_with(".module") {
-        return Vec::new();
+fn matrix<const R: usize, const C: usize>(rows: [[f64; C]; R]) -> Value {
+    let data = (0..C).flat_map(|c| rows.map(|row| row[c])).collect();
+    to_value(&MValue::Matrix(R, C, data))
+}
+
+fn transform(t: &runmat_cad::regen::kernel::Transform) -> Value {
+    let mut rows = [[0.0; 4]; 4];
+    for (i, row) in rows.iter_mut().take(3).enumerate() {
+        row[..3].copy_from_slice(&t.rotation[i]);
+        row[3] = t.translation[i];
     }
-    let Ok(report) =
-        crate::geometry::design_source::design_mass_async(Path::new(path), text.clone()).await
-    else {
-        return Vec::new();
-    };
-    let mut out = vec![("volume".to_string(), MValue::Number(report.volume))];
-    if let Some(total) = report.total {
-        out.push(("mass".to_string(), MValue::Number(total.mass)));
-        out.push((
-            "cg".to_string(),
-            MValue::Matrix(1, 3, total.center.to_vec()),
-        ));
-        // Column-major.
-        let column_major: Vec<f64> = (0..3)
-            .flat_map(|c| (0..3).map(move |r| (r, c)))
-            .map(|(r, c)| total.inertia[r][c])
-            .collect();
-        out.push(("inertia".to_string(), MValue::Matrix(3, 3, column_major)));
+    rows[3][3] = 1.0;
+    matrix(rows)
+}
+
+async fn add_geometry(
+    record: &mut UnboundedStructValueBuilder,
+    path: &str,
+    text: &str,
+) -> crate::BuiltinResult<()> {
+    let snapshot = crate::geometry::design_source::script_geometry(Path::new(path), text).await;
+    record.insert("units", Value::string("SI".to_owned()));
+    record.insert("available", Value::Bool(snapshot.is_some()));
+    let report = snapshot.unwrap_or_default();
+    record.insert("ok", Value::Bool(report.ok));
+    record.insert("diagnostic_count", Value::Num(report.diagnostic_count as f64));
+    if !report.ok {
+        return Ok(());
     }
-    out
+    if let Some(area) = report.area {
+        record.insert("area", Value::Num(area));
+    }
+    if let Some(b) = report.bbox {
+        record.insert("bbox", matrix([b.min, b.max]));
+    }
+    if path.ends_with(".assembly") {
+        let count = report.occurrences.len();
+        let rows = report.occurrences.into_iter().map(|o| {
+            let b = o.bbox;
+            StructValue::from_fields_unbounded([
+                ("name".into(), Value::string(o.name)),
+                ("path".into(), Value::string(o.path)),
+                ("file".into(), Value::string(o.file)),
+                ("local".into(), transform(&o.local)),
+                ("world".into(), transform(&o.world)),
+                ("bbox".into(), if b.is_empty() { Value::Tensor(Tensor::zeros2(0, 0)) } else { matrix([b.min, b.max]) }),
+            ])
+        }).collect();
+        let occurrences = StructArray::new(rows, vec![count, 1]).map_err(import_error)?;
+        record.insert("occurrences", Value::StructArray(occurrences));
+    } else {
+        let areas = StructValue::from_fields_unbounded(report.region_areas.into_iter().map(|(name, area)| (name, Value::Num(area))));
+        record.insert("region_areas", Value::Struct(areas));
+    }
+    if let Some(mass) = report.mass {
+        record.insert("volume", Value::Num(mass.volume));
+        if let Some(total) = mass.total {
+            record.insert("mass", Value::Num(total.mass));
+            record.insert("cg", matrix([total.center]));
+            record.insert("inertia", matrix(total.inertia));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

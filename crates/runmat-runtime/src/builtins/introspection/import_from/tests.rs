@@ -48,3 +48,89 @@ fn named_and_whole_file_imports_read_values_in_si_units() {
     .unwrap_err();
     assert!(err.message().contains("no file"), "{}", err.message());
 }
+
+fn import(dir: &Path, file: &str) -> StructValue {
+    let path = dir.join(file).to_string_lossy().replace('\\', "/");
+    let Value::Struct(s) = call(vec![Value::string(path)]).unwrap() else {
+        panic!("expected an import struct");
+    };
+    s
+}
+
+#[test]
+fn unavailable_or_failed_geometry_keeps_inputs_readable() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "broken.part", "part broken {\n    input width : length = 3 mm\n    feature bad = extrude(profile = sketch.missing, distance = 1 mm)\n}\n");
+    let broken = import(dir.path(), "broken.part");
+    let Some(Value::Struct(inputs)) = broken.fields.get("inputs") else { panic!() };
+    assert_eq!(inputs.fields.get("width"), Some(&Value::Num(0.003)));
+    assert_eq!(broken.fields.get("ok"), Some(&Value::Bool(false)));
+    let native = cfg!(all(not(target_arch = "wasm32"), feature = "occt-native"));
+    assert_eq!(broken.fields.get("available"), Some(&Value::Bool(native)));
+    assert!(matches!(broken.fields.get("diagnostic_count"), Some(Value::Num(n)) if (*n > 0.0) == native));
+    assert!(broken.fields.get("area").is_none());
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
+#[test]
+fn geometry_at_defaults_reports_regions_and_nested_placements_in_si() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    write(dir, "puck.part", r#"part puck {
+    sketch s on origin.xy {
+        c = circle(center = [0 mm, 0 mm], radius = 7 mm)
+    }
+    feature puck = extrude(profile = sketch.s, distance = 5 mm)
+    region top : face = { select = [feature.puck.face.end], expect = exactly_one }
+    output puck = { body = feature.puck.body }
+}
+"#);
+    write(dir, "tray.assembly", r#"import { puck } from "./puck.part"
+assembly tray {
+    instance disc : puck = {
+        placement = offset(translation = [0 mm, 25 mm, 0 mm])
+    }
+}
+"#);
+    write(dir, "rack.assembly", r#"import { tray } from "./tray.assembly"
+assembly rack {
+    instance shelf : tray = {
+        placement = offset(translation = [100 mm, 0 mm, 0 mm])
+    }
+}
+"#);
+    let puck = import(dir, "puck.part");
+    assert_eq!(puck.fields.get("ok"), Some(&Value::Bool(true)));
+    assert_eq!(puck.fields.get("units"), Some(&Value::string("SI".to_owned())));
+    assert!(puck.fields.get("mass").is_none());
+    let Some(Value::Struct(areas)) = puck.fields.get("region_areas") else { panic!() };
+    let close = |value: Option<&Value>, expected: f64| {
+        assert!(matches!(value, Some(Value::Num(x)) if (x - expected).abs() < 1e-9), "{value:?} vs {expected}");
+    };
+    let top = std::f64::consts::PI * 0.007_f64.powi(2);
+    let area = 2.0 * std::f64::consts::PI * 0.007 * 0.012;
+    close(areas.fields.get("top"), top);
+    close(puck.fields.get("area"), area);
+    close(puck.fields.get("volume"), top * 0.005);
+    let rack = import(dir, "rack.assembly");
+    assert_eq!(rack.fields.get("ok"), Some(&Value::Bool(true)), "{rack:?}");
+    close(rack.fields.get("area"), area);
+    let Some(Value::StructArray(rows)) = rack.fields.get("occurrences") else { panic!() };
+    assert_eq!(rows.shape(), &[2, 1]);
+    let row = rows.get_linear(1).unwrap();
+    assert_eq!(row.fields.get("name"), Some(&Value::string("disc".to_owned())));
+    assert_eq!(row.fields.get("path"), Some(&Value::string("shelf/disc".to_owned())));
+    assert!(text_argument(row.fields.get("file").unwrap()).unwrap().ends_with("/puck.part"));
+    for (field, x) in [("local", 0.0), ("world", 0.1)] {
+        let Some(Value::Tensor(t)) = row.fields.get(field) else { panic!() };
+        assert_eq!(t.shape(), &[4, 4]);
+        assert_eq!(t.as_f64_slice().unwrap(), &[1.,0.,0.,0., 0.,1.,0.,0., 0.,0.,1.,0., x,0.025,0.,1.]);
+    }
+    let Some(Value::Tensor(b)) = row.fields.get("bbox") else { panic!() };
+    assert_eq!(b.shape(), &[2, 3]);
+    for (actual, expected) in b.as_f64_slice().unwrap().iter().zip([0.093, 0.107, 0.018, 0.032, 0., 0.005]) {
+        assert!((actual - expected).abs() < 1e-6, "{b:?}");
+    }
+    assert_eq!(rows.get_linear(0).unwrap().fields.get("bbox"), row.fields.get("bbox"));
+    assert_eq!(rack.fields.get("bbox"), row.fields.get("bbox"));
+}
