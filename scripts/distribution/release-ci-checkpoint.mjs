@@ -4,11 +4,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// 0.7.6: the full CI run dispatched on main at the release commit. A dispatched run
+// 0.7.7: the full CI run dispatched on main at the release commit. A dispatched run
 // skips the push-only cross builds and runtime-artifacts-ready; the Release workflow
 // builds the four native products itself.
-export const BASELINE = "6d3253eafc06d85afd5196bc187a615112196d29";
-export const CI_RUN = 50662397386;
+export const BASELINE = "36fef85aa8983ac060cf1bd85507630afac2c270";
+export const CI_RUN = 50908491526;
 const REPOSITORY = "runmat-org/runmat";
 const COHORTS = ["authored-cli-physics", "driver-recovery-physics", "circuit-large-board-performance", "cad-airliner-drawing-memory"];
 const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-design-tools/Cargo.toml"]);
