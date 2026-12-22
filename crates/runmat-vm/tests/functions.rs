@@ -3754,7 +3754,9 @@ fn statement_method_calls_run_at_nargout_zero() {
                     obj.N = obj.N + 1;
                 end
                 function n = current(obj)
-                    n = obj.N * obj.Factor;
+                    field = 'Factor';
+                    assert(isequal(obj.Factor, obj.(field)));
+                    n = times(obj.N, obj.Factor);
                 end
                 function f = maker(obj)
                     f = @(src, evt) bump(obj);

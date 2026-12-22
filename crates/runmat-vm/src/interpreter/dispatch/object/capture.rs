@@ -77,7 +77,6 @@ pub(super) async fn capture_member_sequence(request: Request<'_>) -> Result<bool
         ..
     } = request;
     use crate::bytecode::Instr;
-    use runmat_runtime::call::arguments::MaterializedExpansionSource as Source;
     use runmat_runtime::execution::RootedValueLease;
     let runtime = context.runtime;
     sequence_register.validate_capture_context(runtime)?;
@@ -91,10 +90,16 @@ pub(super) async fn capture_member_sequence(request: Request<'_>) -> Result<bool
                 &[std::slice::from_ref(&base)],
                 runtime,
             )?;
-            let member = runmat_runtime::call::argument_text::copy_str(&member.0, Some(runtime))?;
-            let values = runmat_runtime::call::arguments::materialize_expansion(
+            let access = super::frame_access(context.bytecode, runtime)?;
+            let caller = (!context.current_function_name.is_empty())
+                .then_some(context.current_function_name);
+            let values = runmat_runtime::object::resolve::read_dotted_sequence_with_access(
                 runtime,
-                Source::Member { base, member },
+                base,
+                member.0.clone(),
+                caller,
+                &access,
+                1,
             )
             .await?;
             sequence_register.capture_rooted(*sequence_slot, stack, values)?;
@@ -116,7 +121,6 @@ pub(super) async fn capture_member_dynamic_sequence(
         ..
     } = request;
     use crate::bytecode::Instr;
-    use runmat_runtime::call::arguments::MaterializedExpansionSource as Source;
     use runmat_runtime::execution::RootedValueLease;
     let runtime = context.runtime;
     sequence_register.validate_capture_context(runtime)?;
@@ -128,9 +132,17 @@ pub(super) async fn capture_member_dynamic_sequence(
                 &[std::slice::from_ref(&base), std::slice::from_ref(&member)],
                 runtime,
             )?;
-            let values = runmat_runtime::call::arguments::materialize_expansion(
-                runtime,
-                Source::DynamicMember { base, member },
+            let access = super::frame_access(context.bytecode, runtime)?;
+            let caller = (!context.current_function_name.is_empty())
+                .then_some(context.current_function_name);
+            let member = runmat_runtime::call::argument_text::convert(&member, Some(runtime))?;
+            let values = runmat_runtime::object::resolve::read_member_sequence_text_with_access(
+                Some(runtime),
+                base,
+                member,
+                false,
+                caller,
+                &access,
             )
             .await?;
             sequence_register.capture_rooted(*sequence_slot, stack, values)?;
