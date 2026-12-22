@@ -732,6 +732,20 @@ impl ForeignAdapter for NativeFfiAdapter {
                 let _call_roots =
                     crate::execution::RootedValueLease::for_values(call.arguments.iter())
                         .map_err(|error| error.into_runtime_error())?;
+                // Numeric handles are local to one host. Reject a foreign
+                // lease before beginning an invocation so an input error
+                // cannot leave the transport awaiting a reply.
+                for argument in call.arguments.iter() {
+                    if let Value::Foreign(reference) = argument {
+                        if reference.host_identity != host_identity {
+                            return Err(foreign_error(
+                                ForeignErrorKind::StaleHandle,
+                                "native pointer belongs to another host",
+                            ));
+                        }
+                        handles.resolve(reference, ForeignCapability::Read)?;
+                    }
+                }
                 let mut owner = IsolatedClientRetirementGuard {
                     slot: Rc::clone(&client_slot),
                     client: client_slot.borrow_mut().take(),

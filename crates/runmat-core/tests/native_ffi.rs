@@ -208,3 +208,50 @@ fn prepared_interface_is_installed_and_admitted_before_session_execution() {
     assert!(result.error.is_none(), "{:?}", result.error);
     assert_eq!(result.value, Some(Value::Int(IntValue::I32(42))));
 }
+
+#[test]
+fn retained_methods_share_native_pointers_only_within_the_issuing_class() {
+    let temporary = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temporary.path().join("PointerBox.m"),
+        r#"classdef PointerBox < handle
+properties (Access=private)
+    ptr
+end
+methods
+    function obj=PointerBox()
+        obj.ptr=libpointer('int32Ptr',int32(42));
+    end
+    function value=read(obj)
+        value=obj.ptr.Value;
+    end
+    function value=probe(obj,p)
+        value=p.Value;
+    end
+end
+end
+"#,
+    )
+    .unwrap();
+    let directory = temporary.path().to_string_lossy().replace('\'', "''");
+    let source = format!(
+        r#"
+        addpath('{directory}');
+        local=libpointer('int32Ptr',int32(17));
+        box=PointerBox();
+        assert(isequal(box.read(),int32(42)));
+        identifier='';
+        try
+            box.probe(local);
+        catch err
+            identifier=err.identifier;
+        end
+        assert(strcmp(identifier,'RunMat:Foreign:StaleHandle'));
+        assert(isequal(box.read(),int32(42)));
+        assert(isequal(local.Value,int32(17)));
+    "#
+    );
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    let result = runmat_core::execute_text_request_for_testing(&mut session, &source).unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+}
