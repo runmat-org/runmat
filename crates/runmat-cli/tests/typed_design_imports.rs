@@ -15,7 +15,11 @@ fn run(root: &Path, source: &str, solve: bool) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_runmat"));
     local_offline::configure(&mut cmd, root);
     cmd.current_dir(root).args(["run", "point.m"]);
-    let _server = if solve {Some(fea_admission::AdmissionServer::configure(&mut cmd, root))}else{fea_admission::AdmissionServer::for_command(&mut cmd, root)};
+    let _server = if solve {
+        Some(fea_admission::AdmissionServer::configure(&mut cmd, root))
+    } else {
+        fea_admission::AdmissionServer::for_command(&mut cmd, root)
+    };
     let result = cmd.output().unwrap();
     assert!(
         result.status.success(),
@@ -39,7 +43,11 @@ fn sample(header: &str) -> &'static str {
 fn script_sweeps_disc_and_moves_an_instance() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    for kind in ["part file=disc.part", "assembly file=rack.assembly", "circuit file=sensor.circuit"] {
+    for kind in [
+        "part file=disc.part",
+        "assembly file=rack.assembly",
+        "circuit file=sensor.circuit",
+    ] {
         fs::write(root.join(kind.split_once('=').unwrap().1), sample(kind)).unwrap();
     }
     let script = r#"import { disc } from "./disc.part"
@@ -68,14 +76,22 @@ fn study_run_publishes_the_assessed_output_and_field() {
     let root = dir.path();
     fs::create_dir(root.join("geometry")).unwrap();
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
-    for file in ["cantilever-static.fea", "cantilever-static.materials.module", "geometry/cantilever.step"] {
+    for file in [
+        "cantilever-static.fea",
+        "cantilever-static.materials.module",
+        "geometry/cantilever.step",
+    ] {
         fs::copy(examples.join(file), root.join(file)).unwrap();
     }
-    run(root, r#"import { cantilever_static as beam } from "./cantilever-static.fea"
+    run(
+        root,
+        r#"import { cantilever_static as beam } from "./cantilever-static.fea"
 r = design_run(beam);
 assert(r.outputs.tip_deflection.value.si > 0);
 assert(~isempty(r.checks.deflection_limit.status));
 u = fea.field(fea.results(r.results), fea.StructuralField.displacement());
 assert(~isempty(u.values));
-"#, true);
+"#,
+        true,
+    );
 }
