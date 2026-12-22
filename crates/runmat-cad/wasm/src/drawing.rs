@@ -673,9 +673,8 @@ pub fn compile_json_in(
                     .find(|v| v.name == name)
                     .and_then(|v| Some((v.exploded.as_ref()?, &v.model)))
                     .and_then(|(e, m)| Some((e, models.exploded.get(m.file.as_str())?.get(e)?)));
-                let posed = pose.and_then(|(_, moved)| {
-                    with_transforms(shown.as_ref().unwrap_or(full), moved)
-                });
+                let posed = pose
+                    .and_then(|(_, moved)| with_transforms(shown.as_ref().unwrap_or(full), moved));
                 let display = posed.as_ref().or(shown.as_ref()).unwrap_or(full);
                 let kind = &view["kind"];
                 let parent = kind["from"].as_str().unwrap_or("");

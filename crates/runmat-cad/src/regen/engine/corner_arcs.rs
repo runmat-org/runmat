@@ -59,10 +59,7 @@ fn ends(sketch: &Sketch, solved: &SolvedSketch) -> Vec<End> {
                 let Some(c) = solved.point(id, PointRole::Center) else {
                     continue;
                 };
-                (
-                    ccw_tangent(c, s),
-                    ccw_tangent(c, t).map(|d| [-d[0], -d[1]]),
-                )
+                (ccw_tangent(c, s), ccw_tangent(c, t).map(|d| [-d[0], -d[1]]))
             }
             _ => continue,
         };

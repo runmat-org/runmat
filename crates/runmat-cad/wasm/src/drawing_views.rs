@@ -462,15 +462,30 @@ drawing bracket {
         let edit = |text: &str, state: &str| {
             let values: Map<String, Value> =
                 serde_json::from_value(serde_json::json!({ "exploded": state })).unwrap();
-            view_edit("/p/rig.drawing", text, &files, "drawing.edit-view", &values, &sel)
-                .unwrap()
+            view_edit(
+                "/p/rig.drawing",
+                text,
+                &files,
+                "drawing.edit-view",
+                &values,
+                &sel,
+            )
+            .unwrap()
         };
         let (change, summary) = edit(text, "service").unwrap();
-        assert!(change.source.contains("exploded = service"), "{}", change.source);
+        assert!(
+            change.source.contains("exploded = service"),
+            "{}",
+            change.source
+        );
         assert_eq!(summary, "Edited iso: exploded view");
         // Left empty, the view keeps its state; `assembled` shows it assembled again.
         let (same, summary) = edit(&change.source, "").unwrap();
-        assert!(same.source.contains("exploded = service"), "{}", same.source);
+        assert!(
+            same.source.contains("exploded = service"),
+            "{}",
+            same.source
+        );
         assert_eq!(summary, "iso is unchanged");
         let (back, _) = edit(&change.source, "assembled").unwrap();
         assert!(!back.source.contains("exploded"), "{}", back.source);
@@ -478,7 +493,10 @@ drawing bracket {
         let Err(EditFailure::Model(message)) = edit(text, "overhaul") else {
             panic!("an undeclared state is refused")
         };
-        assert!(message.contains("no exploded view `overhaul` (it declares service)"), "{message}");
+        assert!(
+            message.contains("no exploded view `overhaul` (it declares service)"),
+            "{message}"
+        );
     }
 
     /// The bracket's front view, the top view projected from it, a section through the front,
