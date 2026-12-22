@@ -307,7 +307,7 @@ feature trim = surface.cut_with_surface(body = feature.body.body, surface = feat
 
 ## Fluid volumes
 
-**Preview:** `fluid_volume` is a preview feature in 0.7.5. Steady flow studies on large assemblies land in a following 0.7.x release.
+**Preview:** `fluid_volume` remains a preview feature in 0.7.7. Steady flow studies on large assemblies land in a following 0.7.x release.
 
 `fluid_volume` makes the space that solids enclose into a solid body, for an internal-flow or conjugate heat transfer study. Close each opening of the passage with a cap, a `surface.planar` or `surface.fill` body whose boundary lies on the walls around the opening. The feature splits the solids' faces and the caps into closed cells and keeps the cell that lies outside every solid and inside the caps. The solids stay as they are and the caps are used up.
 
