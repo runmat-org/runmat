@@ -98,6 +98,16 @@ pub(super) fn lower(
         None => vec![model],
     };
     let mut sequence = lower::lower_study(declaration, &model_closure, diagnostics)?;
+    if let Some((model, expression)) = bound_model {
+        require_model_domains(
+            declaration,
+            expression.span,
+            model,
+            &model_closure,
+            &sequence.steps,
+            diagnostics,
+        );
+    }
     let cross_section = match &geometry_definition.source {
         runmat_geometry_core::GeometryDefinitionSource::CrossSection(section) => Some(section),
         _ => None,
@@ -253,6 +263,43 @@ fn require_sections_for_structural_domains(
                 diagnostics,
             );
         }
+    }
+}
+
+/// A domain block such as `thermal { reference_temperature = … }` has no default. A step that
+/// reads one fails here, with the block named, when no model in the include closure declares it.
+fn require_model_domains(
+    declaration: &CheckedFeaDeclaration,
+    span: runmat_types::Span,
+    model: &AuthoredModel,
+    closure: &[&AuthoredModel],
+    steps: &[runmat_analysis_core::ProcedureStep],
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) {
+    let mut reported = Vec::new();
+    for step in steps {
+        let Some(block) = runmat_analysis_core::required_model_domain(step.family) else {
+            continue;
+        };
+        if reported.contains(&block)
+            || closure
+                .iter()
+                .any(|candidate| block.is_declared_by_authored(candidate))
+        {
+            continue;
+        }
+        reported.push(block);
+        lower::error(
+            declaration,
+            span,
+            format!(
+                "model `{}` declares no `{}` block, which analysis `{}` reads; add the block to the model",
+                model.model_id,
+                block.authored_form(),
+                step.step_id.as_str()
+            ),
+            diagnostics,
+        );
     }
 }
 

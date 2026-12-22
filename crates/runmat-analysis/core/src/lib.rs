@@ -36,6 +36,7 @@ pub mod problem {
 }
 mod execution_policy;
 pub mod field;
+mod model_domains;
 pub mod study;
 pub mod validate;
 mod validate_accuracy;
@@ -90,6 +91,7 @@ pub use field::{
     AnalysisField, AnalysisFieldLayout, AnalysisFieldValues, DeviceFieldRef, FieldOrdinal,
     FieldStatistic,
 };
+pub use model_domains::{missing_model_domain_detail, required_model_domain, ModelDomainBlock};
 pub use problem::acoustic_impedance::AcousticImpedanceLaw;
 pub use problem::authored_constraints::{
     authored_motion_acceleration_is_compatible, materialized_motion_acceleration_is_compatible,

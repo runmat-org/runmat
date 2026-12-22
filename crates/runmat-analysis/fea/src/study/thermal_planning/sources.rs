@@ -38,8 +38,12 @@ pub(super) fn validate(
         .iter()
         .find(|step| step.step_id == workload.step_id)
         .ok_or_else(|| invalid("selected thermal step is missing"))?;
-    if model.thermal.is_none()
-        || (!mixed_context && (model.structural.is_some() || model.thermo_mechanical.is_some()))
+    if model.thermal.is_none() {
+        return Err(invalid(runmat_analysis_core::missing_model_domain_detail(
+            runmat_analysis_core::ModelDomainBlock::Thermal,
+        )));
+    }
+    if (!mixed_context && (model.structural.is_some() || model.thermo_mechanical.is_some()))
         || model.electro_thermal.is_some()
         || model.electromagnetic.is_some()
         || model.cfd.is_some()

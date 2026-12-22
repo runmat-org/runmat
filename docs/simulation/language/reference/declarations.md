@@ -177,6 +177,7 @@ model mounting(region body : region<solid>, region base : region<face>) {
 | `input` | `input <name> : <type>` | A model input bound by the study. |
 | `include` | `include model.<other>` | Adds another model's declarations. Binding the included model's own inputs by name, `include model.<other>(<name> = <value>, …)` [not yet in the current release](pending:language.include.parameterized). |
 | `assign` | `assign material.<m> to <region>` | Gives a region its material. Every meshed solid needs exactly one. |
+| `thermal` | `thermal { reference_temperature = <temperature> }` | The starting temperature of every node that no initial condition or prescribed temperature sets. A thermal analysis reads it, so the model or a model it includes must declare it; a thermal study without it is a check error that names the block. |
 | sections and layups | `section`, `layup`, `orientation` | Beam and shell sections, composite layups and material orientations. See [models](../../models.md). |
 | `constraint <name> { <kind> { … } }` | constraint | Supports, prescribed values, symmetry, periodic pairs and equations. See [constraints](../../constraints/index.md). |
 | `load <name> { … }` | load | Forces, pressures, tractions, body loads, heat loads, currents and acoustic or flow sources. See [loads](../../loads/index.md). |

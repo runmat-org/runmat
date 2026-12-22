@@ -21,6 +21,7 @@ pub(crate) fn validate_sequence(
     let sequence = &model.sequence;
     let validated_graph = validate_contract_graph(sequence)?;
     for procedure_step in &sequence.steps {
+        crate::model_domains::validate_step_domains(model, procedure_step)?;
         activation::validate_objects(model, procedure_step)?;
         crate::validate_outputs::validate_outputs(model, procedure_step)?;
         state::validate_initial_inputs(procedure_step, model)?;
