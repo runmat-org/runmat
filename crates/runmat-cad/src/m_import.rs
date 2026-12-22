@@ -29,9 +29,14 @@ use runmat_language::shared::{read_module, SharedDecl, SharedKind, SharedValue};
 use runmat_language::Dialect;
 use std::collections::BTreeMap;
 
+mod design;
+pub use design::{quantity,run};
+
 /// A value `.m` code receives.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MValue {
+    Object(&'static str, Vec<(String,MValue)>),
+    Pending(&'static str),
     Number(f64),
     /// `rows × cols`, column-major (a part's center of gravity and inertia).
     Matrix(usize, usize, Vec<f64>),
@@ -40,10 +45,13 @@ pub enum MValue {
 }
 
 impl MValue {
+    fn push(&mut self,name:&str,value:MValue){
+        if let Self::Object(_,fields)|Self::Record(fields)=self{fields.push((name.into(),value))}
+    }
     /// The field `name` of a record.
     pub fn field(&self, name: &str) -> Option<&MValue> {
         match self {
-            MValue::Record(fields) => fields.iter().find(|(k, _)| k == name).map(|(_, v)| v),
+            MValue::Object(_,fields)|MValue::Record(fields) => fields.iter().find(|(k, _)| k == name).map(|(_, v)| v),
             _ => None,
         }
     }
@@ -145,7 +153,7 @@ pub fn exports(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<Ve
     let path = target(files, importer, from)?;
     match Dialect::for_path(&path) {
         Some(Dialect::Module) => Ok(module_exports(files, importer, from, &path)),
-        _ => Ok(design_exports(files, &path)),
+        _ => design::mechanical(files,&path,&files.text(&path).ok_or_else(||format!("missing {path}"))?),
     }
 }
 
@@ -163,17 +171,7 @@ pub fn namespace(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<
         );
         return Ok(MValue::Record(fields));
     }
-    let group = |kind: &str| {
-        MValue::Record(
-            all.iter()
-                .filter(|e| e.kind == kind)
-                .filter_map(|e| e.value.clone().ok().map(|v| (e.name.clone(), v)))
-                .collect(),
-        )
-    };
-    fields.push(("inputs".to_string(), group("input")));
-    fields.push(("materials".to_string(), group("material")));
-    Ok(MValue::Record(fields))
+    all.into_iter().last().ok_or_else(||format!("missing design in {path}"))?.value
 }
 
 /// `import { name } from "…"`: the value of one name.
@@ -343,84 +341,6 @@ pub fn material_record(m: &Material) -> MValue {
     MValue::Record(fields)
 }
 
-/// A part's or an assembly's interface: its public inputs at their defaults and the materials
-/// it imports.
-fn design_exports(files: &dyn ModuleFiles, path: &str) -> Vec<Export> {
-    let Some(text) = files.text(path) else {
-        return Vec::new();
-    };
-    let (inputs, lets) = match Dialect::for_path(path) {
-        Some(Dialect::Assembly) => {
-            let parsed = crate::syntax::parse_assembly(path, &text);
-            match parsed.document {
-                Some(d) => (d.inputs, d.lets),
-                None => return Vec::new(),
-            }
-        }
-        _ => {
-            let parsed = crate::syntax::parse_part(path, &text);
-            match parsed.document {
-                Some(d) => (d.inputs, d.lets),
-                None => return Vec::new(),
-            }
-        }
-    };
-    let env = evaluator().evaluate_env(&inputs, &lets, &BTreeMap::new());
-    let mut out = Vec::new();
-    for input in inputs.iter().filter(|i| !i.private) {
-        let name = input.name.as_str().to_string();
-        let value = match env.inputs.get(&input.name) {
-            Some(q) => Ok(MValue::Number(q.si)),
-            None => Err(env
-                .failed
-                .get(&name)
-                .map(|e| format!("input `{name}` of `{path}`: {e}"))
-                .unwrap_or_else(|| format!("input `{name}` of `{path}` has no value"))),
-        };
-        out.push(Export {
-            at: declared_at(&text, "input", &name),
-            name,
-            kind: "input".to_string(),
-            doc: None,
-            file: path.to_string(),
-            value,
-        });
-    }
-    let dialect = Dialect::for_path(path).unwrap_or(Dialect::Part);
-    let syntax = runmat_language::parse_source(dialect, text);
-    let imports: Vec<UseItem> = syntax
-        .file()
-        .items()
-        .into_iter()
-        .filter_map(|i| match i {
-            runmat_language::ast::Item::Import(import) => {
-                Some(runmat_language::document::import_items(&import))
-            }
-            _ => None,
-        })
-        .flatten()
-        .collect();
-    let (materials, _) = resolve::imported_materials(files, path, &imports);
-    for (name, m) in materials {
-        if name.contains('.') {
-            continue;
-        }
-        let at = files
-            .text(&m.file)
-            .and_then(|t| read_module(&t).declaration(&m.name).map(|d| d.name_span))
-            .map(|span| (span.start, span.end));
-        out.push(Export {
-            doc: m.doc.clone(),
-            file: m.file.clone(),
-            at,
-            value: Ok(material_record(&m)),
-            name,
-            kind: "material".to_string(),
-        });
-    }
-    out
-}
-
 /// The byte range of `name` in the first `<word> name` of `text` (`input length`).
 fn declared_at(text: &str, word: &str, name: &str) -> Option<(usize, usize)> {
     let mut from = 0;
@@ -491,14 +411,14 @@ mod tests {
         let f = files();
         let arm = namespace(&f, "run.m", "mech/arm.part").unwrap();
         let inputs = arm.field("inputs").unwrap();
-        let length = match inputs.field("length") {
+        let length = match inputs.field("length").unwrap().field("si") {
             Some(MValue::Number(v)) => *v,
             other => panic!("{other:?}"),
         };
         assert!((length - 0.0882).abs() < 1e-12);
         assert!(inputs.field("hidden").is_none());
         let oak = arm.field("materials").unwrap().field("oak").unwrap();
-        assert_eq!(oak.field("mass_density"), Some(&MValue::Number(700.0)));
+        assert_eq!(oak.field("mass_density").unwrap().field("si"), Some(&MValue::Number(700.0)));
     }
 
     #[test]

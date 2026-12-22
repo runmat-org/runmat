@@ -41,6 +41,7 @@ pub struct Occurrence {
 pub struct Geometry {
     pub ok: bool,
     pub diagnostic_count: usize,
+    pub diagnostics: Vec<String>,
     pub mass: Option<MassReport>,
     pub area: Option<f64>,
     pub bbox: Option<Aabb>,
@@ -53,6 +54,7 @@ impl Geometry {
         Self {
             ok: diagnostics.iter().all(|d| d.severity != "error"),
             diagnostic_count: diagnostics.len(),
+            diagnostics:diagnostics.iter().map(|d|format!("{}: {}",d.path,d.message)).collect(),
             ..Self::default()
         }
     }
@@ -67,8 +69,8 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
         Ok(part) => part,
         Err(d) => {
             return Geometry {
-                diagnostic_count: d.len(),
-                ..Geometry::default()
+                ok:false,
+                ..Geometry::status(&d)
             }
         }
     };
@@ -76,11 +78,12 @@ pub fn geometry(path: &str, text: &str, files: &Files) -> Geometry {
     if !out.ok {
         return out;
     }
-    if let Ok((mass, surface)) = part_report(path, text, files, None, &part) {
+    match part_report(path, text, files, None, &part) { Ok((mass, surface))=>{
         out.mass = Some(mass);
         out.area = Some(surface.area);
         out.bbox = Some(surface.bbox);
     }
+Err(e)=>{out.diagnostics.push(e);out.diagnostic_count+=1;out.ok=false;return out;} }
     // Face membership comes from the resolved regions, area from exact kernel topology.
     for body in &part.display.bodies {
         let topology = &part.result.state.bodies[body.index as usize].topology;
@@ -108,8 +111,8 @@ fn assembly(path: &str, text: &str, files: &Files) -> Geometry {
         Ok(r) => r,
         Err(d) => {
             return Geometry {
-                diagnostic_count: d.len(),
-                ..Geometry::default()
+                ok:false,
+                ..Geometry::status(&d)
             }
         }
     };
