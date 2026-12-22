@@ -179,10 +179,12 @@ fn group_export(exports: &[Export], rest: &[String]) -> Option<Export> {
 }
 
 fn after_index(tokens: &[runmat_lexer::SpannedToken], at: usize) -> usize {
-    if let Some([open, index, close]) = tokens.get(at..at+3) {
-        if open.lexeme == "(" && close.lexeme == ")" &&
-            (index.token.can_be_identifier() || index.lexeme.parse::<usize>().is_ok()) {
-            return at+3;
+    if let Some([open, index, close]) = tokens.get(at..at + 3) {
+        if open.lexeme == "("
+            && close.lexeme == ")"
+            && (index.token.can_be_identifier() || index.lexeme.parse::<usize>().is_ok())
+        {
+            return at + 3;
         }
     }
     at
@@ -909,7 +911,7 @@ mod tests {
         open.insert("/w/rack.assembly".into(), "assembly rack {}".into());
         let text = "import { rack } from \"rack.assembly\"\nx=rack.occurrences(i);\nx.wrong\nrack.occurrences(1).bad\nrack.occurrences(i).";
         let fields = completion(text, text.len(), "/w/run.m", &open);
-        assert!(fields.iter().any(|(name,_)| name == "world"));
+        assert!(fields.iter().any(|(name, _)| name == "world"));
         assert_eq!(diagnostics(text, "/w/run.m", &open).len(), 2);
     }
 
