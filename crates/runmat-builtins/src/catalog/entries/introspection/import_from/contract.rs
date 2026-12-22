@@ -14,8 +14,7 @@ const IMPORT_FROM_INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Required,
         default: None,
-        description:
-            "The `.module`, `.part` or `.assembly` path, relative to the importing script.",
+        description: "A module or design path relative to the importing script.",
     },
     BuiltinParamDescriptor {
         name: "names",
@@ -35,7 +34,7 @@ const IMPORT_FROM_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatur
 pub const IMPORT_FROM_ERRORS: [BuiltinErrorDescriptor; 1] = [BuiltinErrorDescriptor {
     code: "RM.IMPORT_FROM.NOT_RESOLVED",
     identifier: Some("RunMat:import:NotResolved"),
-    when: "The file is missing or not a module, part or assembly, or a name is not one it exports or has no value in .m code.",
+    when: "The source is missing or unsupported, or the requested name has no public script value.",
     message: "import: `<from>` has no `<name>`",
 }];
 

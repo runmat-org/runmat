@@ -30,6 +30,7 @@ pub const IMPORT_FROM_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             runmat_types::EffectKind::EnvironmentRead,
             runmat_types::EffectKind::FilesystemRead,
             runmat_types::EffectKind::MayThrow,
+            runmat_types::EffectKind::MaySuspend,
         ],
         capabilities: &[runmat_types::CapabilityRequirement::HostRuntime],
     },

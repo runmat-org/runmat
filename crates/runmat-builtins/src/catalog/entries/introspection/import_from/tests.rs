@@ -19,6 +19,9 @@ fn import_from_is_hidden_and_takes_a_path() {
 
 #[test]
 fn infer_import_and_run_as_value_objects() {
+    for entry in [IMPORT_FROM_CATALOG_ENTRY, DESIGN_RUN_CATALOG_ENTRY] {
+        assert!(entry.contract.effects.contains(&EffectKind::MaySuspend));
+    }
     let mut call = CallRequest {
         literals: LiteralContext::new(vec![LiteralValue::String("p.part".into())]),
         arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
