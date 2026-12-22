@@ -555,6 +555,9 @@ __runmat_wasm_register_builtin_spones_builtin();
     // @runmat-wasm-registration-v2	builtin	sprand	some	default	crate::builtins::array::creation::sparse
     crate :: builtins :: array :: creation :: sparse ::
 __runmat_wasm_register_builtin_sprand_builtin();
+    // @runmat-wasm-registration-v2	builtin	sprandn	some	default	crate::builtins::array::creation::sparse
+    crate :: builtins :: array :: creation :: sparse ::
+__runmat_wasm_register_builtin_sprandn_builtin();
     // @runmat-wasm-registration-v2	builtin	spdiags	some	default	crate::builtins::array::creation::sparse
     crate :: builtins :: array :: creation :: sparse ::
 __runmat_wasm_register_builtin_spdiags_builtin();
@@ -6537,6 +6540,27 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	issymmetric	some	default	crate::builtins::math::linalg::structure::issymmetric
     crate :: builtins :: math :: linalg :: structure :: issymmetric ::
 __runmat_wasm_register_builtin_issymmetric_builtin();
+    // @runmat-wasm-registration-v2	builtin	amd	some	default	crate::builtins::math::linalg::structure::ordering
+    crate :: builtins :: math :: linalg :: structure :: ordering ::
+__runmat_wasm_register_builtin_amd_builtin();
+    // @runmat-wasm-registration-v2	builtin	colamd	some	default	crate::builtins::math::linalg::structure::ordering
+    crate :: builtins :: math :: linalg :: structure :: ordering ::
+__runmat_wasm_register_builtin_colamd_builtin();
+    // @runmat-wasm-registration-v2	builtin	dissect	some	default	crate::builtins::math::linalg::structure::ordering
+    crate :: builtins :: math :: linalg :: structure :: ordering ::
+__runmat_wasm_register_builtin_dissect_builtin();
+    // @runmat-wasm-registration-v2	builtin	sprank	some	default	crate::builtins::math::linalg::structure::sprank
+    crate :: builtins :: math :: linalg :: structure :: sprank ::
+__runmat_wasm_register_builtin_sprank_builtin();
+    // @runmat-wasm-registration-v2	builtin	symamd	some	default	crate::builtins::math::linalg::structure::symamd
+    crate :: builtins :: math :: linalg :: structure :: symamd ::
+__runmat_wasm_register_builtin_symamd_builtin();
+    // @runmat-wasm-registration-v2	builtin	etree	some	default	crate::builtins::math::linalg::structure::symbolic
+    crate :: builtins :: math :: linalg :: structure :: symbolic ::
+__runmat_wasm_register_builtin_etree_builtin();
+    // @runmat-wasm-registration-v2	builtin	symbfact	some	default	crate::builtins::math::linalg::structure::symbolic
+    crate :: builtins :: math :: linalg :: structure :: symbolic ::
+__runmat_wasm_register_builtin_symbfact_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::math::linalg::structure::symrcm
     crate :: builtins :: math :: linalg :: structure :: symrcm ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

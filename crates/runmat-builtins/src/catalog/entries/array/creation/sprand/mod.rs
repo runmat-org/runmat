@@ -50,4 +50,15 @@ pub const SPRAND_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SPRAND_CATALOG_ENTRY];
+pub const SPRANDN_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+ identity:BuiltinCatalogIdentity{name:"sprandn"},descriptor:&SPRANDN_DESCRIPTOR,
+ documentation:BuiltinDocumentation{
+ authority:BuiltinDocumentationAuthority::Catalog,title:Some("sprandn"),slug:Some("sprandn"),summary:"Generate a sparse matrix with standard normal entries.",
+ description:"Reuse the nonzero locations of a given matrix or specify dimensions and density. An optional reciprocal condition number selects the shared singular-value construction. Specify single or double for the output precision.",
+ keywords:&["sparse","normal","random"],related:&["sprand","randn"],
+ examples:&[BuiltinExample{id:"sprandn-pattern",title:"Preserve structural zeros",program:"A=sprandn(speye(4));",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(issparse(A) && nnz(A)==4);"}}],
+ ..BuiltinDocumentation::EMPTY},
+ ..SPRAND_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&SPRAND_CATALOG_ENTRY, &SPRANDN_CATALOG_ENTRY];

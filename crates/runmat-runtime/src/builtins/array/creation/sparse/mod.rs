@@ -198,12 +198,50 @@ async fn sprand_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    if matches!(args.len(), 3 | 4) {
+    random_sparse(runtime, args, Distribution::Uniform).await
+}
+#[runtime_builtin(
+    name = "sprandn",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::array::creation::sparse"
+)]
+async fn sprandn_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    random_sparse(runtime, args, Distribution::Normal).await
+}
+#[derive(Clone, Copy)]
+enum Distribution {
+    Uniform,
+    Normal,
+}
+impl Distribution {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Uniform => "sprand",
+            Self::Normal => "sprandn",
+        }
+    }
+    fn sample(self, turn: &mut random::RandomTurn, len: usize) -> BuiltinResult<Vec<f64>> {
+        match self {
+            Self::Uniform => random::generate_uniform(turn, len, self.name()),
+            Self::Normal => random::generate_normal(turn, len, self.name()),
+        }
+    }
+}
+async fn random_sparse(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+    distribution: Distribution,
+) -> BuiltinResult<Value> {
+    if matches!(args.len(), 3..=5) {
         for value in args.view().range(..2)? {
             if crate::builtins::common::validation::value_has_native_integer_class(value) {
                 crate::compatibility::ensure_builtin_extension_enabled(
                     &SPRAND_INTEGER_CONTROL_EXTENSION,
-                    "sprand",
+                    distribution.name(),
                 )?;
             }
         }
@@ -211,7 +249,7 @@ async fn sprand_builtin(
             crate::builtins::common::validation::ensure_runmat_integer_f64_boundary(
                 value,
                 &SPRAND_INTEGER_CONTROL_EXTENSION,
-                "sprand",
+                distribution.name(),
                 "density-or-condition",
             )
             .await?;
@@ -222,8 +260,12 @@ async fn sprand_builtin(
             gpu_helpers::gather_value_async(&args[index])
         })
         .await?;
-    let mut turn = random::acquire_turn(runtime.as_ref(), "sprand").await?;
-    Ok(Value::SparseTensor(sprand_sparse(&mut turn, gathered)?))
+    let mut turn = random::acquire_turn(runtime.as_ref(), distribution.name()).await?;
+    Ok(Value::SparseTensor(sprand_sparse(
+        &mut turn,
+        gathered,
+        distribution,
+    )?))
 }
 
 #[runtime_builtin(
@@ -756,40 +798,43 @@ fn sparse_pattern_from_value(value: Value) -> BuiltinResult<SparseTensor> {
 fn sprand_sparse(
     turn: &mut random::RandomTurn,
     mut args: crate::call::BuiltinArguments,
+    distribution: Distribution,
 ) -> BuiltinResult<SparseTensor> {
-    let dtype = take_optional_sparse_float_typename(&mut args, "sprand")?;
-    let sparse = match args.len() {
-        1 => {
-            let pattern = sparse_pattern_from_value(args.into_iter().next().expect("pattern"))?;
-            let values = random::generate_uniform(turn, pattern.nnz(), "sprand")?;
-            SparseTensor::new(
-                pattern.rows,
-                pattern.cols,
-                pattern.col_ptrs,
-                pattern.row_indices,
-                values,
-            )
-            .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sprand: {err}")))?
-        }
-        3 | 4 => {
-            let rows = parse_size_arg(&args[0], "m")?;
-            let cols = parse_size_arg(&args[1], "n")?;
-            let density = parse_density_arg(&args[2])?;
-            if args.len() == 4 {
-                let profile = parse_sprand_condition_profile(&args[3], rows, cols)?;
-                sprand_from_condition_profile(turn, rows, cols, density, &profile)?
-            } else {
-                sprand_from_density(turn, rows, cols, density)?
+    let dtype = take_optional_sparse_float_typename(&mut args, distribution.name())?;
+    let sparse =
+        match args.len() {
+            1 => {
+                let pattern = sparse_pattern_from_value(args.into_iter().next().expect("pattern"))?;
+                let values = distribution.sample(turn, pattern.nnz())?;
+                SparseTensor::new(
+                    pattern.rows,
+                    pattern.cols,
+                    pattern.col_ptrs,
+                    pattern.row_indices,
+                    values,
+                )
+                .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, format!("sprand: {err}")))?
             }
-        }
-        _ => {
-            return Err(sparse_error(
+            3 | 4 => {
+                let rows = parse_size_arg(&args[0], "m")?;
+                let cols = parse_size_arg(&args[1], "n")?;
+                let density = parse_density_arg(&args[2])?;
+                if args.len() == 4 {
+                    let profile = parse_sprand_condition_profile(&args[3], rows, cols)?;
+                    sprand_from_condition_profile(turn, rows, cols, density, &profile)?
+                } else {
+                    sprand_from_density(turn, rows, cols, density, distribution)?
+                }
+            }
+            _ => return Err(sparse_error(
                 &SPARSE_ERROR_INVALID_INPUT,
-                "sprand: expected sprand(S), sprand(m,n,density), or sprand(m,n,density,rc)",
-            ))
-        }
-    };
-    sparse_with_float_dtype(sparse, dtype, "sprand")
+                format!(
+                    "{}: expected a pattern or dimensions, density and optional condition profile",
+                    distribution.name()
+                ),
+            )),
+        };
+    sparse_with_float_dtype(sparse, dtype, distribution.name())
 }
 
 fn take_optional_sparse_float_typename(
@@ -845,6 +890,7 @@ fn sprand_from_density(
     rows: usize,
     cols: usize,
     density: f64,
+    distribution: Distribution,
 ) -> BuiltinResult<SparseTensor> {
     let total = rows.checked_mul(cols).ok_or_else(|| {
         sparse_error(
@@ -869,7 +915,7 @@ fn sprand_from_density(
     }
 
     let positions = sample_unique_positions(turn, total, target)?;
-    let values = random::generate_uniform(turn, target, "sprand")?;
+    let values = distribution.sample(turn, target)?;
     let mut entries = BTreeMap::new();
     for (linear, value) in positions.into_iter().zip(values) {
         let row = linear % rows;
@@ -4387,6 +4433,17 @@ pub(crate) mod tests {
         let _rng_guard = random::test_guard();
         let pattern =
             SparseTensor::new(3, 2, vec![0, 2, 3], vec![0, 2, 1], vec![10.0, 30.0, 20.0]).unwrap();
+        let normal = expect_sparse(
+            block_on(super::sprandn_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![
+                    Value::SparseTensor(pattern.clone()),
+                ]),
+            ))
+            .unwrap(),
+        );
+        assert_eq!(normal.col_ptrs, pattern.col_ptrs);
+        assert_eq!(normal.row_indices, pattern.row_indices);
         let random = expect_sparse(sprand_builtin(vec![Value::SparseTensor(pattern)]).unwrap());
         assert_eq!(random.shape(), vec![3, 2]);
         assert_eq!(random.col_ptrs, vec![0, 2, 3]);

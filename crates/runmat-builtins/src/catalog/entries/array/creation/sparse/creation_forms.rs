@@ -417,6 +417,39 @@ const SPRAND_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     },
 ];
 
+const SPRANDN_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
+    BuiltinSignatureDescriptor {
+        label: "R = sprandn(S)",
+        inputs: &PATTERN_MATRIX_INPUT,
+        outputs: &SPARSE_RESULT_R_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "R = sprandn(S, typename)",
+        inputs: &MATRIX_TYPENAME_INPUTS,
+        outputs: &SPARSE_RESULT_R_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "R = sprandn(m, n, density)",
+        inputs: &DIMS_DENSITY_INPUTS,
+        outputs: &SPARSE_RESULT_R_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "R = sprandn(m, n, density, typename)",
+        inputs: &DIMS_DENSITY_TYPENAME_INPUTS,
+        outputs: &SPARSE_RESULT_R_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "R = sprandn(m, n, density, rc)",
+        inputs: &DIMS_DENSITY_RC_INPUTS,
+        outputs: &SPARSE_RESULT_R_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "R = sprandn(m, n, density, rc, typename)",
+        inputs: &DIMS_DENSITY_RC_TYPENAME_INPUTS,
+        outputs: &SPARSE_RESULT_R_OUTPUT,
+    },
+];
+
 const SPDIAGS_SIGNATURES: [BuiltinSignatureDescriptor; 5] = [
     BuiltinSignatureDescriptor {
         label: "Bout = spdiags(A)",
@@ -472,6 +505,10 @@ pub const SPRAND_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &SPARSE_ERRORS,
 };
 
+pub const SPRANDN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &SPRANDN_SIGNATURES,
+    ..SPRAND_DESCRIPTOR
+};
 pub const SPDIAGS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SPDIAGS_SIGNATURES,
     output_mode: BuiltinOutputMode::ByRequestedOutputCount,
