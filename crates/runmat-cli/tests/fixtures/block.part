@@ -1,0 +1,12 @@
+part block {
+    sketch base on origin.xy {
+        a = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])
+        b = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])
+        c = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])
+        d = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])
+    }
+    feature block = extrude(profile = sketch.base, distance = 10 mm)
+    region bottom : face = { select = [feature.block.face.start], expect = exactly_one }
+    region top : face = { select = [feature.block.face.end], expect = exactly_one }
+    output block = { body = feature.block.body }
+}
