@@ -7,7 +7,8 @@
 //! - `drawing.edit-view` edits one view's properties together: scale, orientation (a standard
 //!   view's; a projected, section or detail view follows its parent), display style, tangent
 //!   edges (thin, visible or hidden; `TangentEdges`), the exploded view an assembly view shows
-//!   (one its assembly declares; empty for the assembled position), label and place on the sheet. A projected view that drew at its parent's scale keeps drawing at it,
+//!   (one its assembly declares; `assembled` for the assembled position), label and place on the
+//!   sheet. A projected view that drew at its parent's scale keeps drawing at it,
 //!   so the views in projection stay at one scale (ISO 5456-2). The view's dimensions and
 //!   annotations name it, so they move and scale with it.
 //!
@@ -285,11 +286,11 @@ fn edit_view(
             }
         }
     }
-    // The exploded state an assembly view shows: one its model declares, or empty for the
-    // assembled position.
-    if let Some(state) = values.get("exploded").and_then(Value::as_str) {
-        let state = state.trim();
-        let wanted = (!state.is_empty()).then(|| state.to_owned());
+    // The exploded state an assembly view shows: one its model declares, or `assembled` for
+    // the assembled position.
+    if !word("exploded").is_empty() {
+        let state = word("exploded");
+        let wanted = (state != "assembled").then(|| state.to_owned());
         if let Some(state) = &wanted {
             let declared = declared_exploded(path, files, &view.model.file);
             if !declared.contains(state) {
@@ -467,8 +468,11 @@ drawing bracket {
         let (change, summary) = edit(text, "service").unwrap();
         assert!(change.source.contains("exploded = service"), "{}", change.source);
         assert_eq!(summary, "Edited iso: exploded view");
-        // Empty shows it assembled again.
-        let (back, _) = edit(&change.source, "").unwrap();
+        // Left empty, the view keeps its state; `assembled` shows it assembled again.
+        let (same, summary) = edit(&change.source, "").unwrap();
+        assert!(same.source.contains("exploded = service"), "{}", same.source);
+        assert_eq!(summary, "iso is unchanged");
+        let (back, _) = edit(&change.source, "assembled").unwrap();
         assert!(!back.source.contains("exploded"), "{}", back.source);
         // A state the assembly doesn't declare is refused, naming the ones it does.
         let Err(EditFailure::Model(message)) = edit(text, "overhaul") else {

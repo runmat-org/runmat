@@ -917,8 +917,8 @@ pub(super) fn add(catalog: &mut Catalog) {
             )
             .optional(),
             text("label", "Label", Some("FRONT VIEW")).optional(),
-            // An assembly view's exploded state: a name its assembly declares; empty shows it
-            // assembled.
+            // An assembly view's exploded state: a name its assembly declares, or `assembled`.
+            // Left empty, the view keeps the state it has.
             text("exploded", "Exploded view", Some("service")).optional(),
             pick("at", "Place at", &[K::Point]).optional(),
         ])
