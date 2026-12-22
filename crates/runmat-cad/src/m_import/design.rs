@@ -507,14 +507,20 @@ fn assembly_point(
                 return Err(format!("{path}: ambiguous instance {instance}"));
             }
             let child = occ.source.definition.file.as_str();
-            if name.contains('.') {return Err(format!("expected a direct input of {instance}"))}
+            if name.contains('.') {
+                return Err(format!("expected a direct input of {instance}"));
+            }
             // Validate the child contract before selecting that occurrence.
             // Evaluate sibling overrides together for dependent bounds.
-            let child_set=set.iter().filter_map(|(k,v)|{
-                let (owner,input)=k.split_once('.')?;
-                (owner==instance && !input.contains('.')).then(||(input.to_owned(),v.clone()))
-            }).collect::<Vec<_>>();
-            run(files,child,&child_set)?;
+            let child_set = set
+                .iter()
+                .filter_map(|(k, v)| {
+                    let (owner, input) = k.split_once('.')?;
+                    (owner == instance && !input.contains('.'))
+                        .then(|| (input.to_owned(), v.clone()))
+                })
+                .collect::<Vec<_>>();
+            run(files, child, &child_set)?;
             let (base, mut values) = match std::mem::take(&mut occ.configuration) {
                 ConfigurationSelection::Default => (None, BTreeMap::new()),
                 ConfigurationSelection::Named { name } => (Some(name), BTreeMap::new()),
@@ -585,20 +591,30 @@ mod tests {
         assert_eq!(files["plate.part"], source);
     }
     #[test]
-    fn assembly_points_isolate_occurrence_inputs(){
+    fn assembly_points_isolate_occurrence_inputs() {
         let assembly="import { disc } from \"./disc.part\"\nassembly rack {\n input shift : length = 100 mm\n instance wheel : disc = { placement = offset(translation = [input.shift, 0 mm, 0 mm]) }\n}\n";
-        let files=BTreeMap::from([
-            ("rack.assembly".into(),assembly.to_owned()),
-            ("disc.part".into(),"part disc {\n input h : length = 3 mm\n private input secret : length = 1 mm\n}\n".to_owned()),
+        let files = BTreeMap::from([
+            ("rack.assembly".into(), assembly.to_owned()),
+            (
+                "disc.part".into(),
+                "part disc {\n input h : length = 3 mm\n private input secret : length = 1 mm\n}\n"
+                    .to_owned(),
+            ),
         ]);
-        let point=|key:&str,v:&str|run(&files,"rack.assembly",&[(key.into(),v.into())]);
-        let (r,_)=point("shift","25 mm").unwrap();
-        assert_eq!(r.field("inputs").unwrap().field("shift").unwrap().field("si"),Some(&MValue::Number(0.025)));
-        assert!(point("wheel.h","5 mm").unwrap().1.contains("5 mm"));
-        assert!(point("wheel.secret","5 mm").is_err());
-        assert!(point("wheel.h","5 s").is_err());
-        assert!(point("shift","5 s").is_err());
-        assert_eq!(files["rack.assembly"],assembly);
+        let point = |key: &str, v: &str| run(&files, "rack.assembly", &[(key.into(), v.into())]);
+        let (r, _) = point("shift", "25 mm").unwrap();
+        assert_eq!(
+            r.field("inputs")
+                .unwrap()
+                .field("shift")
+                .unwrap()
+                .field("si"),
+            Some(&MValue::Number(0.025))
+        );
+        assert!(point("wheel.h", "5 mm").unwrap().1.contains("5 mm"));
+        assert!(point("wheel.secret", "5 mm").is_err());
+        assert!(point("wheel.h", "5 s").is_err());
+        assert!(point("shift", "5 s").is_err());
+        assert_eq!(files["rack.assembly"], assembly);
     }
-
 }

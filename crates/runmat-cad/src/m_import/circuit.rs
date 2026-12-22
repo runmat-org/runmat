@@ -295,8 +295,8 @@ mod tests {
         );
     }
     #[test]
-    fn nested_multi_pad_pin_preserves_pad_order_and_net(){
-        let source=r#"circuit test_board {
+    fn nested_multi_pad_pin_preserves_pad_order_and_net() {
+        let source = r#"circuit test_board {
     part "SENSOR" = {
         package = "SOIC10"
         pins = [
@@ -316,16 +316,36 @@ mod tests {
     }
 }
 "#;
-        let files=BTreeMap::from([("test_board.circuit".into(),source.to_owned())]);
-        let board=namespace(&files,"run.m","test_board.circuit").unwrap();
-        let MValue::Record(parts)=board.field("parts").unwrap() else{panic!()};
-        let (name,part)=&parts[0];
+        let files = BTreeMap::from([("test_board.circuit".into(), source.to_owned())]);
+        let board = namespace(&files, "run.m", "test_board.circuit").unwrap();
+        let MValue::Record(parts) = board.field("parts").unwrap() else {
+            panic!()
+        };
+        let (name, part) = &parts[0];
         assert!(matches!(part.field("path"),Some(MValue::Text(path)) if path.contains("child")));
-        let pin=board.field("pins").unwrap().field(name).unwrap().field("VSS").unwrap();
-        for (i,pad) in ["3","8","9"].iter().enumerate(){
-            assert_eq!(pin.field("pads").unwrap().field(&format!("pad{}",i+1)),Some(&MValue::Text((*pad).to_owned())));
-            assert_eq!(board.field("pads").unwrap().field(name).unwrap().field(pad).unwrap().field("net"),pin.field("net"));
+        let pin = board
+            .field("pins")
+            .unwrap()
+            .field(name)
+            .unwrap()
+            .field("VSS")
+            .unwrap();
+        for (i, pad) in ["3", "8", "9"].iter().enumerate() {
+            assert_eq!(
+                pin.field("pads").unwrap().field(&format!("pad{}", i + 1)),
+                Some(&MValue::Text((*pad).to_owned()))
+            );
+            assert_eq!(
+                board
+                    .field("pads")
+                    .unwrap()
+                    .field(name)
+                    .unwrap()
+                    .field(pad)
+                    .unwrap()
+                    .field("net"),
+                pin.field("net")
+            );
         }
     }
-
 }

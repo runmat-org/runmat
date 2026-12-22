@@ -53,7 +53,7 @@ pub struct ImportLine {
     /// `{ wall_t as t }`: each name imported.
     pub names: Vec<ImportedName>,
     /// Selected fields of a local copy, in order.
-    selection:Vec<String>,
+    selection: Vec<String>,
     /// The whole line.
     pub range: (usize, usize),
 }
@@ -172,32 +172,59 @@ fn bindings(text: &str, offset: usize) -> Vec<ImportLine> {
     let mut lines = import_lines(text);
     lines.retain(|line| line.range.0 <= offset);
     let tokens = runmat_lexer::tokenize_detailed(&text[..offset]);
-    for (i,t) in tokens.windows(3).enumerate(){
-        if t[1].lexeme!="=" || !t[0].token.can_be_identifier() || (i>0 && tokens[i-1].lexeme=="."){continue}
-        let run=t[2].lexeme=="design_run";
-        let Some(src)=tokens.get(if run{i+4}else{i+2}) else{continue};
-        let dst=&t[0].lexeme;
-        let Some(mut line)=lines.iter().rev().find(|l|l.range.1<t[0].start && bound(l,&src.lexeme)).cloned() else{continue};
-        if let Some((n,_))=&mut line.namespace{n.clone_from(dst)}
-        line.names.retain(|(_,n,..)|n==&src.lexeme);
-        for (_,n,..) in &mut line.names{n.clone_from(dst)}
-        if !run{
-            let mut j=i+3;
-            while tokens.get(j).is_some_and(|t|t.lexeme=="."){
-                let Some(field)=tokens.get(j+1).filter(|t|t.token.can_be_identifier()) else{break};
-                line.selection.push(field.lexeme.clone());
-                j+=2;
-            }
-            if tokens.get(j).is_some_and(|t|t.start<offset && !matches!(t.lexeme.as_str(),";"|","|"\n") && !text[tokens[j-1].end..t.start].contains('\n')){continue}
+    for (i, t) in tokens.windows(3).enumerate() {
+        if t[1].lexeme != "="
+            || !t[0].token.can_be_identifier()
+            || (i > 0 && tokens[i - 1].lexeme == ".")
+        {
+            continue;
         }
-        line.range=(t[0].start,t[0].end);
+        let run = t[2].lexeme == "design_run";
+        let Some(src) = tokens.get(if run { i + 4 } else { i + 2 }) else {
+            continue;
+        };
+        let dst = &t[0].lexeme;
+        let Some(mut line) = lines
+            .iter()
+            .rev()
+            .find(|l| l.range.1 < t[0].start && bound(l, &src.lexeme))
+            .cloned()
+        else {
+            continue;
+        };
+        if let Some((n, _)) = &mut line.namespace {
+            n.clone_from(dst)
+        }
+        line.names.retain(|(_, n, ..)| n == &src.lexeme);
+        for (_, n, ..) in &mut line.names {
+            n.clone_from(dst)
+        }
+        if !run {
+            let mut j = i + 3;
+            while tokens.get(j).is_some_and(|t| t.lexeme == ".") {
+                let Some(field) = tokens.get(j + 1).filter(|t| t.token.can_be_identifier()) else {
+                    break;
+                };
+                line.selection.push(field.lexeme.clone());
+                j += 2;
+            }
+            if tokens.get(j).is_some_and(|t| {
+                t.start < offset
+                    && !matches!(t.lexeme.as_str(), ";" | "," | "\n")
+                    && !text[tokens[j - 1].end..t.start].contains('\n')
+            }) {
+                continue;
+            }
+        }
+        line.range = (t[0].start, t[0].end);
         lines.push(line);
     }
     lines
 }
 
-fn bound(line:&ImportLine,name:&str)->bool{
-    line.namespace.as_ref().is_some_and(|(n,_)|n==name)||line.names.iter().any(|(_,n,..)|n==name)
+fn bound(line: &ImportLine, name: &str) -> bool {
+    line.namespace.as_ref().is_some_and(|(n, _)| n == name)
+        || line.names.iter().any(|(_, n, ..)| n == name)
 }
 
 fn resolve_chain(
@@ -208,10 +235,19 @@ fn resolve_chain(
 ) -> Option<Target> {
     let first = chain.first()?;
     for line in lines.iter().rev() {
-        if !bound(line,first){continue}
+        if !bound(line, first) {
+            continue;
+        }
         let expanded;
-        let chain=if line.selection.is_empty(){chain}else{
-            expanded=chain[..1].iter().chain(&line.selection).chain(&chain[1..]).cloned().collect::<Vec<_>>();
+        let chain = if line.selection.is_empty() {
+            chain
+        } else {
+            expanded = chain[..1]
+                .iter()
+                .chain(&line.selection)
+                .chain(&chain[1..])
+                .cloned()
+                .collect::<Vec<_>>();
             &expanded[..]
         };
         if let Some((alias, _)) = &line.namespace {
@@ -386,12 +422,17 @@ pub fn definition(
 ) -> Option<(String, Option<(usize, usize)>)> {
     match target_at(text, offset, importer, files)? {
         Target::File { path, .. } => Some((path, None)),
-        Target::Name(e)=>Some((e.file,e.at)),
-        Target::Field(e,fields)=>{
-            let mut v=e.value.as_ref().ok()?;
-            for key in &fields{v=v.field(key)?;}
-            let at=files.text(&e.file).and_then(|text|m_import::member_site(&text,&fields)).or(e.at);
-            Some((e.file,at))
+        Target::Name(e) => Some((e.file, e.at)),
+        Target::Field(e, fields) => {
+            let mut v = e.value.as_ref().ok()?;
+            for key in &fields {
+                v = v.field(key)?;
+            }
+            let at = files
+                .text(&e.file)
+                .and_then(|text| m_import::member_site(&text, &fields))
+                .or(e.at);
+            Some((e.file, at))
         }
     }
 }
@@ -470,16 +511,21 @@ pub fn diagnostics(
     files: &dyn ModuleFiles,
 ) -> Vec<((usize, usize), String)> {
     let mut out = Vec::new();
-    let mut schemas=BTreeMap::new();
+    let mut schemas = BTreeMap::new();
     for line in import_lines(text) {
         if let Err(e) = m_import::target(files, importer, &line.from) {
             out.push((line.from_range, e));
             continue;
         }
-        if !line.from.ends_with(".module"){
-            match m_import::exports(files,importer,&line.from){
-                Ok(members)=>{schemas.insert(line.from.clone(),members);}
-                Err(e)=>{out.push((line.from_range,e));continue}
+        if !line.from.ends_with(".module") {
+            match m_import::exports(files, importer, &line.from) {
+                Ok(members) => {
+                    schemas.insert(line.from.clone(), members);
+                }
+                Err(e) => {
+                    out.push((line.from_range, e));
+                    continue;
+                }
             }
         }
         for (name, _, range, _) in &line.names {
@@ -501,10 +547,18 @@ pub fn diagnostics(
         let Some(receiver) = tokens.get(if call { i + 2 } else { i }) else {
             continue;
         };
-        let Some(line)=lines.iter().rev().find(|l|l.range.1<receiver.start && bound(l,&receiver.lexeme)) else{continue};
-        let Some(exports)=schemas.get(&line.from) else{continue};
-        let Some(root)=exports.last() else{continue};
-        let path=&root.file;
+        let Some(line) = lines
+            .iter()
+            .rev()
+            .find(|l| l.range.1 < receiver.start && bound(l, &receiver.lexeme))
+        else {
+            continue;
+        };
+        let Some(exports) = schemas.get(&line.from) else {
+            continue;
+        };
+        let Some(root) = exports.last() else { continue };
+        let path = &root.file;
         if call {
             let mut set = Vec::new();
             let mut j = i + 3;
@@ -541,17 +595,31 @@ pub fn diagnostics(
         if tokens.get(i + 1).is_none_or(|t| t.lexeme != ".") {
             continue;
         }
-        let export=if let Some((name,..))=line.names.iter().find(|(_,n,..)|n==&receiver.lexeme){
-            let Some(e)=exports.iter().find(|e|&e.name==name) else{continue};
-            e
-        }else{root};
-        let Some(mut current)=export.value.as_ref().ok().and_then(|root|line.selection.iter().try_fold(root,|v,k|v.field(k))) else{continue};
+        let export =
+            if let Some((name, ..)) = line.names.iter().find(|(_, n, ..)| n == &receiver.lexeme) {
+                let Some(e) = exports.iter().find(|e| &e.name == name) else {
+                    continue;
+                };
+                e
+            } else {
+                root
+            };
+        let Some(mut current) = export
+            .value
+            .as_ref()
+            .ok()
+            .and_then(|root| line.selection.iter().try_fold(root, |v, k| v.field(k)))
+        else {
+            continue;
+        };
         let mut j = i + 1;
         while tokens.get(j).is_some_and(|t| t.lexeme == ".") {
             let Some(field) = tokens.get(j + 1).filter(|t| t.token.can_be_identifier()) else {
                 break;
             };
-            if matches!(current,MValue::Pending(_)){break}
+            if matches!(current, MValue::Pending(_)) {
+                break;
+            }
             let Some(child) = current.field(&field.lexeme) else {
                 out.push((
                     (field.start, field.end),
@@ -823,20 +891,28 @@ mod tests {
         assert_eq!(d.len(), 2, "{d:?}");
     }
     #[test]
-    fn supplied_design_members_link_to_their_owners(){
-        let mut open=files();
-        open.insert("/w/sensor.circuit".into(),"circuit sensor {\n sheet main {\n component U1 : \"LDO-3V3-SOT23\"\n }\n}\n".into());
+    fn supplied_design_members_link_to_their_owners() {
+        let mut open = files();
+        open.insert(
+            "/w/sensor.circuit".into(),
+            "circuit sensor {\n sheet main {\n component U1 : \"LDO-3V3-SOT23\"\n }\n}\n".into(),
+        );
         open.insert("/w/beam.fea".into(),"study beam {\n output tip = analysis.bend.field.node.displacement\n assessment limit { value = output.tip }\n}\n".into());
-        for (file,name,field,owner) in [("sensor.circuit","sensor","pins.U1.VOUT","U1"),("beam.fea","beam","checks.limit.status","limit"),("beam.fea","beam","outputs.tip.name","tip")]{
-            let source=format!("import {{ {name} as a }} from \"{file}\"\nb = a;\nb.{field}");
-            let (file,range)=definition(&source,source.len(),"/w/run.m",&open).unwrap();
-            let (start,end)=range.unwrap();
-            assert_eq!(&open[&file][start..end],owner);
-            assert!(hover(&source,source.len(),"/w/run.m",&open).is_some());
-            assert!(diagnostics(&source,"/w/run.m",&open).is_empty());
+        for (file, name, field, owner) in [
+            ("sensor.circuit", "sensor", "pins.U1.VOUT", "U1"),
+            ("beam.fea", "beam", "checks.limit.status", "limit"),
+            ("beam.fea", "beam", "outputs.tip.name", "tip"),
+        ] {
+            let source = format!("import {{ {name} as a }} from \"{file}\"\nb = a;\nb.{field}");
+            let (file, range) = definition(&source, source.len(), "/w/run.m", &open).unwrap();
+            let (start, end) = range.unwrap();
+            assert_eq!(&open[&file][start..end], owner);
+            assert!(hover(&source, source.len(), "/w/run.m", &open).is_some());
+            assert!(diagnostics(&source, "/w/run.m", &open).is_empty());
         }
-        let text="import { arm } from \"arm.part\"\nx=arm.inputs.length;\nx.";
-        assert!(completion(text,text.len(),"/w/run.m",&open).iter().any(|(k,_)|k=="si"));
+        let text = "import { arm } from \"arm.part\"\nx=arm.inputs.length;\nx.";
+        assert!(completion(text, text.len(), "/w/run.m", &open)
+            .iter()
+            .any(|(k, _)| k == "si"));
     }
-
 }

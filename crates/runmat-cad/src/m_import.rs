@@ -365,13 +365,20 @@ pub fn material_record(m: &Material) -> MValue {
 
 /// Resolve fields that belong to a nested declaration. A computed member
 /// (for example, a pin supplied by a built-in library) points to its owner.
-pub fn member_site(text:&str,fields:&[String])->Option<(usize,usize)>{
-    let [group,name,..]=fields else{return None};
-    let keyword=match group.as_str(){
-        "outputs"=>"output","checks"=>"assessment","parts"|"pins"|"pads"=>"component",
-        "nets"=>"net","region_areas"=>"region","instances"=>"instance",_=>return None
+pub fn member_site(text: &str, fields: &[String]) -> Option<(usize, usize)> {
+    let [group, name, ..] = fields else {
+        return None;
     };
-    declared_at(text,keyword,name)
+    let keyword = match group.as_str() {
+        "outputs" => "output",
+        "checks" => "assessment",
+        "parts" | "pins" | "pads" => "component",
+        "nets" => "net",
+        "region_areas" => "region",
+        "instances" => "instance",
+        _ => return None,
+    };
+    declared_at(text, keyword, name)
 }
 
 /// The byte range of `name` in the first `<word> name` of `text` (`input length`).
