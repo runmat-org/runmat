@@ -362,7 +362,8 @@ fn check_with_failing_reads(kind: std::io::ErrorKind) -> Vec<(String, String, Op
 }
 
 /// G106: a provider read error reaches the user at the import or `file =` that asked for the
-/// file, with the provider's own text.
+/// file, with the provider's own text. The file is named by its path from the provider's root,
+/// the authorized project's boundary.
 #[test]
 fn a_failed_read_reports_the_provider_error_where_the_file_is_named() {
     let _guard = runmat_filesystem::provider_override_lock();
@@ -377,7 +378,7 @@ fn a_failed_read_reports_the_provider_error_where_the_file_is_named() {
     assert_eq!(code, "fea.host.module_unavailable");
     assert_eq!(
         message,
-        "cannot read FEA module `materials.module`: the project service timed out"
+        "cannot read FEA module `project/simulation/materials.module`: the project service timed out"
     );
     assert!(
         location
@@ -389,7 +390,7 @@ fn a_failed_read_reports_the_provider_error_where_the_file_is_named() {
     assert_eq!(code, "fea.host.geometry_unavailable");
     assert_eq!(
         message,
-        "cannot read geometry `plate.step`: the project service timed out"
+        "cannot read geometry `project/simulation/plate.step`: the project service timed out"
     );
     assert!(
         location
@@ -411,8 +412,8 @@ fn a_missing_file_still_reads_as_absent() {
     let _guard = runmat_filesystem::provider_override_lock();
     let diagnostics = check_with_failing_reads(std::io::ErrorKind::NotFound);
     for absent in [
-        "FEA module `materials.module` is absent from the immutable source snapshot",
-        "geometry `plate.step` is absent from the immutable source snapshot",
+        "FEA module `project/simulation/materials.module` is absent from the immutable source snapshot",
+        "geometry `project/simulation/plate.step` is absent from the immutable source snapshot",
     ] {
         assert!(
             diagnostics
