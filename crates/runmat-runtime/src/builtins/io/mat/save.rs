@@ -441,6 +441,25 @@ async fn encode_selected_entries(
                 table::encode_map(v, cooperation, preflight, &roots).await?
             }
             Value::Object(ref obj)
+                if obj.is_class(runmat_types::standard::DICTIONARY)
+                    && obj.selected_class().is_none()
+                    && !obj.has_native_payload() =>
+            {
+                match table::encode_dictionary(obj, cooperation, preflight, &roots).await? {
+                    Some(array) => array,
+                    None => {
+                        convert_preflighted_value(
+                            value,
+                            MatEncodingOwner::Save,
+                            Some(&mut *cooperation),
+                            preflight,
+                            &roots,
+                        )
+                        .await?
+                    }
+                }
+            }
+            Value::Object(ref obj)
                 if (obj.is_class(crate::builtins::table::TABLE_CLASS)
                     || obj.is_class(crate::builtins::table::TIMETABLE_CLASS))
                     && !obj.has_native_payload()
@@ -521,8 +540,8 @@ async fn encode_selected_entries(
         mat_vars.push(MatVar { name, array });
         cooperation.completed(0).await?;
     }
-    super::strings::bind_row_times(&mut mat_vars).ok_or_else(|| {
-        save_error_with(&SAVE_ERROR_IO, "save: invalid timetable object directory")
+    super::strings::bind_references(&mut mat_vars).ok_or_else(|| {
+        save_error_with(&SAVE_ERROR_IO, "save: invalid nested MAT object directory")
     })?;
     preflight.check_current()?;
     match format {

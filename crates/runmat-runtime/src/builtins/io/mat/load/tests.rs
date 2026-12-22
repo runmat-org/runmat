@@ -747,6 +747,9 @@ fn load_string_array_roundtrip() {
     .unwrap();
 
     let bytes = crate::builtins::common::test_support::fs::read(&path).unwrap();
+    assert!(bytes
+        .windows(b"dictionary".len())
+        .any(|w| w == b"dictionary"));
     let subsystem = u64::from_le_bytes(bytes[116..124].try_into().unwrap()) as usize;
     assert!((128..bytes.len()).contains(&subsystem));
     let eval = block_on(evaluate(&[Value::from(path.to_string_lossy().to_string())]))

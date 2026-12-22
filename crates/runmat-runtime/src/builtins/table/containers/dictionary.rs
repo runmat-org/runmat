@@ -90,8 +90,16 @@ pub(crate) fn dictionary_from_args(
         .map(|value| value.materialize(None, None))
         .collect::<BuiltinResult<Vec<_>>>()?;
     let count = keys.len();
-    let mut object =
-        runmat_value::UnboundedObjectBuilder::with_property_capacity(DICTIONARY_CLASS, 4);
+    let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        DICTIONARY_CLASS,
+        4 + usize::from(keys_are_cells) + usize::from(values_are_cells),
+    );
+    if keys_are_cells {
+        object.insert("CellKeys".to_string(), Value::Bool(true));
+    }
+    if values_are_cells {
+        object.insert("CellValues".to_string(), Value::Bool(true));
+    }
     if args.len() >= 2 {
         for (field, value) in [
             ("KeyPrototype", keys.first().unwrap_or(&args[0])),
@@ -277,13 +285,31 @@ pub(in crate::builtins::table) fn dictionary_contains_in_context(
     lookup::contains(runtime, object, Query::Payload(keys))
 }
 
-pub(in crate::builtins::table) fn dictionary_column_in_context(
+pub(in crate::builtins::table) fn dictionary_cell_column(
+    object: &ObjectInstance,
+    field: &str,
+) -> bool {
+    matches!(
+        object.property(if field == "Keys" {
+            "CellKeys"
+        } else {
+            "CellValues"
+        }),
+        Some(Value::Bool(true))
+    )
+}
+pub(crate) fn dictionary_column_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     object: &ObjectInstance,
     field: &str,
     as_cell: bool,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    lookup::column(runtime, object, field, as_cell)
+    lookup::column(
+        runtime,
+        object,
+        field,
+        as_cell || dictionary_cell_column(object, field),
+    )
 }
 
 pub(in crate::builtins::table) fn dictionary_find(

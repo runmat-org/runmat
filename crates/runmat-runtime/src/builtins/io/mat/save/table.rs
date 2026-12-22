@@ -348,3 +348,165 @@ fn timetable(axis: MatArray, names: Vec<String>, data: Vec<MatArray>, height: us
         },
     }
 }
+
+// Keep nested strings as individual MCOS objects. Their reference IDs
+// depend on all preceding workspace variables, including other classes.
+fn nested_string(
+    fields: &mut Vec<MatArray>,
+    dims: &[usize],
+    values: &[runmat_value::StringElement],
+) -> MatArray {
+    let data: Vec<_> = super::super::strings::payload(dims, values).collect();
+    let payload = MatArray {
+        class: MatClass::UInt64,
+        dims: vec![1, data.len()],
+        data: MatData::Numeric {
+            real: NumericStorage::U64(data),
+            imag: None,
+        },
+    };
+    fields.push(MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::McosProperties {
+            name: "string",
+            fields: vec![payload],
+        },
+    });
+    MatArray {
+        class: MatClass::UInt32,
+        dims: vec![6, 1],
+        data: MatData::McosReference {
+            name: "string",
+            object: 0,
+            class: 0,
+        },
+    }
+}
+
+pub(super) async fn encode_dictionary(
+    object: &ObjectInstance,
+    cooperation: &mut MatCodecCooperation<'_>,
+    preflight: &MatDeferredPreflight,
+    roots: &RootedValueLease,
+) -> BuiltinResult<Option<MatArray>> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        cooperation.runtime(),
+        "save",
+        "dictionary MAT encoding requires owned columns",
+    )?;
+    let Some(Value::Cell(keys)) = object.property("Keys") else {
+        return Ok(None);
+    };
+    let n = keys.data().len();
+    let flag = || MatArray {
+        class: MatClass::Logical,
+        dims: vec![1, 1],
+        data: MatData::Logical { data: vec![1] },
+    };
+    let mut fields = Vec::new();
+    let mut field_names = vec!["Version".to_string()];
+    let mut field_values = vec![MatArray {
+        class: MatClass::UInt64,
+        dims: vec![1, 1],
+        data: MatData::Numeric {
+            real: NumericStorage::U64(vec![1]),
+            imag: None,
+        },
+    }];
+    if n == 0 {
+        if object.property("KeyPrototype").is_some() || object.property("ValuePrototype").is_some()
+        {
+            return Ok(None);
+        }
+        field_names.push("Unconfigured".into());
+        field_values.push(flag());
+    } else {
+        field_names.extend([
+            "IsKeyCombined".into(),
+            "IsValueCombined".into(),
+            "Key".into(),
+            "Value".into(),
+        ]);
+        field_values.extend([flag(), flag()]);
+        for key in ["Keys", "Values"] {
+            let column = crate::builtins::table::dictionary_column_in_context(
+                cooperation.runtime(),
+                object,
+                key,
+                false,
+            )?;
+            let is_cell = matches!(column.value(), Value::Cell(_));
+            let entries = match column.value() {
+                Value::Cell(c) => c.data(),
+                v => std::slice::from_ref(v),
+            };
+            let mut encoded = Vec::with_capacity(entries.len());
+            for item in entries {
+                cooperation.completed(1).await?;
+                let array = match item {
+                    Value::String(s) => {
+                        nested_string(&mut fields, &[1, 1], std::slice::from_ref(s))
+                    }
+                    Value::StringArray(a) => nested_string(&mut fields, a.shape(), a.data()),
+                    Value::Cell(_)
+                    | Value::Object(_)
+                    | Value::HandleObject(_)
+                    | Value::Struct(_) => return Ok(None),
+                    other => {
+                        let a = convert_preflighted_value(
+                            other.clone(),
+                            MatEncodingOwner::Save,
+                            Some(&mut *cooperation),
+                            preflight,
+                            roots,
+                        )
+                        .await?;
+                        if !matches!(
+                            a.data,
+                            MatData::Numeric { .. }
+                                | MatData::Logical { .. }
+                                | MatData::Char { .. }
+                        ) {
+                            return Ok(None);
+                        }
+                        if matches!(&a.data,MatData::Numeric{real:NumericStorage::U32(v),imag:None} if matches!(v.as_slice(),[0xdd000000,2,1,1,_,_]) && a.dims==[6,1])
+                        {
+                            return Ok(None);
+                        }
+                        a
+                    }
+                };
+                encoded.push(array);
+            }
+            if is_cell {
+                if encoded.len() != n {
+                    return Ok(None);
+                }
+                field_values.push(cell(encoded, vec![n, 1]));
+            } else {
+                let a = encoded.remove(0);
+                if a.dims != [n, 1] && !matches!(a.data, MatData::McosReference { .. }) {
+                    return Ok(None);
+                }
+                field_values.push(a);
+            }
+        }
+    }
+    fields.push(MatArray {
+        class: MatClass::Struct,
+        dims: vec![1, 1],
+        data: MatData::Struct {
+            field_names,
+            field_values,
+        },
+    });
+    Ok(Some(MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::McosProperties {
+            name: "dictionary",
+            fields,
+        },
+    }))
+}

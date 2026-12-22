@@ -58,11 +58,13 @@ pub(super) fn assign(
         .data()
         .first()
         .or_else(|| object.property("KeyPrototype"))
+        .filter(|_| !super::dictionary_cell_column(&object, "Keys"))
         .map(Element::Borrowed);
     let value_class = values
         .data()
         .first()
         .or_else(|| object.property("ValuePrototype"))
+        .filter(|_| !super::dictionary_cell_column(&object, "Values"))
         .map(Element::Borrowed);
     let query_key = |index| query.at(index)?.normalize(key_class);
     let rhs_value =

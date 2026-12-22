@@ -28,7 +28,8 @@ pub(crate) use self::containers::{
     timetable_row_times, CategoricalComparison, CategoricalLabelView,
 };
 pub(crate) use self::containers::{
-    dictionaries_equal, dictionary_entries, dictionary_from_args, string_cell_dictionary,
+    dictionaries_equal, dictionary_column_in_context, dictionary_entries, dictionary_from_args,
+    string_cell_dictionary,
 };
 pub use self::display::{
     categorical_display_text, categorical_summary, table_display_text, table_summary_text,

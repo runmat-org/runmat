@@ -48,6 +48,7 @@ pub(super) fn lookup(
         .data()
         .first()
         .or_else(|| object.property("KeyPrototype"))
+        .filter(|_| !super::dictionary_cell_column(&object, "Keys"))
         .map(Element::Borrowed);
     let mut indices = Indices::new(runtime, count)?;
     for index in 0..count {
@@ -83,6 +84,7 @@ pub(super) fn lookup(
                 .data()
                 .first()
                 .or_else(|| object.property("ValuePrototype"))
+                .filter(|_| !super::dictionary_cell_column(&object, "Values"))
                 .map(Element::Borrowed),
         )?;
         let work = Work::new(runtime, 0, normalized.retained_bytes(runtime)?)?;
@@ -127,6 +129,7 @@ pub(super) fn contains(
         .data()
         .first()
         .or_else(|| object.property("KeyPrototype"))
+        .filter(|_| !super::dictionary_cell_column(&object, "Keys"))
         .map(Element::Borrowed);
     let mut flags = Vec::with_capacity(count);
     for index in 0..count {

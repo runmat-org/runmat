@@ -1,8 +1,9 @@
 //! Dictionary queries and value-returning edits in insertion order.
 use super::*;
 use crate::builtins::table::containers::{
-    dictionary_cells, dictionary_column_in_context, dictionary_contains_in_context,
-    dictionary_edit, dictionary_entry_count, dictionary_find, into_dictionary_object,
+    dictionary_cell_column, dictionary_cells, dictionary_column_in_context,
+    dictionary_contains_in_context, dictionary_edit, dictionary_entry_count, dictionary_find,
+    into_dictionary_object,
 };
 use crate::execution::RootedValue;
 use runmat_macros::runtime_builtin;
@@ -280,6 +281,9 @@ pub(crate) async fn dictionary_is_configured(dictionary: Value) -> BuiltinResult
 pub(crate) async fn dictionary_types(dictionary: Value) -> BuiltinResult<Value> {
     let object = into_dictionary_object(dictionary, "types")?;
     let class = |field: &str, prop: &str| -> BuiltinResult<Value> {
+        if dictionary_cell_column(&object, field) {
+            return Ok(Value::String("cell".into()));
+        }
         Ok(Value::String(
             match dictionary_cells(&object, field)?
                 .data()

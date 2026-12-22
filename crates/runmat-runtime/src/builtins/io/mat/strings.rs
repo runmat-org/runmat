@@ -24,12 +24,22 @@ pub(crate) fn class(data: &MatData) -> Option<&'static str> {
     }
 }
 
-// Both writers traverse objects in workspace order. The nested time
-// object precedes its timetable so class IDs can be reused across axes.
-pub(super) fn bind_row_times(vars: &mut [super::encoding::MatVar]) -> Option<()> {
+// Both writers traverse objects in workspace order. Resolve nested
+// references only after the directory has assigned global class IDs.
+fn reference(id: u32, cid: u32) -> MatArray {
+    MatArray {
+        class: MatClass::UInt32,
+        dims: vec![6, 1],
+        data: MatData::Numeric {
+            real: runmat_value::NumericStorage::U32(vec![0xdd000000, 2, 1, 1, id, cid]),
+            imag: None,
+        },
+    }
+}
+pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()> {
     if !vars
         .iter()
-        .any(|v| class(&v.array.data) == Some("timetable"))
+        .any(|v| matches!(class(&v.array.data), Some("timetable" | "dictionary")))
     {
         return Some(());
     }
@@ -61,21 +71,40 @@ pub(super) fn bind_row_times(vars: &mut [super::encoding::MatVar]) -> Option<()>
                 return None;
             };
             let i = field_names.iter().position(|name| name == "rowTimes")?;
-            *field_values.get_mut(i)? = MatArray {
-                class: MatClass::UInt32,
-                dims: vec![6, 1],
-                data: MatData::Numeric {
-                    real: runmat_value::NumericStorage::U32(vec![
-                        0xdd000000,
-                        2,
-                        1,
-                        1,
-                        id.checked_sub(1)?,
-                        cid,
-                    ]),
-                    imag: None,
-                },
+            *field_values.get_mut(i)? = reference(id.checked_sub(1)?, cid);
+        } else if let MatData::McosProperties {
+            name: "dictionary",
+            fields,
+        } = data
+        {
+            let (record, nested) = fields.split_last_mut()?;
+            if nested.is_empty() {
+                continue;
+            }
+            let cid = directory.classes.iter().position(|&n| n == "string")? as u32 + 1;
+            let mut next = id.checked_sub(u32::try_from(nested.len()).ok()?)?;
+            let mut bind = |a: &mut MatArray| -> Option<()> {
+                if matches!(a.data, MatData::McosReference { name: "string", .. }) {
+                    *a = reference(next, cid);
+                    next = next.checked_add(1)?;
+                }
+                Some(())
             };
+            let MatData::Struct { field_values, .. } = &mut record.data else {
+                return None;
+            };
+            for column in field_values {
+                if let MatData::Cell { elements } = &mut column.data {
+                    for item in elements {
+                        bind(item)?;
+                    }
+                } else {
+                    bind(column)?;
+                }
+            }
+            if next != id {
+                return None;
+            }
         }
     }
     Some(())
@@ -117,7 +146,16 @@ impl Directory {
         let name = class(data)?;
         let keys = schema(name)?;
         if let MatData::McosProperties { fields, .. } = data {
-            if name == "timetable" {
+            if name == "dictionary" {
+                let (_, children) = fields.split_last()?;
+                for child in children {
+                    if !matches!(&child.data,MatData::McosProperties{name:"string",fields} if fields.len()==1)
+                    {
+                        return None;
+                    }
+                    self.add(&child.data)?;
+                }
+            } else if name == "timetable" {
                 let [axis, _] = fields.as_slice() else {
                     return None;
                 };
@@ -125,7 +163,7 @@ impl Directory {
                     return None;
                 }
                 self.add(&axis.data)?;
-            } else if fields.len() != keys.len() || name == "string" {
+            } else if fields.len() != keys.len() {
                 return None;
             }
         }
