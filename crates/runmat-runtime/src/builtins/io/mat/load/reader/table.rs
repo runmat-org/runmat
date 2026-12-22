@@ -174,3 +174,93 @@ pub(super) fn restore_with_endpoints(
     }
     RootedValue::in_optional_context(result, runtime)
 }
+
+pub(super) async fn restore_timetable(
+    fields: Vec<MatArray>,
+    runtime: Option<&crate::context::RuntimeContext>,
+    authority: &MatDatetimeReadAuthority,
+) -> BuiltinResult<RootedValue> {
+    let [record]: [MatArray; 1] = fields.try_into().map_err(|_| invalid())?;
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = record.data
+    else {
+        return Err(invalid());
+    };
+    if record.dims != [1, 1] || field_names.len() != field_values.len() {
+        return Err(invalid());
+    }
+    let count = field_names.len();
+    let mut props: std::collections::HashMap<_, _> =
+        field_names.into_iter().zip(field_values).collect();
+    if props.len() != count {
+        return Err(invalid());
+    }
+    let mut take = |key: &str| props.remove(key).ok_or_else(invalid);
+    let names = labels(take("varNames")?)?;
+    let data = vector(take("data")?)?;
+    let height = extent(&take("numRows")?)?;
+    let width = extent(&take("numVars")?)?;
+    let times = take("rowTimes")?;
+    if extent(&take("numDims")?)? != 2
+        || labels(take("dimNames")?)? != ["Time", "Variables"]
+        || names.len() != width
+        || data.len() != width
+        || data.iter().any(contains_mat_object)
+    {
+        return Err(invalid());
+    }
+    for (name, v) in props {
+        let valid = match name.as_str() {
+            "minCompatibleVersion" => extent(&v)? <= 2,
+            "versionSavedFrom" => extent(&v)? > 0,
+            "useDimNamesOrig" | "useVarNamesOrig" => {
+                matches!(v.data,MatData::Logical{data} if data==[0])
+            }
+            "CustomProps" | "VariableCustomProps" => {
+                matches!(v.data,MatData::Struct{field_names,..} if field_names.is_empty())
+            }
+            "arrayProps" => {
+                matches!(v.data,MatData::Struct{field_values,..} if field_values.iter().all(|a|a.dims.contains(&0) || matches!(&a.data,MatData::Struct{field_names,..} if field_names.is_empty())))
+            }
+            "timeEvents" | "varContinuity" | "varUnits" | "varDescriptions" | "dimNamesOrig"
+            | "varNamesOrig" | "incompatibilityMsg" => v.dims.contains(&0),
+            _ => false,
+        };
+        if !valid {
+            return Err(invalid());
+        }
+    }
+    let MatData::McosProperties {
+        name: name @ ("datetime" | "duration"),
+        fields,
+    } = times.data
+    else {
+        return Err(invalid());
+    };
+    let times = restore_time_fields(name, fields, runtime, authority).await?;
+    let columns = data
+        .into_iter()
+        .map(decoder::mat_array_to_value)
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let table = if names.is_empty() {
+        empty_table_with_rows(height)?
+    } else {
+        table_from_columns_with_properties(names, columns, None)?
+    };
+    let Value::Object(obj) = &table else {
+        return Err(invalid());
+    };
+    if table_height(obj)? != height {
+        return Err(invalid());
+    }
+    let args = [table, Value::string("RowTimes"), times.value().clone()];
+    match runtime {
+        Some(runtime) => {
+            crate::dispatcher::call_builtin_async_in_context(runtime, "table2timetable", &args)
+                .await
+        }
+        None => crate::dispatcher::call_builtin_async("table2timetable", &args).await,
+    }
+}

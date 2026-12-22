@@ -109,6 +109,8 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
     let kind = match fields.field(MI_INT8)? {
         b"string" => "string",
         b"table" => "table",
+        b"timetable" => "timetable",
+        b"containers.Map" => "containers.Map",
         b"graph" => "graph",
         b"digraph" => "digraph",
         b"categorical" => "categorical",
@@ -233,7 +235,7 @@ impl<'a> Directory<'a> {
 // to an eight-byte boundary. Only values stored in the wrapper are accepted.
 fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinResult<Vec<usize>> {
     let expected = crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?;
-    properties(m, e, object, class, name, expected, false)
+    properties(m, e, object, class, name, expected, name == "timetable")
 }
 
 fn properties(
@@ -269,12 +271,17 @@ fn properties(
     require(cid > 0 && cid < (o[1] - o[0]) / 16)?;
     let record = o[0] + 16 * cid;
     let internal = matches!(name, "MLGraph" | "MLDigraph");
-    require(if internal {
-        label(word(record))? == "matlab.internal.graph"
+    let (namespace, class_name) = if internal {
+        ("matlab.internal.graph", name)
     } else {
+        name.rsplit_once('.').unwrap_or(("", name))
+    };
+    require(if namespace.is_empty() {
         word(record) == 0
+    } else {
+        label(word(record))? == namespace
     })?;
-    require(label(word(record + 4))? == name)?;
+    require(label(word(record + 4))? == class_name)?;
     let id = object as usize;
     require(id > 0 && id < (o[3] - o[2]) / 24)?;
     let obj = o[2] + 24 * id;
@@ -284,7 +291,7 @@ fn properties(
     if !nested {
         require(word(obj + 20) == id)?;
     }
-    let (section, index) = if name == "string" {
+    let (section, index) = if matches!(name, "string" | "timetable") {
         require(word(obj + 16) == 0)?;
         (1, word(obj + 12))
     } else {
@@ -446,6 +453,11 @@ impl Directory<'_> {
         if name == "table" {
             self.resolve_string_columns(seen, &mut fields)?;
         }
+        if name == "timetable" {
+            resolve_row_times(self.metadata, self.e, &mut fields, |index| {
+                self.field(seen, index, false)
+            })?;
+        }
         Ok(fields)
     }
 
@@ -495,6 +507,77 @@ impl Directory<'_> {
     }
 }
 
+// A timetable saves its properties as one structure. Only rowTimes
+// carries a typed reference. Never interpret ordinary uint32 variables as IDs.
+fn resolve_row_times(
+    metadata: &[u8],
+    e: Endian,
+    fields: &mut [MatArray],
+    mut read: impl FnMut(usize) -> BuiltinResult<MatArray>,
+) -> BuiltinResult<()> {
+    let [record] = fields else {
+        return Err(invalid());
+    };
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = &mut record.data
+    else {
+        return Err(invalid());
+    };
+    let i = field_names
+        .iter()
+        .position(|k| k == "rowTimes")
+        .ok_or_else(invalid)?;
+    let times = field_values.get_mut(i).ok_or_else(invalid)?;
+    let MatData::Numeric {
+        real: NumericStorage::U32(words),
+        imag: None,
+    } = &times.data
+    else {
+        return Err(invalid());
+    };
+    let [0xdd000000, 2, 1, 1, id, class] = words.as_slice() else {
+        return Err(invalid());
+    };
+    require(times.dims == [6, 1])?;
+    for name in ["duration", "datetime"] {
+        if let Ok(indices) = properties(
+            metadata,
+            e,
+            *id,
+            *class,
+            name,
+            crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?,
+            true,
+        ) {
+            let fields = indices
+                .into_iter()
+                .map(&mut read)
+                .collect::<BuiltinResult<Vec<_>>>()?;
+            *times = MatArray {
+                class: MatClass::Object,
+                dims: vec![1, 1],
+                data: MatData::McosProperties { name, fields },
+            };
+            return Ok(());
+        }
+    }
+    Err(invalid())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn resolve_hdf_row_times(
+    metadata: &[u8],
+    fields: &mut [MatArray],
+    mut read: impl FnMut(usize) -> Result<MatArray, String>,
+) -> Result<(), String> {
+    resolve_row_times(metadata, Endian::Little, fields, |index| {
+        read(index).map_err(|e| load_error(format!("load: {e}")))
+    })
+    .map_err(|e| e.to_string())
+}
+
 mod graph;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -515,9 +598,40 @@ pub(crate) fn string_payload(bytes: &[u8]) -> BuiltinResult<MatArray> {
 fn directory_accepts_only_bounded_empty_extension_records() {
     let mut directory = crate::builtins::io::mat::strings::Directory::default();
     let (id, class) = directory.add(&MatData::Strings { values: vec![] }).unwrap();
+    let (map_id, map_class) = directory
+        .add(&MatData::McosProperties {
+            name: "containers.Map",
+            fields: vec![MatArray {
+                class: MatClass::Struct,
+                dims: vec![1, 1],
+                data: MatData::Struct {
+                    field_names: vec![],
+                    field_values: vec![],
+                },
+            }],
+        })
+        .unwrap();
     let mut m = directory.metadata().unwrap();
     let verify = |m: &[u8]| properties(m, Endian::Little, id, class, "string", &["any"], true);
     assert_eq!(verify(&m).unwrap(), vec![0]);
+    assert_eq!(
+        lookup(&m, Endian::Little, map_id, map_class, "containers.Map").unwrap(),
+        vec![1]
+    );
+    let mut wrong_namespace = m.clone();
+    let pos = wrong_namespace
+        .windows(10)
+        .position(|p| p == b"containers")
+        .unwrap();
+    wrong_namespace[pos] = b'C';
+    assert!(lookup(
+        &wrong_namespace,
+        Endian::Little,
+        map_id,
+        map_class,
+        "containers.Map"
+    )
+    .is_err());
     let offset = m.len() as u32;
     for word in [1, offset + 8, 0, 0] {
         m.extend(word.to_le_bytes())

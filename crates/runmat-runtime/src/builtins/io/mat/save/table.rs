@@ -100,6 +100,75 @@ fn properties() -> MatArray {
     }
 }
 
+pub(super) async fn encode_map(
+    value: &Value,
+    cooperation: &mut MatCodecCooperation<'_>,
+    preflight: &MatDeferredPreflight,
+    roots: &RootedValueLease,
+) -> BuiltinResult<MatArray> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        cooperation.runtime(),
+        "save",
+        "map MAT encoding requires an entry snapshot",
+    )?;
+    let map = crate::builtins::containers::map::snapshot_for_mat(value)?;
+    let n = map.entries.len();
+    let mut keys = Vec::with_capacity(n);
+    let mut values = Vec::with_capacity(n);
+    for (key, value) in map.entries {
+        for (target, element) in [(&mut keys, key), (&mut values, value)] {
+            if matches!(element, Value::HandleObject(_)) {
+                return Err(save_error_with(
+                    &SAVE_ERROR_IO,
+                    "save: nested handles in map entries are unsupported",
+                ));
+            }
+            target.push(
+                convert_preflighted_value(
+                    element,
+                    MatEncodingOwner::Save,
+                    Some(&mut *cooperation),
+                    preflight,
+                    roots,
+                )
+                .await?,
+            );
+        }
+    }
+    let uniform = MatArray {
+        class: MatClass::Logical,
+        dims: vec![1, 1],
+        data: MatData::Logical {
+            data: vec![u8::from(map.uniform)],
+        },
+    };
+    let record = MatArray {
+        class: MatClass::Struct,
+        dims: vec![1, 1],
+        data: MatData::Struct {
+            field_names: ["keys", "values", "uniformity", "keyType", "valueType"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            field_values: vec![
+                cell(keys, vec![1, n]),
+                cell(values, vec![1, n]),
+                uniform,
+                label(map.key_type),
+                label(map.value_type),
+            ],
+        },
+    };
+    Ok(MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 1],
+        data: MatData::McosProperties {
+            name: "containers.Map",
+            fields: vec![record],
+        },
+    })
+}
+
 pub(super) async fn encode(
     object: &ObjectInstance,
     cooperation: &mut MatCodecCooperation<'_>,

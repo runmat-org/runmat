@@ -826,6 +826,51 @@ pub(crate) fn text_entries(
     })
 }
 
+pub(crate) struct MapSnapshot {
+    pub key_type: &'static str,
+    pub value_type: &'static str,
+    pub uniform: bool,
+    pub entries: Vec<(Value, Value)>,
+}
+
+pub(crate) fn snapshot_for_mat(value: &Value) -> BuiltinResult<MapSnapshot> {
+    with_store(value, "save", |store| {
+        Ok(MapSnapshot {
+            key_type: store.key_type.matlab_name(),
+            value_type: store.value_type.matlab_name(),
+            uniform: store.uniform_values,
+            entries: store
+                .sorted_entries()
+                .into_iter()
+                .map(|entry| (entry.key_value.clone(), entry.value.clone()))
+                .collect(),
+        })
+    })
+}
+
+pub(crate) fn restore_mat_entries(
+    key_type: &Value,
+    value_type: &Value,
+    uniform: bool,
+    entries: Vec<(Value, Value)>,
+) -> BuiltinResult<Value> {
+    let key_type = KeyType::parse(key_type, "load")?;
+    let value_type = ValueType::parse(value_type, "load")?;
+    let mut store = MapStore::new(key_type, value_type, uniform);
+    for (key, value) in entries {
+        let (normalized, key_value) = canonicalize_key(key, key_type, "load")?;
+        store.insert_new(
+            MapEntry {
+                normalized,
+                key_value,
+                value,
+            },
+            "load",
+        )?;
+    }
+    allocate_handle(store, "load")
+}
+
 pub fn map_length(value: &Value) -> Option<usize> {
     if let Value::HandleObject(handle) = value {
         if crate::is_handle_valid(handle) && handle.class_name.is(CLASS_IDENTITY) {

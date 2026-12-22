@@ -4,7 +4,8 @@ use runmat_value::StringElement;
 
 pub(crate) fn schema(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "string" => &["any"],
+        "string" | "timetable" => &["any"],
+        "containers.Map" => &["serialization"],
         "table" => &[
             "data", "varnames", "nrows", "nvars", "rownames", "ndims", "props",
         ],
@@ -71,7 +72,12 @@ impl Directory {
         if record.len() % 2 != 0 {
             record.push(0)
         }
-        Self::intern(&mut self.names, name);
+        if let Some((namespace, class)) = name.rsplit_once('.') {
+            Self::intern(&mut self.names, class);
+            Self::intern(&mut self.names, namespace);
+        } else {
+            Self::intern(&mut self.names, name);
+        }
         let mut object = [cid, 0, 0, 0, 0, id];
         object[3 + regular] = self.counts[regular];
         self.objects.extend(object);
@@ -95,8 +101,22 @@ impl Directory {
         }
         section(&mut bytes, &mut offsets, &[0; 4])?;
         for name in &self.classes {
-            let token = self.names.iter().position(|v| v == name)? as u32 + 1;
-            bytes.extend([0, token, 0, 0].into_iter().flat_map(u32::to_le_bytes));
+            let token = |field: &str| {
+                self.names
+                    .iter()
+                    .position(|v| *v == field)
+                    .map(|i| i as u32 + 1)
+            };
+            let (namespace, token) = if let Some((namespace, class)) = name.rsplit_once('.') {
+                (token(namespace)?, token(class)?)
+            } else {
+                (0, token(name)?)
+            };
+            bytes.extend(
+                [namespace, token, 0, 0]
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes),
+            );
         }
         section(&mut bytes, &mut offsets, &[])?;
         if !self.saved.is_empty() {

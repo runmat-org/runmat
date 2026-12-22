@@ -348,6 +348,60 @@ async fn restore_time_fields(
     .await
 }
 
+fn restore_map(fields: Vec<MatArray>) -> BuiltinResult<RootedValue> {
+    let invalid = || load_error("load: malformed containers.Map serialization");
+    let [record]: [MatArray; 1] = fields.try_into().map_err(|_| invalid())?;
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = record.data
+    else {
+        return Err(invalid());
+    };
+    if record.dims != [1, 1] || field_names.len() != 5 || field_values.len() != 5 {
+        return Err(invalid());
+    }
+    let mut fields: std::collections::HashMap<_, _> =
+        field_names.into_iter().zip(field_values).collect();
+    let mut take = |key: &str| fields.remove(key).ok_or_else(invalid);
+    let key_type = decoder::mat_array_to_value(take("keyType")?)?;
+    let value_type = decoder::mat_array_to_value(take("valueType")?)?;
+    let uniform = match take("uniformity")?.data {
+        MatData::Logical { data } if data.len() == 1 => data[0] != 0,
+        _ => return Err(invalid()),
+    };
+    let row = |a: MatArray| match a.data {
+        MatData::Cell { elements }
+            if a.dims == [1, elements.len()] || (elements.is_empty() && a.dims == [0, 0]) =>
+        {
+            Ok(elements)
+        }
+        _ => Err(invalid()),
+    };
+    let keys = row(take("keys")?)?;
+    let values = row(take("values")?)?;
+    if keys.len() != values.len() {
+        return Err(invalid());
+    }
+    let entries = keys
+        .into_iter()
+        .zip(values)
+        .map(|(key, value)| {
+            Ok((
+                decoder::mat_array_to_value(key)?,
+                decoder::mat_array_to_value(value)?,
+            ))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    RootedValue::new(crate::builtins::containers::map::restore_mat_entries(
+        &key_type,
+        &value_type,
+        uniform,
+        entries,
+    )?)
+    .map_err(|e| e.into_runtime_error())
+}
+
 fn restore_mat_array<'a>(
     array: MatArray,
     runtime: Option<&'a crate::context::RuntimeContext>,
@@ -360,6 +414,14 @@ fn restore_mat_array<'a>(
         }
         let MatArray { class, dims, data } = array;
         match data {
+            MatData::McosProperties {
+                name: "containers.Map",
+                fields,
+            } => restore_map(fields),
+            MatData::McosProperties {
+                name: "timetable",
+                fields,
+            } => table::restore_timetable(fields, runtime, datetime_authority).await,
             MatData::McosProperties {
                 name: "table",
                 fields,

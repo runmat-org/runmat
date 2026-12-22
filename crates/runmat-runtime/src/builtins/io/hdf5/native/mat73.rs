@@ -579,6 +579,18 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
                     fields.push(reader.dereference(&refs[2 + index])?);
                 }
             }
+            if name == "timetable" {
+                crate::builtins::io::mat::load::resolve_hdf_row_times(
+                    &meta,
+                    &mut fields,
+                    |index| {
+                        if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
+                            return Err("invalid timetable row time index".into());
+                        }
+                        reader.dereference(&refs[2 + index])
+                    },
+                )?;
+            }
             if name != "string" {
                 array.data = MatData::McosProperties { name, fields };
             }
@@ -814,6 +826,8 @@ impl Reader<'_> {
             "string" => Some("string"),
             "datetime" => Some("datetime"),
             "table" => Some("table"),
+            "timetable" => Some("timetable"),
+            "containers.Map" => Some("containers.Map"),
             "categorical" => Some("categorical"),
             "duration" => Some("duration"),
             _ => None,

@@ -437,6 +437,9 @@ async fn encode_selected_entries(
         use super::format::{MatArray, MatClass, MatData};
         use crate::builtins::{datetime, duration};
         let array = match value {
+            ref v if crate::builtins::containers::map::map_length(v).is_some() => {
+                table::encode_map(v, cooperation, preflight, &roots).await?
+            }
             Value::Object(ref obj)
                 if obj.is_class(crate::builtins::table::TABLE_CLASS)
                     && !obj.has_native_payload()
