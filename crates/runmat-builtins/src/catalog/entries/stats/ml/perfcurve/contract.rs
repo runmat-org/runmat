@@ -82,7 +82,7 @@ const PARAM_POSCLASS: BuiltinParamDescriptor = BuiltinParamDescriptor {
 
 const PARAM_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "nameValuePairs",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name-value options such as XCrit, YCrit, NegClass, Weights, Prior, Cost, TVals, XVals, UseNearest, and ProcessNaN.",

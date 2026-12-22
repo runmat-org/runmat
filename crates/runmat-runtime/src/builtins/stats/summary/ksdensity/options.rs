@@ -12,13 +12,14 @@ impl Options {
         explicit_points: bool,
         runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<Self> {
-        if !(args.len() - start).is_multiple_of(2) {
+        let Some(names) = runmat_builtins::KSDENSITY_DESCRIPTOR.option_names(start, args.len())
+        else {
             return Err(invalid(NAME, "options require complete name/value pairs"));
-        }
+        };
         let mut bandwidth = None;
         let mut point_count = None;
         let mut function = KsdensityFunction::Pdf;
-        for index in (start..args.len()).step_by(2) {
+        for index in names {
             let name = text(&args[index])
                 .and_then(|value| KsdensityOptionName::from_public(&value))
                 .ok_or_else(|| {

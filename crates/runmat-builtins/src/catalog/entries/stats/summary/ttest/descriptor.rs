@@ -21,7 +21,7 @@ const REFERENCE: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "name_value_pairs",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Alpha, Dim, and Tail name/value pairs.",

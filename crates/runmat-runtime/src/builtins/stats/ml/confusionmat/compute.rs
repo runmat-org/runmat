@@ -73,7 +73,10 @@ pub(super) fn parse_options(
     if rest.is_empty() {
         return Ok(None);
     }
-    if !rest.len().is_multiple_of(2) {
+    if runmat_builtins::CONFUSIONMAT_DESCRIPTOR
+        .option_names(2, 2 + rest.len())
+        .is_none()
+    {
         return Err(invalid("confusionmat: name-value options must be paired"));
     }
     let mut order = None;

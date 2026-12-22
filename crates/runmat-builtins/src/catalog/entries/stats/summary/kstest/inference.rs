@@ -59,7 +59,10 @@ fn diagnose_sample(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnos
 }
 
 fn diagnose_options(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) {
-    if request.arguments.is_empty() || !(request.arguments.len() - 1).is_multiple_of(2) {
+    if crate::KSTEST_DESCRIPTOR
+        .option_names(1, request.arguments.len())
+        .is_none()
+    {
         diagnostics.push(InferenceDiagnostic::error(
             "OPTION",
             "kstest options require name-value pairs",

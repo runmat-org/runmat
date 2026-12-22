@@ -21,11 +21,11 @@ impl Options {
         args: crate::call::FunctionArgumentView<'_>,
         runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<Self> {
-        if !(args.len() - 1).is_multiple_of(2) {
+        let Some(names) = runmat_builtins::PCA_DESCRIPTOR.option_names(1, args.len()) else {
             return Err(invalid(NAME, "options require complete name/value pairs"));
-        }
+        };
         let mut result = Self::default();
-        for index in (1..args.len()).step_by(2) {
+        for index in names {
             let name=text(&args[index]).and_then(|value|PcaOptionName::from_public(&value))
                 .ok_or_else(||invalid(NAME,"supported options are Algorithm, Centered, Economy, NumComponents, and Rows"))?;
             let value = &args[index + 1];

@@ -13,7 +13,7 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "name_value_pairs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Algorithm, Centered, Economy, NumComponents and Rows options.",

@@ -195,7 +195,10 @@ fn validate_required(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagn
 fn validate_options(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) -> bool {
     let mut dynamic = false;
     let rest = request.arguments.len().saturating_sub(3);
-    if !rest.is_multiple_of(2) {
+    if crate::PERFCURVE_DESCRIPTOR
+        .option_names(3, 3 + rest)
+        .is_none()
+    {
         diagnostics.push(diagnostic(
             "RM-CATALOG-PERFCURVE-PAIRS",
             "options must be name-value pairs",

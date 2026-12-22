@@ -144,6 +144,7 @@ fn format_param_for_completion(param: &runmat_builtins::BuiltinParamDescriptor) 
         BuiltinParamType::AxesHandle => "axes",
         BuiltinParamType::StyleSpec => "style",
         BuiltinParamType::PropertyName => "property",
+        BuiltinParamType::NameValuePairs => "name, value, ...",
         BuiltinParamType::PropertyValue => "value",
         BuiltinParamType::Callable => "function",
     };

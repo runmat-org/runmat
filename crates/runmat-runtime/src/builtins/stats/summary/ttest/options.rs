@@ -21,11 +21,11 @@ impl Options {
         start: usize,
         runtime: Option<&crate::context::RuntimeContext>,
     ) -> BuiltinResult<Self> {
-        if !(args.len() - start).is_multiple_of(2) {
+        let Some(names) = runmat_builtins::TTEST_DESCRIPTOR.option_names(start, args.len()) else {
             return Err(invalid(NAME, "options require complete name/value pairs"));
-        }
+        };
         let mut result = Self::default();
-        for index in (start..args.len()).step_by(2) {
+        for index in names {
             let name = crate::builtins::common::validation::value_text_scalar_string(&args[index])
                 .and_then(|name| TtestOptionName::from_public(&name))
                 .ok_or_else(|| invalid(NAME, "supported options are Alpha, Dim, and Tail"))?;

@@ -21,11 +21,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 || value.shape.element_count() == Some(0)
         });
     let mut point_count = Some(100usize);
-    if known_no_points
-        && request.arguments.len() >= start
-        && (request.arguments.len() - start).is_multiple_of(2)
+    if let Some(names) = entry
+        .descriptor
+        .option_names(start, request.arguments.len())
+        .filter(|_| known_no_points)
     {
-        for index in (start..request.arguments.len()).step_by(2) {
+        for index in names {
             let name = request
                 .literals
                 .literal_string_at(index)

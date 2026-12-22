@@ -34,6 +34,8 @@ pub enum BuiltinParamType {
     StyleSpec,
     PropertyName,
     PropertyValue,
+    /// A variadic tail of complete (name, value) pairs.
+    NameValuePairs,
     Callable,
 }
 
@@ -91,8 +93,8 @@ impl DeclaredArity {
 }
 
 impl BuiltinSignatureDescriptor {
-    /// Positional envelope only. Selected forms still validate classes, option
-    /// names, value domains and paired variadic tails.
+    /// Check cardinality, including complete pairs. Selected forms still
+    /// validate value domains, option names and mandatory positional types.
     pub fn accepts_input_count(&self, count: usize) -> bool {
         let mut required = 0;
         let mut variadic = false;
@@ -103,11 +105,48 @@ impl BuiltinSignatureDescriptor {
                 BuiltinParamArity::Variadic => variadic = true,
             }
         }
-        count >= required && (variadic || count <= self.inputs.len())
+        if count < required {
+            return false;
+        }
+        if self
+            .inputs
+            .last()
+            .is_some_and(|p| p.ty == BuiltinParamType::NameValuePairs)
+        {
+            // Optional positionals can absorb a single odd element. Value
+            // dispatch resolves which prefix was actually used.
+            return (count - required).is_multiple_of(2) || self.inputs.len() > required + 1;
+        }
+        variadic || count <= self.inputs.len()
     }
 }
 
 impl BuiltinDescriptor {
+    /// Select the option tail after positional dispatch and return the
+    /// indices of names. A successful bind also guarantees index+1 exists.
+    pub fn option_names(
+        &self,
+        prefix: usize,
+        total: usize,
+    ) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
+        if !total.checked_sub(prefix)?.is_multiple_of(2) {
+            return None;
+        }
+        self.signatures.iter().find_map(|form| {
+            let (tail, positionals) = form.inputs.split_last()?;
+            if tail.ty != BuiltinParamType::NameValuePairs
+                || tail.arity != BuiltinParamArity::Variadic
+                || prefix > positionals.len()
+                || positionals[prefix..]
+                    .iter()
+                    .any(|p| p.arity == BuiltinParamArity::Required)
+            {
+                return None;
+            }
+            Some((prefix..total).step_by(2))
+        })
+    }
+
     pub fn accepts_input_count(&self, count: usize) -> bool {
         self.signatures
             .iter()

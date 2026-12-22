@@ -15,7 +15,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut order_source = request.arguments.first();
     let mut explicit = false;
     let mut ambiguous = false;
-    if !request.arguments.len().saturating_sub(2).is_multiple_of(2) {
+    if crate::CONFUSIONMAT_DESCRIPTOR
+        .option_names(2, 2 + request.arguments.len().saturating_sub(2))
+        .is_none()
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-CONFUSIONMAT-OPTIONS",
             "name-value options must be paired",

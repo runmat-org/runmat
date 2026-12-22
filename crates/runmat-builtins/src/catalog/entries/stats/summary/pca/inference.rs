@@ -46,7 +46,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
-    if request.arguments.is_empty() || !(request.arguments.len() - 1).is_multiple_of(2) {
+    if crate::PCA_DESCRIPTOR
+        .option_names(1, request.arguments.len())
+        .is_none()
+    {
         result.diagnostics.push(InferenceDiagnostic::error(
             "ARITY",
             "pca requires X and complete name/value pairs",

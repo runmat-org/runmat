@@ -9,7 +9,10 @@ fn geometry(request: &CallRequest) -> Option<(ShapeFact, ShapeFact)> {
         Some(value) if matches!(value.kind, ValueKindFact::Numeric(_)) => 2,
         _ => return None,
     };
-    if !(request.arguments.len() - start).is_multiple_of(2) {
+    if crate::TTEST_DESCRIPTOR
+        .option_names(start, request.arguments.len())
+        .is_none()
+    {
         return None;
     }
     let mut dim = None;

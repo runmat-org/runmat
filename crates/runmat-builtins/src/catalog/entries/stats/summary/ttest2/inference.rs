@@ -61,7 +61,10 @@ fn selected_dim(
     request: &CallRequest,
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) -> Option<Option<usize>> {
-    if !(request.arguments.len() - 2).is_multiple_of(2) {
+    if crate::TTEST2_DESCRIPTOR
+        .option_names(2, request.arguments.len())
+        .is_none()
+    {
         diagnostics.push(InferenceDiagnostic::error(
             "OPTION",
             "ttest2 options require name-value pairs",

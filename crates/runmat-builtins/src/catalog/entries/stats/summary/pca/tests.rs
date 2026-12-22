@@ -17,6 +17,27 @@ fn six_output_metadata_preserves_class_and_stable_axes_without_claiming_complete
     let result = inference::infer(&request, &PCA_CATALOG_ENTRY);
     assert!(result.diagnostics.is_empty());
     assert_eq!(result.outputs.len(), 6);
+    // A complete pair extends the same six-output call. A trailing name
+    // cannot select an implementation, even with dynamic argument types.
+    let mut options = request.clone();
+    for extra in 1..=6 {
+        options
+            .arguments
+            .push(ValueFact::unknown(DynamicReason::RuntimeValue));
+        let accepted = extra % 2 == 0;
+        let n = options.arguments.len();
+        assert_eq!(PCA_DESCRIPTOR.accepts_input_count(n), accepted);
+        assert_eq!(
+            PCA_DESCRIPTOR.option_names(1, n).map(|it| it.count()),
+            accepted.then_some(extra / 2)
+        );
+        assert_eq!(
+            inference::infer(&options, &PCA_CATALOG_ENTRY)
+                .diagnostics
+                .is_empty(),
+            accepted
+        );
+    }
     for output in &result.outputs {
         assert!(matches!(
             output.kind,

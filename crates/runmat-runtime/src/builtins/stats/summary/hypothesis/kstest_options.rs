@@ -20,7 +20,10 @@ pub(super) struct KstestOptionPlan {
 
 impl KstestOptionPlan {
     pub(super) fn admit(rest: crate::call::BuiltinArguments) -> BuiltinResult<Self> {
-        if !rest.len().is_multiple_of(2) {
+        if runmat_builtins::KSTEST_DESCRIPTOR
+            .option_names(1, 1 + rest.len())
+            .is_none()
+        {
             return Err(kstest_invalid_argument(
                 "kstest: name-value options must be supplied in pairs",
             ));

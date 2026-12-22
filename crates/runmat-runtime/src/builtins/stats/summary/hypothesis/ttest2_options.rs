@@ -22,7 +22,10 @@ pub(super) struct Ttest2OptionPlan {
 
 impl Ttest2OptionPlan {
     pub(super) fn admit(rest: crate::call::BuiltinArguments) -> BuiltinResult<Self> {
-        if !rest.len().is_multiple_of(2) {
+        if runmat_builtins::TTEST2_DESCRIPTOR
+            .option_names(2, 2 + rest.len())
+            .is_none()
+        {
             let last = rest.last().expect("odd option list has a last name");
             if !crate::value_contains_gpu(last) {
                 let name = scalar_text(last, "option name")?;

@@ -167,6 +167,7 @@ fn encode_parameters(hash: &mut Sha256, parameters: &[crate::BuiltinParamDescrip
                 BuiltinParamType::AxesHandle => b"axes-handle",
                 BuiltinParamType::StyleSpec => b"style-spec",
                 BuiltinParamType::PropertyName => b"property-name",
+                BuiltinParamType::NameValuePairs => b"name-value-pairs",
                 BuiltinParamType::PropertyValue => b"property-value",
                 BuiltinParamType::Callable => b"callable",
             },

@@ -31,7 +31,10 @@ pub(super) fn validate(
     rest: crate::call::FunctionArgumentView<'_>,
     slots: Vec<OptionSlot>,
 ) -> BuiltinResult<Vec<OptionName>> {
-    if !rest.len().is_multiple_of(2) {
+    if runmat_builtins::PERFCURVE_DESCRIPTOR
+        .option_names(3, 3 + rest.len())
+        .is_none()
+    {
         return Err(invalid("perfcurve: name-value options must be paired"));
     }
     slots
