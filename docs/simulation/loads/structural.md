@@ -13,8 +13,7 @@ resultant is conserved; traction, pressure, and body-force density preserve inte
 These declarations are accepted by the typed `.fea` checker and structural procedure graphs are the
 family currently admitted by the native whole-study executor. The direct form
 `<kind> on <region> = <value>` creates a constant signal and excitation. The block form
-`structural.pressure` creates a constant natural boundary; it is not an excitation and is not a
-member of a `load_case`.
+`structural.pressure` creates the same constant pressure excitation as `pressure on`.
 
 | Kind | Quantity and typical target | Projection invariant |
 | --- | --- | --- |
@@ -23,7 +22,7 @@ member of a `load_case`.
 | `traction` | Force per area on faces | traction intensity |
 | `pressure` | Normal pressure on faces | scalar pressure intensity |
 | `body_force` | Force per volume on a solid region, or an explicit whole-model excitation | body-force density |
-| `structural.pressure` | Constant natural pressure boundary on faces | pressure intensity |
+| `structural.pressure` | Constant normal pressure on faces, written as a block | scalar pressure intensity |
 
 ```fea
 load bearing_force {
@@ -170,7 +169,7 @@ normal to the current/reference surface according to the declared kinematics.
 
 ## How do I apply pressure to a structural surface?
 
-For a constant natural boundary:
+For a constant pressure, use the block form or `pressure on`:
 
 ```fea
 load internal_pressure {
@@ -281,8 +280,10 @@ A run fails instead of reporting an unloaded result in these cases:
 
 - A load written with a nonzero value integrates to zero over its selection. The error names the
   load and its region.
-- A static step's solution is zero everywhere because no load, prescribed displacement or thermal
-  strain reaches the structure. A load written explicitly as zero is the exception.
+- No load, prescribed displacement or thermal strain reaches the structure in a static step: its
+  assembled load vector and its solution are zero everywhere. A load written explicitly as zero is
+  the exception. A fully restrained body under thermal strain solves to zero displacement with a
+  nonzero load and does not fail.
 - An output's `over` region, or a load or support target, resolves to no mesh entities. The error
   names the output, load or support.
 

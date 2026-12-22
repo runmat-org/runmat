@@ -519,6 +519,7 @@ where
     load_balance::require_loaded_solution(
         execution_step.step_id.as_str(),
         &excitations,
+        &summary.physical_load,
         &solve_result.solution,
     )?;
     let phase_clock = crate::progress::phase_timer("structural_static.balance_and_reactions");

@@ -4,12 +4,22 @@ fn static_admission_uses_original_typed_convergence_without_diagnostic_text() {
     let mut model = runmat_analysis_fea::fixtures::fixture_model(
         runmat_analysis_fea::fixtures::FixtureId::CantileverLinearStatic,
     );
-    let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+    // Every node is fixed, so the solve is trivially exact. The fixture's tip load stays on a
+    // face of the tetrahedron: a static step with no load at all fails before admission.
+    let mut mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
         runmat_meshing_core::ElementOrder::Tet4,
     );
-    model.signals.clear();
-    model.excitations.clear();
-    model.excitation_cases.clear();
+    mesh.topology.boundary_faces[1]
+        .provenance
+        .push(runmat_meshing_core::PersistentEntityId::new(
+            runmat_meshing_core::PersistentEntityKind::Face,
+            "tip".to_owned(),
+            vec!["root".to_owned()],
+        ));
+    mesh.topology.boundary_faces[1].provenance.sort();
+    mesh.canonical_digest = runmat_meshing_core::StableDigest::ZERO;
+    mesh.seal_canonical_digest()
+        .expect("seal the tetrahedron with its tip face");
     model.constraints = mesh
         .topology
         .nodes

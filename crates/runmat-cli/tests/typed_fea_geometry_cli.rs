@@ -427,6 +427,9 @@ model structure {
     constraint base {
         structural.fixed { target = geometry.relieved.region.support }
     }
+    load weight {
+        body_force on geometry.relieved.region.body = [0, 0, -77] kN/m^3
+    }
 }
 
 study response {

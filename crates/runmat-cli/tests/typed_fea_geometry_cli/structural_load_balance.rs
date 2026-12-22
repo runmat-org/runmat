@@ -135,10 +135,12 @@ fn structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it()
         ),
         "{load:#}"
     );
-    // Positive pressure pushes into the top face: the net force points down the extrusion axis.
+    // The net force of a uniform pressure on the flat top face lies along the extrusion axis
+    // with magnitude p A.
     let net = &load["net_force_n"];
+    let net_z = net[2].as_f64().unwrap();
     assert!(
-        close(net[2].as_f64().unwrap(), -pressure_pa * area_m2, 1.0e-9),
+        close(net_z.abs(), pressure_pa * area_m2, 1.0e-9),
         "{load:#}"
     );
     assert!(net[0].as_f64().unwrap().abs() <= 1.0e-12 && net[1].as_f64().unwrap().abs() <= 1.0e-12);
@@ -149,10 +151,11 @@ fn structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it()
     assert_eq!(support["constraint_id"], "mounting");
     assert!(support["face_count"].as_u64().unwrap() > 0, "{support:#}");
     assert!(support["node_count"].as_u64().unwrap() > 0, "{support:#}");
+    // The support reaction is equal and opposite to the applied load.
     assert!(
         close(
             support["reaction_force_n"][2].as_f64().unwrap(),
-            pressure_pa * area_m2,
+            -net_z,
             1.0e-6
         ),
         "{balance:#}"

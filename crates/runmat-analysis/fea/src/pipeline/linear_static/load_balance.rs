@@ -126,16 +126,20 @@ pub(super) fn structural_load_balance(
     ))
 }
 
-/// A static step whose solution is identically zero applied nothing to the structure: no load,
-/// prescribed displacement or thermal strain reached it. Every output would then report the
-/// unloaded state, and every assessment of it would pass. A load the author wrote as zero is
-/// the one exception.
+/// A static step whose assembled load vector and solution are both identically zero applied
+/// nothing to the structure: no load, prescribed displacement or thermal strain reached it.
+/// Every output would then report the unloaded state, and every assessment of it would pass.
+/// A load the author wrote as zero is the one exception. A nonzero load vector with a zero
+/// solution is a real result: a fully restrained body under thermal strain, or a load applied
+/// only on supported degrees of freedom, carries its load in the reactions.
 pub(super) fn require_loaded_solution(
     step_id: &str,
     excitations: &RealizedExcitations,
+    physical_load: &[f64],
     solution: &[f64],
 ) -> Result<(), FeaRunError> {
-    if solution.iter().any(|value| *value != 0.0)
+    if physical_load.iter().any(|value| *value != 0.0)
+        || solution.iter().any(|value| *value != 0.0)
         || excitations
             .iter()
             .any(|load| load.kind.structural_value_is_zero() == Some(true))
