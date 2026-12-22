@@ -402,7 +402,7 @@ async fn add_geometry(
     }
     if path.ends_with(".assembly") {
         let count = report.occurrences.len();
-        let rows = report
+        let mut rows: Vec<_> = report
             .occurrences
             .into_iter()
             .map(|o| {
@@ -424,8 +424,12 @@ async fn add_geometry(
                 ])
             })
             .collect();
-        let occurrences = StructArray::new(rows, vec![count, 1]).map_err(import_error)?;
-        record.insert("occurrences".into(), Value::StructArray(occurrences));
+        let occurrences = if count == 1 {
+            Value::Struct(rows.remove(0))
+        } else {
+            Value::StructArray(StructArray::new(rows, vec![count, 1]).map_err(import_error)?)
+        };
+        record.insert("occurrences".into(), occurrences);
     } else {
         let areas = StructValue::from_fields_unbounded(report.region_areas.into_iter().map(
             |(name, area)| {
