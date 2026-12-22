@@ -24,7 +24,7 @@ pub(super) fn parse_matrix(
     endian: Endian,
     text: TextEncoding,
 ) -> BuiltinResult<ParsedMatrix> {
-    parse_selected_matrix(buffer, endian, text, None)?
+    parse_selected_matrix(buffer, endian, text, None, None)?
         .ok_or_else(|| load_error("load: missing nested matrix"))
 }
 
@@ -33,6 +33,7 @@ pub(super) fn parse_selected_matrix(
     endian: Endian,
     text: TextEncoding,
     selection: Option<&super::super::LoadRequest>,
+    functions: Option<&mut Vec<String>>,
 ) -> BuiltinResult<Option<ParsedMatrix>> {
     let mut cursor = Cursor::new(buffer);
 
@@ -118,6 +119,15 @@ pub(super) fn parse_selected_matrix(
     if !name.is_empty() && selection.is_some_and(|request| !request.includes(&name)) {
         return Ok(None);
     }
+    if class == MatClass::Function {
+        if dims != [1, 1] {
+            return Err(load_error("load: expected a scalar function handle"));
+        }
+        if let Some(handles) = functions {
+            handles.push(name);
+            return Ok(None);
+        }
+    }
     let array = match class {
         MatClass::Double => parse_numeric_array(&mut cursor, class, dims, has_imag, endian)?,
         MatClass::Single
@@ -132,9 +142,6 @@ pub(super) fn parse_selected_matrix(
         MatClass::Logical => parse_logical_array(&mut cursor, dims, endian)?,
         MatClass::Char => parse_char_array(&mut cursor, dims, endian, text)?,
         MatClass::Function => {
-            if dims != [1, 1] {
-                return Err(load_error("load: expected a scalar function handle"));
-            }
             let mut wrapper = parse_cell_array(&mut cursor, dims, endian, text)?;
             wrapper.class = MatClass::Function;
             wrapper

@@ -353,6 +353,7 @@ async fn evaluate_with_context(
     let result = async {
         let entries = reader::read_selection(
             Some(&request),
+            None,
             &source,
             runtime,
             receipt
@@ -384,15 +385,15 @@ use controls::{normalise_path, parse_invocation, preflight_known_options, select
 mod reader;
 pub use reader::decode_workspace_from_mat_bytes;
 #[cfg(test)]
-pub(crate) use reader::read_mat_file;
-#[cfg(test)]
 pub(crate) use reader::restore_typed_mat_array_for_test;
 #[cfg(test)]
 pub(crate) use reader::restore_typed_mat_entry_for_test;
 pub(crate) use reader::{
-    read_mat_file_for_builtin, read_mat_file_for_builtin_on_with_resource_liveness,
+    read_file_inventory, read_mat_file_for_builtin_on_with_resource_liveness,
     read_mat_file_on_with_resource_liveness,
 };
+#[cfg(test)]
+pub(crate) use reader::{read_mat_file, read_mat_file_for_builtin};
 
 mod decoder;
 #[cfg(test)]

@@ -6,19 +6,39 @@ use crate::builtins::introspection::object_serialization::{
 use crate::builtins::io::mat::format::{MatArray, MatClass, MatData};
 use futures::future::LocalBoxFuture;
 
+#[cfg(test)]
 pub(crate) async fn read_mat_file_for_builtin(
     path: &Path,
     builtin: &str,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<RootedMatEntries> {
-    let source = MatFsPath::capture(path.to_path_buf()).map_err(|err| {
+    let source = capture_file(path, builtin)?;
+    read_mat_file_for_builtin_on_with_resource_liveness(&source, builtin, runtime, None).await
+}
+
+fn capture_file(path: &Path, builtin: &str) -> BuiltinResult<MatFsPath> {
+    MatFsPath::capture(path.to_path_buf()).map_err(|err| {
         load_error_with_source(
             &LOAD_ERROR_IO,
             format!("{builtin}: failed to resolve MAT path: {err}"),
             err,
         )
-    })?;
-    read_mat_file_for_builtin_on_with_resource_liveness(&source, builtin, runtime, None).await
+    })
+}
+
+/// Keep handle metadata separate from values. A workspace listing never needs
+/// to interpret a saved closure or bind a callable to its saved source path.
+pub(crate) async fn read_file_inventory(
+    path: &Path,
+    builtin: &str,
+    runtime: Option<&crate::context::RuntimeContext>,
+    functions: &mut Vec<String>,
+) -> BuiltinResult<RootedMatEntries> {
+    let source = capture_file(path, builtin)?;
+    for_builtin(
+        builtin,
+        read_selection(None, Some(functions), &source, runtime, None).await,
+    )
 }
 
 pub(crate) async fn read_mat_file_for_builtin_on_with_resource_liveness(
@@ -27,7 +47,17 @@ pub(crate) async fn read_mat_file_for_builtin_on_with_resource_liveness(
     runtime: Option<&crate::context::RuntimeContext>,
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
 ) -> crate::BuiltinResult<RootedMatEntries> {
-    match read_mat_file_on_with_resource_liveness(source, runtime, resource_liveness).await {
+    for_builtin(
+        builtin,
+        read_mat_file_on_with_resource_liveness(source, runtime, resource_liveness).await,
+    )
+}
+
+fn for_builtin(
+    builtin: &str,
+    entries: BuiltinResult<RootedMatEntries>,
+) -> BuiltinResult<RootedMatEntries> {
+    match entries {
         Ok(entries) => Ok(entries),
         Err(err) => {
             let message = err.message().replacen("load:", &format!("{builtin}:"), 1);
@@ -50,11 +80,12 @@ pub(crate) async fn read_mat_file_on_with_resource_liveness(
     runtime: Option<&crate::context::RuntimeContext>,
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
 ) -> BuiltinResult<RootedMatEntries> {
-    read_selection(None, source, runtime, resource_liveness).await
+    read_selection(None, None, source, runtime, resource_liveness).await
 }
 
 pub(super) async fn read_selection(
     selection: Option<&LoadRequest>,
+    mut functions: Option<&mut Vec<String>>,
     source: &MatFsPath,
     runtime: Option<&crate::context::RuntimeContext>,
     resource_liveness: Option<std::sync::Arc<dyn HostEffectResourceLivenessLease>>,
@@ -88,9 +119,25 @@ pub(super) async fn read_selection(
             selection.is_none_or(|request| request.includes(name))
         })?
     } else {
-        decoder::read_selected_arrays(&mut reader, &mut cooperation, selection).await?
+        decoder::read_selected_arrays(
+            &mut reader,
+            &mut cooperation,
+            selection,
+            functions.as_deref_mut(),
+        )
+        .await?
     };
     check_source_current(source)?;
+    if let Some(handles) = functions {
+        arrays.retain(|(name, array)| {
+            if array.class == MatClass::Function {
+                handles.push(name.clone());
+                return false;
+            }
+            // An unnamed subsystem can also hold serialized workspaces.
+            !name.is_empty()
+        });
+    }
     // Apply selection before loadobj or any other class-specific restoration.
     // The final selection still enforces missing names and output order.
     if let Some(request) = selection {

@@ -25,6 +25,20 @@ impl WhosRecord {
         &self.name
     }
 
+    pub(super) fn function_handle(name: String) -> BuiltinResult<Self> {
+        Ok(Self {
+            name,
+            size: dims_to_tensor(&[1, 1])?,
+            bytes: 0, // Same accounting as Value::FunctionHandle.
+            class_name: "function_handle".into(),
+            is_global: false,
+            is_sparse: false,
+            is_complex: false,
+            nesting: String::new(),
+            persistent: false,
+        })
+    }
+
     pub(super) async fn from_value(
         name: String,
         value: &Value,

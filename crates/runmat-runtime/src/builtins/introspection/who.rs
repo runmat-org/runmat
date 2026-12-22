@@ -8,7 +8,7 @@ use runmat_value::Value;
 use crate::builtins::introspection::workspace_query::{
     parse_request, WorkspaceQueryOwner, WorkspaceQuerySource,
 };
-use crate::builtins::io::mat::load::read_mat_file_for_builtin;
+use crate::builtins::io::mat::load::read_file_inventory;
 #[cfg(test)]
 use crate::BuiltinResult;
 use crate::{build_runtime_error, make_cell, RuntimeError};
@@ -25,9 +25,10 @@ async fn who_builtin(
 ) -> crate::BuiltinResult<Value> {
     let request = parse_request(args.view(), WorkspaceQueryOwner::Who)?;
 
+    let mut functions = Vec::new();
     let file_entries = match &request.source {
         WorkspaceQuerySource::File(path) => {
-            Some(read_mat_file_for_builtin(path, "who", runtime.as_ref()).await?)
+            Some(read_file_inventory(path, "who", runtime.as_ref(), &mut functions).await?)
         }
         WorkspaceQuerySource::Workspace => None,
     };
@@ -54,6 +55,11 @@ async fn who_builtin(
         };
 
     let mut names = Vec::new();
+    for name in functions {
+        if !request.only_global && request.matches(&name) {
+            names.push(name);
+        }
+    }
     for (name, _value) in entries {
         if !request.matches(name) {
             continue;

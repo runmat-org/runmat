@@ -10,7 +10,7 @@ use crate::builtins::introspection::workspace_metadata::WhosRecord;
 use crate::builtins::introspection::workspace_query::{
     parse_request, WorkspaceQueryOwner, WorkspaceQuerySource,
 };
-use crate::builtins::io::mat::load::read_mat_file_for_builtin;
+use crate::builtins::io::mat::load::read_file_inventory;
 #[cfg(test)]
 use crate::BuiltinResult;
 use crate::{build_runtime_error, RuntimeError};
@@ -27,9 +27,10 @@ async fn whos_builtin(
 ) -> crate::BuiltinResult<Value> {
     let request = parse_request(args.view(), WorkspaceQueryOwner::Whos)?;
 
+    let mut functions = Vec::new();
     let file_entries = match &request.source {
         WorkspaceQuerySource::File(path) => {
-            Some(read_mat_file_for_builtin(path, "whos", runtime.as_ref()).await?)
+            Some(read_file_inventory(path, "whos", runtime.as_ref(), &mut functions).await?)
         }
         WorkspaceQuerySource::Workspace => None,
     };
@@ -56,6 +57,11 @@ async fn whos_builtin(
     };
 
     let mut records = Vec::new();
+    for name in functions {
+        if !request.only_global && request.matches(&name) {
+            records.push(WhosRecord::function_handle(name)?);
+        }
+    }
     for (name, value) in entries {
         if !request.matches(name) {
             continue;
