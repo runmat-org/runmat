@@ -53,6 +53,10 @@ type GridPlane = ([f64; 3], [[f64; 3]; 2]);
 /// A part's PMI names: tolerances, sizes and locations (what a dimension's `pmi` may name), and datums.
 type PmiNames = (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>);
 
+/// An exploded view's moved occurrences: display path → exploded world transform (the rotation's
+/// rows, then the translation, in metres).
+type ExplodedPose = BTreeMap<String, Value>;
+
 /// What the drawn models are, as checking reads them.
 #[derive(Default)]
 pub struct CompiledModels {
@@ -62,6 +66,9 @@ pub struct CompiledModels {
     properties: BTreeMap<String, BTreeMap<String, String>>,
     /// File → occurrence paths (assemblies).
     occurrences: BTreeMap<String, BTreeSet<String>>,
+    /// Assembly file → each exploded view it declares → the occurrences that view moves, each
+    /// with its exploded world transform (the display's layout).
+    exploded: BTreeMap<String, BTreeMap<String, ExplodedPose>>,
     /// File → (tolerances, sizes and locations, datums) the part's PMI declares.
     pmi: BTreeMap<String, PmiNames>,
     /// File → each PMI tolerance's geometric characteristic, by name.
@@ -207,6 +214,12 @@ impl ModelReferences for CompiledModels {
         model: &ModelRef,
     ) -> Option<Vec<runmat_cad::assembly::bom::IndentedRow>> {
         self.indented.get(model.file.as_str()).cloned()
+    }
+    fn exploded_views(&self, model: &ModelRef) -> BTreeSet<String> {
+        self.exploded
+            .get(model.file.as_str())
+            .map(|views| views.keys().cloned().collect())
+            .unwrap_or_default()
     }
     fn flat_layout(&self, model: &ModelRef, feature: &FeatureId) -> Option<FlatLayout> {
         self.flats.get(model.file.as_str())?.get(feature).cloned()
@@ -415,6 +428,9 @@ pub fn compile_json_in(
                         })
                         .unwrap_or_default();
                     models.occurrences.insert(file.clone(), occ);
+                    models
+                        .exploded
+                        .insert(file.clone(), exploded_poses(&index["exploded"]));
                     if let Ok(bom) = serde_json::from_value::<Bom>(index["bom"].clone()) {
                         models
                             .item_properties
@@ -649,7 +665,18 @@ pub fn compile_json_in(
                     .map(|v| v.exclude.iter().map(|x| x.to_string()).collect())
                     .unwrap_or_default();
                 let shown = without_occurrences(full, &excluded);
-                let display = shown.as_ref().unwrap_or(full);
+                // The exploded state the view shows: its moved occurrences at their exploded
+                // transforms.
+                let pose = document
+                    .views
+                    .iter()
+                    .find(|v| v.name == name)
+                    .and_then(|v| Some((v.exploded.as_ref()?, &v.model)))
+                    .and_then(|(e, m)| Some((e, models.exploded.get(m.file.as_str())?.get(e)?)));
+                let posed = pose.and_then(|(_, moved)| {
+                    with_transforms(shown.as_ref().unwrap_or(full), moved)
+                });
+                let display = posed.as_ref().or(shown.as_ref()).unwrap_or(full);
                 let kind = &view["kind"];
                 let parent = kind["from"].as_str().unwrap_or("");
                 let parent_axes = crate::hlr::axes(crate::hlr::orientation(&views, parent, 0));
@@ -856,6 +883,14 @@ pub fn compile_json_in(
                 // view's Properties show what the sheet draws.
                 if let Value::Object(o) = &mut entry {
                     o.insert("tangent_edges".into(), tangent.word().into());
+                    // The exploded state it drew, so the sheet places balloons on the moved
+                    // occurrences and the view's Properties show the state.
+                    if let Some((e, moved)) = pose {
+                        o.insert(
+                            "exploded".into(),
+                            json!({ "name": e, "occurrences": moved }),
+                        );
+                    }
                 }
                 entry
             };
@@ -1521,6 +1556,40 @@ fn draws_nothing(display: &Value) -> bool {
     }
 }
 
+/// Each exploded view in an assembly index's `exploded` array (`crate::exploded`) → the
+/// occurrences it moves, by display path, with their exploded transforms.
+fn exploded_poses(views: &Value) -> BTreeMap<String, ExplodedPose> {
+    views
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let moved = v["occurrences"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| Some((o["path"].as_str()?.to_owned(), o["transform"].clone())))
+                .collect();
+            Some((v["name"].as_str()?.to_owned(), moved))
+        })
+        .collect()
+}
+
+/// An assembly display with the occurrences `moved` names at those transforms (an exploded
+/// state); `None` when it moves nothing.
+fn with_transforms(display: &Value, moved: &ExplodedPose) -> Option<Value> {
+    if moved.is_empty() || display["kind"] != "assembly" {
+        return None;
+    }
+    let mut out = display.clone();
+    for occ in out["data"]["occurrences"].as_array_mut()? {
+        if let Some(t) = occ["path"].as_str().and_then(|p| moved.get(p)) {
+            occ["transform"] = t.clone();
+        }
+    }
+    Some(out)
+}
+
 /// An assembly display without the occurrences at these paths or under them; `None` when the
 /// view leaves nothing out.
 fn without_occurrences(display: &Value, paths: &[String]) -> Option<Value> {
@@ -1540,6 +1609,9 @@ fn without_occurrences(display: &Value, paths: &[String]) -> Option<Value> {
 
 #[cfg(test)]
 mod cut_list_tests;
+
+#[cfg(test)]
+mod exploded_tests;
 
 #[cfg(test)]
 mod exclude_tests {
