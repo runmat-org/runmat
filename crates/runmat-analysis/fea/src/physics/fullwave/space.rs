@@ -38,13 +38,16 @@ impl TetGeometry {
     }
 }
 
+/// Face index and the (tetrahedron, local face) pairs that share the face.
+type FaceEntry = (usize, Vec<(usize, usize)>);
+
 pub(super) struct WaveSpace {
     pub order: usize,
     pub basis_count: usize,
     pub edge_count: usize,
     edges: HashMap<[usize; 2], usize>,
     /// Sorted node triple -> (face index, adjacent tets with their local face).
-    faces: HashMap<[usize; 3], (usize, Vec<(usize, usize)>)>,
+    faces: HashMap<[usize; 3], FaceEntry>,
     pub frames: Vec<NedelecFrame>,
     pub geometry: Vec<TetGeometry>,
     /// Global DOF per local basis function (first `basis_count` entries used).
@@ -85,7 +88,7 @@ impl WaveSpace {
         let order = problem.element_order;
         let basis_count = nedelec::nedelec_dimension(order);
         let mut edges = HashMap::new();
-        let mut faces: HashMap<[usize; 3], (usize, Vec<(usize, usize)>)> = HashMap::new();
+        let mut faces: HashMap<[usize; 3], FaceEntry> = HashMap::new();
         let mut frames = Vec::with_capacity(mesh.tets.len());
         let mut geometry = Vec::with_capacity(mesh.tets.len());
         let mut local_entities = Vec::with_capacity(mesh.tets.len());
@@ -263,9 +266,9 @@ fn gauss_unit(n: usize) -> Vec<(f64, f64)> {
     let table: &[(f64, f64)] = match n {
         2 => &[(-0.577_350_269_189_625_8, 1.0), (0.577_350_269_189_625_8, 1.0)],
         3 => &[
-            (-0.774_596_669_241_483_4, 0.555_555_555_555_555_6),
-            (0.0, 0.888_888_888_888_888_9),
-            (0.774_596_669_241_483_4, 0.555_555_555_555_555_6),
+            (-0.774_596_669_241_483_4, 5.0 / 9.0),
+            (0.0, 8.0 / 9.0),
+            (0.774_596_669_241_483_4, 5.0 / 9.0),
         ],
         _ => &[
             (-0.861_136_311_594_052_6, 0.347_854_845_137_453_9),

@@ -159,7 +159,7 @@ mod tests {
             (v, c)
         };
         let (_, curls) = eval(x);
-        for i in 0..20 {
+        for (i, curl) in curls.iter().enumerate() {
             let deriv = |comp: usize, axis: usize| {
                 let mut p = x;
                 p[axis] += h;
@@ -173,7 +173,7 @@ mod tests {
                 deriv(0, 2) - deriv(2, 0),
                 deriv(1, 0) - deriv(0, 1),
             ];
-            for (a, (fd, exact)) in fd.iter().zip(curls[i]).enumerate() {
+            for (a, (fd, exact)) in fd.iter().zip(curl).enumerate() {
                 assert!((fd - exact).abs() < 1e-6, "basis {i} axis {a}");
             }
         }
