@@ -435,14 +435,23 @@ async fn execute_subscript_path(
         _ => Default::default(),
     };
     if read.indexing == runmat_types::ObjectIndexingContext::AutomaticStatement {
-        let result =
+        let result = if let [Step::Member(member)] = steps {
+            runmat_runtime::object::resolve::read_dotted_statement_with_access(
+                runtime,
+                root,
+                member.0.clone(),
+                &read.access,
+            )
+            .await?
+        } else {
             runmat_runtime::object::protocol::read_subscript_path_for_statement_in_context(
                 runtime,
                 root,
                 path,
                 read.access,
             )
-            .await?;
+            .await?
+        };
         state.stage_automatic_statement(result)?;
         return RootedValues::in_context(Vec::new(), runtime);
     }

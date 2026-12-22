@@ -30,6 +30,48 @@ pub fn read_member_sequence_text_with_context<'a>(
         MemberCaller::named(caller_function_name),
     )
 }
+fn bare_method(
+    base: &Value,
+    field: &str,
+    access: &crate::object::protocol::ObjectAccessContext,
+) -> Result<Option<(crate::object::protocol::ResolvedObjectMethod, bool)>, RuntimeError> {
+    use crate::object::protocol;
+    // Stored properties and overloaded subsref take precedence. Only
+    // literal dot syntax admits a call without explicit parentheses.
+    if matches!(base, Value::HandleObject(_) | Value::Object(_))
+        && has_stored_member(base, &field.into())? == MemberPresence::Absent
+        && ProtocolDispatch::Resolve
+            .resolve_member(base, protocol::ObjectProtocol::Subsref, access)?
+            .is_none()
+    {
+        return protocol::resolve_dotted_method(base, &field.into(), access);
+    }
+    Ok(None)
+}
+
+pub async fn read_dotted_statement_with_access(
+    context: &crate::context::RuntimeContext,
+    base: Value,
+    field: String,
+    access: &crate::object::protocol::ObjectAccessContext,
+) -> Result<Option<RootedValue>, RuntimeError> {
+    if let Some((method, is_static)) = bare_method(&base, &field, access)? {
+        let args = if is_static { Vec::new() } else { vec![base] };
+        let _outputs = crate::output_context::push_output_count(0)?;
+        return crate::object::protocol::invoke_resolved_object_method_for_statement(
+            Some(context),
+            &method,
+            args.into(),
+        )
+        .await?
+        .into_optional_first();
+    }
+    read_member_sequence_with_access(Some(context), base, field, false, None, access)
+        .await?
+        .try_into_single()
+        .map(Some)
+}
+
 pub fn read_dotted_sequence_with_access<'a>(
     context: &'a crate::context::RuntimeContext,
     base: Value,
@@ -40,24 +82,13 @@ pub fn read_dotted_sequence_with_access<'a>(
 ) -> impl std::future::Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
     async move {
         use crate::object::protocol;
-        // Stored properties and overloaded subsref take precedence. Only
-        // literal dot syntax admits a call without explicit parentheses.
-        if matches!(&base, Value::HandleObject(_) | Value::Object(_))
-            && has_stored_member(&base, &field.as_str().into())? == MemberPresence::Absent
-            && ProtocolDispatch::Resolve
-                .resolve_member(&base, protocol::ObjectProtocol::Subsref, access)?
-                .is_none()
-        {
-            if let Some((method, is_static)) =
-                protocol::resolve_dotted_method(&base, &field.as_str().into(), access)?
-            {
-                let args = if is_static { Vec::new() } else { vec![base] };
-                let _outputs = crate::output_context::push_output_count(outputs)?;
-                return protocol::invoke_resolved_object_method_in_context(
-                    context, &method, args, outputs,
-                )
-                .await;
-            }
+        if let Some((method, is_static)) = bare_method(&base, &field, access)? {
+            let args = if is_static { Vec::new() } else { vec![base] };
+            let _outputs = crate::output_context::push_output_count(outputs)?;
+            return protocol::invoke_resolved_object_method_in_context(
+                context, &method, args, outputs,
+            )
+            .await;
         }
         read_member_sequence_with_access(Some(context), base, field, false, caller, access).await
     }

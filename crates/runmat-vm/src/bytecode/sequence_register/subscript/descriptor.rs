@@ -68,6 +68,9 @@ pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(
             if !*to_sequence_register
                 || *selection != runmat_types::SequenceUse::RequireSingle
                 || !matches!(
+                    steps.as_slice(),
+                    [super::super::super::BytecodeSubscriptStep::Member(_)]
+                ) && !matches!(
                     steps.last(),
                     Some(
                         super::super::super::BytecodeSubscriptStep::DottedInvoke { .. }

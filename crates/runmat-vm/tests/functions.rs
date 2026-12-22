@@ -3770,6 +3770,10 @@ fn statement_method_calls_run_at_nargout_zero() {
         current(c);
         from_ans = ans;
         bumped = c.N;
+        c.bump;
+        assert(c.N == 7);
+        c.current;
+        assert(ans == 70);
     "#;
     let vars = execute_source_with_extensions(input);
     assert!(vars

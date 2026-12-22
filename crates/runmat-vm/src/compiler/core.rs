@@ -1415,6 +1415,16 @@ impl Compiler {
             return Err(self.compile_error("invalid automatic statement call"));
         }
         match value {
+            MirRvalue::Member {
+                base,
+                member,
+                sequence_use,
+            } => self.compile_automatic_statement_subscript_chain(&runmat_mir::MirSubscriptChain {
+                root: base.clone(),
+                steps: vec![runmat_mir::MirSubscriptStep::Member(member.clone())],
+                sequence_use: *sequence_use,
+                context: runmat_types::ObjectIndexingContext::Statement,
+            }),
             MirRvalue::SubscriptChain(chain) => {
                 self.compile_automatic_statement_subscript_chain(chain)
             }

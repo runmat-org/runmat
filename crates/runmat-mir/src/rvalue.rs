@@ -100,6 +100,11 @@ impl MirRvalue {
                 Some(0) => call.statement_nargout_zero(),
                 _ => false,
             },
+            // A literal member statement can call a method without parentheses.
+            Self::Member {
+                sequence_use: SequenceUse::RequireSingle,
+                ..
+            } => true,
             // A statement whose last step may invoke a callable (`h()`,
             // `s.g()`, `s.f(2)`) calls it with nargout = 0; when the step
             // indexes a value instead (`x(2)`), the value is the result.
