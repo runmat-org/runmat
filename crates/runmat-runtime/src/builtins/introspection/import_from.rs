@@ -174,7 +174,7 @@ pub async fn design_run_builtin(args:crate::call::BuiltinArguments)->crate::Buil
     let view=args.view();
     let mut args=view.iter();
     let Some(Value::Object(design))=args.next() else{return Err(import_error("design_run expects an imported design"))};
-    if !matches!(design.class_name().display_name(),"design.Part"|"design.Assembly"|"design.Circuit"){return Err(import_error("expected an imported design"))}
+    if !matches!(design.class_name().display_name(),"design.Part"|"design.Assembly"|"design.Circuit"|"design.Study"){return Err(import_error("expected an imported design"))}
     let path=text_argument(design.property("path").ok_or_else(||import_error("missing design path"))?)?;
     let mut set=Vec::new();
     while let Some(name)=args.next(){
@@ -192,10 +192,40 @@ pub async fn design_run_builtin(args:crate::call::BuiltinArguments)->crate::Buil
         };
         set.push((name,written));
     }
-    let ((value,text),_)={
-        let (result,read)=with_files(|files|m_import::run(files,&path,&set)).await;
-        (result.map_err(import_error)?,read)
-    };
+    let (result,_)=with_files(|files|m_import::run(files,&path,&set)).await;
+    let (mut value,text)=result.map_err(import_error)?;
+    if let MValue::Object("design.Study",fields)=&mut value{
+        let (data,results)=crate::builtins::fea::execute_imported_study(path,Some(text)).await?;
+        for assessment in &data.assessments{
+            let result=&assessment.result;
+            let mut check=vec![
+                ("status".into(),MValue::Text(format!("{:?}",result.status))),
+                ("output".into(),MValue::Text(result.output_id.clone())),
+            ];
+            if let Some(summary)=&assessment.summary_line{check.push(("summary_line".into(),MValue::Text(summary.clone())))}
+            for (key,group) in fields.iter_mut(){
+                let MValue::Record(items)=group else{continue};
+                if key=="checks"{
+                    let Some((_,slot))=items.iter_mut().find(|(name,_)|name==&result.assessment_id) else{return Err(import_error(format!("unknown published check {}",result.assessment_id)))};
+                    *slot=MValue::Object("design.Check",check.clone());
+                }
+                if key=="outputs"{
+                    if let Some(measured)=result.measured{
+                        let dim=measured.descriptor();
+                        let quantity=m_import::quantity(runmat_cad::value::kind_name(dim),runmat_cad::value::si_symbol(dim),MValue::Number(measured.canonical_value()));
+                        if let Some((_,MValue::Object(_,props)))=items.iter_mut().find(|(name,_)|name==&result.output_id){
+                            props.retain(|(k,_)|k!="value");
+                            props.push(("value".into(),quantity));
+                        }
+                    }
+                }
+            }
+        }
+        let mut object=object_builder("design.Study",fields);
+        object.insert("results".into(),results);
+        object.insert("ok".into(),Value::Bool(data.numerically_acceptable));
+        return Ok(Value::Object(object.finish()))
+    }
     materialize(&value,Some(&text)).await
 }
 

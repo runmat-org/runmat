@@ -31,6 +31,7 @@ use std::collections::BTreeMap;
 
 mod design;
 mod circuit;
+mod study;
 pub use design::{quantity,run};
 
 /// A value `.m` code receives.
@@ -76,7 +77,7 @@ pub struct Export {
 }
 
 /// The files `.m` imports can name.
-pub const IMPORTABLE: &[Dialect] = &[Dialect::Module, Dialect::Part, Dialect::Assembly,Dialect::Circuit];
+pub const IMPORTABLE: &[Dialect] = &[Dialect::Module, Dialect::Part, Dialect::Assembly,Dialect::Circuit,Dialect::Fea];
 
 /// `files` with `//` paths read from the project root, as design files read them.
 struct ProjectFiles<'a>(&'a dyn ModuleFiles);
@@ -133,7 +134,7 @@ pub fn target(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<Str
     let dialect = Dialect::for_path(from);
     if !dialect.is_some_and(|d| IMPORTABLE.contains(&d)) {
         return Err(format!(
-            "`{from}` is not a file `.m` code imports from: an import names a `.module`, `.part`, `.assembly` or `.circuit` file"
+            "`{from}` is not a file `.m` code imports from: an import names a `.module`, `.part`, `.assembly`, `.circuit` or `.fea` file"
         ));
     }
     let path = files.locate(importer, from).ok_or_else(|| {
@@ -155,6 +156,7 @@ pub fn exports(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<Ve
     let path = target(files, importer, from)?;
     match Dialect::for_path(&path) {
         Some(Dialect::Module) => Ok(module_exports(files, importer, from, &path)),
+        Some(Dialect::Fea)=>study::study(&path,&files.text(&path).unwrap_or_default(),&[]).map(|v|v.0),
         Some(Dialect::Circuit)=>circuit::exports(files,&path,&files.text(&path).unwrap_or_default(),&[]),
         _ => design::mechanical(files,&path,&files.text(&path).ok_or_else(||format!("missing {path}"))?),
     }
@@ -441,7 +443,7 @@ mod tests {
         let e = named(&f, "run.m", "lib/missing.module", "oak").unwrap_err();
         assert!(e.contains("no file `lib/missing.module`"), "{e}");
         let e = named(&f, "run.m", "data.csv", "oak").unwrap_err();
-        assert!(e.contains("`.module`, `.part`, `.assembly` or `.circuit`"), "{e}");
+        assert!(e.contains("`.module`, `.part`, `.assembly`, `.circuit` or `.fea`"), "{e}");
         let e = named(&f, "run.m", "mech/arm.part", "hidden").unwrap_err();
         assert!(e.contains("has no `hidden`"), "{e}");
     }

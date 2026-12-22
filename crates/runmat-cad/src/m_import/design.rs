@@ -19,7 +19,7 @@ fn scalar(q:&Quantity,kind:Option<&str>,expr:Option<&ValueExpr>)->MValue {
     quantity(kind.unwrap_or_else(||kind_name(q.dimension)),unit,MValue::Number(q.si))
 }
 
-fn input_value(input:&InputDecl, env:&ValueEnv)->Result<MValue,String>{
+pub(super) fn input_value(input:&InputDecl, env:&ValueEnv)->Result<MValue,String>{
     let name=input.name.as_str();
     let q=env.inputs.get(&input.name).ok_or_else(||env.failed.get(name).map(ToString::to_string).unwrap_or_else(||format!("no value for {name}")))?;
     if !q.si.is_finite() || (matches!(input.kind.0.as_str(),"count"|"integer") && q.si.fract()!=0.) {
@@ -180,6 +180,10 @@ pub fn run(files:&dyn ModuleFiles,path:&str,set:&[(String,String)])->Result<(MVa
     let mut seen=std::collections::BTreeSet::new();
     for (name,_) in set{
         if !seen.insert(name){return Err(format!("duplicate input {name}"))}
+    }
+    if path.ends_with(".fea"){
+        let (mut values,changed)=study::study(path,&text,set)?;
+        return Ok((values.pop().ok_or_else(||format!("missing study {path}"))?.value?,changed))
     }
     if path.ends_with(".circuit"){
         let design=circuit::exports(files,path,&text,set)?.pop().ok_or_else(||format!("missing circuit {path}"))?.value?;

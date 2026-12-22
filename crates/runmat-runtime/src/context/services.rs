@@ -1833,9 +1833,11 @@ pub trait RuntimeAnalysisService {
     /// Execute a typed `.fea` study document by path through the host's public study runner
     /// (`runmat run`), returning its authenticated publication. Hosts without a native
     /// study runner refuse explicitly.
+    /// A supplied source replaces the root document for this execution only.
     fn execute_document(
         &self,
         path: std::path::PathBuf,
+        _source: Option<String>,
     ) -> RuntimeServiceFuture<Result<crate::analysis::AnalysisStudyRunData, crate::RuntimeError>>
     {
         Box::pin(async move {
