@@ -92,6 +92,16 @@ impl DeclaredArity {
     }
 }
 
+impl BuiltinParamDescriptor {
+    /// Indices of option names within an already selected argument tail.
+    pub fn pair_offsets(&self, count: usize) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
+        (self.ty == BuiltinParamType::NameValuePairs
+            && self.arity == BuiltinParamArity::Variadic
+            && count.is_multiple_of(2))
+        .then(|| (0..count).step_by(2))
+    }
+}
+
 impl BuiltinSignatureDescriptor {
     /// Check cardinality, including complete pairs. Selected forms still
     /// validate value domains, option names and mandatory positional types.
@@ -129,13 +139,10 @@ impl BuiltinDescriptor {
         prefix: usize,
         total: usize,
     ) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
-        if !total.checked_sub(prefix)?.is_multiple_of(2) {
-            return None;
-        }
+        let count = total.checked_sub(prefix)?;
         self.signatures.iter().find_map(|form| {
             let (tail, positionals) = form.inputs.split_last()?;
-            if tail.ty != BuiltinParamType::NameValuePairs
-                || tail.arity != BuiltinParamArity::Variadic
+            if tail.pair_offsets(count).is_none()
                 || prefix > positionals.len()
                 || positionals[prefix..]
                     .iter()

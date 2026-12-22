@@ -25,12 +25,12 @@ impl ReshapeOptions {
         count: usize,
         mut text: impl FnMut(usize) -> Option<String>,
     ) -> Result<Self, &'static str> {
-        if !count.is_multiple_of(2) {
-            return Err("incomplete table reshape option");
-        }
+        let offsets = OPTIONS
+            .pair_offsets(count)
+            .ok_or("incomplete table reshape option")?;
         let unstack = operation == "unstack";
         let mut options = Self::default();
-        for index in (0..count).step_by(2) {
+        for index in offsets {
             let Some(name) = text(index) else {
                 continue;
             };
@@ -128,6 +128,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
 const TABLE: BuiltinParamDescriptor = param("T", "Input table or timetable.");
 const VARS: BuiltinParamDescriptor = param("vars", "Variables to reshape.");
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     ..param("options", "Name-value options.")
 };

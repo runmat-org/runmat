@@ -56,7 +56,12 @@ fn table_output(
     mut diagnostics: Vec<InferenceDiagnostic>,
 ) -> CallInference {
     arity(request, &mut diagnostics, false);
-    if request.arguments.len() > 1 && request.arguments.len().is_multiple_of(2) {
+    if !request.arguments.is_empty()
+        && entry
+            .descriptor
+            .option_names(1, request.arguments.len())
+            .is_none()
+    {
         diagnostics.push(argument_error(
             "RM-TABLE-CONVERSION-OPTIONS",
             "name-value options require complete pairs",

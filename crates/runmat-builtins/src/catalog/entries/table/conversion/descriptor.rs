@@ -28,7 +28,7 @@ const INPUT_WITH_OPTIONS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "Name,Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Conversion options.",
@@ -51,7 +51,7 @@ const CELL_INPUTS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "Name,Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "VariableNames and RowNames options.",
@@ -67,7 +67,7 @@ const STRUCT_INPUTS: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "Name,Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "AsArray, VariableNames, and RowNames options.",

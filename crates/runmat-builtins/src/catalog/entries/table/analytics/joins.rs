@@ -40,12 +40,12 @@ impl JoinOptions {
         count: usize,
         mut name: impl FnMut(usize) -> Option<String>,
     ) -> Result<Self, &'static str> {
-        if !count.is_multiple_of(2) {
-            return Err("expected name-value pairs");
-        }
+        let offsets = INPUTS[2]
+            .pair_offsets(count)
+            .ok_or("expected name-value pairs")?;
         let mut plan = Self::default();
         let mut dynamic = false;
-        for i in (0..count).step_by(2) {
+        for i in offsets {
             let Some(key) = name(i) else {
                 dynamic = true;
                 continue;
@@ -142,6 +142,7 @@ const INPUTS: &[BuiltinParamDescriptor] = &[
     param("Tleft", "Left table."),
     param("Tright", "Right table."),
     BuiltinParamDescriptor {
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         ..param(
             "options",

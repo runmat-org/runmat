@@ -2,12 +2,16 @@ use crate::*;
 
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name, Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description:
         "Paired, layer-specific recognized property names and values; duplicate names are invalid.",
 };
+/// Shared by constructor inference and runtime option validation.
+pub fn layer_option_offsets(count: usize) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
+    OPTIONS.pair_offsets(count)
+}
 const SIZE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "size",
     ty: BuiltinParamType::SizeArg,

@@ -151,23 +151,23 @@ pub(super) fn parse_layer_options(
     kind: DeepLearningLayerKind,
     function: &'static str,
 ) -> BuiltinResult<BTreeMap<DeepLearningLayerOption, Value>> {
-    if !args.len().is_multiple_of(2) {
+    let Some(names) = runmat_builtins::layer_option_offsets(args.len()) else {
         return Err(deep_learning_error(
             function,
             format!("{function}: name-value options must be paired"),
         ));
-    }
+    };
     let mut parsed = BTreeMap::new();
-    for pair in args.chunks_exact(2) {
-        let name = scalar_text(&pair[0], function)?;
+    for i in names {
+        let name = scalar_text(&args[i], function)?;
         let option = kind.option(&name).ok_or_else(|| {
             deep_learning_error(
                 function,
                 format!("{function}: {name} is not a supported option for this layer"),
             )
         })?;
-        options::validate(kind, option, &pair[1], function)?;
-        if parsed.insert(option, pair[1].clone()).is_some() {
+        options::validate(kind, option, &args[i + 1], function)?;
+        if parsed.insert(option, args[i + 1].clone()).is_some() {
             return Err(deep_learning_error(
                 function,
                 format!(

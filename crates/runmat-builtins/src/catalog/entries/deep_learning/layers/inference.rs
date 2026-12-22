@@ -207,7 +207,8 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         }
     }
     if let Some(start) = options_start {
-        if request.arguments.len() >= start && !(request.arguments.len() - start).is_multiple_of(2)
+        if request.arguments.len() >= start
+            && super::contract::layer_option_offsets(request.arguments.len() - start).is_none()
         {
             diagnostics.push(argument_error(
                 "RM-DL-LAYER-OPTIONS",

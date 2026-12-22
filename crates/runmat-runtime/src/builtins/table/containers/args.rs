@@ -120,13 +120,13 @@ pub(in crate::builtins::table) fn parse_table_options(
     context: &str,
 ) -> BuiltinResult<TableConstructorOptions> {
     let mut options = TableConstructorOptions::default();
-    let mut idx = 0usize;
-    while idx < args.len() {
-        if idx + 1 >= args.len() {
-            return Err(invalid_argument(format!(
-                "{context}: name-value options must be provided in pairs"
-            )));
-        }
+    let Some(names) = runmat_builtins::CELL2TABLE_DESCRIPTOR.option_names(1, args.len() + 1) else {
+        return Err(invalid_argument(format!(
+            "{context}: name-value options must be provided in pairs"
+        )));
+    };
+    for position in names {
+        let idx = position - 1;
         let name = scalar_text(&args[idx], "table option")?;
         if name.eq_ignore_ascii_case("VariableNames") {
             options.variable_names = Some(variable_name_list(&args[idx + 1])?);
@@ -137,7 +137,6 @@ pub(in crate::builtins::table) fn parse_table_options(
                 "{context}: unsupported option '{name}'"
             )));
         }
-        idx += 2;
     }
     Ok(options)
 }
@@ -146,13 +145,14 @@ pub(in crate::builtins::table) fn parse_array2table_options(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Array2TableOptions> {
     let mut options = Array2TableOptions::default();
-    let mut idx = 0usize;
-    while idx < args.len() {
-        if idx + 1 >= args.len() {
-            return Err(invalid_argument(
-                "array2table: name-value options must be provided in pairs",
-            ));
-        }
+    let Some(names) = runmat_builtins::ARRAY2TABLE_DESCRIPTOR.option_names(1, args.len() + 1)
+    else {
+        return Err(invalid_argument(
+            "array2table: name-value options must be provided in pairs",
+        ));
+    };
+    for position in names {
+        let idx = position - 1;
         let name = scalar_text(&args[idx], "array2table option")?;
         if name.eq_ignore_ascii_case("VariableNames") {
             options.variable_names = Some(raw_variable_name_list(&args[idx + 1])?);
@@ -165,7 +165,6 @@ pub(in crate::builtins::table) fn parse_array2table_options(
                 "array2table: unsupported option '{name}'"
             )));
         }
-        idx += 2;
     }
     Ok(options)
 }
@@ -175,13 +174,14 @@ pub(in crate::builtins::table) fn parse_struct2table_options(
 ) -> BuiltinResult<Struct2TableOptions> {
     let mut table = TableConstructorOptions::default();
     let mut as_array = false;
-    let mut idx = 0usize;
-    while idx < args.len() {
-        if idx + 1 >= args.len() {
-            return Err(invalid_argument(
-                "struct2table: name-value options must be provided in pairs",
-            ));
-        }
+    let Some(names) = runmat_builtins::STRUCT2TABLE_DESCRIPTOR.option_names(1, args.len() + 1)
+    else {
+        return Err(invalid_argument(
+            "struct2table: name-value options must be provided in pairs",
+        ));
+    };
+    for position in names {
+        let idx = position - 1;
         let name = scalar_text(&args[idx], "struct2table option")?;
         if name.eq_ignore_ascii_case("VariableNames") {
             table.variable_names = Some(variable_name_list(&args[idx + 1])?);
@@ -194,7 +194,6 @@ pub(in crate::builtins::table) fn parse_struct2table_options(
                 "struct2table: unsupported option '{name}'"
             )));
         }
-        idx += 2;
     }
     Ok(Struct2TableOptions { table, as_array })
 }
