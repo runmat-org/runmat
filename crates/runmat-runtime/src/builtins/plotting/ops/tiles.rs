@@ -112,11 +112,17 @@ pub async fn exportgraphics_builtin(
         return Err(invalid("exportgraphics has no output"));
     }
     let property = state::PropertyMutationTarget::alias().with_runtime(runtime.as_ref());
-    let handle = if let Some(id) = layout_id(&target)? {
-        state::tile_figure(&property, id).map_err(invalid)?
+    use super::properties::{resolve_plot_handle, PlotHandle};
+    let (handle, axes) = if let Some(id) = layout_id(&target)? {
+        (state::tile_figure(&property, id).map_err(invalid)?, None)
     } else {
-        let n = positive(&target)?;
-        state::FigureHandle::from(n)
+        match resolve_plot_handle(&target, "exportgraphics")? {
+            PlotHandle::Figure(handle) => (handle, None),
+            PlotHandle::Axes(handle, index) if state::axes_handle_exists(handle, index) => {
+                (handle, Some(index))
+            }
+            _ => return Err(invalid("expected a live figure, axes or tiled layout")),
+        }
     };
     if !state::figure_handle_exists(handle) {
         return Err(invalid("figure has been closed"));
@@ -139,5 +145,6 @@ pub async fn exportgraphics_builtin(
         Value::string(format!("-r{dpi}")),
     ];
     let args = BuiltinArguments::from_borrowed(&values, runtime.as_ref())?;
-    super::print::print_builtin(runtime, Some(0), args).await
+    super::print::execute_selection(runtime, Some(0), args, axes).await?;
+    Ok(Value::output_list(Vec::new()))
 }

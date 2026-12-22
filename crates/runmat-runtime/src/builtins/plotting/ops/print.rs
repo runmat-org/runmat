@@ -69,8 +69,17 @@ async fn execute_print(
     requested_outputs: Option<usize>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<bool> {
+    execute_selection(runtime, requested_outputs, args, None).await
+}
+
+pub(super) async fn execute_selection(
+    runtime: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+    axes: Option<usize>,
+) -> BuiltinResult<bool> {
     let selected_runtime = runtime.clone();
-    let operation = print_in_context(runtime.as_ref(), requested_outputs, args);
+    let operation = print_in_context(runtime.as_ref(), requested_outputs, args, axes);
     match selected_runtime.as_ref() {
         Some(runtime) => runtime.scope(operation).await,
         None => operation.await,
@@ -81,7 +90,10 @@ async fn print_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     requested_outputs: Option<usize>,
     args: crate::call::BuiltinArguments,
+    axes: Option<usize>,
 ) -> BuiltinResult<bool> {
+    #[cfg(not(feature = "plot-core"))]
+    let _ = axes;
     match requested_outputs {
         Some(count) if count > 1 => {
             return Err(print_error_with_detail(
@@ -214,6 +226,29 @@ async fn print_in_context(
             format!("figure handle {} does not exist", request.figure.as_u32()),
         )
     })?;
+    #[cfg(feature = "plot-core")]
+    let scene = if let Some(index) = axes {
+        use runmat_plot::plots::{
+            project_figure_for_persistence, FigureAxesPersistenceSelection,
+            FigureAxesSelectionKind, FigurePersistenceSelection,
+        };
+        // Export an owned projection, leaving sibling plots and the current
+        // tile untouched even if rendering or writing the PNG fails.
+        let selection = FigurePersistenceSelection::Hierarchy {
+            include_super_title: false,
+            axes: vec![FigureAxesPersistenceSelection {
+                source_axes_index: index,
+                kind: FigureAxesSelectionKind::FullAxes,
+            }],
+        };
+        let mut projected = project_figure_for_persistence(&scene, &selection)
+            .map_err(|e| print_error_with_detail(&PRINT_ERROR_RENDER, e.to_string()))?
+            .figure;
+        projected.set_subplot_grid(1, 1);
+        projected
+    } else {
+        scene
+    };
     #[cfg(feature = "plot-core")]
     let bytes =
         export::await_effect(runtime, render_png(scene, request.width, request.height)).await??;
