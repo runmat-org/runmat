@@ -14,7 +14,9 @@
 //! mutual impedance of two parallel λ/2 dipoles at d = λ/2, Z12 = −12.52 − j29.91 Ω
 //! (Balanis, *Antenna Theory*, 4th ed., eqs. 8-60, 8-61 and 8-71). By image theory a
 //! horizontal dipole at height H over PEC has Z = Z11 − Z12(2H).
-use super::super::grid::{faces_on_plane, graded_axis, tets_in_box, StructuredGrid};
+use super::super::grid::{
+    faces_on_plane, graded_axis, graded_axis_with_growth, tets_in_box, StructuredGrid,
+};
 use super::super::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -41,6 +43,8 @@ pub(super) struct RodDipole {
     /// Air margin beyond the rod and the PML thickness, m.
     pub margin: f64,
     pub pml: f64,
+    /// Largest ratio between neighbouring cells.
+    pub growth: f64,
 }
 
 impl RodDipole {
@@ -113,7 +117,11 @@ impl RodDipole {
             ),
         };
         let inner_max = [x_air, y_air, z_keys[z_keys.len() - 2].0];
-        let grid = StructuredGrid::new(graded_axis(&x_keys), graded_axis(&y_keys), graded_axis(&z_keys));
+        let grid = StructuredGrid::new(
+            graded_axis_with_growth(&x_keys, self.growth),
+            graded_axis_with_growth(&y_keys, self.growth),
+            graded_axis_with_growth(&z_keys, self.growth),
+        );
         let mesh = grid.mesh(|_| 0);
         let gap = if half {
             ([-1.0, -1.0, z_lo], [0.5 * self.gap, hw, z_hi])
@@ -172,6 +180,16 @@ impl RodDipole {
     }
 }
 
+/// Print the size of a case before solving it.
+pub(super) fn sized(label: &str, problem: FullWaveProblem) -> FullWaveProblem {
+    eprintln!(
+        "RFQ size {label}: {} tets, {} unknowns",
+        problem.mesh.tets.len(),
+        unknown_count(&problem).expect("space")
+    );
+    problem
+}
+
 pub(super) fn report(label: &str, solution: &FullWaveSolution) {
     let z = solution.input_impedance_ohm[0];
     let p = &solution.excitations[0].power;
@@ -216,10 +234,11 @@ pub(super) fn dipole(width: f64, order: usize, scale: f64) -> RodDipole {
         mid_wall: MidWall::Pec,
         height: None,
         order,
-        h_rod: 0.02 * scale,
-        h_far: if order == 2 { 0.08 } else { 0.04 } * scale,
+        h_rod: 0.03 * scale,
+        h_far: if order == 2 { 0.14 } else { 0.06 } * scale,
         margin: 0.25,
         pml: 0.15,
+        growth: 1.6,
     }
 }
 
@@ -228,9 +247,9 @@ pub(super) fn dipole(width: f64, order: usize, scale: f64) -> RodDipole {
 fn half_wave_dipole_matches_induced_emf_and_converges() {
     let reference = c64::new(73.08, 42.52);
     let mut results = Vec::new();
-    for scale in [1.5, 1.0, 0.7] {
+    for scale in [1.4, 1.0, 0.75] {
         let case = dipole(0.005, 2, scale);
-        let solution = solve(&case.problem(), F1).expect("dipole");
+        let solution = solve(&sized("dipole", case.problem()), F1).expect("dipole");
         report(&format!("dipole w=0.005λ order 2 scale {scale}"), &solution);
         check_energy(&solution);
         results.push(solution.input_impedance_ohm[0]);
@@ -285,7 +304,7 @@ fn dipole_over_ground_shifts_by_the_image_mutual_impedance() {
         ..free
     };
     let z_free = solve(&free.problem(), F1).expect("free");
-    let z_ground = solve(&ground.problem(), F1).expect("ground");
+    let z_ground = solve(&sized("ground", ground.problem()), F1).expect("ground");
     report("image: free", &z_free);
     report("image: ground H=λ/4", &z_ground);
     check_energy(&z_ground);
@@ -395,7 +414,7 @@ pub(super) fn patch_problem(order: usize, h_plane: f64) -> FullWaveProblem {
 fn microstrip_patch_resonates_at_the_transmission_line_model_frequency() {
     let reference_hz = 10.0e9;
     let frequencies: Vec<f64> = (0..9).map(|i| 9.2e9 + 0.2e9 * i as f64).collect();
-    let solutions = sweep(&patch_problem(2, 0.6e-3), &frequencies).expect("patch sweep");
+    let solutions = sweep(&sized("patch", patch_problem(2, 0.6e-3)), &frequencies).expect("patch sweep");
     for s in &solutions {
         report("patch", s);
     }
@@ -442,6 +461,7 @@ pub(super) fn v09_wire(order: usize) -> RodDipole {
         h_far: 5e-3,
         margin: 12e-3,
         pml: 8e-3,
+        growth: 1.6,
     }
 }
 
@@ -463,7 +483,7 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         ..isolated
     };
     let frequencies: Vec<f64> = V09_MOM.iter().map(|row| row.0 * 1e9).collect();
-    let iso = sweep(&isolated.problem(), &frequencies).expect("isolated");
+    let iso = sweep(&sized("V09 isolated", isolated.problem()), &frequencies).expect("isolated");
     // Ports on both wires point along +x. A PEC wall at x = 0 images the current with the
     // same direction (I2 = I1); a magnetic wall reverses it (I2 = −I1).
     let even = sweep(&pair(MidWall::Pec).problem(), &frequencies).expect("pec wall");

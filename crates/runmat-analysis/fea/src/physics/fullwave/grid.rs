@@ -12,6 +12,12 @@ pub const MAX_GROWTH: f64 = 1.3;
 /// `MAX_GROWTH`) from the smaller target to the larger and stays at the larger one for the
 /// rest of the segment.
 pub fn graded_axis(keys: &[(f64, f64)]) -> Vec<f64> {
+    graded_axis_with_growth(keys, MAX_GROWTH)
+}
+
+/// `graded_axis` with a caller-chosen largest neighbour ratio (> 1).
+pub fn graded_axis_with_growth(keys: &[(f64, f64)], growth: f64) -> Vec<f64> {
+    assert!(growth > 1.0, "growth ratio must exceed 1");
     let mut nodes = vec![keys[0].0];
     for pair in keys.windows(2) {
         let ((a, ha), (b, hb)) = (pair[0], pair[1]);
@@ -22,7 +28,7 @@ pub fn graded_axis(keys: &[(f64, f64)]) -> Vec<f64> {
         let mut size = small;
         while size < large {
             ramp.push(size);
-            size *= MAX_GROWTH;
+            size *= growth;
         }
         let ramp_length: f64 = ramp.iter().sum();
         let mut sizes = if ramp_length >= length {

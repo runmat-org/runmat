@@ -250,6 +250,12 @@ pub fn sweep_on_communicator<C: runmat_analysis_distributed::Communicator + ?Siz
         .collect()
 }
 
+/// Number of unknowns of the reduced system (after PEC elimination), for sizing a run
+/// before any assembly.
+pub fn unknown_count(problem: &FullWaveProblem) -> Result<usize, FullWaveError> {
+    Ok(space::WaveSpace::build(problem)?.free_count())
+}
+
 fn problem_port_ids(problem: &FullWaveProblem) -> Vec<String> {
     problem.ports.iter().map(|p| p.id.clone()).collect()
 }
