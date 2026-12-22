@@ -1,0 +1,71 @@
+use super::entry::{solve_entry, SolveEntrySpec};
+use crate::*;
+use BuiltinParamArity::{Optional, Required};
+const fn param(
+    name: &'static str,
+    description: &'static str,
+    arity: BuiltinParamArity,
+) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        description,
+        arity,
+        ty: BuiltinParamType::Any,
+        default: None,
+    }
+}
+const A: BuiltinParamDescriptor = param("A", "Floating-point matrix.", Required);
+macro_rules! solver {
+    ($id:ident,$name:literal,$label:literal,$inputs:expr,$outputs:expr,$mode:ident,$rule:path,$summary:literal,$detail:literal,$program:literal,$check:literal) => {
+        pub(super) const $id: BuiltinCatalogEntry = solve_entry(SolveEntrySpec {
+            name: $name,
+            provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+            documentation: BuiltinDocumentation {
+                authority: BuiltinDocumentationAuthority::Catalog,
+                title: Some($name),
+                slug: Some($name),
+                summary: $summary,
+                description: $detail,
+                keywords: &[$name, "matrix"],
+                related: &["qr", "svd"],
+                examples: &[BuiltinExample {
+                    id: concat!("matrix-", $name),
+                    title: $summary,
+                    program: $program,
+                    display_output: None,
+                    compatibility: BuiltinExampleCompatibility::Matlab,
+                    harness: BuiltinExampleHarness::Native,
+                    fixture: BuiltinExampleFixture::None,
+                    requirements: BuiltinExampleRequirements::NONE,
+                    verification: BuiltinExampleVerification::Assertions { source: $check },
+                }],
+                ..BuiltinDocumentation::EMPTY
+            },
+            descriptor: &BuiltinDescriptor {
+                signatures: &[BuiltinSignatureDescriptor {
+                    label: $label,
+                    inputs: $inputs,
+                    outputs: $outputs,
+                }],
+                output_mode: BuiltinOutputMode::$mode,
+                completion_policy: BuiltinCompletionPolicy::Public,
+                errors: &[BuiltinErrorDescriptor {
+                    code: concat!("RM.", stringify!($id), ".INVALID_INPUT"),
+                    identifier: Some(concat!("RunMat:", $name, ":InvalidInput")),
+                    when: "Invalid matrix, option or arity.",
+                    message: concat!($name, ": invalid input"),
+                }],
+            },
+            inference: IdentityInferenceRule::new($rule),
+            extensions: &[],
+            integer_capabilities: &[],
+            residency: BuiltinResidencyPolicy::GatherToHost,
+            maturity: BuiltinContractMaturity::Incomplete,
+        });
+    };
+}
+solver!(LSQMINNORM,"lsqminnorm","X = lsqminnorm(A,B,tol,rankWarn,RegularizationFactor,alpha)",
+ &[A,param("B","Right-hand sides.",Required),param("tol","Absolute rank tolerance.",Optional),param("rankWarn","Use warn to report low rank.",Optional),param("RegularizationFactor","RegularizationFactor option name.",Optional),param("alpha","Tikhonov regularization factor.",Optional)],
+ &[param("X","Minimum-norm solution columns.",Required)],Fixed,super::inference::infer_linsolve,
+ "Find minimum-norm least-squares solutions.","A complete orthogonal decomposition selects the shortest solution for each right-hand side. RegularizationFactor adds a penalty on the solution norm.",
+ "x=lsqminnorm([1 1],2);","assert(norm(x-[1;1])<1e-12);");

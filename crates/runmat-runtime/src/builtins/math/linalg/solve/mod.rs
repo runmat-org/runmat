@@ -2,6 +2,7 @@ pub mod cond;
 pub mod det;
 pub mod inv;
 pub mod linsolve;
+pub mod least_norm;
 pub mod norm;
 pub mod null;
 pub mod pinv;

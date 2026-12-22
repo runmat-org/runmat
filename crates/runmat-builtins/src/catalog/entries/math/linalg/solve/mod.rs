@@ -7,6 +7,7 @@ mod inv;
 mod functions;
 mod pages;
 mod linsolve;
+mod additional;
 mod norm;
 mod null;
 mod pinv;
@@ -42,6 +43,7 @@ pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEnt
         &pages::PAGEINV,
         &pages::PAGEMLDIVIDE,
         &LINSOLVE_CATALOG_ENTRY,
+        &additional::LSQMINNORM,
         &NORM_CATALOG_ENTRY,
         &NULL_CATALOG_ENTRY,
         &PINV_CATALOG_ENTRY,

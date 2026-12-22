@@ -6420,6 +6420,9 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	inv	some	default	crate::builtins::math::linalg::solve::inv
     crate :: builtins :: math :: linalg :: solve :: inv ::
 __runmat_wasm_register_builtin_inv_builtin();
+    // @runmat-wasm-registration-v2	builtin	lsqminnorm	some	default	crate::builtins::math::linalg::solve::least_norm
+    crate :: builtins :: math :: linalg :: solve :: least_norm ::
+__runmat_wasm_register_builtin_lsqminnorm_builtin();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::math::linalg::solve::linsolve
     crate :: builtins :: math :: linalg :: solve :: linsolve ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

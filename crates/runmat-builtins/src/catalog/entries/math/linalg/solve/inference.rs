@@ -190,6 +190,41 @@ pub(super) fn infer_linsolve(request: &CallRequest, entry: &BuiltinCatalogEntry)
         solution.kind = ValueKindFact::Unknown;
         solution.residency = ResidencyFact::Unknown;
     }
+    if entry.identity.name == "lsqminnorm" {
+        let mut errors = diagnostics(request, 6, "RM.LSQMINNORM.INVALID_INPUT");
+        if rhs.is_none() {
+            errors.push(argument_error(
+                "RM.LSQMINNORM.INVALID_INPUT",
+                "right-hand side is required",
+                1,
+            ));
+        }
+        if let (Some((Some(m), _)), Some((Some(k), _))) =
+            (dimensions(&lhs), rhs.and_then(dimensions))
+        {
+            if m != k {
+                errors.push(argument_error(
+                    "RM.LSQMINNORM.INVALID_INPUT",
+                    "row counts must agree",
+                    1,
+                ));
+            }
+        }
+        if let ValueKindFact::Numeric(out) = &mut solution.kind {
+            if lhs
+                .numeric()
+                .is_some_and(|v| v.class == NumericClass::Single)
+                || rhs
+                    .and_then(ValueFact::numeric)
+                    .is_some_and(|v| v.class == NumericClass::Single)
+            {
+                out.class = NumericClass::Single;
+            }
+        }
+        solution.storage = StorageFact::Dense;
+        solution.residency = ResidencyFact::Host;
+        return finish_fixed_outputs(entry, request, vec![solution], errors);
+    }
     let mut condition = scalar(&lhs, true, true);
     if rhs.is_none_or(|value| value.residency != ResidencyFact::Host) {
         condition.kind = ValueKindFact::Unknown;
