@@ -23,6 +23,12 @@ policy member. Pair realization and its evidence belong to the admitted formulat
 regions cannot be paired under that contract, change the geometry/regions or use a formulation that
 exposes the needed policy—do not add undocumented members.
 
+Structural contact opens, closes and slides, so it needs a procedure that follows those changes:
+`structural nonlinear`. The linear procedures (static, modal, harmonic, transient, buckling and the
+modal-reduced forms) have one fixed stiffness matrix, so `runmat check` reports a contact interface
+in such a study as `fea.admission.structural_interface`. Use `structural.tie` there for surfaces
+that stay together.
+
 ```fea
 interface bonded_heat_path {
     conjugate_heat_transfer.conductance {

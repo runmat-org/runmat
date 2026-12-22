@@ -148,6 +148,7 @@ pub const FLUID_STRUCTURE_INTERFACE: StaticRule = StaticRule {
     pending: None,
     message: "fluid–structure interaction needs a declared fluid–structure interface on the wetted face (`fluid_structure.no_slip`), and admits no other interface kind",
 };
+pub const STRUCTURAL_INTERFACE_CODE: &str = "fea.admission.structural_interface";
 pub const MATERIAL_MASS_DENSITY_CODE: &str = "fea.admission.material_mass_density";
 pub const OBSERVATION_CODE: &str = "fea.admission.observation";
 pub const ACCELERATOR_REQUIRED_CODE: &str = "fea.admission.accelerator_required";
@@ -374,6 +375,45 @@ fn conjugate_heat_initial_rule(
     (temperatures == 0).then_some(CONJUGATE_HEAT_INITIAL_TEMPERATURE)
 }
 
+/// The linear structural operators hold no interface terms, so an authored interface would
+/// change nothing in the solution. A thermal step that heats the structure does solve the
+/// conjugate heat transfer kinds.
+fn admit_linear_structural_interfaces(realized: &RealizedStudy, issues: &mut Vec<AdmissionIssue>) {
+    use runmat_analysis_core::AuthoredInterfaceKind as Kind;
+    let heated = realized
+        .sequence
+        .steps
+        .iter()
+        .any(|step| step.family == PhysicsFamily::Thermal);
+    for interface in std::iter::once(&realized.model)
+        .chain(&realized.included_models)
+        .flat_map(|model| &model.interfaces)
+    {
+        let message = match interface.kind {
+            Kind::ContactFrictionless | Kind::ContactCoulomb { .. } => format!(
+                "interface `{}` declares contact, but this study's structural analyses are linear and cannot open, close or slide a contact. Use `structural nonlinear` for contact, bond the faces with `structural.tie`, or remove the interface",
+                interface.interface_id
+            ),
+            Kind::ConjugateHeatTransferPerfect
+            | Kind::ConjugateHeatTransferConductance { .. }
+            | Kind::ConjugateHeatTransferResistance { .. }
+                if heated =>
+            {
+                continue
+            }
+            _ => format!(
+                "interface `{}` couples heat or fluid transfer, which this structural study does not solve",
+                interface.interface_id
+            ),
+        };
+        issues.push(AdmissionIssue {
+            code: STRUCTURAL_INTERFACE_CODE,
+            pending: None,
+            message,
+        });
+    }
+}
+
 /// A fluid–structure interaction couples the flow to the structure through its declared
 /// interfaces only; with none, nothing couples. Run preparation reports the same rule.
 fn admit_interfaces(
@@ -382,6 +422,10 @@ fn admit_interfaces(
     issues: &mut Vec<AdmissionIssue>,
 ) {
     use runmat_analysis_core::AuthoredInterfaceKind;
+    if family == AdmittedFamily::Structural {
+        admit_linear_structural_interfaces(realized, issues);
+        return;
+    }
     if family != AdmittedFamily::Fluid
         || !realized.sequence.steps.iter().any(|step| {
             step.family == PhysicsFamily::Coupled(CoupledPhysicsFamily::FluidStructureInteraction)
