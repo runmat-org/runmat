@@ -516,12 +516,13 @@ pub fn assembly_mass_at(
 ) -> Result<MassReport, String> {
     let resolution = resolve_assembly_in(path, text, files, configuration)
         .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
-    Ok(assembly_report(&resolution, files, |_, _| {}))
+    Ok(assembly_report(&resolution, files, density, |_, _| {}))
 }
 
 fn assembly_report(
     resolution: &crate::runtime::AssemblyResolution,
     files: &Files,
+    density: Option<f64>,
     mut on_part: impl FnMut(usize, script::Surface),
 ) -> MassReport {
     let resolved = &resolution.resolved;
@@ -777,6 +778,11 @@ mod tests {
         assert_eq!(report.parts.len(), 2, "{report:?}");
         let both = report.total.clone().expect("both copies are steel");
         assert!((both.mass - 2.0 * one.mass).abs() < 1e-9);
+        let custom =
+            assembly_mass_at("/p/pair.assembly", assembly, &files, None, Some(1000.0)).unwrap();
+        assert_eq!(custom.parts.len(), 2);
+        assert!(custom.parts.iter().all(|part| part.density == Some(1000.0)));
+        assert!((custom.total.unwrap().mass - both.mass * 1000.0 / 7850.0).abs() < 1e-9);
         // The centre sits halfway between the copies.
         assert!(
             (both.center[1] - (one.center[1] + 0.05)).abs() < 1e-6,

@@ -121,7 +121,7 @@ fn assembly(path: &str, text: &str, files: &Files) -> Geometry {
         return out;
     }
     let mut surfaces = vec![None; nodes.len()];
-    out.mass = Some(assembly_report(&resolution, files, |id, surface| {
+    out.mass = Some(assembly_report(&resolution, files, None, |id, surface| {
         surfaces[id] = Some(surface);
     }));
     // Nodes follow their parents. Union child boxes in root coordinates so a nested
