@@ -525,8 +525,8 @@ fn indices_from_host_value_linear_in_context(
     }
 }
 
-/// Linear logical stores use true-position bounds, not dimensional mask
-/// length equality. Numeric assignment selectors keep their existing growth
+/// Linear logical stores use true-position bounds.
+/// Numeric assignment selectors keep their existing growth
 /// policy; a logical true beyond the original extent never grants growth.
 fn linear_assignment_selector_from_host(
     context: Option<&crate::context::RuntimeContext>,
@@ -585,12 +585,6 @@ pub(crate) fn selector_from_host_value_dim(
             if sparse_mask_length(mask)? == 1 {
                 return truth_indices(context, mask.nnz() == 1).map(SliceSelector::Indices);
             }
-            if sparse_mask_length(mask)? != dim_len {
-                return Err(mex(
-                    "IndexShape",
-                    "Logical mask length mismatch for dimension",
-                ));
-            }
             return sparse_mask_indices(context, mask, dim_len).map(SliceSelector::Indices);
         }
     }
@@ -600,12 +594,6 @@ pub(crate) fn selector_from_host_value_dim(
                 .map(SliceSelector::Indices)
         }
         Value::LogicalArray(value) => {
-            if value.data.len() != dim_len {
-                return Err(mex(
-                    "IndexShape",
-                    "Logical mask length mismatch for dimension",
-                ));
-            }
             logical_indices_linear_in_context(context, value, dim_len).map(SliceSelector::Indices)
         }
         _ => Err(mex(
@@ -1147,12 +1135,31 @@ mod tests {
     }
 
     #[test]
-    fn per_dimension_logical_indices_still_require_exact_length() {
-        let value =
-            Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).expect("logical mask"));
-        let error = futures::executor::block_on(selector_from_value_dim(&value, 3))
-            .expect_err("short per-dimension logical mask must reject");
-        assert_eq!(error.identifier(), Some("RunMat:IndexShape"));
+    fn dimensional_logical_indices_bound_selected_positions() {
+        for (len, selected) in [(2, 1), (5, 1), (5, 3)] {
+            let mut bits = vec![0; len];
+            bits[selected] = 1;
+            for mask in [
+                Value::LogicalArray(LogicalArray::new(bits, vec![1, len]).unwrap()),
+                Value::SparseTensor(
+                    runmat_value::SparseTensor::new_logical(len, 1, vec![0, 1], vec![selected])
+                        .unwrap(),
+                ),
+            ] {
+                let result = futures::executor::block_on(selector_from_value_dim(&mask, 3));
+                if selected < 3 {
+                    assert_eq!(
+                        result.unwrap().iter_indices(3).collect::<Vec<_>>(),
+                        vec![selected + 1]
+                    );
+                } else {
+                    assert_eq!(
+                        result.unwrap_err().identifier(),
+                        Some("RunMat:IndexOutOfBounds")
+                    );
+                }
+            }
+        }
     }
 
     #[test]

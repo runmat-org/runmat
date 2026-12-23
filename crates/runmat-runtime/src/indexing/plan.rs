@@ -1333,12 +1333,6 @@ where
                                 len,
                             )
                         };
-                        if spec.dims != 1 && len != 1 && len != limit {
-                            return Err(mex(
-                                "IndexShape",
-                                "Logical mask length mismatch for dimension",
-                            ));
-                        }
                         let values = super::selectors::sparse_mask_indices(context, mask, limit)?;
                         if spec.dims == 1 {
                             linear_output_shape = Some(logical_linear_output_shape_in_context(
@@ -1375,12 +1369,6 @@ where
                         } else {
                             extent
                         };
-                        if spec.dims != 1 && value.data.len() != extent {
-                            return Err(mex(
-                                "IndexShape",
-                                "Logical mask length mismatch for dimension",
-                            ));
-                        }
                         let values = logical_indices_linear_in_context(context, value, extent)?;
                         if spec.dims == 1 {
                             linear_output_shape = Some(logical_linear_output_shape_in_context(
