@@ -1,4 +1,4 @@
-use crate::catalog::inference::{argument_error, finish_fixed_outputs};
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{CallInference, CallRequest, DynamicReason, ValueFact};
 use BuiltinParamArity::{Optional, Required};
@@ -16,25 +16,10 @@ const fn param(
     }
 }
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut errors = vec![];
-    let sig = &entry.descriptor.signatures[0];
-    let min = sig
-        .inputs
-        .iter()
-        .take_while(|p| matches!(p.arity, Required))
-        .count();
-    if !(min..=sig.inputs.len()).contains(&request.arguments.len()) {
-        errors.push(argument_error(
-            "RM-CATALOG-SIGNAL-ARITY",
-            "unexpected number of inputs",
-            request.arguments.len().min(sig.inputs.len()),
-        ));
-    }
-    finish_fixed_outputs(
+    finish_positional(
         entry,
         request,
-        vec![ValueFact::unknown(DynamicReason::RuntimeValue); sig.outputs.len()],
-        errors,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
 pub const XCORR_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
@@ -127,4 +112,22 @@ pub const RECTWIN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         ..BuiltinDocumentation::EMPTY
     },
     ..super::HANN_CATALOG_ENTRY
+};
+
+pub const TF2SS_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+ provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),identity:BuiltinCatalogIdentity{name:"tf2ss"},
+ descriptor:&BuiltinDescriptor{
+ signatures:&[BuiltinSignatureDescriptor{label:"[A,B,C,D] = tf2ss(b,a)",inputs:&[param("b","Numerator coefficients in descending powers, one row per output.",Required),param("a","Denominator coefficients in descending powers.",Required)],outputs:&[param("A","State matrix.",Required),param("B","Input column.",Optional),param("C","Output matrix.",Optional),param("D","Feedthrough column.",Optional)]}],
+ output_mode:BuiltinOutputMode::ByRequestedOutputCount,completion_policy:BuiltinCompletionPolicy::Public,
+ errors:&[BuiltinErrorDescriptor{code:"RM.TF2SS.INVALID_INPUT",identifier:Some("RunMat:signal:InvalidInput"),when:"Invalid argument or output count.",message:"tf2ss: invalid input"}]},
+ contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..super::HANN_CATALOG_ENTRY.contract},
+ placement:BuiltinPlacementContract{residency:BuiltinResidencyPolicy::GatherToHost,..super::HANN_CATALOG_ENTRY.placement},
+ integer_capabilities:&[],extensions:&[],
+ documentation:BuiltinDocumentation{
+ authority:BuiltinDocumentationAuthority::Catalog,title:Some("tf2ss"),slug:Some("tf2ss"),summary:"Convert a transfer function to state-space matrices.",
+ description:"The first row of A contains the negated denominator coefficients after division by the leading coefficient. For multiple outputs each numerator row shares the same denominator. Pad the numerator with trailing zeros before conversion when modeling a delay in discrete time.",
+ keywords:&["signal"],related:&["filter","freqz"],
+ examples:&[BuiltinExample{id:"tf2ss-basic",title:"Convert a transfer function to state-space matrices.",program:"[A,B,C,D]=tf2ss([2 7 9],[2 4 6]);",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(A,[-2 -3;1 0]) && isequal(B,[1;0]) && isequal(C,[1.5 1.5]) && D==1);"}}],
+ ..BuiltinDocumentation::EMPTY},
+ ..super::HANN_CATALOG_ENTRY
 };

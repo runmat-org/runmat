@@ -7722,6 +7722,9 @@ __runmat_wasm_register_builtin_spectrogram_builtin();
     // @runmat-wasm-registration-v2	builtin	square	some	default	crate::builtins::math::signal::square
     crate :: builtins :: math :: signal :: square ::
 __runmat_wasm_register_builtin_square_builtin_registered();
+    // @runmat-wasm-registration-v2	builtin	tf2ss	some	default	crate::builtins::math::signal::transfer
+    crate :: builtins :: math :: signal :: transfer ::
+__runmat_wasm_register_builtin_tf2ss_builtin();
     // @runmat-wasm-registration-v2	builtin	tripuls	some	default	crate::builtins::math::signal::tripuls
     crate :: builtins :: math :: signal :: tripuls ::
 __runmat_wasm_register_builtin_tripuls_builtin_registered();

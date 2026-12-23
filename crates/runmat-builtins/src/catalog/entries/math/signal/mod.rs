@@ -79,6 +79,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend([
         &CCONV_CATALOG_ENTRY,
         &RECTWIN_CATALOG_ENTRY,
+        &TF2SS_CATALOG_ENTRY,
         &XCORR_CATALOG_ENTRY,
     ]);
     values.extend(deconv::ENTRIES.iter().copied());

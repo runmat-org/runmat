@@ -30,6 +30,7 @@ pub(crate) mod sawtooth;
 pub(crate) mod sinc;
 pub(crate) mod spectrogram;
 pub(crate) mod square;
+pub(crate) mod transfer;
 pub(crate) mod tripuls;
 pub(crate) mod unwrap;
 #[cfg(feature = "plot-core")]
