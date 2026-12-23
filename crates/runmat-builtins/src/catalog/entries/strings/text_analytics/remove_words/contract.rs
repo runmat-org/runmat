@@ -33,7 +33,7 @@ const IN_REMOVE_WORDS: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options: IgnoreCase.",

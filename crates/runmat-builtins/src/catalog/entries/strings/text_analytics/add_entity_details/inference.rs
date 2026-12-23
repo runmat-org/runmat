@@ -10,7 +10,7 @@ use runmat_types::{
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count == 0 || count.is_multiple_of(2) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-ADD-ENTITY-ARITY",
             "addEntityDetails requires tokenizedDocument and optional name-value pairs",

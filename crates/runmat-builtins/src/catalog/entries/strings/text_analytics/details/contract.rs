@@ -31,7 +31,7 @@ const IN_TYPE_REST: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options: DiscardKnownValues, TopLevelDomains.",
@@ -47,7 +47,7 @@ const IN_SENTENCE_REST: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options: Abbreviations, Starters, DiscardKnownValues.",

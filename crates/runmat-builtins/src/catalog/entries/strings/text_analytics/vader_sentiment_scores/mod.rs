@@ -5,6 +5,7 @@ mod documentation;
 mod inference;
 mod ratio;
 pub use contract::*;
+pub const RATIO_SENTIMENT_SCORES_DESCRIPTOR: BuiltinDescriptor = ratio::DESCRIPTOR;
 pub use ratio::RATIO_SENTIMENT_SCORES_ERROR_INVALID_INPUT;
 
 pub const VADER_SENTIMENT_SCORES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {

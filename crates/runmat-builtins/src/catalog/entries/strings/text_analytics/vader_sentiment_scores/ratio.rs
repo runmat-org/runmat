@@ -17,6 +17,7 @@ const DOCUMENTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "NameValue",
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     description: "Optional Threshold and SentimentLexicon.",
     ..DOCUMENTS
@@ -38,7 +39,7 @@ const NEGATIVE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Sum of the negative lexical scores in each document.",
     ..COMPOUND
 };
-const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+pub(super) const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
             label: "scores = ratioSentimentScores(documents)",

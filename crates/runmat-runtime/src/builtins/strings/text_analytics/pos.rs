@@ -195,15 +195,16 @@ fn parse_args(
             "addPartOfSpeechDetails: expected tokenizedDocument input",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(text_analytics_error(
-            "addPartOfSpeechDetails",
-            "addPartOfSpeechDetails: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::ADD_PART_OF_SPEECH_DETAILS_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            text_analytics_error(
+                "addPartOfSpeechDetails",
+                "addPartOfSpeechDetails: name-value options must appear in pairs",
+            )
+        })?;
     let mut options = AddPosOptions::default();
-    let mut idx = 1usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text_input(&args[idx], runtime, |runtime, cause| {
             text_input_admission("addPartOfSpeechDetails", runtime, cause)
         })?
@@ -237,7 +238,6 @@ fn parse_args(
                 ),
             ));
         }
-        idx += 2;
     }
     Ok((args[0].clone(), options))
 }

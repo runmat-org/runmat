@@ -168,15 +168,16 @@ fn parse_args(
             "addEntityDetails: expected tokenizedDocument input",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(text_analytics_error(
-            "addEntityDetails",
-            "addEntityDetails: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::ADD_ENTITY_DETAILS_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            text_analytics_error(
+                "addEntityDetails",
+                "addEntityDetails: name-value options must appear in pairs",
+            )
+        })?;
     let mut options = AddEntityOptions::default();
-    let mut idx = 1usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text_input(&args[idx], runtime, |runtime, cause| {
             text_input_admission("addEntityDetails", runtime, cause)
         })?
@@ -201,7 +202,6 @@ fn parse_args(
                 format!("addEntityDetails: unsupported option '{}'", name.as_str()),
             ));
         }
-        idx += 2;
     }
     Ok((args[0].clone(), options))
 }

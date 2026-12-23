@@ -50,11 +50,11 @@ async fn parse_args(
             "normalizeWords: expected words input and optional name-value pairs",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(normalize_error(
-            "normalizeWords: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::NORMALIZE_WORDS_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            normalize_error("normalizeWords: name-value options must appear in pairs")
+        })?;
 
     let words = gather_if_needed_async(&args[0]).await.map_err(|err| {
         normalize_error(format!(
@@ -62,8 +62,7 @@ async fn parse_args(
         ))
     })?;
     let mut options = NormalizeOptions::default();
-    let mut idx = 1;
-    while idx < args.len() {
+    for idx in names {
         let name = gather_if_needed_async(&args[idx]).await.map_err(|err| {
             normalize_error(format!(
                 "normalizeWords: failed to gather option name: {err}"
@@ -99,7 +98,6 @@ async fn parse_args(
                 name.as_str()
             )));
         }
-        idx += 2;
     }
     Ok((words, options))
 }

@@ -26,7 +26,7 @@ const DOCUMENTS_REST: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value option: NgramLengths.",
@@ -67,7 +67,7 @@ const NGRAMS_COUNTS_REST: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value option: NgramLengths.",

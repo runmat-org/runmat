@@ -49,13 +49,14 @@ fn document_input(
 }
 
 fn options(
+    entry: &BuiltinCatalogEntry,
     request: &CallRequest,
     diagnostics: &mut Vec<runmat_types::InferenceDiagnostic>,
     code: &'static str,
     names: &[&str],
 ) {
     let count = request.arguments.len();
-    if count == 0 || count.is_multiple_of(2) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             code,
             "expected tokenizedDocument followed by name-value pairs",
@@ -137,6 +138,7 @@ pub(super) fn add_type_details(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     options(
+        entry,
         request,
         &mut diagnostics,
         "RM-CATALOG-ADD-TYPE-OPTION",
@@ -152,6 +154,7 @@ pub(super) fn add_sentence_details(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     options(
+        entry,
         request,
         &mut diagnostics,
         "RM-CATALOG-ADD-SENTENCE-OPTION",

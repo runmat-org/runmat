@@ -1,4 +1,4 @@
-use crate::catalog::inference::finish_fixed;
+use crate::catalog::inference::finish_positional;
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 use std::collections::BTreeMap;
@@ -15,5 +15,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ShapeFact::Scalar,
         StorageFact::Opaque,
     );
-    finish_fixed(entry, request, output, Vec::new())
+    finish_positional(entry, request, output)
 }

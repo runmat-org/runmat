@@ -1220,16 +1220,17 @@ fn parse_train_word_embedding_args(
             "trainWordEmbedding: expected filename or tokenizedDocument input",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(embedding_error(
-            "trainWordEmbedding",
-            "trainWordEmbedding: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::TRAIN_WORD_EMBEDDING_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            embedding_error(
+                "trainWordEmbedding",
+                "trainWordEmbedding: name-value options must appear in pairs",
+            )
+        })?;
     let source = train_source_from_value(&args[0])?;
     let mut options = TrainWordEmbeddingOptions::default();
-    let mut idx = 1usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], "trainWordEmbedding")
             .map_err(|err| embedding_error("trainWordEmbedding", err.to_string()))?
             .to_ascii_lowercase();
@@ -1307,7 +1308,6 @@ fn parse_train_word_embedding_args(
                 ));
             }
         }
-        idx += 2;
     }
     if options.num_negative_samples_was_set
         && options.loss_function != TrainLossFunction::NegativeSampling
@@ -1724,19 +1724,17 @@ fn parse_word2vec_args(
     let words = words_from_value(words_value, "word2vec")?;
     let mut options = Word2VecOptions::default();
     let rest = args.range(2..)?;
-    let mut idx = 0;
-    while idx < rest.len() {
-        if idx + 1 >= rest.len() {
-            return Err(embedding_error(
-                "word2vec",
-                "word2vec: name-value options must be paired",
-            ));
-        }
-        let name = scalar_text(&rest[idx], "word2vec")
+    let names = runmat_builtins::WORD2VEC_DESCRIPTOR
+        .option_names(args.len() - rest.len(), args.len())
+        .ok_or_else(|| {
+            embedding_error("word2vec", "word2vec: name-value options must be paired")
+        })?;
+    for idx in names {
+        let name = scalar_text(&args[idx], "word2vec")
             .map_err(|err| embedding_error("word2vec", err.to_string()))?
             .to_ascii_lowercase();
         match name.as_str() {
-            "ignorecase" => options.ignore_case = parse_bool_scalar(&rest[idx + 1], "word2vec")?,
+            "ignorecase" => options.ignore_case = parse_bool_scalar(&args[idx + 1], "word2vec")?,
             other => {
                 return Err(embedding_error(
                     "word2vec",
@@ -1744,7 +1742,6 @@ fn parse_word2vec_args(
                 ));
             }
         }
-        idx += 2;
     }
     Ok((object, words, options))
 }
@@ -1812,20 +1809,18 @@ fn parse_vec2word_args(
         options.k = parse_positive_integer(&rest[0], "vec2word")?;
         rest = rest.range(1..)?;
     }
-    let mut idx = 0;
-    while idx < rest.len() {
-        if idx + 1 >= rest.len() {
-            return Err(embedding_error(
-                "vec2word",
-                "vec2word: name-value options must be paired",
-            ));
-        }
-        let name = scalar_text(&rest[idx], "vec2word")
+    let names = runmat_builtins::VEC2WORD_DESCRIPTOR
+        .option_names(args.len() - rest.len(), args.len())
+        .ok_or_else(|| {
+            embedding_error("vec2word", "vec2word: name-value options must be paired")
+        })?;
+    for idx in names {
+        let name = scalar_text(&args[idx], "vec2word")
             .map_err(|err| embedding_error("vec2word", err.to_string()))?
             .to_ascii_lowercase();
         match name.as_str() {
             "distance" => {
-                let metric = scalar_text(&rest[idx + 1], "vec2word")
+                let metric = scalar_text(&args[idx + 1], "vec2word")
                     .map_err(|err| embedding_error("vec2word", err.to_string()))?
                     .to_ascii_lowercase();
                 options.distance = match metric.as_str() {
@@ -1846,7 +1841,6 @@ fn parse_vec2word_args(
                 ));
             }
         }
-        idx += 2;
     }
     Ok((object, matrix, options))
 }
@@ -1899,12 +1893,14 @@ fn parse_doc2sequence_args(
             "doc2sequence: expected doc2sequence(embOrEnc, documents)",
         ));
     }
-    if !(args.len() - 2).is_multiple_of(2) {
-        return Err(embedding_error(
-            "doc2sequence",
-            "doc2sequence: name-value options must be paired",
-        ));
-    }
+    let names = runmat_builtins::DOC2SEQUENCE_DESCRIPTOR
+        .option_names(2, args.len())
+        .ok_or_else(|| {
+            embedding_error(
+                "doc2sequence",
+                "doc2sequence: name-value options must be paired",
+            )
+        })?;
     let sequence_model = match &args[0] {
         Value::Object(object) => object.clone(),
         other => {
@@ -1939,8 +1935,7 @@ fn parse_doc2sequence_args(
         }
     };
     let mut options = Doc2SequenceOptions::default();
-    let mut idx = 2usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], "doc2sequence")
             .map_err(|err| embedding_error("doc2sequence", err.to_string()))?
             .to_ascii_lowercase();
@@ -1988,7 +1983,6 @@ fn parse_doc2sequence_args(
                 ));
             }
         }
-        idx += 2;
     }
     Ok((sequence_model, documents, options))
 }

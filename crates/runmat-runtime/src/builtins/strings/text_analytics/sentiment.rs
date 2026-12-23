@@ -59,7 +59,7 @@ async fn parse_args(
             "vaderSentimentScores: expected tokenizedDocument input",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
+    if !runmat_builtins::VADER_SENTIMENT_SCORES_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(sentiment_error(
             "vaderSentimentScores: name-value options must appear in pairs",
         ));

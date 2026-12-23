@@ -209,16 +209,17 @@ fn parse_args(
             "extractFileText: expected filename input",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(extract_error(
-            &ERROR_INVALID_INPUT,
-            "extractFileText: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::EXTRACT_FILE_TEXT_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            extract_error(
+                &ERROR_INVALID_INPUT,
+                "extractFileText: name-value options must appear in pairs",
+            )
+        })?;
     let source = scalar_file_input(&args[0])?;
     let mut options = ExtractFileTextOptions::default();
-    let mut idx = 1usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], NAME)
             .map_err(|err| extract_error(&ERROR_INVALID_INPUT, err.to_string()))?;
         match name.to_ascii_lowercase().as_str() {
@@ -252,7 +253,6 @@ fn parse_args(
                 ))
             }
         }
-        idx += 2;
     }
     Ok((source, options))
 }

@@ -24,19 +24,34 @@ const INPUTS: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options: DocumentsIn and ForceCellOutput.",
     },
 ];
-const TOKENIZER_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "bertTokenizer, one or two text arrays, and AddSpecialTokens.",
-}];
+const TOKENIZER_INPUTS: [BuiltinParamDescriptor; 4] = [
+    BuiltinParamDescriptor {
+        name: "tokenizer",
+        description: "BERT tokenizer.",
+        ..INPUTS[0]
+    },
+    BuiltinParamDescriptor {
+        name: "str1",
+        description: "First text array.",
+        ..INPUTS[1]
+    },
+    BuiltinParamDescriptor {
+        name: "str2",
+        arity: BuiltinParamArity::Optional,
+        description: "Optional paired text array.",
+        ..INPUTS[1]
+    },
+    BuiltinParamDescriptor {
+        description: "AddSpecialTokens name-value option.",
+        ..INPUTS[2]
+    },
+];
 const TOKENIZER_OUTPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
         name: "tokenCodes",

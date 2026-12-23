@@ -24,7 +24,7 @@ const SOURCE_REST: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options controlling local deterministic embedding training.",

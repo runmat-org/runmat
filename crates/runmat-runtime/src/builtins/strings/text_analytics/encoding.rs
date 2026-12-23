@@ -435,12 +435,14 @@ fn parse_word_encoding_args(
             "wordEncoding: expected tokenizedDocument object or word vector",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(encoding_error(
-            "wordEncoding",
-            "wordEncoding: name-value options must be paired",
-        ));
-    }
+    let names = runmat_builtins::WORD_ENCODING_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            encoding_error(
+                "wordEncoding",
+                "wordEncoding: name-value options must be paired",
+            )
+        })?;
     let source = match &args[0] {
         Value::Object(object) if object.is_class(TOKENIZED_DOCUMENT_CLASS) => {
             EncodingSource::Documents(documents_from_object(object, "wordEncoding")?)
@@ -463,8 +465,7 @@ fn parse_word_encoding_args(
         ));
     }
     let mut options = WordEncodingOptions::default();
-    let mut idx = 1usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], "wordEncoding")
             .map_err(|err| encoding_error("wordEncoding", err.to_string()))?
             .to_ascii_lowercase();
@@ -496,7 +497,6 @@ fn parse_word_encoding_args(
                 ));
             }
         }
-        idx += 2;
     }
     Ok((source, options))
 }
@@ -548,7 +548,7 @@ fn parse_word2ind_args(
     }
     let object = object_arg(&args[0], "word2ind", "wordEncoding")?;
     let words = word_input_from_value(&args[1], "word2ind")?;
-    let options = parse_lookup_options(args.range(2..)?, "word2ind")?;
+    let options = parse_lookup_options(args, "word2ind", &runmat_builtins::WORD2IND_DESCRIPTOR)?;
     Ok((object, words, options))
 }
 
@@ -567,7 +567,11 @@ fn parse_is_vocabulary_word_args(
         "wordEmbedding or wordEncoding",
     )?;
     let words = word_input_from_value(&args[1], "isVocabularyWord")?;
-    let options = parse_lookup_options(args.range(2..)?, "isVocabularyWord")?;
+    let options = parse_lookup_options(
+        args,
+        "isVocabularyWord",
+        &runmat_builtins::IS_VOCABULARY_WORD_DESCRIPTOR,
+    )?;
     Ok((object, words, options))
 }
 
@@ -601,16 +605,16 @@ fn object_arg(value: &Value, fn_name: &str, expected: &str) -> BuiltinResult<Obj
 fn parse_lookup_options(
     args: crate::call::FunctionArgumentView<'_>,
     fn_name: &str,
+    descriptor: &runmat_builtins::BuiltinDescriptor,
 ) -> BuiltinResult<LookupOptions> {
-    if !args.len().is_multiple_of(2) {
-        return Err(encoding_error(
+    let names = descriptor.option_names(2, args.len()).ok_or_else(|| {
+        encoding_error(
             fn_name,
             format!("{fn_name}: name-value options must be paired"),
-        ));
-    }
+        )
+    })?;
     let mut options = LookupOptions::default();
-    let mut idx = 0usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], fn_name)
             .map_err(|err| encoding_error(fn_name, err.to_string()))?
             .to_ascii_lowercase();
@@ -623,7 +627,6 @@ fn parse_lookup_options(
                 ));
             }
         }
-        idx += 2;
     }
     Ok(options)
 }

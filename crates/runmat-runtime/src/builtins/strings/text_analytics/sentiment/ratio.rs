@@ -30,7 +30,7 @@ pub(super) async fn ratio_sentiment_scores_builtin(
     if requested.is_some_and(|count| count > 3) {
         return Err(error("request at most three outputs"));
     }
-    if args.is_empty() || args.len().is_multiple_of(2) {
+    if !runmat_builtins::RATIO_SENTIMENT_SCORES_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(error(
             "expected tokenized documents followed by name-value pairs",
         ));

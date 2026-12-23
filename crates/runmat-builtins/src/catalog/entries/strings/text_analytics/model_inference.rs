@@ -34,18 +34,7 @@ pub(super) fn infer(
     use ModelOperation::*;
     let count = request.arguments.len();
     let mut diagnostics = Vec::new();
-    let valid = match op {
-        Document => count == 0 || count % 2 == 1,
-        Bag => count <= 2,
-        Filter => count == 2,
-        Select => count >= 2 && count.is_multiple_of(2),
-        Stop => count >= 1 && count % 2 == 1,
-        Indices | Membership | Vectors | Sequences => count >= 2 && count.is_multiple_of(2),
-        Words | Write => count == 2,
-        Neighbors => count >= 2,
-        Similarity => (1..=2).contains(&count),
-    };
-    if !valid {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-TEXT-MODEL-ARITY",
             "inputs do not match the declared text-model form",

@@ -73,7 +73,7 @@ const IN_VECTORS_REST: [BuiltinParamDescriptor; 4] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options: Distance ('cosine' or 'euclidean').",

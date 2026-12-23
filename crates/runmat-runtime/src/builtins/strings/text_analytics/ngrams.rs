@@ -182,14 +182,11 @@ fn parse_options(
     if start >= args.len() {
         return Ok(None);
     }
-    if !(args.len() - start).is_multiple_of(2) {
-        return Err(ngrams_error(
-            "bagOfNgrams: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::BAG_OF_NGRAMS_DESCRIPTOR
+        .option_names(start, args.len())
+        .ok_or_else(|| ngrams_error("bagOfNgrams: name-value options must appear in pairs"))?;
     let mut lengths = None;
-    let mut idx = start;
-    while idx < args.len() {
+    for idx in names {
         let name =
             scalar_text(&args[idx], "bagOfNgrams").map_err(|err| ngrams_error(err.to_string()))?;
         match name.to_ascii_lowercase().as_str() {
@@ -202,7 +199,6 @@ fn parse_options(
                 )));
             }
         }
-        idx += 2;
     }
     Ok(lengths)
 }

@@ -49,7 +49,7 @@ const IN_MAP_DOCUMENTS_REST: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options: UnknownWord, PaddingDirection, PaddingValue, Length.",

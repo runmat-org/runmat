@@ -120,11 +120,11 @@ async fn parse_args(
             "encode: expected bag model and documents or words input",
         ));
     }
-    if !(args.len() - 2).is_multiple_of(2) {
+    let Some(names) = runmat_builtins::ENCODE_DESCRIPTOR.option_names(2, args.len()) else {
         return Err(encode_error(
             "encode: name-value options must appear in pairs",
         ));
-    }
+    };
     let bag = args.pop_front().expect("validated argument prefix");
     let input = args.pop_front().expect("validated argument prefix");
     if crate::dispatcher::value_contains_gpu(&bag) {
@@ -155,8 +155,8 @@ async fn parse_args(
     }
     validate_documents_outer_type(&input)?;
     let mut options = EncodeOptions::default();
-    let mut idx = 0;
-    while idx < args.len() {
+    for name_index in names {
+        let idx = name_index - 2;
         let name = scalar_text_input(&args[idx], runtime, |runtime, cause| {
             text_input_admission("encode", runtime, cause)
         })?
@@ -207,7 +207,6 @@ async fn parse_args(
                 name.as_str()
             )));
         }
-        idx += 2;
     }
     Ok((bag, input, options))
 }

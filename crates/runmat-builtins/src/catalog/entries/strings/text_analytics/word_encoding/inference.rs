@@ -5,10 +5,13 @@ use std::collections::BTreeMap;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-WORDENCODING-ARITY",
-            "wordEncoding requires documents or words",
+            "wordEncoding requires documents or words followed by name-value pairs",
             0,
         ));
     }

@@ -27,7 +27,7 @@ pub(super) fn infer_sentiment(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count == 0 || count.is_multiple_of(2) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             arity_code,
             "Expected tokenized documents followed by name-value pairs",

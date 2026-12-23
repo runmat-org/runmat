@@ -810,16 +810,17 @@ fn parse_tokenized_document_args(
     if args.is_empty() {
         return Ok((None, DocumentOptions::default()));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(text_analytics_error(
-            "tokenizedDocument",
-            "tokenizedDocument: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::TOKENIZED_DOCUMENT_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            text_analytics_error(
+                "tokenizedDocument",
+                "tokenizedDocument: name-value options must appear in pairs",
+            )
+        })?;
     let input = args[0].clone();
     let mut options = DocumentOptions::default();
-    let mut idx = 1;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], "tokenizedDocument")
             .map_err(|err| text_analytics_error("tokenizedDocument", err.to_string()))?
             .to_ascii_lowercase();
@@ -856,7 +857,6 @@ fn parse_tokenized_document_args(
                 ));
             }
         }
-        idx += 2;
     }
     Ok((Some(input), options))
 }
@@ -1205,15 +1205,16 @@ fn parse_remove_stop_words_args(
             "removeStopWords: expected tokenizedDocument input",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
-        return Err(text_analytics_error(
-            "removeStopWords",
-            "removeStopWords: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::REMOVE_STOP_WORDS_DESCRIPTOR
+        .option_names(1, args.len())
+        .ok_or_else(|| {
+            text_analytics_error(
+                "removeStopWords",
+                "removeStopWords: name-value options must appear in pairs",
+            )
+        })?;
     let mut options = RemoveStopWordsOptions::default();
-    let mut idx = 1;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], "removeStopWords")
             .map_err(|err| text_analytics_error("removeStopWords", err.to_string()))?
             .to_ascii_lowercase();
@@ -1228,7 +1229,6 @@ fn parse_remove_stop_words_args(
                 ));
             }
         }
-        idx += 2;
     }
     Ok((args[0].clone(), options))
 }
@@ -1242,15 +1242,16 @@ fn parse_remove_words_args(
             "removeWords: expected input object and words or indices",
         ));
     }
-    if !(args.len() - 2).is_multiple_of(2) {
-        return Err(text_analytics_error(
-            "removeWords",
-            "removeWords: name-value options must appear in pairs",
-        ));
-    }
+    let names = runmat_builtins::REMOVE_WORDS_DESCRIPTOR
+        .option_names(2, args.len())
+        .ok_or_else(|| {
+            text_analytics_error(
+                "removeWords",
+                "removeWords: name-value options must appear in pairs",
+            )
+        })?;
     let mut options = RemoveWordsOptions::default();
-    let mut idx = 2;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], "removeWords")
             .map_err(|err| text_analytics_error("removeWords", err.to_string()))?
             .to_ascii_lowercase();
@@ -1265,7 +1266,6 @@ fn parse_remove_words_args(
                 ));
             }
         }
-        idx += 2;
     }
     let selector = parse_remove_words_selector(&args[1])?;
     Ok((args[0].clone(), selector, options))

@@ -26,7 +26,7 @@ pub(super) fn infer(
     let valid = match operation {
         Text => count == 1 || count == 3,
         Subtrees | Attribute => count == 2,
-        File => count > 0 && count % 2 == 1,
+        File => entry.descriptor.accepts_input_count(count),
     };
     if !valid {
         diagnostics.push(argument_error(
