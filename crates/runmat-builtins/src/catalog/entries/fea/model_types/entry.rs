@@ -5,11 +5,10 @@ use runmat_types::{CallInference, CallRequest, DynamicReason, EffectKind, ValueF
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     // The old Value-returning registrations had no identity-specific resolver.
     // Do not invent static object fields as part of a documentation cutover.
-    crate::catalog::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }
 
