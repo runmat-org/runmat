@@ -24,6 +24,15 @@ impl Samples {
         name: &'static str,
         v: &Value,
     ) -> BuiltinResult<Self> {
+        Self::decode(name, v, false).await
+    }
+    pub(in crate::builtins::math::signal) async fn read_matrix(
+        name: &'static str,
+        v: &Value,
+    ) -> BuiltinResult<Self> {
+        Self::decode(name, v, true).await
+    }
+    async fn decode(name: &'static str, v: &Value, matrix: bool) -> BuiltinResult<Self> {
         let x = crate::gather_if_needed_async(v).await?;
         let complex = matches!(x, Value::Complex(..) | Value::ComplexTensor(_));
         let (data, shape, single): (Vec<C>, _, _) = match x {
@@ -44,20 +53,24 @@ impl Samples {
             ),
             _ => return Err(invalid(name, "expected single or double samples")),
         };
-        if data.is_empty() || shape.iter().skip(2).any(|&n| n != 1) {
+        if (!matrix && data.is_empty()) || shape.iter().skip(2).any(|&n| n != 1) {
             return Err(invalid(
                 name,
                 "expected nonempty samples with at most two dimensions",
             ));
         }
         let row = shape.first() == Some(&1);
-        let len = if row {
+        let len = if row && !matrix {
             data.len()
         } else {
             shape.first().copied().unwrap_or(1)
         };
         Ok(Self {
-            channels: data.len() / len,
+            channels: if matrix {
+                shape.get(1).copied().unwrap_or(1)
+            } else {
+                data.len() / len
+            },
             len,
             row,
             data,

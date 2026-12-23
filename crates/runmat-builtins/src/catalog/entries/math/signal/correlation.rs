@@ -131,3 +131,39 @@ pub const TF2SS_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
  ..BuiltinDocumentation::EMPTY},
  ..super::HANN_CATALOG_ENTRY
 };
+
+pub const TF2ZP_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+ provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),identity:BuiltinCatalogIdentity{name:"tf2zp"},
+ descriptor:&BuiltinDescriptor{
+ signatures:&[BuiltinSignatureDescriptor{label:"[z,p,k] = tf2zp(b,a)",inputs:&[param("b","Numerator coefficient rows.",Required),param("a","Denominator coefficient vector.",Required)],outputs:&[param("z","Zero columns with Inf padding.",Required),param("p","Pole column.",Optional),param("k","Gain column.",Optional)]}],
+ output_mode:BuiltinOutputMode::ByRequestedOutputCount,completion_policy:BuiltinCompletionPolicy::Public,
+ errors:&[BuiltinErrorDescriptor{code:"RM.TF2ZP.INVALID_INPUT",identifier:Some("RunMat:signal:InvalidInput"),when:"Invalid argument or output count.",message:"tf2zp: invalid input"}]},
+ contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..super::HANN_CATALOG_ENTRY.contract},
+ placement:BuiltinPlacementContract{residency:BuiltinResidencyPolicy::GatherToHost,..super::HANN_CATALOG_ENTRY.placement},
+ integer_capabilities:&[],extensions:&[],
+ documentation:BuiltinDocumentation{
+ authority:BuiltinDocumentationAuthority::Catalog,title:Some("tf2zp"),slug:Some("tf2zp"),summary:"Convert transfer coefficients to zeros, poles and gains.",
+ description:"Each numerator row defines one output with the common denominator a. Shorter zero columns are padded with Inf.",
+ keywords:&["signal"],related:&["tf2ss","roots"],
+ examples:&[BuiltinExample{id:"tf2zp-basic",title:"Convert transfer coefficients to zeros, poles and gains.",program:"[z,p,k]=tf2zp([2 4],[2 6]);",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(z==-2 && p==-3 && k==1);"}}],
+ ..BuiltinDocumentation::EMPTY},
+ ..super::HANN_CATALOG_ENTRY
+};
+
+pub const ZP2TF_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+ provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),identity:BuiltinCatalogIdentity{name:"zp2tf"},
+ descriptor:&BuiltinDescriptor{
+ signatures:&[BuiltinSignatureDescriptor{label:"[b,a] = zp2tf(z,p,k)",inputs:&[param("z","Zero columns with optional Inf padding.",Required),param("p","Pole column.",Required),param("k","Gain column.",Required)],outputs:&[param("b","Numerator rows.",Required),param("a","Monic denominator row.",Optional)]}],
+ output_mode:BuiltinOutputMode::ByRequestedOutputCount,completion_policy:BuiltinCompletionPolicy::Public,
+ errors:&[BuiltinErrorDescriptor{code:"RM.ZP2TF.INVALID_INPUT",identifier:Some("RunMat:signal:InvalidInput"),when:"Invalid argument or output count.",message:"zp2tf: invalid input"}]},
+ contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..super::HANN_CATALOG_ENTRY.contract},
+ placement:BuiltinPlacementContract{residency:BuiltinResidencyPolicy::GatherToHost,..super::HANN_CATALOG_ENTRY.placement},
+ integer_capabilities:&[],extensions:&[],
+ documentation:BuiltinDocumentation{
+ authority:BuiltinDocumentationAuthority::Catalog,title:Some("zp2tf"),slug:Some("zp2tf"),summary:"Convert zeros, poles and gains to transfer coefficients.",
+ description:"Use one column of zeros per gain. Supply complex roots in conjugate pairs. Inf entries in the zero columns represent absent roots.",
+ keywords:&["signal"],related:&["tf2ss","roots"],
+ examples:&[BuiltinExample{id:"zp2tf-basic",title:"Convert zeros, poles and gains to transfer coefficients.",program:"[b,a]=zp2tf(-2,-3,1);",display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Native,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,verification:BuiltinExampleVerification::Assertions{source:"assert(isequal(b,[1 2])&&isequal(a,[1 3]));"}}],
+ ..BuiltinDocumentation::EMPTY},
+ ..super::HANN_CATALOG_ENTRY
+};

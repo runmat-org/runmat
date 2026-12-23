@@ -172,76 +172,56 @@ fn trim_leading_zeros(mut coeffs: Vec<Complex64>) -> Vec<Complex64> {
     coeffs.split_off(first_nonzero)
 }
 
-fn solve_roots(coeffs: &[Complex64]) -> BuiltinResult<Vec<Complex64>> {
+pub(in crate::builtins::math) fn solve_roots(
+    coeffs: &[Complex64],
+) -> BuiltinResult<Vec<Complex64>> {
     if coeffs.len() <= 1 {
         return Ok(Vec::new());
     }
-    if coeffs.len() == 2 {
-        let a = coeffs[0];
-        let b = coeffs[1];
-        if a.re == 0.0 && a.im == 0.0 {
-            return Err(roots_error(
-                "roots: leading coefficient must be non-zero after trimming",
-            ));
-        }
-        return Ok(vec![-b / a]);
-    }
-
-    let degree = coeffs.len() - 1;
-    if degree == 3 {
-        return Ok(cubic_roots(coeffs[0], coeffs[1], coeffs[2], coeffs[3]));
-    }
-    let leading = coeffs[0];
-    if leading.re == 0.0 && leading.im == 0.0 {
+    if coeffs.iter().any(|x| !x.is_finite()) || coeffs[0] == Complex64::default() {
         return Err(roots_error(
-            "roots: leading coefficient must be non-zero after trimming",
+            "roots: expected finite coefficients with nonzero leading term",
         ));
     }
-
+    // Factor out exact roots at the origin before building a companion.
+    let degree = coeffs
+        .iter()
+        .rposition(|x| *x != Complex64::default())
+        .unwrap();
+    if degree + 1 < coeffs.len() {
+        let mut values = solve_roots(&coeffs[..=degree])?;
+        values.resize(coeffs.len() - 1, Complex64::default());
+        return Ok(values);
+    }
+    let leading = coeffs[0];
+    let scale = leading.re.abs().max(leading.im.abs());
+    let normalize = |v: Complex64| -(v / scale) / (leading / scale);
+    if degree == 1 {
+        return Ok(vec![normalize(coeffs[1])]);
+    }
     let mut companion = DMatrix::<Complex64>::zeros(degree, degree);
     for row in 1..degree {
         companion[(row, row - 1)] = Complex64::new(1.0, 0.0);
     }
 
     for (idx, coeff) in coeffs.iter().enumerate().skip(1) {
-        let value = -(*coeff) / leading;
+        let value = normalize(*coeff);
+        if !value.is_finite() {
+            return Err(roots_error("roots: coefficient normalization overflow"));
+        }
         let column = idx - 1;
         if column < degree {
             companion[(0, column)] = value;
         }
     }
 
-    let eigenvalues = companion.clone().eigenvalues().ok_or_else(|| {
+    let eigenvalues = companion.eigenvalues().ok_or_else(|| {
         roots_error_with(
             "roots: failed to compute eigenvalues of the companion matrix",
             &ROOTS_ERROR_INTERNAL,
         )
     })?;
     Ok(eigenvalues.iter().copied().collect())
-}
-
-fn cubic_roots(a: Complex64, b: Complex64, c: Complex64, d: Complex64) -> Vec<Complex64> {
-    // Depressed cubic via Cardano: x = y - b/(3a), y^3 + p y + q = 0
-    let three = 3.0;
-    let nine = 9.0;
-    let twenty_seven = 27.0;
-    let a2 = a * a;
-    let a3 = a2 * a;
-    let p = (three * a * c - b * b) / (three * a2);
-    let q = (twenty_seven * a2 * d - nine * a * b * c + Complex64::new(2.0, 0.0) * b * b * b)
-        / (twenty_seven * a3);
-    let half = Complex64::new(0.5, 0.0);
-    let disc = (q * q) * half * half + (p * p * p) / Complex64::new(27.0, 0.0);
-    let sqrt_disc = disc.sqrt();
-    let u = (-q * half + sqrt_disc).powf(1.0 / 3.0);
-    let v = (-q * half - sqrt_disc).powf(1.0 / 3.0);
-    let omega = Complex64::new(-0.5, (3.0f64).sqrt() * 0.5);
-    let omega2 = omega * omega;
-    let shift = b / (three * a);
-    let y0 = u + v;
-    let y1 = u * omega + v * omega.conj();
-    let y2 = u * omega2 + v * omega;
-    vec![y0 - shift, y1 - shift, y2 - shift]
 }
 
 fn roots_to_value(roots: &[Complex64]) -> BuiltinResult<Value> {
@@ -359,6 +339,15 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn roots_complex_pair() {
+        // Independently taking principal cube roots in Cardano's formula
+        // selects an incompatible pair for x^3 + x + 1.
+        let roots =
+            super::solve_roots(&[1., 0., 1., 1.].map(num_complex::Complex64::from)).unwrap();
+        assert_eq!(roots.len(), 3);
+        for z in roots {
+            assert!((z * z * z + z + 1.).norm() < 1e-10);
+        }
+
         let coeffs = Tensor::new(vec![1.0, 0.0, 1.0], vec![3, 1]).unwrap();
         let result = roots_builtin(Value::Tensor(coeffs)).expect("roots");
         match result {
