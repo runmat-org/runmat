@@ -75,7 +75,7 @@ async fn who_builtin(
 
     let mut cells = Vec::with_capacity(names.len());
     for name in names.into_iter() {
-        cells.push(Value::string(name));
+        cells.push(Value::CharArray(runmat_value::CharArray::new_row(&name)));
     }
     let rows = cells.len();
     make_cell(cells, rows, 1).map_err(|err| build_runtime_error(err).with_builtin("who").build())
@@ -111,14 +111,13 @@ pub(crate) mod tests {
                 .data()
                 .iter()
                 .map(|value| match value {
-                    Value::String(runmat_value::StringElement::Text(s)) => s.to_string(),
                     Value::CharArray(ca) if ca.rows == 1 => {
                         runmat_value::decode_utf16_code_units(ca.data())
                             .expect("valid UTF-16 fixture")
                             .trim_end_matches([' ', '\0'])
                             .to_string()
                     }
-                    other => panic!("expected string entry, got {other:?}"),
+                    other => panic!("expected character row, got {other:?}"),
                 })
                 .collect(),
             Value::String(runmat_value::StringElement::Text(s)) => vec![s.to_string()],
