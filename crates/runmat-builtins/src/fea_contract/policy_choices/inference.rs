@@ -161,7 +161,7 @@ fn function_option(
         return diagnostics;
     };
     use super::descriptor::FunctionSignalOption;
-    let key = crate::fea_contract::parameters::normalize_token(literal);
+    let key = crate::fea_contract::parameters::normalize_token(&literal);
     if seen.contains(&key) {
         diagnostics.push(argument_error(
             OPTION,
