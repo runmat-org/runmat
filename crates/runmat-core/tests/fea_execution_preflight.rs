@@ -256,6 +256,10 @@ fn check_and_preparation_refuse_other_studies_with_the_same_reason() {
     let thermal = MODAL_STUDY.replace(
         "analysis modes { structural modal { modes = 2 } retain basis }\n    output shapes = analysis.modes.field.node.displacement",
         "analysis heat { thermal steady {} }\n    output temperature = analysis.heat.field.node.temperature",
+    )
+    .replace(
+        "assign material.steel to geometry.part.region.body",
+        "assign material.steel to geometry.part.region.body\n    thermal { reference_temperature = 298.15 K }",
     );
     assert!(thermal.contains("thermal steady"));
     let (_directory, source) = checked_with_materials(&thermal);
