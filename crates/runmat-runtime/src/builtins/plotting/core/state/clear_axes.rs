@@ -417,7 +417,10 @@ pub(crate) fn delete_numeric_object_for_property(
     }
     let runtime = crate::context::legacy::active();
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
-    let (handle, figure) = {
+    // A deleted child cannot authorize the repaint. Retain its exact parent
+    // and capture the new scene while the deletion still holds the registry.
+    let parent = property.selection()?.map(|s| s.figure_receiver().clone());
+    let (handle, figure, notification) = {
         let location = match target {
             NumericDeleteTarget::Child(id) => PropertyLocation::Child(id),
             NumericDeleteTarget::Axes(handle, index)
@@ -452,10 +455,20 @@ pub(crate) fn delete_numeric_object_for_property(
         };
         let state = get_state_mut(&mut reg, handle);
         state.revision = state.revision.wrapping_add(1);
-        (handle, state.figure.clone())
+        let figure = state.figure.clone();
+        let notification = parent
+            .map(|receiver| {
+                GraphicsPropertySelection::capture_in_registry(receiver, &reg)
+                    .map(|selection| property.selecting(selection))
+            })
+            .transpose()?;
+        (handle, figure, notification)
     };
     retirement.arm();
-    property.notify(handle, &figure, FigureEventKind::Updated)?;
+    notification
+        .as_ref()
+        .unwrap_or(property)
+        .notify(handle, &figure, FigureEventKind::Updated)?;
     Ok(())
 }
 

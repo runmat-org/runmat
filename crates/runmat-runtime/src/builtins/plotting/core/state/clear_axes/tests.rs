@@ -342,6 +342,21 @@ fn numeric_delete_removes_one_line_and_rebases_its_neighbor() {
         assert_eq!(reg.figures[&handle].figure.plots().count(), 1);
     }
     assert!(resolve_plot_handle(&Value::Num(removed), "get").is_err());
+    let receiver = plot_child_graphics_receiver(survivor as u64)
+        .unwrap()
+        .unwrap();
+    let exact = PropertyMutationTarget::selected(
+        GraphicsPropertySelection::capture(receiver.clone()).unwrap(),
+    );
+    delete_numeric_object_for_property(&exact, NumericDeleteTarget::Child(survivor as u64))
+        .unwrap();
+    assert!(!graphics_receiver_valid(&receiver));
+    assert_eq!(registry().figures[&handle].figure.plots().count(), 0);
+    assert!(delete_numeric_object_for_property(
+        &exact,
+        NumericDeleteTarget::Child(survivor as u64)
+    )
+    .is_err());
 }
 
 #[test]

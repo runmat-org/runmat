@@ -23,6 +23,31 @@ pub(super) async fn delete_handles(
     }
 }
 
+#[cfg(feature = "plot-core")]
+fn try_delete_line(
+    context: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<bool> {
+    use crate::builtins::plotting::{
+        properties::{map_figure_error, select_graphics_property},
+        state::{delete_numeric_object_for_property, NumericDeleteTarget, PropertyMutationTarget},
+    };
+    if !matches!(value,Value::HandleObject(h) if h.class_name.is(runmat_types::standard::GRAPHICS_LINE))
+    {
+        return Ok(false);
+    }
+    let Some(selection) = select_graphics_property(value, "delete")? else {
+        return Ok(false);
+    };
+    let runmat_value::GraphicsReceiverKind::PlotChild { id } = selection.receiver().kind() else {
+        return Err(invalid_graphics_handle());
+    };
+    let target = PropertyMutationTarget::selected(selection).with_runtime(context);
+    delete_numeric_object_for_property(&target, NumericDeleteTarget::Child(id))
+        .map_err(|e| map_figure_error("delete", e))?;
+    Ok(true)
+}
+
 async fn process_handle_value(
     context: Option<&crate::context::RuntimeContext>,
     value: &Value,
@@ -45,7 +70,7 @@ async fn process_handle_value(
                 let deleted = deleted
                     || crate::builtins::plotting::state::app_menu::try_delete(context, value)
                         .await?;
-                if deleted {
+                if deleted || try_delete_line(context, value)? {
                     let mut invalid = handle.clone();
                     invalid.valid = false;
                     *mutated_last = Some(Value::HandleObject(invalid));
@@ -136,10 +161,14 @@ async fn process_handle_value(
             *mutated_last = Some(Value::Listener(invalid));
             Ok(1)
         }
-        Value::Cell(cell) => {
+        Value::Cell(_) | Value::ObjectArray(_) => {
+            let elements = match value {
+                Value::Cell(cell) => cell.data(),
+                Value::ObjectArray(array) => array.data(),
+                _ => unreachable!(),
+            };
             let mut total = 0usize;
-            for handle in cell.data() {
-                let inner = handle;
+            for inner in elements {
                 total += Box::pin(process_handle_value(
                     context,
                     inner,
@@ -243,6 +272,10 @@ fn invalid_graphics_handle() -> RuntimeError {
 pub(super) fn is_handle_input(value: &Value) -> bool {
     match value {
         Value::HandleObject(_) | Value::Listener(_) => true,
+        Value::ObjectArray(a) => {
+            (!a.is_empty() || a.class_name().is(runmat_types::standard::GRAPHICS_LINE))
+                && a.data().iter().all(is_handle_input)
+        }
         Value::Cell(cell) => cell.data().iter().all(|ptr| is_handle_input(ptr)),
         _ => false,
     }
@@ -251,6 +284,7 @@ pub(super) fn is_handle_input(value: &Value) -> bool {
 pub(super) fn contains_handle_input(value: &Value) -> bool {
     match value {
         Value::HandleObject(_) | Value::Listener(_) => true,
+        Value::ObjectArray(a) => a.data().iter().any(contains_handle_input),
         Value::Cell(cell) => cell.data().iter().any(|ptr| contains_handle_input(ptr)),
         _ => false,
     }
