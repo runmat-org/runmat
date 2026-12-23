@@ -54,22 +54,13 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     constant_strategy: ConstantStrategy::InlineLiteral,
     elementwise: None,
     reduction: None,
-    emits_nan: false,
+    emits_nan: true,
     notes: "spectrogram materialises STFT and spectral estimate matrices and is not fused.",
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FrequencyRange {
-    Onesided,
-    Twosided,
-    Centered,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SpectrumScale {
-    Psd,
-    Power,
-}
+use runmat_builtins::{
+    SpectrogramFlags, SpectrogramRange as FrequencyRange, SpectrogramScale as SpectrumScale,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FrequencyUnits {
@@ -92,6 +83,7 @@ struct SpectrogramOptions {
     range: FrequencyRange,
     scale: SpectrumScale,
     reassigned: bool,
+    y_axis: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -157,7 +149,14 @@ async fn evaluate_view(
     x: Value,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    if rest.len() > 9 {
+    if !runmat_builtins::SPECTROGRAM_DESCRIPTOR.accepts_input_count(1 + rest.len())
+        || crate::output_count::current_output_count().is_some_and(|count| {
+            count
+                > runmat_builtins::SPECTROGRAM_DESCRIPTOR
+                    .output_limit(Some(rest.len() + 1))
+                    .unwrap_or(usize::MAX)
+        })
+    {
         return Err(spectrogram_error(&SPECTROGRAM_ERROR_ARG_COUNT));
     }
     crate::builtins::common::validation::reject_typed_complex_integer(&x, BUILTIN_NAME)?;
@@ -258,6 +257,14 @@ async fn evaluate_view(
         Some(options) => options,
         None => parse_options(rest, signal.data.len(), signal.is_complex).await?,
     };
+    if options.reassigned {
+        let runtime = crate::context::legacy::active();
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            "reassignment requires auxiliary host Fourier transforms",
+        )?;
+    }
     let eval = compute_spectrogram(&signal.data, &options)?;
     #[cfg(feature = "plot-core")]
     if plot_requested {
@@ -522,53 +529,30 @@ async fn parse_options(
     } else {
         FrequencyRange::Onesided
     };
-    let mut range = default_range;
-    let mut scale = SpectrumScale::Psd;
-    let reassigned = false;
+    let mut flags = SpectrogramFlags::default();
     while let Some(value) = rest.get(idx) {
-        let Some(keyword) = keyword(value)? else {
-            return Err(spectrogram_error(&SPECTROGRAM_ERROR_INVALID_OPTION));
-        };
+        let flag =
+            keyword(value)?.ok_or_else(|| spectrogram_error(&SPECTROGRAM_ERROR_INVALID_OPTION))?;
+        flags
+            .select(
+                &flag,
+                matches!(grid, FrequencyGrid::Explicit { .. }),
+                complex_input,
+            )
+            .map_err(|detail| {
+                spectrogram_error_with_detail(&SPECTROGRAM_ERROR_INVALID_OPTION, detail)
+            })?;
         idx += 1;
-        match keyword.as_str() {
-            "onesided" | "twosided" | "centered"
-                if matches!(grid, FrequencyGrid::Explicit { .. }) =>
-            {
-                return Err(spectrogram_error_with_detail(
-                    &SPECTROGRAM_ERROR_INVALID_OPTION,
-                    "range selectors cannot be combined with an explicit frequency vector",
-                ));
-            }
-            "onesided" if complex_input => {
-                return Err(spectrogram_error_with_detail(
-                    &SPECTROGRAM_ERROR_INVALID_OPTION,
-                    "onesided spectra are only supported for real-valued signals",
-                ));
-            }
-            "onesided" => range = FrequencyRange::Onesided,
-            "twosided" => range = FrequencyRange::Twosided,
-            "centered" => range = FrequencyRange::Centered,
-            "psd" => scale = SpectrumScale::Psd,
-            "power" => scale = SpectrumScale::Power,
-            "reassigned" => {
-                return Err(spectrogram_error_with_detail(
-                    &SPECTROGRAM_ERROR_INVALID_OPTION,
-                    "reassigned spectrogram outputs require center-of-energy reassignment and are not implemented yet",
-                ));
-            }
-            "yaxis" => {}
-            _ => return Err(spectrogram_error(&SPECTROGRAM_ERROR_INVALID_OPTION)),
-        }
     }
-
     Ok(SpectrogramOptions {
         window,
         n_overlap,
         grid,
         units,
-        range,
-        scale,
-        reassigned,
+        range: flags.range.unwrap_or(default_range),
+        scale: flags.scale,
+        reassigned: flags.reassigned,
+        y_axis: flags.y_axis,
     })
 }
 
@@ -667,47 +651,76 @@ fn compute_spectrogram(
         FrequencyGrid::Explicit { .. } => None,
     };
 
-    let mut s_columns = Vec::new();
-    let mut ps_columns = Vec::new();
+    let mut s = Vec::new();
+    let mut ps = Vec::new();
     let mut f = Vec::new();
     let mut t = Vec::with_capacity(starts.len());
+    let mut fc = Vec::new();
+    let mut tc = Vec::new();
+    let rate = frequency_scale(options.units);
+    let auxiliary = options
+        .reassigned
+        .then(|| reassignment_windows(&options.window));
 
     for &start in &starts {
-        let selected = match (&options.grid, &mut fft_plan) {
+        let mut transform = |window: &[f64]| match (&options.grid, &mut fft_plan) {
             (FrequencyGrid::Uniform { nfft }, Some((fft, buffer))) => {
-                let full = segment_fft(signal, &options.window, start, *nfft, fft, buffer);
+                let full = segment_fft(signal, window, start, *nfft, fft, buffer);
                 select_range(full, *nfft, options.units, options.range)
             }
             (FrequencyGrid::Explicit { frequencies }, None) => {
-                explicit_frequency_stft(signal, &options.window, start, frequencies, options.units)
+                explicit_frequency_stft(signal, window, start, frequencies, options.units)
             }
-            _ => return Err(spectrogram_error(&SPECTROGRAM_ERROR_INTERNAL)),
+            _ => unreachable!("FFT plan follows the frequency grid"),
         };
+        let selected = transform(&options.window);
         if f.is_empty() {
             f = selected.f;
         }
-        let ps = selected_power(
+        ps.extend(selected_power(
             &selected.s,
             denominator,
             selected.double_one_sided,
             selected.has_nyquist,
-        );
-        s_columns.push(selected.s);
-        ps_columns.push(ps);
+        ));
+        if let Some((weighted, derivative)) = &auxiliary {
+            let moment = transform(weighted);
+            let slope = transform(derivative);
+            for (i, &bin) in selected.s.iter().enumerate() {
+                if bin == Complex::default() {
+                    fc.push(f64::NAN);
+                    tc.push(f64::NAN);
+                } else {
+                    // The phase gradients are ratios of STFTs on the same grid.
+                    fc.push(f[i] - (slope.s[i] / bin).im * rate / std::f64::consts::TAU);
+                    tc.push((start as f64 + (moment.s[i] / bin).re) / rate);
+                }
+            }
+        }
+        s.extend(selected.s);
         t.push(segment_time(start, window_len, options.units));
     }
-
-    let rows = f.len();
-    let cols = starts.len();
-    let mut s = Vec::with_capacity(rows * cols);
-    let mut ps = Vec::with_capacity(rows * cols);
-    for column in s_columns {
-        s.extend(column);
+    if options.reassigned {
+        let mut moved = vec![0.0; ps.len()];
+        let low = f.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = f.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let sorted = f.windows(2).all(|pair| pair[0] <= pair[1]);
+        for (i, &power) in ps.iter().enumerate() {
+            if s[i] == Complex::default() {
+                continue;
+            }
+            if !(low..=high).contains(&fc[i]) {
+                fc[i] = f[i % f.len()];
+            }
+            if !(t[0]..=t[t.len() - 1]).contains(&tc[i]) {
+                tc[i] = t[i / f.len()];
+            }
+            let row = nearest(&f, fc[i], sorted);
+            let col = nearest(&t, tc[i], true);
+            moved[row + col * f.len()] += power;
+        }
+        ps = moved;
     }
-    for column in ps_columns {
-        ps.extend(column);
-    }
-    let (fc, tc) = coordinate_matrices(&f, &t);
     Ok(SpectrogramEvaluation {
         s,
         f,
@@ -900,16 +913,53 @@ fn frequency_vector(nfft: usize, units: FrequencyUnits, range: FrequencyRange) -
     }
 }
 
-fn coordinate_matrices(f: &[f64], t: &[f64]) -> (Vec<f64>, Vec<f64>) {
-    let mut fc = Vec::with_capacity(f.len() * t.len());
-    let mut tc = Vec::with_capacity(f.len() * t.len());
-    for &time in t {
-        for &frequency in f {
-            fc.push(frequency);
-            tc.push(time);
-        }
+fn nearest(grid: &[f64], target: f64, sorted: bool) -> usize {
+    if !sorted {
+        return (0..grid.len())
+            .min_by(|&a, &b| {
+                (grid[a] - target)
+                    .abs()
+                    .total_cmp(&(grid[b] - target).abs())
+            })
+            .expect("nonempty frequency axis");
     }
-    (fc, tc)
+    let upper = grid.partition_point(|&x| x < target);
+    if upper == 0 {
+        0
+    } else if upper == grid.len() || target - grid[upper - 1] <= grid[upper] - target {
+        upper - 1
+    } else {
+        upper
+    }
+}
+
+/// Differentiate the periodic interpolant of the window in samples.
+/// The Nyquist term has zero real derivative at integer samples.
+fn reassignment_windows(window: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let n = window.len();
+    let weighted = window
+        .iter()
+        .enumerate()
+        .map(|(i, &w)| i as f64 * w)
+        .collect();
+    let mut spectrum: Vec<_> = window.iter().copied().map(Complex::from).collect();
+    let mut planner = FftPlanner::<f64>::new();
+    planner.plan_fft_forward(n).process(&mut spectrum);
+    for (k, bin) in spectrum.iter_mut().enumerate() {
+        let signed = if k * 2 == n {
+            0.0
+        } else if k * 2 < n {
+            k as f64
+        } else {
+            k as f64 - n as f64
+        };
+        *bin *= Complex::new(0.0, std::f64::consts::TAU * signed / n as f64);
+    }
+    planner.plan_fft_inverse(n).process(&mut spectrum);
+    (
+        weighted,
+        spectrum.into_iter().map(|x| x.re / n as f64).collect(),
+    )
 }
 
 fn default_window(signal_len: usize) -> Vec<f64> {
@@ -1034,9 +1084,7 @@ mod tests {
     }
 
     #[test]
-    fn output_publication_rounds_once_including_reserved_reassignment_coordinates() {
-        // Public reassignment remains unsupported. Exercise the existing output
-        // carrier directly so its reserved FC/TC slots cannot drift in class.
+    fn output_publication_rounds_once_including_reassignment_coordinates() {
         let boundary = 1.0 + 3.0 * 2.0f64.powi(-25);
         assert_ne!(boundary, (boundary as f32) as f64);
         for precision in [
@@ -1414,20 +1462,51 @@ mod tests {
     }
 
     #[test]
-    fn spectrogram_reassigned_is_rejected_until_true_reassignment_exists() {
-        let x = Tensor::new(vec![1.0; 8], vec![1, 8]).unwrap();
-        let err = call(
-            Value::Tensor(x),
-            &[
-                Value::Num(4.0),
-                Value::Num(2.0),
-                Value::Num(4.0),
-                Value::from("reassigned"),
-            ],
-            Some(6),
+    fn reassignment_localizes_an_impulse_and_conserves_power() {
+        let x =
+            Value::Tensor(Tensor::new(vec![0., 0., 0., 1., 0., 0., 0., 0.], vec![1, 8]).unwrap());
+        let controls = [
+            Value::Num(4.),
+            Value::Num(2.),
+            Value::Num(4.),
+            Value::Num(8.),
+            Value::from("reassigned"),
+        ];
+        let plain = output_list(call(x.clone(), &controls[..4], Some(4)).unwrap());
+        let moved = output_list(call(x, &controls, Some(6)).unwrap());
+        let real = |v: &Value| match v {
+            Value::Tensor(t) => t.materialize_f64().to_vec(),
+            _ => panic!("real tensor expected"),
+        };
+        let original = real(&plain[3]);
+        let power = real(&moved[3]);
+        assert!(original[3] > 0.0);
+        assert!((original.iter().sum::<f64>() - power.iter().sum::<f64>()).abs() < 1e-12);
+        let centers = real(&moved[5]);
+        assert!(centers[..6].iter().all(|&t| (t - 3. / 8.).abs() < 1e-12));
+        assert!(centers[6..].iter().all(|t| t.is_nan()));
+        let window: Vec<_> = (0..8)
+            .map(|k| 0.5 - 0.5 * (k as f64 * std::f64::consts::TAU / 8.).cos())
+            .collect();
+        let tone: Vec<_> = (0..8)
+            .map(|k| Complex::from_polar(1., k as f64 * std::f64::consts::TAU / 4.))
+            .collect();
+        let eval = compute_spectrogram(
+            &tone,
+            &SpectrogramOptions {
+                window,
+                n_overlap: 0,
+                grid: FrequencyGrid::Uniform { nfft: 8 },
+                units: FrequencyUnits::Hz(8.),
+                range: FrequencyRange::Twosided,
+                scale: SpectrumScale::Power,
+                reassigned: true,
+                y_axis: false,
+            },
         )
-        .unwrap_err();
-        assert_eq!(err.identifier(), Some("RunMat:spectrogram:InvalidOption"));
+        .unwrap();
+        assert!(eval.fc[1..4].iter().all(|&f| (f - 2.).abs() < 1e-12));
+        assert!((eval.ps[2] - 1.5).abs() < 1e-12);
     }
 
     #[test]

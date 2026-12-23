@@ -82,6 +82,28 @@ fn surplus_padding_is_host_double_while_zero_and_dynamic_counts_stay_correct() {
         control.clone(),
         RequestedOutputCount::Exactly(6),
     );
+    let mut request = CallRequest {
+        arguments: vec![
+            signal.clone(),
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+        ],
+        literals: LiteralContext::new(vec![
+            LiteralValue::Unknown,
+            LiteralValue::Character("reassigned".into()),
+        ]),
+        outputs: OutputSelection::new(RequestedOutputCount::Exactly(6)),
+    };
+    let centers = crate::infer_catalog_call(&SPECTROGRAM_CATALOG_ENTRY, &request);
+    assert!(centers.diagnostics.is_empty());
+    for center in &centers.outputs[4..] {
+        assert_eq!(center.shape, centers.outputs[0].shape);
+        assert_eq!(center.numeric().unwrap().class, NumericClass::Single);
+    }
+    request.literals = LiteralContext::default();
+    let deferred = crate::infer_catalog_call(&SPECTROGRAM_CATALOG_ENTRY, &request);
+    assert!(deferred.outputs[4..]
+        .iter()
+        .all(|output| output.kind == ValueKindFact::Unknown));
     for output in &result.outputs[..4] {
         assert_eq!(output.numeric().unwrap().class, NumericClass::Single);
     }

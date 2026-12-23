@@ -20,19 +20,31 @@ pub(super) fn plot_spectrogram(
     }
     // 10*log10(abs(P) + eps), one row per frequency and one column per
     // segment time, built before any figure state changes.
-    let decibels = (0..rows)
-        .map(|row| {
-            (0..cols)
-                .map(|col| 10.0 * (evaluation.ps[row + col * rows].abs() + f64::EPSILON).log10())
+    let sampled = matches!(options.units, FrequencyUnits::Hz(_));
+    let frequency = frequency_axis(&evaluation.f, sampled);
+    let time = time_axis(&evaluation.t, sampled);
+    let (x_axis, y_axis, x, y) = if options.y_axis {
+        (time, frequency, &evaluation.t, &evaluation.f)
+    } else {
+        (frequency, time, &evaluation.f, &evaluation.t)
+    };
+    let decibels = (0..x.len())
+        .map(|i| {
+            (0..y.len())
+                .map(|j| {
+                    let index = if options.y_axis {
+                        j + i * rows
+                    } else {
+                        i + j * rows
+                    };
+                    10.0 * (evaluation.ps[index].abs() + f64::EPSILON).log10()
+                })
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let sampled = matches!(options.units, FrequencyUnits::Hz(_));
-    let x_axis = frequency_axis(&evaluation.f, sampled);
-    let y_axis = time_axis(&evaluation.t, sampled);
-    let frequency = evaluation.f.iter().map(|f| f * x_axis.scale).collect();
-    let time = evaluation.t.iter().map(|t| t * y_axis.scale).collect();
-    let surface = SurfacePlot::new(frequency, time, decibels)
+    let horizontal = x.iter().map(|v| v * x_axis.scale).collect();
+    let vertical = y.iter().map(|v| v * y_axis.scale).collect();
+    let surface = SurfacePlot::new(horizontal, vertical, decibels)
         .map_err(|cause| spectrogram_error_with_detail(&SPECTROGRAM_ERROR_INTERNAL, cause))?
         .with_colormap(ColorMap::Parula)
         .with_shading(ShadingMode::None)

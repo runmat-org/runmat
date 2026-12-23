@@ -39,7 +39,7 @@ const SPECTROGRAM_OUTPUT_FULL: [BuiltinParamDescriptor; 4] = [
     },
 ];
 
-const SPECTROGRAM_INPUTS: [BuiltinParamDescriptor; 7] = [
+const SPECTROGRAM_INPUTS: [BuiltinParamDescriptor; 9] = [
     BuiltinParamDescriptor {
         name: "x",
         ty: BuiltinParamType::NumericArray,
@@ -89,9 +89,43 @@ const SPECTROGRAM_INPUTS: [BuiltinParamDescriptor; 7] = [
         default: Some("psd"),
         description: "Spectral estimate scaling: `psd` or `power`.",
     },
+    BuiltinParamDescriptor {
+        name: "reassignment",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Use 'reassigned' to move spectral power to its energy centers.",
+    },
+    BuiltinParamDescriptor {
+        name: "orientation",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Use 'yaxis' for the frequency axis.",
+    },
 ];
 
-const SPECTROGRAM_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+const SPECTROGRAM_OUTPUT_CENTERS: [BuiltinParamDescriptor; 6] = [
+    SPECTROGRAM_OUTPUT_FULL[0],
+    SPECTROGRAM_OUTPUT_FULL[1],
+    SPECTROGRAM_OUTPUT_FULL[2],
+    SPECTROGRAM_OUTPUT_FULL[3],
+    BuiltinParamDescriptor {
+        name: "fc",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Center frequencies in the same units as f.",
+    },
+    BuiltinParamDescriptor {
+        name: "tc",
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Center times in the same units as t.",
+    },
+];
+const SPECTROGRAM_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "s = spectrogram(x, win, nOverlap, freqSpec, Fs, freqRange, spectrumType)",
         inputs: &SPECTROGRAM_INPUTS,
@@ -102,6 +136,11 @@ const SPECTROGRAM_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
             "[s, f, t, ps] = spectrogram(x, win, nOverlap, freqSpec, Fs, freqRange, spectrumType)",
         inputs: &SPECTROGRAM_INPUTS,
         outputs: &SPECTROGRAM_OUTPUT_FULL,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[s, f, t, ps, fc, tc] = spectrogram(x, win, nOverlap, freqSpec, Fs, freqRange, spectrumType, 'reassigned', 'yaxis')",
+        inputs: &SPECTROGRAM_INPUTS,
+        outputs: &SPECTROGRAM_OUTPUT_CENTERS,
     },
 ];
 
@@ -179,3 +218,51 @@ pub const SPECTROGRAM_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &SPECTROGRAM_ERRORS,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpectrogramRange {
+    Onesided,
+    Twosided,
+    Centered,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SpectrogramScale {
+    #[default]
+    Psd,
+    Power,
+}
+#[derive(Default)]
+pub struct SpectrogramFlags {
+    pub range: Option<SpectrogramRange>,
+    pub scale: SpectrogramScale,
+    pub reassigned: bool,
+    pub y_axis: bool,
+}
+impl SpectrogramFlags {
+    pub fn select(
+        &mut self,
+        flag: &str,
+        explicit_grid: bool,
+        complex_signal: bool,
+    ) -> Result<(), &'static str> {
+        use SpectrogramRange::*;
+        match flag.trim().to_ascii_lowercase().as_str() {
+            "onesided" | "twosided" | "centered" if explicit_grid => {
+                return Err("range selectors cannot be combined with an explicit frequency vector")
+            }
+            "onesided" if complex_signal => {
+                return Err("onesided spectra require a real-valued signal")
+            }
+            "onesided" => self.range = Some(Onesided),
+            "twosided" => self.range = Some(Twosided),
+            "centered" => self.range = Some(Centered),
+            "psd" => self.scale = SpectrogramScale::Psd,
+            "power" => self.scale = SpectrogramScale::Power,
+            "reassigned" if !self.reassigned => self.reassigned = true,
+            "yaxis" => self.y_axis = true,
+            "xaxis" => self.y_axis = false,
+            _ => return Err("unknown or repeated spectrogram option"),
+        }
+        Ok(())
+    }
+}

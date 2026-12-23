@@ -20,7 +20,18 @@ pub(super) fn infer(
 ) -> CallInference {
     let (named, max_args) = match spectrum {
         Spectrum::Periodogram => (2, 7),
-        Spectrum::Spectrogram => (4, 10),
+        Spectrum::Spectrogram => {
+            let centers = request.literals.literal_args.iter().skip(1).any(|arg| {
+                crate::catalog::inference::literal_text(arg)
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("reassigned"))
+            });
+            (
+                if centers { 6 } else { 4 },
+                super::spectrogram::SPECTROGRAM_DESCRIPTOR.signatures[0]
+                    .inputs
+                    .len(),
+            )
+        }
     };
     let mut diagnostics = Vec::new();
     let invalid_grid = geometry::invalid_grid(request, spectrum);
@@ -65,9 +76,41 @@ pub(super) fn infer(
         }
     };
     let count = request.outputs.requested.known_count().unwrap_or(1);
+    if matches!(spectrum, Spectrum::Spectrogram)
+        && entry
+            .descriptor
+            .output_limit(None)
+            .is_some_and(|limit| count > limit)
+    {
+        diagnostics.push(InferenceDiagnostic::error(
+            "RM-CATALOG-SPECTRAL-OUTPUTS",
+            "spectrogram returns at most six outputs",
+        ));
+    }
     let outputs = (0..count)
         .map(|slot| {
             if slot >= named {
+                if matches!(spectrum, Spectrum::Spectrogram)
+                    && slot < 6
+                    && request
+                        .arguments
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .any(|(i, arg)| {
+                            matches!(
+                                arg.kind,
+                                ValueKindFact::Unknown
+                                    | ValueKindFact::Character
+                                    | ValueKindFact::String
+                            ) && matches!(
+                                request.literals.literal_args.get(i),
+                                None | Some(LiteralValue::Unknown)
+                            )
+                        })
+                {
+                    return ValueFact::unknown(DynamicReason::RuntimeValue);
+                }
                 // Shared ABI zero padding remains host Double, not signal data.
                 return ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
                     class: NumericClass::Double,

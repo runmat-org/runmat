@@ -172,13 +172,21 @@ pub(super) fn invalid_options(
             ..
         })
     );
+    let mut flags = super::super::spectrogram::SpectrogramFlags::default();
     for (offset, value) in args[index..].iter().enumerate() {
         let Some(option) = text(value) else {
             continue;
         };
-        let invalid = (option == "onesided" && complex_signal)
-            || (explicit_grid && matches!(option.as_str(), "onesided" | "twosided" | "centered"))
-            || (matches!(spectrum, Spectrum::Spectrogram) && option == "reassigned");
+        let invalid = match spectrum {
+            Spectrum::Spectrogram => flags
+                .select(&option, explicit_grid, complex_signal)
+                .is_err(),
+            Spectrum::Periodogram => {
+                (option == "onesided" && complex_signal)
+                    || (explicit_grid
+                        && matches!(option.as_str(), "onesided" | "twosided" | "centered"))
+            }
+        };
         if invalid {
             return Some(argument_error(
                 "RM-CATALOG-SPECTRAL-OPTION",
@@ -261,7 +269,7 @@ fn integer(value: &LiteralValue) -> Option<usize> {
 fn text(value: &LiteralValue) -> Option<String> {
     match value {
         LiteralValue::Character(s) | LiteralValue::String(s) | LiteralValue::Keyword(s) => {
-            Some(s.to_ascii_lowercase())
+            Some(s.trim().to_ascii_lowercase())
         }
         _ => None,
     }
@@ -354,6 +362,7 @@ fn known_geometry(
             "onesided" => onesided = true,
             "twosided" | "centered" => onesided = false,
             "psd" | "power" => {}
+            "reassigned" | "yaxis" | "xaxis" if matches!(spectrum, Spectrum::Spectrogram) => {}
             _ => return None,
         }
     }

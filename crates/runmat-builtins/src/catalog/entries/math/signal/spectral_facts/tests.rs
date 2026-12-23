@@ -337,7 +337,7 @@ fn source_proven_invalid_shapes_and_options_have_no_named_success_fact() {
             "RM-CATALOG-SPECTRAL-GRID",
         ),
         (
-            request([8, 1], vec![LiteralValue::String("reassigned".into())]),
+            request([8, 1], vec![LiteralValue::String("reassigned".into()); 2]),
             Spectrum::Spectrogram,
             "RM-CATALOG-SPECTRAL-OPTION",
         ),
