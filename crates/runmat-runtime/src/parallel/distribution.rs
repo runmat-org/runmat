@@ -109,7 +109,7 @@ pub fn select_partition_row_span(
         .ok_or_else(|| error("this partition does not support class-preserving row selection"))?;
     let source = scalar_partition_source(&value)?.unwrap_or(value);
     let plan = crate::indexing::plan::build_row_span_plan(Some(runtime), &shape, rows)?;
-    crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
+    crate::indexing::value::read_preserving_storage_in_context(Some(runtime), source, &plan)
 }
 
 /// Select ordered rows of one existing partition for a redistribution.
@@ -122,7 +122,7 @@ pub fn select_partition_rows(
         .ok_or_else(|| error("this partition does not support class-preserving row selection"))?;
     let source = scalar_partition_source(value)?.unwrap_or_else(|| value.clone());
     let plan = crate::indexing::plan::build_row_selection_plan(Some(runtime), &shape, rows)?;
-    crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
+    crate::indexing::value::read_preserving_storage_in_context(Some(runtime), source, &plan)
 }
 
 /// Bound the canonical numeric/logical renderer before assembling a console
@@ -759,6 +759,22 @@ mod tests {
                 Some("RunMat:tail:DistributedDisplayUnavailable")
             );
         }
+    }
+
+    #[test]
+    fn partition_row_reads_keep_complex_storage_for_real_valued_rows() {
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let input = Value::ComplexTensor(
+            runmat_value::ComplexTensor::new(vec![(0.0, 1.0), (2.0, 0.0), (3.0, 0.0)], vec![3, 1])
+                .unwrap(),
+        );
+        let kind = crate::value_fact::value_fact(&input).kind;
+        let span = select_partition_row_span(&runtime, input.clone(), 1..3).unwrap();
+        validate_row_preview(&span, 2, &[1], &kind).unwrap();
+        let rows = select_partition_rows(&runtime, &input, &[1, 2]).unwrap();
+        validate_row_preview(&rows, 2, &[1], &kind).unwrap();
     }
 
     #[test]

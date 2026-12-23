@@ -183,6 +183,7 @@ pub(super) async fn dispatch(
                 }
                 Value::ComplexTensor(ct) => {
                     stack.try_push(runmat_runtime::indexing::value::narrow_zero_imaginary(
+                        Some(runtime),
                         idx_read_slice::read_complex_slice_in_context(
                             Some(runtime),
                             &ct,
