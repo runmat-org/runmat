@@ -525,6 +525,18 @@ fn lower_parallel_intrinsic(
             )))
         }
     };
+    let collective_operands = || {
+        let values = operands()?;
+        let entry = runmat_builtins::builtin_catalog_entry_by_name(name)
+            .ok_or_else(|| HirError::new(format!("{name}: missing collective signature")))?;
+        if !entry.descriptor.accepts_input_count(values.len()) {
+            return Err(HirError::new(format!(
+                "{name}: invalid argument count ({})",
+                values.len()
+            )));
+        }
+        Ok(values)
+    };
     let value = match intrinsic {
         ParallelIntrinsic::Distributed => {
             let values = operands()?;
@@ -646,15 +658,13 @@ fn lower_parallel_intrinsic(
         }
         _ if !ctx.in_spmd_region() => None,
         ParallelIntrinsic::LabBarrier => {
-            let values = operands()?;
-            arity(&values, &[0])?;
+            let values = collective_operands()?;
             Some(MirRvalue::Collective(Collective::Barrier {
                 id: ctx.collective_identity()?,
             }))
         }
         ParallelIntrinsic::LabBroadcast => {
-            let values = operands()?;
-            arity(&values, &[1, 2])?;
+            let values = collective_operands()?;
             Some(MirRvalue::Collective(Collective::Broadcast {
                 id: ctx.collective_identity()?,
                 root: values[0].clone(),
@@ -662,8 +672,7 @@ fn lower_parallel_intrinsic(
             }))
         }
         ParallelIntrinsic::LabSend => {
-            let values = operands()?;
-            arity(&values, &[2, 3])?;
+            let values = collective_operands()?;
             Some(MirRvalue::Collective(Collective::Send {
                 id: ctx.collective_identity()?,
                 input: values[0].clone(),
@@ -672,8 +681,7 @@ fn lower_parallel_intrinsic(
             }))
         }
         ParallelIntrinsic::LabReceive | ParallelIntrinsic::LabProbe => {
-            let values = operands()?;
-            arity(&values, &[0, 1, 2])?;
+            let values = collective_operands()?;
             let id = ctx.collective_identity()?;
             let source = values.first().cloned();
             let tag = values.get(1).cloned();
@@ -703,8 +711,7 @@ fn lower_parallel_intrinsic(
             ))
         }
         ParallelIntrinsic::LabSendReceive => {
-            let values = operands()?;
-            arity(&values, &[3, 4])?;
+            let values = collective_operands()?;
             Some(MirRvalue::Collective(Collective::SendReceive {
                 id: ctx.collective_identity()?,
                 destination: values[0].clone(),
@@ -714,8 +721,7 @@ fn lower_parallel_intrinsic(
             }))
         }
         ParallelIntrinsic::Gplus => {
-            let values = operands()?;
-            arity(&values, &[1, 2])?;
+            let values = collective_operands()?;
             let id = ctx.collective_identity()?;
             Some(MirRvalue::Collective(if let Some(root) = values.get(1) {
                 Collective::Reduce {
@@ -733,8 +739,7 @@ fn lower_parallel_intrinsic(
             }))
         }
         ParallelIntrinsic::Gcat => {
-            let values = operands()?;
-            arity(&values, &[1, 2, 3])?;
+            let values = collective_operands()?;
             Some(MirRvalue::Collective(Collective::Cat {
                 id: ctx.collective_identity()?,
                 input: values[0].clone(),
@@ -746,8 +751,7 @@ fn lower_parallel_intrinsic(
             }))
         }
         ParallelIntrinsic::Gop => {
-            let values = operands()?;
-            arity(&values, &[2, 3])?;
+            let values = collective_operands()?;
             Some(MirRvalue::Collective(Collective::FunctionalReduce {
                 id: ctx.collective_identity()?,
                 reducer: values[0].clone(),

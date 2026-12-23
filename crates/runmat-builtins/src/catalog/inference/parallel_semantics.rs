@@ -79,5 +79,10 @@ pub(super) fn infer_parallel_data(
         | ParallelInferenceRule::CodistributedBuild
         | ParallelInferenceRule::Receive => ValueFact::unknown(DynamicReason::RuntimeValue),
     };
-    finish_fixed(entry, request, output, Vec::new())
+    use ParallelInferenceRule::*;
+    match rule {
+        Barrier | Broadcast | Send | Receive | Probe | SendReceive | Gplus | Cat
+        | FunctionalReduce => super::finish_positional(entry, request, output),
+        _ => finish_fixed(entry, request, output, Vec::new()),
+    }
 }

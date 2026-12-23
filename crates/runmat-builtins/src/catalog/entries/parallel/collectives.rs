@@ -110,9 +110,9 @@ signature!(
 );
 signature!(
     RECEIVE_SIGNATURES,
-    "value = labReceive(source, tag)",
+    "[value, source, tag] = labReceive(source, tag)",
     &RECEIVE_INPUTS,
-    &ANY_OUTPUT
+    &RECEIVE_OUTPUTS
 );
 signature!(
     PROBE_SIGNATURES,
@@ -142,7 +142,10 @@ signature!(
 descriptor!(LAB_BARRIER_DESCRIPTOR, BARRIER_SIGNATURES);
 descriptor!(LAB_BROADCAST_DESCRIPTOR, BROADCAST_SIGNATURES);
 descriptor!(LAB_SEND_DESCRIPTOR, SEND_SIGNATURES);
-descriptor!(LAB_RECEIVE_DESCRIPTOR, RECEIVE_SIGNATURES);
+pub const LAB_RECEIVE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &RECEIVE_SIGNATURES,
+    ..SPMD_RECEIVE_DESCRIPTOR
+};
 descriptor!(LAB_PROBE_DESCRIPTOR, PROBE_SIGNATURES);
 descriptor!(GPLUS_DESCRIPTOR, GPLUS_SIGNATURES);
 descriptor!(LAB_SEND_RECEIVE_DESCRIPTOR, LAB_SEND_RECEIVE_SIGNATURES);

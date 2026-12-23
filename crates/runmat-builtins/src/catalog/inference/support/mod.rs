@@ -46,6 +46,37 @@ pub(crate) fn default_double_scalar() -> ValueFact {
     ValueFact::scalar(numeric_kind(NumericClass::Double, NumericDomain::Real))
 }
 
+/// Use the input and output counts of a positional overload family. The
+/// caller supplies the first result fact. Metadata results without a more
+/// precise rule retain their runtime type.
+pub(crate) fn finish_positional(
+    entry: &BuiltinCatalogEntry,
+    request: &CallRequest,
+    first: ValueFact,
+) -> CallInference {
+    let n = request.arguments.len();
+    let Some(limit) = entry.descriptor.output_limit(Some(n)) else {
+        return finish_fixed(
+            entry,
+            request,
+            first,
+            vec![argument_error(
+                "RM-TYPE-CALL-ARITY",
+                format!("{}: invalid input count ({n})", entry.identity.name),
+                n.saturating_sub(1),
+            )],
+        );
+    };
+    let mut outputs = Vec::with_capacity(limit);
+    if limit > 0 {
+        outputs.push(first);
+        outputs.resize_with(limit, || {
+            ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue)
+        });
+    }
+    finish_fixed_outputs(entry, request, outputs, vec![])
+}
+
 pub(crate) fn finish_fixed(
     entry: &BuiltinCatalogEntry,
     request: &CallRequest,

@@ -5,11 +5,10 @@ use crate::*;
 use runmat_types::{CallInference, CallRequest, DynamicReason, EffectKind, ValueFact};
 
 fn infer_dynamic(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        vec![],
     )
 }
 

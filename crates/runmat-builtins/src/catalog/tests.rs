@@ -1075,6 +1075,42 @@ fn distributed_array_documentation_is_catalog_owned_and_executable() {
 
 #[test]
 fn parallel_collective_documentation_is_catalog_owned_and_executable() {
+    use runmat_types::{
+        CallRequest, DynamicReason, InferenceSeverity, LiteralContext, OutputSelection,
+        RequestedOutputCount, ValueFact,
+    };
+    for (name, min, max, outputs) in [
+        ("labReceive", 0, 2, 3),
+        ("spmdReceive", 0, 2, 3),
+        ("labSend", 2, 3, 0),
+        ("spmdSend", 2, 3, 0),
+        ("labSendReceive", 3, 4, 1),
+        ("createTask", 4, 4, 1),
+        ("submit", 1, 1, 0),
+    ] {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        for inputs in 0..=max + 1 {
+            for requested in 0..=outputs + 1 {
+                let call = infer_catalog_call(
+                    entry,
+                    &CallRequest {
+                        arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); inputs],
+                        literals: LiteralContext::default(),
+                        outputs: OutputSelection::new(RequestedOutputCount::Exactly(requested)),
+                    },
+                );
+                let rejected = call
+                    .diagnostics
+                    .iter()
+                    .any(|d| matches!(d.severity, InferenceSeverity::Error));
+                assert_eq!(
+                    rejected,
+                    inputs < min || inputs > max || requested > outputs,
+                    "{name}({inputs}) -> {requested}"
+                );
+            }
+        }
+    }
     for name in [
         "labBarrier",
         "labBroadcast",

@@ -44,3 +44,5 @@ pub(super) use support::{
     default_double_scalar, finish_fixed_outputs, literal_text, numeric_kind,
     preserved_binary_residency,
 };
+
+pub(crate) use support::finish_positional;
