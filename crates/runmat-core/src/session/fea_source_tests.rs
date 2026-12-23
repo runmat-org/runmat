@@ -362,7 +362,8 @@ fn check_with_failing_reads(kind: std::io::ErrorKind) -> Vec<(String, String, Op
 }
 
 /// G106: a provider read error reaches the user at the import or `file =` that asked for the
-/// file, with the provider's own text.
+/// file, with the provider's own text. The file is named by its path from the provider's root,
+/// the authorized project's boundary.
 #[test]
 fn a_failed_read_reports_the_provider_error_where_the_file_is_named() {
     let _guard = runmat_filesystem::provider_override_lock();
@@ -377,7 +378,7 @@ fn a_failed_read_reports_the_provider_error_where_the_file_is_named() {
     assert_eq!(code, "fea.host.module_unavailable");
     assert_eq!(
         message,
-        "cannot read FEA module `materials.module`: the project service timed out"
+        "cannot read FEA module `project/simulation/materials.module`: the project service timed out"
     );
     assert!(
         location
@@ -389,7 +390,7 @@ fn a_failed_read_reports_the_provider_error_where_the_file_is_named() {
     assert_eq!(code, "fea.host.geometry_unavailable");
     assert_eq!(
         message,
-        "cannot read geometry `plate.step`: the project service timed out"
+        "cannot read geometry `project/simulation/plate.step`: the project service timed out"
     );
     assert!(
         location
@@ -411,8 +412,8 @@ fn a_missing_file_still_reads_as_absent() {
     let _guard = runmat_filesystem::provider_override_lock();
     let diagnostics = check_with_failing_reads(std::io::ErrorKind::NotFound);
     for absent in [
-        "FEA module `materials.module` is absent from the immutable source snapshot",
-        "geometry `plate.step` is absent from the immutable source snapshot",
+        "FEA module `project/simulation/materials.module` is absent from the immutable source snapshot",
+        "geometry `project/simulation/plate.step` is absent from the immutable source snapshot",
     ] {
         assert!(
             diagnostics
@@ -617,5 +618,57 @@ fn a_study_in_a_project_subfolder_imports_a_module_from_the_project_root() {
         assert!(result.status.is_valid(), "{study}: {:?}", messages(&result));
     }
     let result = full_check(project(&files), "/project/bracket/above.fea");
+    assert!(escapes(&result), "{:?}", messages(&result));
+}
+
+/// A Desktop project has no `runmat.toml`: its provider's `/` is the project folder. A study in
+/// `analysis/V03/` imports a module from the sibling `mechanical/` folder by a relative path and
+/// by a `//` project-root path, and both resolve. An import that climbs above the provider's root
+/// is still refused.
+#[test]
+fn a_study_in_a_subfolder_of_a_project_without_a_manifest_imports_from_a_sibling_folder() {
+    let _guard = runmat_filesystem::provider_override_lock();
+    let materials = "material aluminum_6061 = { mass_density = 2700 kg/m^3 }\n";
+    let relative = "import { aluminum_6061 } from \"../../mechanical/parts/materials.module\"\n";
+    let rooted = "import { aluminum_6061 } from \"//mechanical/parts/materials.module\"\n";
+    let above = "import { aluminum_6061 } from \"../../../../outside.module\"\n";
+    let files: [(&str, &[u8]); 4] = [
+        ("/mechanical/parts/materials.module", materials.as_bytes()),
+        ("/analysis/V03/pad.fea", relative.as_bytes()),
+        ("/analysis/V03/rooted.fea", rooted.as_bytes()),
+        ("/analysis/V03/above.fea", above.as_bytes()),
+    ];
+    let escapes = |result: &FeaSourceCheckResult| {
+        result.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "fea.module.invalid_path"
+                && diagnostic
+                    .message
+                    .contains("escapes the declared source root")
+        })
+    };
+    let provider = || {
+        let provider = Arc::new(MemoryFsProvider::with_current_dir("/"));
+        for (path, bytes) in files {
+            let path = Path::new(path);
+            futures::executor::block_on(provider.create_dir_all(path.parent().unwrap())).unwrap();
+            futures::executor::block_on(provider.write(path, bytes)).unwrap();
+        }
+        provider
+    };
+    for study in [
+        "/analysis/V03/pad.fea",
+        "analysis/V03/pad.fea",
+        "/analysis/V03/rooted.fea",
+    ] {
+        let result = full_check(provider(), study);
+        assert!(!escapes(&result), "{study}: {:?}", messages(&result));
+        assert!(
+            result.root_module.as_str().starts_with("analysis/V03/"),
+            "{study}: {}",
+            result.root_module.as_str()
+        );
+        assert!(result.status.is_valid(), "{study}: {:?}", messages(&result));
+    }
+    let result = full_check(provider(), "/analysis/V03/above.fea");
     assert!(escapes(&result), "{:?}", messages(&result));
 }

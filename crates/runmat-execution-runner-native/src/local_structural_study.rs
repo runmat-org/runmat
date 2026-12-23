@@ -458,6 +458,7 @@ pub(crate) fn emit_local_progress(
             _ => None,
         },
         metadata: Default::default(),
+        solver: None,
     };
     runmat_analysis_fea::emit_fea_progress(event.clone());
     if let Some(observer) = observers.progress.as_ref() {

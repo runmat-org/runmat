@@ -7,8 +7,7 @@ use super::{
         discretize_edge_with_parameters, SharedCurveDiscretizationOptions,
         SharedCurveEvaluationContext,
     },
-    validate_shared_curve_geometry, SharedCurveError, SharedCurveErrorKind, SharedCurveMesh,
-    SharedCurveSegmentSplit,
+    SharedCurveError, SharedCurveErrorKind, SharedCurveMesh, SharedCurveSegmentSplit,
 };
 
 const MAX_SPLIT_REQUESTS: usize = 10_000_000;
@@ -103,6 +102,10 @@ pub fn apply_shared_curve_splits(
     }
 
     let mut refined = existing.clone();
+    let changed = requested
+        .keys()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
     for (edge_id, mut edge_splits) in requested {
         edge_splits.sort_by(|left, right| {
             left.split_parameter
@@ -135,14 +138,9 @@ pub fn apply_shared_curve_splits(
         refined.edges[curve_index] =
             discretize_edge_with_parameters(context, edge, &required, options)?;
     }
-    validate_shared_curve_geometry(
-        &refined,
-        context.topology,
-        context.curves,
-        context.pcurves,
-        context.metric_field,
-        context.control,
-        options,
+    // Curves without a split are the existing, already validated curves.
+    super::geometric_validation::validate_shared_curve_geometry_of(
+        &refined, context, options, &changed,
     )?;
     Ok(refined)
 }

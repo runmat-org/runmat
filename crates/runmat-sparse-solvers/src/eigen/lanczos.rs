@@ -153,6 +153,8 @@ pub(crate) fn thick_restart_block_lanczos(
             iteration: restarts,
             residual: estimates.first().copied().unwrap_or(0.0),
             converged: converged.min(config.nev),
+            target: f64::NAN,
+            reduction_per_100: f64::NAN,
         });
         if converged >= config.nev || restarts >= config.max_restarts {
             let count = config.nev.min(k);

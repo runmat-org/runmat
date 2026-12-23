@@ -68,9 +68,14 @@ pub use fea_duration::{
 mod fea_preflight;
 pub use fea_preflight::{FeaCheckEstimate, FeaExecutionPreflight, RESOURCE_LIMIT_CODE};
 mod fea_browser_budget;
+mod fea_memory_refusal;
 pub use fea_browser_budget::{
     admit_browser_solve, admit_worker_request, BrowserMemoryPlatform, BrowserResourceLimit,
     BrowserResourceTerm, BROWSER_RESOURCE_LIMIT_CODE, WASM32_ADDRESS_SPACE_BYTES,
+};
+pub use fea_memory_refusal::{
+    FeaMemoryAssessment, FeaMemoryBudget, FeaMemoryHeadsUp, FeaMemoryRefusal, FeaMemoryTarget,
+    FeaSuggestedMesh, MEMORY_HEADS_UP_CODE,
 };
 mod fea_execution;
 mod fea_geometry_program;

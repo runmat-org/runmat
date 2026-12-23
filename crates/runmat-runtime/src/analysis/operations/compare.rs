@@ -1,6 +1,9 @@
 use super::super::*;
 use super::run_solve_ms;
 
+const ANALYSIS_RESULTS_COMPARE_OPERATION: &str = "fea.results_compare";
+const ANALYSIS_RESULTS_COMPARE_OP_VERSION: &str = "fea.results_compare/v1";
+
 pub fn analysis_results_compare_op(
     query: AnalysisResultsCompareQuery,
     context: OperationContext,

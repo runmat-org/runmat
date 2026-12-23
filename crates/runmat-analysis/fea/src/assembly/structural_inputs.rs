@@ -206,6 +206,22 @@ pub(super) fn validate_structural_inputs(
     excitations: &RealizedExcitations,
     basis: StructuralProjectionBasis,
 ) -> Result<(), StructuralAssemblyError> {
+    // Structural loads reach the solver only as excitations. A structural pressure boundary
+    // operator would otherwise contribute nothing to the load vector and the solve would
+    // report the unloaded state.
+    if let Some(boundary) = model.boundaries.iter().find(|boundary| {
+        matches!(
+            boundary.operator,
+            runmat_analysis_core::BoundaryOperator::StructuralPressure { .. }
+        )
+    }) {
+        return Err(
+            StructuralAssemblyError::UnappliedStructuralPressureBoundary {
+                boundary_id: boundary.boundary_id.clone(),
+                region_id: boundary.target.region_id.clone(),
+            },
+        );
+    }
     for excitation in excitations.iter() {
         if matches!(
             excitation.kind,

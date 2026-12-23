@@ -70,6 +70,7 @@ pub(super) fn reserve(
                 signals: input.signals,
                 excitations: input.excitations,
                 policy,
+                turbulence: None,
             },
             ProjectionSample::TimeSeconds {
                 value: schedule.points_s()[ordinal + 1],

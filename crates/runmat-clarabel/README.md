@@ -1,26 +1,10 @@
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/oxfordcontrol/ClarabelDocs/main/docs/src/assets/logo-banner-dark-rs.png">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/oxfordcontrol/ClarabelDocs/main/docs/src/assets/logo-banner-light-rs.png">
-  <img alt="Clarabel.jl logo" src="https://raw.githubusercontent.com/oxfordcontrol/ClarabelDocs/main/docs/src/assets/logo-banner-light-rs.png" width="66%">
-</picture>
-<h1 align="center" margin=0px>
-Interior Point Conic Optimization for Rust and Python
-</h1>
-<p align="center">
-   <a href="https://github.com/oxfordcontrol/Clarabel.rs/actions"><img src="https://github.com/oxfordcontrol/Clarabel.rs/workflows/ci/badge.svg?branch=main"></a>
-  <a href="https://codecov.io/gh/oxfordcontrol/Clarabel.rs"><img src="https://codecov.io/gh/oxfordcontrol/Clarabel.rs/branch/main/graph/badge.svg"></a>
-  <a href="https://clarabel.org"><img src="https://img.shields.io/badge/Documentation-stable-purple.svg"></a>
-  <a href="https://opensource.org/licenses/Apache-2.0"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg"></a>
-  <a href="https://github.com/oxfordcontrol/Clarabel.rs/releases"><img src="https://img.shields.io/badge/Release-v0.11.1-blue.svg"></a>
-</p>
+# runmat-clarabel
 
-<p align="center">
-  <a href="#features">Features</a> •
-  <a href="#installation">Installation</a> •
-  <a href="#license-">License</a> •
-  <a href="https://clarabel.org">Documentation</a>
-</p>
+`runmat-clarabel` is RunMat's copy of [Clarabel.rs](https://github.com/oxfordcontrol/Clarabel.rs) 0.11.1, the interior-point conic optimization solver by Paul Goulart, Yuwen Chen and contributors. RunMat's `quadprog`, `lsqlin` and `coneprog` builtins, `optimproblem` models with linear and quadratic terms, and the linear steps of `ga` solve their problems with it. The numerical algorithm is upstream's, unchanged. RunMat adds one method, `DefaultSolver::solve_with_progress`, an async solve that awaits a progress callback between iterations so a host can report progress or stop the solve; see [UPSTREAM.md](UPSTREAM.md) for the pinned source, its checksum and the full list of changes.
+
+The library name stays `clarabel`, so upstream code and examples compile unchanged. Most users want the `runmat` CLI or the `runmat` npm package and call the optimization builtins instead. Outside users can use the synchronous Clarabel API as upstream documents it; `solve_with_progress` is a RunMat addition and may change between RunMat releases.
+
+## The solver
 
 __Clarabel.rs__ is a Rust implementation of an interior point numerical solver for convex optimization problems using a novel homogeneous embedding.  Clarabel.rs solves the following problem:
 
@@ -44,31 +28,43 @@ The convex set $\mathcal{K}$ is a composition of convex cones.
 
 __For more information see the Clarabel Documentation ([stable](https://clarabel.org) |  [dev](https://clarabel.org/dev)).__
 
-Clarabel is also available in a Julia implementation.  See [here](https://github.com/oxfordcontrol/Clarabel.jl).
- 
+Clarabel is also available in a Julia implementation: [Clarabel.jl](https://github.com/oxfordcontrol/Clarabel.jl).
 
-## Features
+### Features
 
-* __Versatile__: Clarabel.rs solves linear programs (LPs), quadratic programs (QPs), second-order cone programs (SOCPs) and semidefinite programs (SDPs). It also solves problems with exponential, power cone and generalized power cone constraints.
+* __Versatile__: Clarabel.rs solves linear programs (LPs), quadratic programs (QPs), second-order cone programs (SOCPs) and semidefinite programs (SDPs). It also solves problems with exponential, power cone and generalized power cone constraints. Semidefinite cones need the `sdp` feature and a BLAS/LAPACK source (`sdp-accelerate`, `sdp-mkl`, `sdp-netlib`, ...).
 * __Quadratic objectives__: Unlike interior point solvers based on the standard homogeneous self-dual embedding (HSDE), Clarabel.rs handles quadratic objectives without requiring any epigraphical reformulation of the objective.   It can therefore be significantly faster than other HSDE-based solvers for problems with quadratic objective functions.
 * __Infeasibility detection__: Infeasible problems are detected using a homogeneous embedding technique.
-* __Open Source__: Our code is available on [GitHub](https://github.com/oxfordcontrol/Clarabel.rs) and distributed under the Apache 2.0 License
 
-# Installation
+## Usage
 
-Clarabel can be imported to Cargo based Rust projects by adding
-```rust
+```toml
 [dependencies]
-clarabel = "0"  
-```
-to the project's `Cargo.toml` file.   To install from source, see the [Rust Installation Documentation](https://oxfordcontrol.github.io/ClarabelDocs/stable/rust/installation_rs/).
-
-To use the Python interface to the solver:
-```
-pip install clarabel
+runmat-clarabel = "0.7"
 ```
 
-To install the Python interface from source, see the [Python Installation Documentation](https://oxfordcontrol.github.io/ClarabelDocs/stable/python/installation_py/).
+```rust
+use clarabel::algebra::*;
+use clarabel::solver::*;
+
+let P = CscMatrix::from(&[[6., 0.], [0., 4.]]);
+let q = vec![-1., -4.];
+let A = CscMatrix::from(&[
+    [1., -2.], // equality constraint
+    [1., 0.],  // upper bounds
+    [0., 1.],
+    [-1., 0.], // lower bounds
+    [0., -1.],
+]);
+let b = vec![0., 1., 1., 1., 1.];
+let cones = [ZeroConeT(1), NonnegativeConeT(4)];
+
+let mut solver = DefaultSolver::new(&P, &q, &A, &b, &cones, DefaultSettings::default()).unwrap();
+solver.solve();
+println!("x = {:?}", solver.solution.x);
+```
+
+More examples are in `examples/rust`. The upstream [Clarabel documentation](https://clarabel.org) covers settings, cone types and the Python interface.
 
 ## Citing
 ```
@@ -82,5 +78,15 @@ To install the Python interface from source, see the [Python Installation Docume
 }
 ```
 
-## License 🔍
-This project is licensed under the Apache License 2.0 - see the [LICENSE.md](LICENSE.md) file for details.
+## Part of RunMat
+
+RunMat runs MATLAB-syntax code on CPUs and GPUs, including the optimization builtins this solver backs.
+
+- Product page: https://runmat.com/math/optimization
+- Docs: https://runmat.com/docs/math
+- Repository: https://github.com/runmat-org/runmat
+- Upstream: https://github.com/oxfordcontrol/Clarabel.rs
+
+## License
+
+`runmat-clarabel` is licensed under the Apache License 2.0, the license of the upstream Clarabel.rs it derives from; see [LICENSE.md](LICENSE.md). Copyright remains with the upstream contributors. The rest of RunMat is source-available under the Business Source License 1.1 (each release converts to Apache 2.0 three years after its release date). See https://runmat.com/license.

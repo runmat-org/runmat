@@ -44,6 +44,20 @@ test('a project with no old files has no changes', () => {
   assert.deepEqual(convertProject(new Map([['/a.part', 'part a {\n}\n']]), { manifest: false }).changes().created, []);
 });
 
+test('current-format files written without a comma after a list\'s last item are not old', () => {
+  // A current assembly and drawing whose multi-line lists end without a trailing comma: the
+  // design pass lays them out with one, which is not a format change.
+  const files = new Map([
+    ['/rig.assembly', 'assembly rig {\n    exploded service = { steps = [\n        { id = lift, occurrences = [[{ name = a }]], motion = translate(direction = { direction = vector, vector = [0, 0, 1] }, distance = 18 mm) }\n    ] }\n}\n'],
+    ['/rig.drawing', 'import { rig } from "./rig.assembly"\ndrawing rig {\n    format review = {\n        size = iso(name = A3)\n        title_block = [\n            { label = "Title", source = literal(text = "RIG") },\n            { label = "Rev", source = literal(text = "P1 / FOR REVIEW") }\n        ]\n    }\n}\n'],
+  ]);
+  const converted = convertProject(files, { manifest: false });
+  assert.deepEqual(converted.oldFormatFiles, []);
+  // The layout is still offered as a change.
+  assert.deepEqual(converted.changes().changed.map((c) => c.path), ['/rig.assembly', '/rig.drawing']);
+  assert.match(converted.read('/rig.assembly'), /distance = 18 mm\) \},\n/);
+});
+
 test('a project without runmat.toml gets the minimal one', () => {
   const converted = convertProject(project(), { name: 'Bracket Study (v2)' });
   const made = converted.changes().created.find((c) => c.path === '/runmat.toml');

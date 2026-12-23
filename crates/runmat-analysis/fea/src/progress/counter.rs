@@ -120,6 +120,7 @@ impl CountReporter {
             total: Some(self.total),
             fraction,
             metadata: BTreeMap::from([(UNIT_METADATA.to_string(), self.unit.to_string())]),
+            solver: None,
         });
     }
 }

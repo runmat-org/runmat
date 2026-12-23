@@ -4098,10 +4098,13 @@ impl PlotOverlay {
         legend: &GeometrySceneScalarLegend,
         scale: f32,
     ) {
+        // The note wraps to the panel's width: at a large text scale it would otherwise run
+        // left over the plot.
+        let note_rows = legend.note_rows(plot_rect.width(), scale);
         let panel = crate::scalar_legend::ScalarLegendPanel::for_plot(
             plot_rect.width(),
             scale,
-            legend.note_lines(),
+            legend.lines_under_range(plot_rect.width(), scale),
         );
         let scale = scale.max(0.75);
         let bar_height = panel.bar_height;
@@ -4210,11 +4213,11 @@ impl PlotOverlay {
         // led by a triangle in the end colour the overflowing values take.
         let line = crate::scalar_legend::ScalarLegendPanel::LINE_POINTS * scale;
         let mut bottom = rect.max.y;
-        if let Some(note) = &legend.note {
+        for row in note_rows.iter().rev() {
             ui.painter().text(
                 egui::pos2(rect.max.x, bottom),
                 Align2::RIGHT_BOTTOM,
-                note,
+                row,
                 detail_font.clone(),
                 text_color,
             );

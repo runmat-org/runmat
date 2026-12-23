@@ -86,6 +86,7 @@ fn uniform_stream_is_preserved_on_a_moving_mesh() {
         signals: &f.signals,
         excitations: &f.actions,
         policy: f.policy,
+        turbulence: None,
     })
     .unwrap();
     let velocity = vec![stream; f.topology.cells.len()];

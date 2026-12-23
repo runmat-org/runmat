@@ -142,6 +142,7 @@ pub fn declare(
                 pmi: Some(size),
                 group: None,
                 reference: false,
+                basic: false,
                 condition: ArcCondition::Center,
                 occurrences: Vec::new(),
             }]

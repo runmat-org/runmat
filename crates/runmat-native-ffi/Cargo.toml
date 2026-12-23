@@ -1,12 +1,16 @@
 [package]
 name = "runmat-native-ffi"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Native shared-library interoperability for RunMat"
-homepage = "https://runmat.com"
+description = "Call C shared libraries from RunMat: header-derived prototypes, library loading and libffi invocation"
+homepage = "https://runmat.com/runtime/interop"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-native-ffi"
+keywords = ["ffi", "libffi", "shared-library", "interop", "runmat"]
+categories = ["development-tools::ffi"]
 
 [dependencies]
 runmat-types = { workspace = true }

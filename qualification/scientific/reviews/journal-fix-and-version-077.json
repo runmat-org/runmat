@@ -1,0 +1,1471 @@
+{
+  "schema_version": 1,
+  "status": "Native scientific source conservation across the 0.7.7 journal fix and version update",
+  "measured_source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+  "measured_inputs": {
+    "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
+    "files": 29069,
+    "encoding": "git-mode-type-blob-path-tuples-v1"
+  },
+  "accepted_inputs": {
+    "sha256": "8112e3510f89f8aa0297cb5ebb03161368755ae029ea24a27a891381f89eff74",
+    "files": 29069,
+    "encoding": "git-mode-type-blob-path-tuples-v1"
+  },
+  "cohorts": [
+    "authored-cli-physics",
+    "driver-recovery-physics",
+    "circuit-large-board-performance",
+    "cad-airliner-drawing-memory"
+  ],
+  "changed_inputs": [
+    {
+      "path": "Cargo.lock",
+      "before": [
+        "100644",
+        "blob",
+        "87e80d3761a718c1629c9bde5d5b7bd232a2f72c"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "5c9194528e4ab1d2b829239a4d29f1bb12f1235f"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "4ae9fbdc4c1ac58024578b7483d8cbea8aa3a8f7"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "2644732c6bbf55379e7267fa07ffe6f0668e6575"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-accelerate-api/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "c9ce4b1624fac08d65050bf52b2c30e0893c79f4"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "6414b4ed10499147c04f46ebe4d9da696d9f8fdd"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-accelerate/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "2263979aea767402cd9175b0986e37e62e75b3c4"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "d6b724594264ca582431d30322376a739d4512f4"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-analysis/core/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "59759ca00a3a0bfd83b44247aaf04b0963a18da4"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "2636d1780c6f3d9d7ca03d30b82929a0ddd41510"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-analysis/distributed/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "1f704e2d8aec90fecdd86d84869e6f7cca4fd818"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "d02242b7f0c82e1c0c6b80bada7c68102025d3d9"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-analysis/execution/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "19e3b8f61a5e1b2161fd87a3a2375bbcbbbcdfb1"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "4850765e49223d4d5113dfa00e59bbe06cc8eb0b"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-analysis/fea/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "e65cc1c0e57e61e99cc493ce0395c9cf821f1394"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7c6560104e5770af47642cb8e931341f8a3a521f"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-analysis/language/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "326c9eded9fac837d2f231cd9dc5a8a61d3b5886"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "e82711885ec0543195981f4e0c7df9f5e6665f66"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-analysis/qualification/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "d3443c3481c45827301010bf6a3822951e77f97d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "88e65baafe4b69f1009ca5ca354625f395367a1b"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-aot-runtime/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "47fe2728ab1284c759d33823e826f0da41ca9f2d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "89e8a43263d1c45b7a0750fa42b16c5cdf14c9bb"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-aot/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "3af6f1661e6b54668cdb9d06c888419c9f87fd54"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "e4edadddb30b4ef0313365ece7860e1d006d522d"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-async/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "d3d2ade592094df786ee1c297c657822ba967b98"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "e4da924e175eb5d7bda2730a08bf7ff972320bdc"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-build-identity/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "f2c95edd34a04ce2b26168aafa24642864d9d553"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "b1f0e703c5d2b83294aee067151a248b96601b84"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-builtins/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "0bdd0e846688e149df2ffa32ebb1728c6e16200a"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7ecc2d4a8f2c28aaf0686c9f69819b70cb3f9a18"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-cad/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "9c1bfb0be28d49c25539c92f95b75c38532e5472"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "601fe006a7b031e55b44eb53775c550396c7a945"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-cad/wasm/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "a0a8681574bcb78176d23a69f7f1095981a1cf31"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "0eeced360aa9162821f9b4d95d91f4d6f849ea1d"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-canonical-codec/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "7f5e6f08e4bdb9f420e4d5aa7eeedce12dd4df65"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "af4dd89f61368576cfaa196ad65d0529b09cd348"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-circuit-sim/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "062aecefc2523bb0640d60d8deda7f1813bbf47c"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "c12502681d5d5d803741018881428141cee7e0c8"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-circuit-spice/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "4087c89b54c8efba76560108df1ad774ab813eca"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "0756022dee53e7bcf4c8aab392816d0c7c3ec103"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-circuit/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "cc6334345cb46679aae603005bdf68c53eb3b6bb"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "93e891a192b9e77fa71d67adfae6f82e97e08b51"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-circuit/wasm/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "7e8e7dbf517c2ce35ae1163b14481db300a160ef"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "b97a6060241646e24ccbe0f4d6cf34b778b36cee"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-clarabel/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "731f0511e2c0155e4e88aa9a51b568ab9928313a"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "20cd85a76ff36be62f028fc777a4c98fe3aa403c"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-cli/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "7e8a4bd9df31492d1a3c457618093dca71d7ccb4"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "91641646fac83d7b26ba6493cbc0b797809a5ec4"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-config/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "ffda679271d2699c40a8fefdfeb07d710a7c0fd0"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "4bfbe385e1064b3472d92a4995949302ccb2063e"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-constraint/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "ef51d454bdc3a4647ed6a210ba4aa87c5ecdcc41"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "04d296ce7579b154df9b5406122a801b1d0d4eb6"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-core/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "a4a69e556e136082d432a2cc3e60f5b2f861e14c"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "cb8db3f16f305ea04e4d3a78d7edf7ceabe6ea8e"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-cpu-execution/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "e7fba0ed0f6946856acff12ab9a31752ca813180"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "ad01e439d7ca488cac49371888ad107e1cabd71f"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-design-commands/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "0d6988e20752a649fe5b0b2208907986a0428fad"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "e1f6802b92f61bda0dfbade3b1be31d3de33d39a"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-design-tools/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "9175acb84d842d75622f4e93304ae29664039f1e"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "b454c82250d65f96d1462a12ecad0cc577805c4c"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-execution-artifact/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "b30f7b981244f557fd0fc8bb7e468be0c3a3587a"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "c559a95b6ab9099641c31b813cf7a3594fa6fe4a"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-execution-runner-native/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "1257170ae1fbe5c80ea171766e95c73b66c7a412"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "5d4308865623859e4b2a40587af39a1e9a0986a0"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-execution-runner/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "97ebbd858e5cbdb11b672f3a5c5715323931ad36"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "b1615f7b93a172604a8bd945d7ce7672800bf816"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-execution-transport-native/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "c6a30b2a7c0513d377cae7471e9d1ba1ae6599c7"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "fb9233b9ed03de8a215e82e5762bc010eda6dbd3"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-execution/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "321770fe888fa711938fed88e57ce503945b7a2e"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "5ac460abab6058e4549967333d435e9582728799"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-extension-abi/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "edd05a7fbd32ef78f9fd5db0af631cbfc2ea55eb"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "5d52fa81cdf5314629ae1019b9ffee805a1c0326"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-fea-admission-native/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "25de01e79ff3c9cb2f37ea6f7a70638461843534"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "45e56482d9b402a6e1f31a135bb3117984023fc2"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-fea-source/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "cfd22965a3e855ecf93010f6cd7b0ff74be42fbf"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "3db9c6c1bfcc931804e3172ec8ea94ff8b67de14"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-filesystem/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "da0b5eb7c1f56cd77442917db31e657498c8f7bf"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "626e0bef10b1baf507de8be3b06c867519483ef6"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-filesystem/src/sandbox.rs",
+      "before": [
+        "100644",
+        "blob",
+        "aa0172896aeef397e36e3b1cf611a14f9ced70e9"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "9f5c84e06b231cabd60a29bc156e089b233eeb40"
+      ],
+      "reason": "The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches."
+    },
+    {
+      "path": "crates/runmat-filesystem/src/workspace_access.rs",
+      "before": [
+        "100644",
+        "blob",
+        "6d87efe250ba22d400d4b01af7119ed10f68425c"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "d38fb33a66c3eed3f68e14e35c7bcd6e3d5b3daf"
+      ],
+      "reason": "The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches."
+    },
+    {
+      "path": "crates/runmat-filesystem/src/workspace_native/journal.rs",
+      "before": [
+        "100644",
+        "blob",
+        "136fb0dbc18e75a0f7ad123975494cf68c1dee05"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "94e84d1b8b570dfa1f92de617218308929659d7a"
+      ],
+      "reason": "The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches."
+    },
+    {
+      "path": "crates/runmat-filesystem/src/workspace_native/mod.rs",
+      "before": [
+        "100644",
+        "blob",
+        "94f6513a568c5be5ef431b5a247585b03b698778"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "e75b4ac26fbb6cab91d1219bb302ddbba5455fe3"
+      ],
+      "reason": "The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches."
+    },
+    {
+      "path": "crates/runmat-filesystem/src/workspace_native/scoped.rs",
+      "before": [
+        "100644",
+        "blob",
+        "b460974009133df9b19a4c8fd8920189f7c20a5f"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "54ae069a1763743f03ff4fde8411088ebb55571a"
+      ],
+      "reason": "The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches."
+    },
+    {
+      "path": "crates/runmat-filesystem/tests/cache_backed_cloud_publication.rs",
+      "before": [
+        "100644",
+        "blob",
+        "2b99127499a3e1fcd030ca8a0a543805fb370b94"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7b726a15e0fa4f6faaa7f6351a3c0dd3f127f219"
+      ],
+      "reason": "Regression tests for the journal fix; integration test files are compiled only for runmat-filesystem's own tests, which no cohort runs."
+    },
+    {
+      "path": "crates/runmat-gc-api/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "f367904cc44876f8d3f6704af97360ab82effc95"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "0dc52821b02697d3f1e86fda714460cf9f412888"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-gc-miri-tests/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "3903a76148df3c322ca55fa2724cba0a805b623c"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "2176ba14a1aebe207c135d9bb1bd8cc1272d6d77"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-gc/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "765c46b453d59b13ac5952561d9d4b35640f05e5"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "9db195f20990068cc72e3ac89d3fdb34f67748d8"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-geometry/core/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "3fbc6dfc9ddf47776649b411a67f363f2318752d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "8323b245f66031be4979aca1978f0fc008b1baa9"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-geometry/fixtures/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "4881ea6a3e6e9c9f9b947b3ef6500ed185c7dd8b"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "2dfd436d30c5218d20274817fc7b8623d4ed76ff"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-geometry/io/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "29f51b4537f2d3f6e659c03ec1e3829ca9c67380"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "d995a509d5cb12a1468db6acfc8062df2dcf514c"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-geometry/kernel/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "fd5254f227d2cde0c7524bdf3f3694bfd4fa09ac"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "f83bed135ed562e70012fe4143c77b9c0e4796d8"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-geometry/ops/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "017059f5ca6e71dca689bd78a3cd06f8a4438c24"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "3b639e7f69f464ebae9ff85cd107ae21d609eefc"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-geometry/wasm-host/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "1a88a429b30ced189072def95ad08726ceab7859"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "869b99656a9fbf7d2c6b29d6fb7db3d9ed80e31d"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-hir/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "6e21650f2127d8ea7b796dd8f074b08ab22ee19b"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "e57dbda17c2f981a88fe75b580344763647a78cc"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-java/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "2e8f074524e12eec4ff71f168e417da5f6b848e1"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "f79f579445914b83f5aaafd0462e4e7f26569676"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-jit/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "984016a84aa2dc9e187a18b5427953d9bd4e00e6"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "68447171915a718756757b4c9652926107ebe99d"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-language/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "fe6c5c2e9c9630e9e0b7336f3a7b3c49ff245125"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "dcfa7b5e308d2aced3db75aacef826a4ee2b9b84"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-lexer/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "770be7505c8a31e10465c113a66065a711fef003"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "408b36305d5a8ea097b1570b08971fe6ffe5b69c"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-logging/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "a0140e23b876e8945f3b4e75870670f915ba0106"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "fd355d03f74b0e8731655597f5a35f2d14cea79b"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-lsp/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "6a07ecc1edc16ed74ea25a7719c5f715d86089f1"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "c7f962dff6d92f73e3b61385a13d5ca86877046b"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-macros/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "10d778f047ea2e033f3945f9259be666010709f1"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "1edfde9a3cfc22229d87b30f5267bf63b7f2e61d"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-meshing/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "98f4bdafd67a90df4156095645bdb459592f66fa"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "a011f202d5ac9733fad9836d49d2d97ccbd2d6df"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-meshing/core/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "15210a16fb53684e623b588b5d164a3e26f5f629"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7d4128f2e6cf022a555ce146d58343218bdb9cc7"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-meshing/curve/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "2b815384b8ef82b7d8e6eb05782870ab1be76cd9"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "91958c124ae9512a6be801fa0ca34a5be8c63447"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-meshing/execution/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "a7e1d8ad5a70f0b7c5efd08feb16a4e56be62eed"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "2df601cfc1bf5f679bdafa3adf7eded493872a6a"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-meshing/size/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "86b1bb14e393bf8ca9d219298008eb52b0340155"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "760baa3e10655fa18eaa2bdfaf0aa7d0dd5ac9b1"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-meshing/surface/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "27e6a970b94a2fc70d712c9639fd3e5e775a5a43"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "355cde9a79844802c688cf0f6589bcb1bf8e615d"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-meshing/tetrahedron/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "3c5ea7182beb73a557c0a8c6a3665833408e7009"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "6e781dece3b0414818530dd61c77d9a580478d37"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-mex/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "1d646ba8cd0541dcc08c5d91fdb2bbb707df1d89"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "041663a59877cd8a072bb8509ffc75db1f4ed703"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-mir/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "cecf9fa945cb46e49bd22917e9867133a43c6d82"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "0f6e5fa1bf0a3c13362fb5cbd6f94e36ffc230d2"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-native-codegen/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "7fd88399dbfc06739bcd2ba97c981585b7546bb3"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "3838d43f91725abb648cf199bb846f5cc1616854"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-native-executor/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "c5bb8db2ae505aea73b40f19bf388280fd762337"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "1531d045172879c6f46c5c574489a673e1c149b3"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-native-ffi/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "70f838f45794d02c3b0cde30acee03b934eb6e87"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "d854b9f5e6baca15cd8f8a38a0da8c96e775989b"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-node-agent/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "fea15b2c06d2c1633e16d6ac45043ebac4512d50"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "2516ed1fd60bcc1e2a2242054996276fe19d9812"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-package-cache-native/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "2d5e0f43ef22a5daa154096bcbd5e69788452744"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "af065b758fbcb9710afca6d2f2c016cdd6c0c621"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-package-cache/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "957ce1784ff7ed31e8e42e192b8a1c2bc5f219f2"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7489df6ad1d873a9d3d4068e26a42419440eedd6"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-package/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "da7cb5ed5d9a6bd9acbd7a980d8b10cdda9fb9cd"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "cd8e1a1edfceee8cd56e422e509cda725607ebbf"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-parser/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "c6640aae3709beaeda11c45ed75f0f8d0c0d861e"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "5df235d4a44237eeb3e7f6c9b19a375a870c1d58"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-plot/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "be2264c381335d62af6fd18ec5095c475c6b29e1"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "9efcd8ce6473c245a9d478ebe67b9b0fa6f02370"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-process-host/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "05512e4f14dbdb09ee8b4e0c7c4c76bbeb18c741"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "f5984a4c9120e053d215ddb594d498b4e77a1a2f"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-python/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "abda244af812bf8f2076b760d46bb099e48e571b"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "001d21a97ad6c3854a96ade86b72aeac8d00ac0d"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-rules/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "961e1a503ff58f0b06798b1168df63f5b1e9ff13"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "d2c3f6965ffcb0f855661aa616ab49befa564be6"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-runtime-integration-tests/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "fc57f69bd3dd3acb436a2fdd88e0f4ece3cbe4ec"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7520a567faecdef4d8a03a8b1f49c3647bae056a"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-runtime/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "4b46b1bf04b6acc05690f075fd48c2c5eb01871c"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "fb0597db9f55da1356aacd632d5e6c2222fe0f74"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs",
+      "before": [
+        "100644",
+        "blob",
+        "4b42090a45e9eb6265dedd7f9fdbced8fdb50e6d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "57d1b4e4754c016694c431e15a272d18025e6a8a"
+      ],
+      "reason": "Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it."
+    },
+    {
+      "path": "crates/runmat-server-client/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "fbdeeeaaa59f965851d55d2df50b6ddf548d4fe8"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7660f9bff5ef14877f08573b58cea13c9491ea65"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-simulation-usage/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "bd52e5448a8fdd3430be00eaccea959d94d986a9"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "12c04fb112bb060f426266584e3c45fb765642c4"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-sparse-accelerate/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "3d06a91200e1bcbfefdb729ae863d53cf2e3343d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "f4ee6ed3d0a00f99d79230a1014f64c6902497ae"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-sparse-solvers/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "0a33c62315d80b4047bab4ca3aab7a9e45af712f"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "9ffbd4a32d133546b4557caff44e683c7ad4b45f"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-static-analysis/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "7c55f84c243e7805588a55bfa64bd71c3cedc25d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "c9331005337b4793bc3d90e7eb19505b43c95bc7"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-telemetry/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "c55fd00f0ab6e5541af45f41ea4c8022aac20345"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "91785a36203dfabaa712ab38a84197fd3fad507c"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-test-runner-execution/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "5f02fa8fc508c742868b3fc53ca1b3fd0b49fdd0"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "1424956afaab342d9f28c764cddc25c5336565ed"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-test-runner-native/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "c78409d93188a6a01aa7e0c41d5a7ba070247935"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "dd2cbe42b24550d9d83471c682c6679f325b10b0"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-test-runner/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "72f3058484b2c85a7c9bf58c71470c2b440717de"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "846cf41947420460f2067fe90e4dd9d9a0fd04ca"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-test/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "0d84e829d53d8542a46d263f1391591c3da0a2d4"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "8398b8771dbbc9676a9b0524939ebb0ea454095b"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-thread-local/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "4fdcfcc00a9280b638872778e89ced01d37c5675"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "7ab88ec471a380a13bd35ca7b6c938c115cc1f8a"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-time/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "8c13108192ced054d24d6172d5b3b8c7f9d01a2d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "1a306bce4663ad2f0fe00b2985c904287c0c5834"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-types/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "d2ca36a6dd798759870b99f0da79b515f3504b61"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "46013740324a0c88bd2563ba781dc94bcbad36ef"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-value/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "20efaed6d671567dd3c7eea9b576fbf07ca04299"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "c5dcb86554f719b8c839d7e0c1123461b9819268"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-vm/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "7cd10fdfe916e25778888c4e0fbced8dfe04099d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "8bcddd95d4a1bb71a44304a5e83889f8490a2f5c"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-wasm/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "df037cd359ee287ffa440069f52ec4be22351d24"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "1a8b2bd727d8e07a1210c6714f8854e8ac6d1a62"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    },
+    {
+      "path": "crates/runmat-workspace-contracts/Cargo.toml",
+      "before": [
+        "100644",
+        "blob",
+        "eabccd7d07030dea411daa5ed310bfa227b9f12f"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "8ed1d737f2155197f6898f7a5b37dbb844d8035b"
+      ],
+      "reason": "Version-only change from 0.7.6 to 0.7.7: the package and path-dependency version strings change; dependency resolution, features and sources are otherwise identical."
+    }
+  ],
+  "qualification_evidence": [
+    {
+      "path": "qualification/scientific/evidence/journal-fix-077.json",
+      "sha256": "4ea197d27d7f699a719ae65057836f4f7725f600ac9e861bd55215ecbfc970d0"
+    }
+  ]
+}

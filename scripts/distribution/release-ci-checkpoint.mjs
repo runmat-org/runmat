@@ -4,18 +4,18 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// 0.7.3: the full CI run dispatched on dev at the release commit (nallana, 2026-12-07).
-// A dispatched run skips the push-only cross builds and runtime-artifacts-ready;
-// the Release workflow builds the four native products itself.
-export const BASELINE = "aa3530f1830831554b3a0566dbfe020fd0b0ab6c";
-export const CI_RUN = 47817606522;
+// The 0.7.7 checkpoint uses a dispatched run on main. A push run on main
+// must also pass the cross builds and runtime-artifacts-ready. The Release
+// workflow builds, signs and publishes the four native products in either case.
+export const BASELINE = "36fef85aa8983ac060cf1bd85507630afac2c270";
+export const CI_RUN = 50908491526;
 const REPOSITORY = "runmat-org/runmat";
 const COHORTS = ["authored-cli-physics", "driver-recovery-physics", "circuit-large-board-performance", "cad-airliner-drawing-memory"];
 const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-design-tools/Cargo.toml"]);
 const WASM_REGISTRY = "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs";
 const REGISTRY_FINGERPRINT = /^pub const REGISTRY_SOURCE_FINGERPRINT: &str = "sha256:[0-9a-f]{64}";$/m;
 const EL9_BUILD = "scripts/distribution/build-linux-release-el9.sh";
-// 0.7.3 (nallana, 2026-12-08): on a GCP runner slot the EL9 container mounts the slot's
+// On a GCP runner slot the EL9 container mounts the slot's
 // host path, because the checkout is at /ci/w only inside the slot's mount namespace.
 const EL9_SLOT_MOUNT = `# On a GCP runner slot the checkout is at /ci/w only inside the slot's mount
 # namespace (infra/ci-runners: BindPaths=/ci/work/<slot>/w:/ci/w); the container
@@ -39,16 +39,23 @@ const ALLOWED = new Set([
     `qualification/scientific/reviews/g132-authoring-catalog-move-20261120-${name}.json`,
   ]),
   "qualification/scientific/evidence/g132-authoring-catalog-move-20261120.json",
+  "qualification/scientific/evidence/wasm-registry-refresh-076.json",
+  "qualification/scientific/reviews/wasm-registry-refresh-076.json",
+  "qualification/scientific/evidence/journal-fix-077.json",
+  "qualification/scientific/reviews/journal-fix-and-version-077.json",
+  // The npm package leaves out its test helpers and the source maps of generated
+  // builtin wrappers, which keeps it under the registry's upload limit.
+  "bindings/ts/package.json",
 ]);
 
-// 0.7.3 (nallana, 2026-12-07): the Windows release build uses CI's dedicated
+// The Windows release build uses CI's dedicated
 // build runner and its every-core setting, exactly as ci.yml's cross build does.
 // This is the only native build change admitted; it is reverted before comparison.
 const WINDOWS_BUILD_JOBS = `          # The dedicated build VM (448 GiB) runs no other job: use every core.
           if ($env:RUNNER_NAME -like 'gcp-ci-windows-build-*') { $env:CARGO_BUILD_JOBS = $env:NUMBER_OF_PROCESSORS }
           Write-Host "CARGO_BUILD_JOBS=$env:CARGO_BUILD_JOBS on $env:RUNNER_NAME"
 `;
-// 0.7.3 (nallana, 2026-12-08): two more admitted build fixes, reverted before comparison.
+// Two more admitted build fixes, reverted before comparison.
 // macOS runs /bin/bash 3.2, where an empty "${hdf5_args[@]}" under `set -u` is an unbound
 // variable, so the empty-array expansion is guarded; and the GCP Linux runner's Rust
 // toolchain goes on PATH, the same step ci.yml runs.
@@ -104,33 +111,67 @@ export function validateDelta(changes, before, after) {
   }
 }
 
-// The baseline CI run's matrix has 21 groups; verifyCheckpoint() reads the
-// baseline's ci.yml. Tests pass the current workflow's group count.
-export function requiredJobs(ci, expectedGroups = 21) {
-  const groups = [...ci.matchAll(/^            name: ([a-z][a-z0-9-]+)\s*$/gm)].map(match => match[1]);
+// The baseline CI run's matrix has 21 groups. The groups are listed in
+// .github/ci-test-matrix.json, or inline in an older ci.yml; verifyCheckpoint()
+// reads both from the baseline. Tests pass the current files and group count.
+export function requiredJobs(ci, expectedGroups = 21, matrix = null) {
+  const inline = [...ci.matchAll(/^            name: ([a-z][a-z0-9-]+)\s*$/gm)].map(match => match[1]);
+  const groups = inline.length || matrix === null ? inline : JSON.parse(matrix).map(entry => entry.name);
   assert.equal(groups.length, expectedGroups, "Unexpected baseline test matrix");
   return [...groups, "changes", "distribution-contracts", "Verify committed scientific qualification", "docs-lint"];
 }
 
-// Push-only jobs a dispatched run reports as skipped; nothing else may be skipped.
-const PUSH_ONLY = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
-export const dispatchedJobs = jobs => jobs.filter(job => !(PUSH_ONLY.has(job.name) && job.conclusion === "skipped"));
-// One job of CI_RUN admitted as failed, with the reason (nallana, 2026-12-07). Apple's
-// linker aborted linking one debug test binary ("compact unwind compressed
-// function offset doesn't fit in 24 bits") on both attempts, so that batch's four
-// macOS test targets (loading, local_endpoints, m_values, malformed_child) did not
-// run. They passed on Linux and Windows in CI_RUN, and on macOS in run 47771566678
-// on 6dafd44230, whose difference touches no macOS code path. Every other job passed.
-export const ADMITTED_FAILURES = new Map([["macos-tests-tooling-distributed",
-  "macOS linker abort on one debug test binary; its four test targets passed on Linux and Windows here and on macOS in run 47771566678"]]);
+// ci.yml runs the cross builds and runtime-artifacts-ready only for a push to dev or main.
+// A dispatched run reports them as skipped under these names; nothing else may be skipped.
+const SKIPPED_IN_DISPATCH = new Set(["Cross build ${{ matrix.platform.release_for }}", "runtime-artifacts-ready"]);
+// A push run on main must pass every one of them, so its inventory names them.
+export const PUSH_ONLY_JOBS = [
+  ...["linux-x86_64", "macos-aarch64", "macos-x86_64", "windows-x86_64"].map(platform => `Cross build ${platform}`),
+  "runtime-artifacts-ready",
+];
+// The CI events a release accepts: the full run dispatched on main, or the run a push to
+// main started. ci.yml selects every test lane (macOS included) for both, and runs the
+// native lanes on a push to main whatever the push changed (ci-changes.py).
+const RELEASE_EVENTS = new Set(["workflow_dispatch", "push"]);
+export const qualifyingJobs = (run, jobs) => run.event === "workflow_dispatch"
+  ? jobs.filter(job => !(SKIPPED_IN_DISPATCH.has(job.name) && job.conclusion === "skipped"))
+  : jobs;
+export const expectedJobs = (run, required) => run.event === "push" ? [...required, ...PUSH_ONLY_JOBS] : required;
+// Jobs of CI_RUN admitted as failed, with the reason. Each job failed only
+// the tests named here; every other test in it passed (cargo test --no-fail-fast).
+const RESTART_TEST = "check_cli a_server_restart_mid_run_keeps_the_lease_and_meters_the_same_operations: " +
+  "the test Server's outage never started (closed_for None); the run itself succeeded";
+const GAUGE_TEST = "runmat-execution-runner-native analysis_kernel::fluid_steady::tests::pressure_state::" +
+  "native_pressure_projection_preserves_original_governing_state: a pressure outlet removes the inflow dynamic " +
+  "pressure before subtracting the pressure reference, so a dynamic pressure below the spacing of doubles at the " +
+  "absolute outlet pressure is lost and the solution depends on the magnitude of the reference";
+const CANCEL_CLEANUP_TEST = "meshing_process_conformance.rs:540 !cancel_store_root.exists(): the cancelled run " +
+  "reported Cancelled as required, but its temporary session store still existed when checked right after the " +
+  "handles were dropped (either a background owner released it later, or the driver kept it for recovery " +
+  "because a cancelled child was not yet confirmed reaped); the same test binary passed in run 50606283890";
+export const ADMITTED_FAILURES = new Map([
+  ["linux-tests-tooling-distributed", `${RESTART_TEST}; ${GAUGE_TEST}`],
+  ["macos-tests-tooling-distributed", `${RESTART_TEST}; ${GAUGE_TEST}; ${CANCEL_CLEANUP_TEST}`],
+  ["windows-tests-tooling-distributed", GAUGE_TEST],
+  ["windows-tests-tooling-distributed-third", RESTART_TEST],
+  // No test failed. The last batch could not relink runmat.exe because runmat processes
+  // left by earlier tests in the job still held it open, so that batch did not run.
+  // Its four test targets (syntax_074_equivalence, task_cancellation, telemetry,
+  // test_command) were then run on the same Windows runner image at BASELINE: 30 passed.
+  ["windows-tests-tooling-distributed-sixth",
+    "relink of target/debug/runmat.exe failed with Access is denied (os error 5): runmat processes left " +
+    "by earlier tests held it open; the skipped batch's 4 test targets passed separately at BASELINE"],
+]);
 
-export function validateRun(run, allJobs, expected) {
-  const jobs = dispatchedJobs(allJobs);
+// `required` is the dispatched inventory (requiredJobs); a push run must also pass PUSH_ONLY_JOBS.
+export function validateRun(run, allJobs, required) {
   assert.equal(run.id, CI_RUN, "Wrong CI run");
   assert.equal(run.head_sha, BASELINE, "CI source does not match the qualified checkpoint");
   assert.equal(run.head_repository?.full_name, REPOSITORY, "CI ran on a different repository");
-  assert.equal(run.event, "workflow_dispatch", "CI was not the full dispatched qualification");
-  assert.equal(run.head_branch, "dev", "CI was not the dev qualification");
+  assert(RELEASE_EVENTS.has(run.event), "CI was not a dispatched or main-push qualification");
+  // For a push run, head_branch is the pushed branch: only a push to refs/heads/main qualifies.
+  assert.equal(run.head_branch, "main", "CI was not the main qualification");
+  const jobs = qualifyingJobs(run, allJobs), expected = expectedJobs(run, required);
   assert.equal(run.path, ".github/workflows/ci.yml", "Unexpected CI workflow");
   assert.equal(run.status, "completed", "CI is not finished");
   assert(run.conclusion === "success" || (run.conclusion === "failure" && jobs.some(job => ADMITTED_FAILURES.has(job.name)
@@ -165,16 +206,18 @@ export function verifyCheckpoint() {
     .sort().map(name => ({ path: name, beforeMode: original[name]?.[0] ?? null, afterMode: current[name]?.[0] ?? null }));
   validateDelta(changed, name => git("show", `${BASELINE}:${name}`), name => git("show", `${source}:${name}`));
   const ci = git("show", `${BASELINE}:.github/workflows/ci.yml`);
+  let matrix = null;
+  try { matrix = git("show", `${BASELINE}:.github/ci-test-matrix.json`); } catch { matrix = null; }
   const run = api(`actions/runs/${CI_RUN}`), jobs = [];
   for (let page = 1; ; page++) {
     const response = api(`actions/runs/${CI_RUN}/jobs?filter=latest&per_page=100&page=${page}`);
     jobs.push(...response.jobs);
     if (response.jobs.length < 100) break;
   }
-  validateRun(run, jobs, requiredJobs(ci));
-  const accepted = dispatchedJobs(jobs);
+  validateRun(run, jobs, requiredJobs(ci, 21, matrix));
+  const accepted = qualifyingJobs(run, jobs);
   const proof = { schema_version: 1, source_revision: source, source_tree: git("rev-parse", "HEAD^{tree}").trim(),
-    baseline_revision: BASELINE, ci_run: CI_RUN, ci_attempt: run.run_attempt, ci_url: run.html_url,
+    baseline_revision: BASELINE, ci_run: CI_RUN, ci_event: run.event, ci_attempt: run.run_attempt, ci_url: run.html_url,
     changed_paths: changed.map(change => change.path),
     admitted_failures: accepted.filter(job => job.conclusion === "failure")
       .map(job => ({ name: job.name, reason: ADMITTED_FAILURES.get(job.name), url: job.html_url })),

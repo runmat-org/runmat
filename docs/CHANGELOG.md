@@ -2,13 +2,154 @@
 
 _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
 
-## v0.7.5 - Unreleased
+## v0.7.8 - December 2026
 
-### Engineering Model Language (EML)
+### Simulation
+
+#### Added
+
+* While a study solves, Desktop shows the residual against its target, how fast it is falling, an estimate of the time left and whether the solve is converging, stalled or diverging. Agents get the same figures over MCP.
+* A static structural study reports a load balance: the net force from each load beside the support reactions.
 
 #### Changed
 
-* RunMat Model Language (RML) is now called Engineering Model Language (EML). The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
+* A thermal study must declare the model's `thermal` block with its `reference_temperature`. `runmat check` now reports a missing block. In earlier versions the check passed and the run failed after meshing.
+* A static study fails if a nonzero load adds up to zero over the faces it acts on, or if nothing loads the model. The message names the load and its region.
+
+#### Fixed
+
+* Maximum and minimum principal stress, and forces computed from stress over a face, are now correct where a part carries shear. In 0.7.2 through 0.7.7 the shear components were read in the wrong order, so these values could be wrong. Rerun any study that relies on them. Von Mises stress, displacement and support reactions were not affected.
+* Maximum and minimum principal strain now treat the published shear strain as engineering shear. Earlier versions counted it twice, which overstated principal strain wherever a part carries shear. Strain components themselves were correct.
+* Reading a strain or plastic strain value at a point now returns the standard equivalent strain by default. Earlier versions returned a value 1.5 times too large, and more where shear is present.
+* Figures for an acoustic frequency run no longer report that the run was not found.
+* A `load` block that sets `structural.pressure` now applies the pressure. In earlier versions the solver ignored it, so a study with no other load reported zero displacement and could pass its checks. Rerun any static study that sets pressure this way. The `pressure on <region> = <value>` form was not affected.
+* An iterative solve that stops making progress now ends early and switches to the direct solver, where it could previously run to its 100,000-iteration limit.
+* The first local run of a frequency study in a cloud project opens its results. It could previously report that the run was not found.
+* A study can import parts from other folders of a project that has no `runmat.toml`.
+* When a run stops, the message gives the reason, such as a time limit or a memory limit. It previously always said the user had cancelled it.
+
+### MCAD
+
+#### Added
+
+* Scripts that import a part or an assembly can read its surfaces, their areas and the position of each component.
+* A drawing view can show an exploded state defined in the assembly it imports, with balloons on the moved parts.
+* A sketch warns when a corner arc has its ends swapped.
+
+#### Fixed
+
+* Orbiting a model over its top or bottom no longer makes the view jump.
+* CAD previews for agents render while a study is solving. They previously timed out.
+* Mass properties at a density you supply count every part of an assembly. They previously came back as zero.
+
+### ECAD
+
+#### Changed
+
+* A pin declared more than once in a component is one pin with several pads.
+
+#### Fixed
+
+* Updating a board from its schematic accepts the row IDs shown in the preview, and the preview returns the command that applies them.
+
+### Agents
+
+#### Added
+
+* `design.audit` returns an assembly's parts, sizes, positions, mass and check results in one call.
+* An agent can return a project to its live workspace after viewing an earlier run.
+* Study results are marked out of date when a file they depend on changes.
+
+#### Changed
+
+* Edits you make in Desktop count as project revisions. An agent working from an older revision is told which files changed.
+
+#### Fixed
+
+* **Stop** always ends an agent's turn, and an interrupted reply offers **Retry**.
+* `run_file` stops at the time limit the agent sets and reports that it timed out.
+* Plans with unlimited MCP calls show as unlimited. They previously showed 0 calls left.
+
+### Desktop
+
+#### Fixed
+
+* Links to project files in a Markdown notebook open the file.
+* The editor resolves imports of `.part` and `.assembly` files in scripts and no longer underlines them as errors.
+* The notice to convert older design files no longer lists files that are already current.
+
+### Command Line
+
+#### Fixed
+
+* `runmat check --json` and `runmat run --json` print only JSON to standard output. Messages from the CAD kernel and the GPU go to standard error.
+
+## v0.7.7 - December 2026
+
+### Simulation
+
+#### Fixed
+
+* When you run a study from a cloud project on your computer, RunMat now publishes the results to the project. In 0.7.6, the solve finished but publication failed with "workspace publication journal is reserved".
+
+## v0.7.6 - December 2026
+
+### Simulation
+
+#### Changed
+
+* Desktop now bases a study's memory budget on installed memory. If the study fits that budget but other programs leave too little memory free, Desktop warns that the run may slow down and lets it proceed. If the estimate exceeds the budget, Desktop stops before meshing and suggests a coarser mesh or a run in the cloud.
+* A steady flow study can now converge when fluid flows back through part of a pressure outlet. The solver treats the specified pressure as total pressure where fluid enters and static pressure where it leaves. The run log shows convergence at each step, how many outlet faces have backflow and what share of the outlet flux flows back.
+
+#### Fixed
+
+* In nearly stagnant cells, such as those at the closed end of a manifold, the steady flow solver now checks mass balance against the cell's share of the inlet flow by volume. Round-off in a tiny local flow could previously keep the study from converging.
+
+### Meshing
+
+#### Fixed
+
+* `cells_across_gap` now counts only gaps through material, such as the thickness of a tube wall. An empty slot or the space between parts no longer triggers extra refinement. In a row of pins or fins, the mesher skips pairs separated by another edge.
+* The mesher now checks the angles between a tetrahedron's faces in physical space. This catches nearly flat elements that could pass the shape check in a mesh stretched along one direction and cause a flow solve to diverge.
+
+### MCAD
+
+#### Added
+
+* Set `basic = true` on a drawing dimension to put a box around its value. A basic dimension gives the theoretically exact value that locates a tolerance zone.
+
+#### Fixed
+
+* You can select edges in a section view to dimension them. **Smart dimension** on a single straight edge now shows its length on the sheet. An angular dimension draws its arc through the point you picked.
+* In perspective view, zooming in could make a click select a face behind the visible one. A click now selects the visible face.
+* Motion plots track the center of the box around a subassembly's parts. A hinged subassembly with its origin on the hinge axis could show zero speed as it swung.
+* **Auto-explode** now moves components whose connectors use axis-angle or Euler rotations.
+
+### ECAD
+
+#### Fixed
+
+* KiCad imports keep symbol pin names when each name is unique and doesn't match another pin's number. This fixes LEDs drawn backwards in the schematic. Connections still use pin numbers.
+
+### Licensing
+
+#### Changed
+
+* The [Free Use Grant](https://github.com/runmat-org/runmat/blob/v0.7.6/FREE-USE.md) now lists CAD models among the things you can build and share and includes them in the definition of a competing offering. It no longer has separate terms for simulation.
+
+### Documentation
+
+* The fluid and meshing guides describe k–ω SST turbulence, graded wall layers and a limit on face non-orthogonality. All three are marked as planned.
+
+## v0.7.5 - December 2026
+
+### Products and documentation
+
+#### Changed
+
+* Math and design now have their own product names, descriptions and pages: [RunMat](https://runmat.com) for math and code, and [CompileCAD](https://compilecad.com) for mechanical and electrical CAD and simulation. Both share one runtime: the same matrix and GPU math layer, the same parallel and distributed execution, and the same sign-in, so a model, a script and a study work together in one project. The documentation is organized by product to match.
+* RunMat Model Language (RML) is now called Engineering Model Language (EML) in the documentation and the product. The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
+* Every published crate now has a README and crates.io metadata, and crates.io publication resumes with this release.
 
 ### STEP import
 
@@ -18,6 +159,7 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * Picking a body selects that one body, not every body in the file.
 * Importing some STEP assemblies into a part no longer crashes the app. An imported body now keeps exactly the faces its file gives it; same-surface faces are no longer merged, so face numbers in such imports can change.
 * A part finds its STEP file whatever the extension's letter case (`.STEP`, `.stp`) and from another folder (`../geometry/part.STEP`).
+* Importing a STEP file into a part names the part after the file, capitals included: importing into `Housing.part` writes `part Housing`. Before, the part name was lower-cased and the new part failed its own name check.
 
 ### Simulation
 
@@ -32,15 +174,15 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 
 #### Added
 
-* `fluid_volume` turns the cavity that solids enclose into a solid body for a flow study. Cap each opening with a `surface.planar` or `surface.fill` body; the feature keeps the space inside the caps and outside the solids, names each cap's face as a port (`port_A`, `port_B`, …) and the rest as the wetted walls. A leak names the uncapped opening, several cavities ask for a seed point, and a cap that misses its opening or cuts through a solid says where. **Simulate › Fluid volume** writes the feature, an output for the fluid body and the port and wall regions, and reports the volume. See [Fluid volumes](https://runmat.com/docs/mcad/part/features#fluid-volumes).
+* **Preview:** `fluid_volume` turns the cavity that solids enclose into a solid body for a flow study. Cap each opening with a `surface.planar` or `surface.fill` body; the feature keeps the space inside the caps and outside the solids, names each cap's face as a port (`port_A`, `port_B`, …) and the rest as the wetted walls. A leak names the uncapped opening, several cavities ask for a seed point, and a cap that misses its opening or cuts through a solid says where. **Simulate › Fluid volume** writes the feature, an output for the fluid body and the port and wall regions, and reports the volume. See [Fluid volumes](https://compilecad.com/docs/mcad/part/features#fluid-volumes). Steady flow studies on large assemblies are not ready in this release; they land in a following 0.7.x release.
 
 #### Fixed
 
-* A part with one output exports its body under the output's name, or its `label`, as [Regions and publish](https://runmat.com/docs/mcad/part/regions-and-publish) describes. A study selects the body by that name. Before, the body took the part's name.
+* A part with one output exports its body under the output's name, or its `label`, as [Regions and publish](https://compilecad.com/docs/mcad/part/regions-and-publish) describes. A study selects the body by that name. Before, the body took the part's name.
 
 ### Documentation
 
-* A new guide, [Internal flow through a STEP assembly](https://runmat.com/docs/simulation/guides/internal-flow-from-step), sets up a steady coolant flow study from a STEP file: import, caps, the fluid volume, named ports and walls, and the coolant's properties written into your own `.module` with their source cited. Temperature-dependent property tables are planned.
+* A new guide, [Run a study on a STEP file](https://compilecad.com/docs/simulation/guides/run-a-study-on-a-step-file), takes a STEP file from import to results: import it into a part (**Edit as part** in the STEP viewer, the agent's `design_import`, or an `import` feature), name the faces the study loads and supports, write the materials into your own `.module` with their source cited, then mesh, pick the physics, run and read the results. Its worked example builds the fluid volume for an internal flow study (**Preview:** steady flow studies on large assemblies land in a following 0.7.x release). Temperature-dependent property tables are planned.
 * A face that a STEP file leaves unnamed is named in a RunMat part that imports the file; the geometry pages no longer send you to another CAD program to name it.
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.
 

@@ -116,7 +116,9 @@ pub fn execute_text_request_for_testing(
 pub use session::{
     admit_browser_solve, admit_worker_request, BrowserMemoryPlatform, BrowserResourceLimit,
     BrowserResourceTerm, FeaCheckEstimate, FeaExecutionPreflight, FeaGeometryExecutionHost,
-    FeaStudyGeometryPreviewProgram, FeaStudyPreparationError, PreparedSerialFeaExecutionError,
-    PreparedSerialFeaStudy, SerialFeaNumericalResult, BROWSER_RESOURCE_LIMIT_CODE,
-    RESOURCE_LIMIT_CODE, WASM32_ADDRESS_SPACE_BYTES,
+    FeaMemoryAssessment, FeaMemoryBudget, FeaMemoryHeadsUp, FeaMemoryRefusal, FeaMemoryTarget,
+    FeaStudyGeometryPreviewProgram, FeaStudyPreparationError, FeaSuggestedMesh,
+    PreparedSerialFeaExecutionError, PreparedSerialFeaStudy, SerialFeaNumericalResult,
+    BROWSER_RESOURCE_LIMIT_CODE, MEMORY_HEADS_UP_CODE, RESOURCE_LIMIT_CODE,
+    WASM32_ADDRESS_SPACE_BYTES,
 };

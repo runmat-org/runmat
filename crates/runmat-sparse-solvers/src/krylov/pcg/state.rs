@@ -467,6 +467,8 @@ impl<'a, T: Copy + PartialEq, A: Arithmetic<T>> RecurrenceState<'a, T, A> {
         copy(&mut *self.work.best, &*self.work.x, &mut *checkpoint).await?;
         self.best_certificate = Some(best_squared);
         let relres = measured_relative_norm::<T, C>(best_squared, rhs_squared, checkpoint).await?;
+        // The initial residual only seeds the observer; a solve ends no earlier than iteration 1.
+        let _ = checkpoint.observe_residual(0, relres);
         if relres <= self.tolerance {
             self.phase = Phase::Complete(PcgOutcome {
                 flag: 0,
@@ -771,6 +773,9 @@ impl<'a, T: Copy + PartialEq, A: Arithmetic<T>> RecurrenceState<'a, T, A> {
         let relres =
             measured_relative_norm::<T, C>(residual_squared, iteration.rhs_squared, checkpoint)
                 .await?;
+        // The observer sees every iteration, the converging one too; its request to end the
+        // solve is honoured only below, after convergence and the best iterate are settled.
+        let stalled = checkpoint.observe_residual(iteration.index + 1, relres);
         if !progressed {
             // x did not change. In particular, do not replay a successful
             // certificate of this already retained best iterate.
@@ -789,6 +794,12 @@ impl<'a, T: Copy + PartialEq, A: Arithmetic<T>> RecurrenceState<'a, T, A> {
             iteration.best_iteration = iteration.index + 1;
             copy(&mut *self.work.best, &*self.work.x, &mut *checkpoint).await?;
             self.best_certificate = None;
+        }
+        if stalled {
+            // The observer judged the solve stalled: return the best iterate as stagnation.
+            return self
+                .complete_best(3, iteration, iteration.index + 2, &mut *checkpoint)
+                .await;
         }
         if iteration.rho.is_zero() {
             return self

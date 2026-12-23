@@ -1,12 +1,16 @@
 [package]
 name = "runmat-runtime"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Core runtime for RunMat with builtins, BLAS/LAPACK integration, and execution APIs"
-homepage = "https://runmat.com"
+description = "RunMat's built-in function library and shared language semantics, with BLAS/LAPACK and plotting support"
+homepage = "https://runmat.com/math"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-runtime"
+keywords = ["matlab", "runtime", "linear-algebra", "scientific", "runmat"]
+categories = ["science", "mathematics"]
 build = "build.rs"
 links = "runmat_runtime_native"
 # Keep repository-only tests out of the source distribution.
@@ -15,6 +19,11 @@ exclude = [
     "/src/**/tests.rs",
     "/src/**/tests/**",
     "/src/**/*_tests.rs",
+    # `builtins::logical::tests` holds the isnan/isfinite/... builtins, not tests.
+    "!/src/builtins/logical/tests/**",
+    "/src/builtins/logical/tests/**/tests.rs",
+    "/src/builtins/logical/tests/**/tests/**",
+    "/src/builtins/logical/tests/**/*_tests.rs",
 ]
 
 [dependencies]
@@ -48,8 +57,8 @@ runmat-geometry-core = { workspace = true }
 runmat-geometry-io = { workspace = true }
 runmat-geometry-ops = { workspace = true }
 # RunMat MCAD parts and assemblies as geometry sources (geometry::design_source).
-runmat-cad = { path = "../runmat-cad", version = "=0.7.4" }
-runmat-cad-wasm = { path = "../runmat-cad/wasm", version = "=0.7.4", default-features = false }
+runmat-cad = { path = "../runmat-cad", version = "=0.7.8" }
+runmat-cad-wasm = { path = "../runmat-cad/wasm", version = "=0.7.8", default-features = false }
 runmat-language = { workspace = true }
 runmat-analysis-core = { workspace = true }
 runmat-canonical-codec = { workspace = true }
@@ -194,7 +203,9 @@ web-sys = { version = "0.3", features = ["Blob", "Url", "XmlHttpRequest", "XmlHt
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 tokio = { version = "1.36", default-features = false, features = ["macros", "rt"] }
 wgpu = { workspace = true }
-runmat-accelerate = { workspace = true, features = ["wgpu"] }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-accelerate = { path = "../runmat-accelerate", features = ["wgpu"] }
 
 [features]
 default = ["plot-core"]
@@ -268,7 +279,9 @@ wasm-bindgen-test = "0.3"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 axum = "0.7"
 tokio = { version = "1.36", features = ["macros", "rt-multi-thread"] }
-runmat-accelerate = { workspace = true, features = ["wgpu"] }
+# Path-only: this dev-dependency depends on this crate, so cargo drops it from the
+# published package (a versioned edge would form a packaging cycle).
+runmat-accelerate = { path = "../runmat-accelerate", features = ["wgpu"] }
 wgpu = { workspace = true }
 
 [dependencies.serde_json]

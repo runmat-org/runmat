@@ -86,6 +86,75 @@ fn fresh_workers_reuse_original_metric_and_changed_quality_invalidates_it() {
     load(&request);
     assert_eq!(count.load(Ordering::Relaxed), 2);
 }
+/// [`Store`] with a per-entry byte limit, so a sizing record above it travels in chunks.
+#[derive(Debug)]
+struct LimitedStore {
+    records: Store,
+    maximum_entry_bytes: u64,
+}
+impl MeshingSubtaskCacheStore for LimitedStore {
+    fn implementation_identity(&self) -> StableDigest {
+        self.records.implementation_identity()
+    }
+    fn maximum_entry_bytes(&self) -> u64 {
+        self.maximum_entry_bytes
+    }
+    fn read<'a>(
+        &self,
+        key: StableDigest,
+        control: &'a dyn GeometryEvaluationControl,
+    ) -> Result<Option<MeshingSubtaskCacheEntry<'a>>, MeshingSubtaskCacheError> {
+        self.records.read(key, control)
+    }
+    fn write(
+        &self,
+        key: StableDigest,
+        bytes: &[u8],
+        workspace: u64,
+        control: &dyn GeometryEvaluationControl,
+    ) -> Result<bool, MeshingSubtaskCacheError> {
+        if bytes.len() as u64 > self.maximum_entry_bytes {
+            return Ok(false);
+        }
+        self.records.write(key, bytes, workspace, control)
+    }
+}
+// witness: FEA-SHARED-RESOURCES-001/shared_immutable_inventories @
+//   shared_infrastructure/canonical_mixed_topology/numerical_kernel;
+//   boundary: A prepared sizing larger than one cache entry is retained in chunks behind its
+//   lookup key and a fresh worker restores it without preparing it again. Native filesystem
+//   persistence is not exercised.
+#[test]
+fn sizing_larger_than_one_entry_is_retained_in_chunks_and_restored() {
+    let geometry = geometry();
+    let request = crate::serial_tests::request();
+    let control = Control::default();
+    let direct = Arc::new(Store::default());
+    let count = Arc::new(AtomicUsize::new(0));
+    let provider = PreparedMetricProvider::new(CountingProvider(Arc::clone(&count)))
+        .with_subtask_cache(direct.clone());
+    let evaluator = provider.evaluator(&geometry, &control).unwrap();
+    let expected = provider
+        .geometry_metric(&geometry, evaluator.as_ref(), &control, &request)
+        .unwrap();
+    let record_bytes = direct.0.lock().unwrap().values().next().unwrap().0.len() as u64;
+    let store = Arc::new(LimitedStore {
+        records: Store::default(),
+        maximum_entry_bytes: record_bytes / 3 + 1,
+    });
+    let load = || {
+        PreparedMetricProvider::new(CountingProvider(Arc::clone(&count)))
+            .with_subtask_cache(store.clone())
+            .geometry_metric(&geometry, evaluator.as_ref(), &control, &request)
+            .unwrap()
+    };
+    assert_eq!(*load(), *expected);
+    assert_eq!(count.load(Ordering::Relaxed), 2);
+    // A lookup pointer, a manifest and at least three chunks.
+    assert!(store.records.0.lock().unwrap().len() >= 5);
+    assert_eq!(*load(), *expected);
+    assert_eq!(count.load(Ordering::Relaxed), 2);
+}
 // witness: FEA-SHARED-RESOURCES-001/governed_path_equivalence @
 //   shared_infrastructure/canonical_mixed_topology/numerical_kernel;
 //   boundary: Cold sizing rejects understated decoded inventory and a foreign embedded identity.

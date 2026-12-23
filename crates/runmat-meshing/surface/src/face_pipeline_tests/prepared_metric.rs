@@ -43,6 +43,7 @@ fn one_partition_reuses_one_prepared_producer_field_across_geometry_and_acceptan
     )
     .unwrap();
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

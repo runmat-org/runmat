@@ -30,20 +30,16 @@ async fn plan_checked_fea(
     let preflight = source.fea_execution_preflight()?;
     let estimate = preflight.estimate;
     let serial_memory = estimate.and_then(|estimate| estimate.memory_bytes);
-    // A study whose estimate cannot fit the memory this machine admits a run is refused here,
-    // with its numbers, instead of after meshing. Unknown capacity refuses nothing.
-    let limit = estimate.and_then(|estimate| {
-        let machine = crate::machine_capacity::memory_bytes().ok()?;
-        estimate.native_limit(machine)
-    });
-    let refusal = limit.as_ref().map(|limit| {
-        format!(
-            "The estimated solve requires {} bytes of memory, maximum {} bytes. {}",
-            limit.required_bytes.unwrap_or(limit.maximum_bytes),
-            limit.maximum_bytes,
-            limit.next_action
-        )
-    });
+    // The same three tiers as Run's pre-mesh check: a study above this machine's memory budget
+    // is refused here with its numbers and a coarser mesh, instead of after meshing; one above
+    // the memory free now is ready with a heads-up. Unknown capacity refuses nothing.
+    let assessment = match crate::machine_capacity::run_memory_budget() {
+        Some(budget) => source.fea_memory_assessment(&budget)?,
+        None => runmat_core::FeaMemoryAssessment::Fits,
+    };
+    let refusal = assessment.refusal().map(|refusal| refusal.message());
+    let limit = assessment.refusal().map(|refusal| refusal.limit.clone());
+    let memory_notice = assessment.heads_up().map(|heads_up| heads_up.notice());
     // The operations the run charges, on the path this machine's memory selects. Hosts compare
     // the total with the allowance left and refuse before Run; admission refuses it too.
     let operations = estimate
@@ -89,6 +85,7 @@ async fn plan_checked_fea(
                 estimated_node_count: estimate.map(|estimate| estimate.node_count),
                 resource_limit: limit.clone(),
                 estimated_operations: operations.clone(),
+                memory_notice: memory_notice.clone(),
             },
             AnalysisExecutionCandidate {
                 mode: AnalysisExecutionMode::MultiCore,
@@ -108,6 +105,7 @@ async fn plan_checked_fea(
                 estimated_node_count: estimate.map(|estimate| estimate.node_count),
                 resource_limit: limit,
                 estimated_operations: operations,
+                memory_notice,
             },
         ],
     })

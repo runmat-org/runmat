@@ -156,10 +156,11 @@ impl FilesystemAccess<'_> {
         Ok(records)
     }
 
+    /// Returns the study publications left unread because another version of RunMat wrote them.
     pub(in crate::analysis::storage) fn visit_persisted_runs(
         &self,
         mut visit: impl FnMut(PersistedAnalysisArtifact) -> Result<(), AnalysisPublicationError>,
-    ) -> Result<(), AnalysisPublicationError> {
+    ) -> Result<std::collections::BTreeSet<Digest>, AnalysisPublicationError> {
         discovery::visit_supported_artifacts_admitted(
             self,
             |bytes| self.reserve_resident(self.admit_json_metadata(bytes)?),

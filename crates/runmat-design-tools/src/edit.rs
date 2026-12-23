@@ -177,6 +177,9 @@ pub struct ChangeDiff {
     /// Circuits: the schematic-to-board (ECO) rows the board would take after the change.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub eco_rows: Vec<Value>,
+    /// Input for design.propose_edit after keeping this change. Review the selection first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eco_apply_input: Option<Value>,
 }
 
 /// A project tool call (the server adds `projectId` and `baseRevision`).
@@ -494,9 +497,38 @@ fn assembly_diff(before: &Files, after: &Files, path: &str) -> ChangeDiff {
     out
 }
 
-fn circuit_rows(path: &str, files: &Files) -> Vec<Value> {
+/// Keep warnings but exclude failed changes and anything that needs them.
+pub(crate) fn eco_apply_input(path: &str, eco: &runmat_circuit::index::EcoIndex) -> Option<Value> {
+    let rows = || eco.groups.iter().flat_map(|g| &g.rows);
+    let mut selected: BTreeSet<_> = rows()
+        .filter(|r| r.status != "error")
+        .map(|r| r.id.as_str())
+        .collect();
+    loop {
+        let before = selected.len();
+        for row in rows() {
+            if row
+                .requires
+                .iter()
+                .any(|id| !selected.contains(id.as_str()))
+            {
+                selected.remove(row.id.as_str());
+            }
+        }
+        if selected.len() == before {
+            break;
+        }
+    }
+    (!selected.is_empty()).then(|| {
+        json!({
+            "path": path, "command": "schematic.update-board", "selection": selected
+        })
+    })
+}
+
+fn circuit_diff(path: &str, files: &Files) -> ChangeDiff {
     let Some(text) = files.get(path) else {
-        return Vec::new();
+        return ChangeDiff::default();
     };
     let out = runmat_circuit::runtime::compile(
         path,
@@ -504,16 +536,20 @@ fn circuit_rows(path: &str, files: &Files) -> Vec<Value> {
         files,
         &crate::circuit_values::circuit_options(path, text, files),
     );
-    out.index
-        .map(|i| {
-            i.eco
-                .groups
-                .iter()
-                .flat_map(|g| g.rows.iter())
-                .filter_map(|r| serde_json::to_value(r).ok())
-                .collect()
-        })
-        .unwrap_or_default()
+    let Some(index) = out.index else {
+        return ChangeDiff::default();
+    };
+    ChangeDiff {
+        eco_apply_input: eco_apply_input(path, &index.eco),
+        eco_rows: index
+            .eco
+            .groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .filter_map(|r| serde_json::to_value(r).ok())
+            .collect(),
+        ..ChangeDiff::default()
+    }
 }
 
 /// Diagnostics of every changed design file with `after` applied.
@@ -605,10 +641,7 @@ pub fn stage(
             _ => ChangeDiff::default(),
         },
         Some(DesignKind::Assembly) => assembly_diff(files, &after, primary),
-        Some(DesignKind::Circuit | DesignKind::Layout) => ChangeDiff {
-            eco_rows: circuit_rows(primary, &after),
-            ..ChangeDiff::default()
-        },
+        Some(DesignKind::Circuit | DesignKind::Layout) => circuit_diff(primary, &after),
         _ => ChangeDiff::default(),
     };
     let diagnostics = diagnostics_after(&staged, &after);

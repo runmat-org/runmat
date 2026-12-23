@@ -418,6 +418,11 @@ pub(super) fn relocation_identity_is_valid(relocation: &DelaunayVolumeSliverRelo
     relocation::relocation_identity_is_valid(relocation)
 }
 
+/// Identity of a node relocated from `source`; every relocation, by any repair, derives it here.
+pub(super) fn relocation_replacement_identity(source: StableDigest) -> StableDigest {
+    relocation::replacement_identity(source)
+}
+
 pub(super) fn error(
     kind: DelaunayVolumeSliverErrorKind,
     reason: impl Into<String>,

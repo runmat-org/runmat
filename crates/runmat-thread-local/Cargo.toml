@@ -1,11 +1,15 @@
 [package]
 name = "runmat-thread-local"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
-description = "Cross-platform thread-local storage helpers for RunMat (native and wasm)"
+description = "thread_local! replacement macro that also builds for single-threaded WebAssembly, used across RunMat"
 license-file = "../../LICENSE.md"
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-thread-local"
+keywords = ["thread-local", "tls", "wasm", "runmat"]
+categories = ["wasm", "rust-patterns"]
 
 [lib]
 path = "lib.rs"

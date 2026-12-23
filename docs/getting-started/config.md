@@ -469,6 +469,20 @@ Set `RUNMAT_FEA_PROGRESS=json` to follow a local `runmat run` of a `.fea` study.
 | `solve` | `iterations` | iterative solver iterations; `metadata.residual` holds the relative residual |
 | `solve` | `factorization` | `0` of `1` when a direct factorization starts, `1` of `1` when it finishes |
 
+Solver events also carry `event.solver`, the state of the running linear solve:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `method` | string | `pcg` or `sparse_cholesky` |
+| `preconditioner` | string | `amg`, `jacobi`, `block_jacobi`, `ilu0` or `none` |
+| `equations` | integer | unknowns in the solved system |
+| `iteration` | integer | iterations completed (`0` for a factorization) |
+| `relativeResidual` | number, optional | relative residual of the latest iteration |
+| `targetRelativeResidual` | number, optional | relative residual the solve must reach |
+| `reductionPerHundredIterations` | number, optional | average factor by which the best residual fell per 100 iterations over the last convergence window; below 1 while the solve converges |
+| `step`, `steps` | integer, optional | the study step this solve belongs to, and the number of steps |
+| `elapsedMs` | integer | milliseconds since this solve started |
+
 Element assembly and the solver run in a worker process after the run's `solve` phase starts, so `model_assembly` counts can arrive while `solve` is the open phase. Counts arrive at most about ten times per second per quantity. When a phase reports no new count for 2 seconds, the run sends a heartbeat: the last count again, with `metadata.heartbeat` set to `true` and `metadata.elapsedMs` set to the time since that phase began reporting (for counts from the solver worker, since its first count of that phase).
 
 ## Full Reference Example

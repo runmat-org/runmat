@@ -41,6 +41,42 @@ struct PrintedRunSummary {
     summary: LocalRunSummary,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     modes: Vec<StepModes>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    load_balance: Vec<StepLoadBalance>,
+}
+
+/// The applied loads, support reactions and their balance one static structural step published.
+#[derive(Serialize)]
+pub(super) struct StepLoadBalance {
+    step: String,
+    run_id: String,
+    #[serde(flatten)]
+    balance: runmat_analysis_fea::contracts::StructuralLoadBalance,
+}
+
+/// The load balance of every published static structural step, read from each step's stored
+/// results.
+pub(super) fn published_load_balances(
+    publication: &AnalysisStudyRunData,
+) -> Result<Vec<StepLoadBalance>> {
+    let mut balances = Vec::new();
+    for step in &publication.steps {
+        let results = runmat_runtime::analysis::analysis_results_by_run_id_op(
+            &step.run_id,
+            runmat_runtime::analysis::AnalysisResultsQuery::metadata_only(),
+            runmat_runtime::operations::OperationContext::new(None, None),
+        )
+        .map_err(|error| anyhow::anyhow!("{}: {}", error.error_code, error.message))?
+        .data;
+        if let Some(balance) = results.summary.structural_load_balance {
+            balances.push(StepLoadBalance {
+                step: step.procedure_step.step_id.as_str().to_string(),
+                run_id: step.run_id.clone(),
+                balance,
+            });
+        }
+    }
+    Ok(balances)
 }
 
 /// The natural frequencies one modal step published (its `modal.frequency_hz` list).
@@ -214,6 +250,7 @@ fn print_summary(
     study_id: &str,
     mut summary: LocalRunSummary,
     modes: Vec<StepModes>,
+    load_balance: Vec<StepLoadBalance>,
     json: bool,
 ) -> Result<()> {
     summary.definition_run_ids = definition_run_ids(&summary.step_run_ids);
@@ -226,7 +263,11 @@ fn print_summary(
     if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&PrintedRunSummary { summary, modes })?
+            serde_json::to_string_pretty(&PrintedRunSummary {
+                summary,
+                modes,
+                load_balance,
+            })?
         );
         return Ok(());
     }
@@ -278,6 +319,9 @@ fn print_summary(
             balance.prescribed_heat_leaving_w
         );
     }
+    for step in &load_balance {
+        print_load_balance(&styles, step);
+    }
     for step in &modes {
         println!(
             "  {} {}",
@@ -302,6 +346,47 @@ fn print_summary(
         }
     }
     Ok(())
+}
+
+fn print_load_balance(styles: &presentation::StreamStyles, step: &StepLoadBalance) {
+    let vector =
+        |value: [f64; 3]| format!("[{:.6e}, {:.6e}, {:.6e}] N", value[0], value[1], value[2]);
+    for load in &step.balance.loads {
+        let area = load
+            .loaded_area_m2
+            .map(|area| format!(", area {area:.6e} m^2"))
+            .unwrap_or_default();
+        println!(
+            "  {} {} on `{}`: net {}, magnitude {:.6e} N{area}, {} faces, {} nodes",
+            styles.label(format!("load {} ({}):", load.load_id, step.step)),
+            load.kind,
+            load.region_id.as_deref().unwrap_or("-"),
+            vector(load.net_force_n),
+            load.integrated_magnitude_n,
+            load.face_count,
+            load.node_count
+        );
+    }
+    for support in &step.balance.supports {
+        println!(
+            "  {} reaction {}, {} faces, {} nodes",
+            styles.label(format!(
+                "support {} ({}):",
+                support.constraint_id, step.step
+            )),
+            vector(support.reaction_force_n),
+            support.face_count,
+            support.node_count
+        );
+    }
+    println!(
+        "  {} applied {}, reactions {}, residual {} (relative {:.3e})",
+        styles.label(format!("load balance ({}):", step.step)),
+        vector(step.balance.applied_force_n),
+        vector(step.balance.reaction_force_n),
+        vector(step.balance.residual_force_n),
+        step.balance.relative_residual
+    );
 }
 
 pub(crate) fn print_fea_sweep_result(

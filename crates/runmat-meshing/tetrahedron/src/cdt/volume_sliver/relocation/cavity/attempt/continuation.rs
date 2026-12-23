@@ -23,14 +23,24 @@ pub(in crate::cdt::volume_sliver::relocation::cavity) fn search<'ctx>(
         let Some(source) = trial.quality().worst(objective).cloned() else {
             continue;
         };
-        let connected = crate::cdt::volume_sliver::reconnection::working::connectivity_candidates(
-            &mut trial,
-            &source,
-            cancellation,
-            work,
-            policy,
-            &seed.mutations,
-        )?;
+        // The block cluster is optimized on another worker while the connectivity search runs;
+        // that search leaves the trial unchanged, and the block candidate reuses the result only
+        // when it reads the same cluster.
+        let cluster = crate::cdt::volume_sliver::relocation::block::cluster(&trial, &source);
+        let (optimized, connected) = runmat_cpu_execution::overlap(
+            || cluster.map(|cluster| cluster.optimize(cancellation)),
+            || {
+                crate::cdt::volume_sliver::reconnection::working::connectivity_candidates(
+                    &mut trial,
+                    &source,
+                    cancellation,
+                    work,
+                    policy,
+                    &seed.mutations,
+                )
+            },
+        );
+        let connected = connected?;
         if let Some(candidate) = connected.candidate {
             WorkingSeed::retain_better(&mut best, candidate, policy);
         }
@@ -41,6 +51,7 @@ pub(in crate::cdt::volume_sliver::relocation::cavity) fn search<'ctx>(
             work,
             policy,
             &seed.mutations,
+            optimized,
         )? {
             WorkingSeed::retain_better(&mut best, candidate, policy);
         }

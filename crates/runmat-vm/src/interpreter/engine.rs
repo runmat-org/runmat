@@ -116,22 +116,57 @@ pub fn debug_stack_enabled() -> bool {
 pub fn check_cancelled(
     runtime: &runmat_runtime::context::RuntimeContext,
 ) -> Result<(), RuntimeError> {
-    if runmat_runtime::interrupt::stop_reason()
-        == Some(runmat_execution::CancellationReason::Deadline)
-    {
-        return Err(control_cancellation_error(
-            "ExecutionDeadline",
-            "Execution deadline elapsed",
-        ));
-    }
     if runmat_runtime::interrupt::is_cancelled() || runtime.is_cancelled() {
-        return Err(cancellation_error());
+        return Err(cancellation_error_for(
+            runmat_runtime::interrupt::stop_reason().or_else(|| runtime.stop_reason()),
+        ));
     }
     Ok(())
 }
 
+/// The error for an execution stopped with no reason at hand (a debugger quit), which only a
+/// person stopping the run produces.
 pub(super) fn cancellation_error() -> RuntimeError {
-    control_cancellation_error("ExecutionCancelled", "Execution cancelled by user")
+    cancellation_error_for(Some(runmat_execution::CancellationReason::User))
+}
+
+/// The error for an execution stopped for `reason`, naming who stopped it. Only a person's Stop
+/// reports "cancelled by user": a time limit reports `ExecutionDeadline`, and an app shutdown,
+/// resource limit, enclosing run or failed dependency each say so, so a solver failure, a limit
+/// and a manual stop can be told apart. An unknown reason does not claim a user stopped the run.
+pub(super) fn cancellation_error_for(
+    reason: Option<runmat_execution::CancellationReason>,
+) -> RuntimeError {
+    use runmat_execution::CancellationReason;
+    match reason {
+        Some(CancellationReason::User) => {
+            control_cancellation_error("ExecutionCancelled", "Execution cancelled by user")
+        }
+        Some(CancellationReason::Deadline) => control_cancellation_error(
+            "ExecutionDeadline",
+            "Execution stopped: its time limit elapsed",
+        ),
+        Some(CancellationReason::Shutdown) => control_cancellation_error(
+            "ExecutionCancelled",
+            "Execution stopped: the runtime shut down or restarted",
+        ),
+        Some(CancellationReason::Quota) => control_cancellation_error(
+            "ExecutionCancelled",
+            "Execution stopped: a resource limit was reached",
+        ),
+        Some(CancellationReason::ParentScope) => control_cancellation_error(
+            "ExecutionCancelled",
+            "Execution stopped: the run that started it ended",
+        ),
+        Some(CancellationReason::DependencyFailed) => control_cancellation_error(
+            "ExecutionCancelled",
+            "Execution stopped: work it depends on failed",
+        ),
+        None => control_cancellation_error(
+            "ExecutionCancelled",
+            "Execution stopped: the stop request carried no reason",
+        ),
+    }
 }
 
 fn control_cancellation_error(identifier: &str, message: &str) -> RuntimeError {

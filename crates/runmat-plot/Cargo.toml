@@ -1,12 +1,16 @@
 [package]
 name = "runmat-plot"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "GPU-accelerated and static plotting for RunMat with WGPU and Plotters"
-homepage = "https://runmat.com"
+description = "GPU plotting for RunMat with wgpu: interactive windows, browser canvases and image export"
+homepage = "https://runmat.com/math/plotting"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-plot"
+keywords = ["plotting", "wgpu", "gpu", "matlab", "runmat"]
+categories = ["visualization", "rendering", "science"]
 
 [dependencies]
 runmat-value = { workspace = true }

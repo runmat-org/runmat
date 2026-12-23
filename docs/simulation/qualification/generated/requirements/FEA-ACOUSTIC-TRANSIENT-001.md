@@ -22,7 +22,7 @@ Evidence kind: PublicationIntegrity. Criterion: An `acoustic transient` run publ
 | acoustic_transient | tet4 | numerical_kernel | OPEN |  |
 | acoustic_transient | tet4 | public_study | OPEN |  |
 | acoustic_transient | tet10 | numerical_kernel | OPEN |  |
-| acoustic_transient | tet10 | public_study | PARTIAL | `runmat[test:typed_fea_geometry_cli]::acoustic::response::pressure_transient_publishes_its_complete_time_history` (crates/runmat-cli/tests/typed_fea_geometry_cli/acoustic/response.rs:120) - A quadratic-mesh pulse study run through the CLI publishes 21 native pressure snapshots and the complete authored history on a 21-point time axis ending at 2 ms... |
+| acoustic_transient | tet10 | public_study | PARTIAL | `runmat[test:typed_fea_geometry_cli]::acoustic::response::pressure_transient_publishes_its_complete_time_history` (crates/runmat-cli/tests/typed_fea_geometry_cli/acoustic/response.rs:121) - A quadratic-mesh pulse study run through the CLI publishes 21 native pressure snapshots and the complete authored history on a 21-point time axis ending at 2 ms... |
 
 ## energy_balance
 

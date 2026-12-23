@@ -13,6 +13,37 @@ pub(crate) fn memory_bytes() -> io::Result<u64> {
     runmat_cpu_execution::machine_memory::admissible_memory_bytes()
 }
 
+/// The pre-mesh budget of a local run, with how it was derived and the memory free now. `None`
+/// when the machine's memory cannot be read; unknown capacity refuses nothing.
+pub(crate) fn run_memory_budget() -> Option<runmat_core::FeaMemoryBudget> {
+    let memory = runmat_cpu_execution::machine_memory::MachineMemory::read().ok()?;
+    let coordinator = process_footprint().ok()?;
+    Some(memory_budget(&memory, coordinator))
+}
+
+/// The memory a run's analysis worker is admitted on a machine reading `memory` while this app
+/// holds `coordinator_bytes`: the machine's admitted share of its installed memory less what
+/// this app holds and the worker process's own baseline, as [`worker_memory_bytes`] gives
+/// execution. Execution admits the exact plan against the same quantity after meshing. Nothing
+/// left for a worker is a zero budget, which refuses every estimated study. The memory free now
+/// sets the heads-up tier.
+pub(crate) fn memory_budget(
+    memory: &runmat_cpu_execution::machine_memory::MachineMemory,
+    coordinator_bytes: u64,
+) -> runmat_core::FeaMemoryBudget {
+    use runmat_cpu_execution::machine_memory::gigabytes;
+    runmat_core::FeaMemoryBudget::this_computer(
+        worker_budget(memory.admitted_bytes, coordinator_bytes).unwrap_or(0),
+        format!(
+            "{}, less the {} this app holds and the {} an analysis worker process needs",
+            memory.basis(),
+            gigabytes(coordinator_bytes),
+            gigabytes(WORKER_PROCESS_BASELINE_BYTES)
+        ),
+        memory.available_bytes,
+    )
+}
+
 /// Physical memory an analysis worker process holds before its first numerical store: the
 /// executable's written data, the runtime, allocator metadata and thread stacks. Resource plans
 /// charge numerical stores, which the worker's footprint holds on top of this. Measured
@@ -195,6 +226,33 @@ mod tests {
         let pool = memory_bytes().unwrap();
         assert!(worker_memory_bytes(pool).unwrap() < pool);
     }
+    #[test]
+    fn the_run_budget_comes_from_the_injected_installed_memory() {
+        use runmat_cpu_execution::machine_memory::MachineMemory;
+        // The 7.6 GB laptop with 1.14 GB free: the budget is 3/4 of its installed memory less
+        // this app's 400 MB and the worker baseline, about 5 GB; free memory sets the heads-up.
+        let laptop = MachineMemory::from_reading(Some(7_600_000_000), 1_138_061_312).unwrap();
+        let budget = memory_budget(&laptop, 400_000_000);
+        assert_eq!(budget.target, runmat_core::FeaMemoryTarget::ThisComputer);
+        assert_eq!(
+            budget.admitted_bytes,
+            5_700_000_000 - 400_000_000 - WORKER_PROCESS_BASELINE_BYTES
+        );
+        assert_eq!(
+            budget.admitted_bytes,
+            worker_budget(laptop.admitted_bytes, 400_000_000).unwrap()
+        );
+        assert_eq!(budget.free_bytes, Some(1_138_061_312));
+        assert_eq!(
+            budget.basis,
+            "3/4 of the 7.60 GB of physical memory installed, less the 0.40 GB this app holds \
+             and the 0.20 GB an analysis worker process needs"
+        );
+        // An app that holds the whole share leaves the worker nothing: every estimate is refused.
+        assert_eq!(memory_budget(&laptop, 5_600_000_000).admitted_bytes, 0);
+        assert!(run_memory_budget().is_some_and(|budget| budget.admitted_bytes > 0));
+    }
+
     #[test]
     fn automatic_and_explicit_study_allocations_share_machine_capacity() {
         assert_eq!(allocate(16, 1, None).unwrap(), 16);

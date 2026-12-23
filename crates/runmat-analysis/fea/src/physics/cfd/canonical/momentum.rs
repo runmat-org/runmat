@@ -13,12 +13,11 @@ pub(super) struct Momentum {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum MomentumMode {
-    /// Original unrelaxed equations; physical outlet backflow is unsupported.
+    /// Original unrelaxed equations.
     Original,
-    /// Bounded SIMPLE trial only, never a publishable physical boundary state.
+    /// Relaxed operator of a SIMPLE trial, never a publishable state.
     SolverTrial,
-    /// Unrelaxed operator of the coupled solve's Picard step; trial outlet backflow is
-    /// tolerated as in a SIMPLE trial and never published.
+    /// Unrelaxed operator of the coupled solve's Picard step.
     Coupled,
 }
 
@@ -41,6 +40,20 @@ pub(super) fn assemble_with_time(
     mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
 ) -> Result<Momentum, Error> {
+    assemble_with_factors(p, u, pressure_fluctuation, q, mode, time, None)
+}
+
+/// [`assemble_with_time`] with the convection limiter factors given (`Some`) instead of
+/// evaluated at `u` ([`super::limiter`]).
+pub(super) fn assemble_with_factors(
+    p: &CanonicalFluidProblem<'_>,
+    u: &[V],
+    pressure_fluctuation: &[f64],
+    q: &[f64],
+    mode: MomentumMode,
+    time: Option<super::transient::TimeDerivative<'_>>,
+    convection_factors: Option<&[V]>,
+) -> Result<Momentum, Error> {
     let mut a = Some(linear::assembler(p, "incompressible-newtonian-momentum")?);
     let (rhs, diagonal) = parts(
         p,
@@ -50,6 +63,7 @@ pub(super) fn assemble_with_time(
         mode,
         time,
         None,
+        convection_factors,
         &mut a,
     )?;
     let matrix = a
@@ -67,7 +81,8 @@ pub(super) fn assemble_with_time(
 /// coefficients (flux q, viscosity) as the assembled operator and without building it: the explicit
 /// corrections (non-orthogonal diffusion, higher-order advection, symmetry traction) evaluated
 /// at a trial velocity. Viscosity comes from `viscosity_gradients` (the frozen iterate), so a
-/// shear-rate dependent law stays Picard-lagged and the map stays linear in `u`.
+/// shear-rate dependent law stays Picard-lagged and the map stays linear in `u`; the
+/// convection limiter factors `convection_factors` are held for the same reason.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn rhs_with_time(
     p: &CanonicalFluidProblem<'_>,
@@ -76,6 +91,7 @@ pub(super) fn rhs_with_time(
     mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
     viscosity_gradients: &[[V; 3]],
+    convection_factors: &[V],
 ) -> Result<Vec<V>, Error> {
     Ok(parts(
         p,
@@ -85,6 +101,7 @@ pub(super) fn rhs_with_time(
         mode,
         time,
         Some(viscosity_gradients),
+        Some(convection_factors),
         &mut None,
     )?
     .0)
@@ -99,9 +116,11 @@ fn parts(
     mode: MomentumMode,
     time: Option<super::transient::TimeDerivative<'_>>,
     viscosity_gradients: Option<&[[V; 3]]>,
+    convection_factors: Option<&[V]>,
     a: &mut Option<crate::algebra::RealSparseAssembler>,
 ) -> Result<(Vec<V>, Vec<f64>), Error> {
     let n = u.len();
+    let assembling = a.is_some();
     let mut entry = |i: usize, j: usize, v: f64| {
         if let Some(a) = a.as_mut() {
             a.add(i, j, v);
@@ -109,6 +128,15 @@ fn parts(
     };
     let gu = velocity_gradients(p, u)?;
     let vgu = viscosity_gradients.unwrap_or(&gu);
+    // Convection extrapolates the limited reconstruction ([`super::limiter`]).
+    let live;
+    let (gc, factors) = match convection_factors {
+        Some(factors) => (super::limiter::scaled(&gu, factors), factors),
+        None => {
+            live = super::limiter::convection(p, u, &gu)?;
+            (live.gradients, live.factors.as_slice())
+        }
+    };
     // Without a pressure the right-hand side omits the pressure force (the coupled step adds
     // its own at the trial pressure).
     let pf = match pressure_fluctuation {
@@ -139,22 +167,11 @@ fn parts(
         // Convection carries the flux relative to a moving mesh; continuity keeps q itself.
         let transported = q[i] - time.map_or(0.0, |t| t.mesh_flux(i));
         let mass_flux = p.density * transported;
-        let provisional_backflow =
+        // Inflow through a pressure outlet carries the outlet's inflow velocity
+        // (`boundary::outlet`): an explicit advected value and no implicit term.
+        let backflow =
             matches!(p.boundaries[i], FaceBoundary::PressureOutlet { .. }) && transported < 0.0;
-        let correction = if provisional_backflow {
-            if mode == MomentumMode::Original {
-                return Err(Error::Unsupported("pressure outlet backflow"));
-            }
-            // No clipped q or fabricated inlet value. The actual owner unknown
-            // and its zero-normal-gradient outlet trace supply a fully explicit
-            // signed trial transport. Original recovery never admits this branch.
-            sub(
-                correction,
-                scale(face_velocity_trace(p, i, f.owner, u, &gu), mass_flux),
-            )
-        } else {
-            sub(correction, advection_remainder(p, i, u, transported, &gu)?)
-        };
+        let correction = sub(correction, advection_remainder(p, i, u, transported, &gc)?);
         if let Some(other) = f.neighbor {
             let owner = diffusion + mass_flux.max(0.0);
             let neighbor = diffusion + (-mass_flux).max(0.0);
@@ -179,7 +196,10 @@ fn parts(
                 }
                 FaceBoundary::PressureOutlet { .. } => {
                     // Homogeneous normal velocity gradient; τ still includes transpose-gradient.
-                    if !provisional_backflow {
+                    if backflow {
+                        let inflow = super::boundary::outlet::inflow_velocity(p, i, transported);
+                        rhs[f.owner] = add(rhs[f.owner], scale(inflow, -mass_flux));
+                    } else {
                         entry(f.owner, f.owner, mass_flux);
                         diagonal[f.owner] += mass_flux;
                     }
@@ -212,10 +232,30 @@ fn parts(
         }
     }
     if mode == MomentumMode::SolverTrial {
+        // The predictor takes the M-matrix part of the linear-upwind correction implicitly
+        // ([`super::convection_split`]) and returns the same part of the current iterate to the
+        // right-hand side, so its fixed point is the deferred equations. `diagonal` stays the
+        // SIMPLE coefficient that recovery's flux law reads.
+        let mut implicit_diagonal = vec![0.0; n];
+        if assembling {
+            let transported = (0..p.topology.faces.len())
+                .map(|i| q[i] - time.map_or(0.0, |t| t.mesh_flux(i)))
+                .collect::<Vec<_>>();
+            for (r, m, value) in super::convection_split::implicit_entries(p, &transported, factors)
+            {
+                entry(r, m, value);
+                rhs[r] = add(rhs[r], scale(u[m], value));
+                if r == m {
+                    implicit_diagonal[r] += value;
+                }
+            }
+        }
+        let inverse = 1.0 / p.policy.momentum_relaxation - 1.0;
         for c in 0..n {
-            let extra = diagonal[c] * (1.0 / p.policy.momentum_relaxation - 1.0);
-            entry(c, c, extra);
-            rhs[c] = add(rhs[c], scale(u[c], extra));
+            let extra = diagonal[c] * inverse;
+            let implicit_extra = implicit_diagonal[c] * inverse;
+            entry(c, c, extra + implicit_extra);
+            rhs[c] = add(rhs[c], scale(u[c], extra + implicit_extra));
             diagonal[c] += extra;
         }
     }

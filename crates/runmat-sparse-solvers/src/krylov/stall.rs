@@ -1,0 +1,312 @@
+//! Convergence watch for long Krylov solves.
+//!
+//! A [`StallMonitor`] sees the relative residual of every iteration and ends a solve that has
+//! stopped approaching its tolerance, with a [`StallReport`] that says why:
+//!
+//! - **Stagnation.** Iterations are grouped into windows of [`StallWindow::window`]. When the
+//!   best relative residual of a whole window is no lower than [`StallWindow::stagnation_ratio`]
+//!   times the best residual before that window, the solve has stagnated.
+//! - **Tolerance out of reach.** From the second window on, the monitor projects the iterations
+//!   still needed from the reduction of the last window, `q = (best_window / best_before)^(1/W)`
+//!   per iteration. When the projection passes the iteration limit (or the lower
+//!   [`StallWindow::projection_limit`]), the tolerance cannot be reached within it and the solve
+//!   ends at once instead of running to the limit.
+//! - **Divergence.** A relative residual that is not finite, or that exceeds
+//!   [`StallWindow::divergence_ratio`] times the best residual reached, ends the solve.
+//!
+//! The monitor also measures the convergence rate, as the average factor by which the best
+//! residual falls per 100 iterations over the last completed window.
+//!
+//! The thresholds scale with the problem size: see [`StallWindow::for_dimension`]. Solvers keep
+//! MATLAB semantics unless a caller sets [`super::KrylovOptions::stall`].
+
+/// When a Krylov solve counts as stalled. See the module documentation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StallWindow {
+    /// Iterations per window, at least 1.
+    pub window: usize,
+    /// A window whose best relative residual is above this fraction of the best residual
+    /// before it made no progress. `0.99` asks for at least a 1% reduction per window.
+    pub stagnation_ratio: f64,
+    /// A relative residual above this multiple of the best one reached is divergence.
+    pub divergence_ratio: f64,
+    /// End the solve when the projected iteration count passes the iteration limit.
+    pub project_limit: bool,
+    /// A lower limit for that projection than the solve's iteration limit, such as the
+    /// iterations that cost as much as a direct factorization of the same system.
+    pub projection_limit: Option<usize>,
+}
+
+impl StallWindow {
+    /// Smallest window, in iterations.
+    pub const MINIMUM_WINDOW: usize = 100;
+    /// Largest window, in iterations.
+    pub const MAXIMUM_WINDOW: usize = 2000;
+    /// Window iterations per `n^{1/3}`.
+    pub const WINDOW_PER_CUBE_ROOT: f64 = 10.0;
+    /// Default [`Self::stagnation_ratio`]: less than a 1% reduction over a window.
+    pub const STAGNATION_RATIO: f64 = 0.99;
+    /// Default [`Self::divergence_ratio`].
+    pub const DIVERGENCE_RATIO: f64 = 1.0e6;
+
+    /// The window for a system of `n` unknowns from a 3D discretization:
+    /// `W = clamp(10 · ⌈n^{1/3}⌉, 100, 2000)` iterations.
+    ///
+    /// For a 3D elliptic operator the condition number of a pointwise-preconditioned system grows
+    /// like `h⁻² ~ n^{2/3}`, so conjugate gradients need about `√κ ~ n^{1/3}` iterations for each
+    /// constant-factor reduction of the residual. A window of ten such periods with less than a
+    /// 1% reduction therefore means the solve has stopped making progress, not that it is slow.
+    pub fn for_dimension(n: usize) -> Self {
+        let cube_root = (n.max(1) as f64).cbrt().ceil();
+        let window = (Self::WINDOW_PER_CUBE_ROOT * cube_root) as usize;
+        Self {
+            window: window.clamp(Self::MINIMUM_WINDOW, Self::MAXIMUM_WINDOW),
+            stagnation_ratio: Self::STAGNATION_RATIO,
+            divergence_ratio: Self::DIVERGENCE_RATIO,
+            project_limit: true,
+            projection_limit: None,
+        }
+    }
+}
+
+/// Why a monitored solve ended early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StallKind {
+    /// No reduction beyond [`StallWindow::stagnation_ratio`] over a whole window.
+    Stagnation,
+    /// The projected iterations to the tolerance pass the iteration limit.
+    ToleranceOutOfReach,
+    /// The residual grew past [`StallWindow::divergence_ratio`] times its best, or is not finite.
+    Divergence,
+}
+
+/// What a [`StallMonitor`] saw when it ended a solve.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StallReport {
+    pub kind: StallKind,
+    /// Iteration at which the monitor ended the solve.
+    pub iteration: usize,
+    /// The window it judged, in iterations.
+    pub window: usize,
+    /// Best relative residual reached.
+    pub best_relative_residual: f64,
+    /// Relative residual of the last iteration.
+    pub relative_residual: f64,
+    /// Best residual of the last window over the best before it (`> stagnation_ratio` for
+    /// stagnation); `NaN` before the first full window.
+    pub window_reduction: f64,
+    /// Average factor by which the best residual fell per 100 iterations over the last window.
+    pub reduction_per_100: f64,
+    /// Projected total iterations to the tolerance (`ToleranceOutOfReach` only, else 0).
+    pub projected_iterations: usize,
+    /// The iteration count the projection was held against.
+    pub limit: usize,
+    /// The relative residual the solve aimed for.
+    pub tolerance: f64,
+}
+
+/// Per-iteration convergence watch; see the module documentation.
+#[derive(Debug, Clone)]
+pub struct StallMonitor {
+    policy: StallWindow,
+    tolerance: f64,
+    maximum_iterations: usize,
+    best: f64,
+    /// Best residual at the end of the previous window.
+    best_before_window: f64,
+    windows_completed: usize,
+    window_reduction: f64,
+    reduction_per_100: f64,
+}
+
+impl StallMonitor {
+    /// Watches a solve aiming at relative residual `tolerance` within `maximum_iterations`.
+    pub fn new(policy: StallWindow, tolerance: f64, maximum_iterations: usize) -> Self {
+        Self {
+            policy: StallWindow {
+                window: policy.window.max(1),
+                ..policy
+            },
+            tolerance,
+            maximum_iterations,
+            best: f64::INFINITY,
+            best_before_window: f64::INFINITY,
+            windows_completed: 0,
+            window_reduction: f64::NAN,
+            reduction_per_100: f64::NAN,
+        }
+    }
+
+    /// The iteration count a projection must stay within.
+    fn limit(&self) -> usize {
+        self.policy
+            .projection_limit
+            .map_or(self.maximum_iterations, |limit| {
+                limit.min(self.maximum_iterations)
+            })
+    }
+
+    /// Average reduction of the best residual per 100 iterations over the last completed
+    /// window; `NaN` before the first one.
+    pub fn reduction_per_100(&self) -> f64 {
+        self.reduction_per_100
+    }
+
+    /// Records iteration `iteration` (1-based) with `relative_residual`; `Some` ends the solve.
+    pub fn observe(&mut self, iteration: usize, relative_residual: f64) -> Option<StallReport> {
+        let report = |monitor: &Self, kind: StallKind, projected_iterations: usize| StallReport {
+            kind,
+            iteration,
+            window: monitor.policy.window,
+            best_relative_residual: monitor.best,
+            relative_residual,
+            window_reduction: monitor.window_reduction,
+            reduction_per_100: monitor.reduction_per_100,
+            projected_iterations,
+            limit: monitor.limit(),
+            tolerance: monitor.tolerance,
+        };
+        if !relative_residual.is_finite()
+            || (self.best.is_finite()
+                && relative_residual > self.policy.divergence_ratio * self.best)
+        {
+            return Some(report(self, StallKind::Divergence, 0));
+        }
+        if iteration == 0 {
+            self.best = self.best.min(relative_residual);
+            self.best_before_window = self.best;
+            return None;
+        }
+        self.best = self.best.min(relative_residual);
+        if !iteration.is_multiple_of(self.policy.window) {
+            return None;
+        }
+        let before = self.best_before_window;
+        self.best_before_window = self.best;
+        self.windows_completed += 1;
+        if !(before.is_finite() && before > 0.0) {
+            return None;
+        }
+        let reduction = self.best / before;
+        self.window_reduction = reduction;
+        self.reduction_per_100 = reduction.powf(100.0 / self.policy.window as f64);
+        if reduction > self.policy.stagnation_ratio {
+            return Some(report(self, StallKind::Stagnation, 0));
+        }
+        if self.policy.project_limit && self.windows_completed >= 2 && self.best > self.tolerance {
+            let per_iteration = reduction.ln() / self.policy.window as f64;
+            let remaining = (self.tolerance / self.best).ln() / per_iteration;
+            let projected = iteration as f64 + remaining.ceil();
+            if projected > self.limit() as f64 {
+                let projected = if projected.is_finite() && projected < usize::MAX as f64 {
+                    projected as usize
+                } else {
+                    usize::MAX
+                };
+                return Some(report(self, StallKind::ToleranceOutOfReach, projected));
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn policy(window: usize) -> StallWindow {
+        StallWindow {
+            window,
+            ..StallWindow::for_dimension(1)
+        }
+    }
+
+    #[test]
+    fn window_scales_with_the_cube_root_of_the_size() {
+        assert_eq!(StallWindow::for_dimension(10).window, 100);
+        // 60 000 unknowns: ⌈39.15⌉ = 40, so 400 iterations.
+        assert_eq!(StallWindow::for_dimension(60_000).window, 400);
+        assert_eq!(StallWindow::for_dimension(usize::MAX / 4).window, 2000);
+    }
+
+    #[test]
+    fn a_flat_residual_stagnates_after_one_window() {
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 1000);
+        assert!(monitor.observe(0, 1.0).is_none());
+        let mut ended = None;
+        for k in 1..=100 {
+            if let Some(report) = monitor.observe(k, 0.5 + 1e-6 * k as f64) {
+                ended = Some(report);
+                break;
+            }
+        }
+        let report = ended.expect("stagnation");
+        assert_eq!(report.kind, StallKind::Stagnation);
+        assert_eq!(report.iteration, 20);
+        assert!((report.best_relative_residual - (0.5 + 1e-6)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn steady_convergence_within_the_limit_runs_on() {
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 1000);
+        monitor.observe(0, 1.0);
+        for k in 1..=180 {
+            // 0.9 per iteration reaches 1e-8 after about 175 iterations.
+            assert!(monitor.observe(k, 0.9f64.powi(k as i32)).is_none(), "{k}");
+        }
+        assert!((monitor.reduction_per_100() - 0.9f64.powi(100)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn slow_convergence_past_the_limit_is_out_of_reach() {
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 1000);
+        monitor.observe(0, 1.0);
+        let mut ended = None;
+        for k in 1..=1000 {
+            // 0.995 per iteration needs about 3700 iterations.
+            if let Some(report) = monitor.observe(k, 0.995f64.powi(k as i32)) {
+                ended = Some(report);
+                break;
+            }
+        }
+        let report = ended.expect("out of reach");
+        assert_eq!(report.kind, StallKind::ToleranceOutOfReach);
+        assert_eq!(report.iteration, 20);
+        assert!(report.projected_iterations > 3000, "{report:?}");
+    }
+
+    #[test]
+    fn a_projection_limit_below_the_iteration_limit_ends_earlier() {
+        let policy = StallWindow {
+            projection_limit: Some(100),
+            ..policy(10)
+        };
+        let mut monitor = StallMonitor::new(policy, 1e-8, 1000);
+        monitor.observe(0, 1.0);
+        let mut ended = None;
+        for k in 1..=1000 {
+            // 0.9 per iteration needs about 175 iterations: within 1000, not within 100.
+            if let Some(report) = monitor.observe(k, 0.9f64.powi(k as i32)) {
+                ended = Some(report);
+                break;
+            }
+        }
+        let report = ended.expect("out of reach of the projection limit");
+        assert_eq!(report.kind, StallKind::ToleranceOutOfReach);
+        assert_eq!((report.iteration, report.limit), (20, 100));
+    }
+
+    #[test]
+    fn growth_past_the_divergence_ratio_or_a_nan_diverges() {
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 1000);
+        monitor.observe(0, 1.0);
+        assert!(monitor.observe(1, 1e-3).is_none());
+        let report = monitor.observe(2, 2e3).expect("divergence");
+        assert_eq!(report.kind, StallKind::Divergence);
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 1000);
+        assert_eq!(
+            monitor.observe(1, f64::NAN).map(|report| report.kind),
+            Some(StallKind::Divergence)
+        );
+    }
+}

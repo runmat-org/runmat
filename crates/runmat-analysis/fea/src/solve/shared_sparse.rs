@@ -68,9 +68,11 @@ pub(crate) fn with_plan<R: Send>(plan: LocalExecutionPlan, work: impl FnOnce() -
     }
     // Cancellation and progress are thread-bound; carry them onto the pool worker.
     let context = crate::progress::capture_fea_progress_context();
+    let step = crate::progress::solver::StepScope::current();
     let usage = runmat_simulation_usage::UsageContext::capture();
     match runmat_cpu_execution::with_cpu_pool(threads, move || {
         let _guard = crate::progress::replace_fea_progress_context(context);
+        let _step = crate::progress::solver::StepScope::install(step);
         let _usage = usage
             .as_ref()
             .map(runmat_simulation_usage::UsageContext::enter);
@@ -116,6 +118,11 @@ pub(crate) struct SpdSolveOutcome {
     pub device_preconditioner: bool,
     /// PCG only: the Lanczos λ_min estimate and the forward error it implies.
     pub spectral_estimate: Option<crate::contracts::SpectralErrorEstimate>,
+    /// Why conjugate gradients ended without reaching the tolerance, when they did.
+    pub diagnosis: Option<stall::StallDiagnosis>,
+    /// Conjugate gradients stopped (see `diagnosis`) and the sparse Cholesky factorization
+    /// solved the system instead.
+    pub fallback_direct: bool,
 }
 
 /// The accelerator a solve may use (native only; browser builds always solve on the host).
@@ -130,6 +137,8 @@ pub(crate) const DEVICE_INNER_CG_STEPS: u32 = 10;
 /// Multigrid nodal layout and near-nullspace for the solves below.
 mod multigrid;
 pub(crate) use multigrid::MultigridLayout;
+/// Diagnosis of a conjugate-gradient solve that stops short of its tolerance.
+pub(crate) mod stall;
 
 /// Inputs of a shared SPD solve.
 pub(crate) struct SpdSolveRequest<'a> {
@@ -223,6 +232,8 @@ where
     let reference = reference_norm(rhs, initial_norm)?;
     if initial_norm <= relative_tolerance * reference {
         return Ok(SpdSolveOutcome {
+            diagnosis: None,
+            fallback_direct: false,
             converged: true,
             solution: x,
             iterations: 0,
@@ -294,6 +305,8 @@ where
         .map_err(NumericalCapacityError::Admission)?;
     let residual_norm = measured_solve(norm_work, || runmat_sparse_solvers::par::norm2(&residual))?;
     Ok(SpdSolveOutcome {
+        diagnosis: None,
+        fallback_direct: false,
         converged: residual_norm <= relative_tolerance.max(1e-14) * reference
             || residual_norm == 0.0,
         solution: x,
@@ -332,6 +345,11 @@ where
         Preconditioner,
     };
     let n = a.nrows();
+    let scope = crate::progress::solver::SolveScope::open(
+        "pcg",
+        SpdStrategy::Pcg(choice).preconditioner_name(multigrid.block_size),
+        n,
+    );
     let preconditioner: Box<dyn Preconditioner<f64>> = match choice {
         PreconditionerChoice::Jacobi => {
             let setup_work = OperationCount::from_operations(
@@ -397,7 +415,8 @@ where
     };
     let options = KrylovOptions {
         rtol: relative_tolerance,
-        max_iterations: n.saturating_mul(2).clamp(256, 100_000),
+        max_iterations: pcg_iteration_limit(n),
+        stall: Some(pcg_stall_window(choice, multigrid.block_size, n, a.nnz())),
         ..Default::default()
     };
     let owner = PhaseCapacityOwner::new(&mut before_capacity, NumericalCapacityPhase::PcgBatch);
@@ -415,6 +434,41 @@ where
         PcgCapacityError::Numerical(error) => NumericalCapacityError::Numerical(error),
         PcgCapacityError::Admission(error) => NumericalCapacityError::Admission(error),
     })?;
+    let diagnosis = stall::diagnose(
+        a,
+        multigrid.near_nullspace,
+        multigrid.block_size.max(1),
+        &report,
+        options.max_iterations,
+    );
+    if let Some(diagnosis) = diagnosis.as_ref() {
+        tracing::warn!(
+            target: "fea.solve",
+            code = diagnosis.kind.code(),
+            iterations = report.iterations,
+            "{}",
+            diagnosis.message
+        );
+        if diagnosis.kind.admits_direct_fallback() && direct_fits(n, a.nnz()) {
+            drop(scope);
+            let _scope = crate::progress::solver::SolveScope::open("sparse_cholesky", "none", n);
+            let mut outcome = solve_cholesky_with_owner(
+                a,
+                rhs,
+                initial_guess,
+                relative_tolerance,
+                super::CholeskyFactor::Make(
+                    runmat_sparse_solvers::direct::DirectWorkspacePolicy::CallerOwned,
+                ),
+                &mut before_capacity,
+            )
+            .await
+            .map_err(|error| error.map_numerical(runmat_sparse_solvers::SolverError::Usage))?;
+            outcome.diagnosis = Some(diagnosis.clone());
+            outcome.fallback_direct = true;
+            return Ok(outcome);
+        }
+    }
     let norm_work = real_norm_work(rhs.len()).map_err(runmat_sparse_solvers::SolverError::Usage)?;
     before_capacity(NumericalCapacityPhase::SolvePrimitive, norm_work)
         .await
@@ -434,7 +488,18 @@ where
         .map_err(|error| error.map_numerical(runmat_sparse_solvers::SolverError::Usage))?,
         None => None,
     };
+    let failure = (!report.converged()).then(|| match diagnosis.as_ref() {
+        Some(diagnosis) => format!("{}: {}", diagnosis.kind.code(), diagnosis.message),
+        None => format!(
+            "pcg stopped with flag {} after {} iterations at relative residual {:.3e}",
+            report.flag.code(),
+            report.iterations,
+            report.relative_residual,
+        ),
+    });
     Ok(SpdSolveOutcome {
+        diagnosis,
+        fallback_direct: false,
         spectral_estimate,
         converged: report.converged(),
         solution: x,
@@ -442,20 +507,15 @@ where
         residual_norm: report.residual_norm,
         reference_norm: reference,
         cancelled: false,
-        failure: (!report.converged()).then(|| {
-            format!(
-                "pcg stopped with flag {} after {} iterations at relative residual {:.3e}",
-                report.flag.code(),
-                report.iterations,
-                report.relative_residual,
-            )
-        }),
+        failure,
         device_preconditioner: false,
     })
 }
 
 fn cholesky_failure(solution: Vec<f64>, reference_norm: f64, message: String) -> SpdSolveOutcome {
     SpdSolveOutcome {
+        diagnosis: None,
+        fallback_direct: false,
         solution,
         iterations: 0,
         residual_norm: f64::INFINITY,
@@ -498,6 +558,8 @@ pub(crate) fn solve_spd(
             runmat_sparse_solvers::par::norm2(rhs)
         })?;
         Ok(SpdSolveOutcome {
+            diagnosis: None,
+            fallback_direct: false,
             solution: vec![0.0; n],
             iterations: 0,
             residual_norm: f64::INFINITY,
@@ -514,35 +576,36 @@ pub(crate) fn solve_spd(
             runmat_sparse_solvers::SolverError::Usage(error) => Err(error),
             other => failure(format!("{context}: {other}")),
         };
+    let cholesky = |a: CsrRef<'_, f64>| {
+        let _scope = crate::progress::solver::SolveScope::open("sparse_cholesky", "none", n);
+        let future =
+            solve_cholesky_with_owner(a, rhs, initial_guess, relative_tolerance, factor, |_, _| {
+                std::future::ready(Ok::<(), std::convert::Infallible>(()))
+            });
+        let mut future = std::pin::pin!(future);
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        match std::future::Future::poll(future.as_mut(), &mut context) {
+            std::task::Poll::Ready(result) => result.map_err(|error| match error {
+                crate::algebra::coercivity::NumericalCapacityError::Numerical(error) => error,
+                crate::algebra::coercivity::NumericalCapacityError::Admission(never) => {
+                    match never {}
+                }
+            }),
+            std::task::Poll::Pending => {
+                unreachable!("immediate Cholesky owner cannot suspend")
+            }
+        }
+    };
     with_plan(plan, || {
         let a = arrays.view();
         match strategy {
-            SpdStrategy::Cholesky => {
-                let future = solve_cholesky_with_owner(
-                    a,
-                    rhs,
-                    initial_guess,
-                    relative_tolerance,
-                    factor,
-                    |_, _| std::future::ready(Ok::<(), std::convert::Infallible>(())),
-                );
-                let mut future = std::pin::pin!(future);
-                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-                match std::future::Future::poll(future.as_mut(), &mut context) {
-                    std::task::Poll::Ready(result) => result.map_err(|error| match error {
-                        crate::algebra::coercivity::NumericalCapacityError::Numerical(error) => {
-                            error
-                        }
-                        crate::algebra::coercivity::NumericalCapacityError::Admission(never) => {
-                            match never {}
-                        }
-                    }),
-                    std::task::Poll::Pending => {
-                        unreachable!("immediate Cholesky owner cannot suspend")
-                    }
-                }
-            }
+            SpdStrategy::Cholesky => cholesky(a),
             SpdStrategy::Pcg(choice) => {
+                let _scope = crate::progress::solver::SolveScope::open(
+                    "pcg",
+                    strategy.preconditioner_name(block_size),
+                    n,
+                );
                 let preconditioner: Box<dyn Preconditioner<f64>> = match choice {
                     PreconditionerChoice::Amg => {
                         match Amg::new(a, multigrid.amg_options(), control()) {
@@ -579,7 +642,8 @@ pub(crate) fn solve_spd(
                 };
                 let options = KrylovOptions {
                     rtol: relative_tolerance,
-                    max_iterations: n.saturating_mul(2).clamp(256, 100_000),
+                    max_iterations: pcg_iteration_limit(n),
+                    stall: Some(pcg_stall_window(choice, block_size, n, a.nnz())),
                     ..Default::default()
                 };
                 let usage = runmat_simulation_usage::UsageContext::capture();
@@ -611,6 +675,30 @@ pub(crate) fn solve_spd(
                     control(),
                 ) {
                     Ok(report) => {
+                        let diagnosis = stall::diagnose(
+                            a,
+                            multigrid.near_nullspace,
+                            block_size,
+                            &report,
+                            options.max_iterations,
+                        );
+                        if let Some(diagnosis) = diagnosis.as_ref() {
+                            tracing::warn!(
+                                target: "fea.solve",
+                                code = diagnosis.kind.code(),
+                                iterations = report.iterations,
+                                "{}",
+                                diagnosis.message
+                            );
+                            if diagnosis.kind.admits_direct_fallback() && direct_fits(n, a.nnz()) {
+                                drop(_scope);
+                                return cholesky(a).map(|mut outcome| {
+                                    outcome.diagnosis = Some(diagnosis.clone());
+                                    outcome.fallback_direct = true;
+                                    outcome
+                                });
+                            }
+                        }
                         let reference = reference_norm(rhs, report.residual_norm)?;
                         let spectral_estimate = match report.spectrum {
                             Some(spectrum) => spectral_error_estimate(
@@ -630,14 +718,19 @@ pub(crate) fn solve_spd(
                             residual_norm: report.residual_norm,
                             reference_norm: reference,
                             cancelled: false,
-                            failure: (!report.converged()).then(|| {
-                                format!(
+                            failure: (!report.converged()).then(|| match diagnosis.as_ref() {
+                                Some(diagnosis) => {
+                                    format!("{}: {}", diagnosis.kind.code(), diagnosis.message)
+                                }
+                                None => format!(
                                     "pcg stopped with flag {} after {} iterations at relative residual {:.3e}",
                                     report.flag.code(),
                                     report.iterations,
                                     report.relative_residual
-                                )
+                                ),
                             }),
+                            diagnosis,
+                            fallback_direct: false,
                             device_preconditioner,
                         })
                     }
@@ -873,6 +966,57 @@ pub(crate) fn default_memory_budget() -> Option<u64> {
     runmat_sparse_solvers::estimate::host_memory_bytes().map(|bytes| bytes / 2)
 }
 
+/// Iteration limit of a shared conjugate-gradient solve of `n` unknowns: `clamp(2n, 256,
+/// 100 000)`. The stall monitor ends a solve that cannot reach its tolerance within it.
+pub(crate) fn pcg_iteration_limit(n: usize) -> usize {
+    n.saturating_mul(2).clamp(256, 100_000)
+}
+
+/// Whether a sparse Cholesky factorization of an `n`-unknown, `nnz`-entry 3D system fits the
+/// memory a solve may plan for without an explicit budget ([`default_memory_budget`], half the
+/// host): the planning reservation of [`estimate::direct_reservation_bytes`].
+///
+/// [`estimate::direct_reservation_bytes`]: runmat_sparse_solvers::estimate::direct_reservation_bytes
+pub(crate) fn direct_fits(n: usize, nnz: usize) -> bool {
+    default_memory_budget().is_some_and(|budget| {
+        runmat_sparse_solvers::estimate::direct_reservation_bytes(n, nnz, false) <= budget
+    })
+}
+
+/// Floating-point operations of one multigrid-preconditioned CG iteration per stored nonzero:
+/// the operator product (2), a V-cycle of operator complexity about 1.5 with one pre- and one
+/// post-smoothing sweep and its residual (about 4 products, so 12), and the vector updates.
+const AMG_PCG_FLOPS_PER_NONZERO: f64 = 20.0;
+
+/// The stall policy of a shared CG solve (see `runmat_sparse_solvers::krylov::stall`).
+///
+/// Multigrid on a translational solid (the elastic static path) is chosen because it is
+/// usually much cheaper than a factorization. When the factorization fits the memory a solve
+/// may plan for, its projection limit is the iteration count that costs as much as factoring:
+/// `flops(factorization) / (20 · nnz)`, with the nested-dissection estimate of
+/// `estimate::quick_direct_estimate`. A solve projected to need more stops and falls back to
+/// the factorization. Other strategies keep the iteration limit.
+pub(crate) fn pcg_stall_window(
+    choice: runmat_sparse_solvers::policy::PreconditionerChoice,
+    block_size: usize,
+    n: usize,
+    nnz: usize,
+) -> runmat_sparse_solvers::krylov::stall::StallWindow {
+    let mut window = runmat_sparse_solvers::krylov::stall::StallWindow::for_dimension(n);
+    if choice == runmat_sparse_solvers::policy::PreconditionerChoice::Amg
+        && block_size == 3
+        && direct_fits(n, nnz)
+    {
+        let (_, flops) = runmat_sparse_solvers::estimate::quick_direct_estimate(n, nnz, 3);
+        let iterations = flops / (AMG_PCG_FLOPS_PER_NONZERO * nnz.max(1) as f64);
+        if iterations.is_finite() {
+            // Never below two windows: the projection needs one full window of history.
+            window.projection_limit = Some((iterations as usize).max(2 * window.window));
+        }
+    }
+    window
+}
+
 /// Resolves the requested SPD selection into a concrete strategy.
 pub(crate) fn resolve_spd_strategy(
     kind: crate::solve::preconditioner::SpdPreconditionerKind,
@@ -940,6 +1084,18 @@ impl SpdStrategy {
                     _ => SolverPreconditioner::Jacobi,
                 },
             ),
+        }
+    }
+
+    /// The preconditioner's progress name for a solve with `block_size` unknowns per node.
+    pub(crate) fn preconditioner_name(self, block_size: usize) -> &'static str {
+        use runmat_sparse_solvers::policy::PreconditionerChoice;
+        match self {
+            SpdStrategy::Cholesky => "none",
+            SpdStrategy::Pcg(PreconditionerChoice::Amg) => "amg",
+            SpdStrategy::Pcg(PreconditionerChoice::Ilu0) => "ilu0",
+            SpdStrategy::Pcg(PreconditionerChoice::BlockJacobi) if block_size > 1 => "block_jacobi",
+            SpdStrategy::Pcg(_) => "jacobi",
         }
     }
 

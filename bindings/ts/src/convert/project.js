@@ -51,8 +51,13 @@ export class ConvertProject {
     this.removed = new Set();
     /** @type {ConvertFallback | null} */
     this.fallback = fallback;
-    /** The files the design and study passes changed (set by `convertProject`). @type {string[]} */
+    /** The files the design and study passes changed in format (set by `convertProject`). @type {string[]} */
     this.oldFormatFiles = [];
+    /**
+     * The files a pass rewrote in format: a syntax, keyword or file change, not layout alone
+     * (`design.LAYOUT_ONLY`). A renamed file is listed by its old path. @type {Set<string>}
+     */
+    this.formatChanged = new Set();
     /**
      * Materials a study declares under a name its folder's `materials.module` already declares
      * with different properties. Each moved to `movedTo` instead; a person picks which to keep.
@@ -163,7 +168,16 @@ export function designPass(project, { only = null, onReport = null } = {}) {
       if (file.endsWith('converting-from-072.md')) continue;
       const text = project.read(file);
       const report = [];
-      const converted = design.convertFile(file, text, report);
+      const dialect = design.dialectOf(file);
+      let converted;
+      if (dialect) {
+        const result = design.convertDesignSource(text, dialect, file);
+        converted = result.text;
+        if (converted !== text && design.changesFormat(result.rules)) project.formatChanged.add(file);
+      } else {
+        converted = design.convertFile(file, text, report);
+        if (converted !== text) project.formatChanged.add(file);
+      }
       if (onReport && report.length) onReport(file, [...new Set(report)]);
       if (converted !== text) project.write(file, converted);
     }
@@ -182,6 +196,7 @@ export function designPass(project, { only = null, onReport = null } = {}) {
         const converted = design.materialImportsRule(library ? design.materialsRule(text) : text, file, libraries);
         const target = library ? file.replace(/\.fea$/, '.module') : file;
         if (converted === text && target === file) continue;
+        project.formatChanged.add(file);
         project.write(target, converted);
         if (target !== file) project.remove(file);
       }
@@ -193,6 +208,7 @@ export function designPass(project, { only = null, onReport = null } = {}) {
         if (design.dialectOf(file) !== 'circuit') continue;
         const text = project.read(file);
         if (!design.isLibrarySource(text)) continue;
+        project.formatChanged.add(file);
         project.write(file.replace(/\.circuit$/, '.module'), text);
         project.remove(file);
       }
@@ -215,20 +231,27 @@ export function feaPass(project) {
     if (file.endsWith('converting-to-074.md') || file.endsWith('converting-from-072.md')) continue;
     const text = project.read(file);
     const converted = fea.convertFile(file, text, read);
-    if (converted !== text) project.write(file, converted);
+    if (converted !== text) {
+      project.formatChanged.add(file);
+      project.write(file, converted);
+    }
   }
   const studies = project.files().filter((file) => file.endsWith('.fea'));
   const libraries = new Set(studies.filter((file) => design.isMaterialLibrary(project.read(file))).map((file) => file.replace(/\.fea$/, '')));
   for (const file of studies) {
     const text = project.read(file);
     if (libraries.has(file.replace(/\.fea$/, ''))) {
+      project.formatChanged.add(file);
       project.write(file.replace(/\.fea$/, '.module'), fea.materialLibraryModule(text));
       project.remove(file);
       continue;
     }
     let converted = design.materialImportsRule(text, file, libraries);
     if (fea.declaresMaterials(converted)) converted = moveStudyMaterials(project, file, converted);
-    if (converted !== text) project.write(file, converted);
+    if (converted !== text) {
+      project.formatChanged.add(file);
+      project.write(file, converted);
+    }
   }
   return project;
 }
@@ -334,8 +357,9 @@ export function manifestPass(project, { root = '/', name = null } = {}) {
  * project root is `root`) to text; pass the root's `runmat.toml` or `runmat.json` when it has
  * one, so the pass leaves it alone. `name` names a new manifest's package (default: the root
  * folder's name). Returns the `ConvertProject`; `changes()` lists what to write and
- * `oldFormatFiles` the files the design and study passes changed, which are the files written
- * for 0.7.2.
+ * `oldFormatFiles` the files the design and study passes changed in format, which are the files
+ * written for 0.7.2. A file the passes only lay out again (a comma after the last item of a
+ * multi-line list) is not one of them, though `changes()` still lists its new text.
  */
 /**
  * @param {Iterable<[string, string]>} files
@@ -347,10 +371,12 @@ export function convertProject(files, { root = '/', name = null, manifest = true
   designPass(project);
   feaPass(project);
   const afterLanguage = project.changes();
+  // A file the passes only laid out again (a comma after a multi-line list's last item) is
+  // already in the current format.
   project.oldFormatFiles = [
     ...afterLanguage.changed.map((c) => c.path),
     ...afterLanguage.removed.map((r) => r.path),
-  ].filter(isModelFile).sort();
+  ].filter((file) => isModelFile(file) && project.formatChanged.has(file)).sort();
   if (project.oldFormatFiles.length) materialTablePass(project, root);
   if (manifest) manifestPass(project, { root, name });
   return project;

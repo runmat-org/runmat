@@ -325,10 +325,11 @@ impl CanonicalFluidReservation {
         let mut bytes = add(add(baseline_bytes, mul(n, 4 * 8)?)?, add(mul(n, 32)?, 96)?)?;
         // Solver-only workspace, which verification of a retained result never allocates.
         // The two pressure-velocity couplings are alternatives and never coexist:
-        // - segregated: one scalar GMRES solve at a time with one preconditioner (ILU(0) for a
-        //   momentum component, AMG for the pressure correction), each within the envelope;
+        // - segregated: one scalar GMRES solve at a time with the system's aggregation
+        //   multigrid (the momentum components share theirs);
         // - coupled: the coupled momentum block (the two-ring pattern, at most 41 cells per row
-        //   for tetrahedra, its 3 × 3-block values and the linear reconstruction terms), one
+        //   for tetrahedra, its 3 × 3-block values and the linear reconstruction terms), the
+        //   step's momentum block and its aggregation multigrid, one
         //   AMG hierarchy per velocity component and one for pressure (each within the
         //   per-system envelope), and flexible GMRES on 4n unknowns: the Arnoldi basis keeps
         //   r + 1 vectors and the preconditioned basis r more, each 4n values.
@@ -338,12 +339,21 @@ impl CanonicalFluidReservation {
             Some(columns) => columns,
             None => mul(n, 41)?,
         };
+        // The step's momentum block (J plus the flux Newton term and the shift) holds one more
+        // value per entry; its aggregation multigrid is bounded by `aggregation_multigrid_bytes`.
+        let block_entries = mul(block_columns, 9)?;
+        let momentum_factor = aggregation_multigrid_bytes(mul(n, 3)?, block_entries)?;
         let coupled_workspace = add(
-            add(mul(block_columns, 9 * (8 + 8 + 8) + 8)?, mul(n, 5 * 216)?)?,
+            add(
+                add(mul(block_columns, 9 * (8 + 8 + 8) + 8)?, mul(n, 5 * 216)?)?,
+                add(mul(block_entries, 8)?, momentum_factor)?,
+            )?,
             add(mul(ilu.resident_bytes_upper_bound, 4)?, coupled_basis)?,
         )?;
+        // Segregated: one scalar system at a time with its aggregation multigrid, solved by
+        // GMRES for one right-hand side after another.
         let segregated_workspace = add(
-            ilu.resident_bytes_upper_bound,
+            aggregation_multigrid_bytes(n, nnz)?,
             gmres.resident_bytes_upper_bound,
         )?;
         let solve_workspace = coupled_workspace.max(segregated_workspace);
@@ -492,4 +502,51 @@ fn add(a: u64, b: u64) -> Result<u64, Error> {
 fn mul(a: u64, b: u64) -> Result<u64, Error> {
     a.checked_mul(b)
         .ok_or(Error::Resource("arithmetic overflow"))
+}
+
+/// Resident bound of the shared aggregation multigrid of a cell system with `rows` rows and
+/// `entries` stored entries ([`super::linear::aggregation_preconditioner`], which refuses a
+/// hierarchy outside these bounds). The multigrid borrows the system as its finest level and
+/// holds:
+/// - the coarse levels' matrices, at most `MOMENTUM_COARSE_ENTRIES_PER_ROW` entries per row of
+///   the system;
+/// - the coarsest level's LU factor;
+/// - the ILUT smoother factors of every level, which keep per row at most the row's entries
+///   plus 2·fill + 1 (index and value per entry, two level schedules per row), over at most
+///   `MOMENTUM_OVERLAP_ROWS_FACTOR` times the system's rows on the finest level and
+///   `MOMENTUM_COARSE_SMOOTHER_ROWS_PER_ROW` per row on the coarse ones, whose rows hold at
+///   most `MOMENTUM_COARSE_ENTRIES_PER_ROW` entries each. While the factors are built, each
+///   subdomain's matrix and its reordered copy coexist with them.
+pub(super) fn aggregation_multigrid_bytes(rows: u64, entries: u64) -> Result<u64, Error> {
+    use super::linear::{
+        MOMENTUM_COARSE_ENTRIES_PER_ROW as COARSE_ENTRIES,
+        MOMENTUM_COARSE_SMOOTHER_ROWS_PER_ROW as COARSE_SMOOTHER, MOMENTUM_ILUT as ILUT,
+        MOMENTUM_OVERLAP_ROWS_FACTOR as OVERLAP,
+    };
+    let fill = 2 * ILUT.fill as u64 + 1;
+    let factor_rows = mul(rows, OVERLAP as u64)?;
+    let factor_entries = add(mul(entries, OVERLAP as u64)?, mul(factor_rows, fill)?)?;
+    let fine_smoother = add(
+        add(mul(factor_entries, 16)?, mul(factor_rows, 4 * 8)?)?,
+        mul(mul(entries, OVERLAP as u64)?, 2 * 16)?,
+    )?;
+    // The coarsest level has at most four times the direct size (when coarsening stalls)
+    // and never more rows than the system.
+    let coarsest_rows = usize::try_from(rows)
+        .map_err(|_| Error::Resource("multigrid rows"))?
+        .min(4 * runmat_sparse_solvers::precond::AggregationOptions::default().coarse_rows);
+    let levels = add(
+        mul(mul(rows, COARSE_ENTRIES)?, 16)?,
+        runmat_sparse_solvers::estimate::direct_reservation_bytes(
+            coarsest_rows,
+            coarsest_rows.saturating_mul(64),
+            true,
+        ),
+    )?;
+    // Coarse smoother factors: entries of the coarse subdomain matrices (each coarse row at
+    // most COARSE_ENTRIES) plus the ILUT fill, with the build copies.
+    let coarse_rows = mul(rows, COARSE_SMOOTHER as u64)?;
+    let coarse_entries = mul(coarse_rows, COARSE_ENTRIES + fill)?;
+    let coarse_smoothers = add(mul(coarse_entries, 3 * 16)?, mul(coarse_rows, 4 * 8)?)?;
+    add(add(fine_smoother, levels)?, coarse_smoothers)
 }

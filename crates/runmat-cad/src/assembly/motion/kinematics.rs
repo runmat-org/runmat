@@ -620,6 +620,49 @@ pub(super) fn set_moving(run: &mut MotionRun, base: &ResolvedAssembly) {
     }
 }
 
+/// The centre of occurrence `node`'s box in its own coordinates: its definition's box, or for a
+/// sub-assembly (whose definition carries none) the box around every part under it as placed.
+/// The origin only when nothing under it has a box.
+fn box_centre(base: &ResolvedAssembly, ctx: &MotionContext<'_>, node: NodeId) -> [f64; 3] {
+    let own_box = |n: NodeId| {
+        let o = base.node(n);
+        ctx.resolve
+            .source
+            .configured(&o.definition, o.revision.as_ref(), &o.configuration)
+            .ok()
+            .and_then(|c| c.bbox)
+            .filter(|b| !b.is_empty())
+    };
+    if let Some(b) = own_box(node) {
+        return std::array::from_fn(|i| (b.min[i] + b.max[i]) / 2.0);
+    }
+    let to_local = base.node(node).world.inverse();
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let mut stack: Vec<NodeId> = base.node(node).children.clone();
+    while let Some(n) = stack.pop() {
+        match own_box(n) {
+            Some(b) => {
+                let t = to_local.compose(&base.node(n).world);
+                for k in 0..8 {
+                    let corner =
+                        std::array::from_fn(|i| if k >> i & 1 == 0 { b.min[i] } else { b.max[i] });
+                    let p = t.apply(corner);
+                    for i in 0..3 {
+                        lo[i] = lo[i].min(p[i]);
+                        hi[i] = hi[i].max(p[i]);
+                    }
+                }
+            }
+            None => stack.extend(base.node(n).children.iter().copied()),
+        }
+    }
+    if lo[0].is_finite() {
+        std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0)
+    } else {
+        [0.0; 3]
+    }
+}
+
 /// The tracked occurrence: the study's `track`, else the first moving top-level occurrence. Its
 /// velocity, acceleration and angular speed come from `rates` (each frame's bodies' motion) when
 /// the study has them, else from differences of the frames `h` apart.
@@ -635,16 +678,7 @@ pub(super) fn track(
         Some(path) => (0..base.nodes.len() as NodeId).find(|&n| base.path(n) == *path)?,
         None => *run.moving.first()?,
     };
-    let n = base.node(node);
-    let centre = ctx
-        .resolve
-        .source
-        .configured(&n.definition, n.revision.as_ref(), &n.configuration)
-        .ok()
-        .and_then(|c| c.bbox)
-        .filter(|b| !b.is_empty())
-        .map(|b| std::array::from_fn(|i| (b.min[i] + b.max[i]) / 2.0))
-        .unwrap_or([0.0; 3]);
+    let centre = box_centre(base, ctx, node);
     let position: Vec<[f64; 3]> = run
         .frames
         .iter()

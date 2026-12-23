@@ -43,6 +43,8 @@ pub(super) fn solve_static_system(
     let mut settings =
         ScopedLinearSolveSettings::with_default_tolerance(options.local_execution, admission);
     settings.preparation = elastic;
+    // A linear static study solves one load step.
+    let _step = crate::progress::solver::StepScope::open(1, 1);
     settings.multigrid = multigrid_layout(rigid_body_modes.as_ref());
     let result = solve_structural_system_with_settings(
         summary,

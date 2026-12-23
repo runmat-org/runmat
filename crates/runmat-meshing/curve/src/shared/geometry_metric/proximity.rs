@@ -8,9 +8,12 @@ use runmat_meshing_core::{
 };
 
 use super::{SharedCurveError, SharedCurveErrorKind};
+use blockers::GapBlockers;
 use runmat_meshing_size::metric::{
     DirectionalMetricEnvelope, LocatedMetricSample, LocatedMetricSource,
 };
+
+mod blockers;
 
 #[derive(Clone, Debug)]
 pub(super) struct EdgeWitness {
@@ -61,7 +64,9 @@ pub(super) struct ContactProximityPairs {
 ///
 /// The size depends on what lies between the two edges:
 /// - Edges with no face in common face each other across a gap, which gets `cells_across_gap`
-///   cells across the separation.
+///   cells across the separation when meshed material lies between them (see
+///   `edge_gap_holds_material`). Edges across a void slot, an unmeshed cavity or the outside
+///   are not a gap.
 /// - Edges that bound a common face measure that face's width `w`. When their other faces face
 ///   each other (normals within `FACING_COSINE`, up to sign), the face spans a material
 ///   thickness: the side strip of a plate or a box, the end ring of a tube wall. The width is
@@ -76,6 +81,10 @@ pub(super) struct ContactProximityPairs {
 ///   about `rho / 2` and leaves the tetrahedra on them room inside the bound. A 0.25 mm chamfer
 ///   along a 35 mm fin edge then takes 3.5 mm elements, where two cells across its 0.35 mm
 ///   width took 0.18 mm elements and 200 segments per edge.
+///
+/// A pair whose gap a third edge splits into two narrower gaps is not emitted: those two pairs
+/// already size it (see `blockers`). Without this, a field of repeated features pairs nearly
+/// every edge with every other.
 pub(super) fn derive_proximity_contributions(
     mut witnesses: Vec<EdgeWitness>,
     contact_pairs: &ContactProximityPairs,
@@ -125,23 +134,29 @@ pub(super) fn derive_proximity_contributions(
             .total_cmp(&bounds(right).0[0])
             .then_with(|| left.edge_id.cmp(&right.edge_id))
     });
-    let bytes = witnesses
-        .len()
-        .checked_mul(std::mem::size_of::<LocatedMetricSource>())
-        .and_then(|bytes| u64::try_from(bytes).ok())
-        .ok_or_else(|| {
-            SharedCurveError::invalid_request("proximity metric inventory", "storage overflow")
-        })?;
-    let _storage = GeometryAllocationReservation::new(control, bytes).map_err(|error| {
+    let storage_error = |error: runmat_geometry_core::GeometryEvaluationError| {
         SharedCurveError::new(
             SharedCurveErrorKind::GeometryEvaluation(error.kind),
             "proximity metric inventory",
             error.reason,
         )
-    })?;
+    };
+    let overflow =
+        || SharedCurveError::invalid_request("proximity metric inventory", "storage overflow");
+    // The blocker grid holds every witness sample; each emitted source is charged as it is
+    // pushed, so the pair count is bounded by the admitted allocation budget.
+    let bytes = witnesses
+        .iter()
+        .map(|witness| witness.points_m.len())
+        .sum::<usize>()
+        .checked_mul(blockers::SAMPLE_BYTES)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(overflow)?;
+    let mut storage = GeometryAllocationReservation::new(control, bytes).map_err(storage_error)?;
     let base = DirectionalMetricEnvelope::new(base_metric).map_err(|error| {
         SharedCurveError::invalid_request("proximity metric baseline", error.to_string())
     })?;
+    let blockers = GapBlockers::new(&witnesses, search_radius_m);
     let mut located = Vec::new();
     for left_index in 0..witnesses.len() {
         let left = &witnesses[left_index];
@@ -230,6 +245,13 @@ pub(super) fn derive_proximity_contributions(
                 if minimum >= search_radius_m {
                     continue;
                 }
+                if source == MetricSourceKind::Proximity
+                    && !edge_gap_holds_material(left, right, closest, separation_direction)
+                {
+                    // A void slot, an unmeshed cavity or the outside lies between the edges:
+                    // no meshed gap to resolve.
+                    continue;
+                }
                 let size_m = minimum / f64::from(cells_across_gap);
                 let mut envelope = base;
                 envelope
@@ -248,11 +270,27 @@ pub(super) fn derive_proximity_contributions(
                     )
                 })?
             };
+            if source == MetricSourceKind::Proximity
+                && blockers
+                    .blocks(&witnesses, (left_index, right_index), closest, control)
+                    .map_err(|error| geometry_error(&left.edge_id, error))?
+            {
+                // A third edge splits this gap into two narrower ones, which size it.
+                continue;
+            }
             for (index, separations) in [
                 (left_index, &left_separations),
                 (right_index, &right_separations),
             ] {
                 let witness = &witnesses[index];
+                let bytes = witness
+                    .points_m
+                    .len()
+                    .checked_mul(std::mem::size_of::<LocatedMetricSample>())
+                    .and_then(|bytes| bytes.checked_add(std::mem::size_of::<LocatedMetricSource>()))
+                    .and_then(|bytes| u64::try_from(bytes).ok())
+                    .ok_or_else(overflow)?;
+                storage.grow(bytes).map_err(storage_error)?;
                 located.push(LocatedMetricSource {
                     source,
                     entity_id: witness.edge_id.clone(),
@@ -391,29 +429,105 @@ impl FaceWitness {
 
 /// Two surfaces face each other across a gap when the separation between their boundaries lies
 /// within this angle (about 25 degrees) of both surface normals, up to sign: the two sides of a
-/// thin wall, the inner and outer surfaces of a tube, the two walls of a slot. Surfaces meeting
-/// through a blend or a chamfer separate obliquely and are not a gap.
+/// thin wall, the inner and outer surfaces of a tube, the two walls of a slot filled with a
+/// meshed region. Surfaces meeting through a blend or a chamfer separate obliquely and are not
+/// a gap.
 const FACING_COSINE: f64 = 0.9;
 
-/// Two faces of one solid bound a gap only when their sides oppose: across a thin layer of
-/// material both face away from it, and across a slot or a tube wall's void both face into it.
-/// Two faces whose sides point the same way (the top of a beam and the top of a pad 73 um above
-/// it at a step) have another boundary between them, and the separation runs along that
-/// boundary instead of across a gap. Faces with no solid in common keep the facing test alone.
-fn sides_oppose(
+/// Whether the segment from a sample on one face to the facing point on another runs through
+/// meshed material, so that the pair bounds a gap the mesh must resolve. The mesh fills solids
+/// only. For a solid both faces bound, the outward side of each face (its sampled normal turned
+/// away from that solid) tells which way the solid lies: the segment starts inside the solid
+/// when it leaves the first face against that face's outward side, and ends inside it when it
+/// arrives at the second face along that face's outward side. Across a thin wall, a thin layer
+/// or a tube wall the outward sides point apart and the segment crosses material. Across a void
+/// slot, an unmeshed cavity or the outside the outward sides point at each other and the
+/// segment crosses no material, so the pair is not a gap. Two faces whose sides point the same
+/// way (the top of a beam and the top of a pad 73 um above it at a step) have another boundary
+/// between them, and are not a gap either. Faces with no solid in common bound no common
+/// material. Sheet geometry bounds no solid, so it keeps the facing test alone.
+///
+/// `direction` is the unit vector from the `left` sample to the `right` point.
+fn gap_holds_material(
     left: &BTreeMap<PersistentEntityId, f64>,
     left_normal: &[f64; 3],
     right: &BTreeMap<PersistentEntityId, f64>,
     right_normal: &[f64; 3],
+    direction: &[f64; 3],
 ) -> bool {
-    let normals = (0..3)
-        .map(|axis| left_normal[axis] * right_normal[axis])
-        .sum::<f64>();
-    let mut shared = left
+    if left.is_empty() || right.is_empty() {
+        return true;
+    }
+    let left_along = dot3(left_normal, direction);
+    let right_along = dot3(right_normal, direction);
+    left.iter().any(|(solid, left_side)| {
+        right.get(solid).is_some_and(|right_side| {
+            left_side * left_along < 0.0 && right_side * right_along > 0.0
+        })
+    })
+}
+
+/// Outward directions within this cosine of tangent to a face count as running along it, so
+/// sampled normals a few degrees off do not decide which side of an edge a direction leaves.
+const TANGENT_COSINE: f64 = 0.05;
+
+/// Whether `direction` leaves `solid` at sample `sample` of an edge: it points out through at
+/// least one of the solid's faces at the edge and into none of them. A direction that points
+/// into every face, or into some faces and out of others, is treated as entering the solid; the
+/// edge witness carries no tangent to tell a convex edge from a reentrant one, so an oblique
+/// direction keeps the gap. An edge without sampled normals for the solid never leaves it.
+fn edge_direction_leaves(
+    witness: &EdgeWitness,
+    sample: usize,
+    solid: &PersistentEntityId,
+    direction: [f64; 3],
+) -> bool {
+    let mut outward = witness
+        .face_normals
         .iter()
-        .filter_map(|(solid, left)| right.get(solid).map(|right| left * right))
+        .filter_map(|(face, normals)| {
+            let side = witness.face_material_sides.get(face)?.get(solid)?;
+            normals
+                .get(sample)
+                .map(|normal| side * dot3(normal, &direction))
+        })
         .peekable();
-    shared.peek().is_none() || shared.any(|sides| sides * normals < 0.0)
+    if outward.peek().is_none() {
+        return false;
+    }
+    let (lowest, highest) = outward
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), along| {
+            (low.min(along), high.max(along))
+        });
+    highest > TANGENT_COSINE && lowest >= -TANGENT_COSINE
+}
+
+/// Whether the segment between two edges' closest samples runs through meshed material, by the
+/// rule of `gap_holds_material`: for some solid both edges bound, the segment leaves neither
+/// edge out of that solid (see `edge_direction_leaves`). Edges of sheet geometry keep the gap.
+fn edge_gap_holds_material(
+    left: &EdgeWitness,
+    right: &EdgeWitness,
+    closest: (usize, usize),
+    direction: [f64; 3],
+) -> bool {
+    if left.solid_ids.is_empty() || right.solid_ids.is_empty() {
+        return true;
+    }
+    let length = dot3(&direction, &direction).sqrt();
+    if length == 0.0 {
+        return true;
+    }
+    let direction = direction.map(|component| component / length);
+    let reverse = direction.map(|component| -component);
+    left.solid_ids.intersection(&right.solid_ids).any(|solid| {
+        !edge_direction_leaves(left, closest.0, solid, direction)
+            && !edge_direction_leaves(right, closest.1, solid, reverse)
+    })
+}
+
+fn dot3(left: &[f64; 3], right: &[f64; 3]) -> f64 {
+    left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
 }
 
 /// The size that resolves a gap `g` with `layers` layers of cells: `sqrt(2) * g / layers`.
@@ -429,8 +543,8 @@ fn layer_edge_length(gap: f64, layers: u32) -> f64 {
     std::f64::consts::SQRT_2 * gap / f64::from(layers)
 }
 
-/// Gaps between facing surfaces: each pair of faces that share no vertex, whose sides oppose
-/// (see `sides_oppose`), and whose boundaries face each other across a separation `g` below the
+/// Gaps between facing surfaces: each pair of faces that share no vertex, with meshed material
+/// between them (see `gap_holds_material`), and whose boundaries face each other across a separation `g` below the
 /// search radius is resolved with `cells_across_gap` layers of cells across `g`, at the size
 /// `layer_edge_length(g, cells_across_gap)`. The separation runs from
 /// each boundary sample of one face to the closest point of the other face's boundary
@@ -440,16 +554,16 @@ fn layer_edge_length(gap: f64, layers: u32) -> f64 {
 ///
 /// Where the gap is measured decides where it is sized. When every bounding edge of a face
 /// faces another face across a gap (the two sides of a thin wall or layer, the inner and outer
-/// surfaces of a tube, the walls of a slot), the face lies across the gap everywhere, and it
-/// receives that isotropic size over its whole area; the volume grades
-/// from there. When only some of its edges do (a beam whose underside passes 0.3 mm above a
+/// surfaces of a tube, the walls of a meshed slot), the face lies across the gap everywhere, and
+/// it receives that isotropic size over its whole area; the volume grades from there. When only some of its edges do (a beam whose underside passes 0.3 mm above a
 /// hinge lug along one trim edge), the gap exists only along those edges, and each of them
 /// receives the size of its own gap as an edge-local source: consumers grade it by distance from
 /// the edge, as for any other edge-local sizing. Sizing the whole face there would refine an
 /// 80 mm beam to the 0.3 mm of one corner.
 ///
-/// Contact pairs, coincident faces, and faces of separate bodies with no region in common (the
-/// space between them is unmeshed) have no gap to resolve.
+/// Contact pairs, coincident faces, faces of separate bodies with no region in common, and faces
+/// of one solid across a void slot or cavity (the space between them is unmeshed) have no gap to
+/// resolve.
 pub(super) fn derive_face_proximity_contributions(
     mut witnesses: Vec<FaceWitness>,
     contact_pairs: &ContactProximityPairs,
@@ -574,11 +688,12 @@ pub(super) fn derive_face_proximity_contributions(
                                 };
                                 if facing(point_normal)
                                     && facing(&closest_normal)
-                                    && sides_oppose(
+                                    && gap_holds_material(
                                         &points.material_sides,
                                         point_normal,
                                         &polylines.material_sides,
                                         &closest_normal,
+                                        &direction,
                                     )
                                 {
                                     nearest = separation;
@@ -1125,37 +1240,45 @@ mod tests {
         }
     }
 
-    /// The beam's underside passes 0.3 mm above a hinge lug's top along one trim edge, and its
-    /// other edges face nothing. The lug's only edge faces the beam, so the lug lies across the
-    /// gap and is sized as a whole; the beam is sized only from the trim edge that faces the
-    /// lug, graded from there by its consumers.
+    /// A face lies 0.3 mm from another along one trim edge only, with a 0.3 mm layer of the
+    /// solid between them there, and its other edges face nothing. The second face's only edge
+    /// faces the first, so that face lies across the gap and is sized as a whole; the first is
+    /// sized only from the trim edge that faces it, graded from there by its consumers. The same
+    /// faces across 0.3 mm of void (a beam's underside above a hinge lug of the same body) bound
+    /// no material and are not sized.
     #[test]
     fn a_gap_along_some_edges_of_a_face_sizes_those_edges() {
-        let arm = BTreeMap::from([(id(PersistentEntityKind::Solid, 30), 1.0)]);
-        let line = |face: u8, index: usize, z: f64, xs: &[f64], normal: [f64; 3]| FaceBoundary {
-            edge_id: edge_id(face, index),
-            samples: xs.iter().map(|x| ([*x, 0.0, z], normal)).collect(),
+        let derive = |side: f64| {
+            let arm = BTreeMap::from([(id(PersistentEntityKind::Solid, 30), side)]);
+            let line =
+                |face: u8, index: usize, z: f64, xs: &[f64], normal: [f64; 3]| FaceBoundary {
+                    edge_id: edge_id(face, index),
+                    samples: xs.iter().map(|x| ([*x, 0.0, z], normal)).collect(),
+                };
+            let mut beam = face(1, &[1, 2, 3], Vec::new());
+            beam.boundaries = vec![
+                line(1, 0, 0.0003, &[0.0, 0.002, 0.004], [0.0, 0.0, -1.0]),
+                line(1, 1, 0.0003, &[0.05, 0.06], [0.0, 0.0, -1.0]),
+            ];
+            beam.material_sides = arm.clone();
+            let mut lug = face(2, &[4, 5], Vec::new());
+            lug.boundaries = vec![line(2, 0, 0.0, &[0.0, 0.002, 0.004], [0.0, 0.0, 1.0])];
+            lug.material_sides = arm;
+            for witness in [&mut beam, &mut lug] {
+                witness.solid_ids = BTreeSet::from([id(PersistentEntityKind::Solid, 30)]);
+            }
+            derive_face_proximity_contributions(
+                vec![beam, lug],
+                &ContactProximityPairs::default(),
+                0.016,
+                1,
+                &Control,
+            )
+            .unwrap()
         };
-        let mut beam = face(1, &[1, 2, 3], Vec::new());
-        beam.boundaries = vec![
-            line(1, 0, 0.0003, &[0.0, 0.002, 0.004], [0.0, 0.0, -1.0]),
-            line(1, 1, 0.0003, &[0.05, 0.06], [0.0, 0.0, -1.0]),
-        ];
-        beam.material_sides = arm.clone();
-        let mut lug = face(2, &[4, 5], Vec::new());
-        lug.boundaries = vec![line(2, 0, 0.0, &[0.0, 0.002, 0.004], [0.0, 0.0, 1.0])];
-        lug.material_sides = arm;
-        for witness in [&mut beam, &mut lug] {
-            witness.solid_ids = BTreeSet::from([id(PersistentEntityKind::Solid, 30)]);
-        }
-        let (whole, located) = derive_face_proximity_contributions(
-            vec![beam, lug],
-            &ContactProximityPairs::default(),
-            0.016,
-            1,
-            &Control,
-        )
-        .unwrap();
+        let (void_whole, void_located) = derive(1.0);
+        assert!(void_whole.is_empty() && void_located.is_empty());
+        let (whole, located) = derive(-1.0);
         let size = MetricTensor3::isotropic_length_m(layer_edge_length(0.0003, 1)).unwrap();
         assert_eq!(whole.len(), 1);
         assert_eq!(whole[0].metric, size);
@@ -1178,6 +1301,7 @@ mod tests {
     #[test]
     fn unrequested_cells_across_a_face_gap_are_one_layer() {
         let request = runmat_meshing_core::MetricFieldRequest {
+            wall_layers: Vec::new(),
             combination: runmat_meshing_core::MetricCombinationRule::MostRestrictiveIntersection,
             global_metric: MetricTensor3::isotropic_length_m(0.008).unwrap(),
             maximum_grading_ratio: 1.3,
@@ -1586,6 +1710,108 @@ mod tests {
         assert_eq!(proximity_sizing(facing_pair(0.002, &[], &[22])).len(), 4);
     }
 
+    /// `facing_pair` within one solid (seed 21), with the faces' and edges' outward sides set:
+    /// across a wall the material lies between z = 0 and z = gap, so the lower face points out
+    /// down and the upper face up; across a void slot both point into the slot. Each edge also
+    /// bounds a side face (normal +y) that runs along the gap, as at the rim of a baffle slot.
+    fn sided_pair(gap: f64, wall: bool) -> (Vec<EdgeWitness>, Vec<FaceWitness>) {
+        let (mut edges, mut faces) = facing_pair(gap, &[21], &[21]);
+        let solid = id(PersistentEntityKind::Solid, 21);
+        // The sampled normals are +z on the lower face and -z on the upper face; the side sign
+        // turns each away from the solid.
+        let side = if wall { -1.0 } else { 1.0 };
+        for (face, normal) in faces.iter_mut().zip([[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]]) {
+            face.material_sides = BTreeMap::from([(solid.clone(), side)]);
+            for boundary in &mut face.boundaries {
+                for sample in &mut boundary.samples {
+                    sample.1 = normal;
+                }
+            }
+        }
+        for (index, (edge, normal)) in edges
+            .iter_mut()
+            .zip([[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]])
+            .enumerate()
+        {
+            let count = edge.points_m.len();
+            let seed = 40 + index as u8;
+            let cap = id(PersistentEntityKind::Face, seed);
+            let rim = id(PersistentEntityKind::Face, seed + 10);
+            edge.face_ids = BTreeSet::from([cap.clone(), rim.clone()]);
+            edge.face_normals = BTreeMap::from([
+                (cap.clone(), vec![normal; count]),
+                (rim.clone(), vec![[0.0, 1.0, 0.0]; count]),
+            ]);
+            edge.face_material_sides = BTreeMap::from([
+                (cap, BTreeMap::from([(solid.clone(), side)])),
+                (rim, BTreeMap::from([(solid.clone(), 1.0)])),
+            ]);
+        }
+        (edges, faces)
+    }
+
+    /// A 1.5 mm void slot inside one solid (the baffle slot of a muffler's air volume): both
+    /// faces and both rim edges bound the solid, but the segment between them crosses the
+    /// unmeshed slot, so nothing is refined across it.
+    #[test]
+    fn a_thin_void_slot_in_one_solid_is_not_refined() {
+        assert!(proximity_sizing(sided_pair(0.0015, false)).is_empty());
+    }
+
+    /// The same faces with the material between them: a 1.5 mm wall keeps its layers.
+    #[test]
+    fn a_thin_wall_with_sides_keeps_its_layers() {
+        let contributions = proximity_sizing(sided_pair(0.0015, true));
+        assert_eq!(contributions.len(), 4);
+        let face_size = MetricTensor3::isotropic_length_m(layer_edge_length(0.0015, 2)).unwrap();
+        assert_eq!(
+            contributions
+                .iter()
+                .filter(|metric| **metric == face_size)
+                .count(),
+            2
+        );
+    }
+
+    /// The study's `cells_across_gap` sets how many cells go across a material gap: one layer
+    /// takes the faces to sqrt(2) times the wall, three layers to a third of that.
+    #[test]
+    fn cells_across_gap_sets_the_count_across_a_material_gap() {
+        let face_sizes = |cells| {
+            let (_, faces) = sided_pair(0.003, true);
+            derive_face_proximity_contributions(
+                faces,
+                &ContactProximityPairs::default(),
+                0.024,
+                cells,
+                &Control,
+            )
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|contribution| contribution.metric)
+            .collect::<Vec<_>>()
+        };
+        for cells in [1, 3] {
+            let expected =
+                MetricTensor3::isotropic_length_m(layer_edge_length(0.003, cells)).unwrap();
+            let sizes = face_sizes(cells);
+            assert_eq!(sizes.len(), 2);
+            assert!(sizes.iter().all(|metric| *metric == expected));
+        }
+        let (_, slot) = sided_pair(0.003, false);
+        assert!(derive_face_proximity_contributions(
+            slot,
+            &ContactProximityPairs::default(),
+            0.024,
+            3,
+            &Control,
+        )
+        .unwrap()
+        .0
+        .is_empty());
+    }
+
     /// A long edge that approaches another only at its end is sized there and graded away from
     /// it: each sample carries its own separation. Parallel edges keep the gap along their whole
     /// length.
@@ -1649,6 +1875,56 @@ mod tests {
                 .iter()
                 .all(|sample| (sample.size_scale - 1.0).abs() < 1e-9));
         }
+    }
+
+    /// Three parallel 10 mm edges of one solid, 1 mm apart in a row, with no face in common.
+    /// The middle edge splits the 2 mm gap between the outer two into two 1 mm gaps, so only
+    /// those two pairs are sized. Moved off the line between them, the third edge leaves the
+    /// outer pair's diametral ball empty, and all three pairs are sized.
+    #[test]
+    fn an_edge_between_two_others_splits_their_gap() {
+        let line = |seed: u8, y: f64, z: f64| {
+            let mut witness = witness(seed, 0.0);
+            witness.points_m = (0..9).map(|i| [0.01 * f64::from(i) / 8.0, y, z]).collect();
+            witness.solid_ids = BTreeSet::from([id(PersistentEntityKind::Solid, 30)]);
+            witness
+        };
+        let derive = |witnesses: Vec<EdgeWitness>| {
+            derive_proximity_contributions(
+                witnesses,
+                &ContactProximityPairs::default(),
+                MetricTensor3::isotropic_length_m(0.004).unwrap(),
+                0.008,
+                2,
+                TEN_RADIUS_EDGE,
+                &Control,
+            )
+            .unwrap()
+        };
+        let split = derive(vec![
+            line(1, 0.0, 0.0),
+            line(2, 0.001, 0.0),
+            line(3, 0.002, 0.0),
+        ]);
+        assert_eq!(split.len(), 4);
+        assert!(split.iter().all(|located| located
+            .metric
+            .conservative_minimum_length_m()
+            .unwrap()
+            < 0.0006));
+        let beside = derive(vec![
+            line(1, 0.0, 0.0),
+            line(2, 0.001, 0.0015),
+            line(3, 0.002, 0.0),
+        ]);
+        assert_eq!(beside.len(), 6);
+        // A third edge that shares a face with one of the pair would size its own pair by the
+        // narrow-face law, so it does not split the gap.
+        let mut shared = line(2, 0.001, 0.0);
+        let mut outer = line(1, 0.0, 0.0);
+        shared.face_ids.insert(id(PersistentEntityKind::Face, 40));
+        outer.face_ids.insert(id(PersistentEntityKind::Face, 40));
+        assert_eq!(derive(vec![outer, shared, line(3, 0.002, 0.0)]).len(), 6);
     }
 
     fn witness(seed: u8, x: f64) -> EdgeWitness {

@@ -14,6 +14,18 @@ import path from './posix-path.js';
 
 export const DIALECTS = ['part', 'assembly', 'drawing', 'circuit', 'circuit.layout', 'module'];
 
+/**
+ * Notes for changes that only lay a file out the way the printer writes it: a list or call
+ * written over several lines gains a comma after its last item. Current-format files can be
+ * written either way, so a file these alone change is not in an older format.
+ */
+export const LAYOUT_ONLY = new Set(['list_commas']);
+
+/** Whether a conversion's `rules` include a format change (a rule other than layout). */
+export function changesFormat(rules) {
+  return rules.some((rule) => !LAYOUT_ONLY.has(rule));
+}
+
 /** The rules this converter applies, in order, for the conversion guide. */
 export const RULES = [
   ['header', 'The `runmat 0.7` and `std 1` header lines are removed.'],
@@ -545,7 +557,7 @@ class Converter {
         out += this.emitOne(i, ctx);
       }
       if (i === commaAfter) {
-        this.note('records');
+        this.note('list_commas');
         out += ',';
       }
     }

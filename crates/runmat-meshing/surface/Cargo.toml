@@ -1,12 +1,16 @@
 [package]
 name = "runmat-meshing-surface"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
-description = "Surface meshing stage for RunMat meshing"
-homepage = "https://runmat.com"
+description = "Constrained Delaunay surface meshing of exact CAD faces for the CompileCAD mesher"
+readme = "README.md"
+homepage = "https://compilecad.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-meshing-surface"
+keywords = ["meshing", "triangulation", "delaunay", "cad", "surface-mesh"]
+categories = ["science", "simulation", "mathematics"]
 
 [dependencies]
 runmat-types = { workspace = true }

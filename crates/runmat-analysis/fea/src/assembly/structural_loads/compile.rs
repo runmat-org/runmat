@@ -320,6 +320,7 @@ fn compile_entries(
         }
         let mut scratch = vec![0.0; layout.total_dof_count()];
         let projected = project(load, &mut scratch)?;
+        require_nonzero_integration(load, &projected.evidence)?;
         entries.append(load, &scratch, projected)?;
     }
     entries.finish()
@@ -501,6 +502,33 @@ fn validate_policy(load: &RealizedExcitation) -> Result<(), StructuralLoadPlanEr
         });
     }
     Ok(())
+}
+
+/// A load authored with a nonzero value must put a nonzero load on its selection. Zero total
+/// contribution means the selection carries no area, length or volume, and the solve would
+/// report the unloaded state as the answer.
+fn require_nonzero_integration(
+    load: &RealizedExcitation,
+    evidence: &[SpatialProjectionEvidence],
+) -> Result<(), StructuralLoadPlanError> {
+    if load.kind.structural_value_is_zero() != Some(false)
+        || evidence.iter().any(|item| item.integrated_scale() > 0.0)
+    {
+        return Ok(());
+    }
+    let (faces, nodes) = evidence.iter().fold((0, 0), |(faces, nodes), item| {
+        (
+            faces + item.resolved_entity_count,
+            nodes + item.resolved_node_count,
+        )
+    });
+    Err(StructuralLoadPlanError::InvalidProjection {
+        excitation_id: load.excitation_id.0.clone(),
+        reason: format!(
+            "the load is nonzero but integrates to zero over region `{}` ({faces} entities, {nodes} nodes); the selection has no loaded area, length or volume",
+            load.target.solver_region_id().unwrap_or("<whole_model>")
+        ),
+    })
 }
 
 fn sampled_value_digest(load: &RealizedExcitation) -> Result<Digest, StructuralLoadPlanError> {

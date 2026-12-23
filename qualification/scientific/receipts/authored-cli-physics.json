@@ -3,9 +3,9 @@
   "cohort": "authored-cli-physics",
   "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
   "measured": {
-    "source_revision": "4051f3aa430e2f19c1a60bbdeab86585d7afc256",
+    "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
     "target": "linux-x86_64",
-    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)",
+    "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
     "command": [
       "cargo",
@@ -27,8 +27,8 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "98c4d905cdb0c6ceeb3e27725dbcdab27c0522ec3ae2399cd5f2da93b1983786",
-    "log_location": "design-073-numerics:/home/nallana/runs/solvepref/r075/authored-cli-physics.tests.log (copy: runmat-acc-2 design-coord/release/evidence/receipts-4051f3aa43/numerics)",
+    "log_sha256": "8aa69ea5a9a904583e4e31dc5aaec93a6389c9d158fdd26ab3ea5760ce36b2f4",
+    "log_location": "authored-cli-physics.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 12,
     "failed": 0,
     "ignored": 0,
@@ -50,66 +50,57 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "0145529d8e40db32284c33ed31d442064301a9cd448fb0e0ffea25c38a5a84fc",
-      "files": 27917,
+      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
+      "files": 29069,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "3e3872de34beef7226a04be9a91fb0b6150eff41466a756fb953a0dcaf09d7ea",
-        "location": "design-073-numerics:/home/nallana/targets/solvepref/release/deps/typed_fea_geometry_cli-cb0de268255dcc79"
+        "sha256": "0be8d803d43f22e695e24cf143772c6de778ba0e8c6dcb2598ca2153f917c52a",
+        "location": "release/deps/typed_fea_geometry_cli-8045f892fdbb0a16"
       },
       {
-        "sha256": "ee4737fdc4555abf34b5d0831d59f606af976347350e9fb967eea99106c4053f",
-        "bytes": 1012486064,
-        "location": "design-073-numerics:/home/nallana/runs/solvepref/r075/authored-cli-physics.runmat-cli.bin (hard link)",
-        "executed_path": "/home/nallana/targets/solvepref/release/runmat"
+        "sha256": "b6c5295e4b368e0f902e1f0b246703c5719e40ee49006fb43fcf3c312b8b57cd",
+        "bytes": 1016692080,
+        "location": "authored-cli-physics.runmat-cli.bin (hard link)",
+        "executed_path": "release/runmat"
       }
     ],
-    "test_seconds": 1101.83,
+    "test_seconds": 1097.19,
     "source_verification": {
       "status": "verified",
-      "revision": "4051f3aa430e2f19c1a60bbdeab86585d7afc256",
-      "files": 29277,
-      "before_and_after": true,
+      "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+      "files": 30451,
+      "before_and_after": false,
       "checks": [
         {
-          "revision": "4051f3aa430e2f19c1a60bbdeab86585d7afc256",
-          "host": "design-073-numerics",
-          "tracked_files": 29277,
+          "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+          "host": "the measuring host",
+          "tracked_files": 30451,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-13T06:58:20Z",
-          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
-        },
-        {
-          "revision": "4051f3aa430e2f19c1a60bbdeab86585d7afc256",
-          "host": "design-073-numerics",
-          "tracked_files": 29277,
-          "differing": 0,
-          "diff_lines": [],
-          "checked_at": "2026-12-13T09:30:43Z",
+          "checked_at": "2026-12-20T18:14:51Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.5 qualification run on the frozen candidate 4051f3aa43 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM (design-073-numerics)). 0.7.5 build-2 tip: tet pre-apply rejection, interior seeding and the elastic rigidity multigrid static default.",
+  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM).",
   "conservation": {
     "measured_inputs": {
-      "sha256": "0145529d8e40db32284c33ed31d442064301a9cd448fb0e0ffea25c38a5a84fc",
-      "files": 27917,
+      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
+      "files": 29069,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "accepted_inputs": {
-      "sha256": "dcb3b1eab2da93a419fd2a1b4f739a8bd5f1f9b68c961bcac834e34113a00e93",
-      "files": 27933,
+      "sha256": "8112e3510f89f8aa0297cb5ebb03161368755ae029ea24a27a891381f89eff74",
+      "files": 29069,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
-    "reason": "Conserves the fresh 0.7.3 measurements on 4051f3aa43 across eefd70ddd2. 3acf5fb9eb..eefd70ddd2. Build-2 extras on the freshly measured tip: design-tool diagnostics (Design), part-sized default mesh sizes for blocks that omit them, a fixture rustfmt, and bindings/ts forwarding (not a scientific input). Every cohort mesh block sets target_size and maximum_deviation explicitly, and no cohort uses design-tool diagnostics, so the fresh 4051f3aa43 measurements stand. Also conserved across 65a6c7df29..19af5319a5. Build-3 CI fixes: a removed lint suppression, record-format version steps, the imported-geometry check admitting a flat sheet's zero-thickness extent, and two tests/examples requesting the Direct solver explicitly. Every cohort uses solid geometry with explicit mesh sizes and the automatic static path, none uses sheet geometry, and no change touches assembly, meshing output or solver numerics, so the fresh 4051f3aa43 measurements stand. Also conserved across 6214b24e26..96c1c474a1. The browser Model view preview kept losing a checked study when a plan resolved the project again. Checked studies are now keyed by workspace identity plus project revision, and providers can carry a workspace token. This changes only which retained check a preview reuses; no cohort input, mesh, solve or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across 341bd52a3b..f33261006f. Design's brand-agnostic docs pass (nallana, 2026-12-13) and EML docs edits. The only scientific input changed is one provenance sentence in the heat-sink example; no geometry, study, mesh, solver or output changes, so the fresh 4051f3aa43 measurements stand. Also conserved across d9d34c2882..fecd73c528. Architecture splits that return reviewed modules to their recorded sizes (RM-1287 register; the architecture checker accepts exactly the 101 recorded findings), plus a Windows-path fix in a design-tools test. Code moves between modules with no behaviour change, so the fresh 4051f3aa43 measurements stand. Also conserved across 2fb38b4c91..5e9d619ea8. When the automatic linear-static path's elastic rigidity proof refuses element blocks, the solve now falls back to the proving direct factorization within the same memory ceiling (min of host budget and an admitted pool reservation) instead of refusing the study (nallana: never refuse a study we can solve). Takes effect only when the automatic static path's elastic rigidity proof refuses element blocks, a run that previously stopped with FEA_ELASTIC_RIGIDITY_REFUSED. Runs whose proof passes, and explicit solver requests, follow the same path, assembly, solver numerics and outputs as before, so the fresh 4051f3aa43 measurements stand. Also conserved across 953c6c6d33..7f089aef57. Nonlinear solver work from the example-solver-defects lane: J2 tangent assembly order, memoized nonlinear replay/profiling/digests, handoff fingerprints, and buckling acceptance of backward-stable modes at the rounding floor with the runtime classifier sharing the solver's predicate (buckling result schema 2 adds per-mode backward error and rounding bound). Cohort outcomes are unchanged. Evidence at the stack tip's code (70ac15a3d2, identical code tree): both cohort commands rerun on design-073-numerics, the cohort machine: authored-cli-physics 12 passed, 0 failed (log sha256 59bf9fd1815d\u2026); driver-recovery-physics, whose thermal-preload branch runs a structural buckling study, 18 passed, 0 failed (log sha256 a623aef135e7\u2026), matching the 4051f3aa43 receipts (12 and 18 passed). No cohort exercises J2 plasticity. Also conserved across cad413b571..2262924daf. The nonsingularity certificate's rounding floor becomes (widest row + 1)\u00b7\u03b5\u00b7\u03ba\u2081 instead of n\u00b7\u03b5\u00b7\u03ba\u2081, the standard bound on rounding in the residual the defect estimate is computed from. The dimension term refused the exhaust muffler (n 287,926, defect 1.6e-10, \u03ba\u2081 1.0e9) at q = 0.65. The bound only decreases, so every operator certified before is still certified with the same factorization, solve and solution. Only the recorded contraction_bound value is smaller, and no cohort test reads it. Operators whose condition reaches 1/\u03b5 still fail closed. Checks at 2fcf952ab8 (same content): fmt, FEA lint debt conserved, and lib tests solve::certificate and physics::acoustic pass on design-073-numerics. Also conserved across dcdaaa802f..ca624c649e. Design's seat-hints lane (design/075-seat-hints 2d6a72adb1, 11 commits) plus a rustfmt commit, all in crates/runmat-design-tools: design-tool feedback changes, no FEA cohort input changes. Evidence at this code: design-tools tests pass and clippy (--no-deps -D warnings) is clean; the authored-cli-physics cohort command reruns on design-073-numerics with 12 passed, 0 failed (log sha256 459bb62969e3\u2026), matching its receipt; this run also covers the certificate floor below it. Also conserved across a20b771293..3ed8fd4e52. The design-tools action matrix baseline gains the simulate.fluid-volume group (90 cells, all correctly refused). The command was added in 014af4d137 after the last bless. No existing row changes; matrix_cells rises by exactly the command's 96. Test baseline data only: no FEA assembly, meshing, solver numerics or study outputs change. Also conserved across a2a2db47e2..bfb65d61da. Build-3 CI fixes: a meshing corpus manifest entry for an existing fixture, a Windows path-namespace fix in a preview test wrapper, and a conformance test switched to accessor methods. Manifest and test changes only: no assembly, meshing, solver numerics or study outputs change, so the fresh 4051f3aa43 measurements stand. Checks on design-073-numerics: fmt, CI's workspace clippy (--all-targets --all-features -D warnings), fea_preview_scope 4/4 and validate_corpus.py all pass. Also conserved across 41294bec7e..e97ea5aa28. Build-6 Desktop fix: design.import keeps the file name's capitals in the generated part name (part Housing for Housing.part), plus a unit test for it. Design-tool naming and test code only: no assembly, meshing, solver numerics, material or study outputs change, so the fresh 4051f3aa43 measurements stand. Public CI run 49676365132 on e97ea5aa28 failed only at the scientific conservation step.",
+    "reason": "Conserves the fresh 0.7.6 measurements on efddd10cb4 across the generated wasm registry refresh, the runmat-filesystem publication-journal fix and the 0.7.7 version update. Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it. The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches.",
     "review": {
-      "path": "qualification/scientific/reviews/conservation-eefd70ddd2-fresh.json",
-      "sha256": "b37cf256cca9ebf8747dd28356e8c22a097c8f8b3c9e18b1759b5d7aaec2e721"
+      "path": "qualification/scientific/reviews/journal-fix-and-version-077.json",
+      "sha256": "79f9e71c1fc36b194b58cf818ad0e21bc802d04a038991229e1fc264d86bff15"
     }
   }
 }

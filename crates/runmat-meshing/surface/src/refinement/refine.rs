@@ -295,7 +295,7 @@ pub(crate) fn refine_exact_face_domain_until_blocked(
         for split in classifications.protected_splits {
             if !pending_splits
                 .iter()
-                .any(|pending| pending.pslg_segment_index == split.pslg_segment_index)
+                .any(|pending| pending.curve_split == split.curve_split)
             {
                 pending_splits.push(split);
             }

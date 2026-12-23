@@ -198,6 +198,97 @@
       "seconds": 25.1,
       "base": "/design-assets/flow-clips/mcad/house/house",
       "approved": true
+    },
+    {
+      "id": "mcad/configurations",
+      "alt": "Choosing long from the Configuration menu, which lists default, long, plain and thick with their part numbers, recompiles the bracket: the plate grows from 80 to 120 mm wide and the Outline's width input reads 120 mm.",
+      "seconds": 8.1,
+      "base": "/design-assets/flow-clips/mcad/configurations/configurations",
+      "approved": true
+    },
+    {
+      "id": "mcad/files",
+      "alt": "In the Files tree's propulsion folder, motor_station.assembly's Source shows it importing motor_pod.part, motor.part, prop_hub.part and prop_blade.part and placing each as an instance; selecting motor.part in the tree opens that part on its own.",
+      "seconds": 10.4,
+      "base": "/design-assets/flow-clips/mcad/files/files",
+      "approved": true
+    },
+    {
+      "id": "mcad/scripting",
+      "alt": "In a project whose Files tree lists read_arm.m beside the drone's folders, selecting Run read_arm.m runs a script that imports the drone's arm part and the carbon fiber material: the runtime panel opens and prints arm length 88.2 mm, rise 5.2 mm and carbon fiber 1600 kg/m^3, with the imported arm and carbon_fiber structs listed under Variables.",
+      "seconds": 7.8,
+      "base": "/design-assets/flow-clips/mcad/scripting/scripting",
+      "approved": true
+    },
+    {
+      "id": "mcad/base-flange",
+      "alt": "With the bracket's 60 x 24 mm sketch selected, Base flange on the Sheet Metal tab opens with the sheet's rules (1.5 mm thickness, 1 mm bend radius, K-factor 0.44); the cursor runs down them, and ✓ turns the sketch into a 1.5 mm plate.",
+      "seconds": 10.1,
+      "base": "/design-assets/flow-clips/mcad/base-flange/base-flange",
+      "approved": true
+    },
+    {
+      "id": "mcad/edge-flange",
+      "alt": "Edge flange takes the plate's front top edge, the form's Relief is set to Obround, 14 mm is typed as the length above the view, and ✓ folds the flange up along that edge.",
+      "seconds": 10.3,
+      "base": "/design-assets/flow-clips/mcad/edge-flange/edge-flange",
+      "approved": true
+    },
+    {
+      "id": "mcad/flat-pattern",
+      "alt": "Flat pattern, with the plate's top face picked as the face that stays still, unfolds the bracket into its blank with the bend line across it; the bracket's flat-pattern drawing then opens from the Files tree and zooms in on the blank with its bend note (B1 UP 90° R1 BA 2.608) and the bend table.",
+      "seconds": 13.2,
+      "base": "/design-assets/flow-clips/mcad/flat-pattern/flat-pattern",
+      "approved": true
+    },
+    {
+      "id": "mcad/motion",
+      "alt": "Selecting Play on the fold_away motion study swings the drone's arm unit back about its hinge pin from 0 to 114 degrees in 2 seconds, while the view draws the motor's path and the runtime panel plots the fold angle and the motor's speed and acceleration; the pane ends at 2.00 s and fold 114.0 deg.",
+      "seconds": 8.3,
+      "base": "/design-assets/flow-clips/mcad/motion/motion",
+      "approved": true
+    },
+    {
+      "id": "mcad/explode",
+      "alt": "On the Explode tab, Auto-explode with a 35 mm spacing writes an exploded view of the drone's electronics stack from its mates; selecting its tab under the view lifts the gap pad, the ESC and the flight controller off the heatsink, each with a trail line.",
+      "seconds": 11.3,
+      "base": "/design-assets/flow-clips/mcad/explode/explode",
+      "approved": true
+    },
+    {
+      "id": "mcad/interference",
+      "alt": "On the Evaluate tab, Interference checks the arm station's eight parts with the arm folded to 150 degrees and finds one overlapping pair, the hinge mount with the arm, overlapping by 0.519 cm³; selecting the row highlights both parts in the view.",
+      "seconds": 9.6,
+      "base": "/design-assets/flow-clips/mcad/interference/interference",
+      "approved": true
+    },
+    {
+      "id": "mcad/draft",
+      "alt": "On the Evaluate tab, Draft analysis takes the Top plane as the pull direction for the drone's lower body shell and colors its 41 faces by draft band, green positive, blue negative, red needs draft and amber straddles, with a legend of the face counts and a row per face.",
+      "seconds": 10.0,
+      "base": "/design-assets/flow-clips/mcad/draft/draft",
+      "approved": true
+    },
+    {
+      "id": "ecad/import-schdoc",
+      "alt": "Choosing Import… from the Files menu and picking a .SchDoc and .PcbDoc opens Import PCB design: the report lists what was carried over, approximated and not carried over, and says the design compiles without errors; Import opens the blinky board, and the Schematic tab shows J1, R1 and D1 wired to VCC and GND.",
+      "seconds": 15.0,
+      "base": "/design-assets/flow-clips/ecad/import-schdoc/import-schdoc",
+      "approved": true
+    },
+    {
+      "id": "ecad/import-xml",
+      "alt": "Choosing Import… from the Files menu and picking an XML .sch and .brd opens Import PCB design: the report lists what was carried over and approximated, and says the design compiles without errors; Import opens the blinky board, and the Schematic tab shows J1, R1 and D1 wired to VCC and GND.",
+      "seconds": 14.6,
+      "base": "/design-assets/flow-clips/ecad/import-xml/import-xml",
+      "approved": true
+    },
+    {
+      "id": "ecad/import-json",
+      "alt": "Choosing Import… from the Files menu and picking a shape-string .json schematic and board opens Import PCB design: the report lists what was carried over, approximated and not carried over, and says the design compiles without errors; Import opens the blinky board with its dimensions, and the Schematic tab shows J1, R1 and D1 wired to VCC and GND.",
+      "seconds": 14.8,
+      "base": "/design-assets/flow-clips/ecad/import-json/import-json",
+      "approved": true
     }
   ]
 }

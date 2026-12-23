@@ -15,12 +15,54 @@ struct NativeMeshingSubtaskCache {
     refresh: bool,
 }
 
+/// Set to `1` in a worker's environment when its subtask cache root lies inside its session's
+/// own store, which the session removes when it ends.
+pub(crate) const NATIVE_MESHING_SUBTASK_CACHE_SESSION_SCOPED_ENV: &str =
+    "RUNMAT_EXECUTION_MESHING_SUBTASK_CACHE_SESSION_SCOPED";
+
+fn cache_mode() -> String {
+    std::env::var("RUNMAT_MESHING_CACHE_MODE").unwrap_or_else(|_| "reuse".into())
+}
+
+/// `RUNMAT_MESHING_CACHE_MODE=off` turns off reuse across runs. The stages of one run still
+/// share their prepared sizing and unchanged face meshes through a cache inside the session's
+/// store: a surface round after curve splits then meshes again only the faces whose boundary
+/// changed, and each stage restores the sizing the first stage derived.
+pub(crate) fn session_scoped_only() -> bool {
+    cache_mode() == "off"
+}
+
+/// Environment entries that hand a worker its subtask cache root.
+pub(crate) fn worker_environment(
+    root: &std::path::Path,
+    session_store_root: &std::path::Path,
+) -> [(String, String); 2] {
+    [
+        (
+            crate::process_provider::NATIVE_MESHING_SUBTASK_CACHE_ROOT_ENV.into(),
+            root.to_string_lossy().into_owned(),
+        ),
+        (
+            NATIVE_MESHING_SUBTASK_CACHE_SESSION_SCOPED_ENV.into(),
+            if root.starts_with(session_store_root) {
+                "1"
+            } else {
+                "0"
+            }
+            .into(),
+        ),
+    ]
+}
+
 pub(crate) fn native_subtask_cache() -> Option<Arc<dyn MeshingSubtaskCacheStore>> {
-    let mode = std::env::var("RUNMAT_MESHING_CACHE_MODE").unwrap_or_else(|_| "reuse".into());
-    if mode == "off" {
+    let mode = cache_mode();
+    let session_scoped = std::env::var_os(NATIVE_MESHING_SUBTASK_CACHE_SESSION_SCOPED_ENV)
+        .is_some_and(|value| value == "1");
+    // Mode `off` never reads entries another run wrote: only a cache its own session owns.
+    if mode == "off" && !session_scoped {
         return None;
     }
-    if mode != "reuse" && mode != "refresh" {
+    if mode != "reuse" && mode != "refresh" && mode != "off" {
         return None;
     }
     // The execution host grants this directory explicitly. Direct/remote callers

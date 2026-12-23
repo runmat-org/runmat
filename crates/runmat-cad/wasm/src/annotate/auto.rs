@@ -240,6 +240,7 @@ pub fn run(path: &str, text_: &str, _doc: &PartDocument, values: &Values, picks:
                         pmi: Some(name),
                         group: None,
                         reference: false,
+                        basic: false,
                         condition: ArcCondition::Center,
                         occurrences: Vec::new(),
                     }

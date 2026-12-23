@@ -241,5 +241,6 @@ pub async fn minres_async<T: Scalar, O: KrylovOps<T>>(
         operator_applications: counters.operator,
         preconditioner_applications: counters.preconditioner,
         spectrum: None,
+        stall: None,
     })
 }

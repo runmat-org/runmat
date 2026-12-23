@@ -78,7 +78,7 @@
       "summary": "Prescribe end temperatures on a steel bar and explore its saved temperature and heat-flow fields.",
       "keywords": [
         "Steady heat transfer",
-        "RunPhysics",
+        "CompileCAD",
         "finite element"
       ],
       "group": "Guides",
@@ -111,7 +111,7 @@
       "summary": "Extract a tuning fork’s natural frequencies and compare its original mode shapes.",
       "keywords": [
         "Modal analysis",
-        "RunPhysics",
+        "CompileCAD",
         "finite element"
       ],
       "group": "Guides",
@@ -143,7 +143,7 @@
       "summary": "Compare the same physical model on several meshes and decide which result quantities are stable.",
       "keywords": [
         "Mesh refinement",
-        "RunPhysics",
+        "CompileCAD",
         "finite element"
       ],
       "group": "Guides",
@@ -205,20 +205,21 @@
       "verification_labels": {}
     },
     {
-      "id": "internal-flow-from-step",
-      "route": "/docs/simulation/guides/internal-flow-from-step",
-      "title": "Internal flow through a STEP assembly",
-      "summary": "Set up a steady coolant flow study through the passages of a STEP assembly: caps over the openings, the fluid volume, named ports and walls, and a cited coolant written into a module.",
+      "id": "run-a-study-on-a-step-file",
+      "route": "/docs/simulation/guides/run-a-study-on-a-step-file",
+      "title": "Run a study on a STEP file",
+      "summary": "Load a STEP file into a study: import it into a part, name the faces the study uses, write cited materials, mesh, pick the physics, run and read the results. A worked example builds the fluid volume for an internal flow study.",
       "keywords": [
-        "internal flow",
-        "coolant",
-        "pressure drop",
+        "STEP",
+        "import STEP",
+        "named faces",
+        "regions",
         "fluid volume",
-        "STEP assembly"
+        "internal flow"
       ],
       "group": "Guides",
       "order": 6,
-      "narrative": "docs/simulation/guides/internal-flow-from-step.md",
+      "narrative": "docs/simulation/guides/run-a-study-on-a-step-file.md",
       "examples": [],
       "related_topics": [
         {

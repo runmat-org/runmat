@@ -67,6 +67,47 @@ fn unknown_legacy_inventory_defers_collection_without_blocking_supported_publica
     );
 }
 
+// Boundary: after an upgrade that changes the record format, a project still holds study results
+// in the earlier format. They stay stored, reading one names its format, and new results commit.
+#[test]
+fn study_results_in_an_earlier_format_are_kept_and_do_not_block_a_new_commit() {
+    let _guard = tests::analysis_test_guard();
+    reset_artifact_store_for_tests();
+    let run = run();
+    let root = tempfile::tempdir().unwrap();
+    let disk = FilesystemAnalysisArtifactStore::new(root.path().to_path_buf());
+    let earlier = disk
+        .commit_publication(prepare(&run, &["earlier_first", "earlier_second"]))
+        .unwrap();
+    // One record in the earlier format is enough: the group is then kept as a whole.
+    let record = filesystem::directory(&disk, earlier.identity).join("runs/earlier_first.json");
+    let text = std::fs::read_to_string(&record).unwrap();
+    let written = text.replace(ARTIFACT_SCHEMA_VERSION, "analysis_run_artifact/2026-12-002");
+    assert_ne!(written, text);
+    std::fs::write(&record, &written).unwrap();
+    let orphan = Digest::sha256(b"orphan");
+    std::fs::write(disk.object_path(orphan), b"orphan").unwrap();
+
+    let upgraded = FilesystemAnalysisArtifactStore::new(root.path().to_path_buf());
+    for id in ["incoming", "next"] {
+        upgraded.commit_publication(prepare(&run, &[id])).unwrap();
+        assert_eq!(
+            upgraded.load_run(id).unwrap().unwrap().run.fields,
+            run.run.fields
+        );
+    }
+    let mut standalone = run.clone();
+    standalone.run_id = "standalone".into();
+    upgraded.persist_run(&standalone).unwrap();
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), written);
+    let listed = upgraded.list_runs().unwrap().len();
+    assert_eq!(listed, 4, "three new runs and the readable earlier one");
+    let error = upgraded.load_run("earlier_first").unwrap_err();
+    assert!(error.contains("2026-12-002"), "{error}");
+    // Objects the earlier records reference cannot be proven unreachable, so none is collected.
+    assert!(upgraded.object_path(orphan).exists());
+}
+
 // Boundary: an observation attachment written by an older CLI (another schema version, fields
 // this reader does not know) is a miss for lookups and defers reclamation; it does not fail the
 // next publication with a decode error.

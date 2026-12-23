@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "status": "Native scientific source conservation across the 0.7.6 generated WASM fingerprint update",
+  "measured_source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+  "measured_inputs": {
+    "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
+    "files": 29069,
+    "encoding": "git-mode-type-blob-path-tuples-v1"
+  },
+  "accepted_inputs": {
+    "sha256": "78d6444c8ba0093d7d99c1d7e563085250b4d8bf6ed0bbaed94de4a0f8ef334b",
+    "files": 29069,
+    "encoding": "git-mode-type-blob-path-tuples-v1"
+  },
+  "cohorts": [
+    "authored-cli-physics",
+    "driver-recovery-physics",
+    "circuit-large-board-performance",
+    "cad-airliner-drawing-memory"
+  ],
+  "changed_inputs": [
+    {
+      "path": "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs",
+      "before": [
+        "100644",
+        "blob",
+        "4b42090a45e9eb6265dedd7f9fdbced8fdb50e6d"
+      ],
+      "after": [
+        "100644",
+        "blob",
+        "57d1b4e4754c016694c431e15a272d18025e6a8a"
+      ],
+      "reason": "Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it."
+    }
+  ],
+  "qualification_evidence": [
+    {
+      "path": "qualification/scientific/evidence/wasm-registry-refresh-076.json",
+      "sha256": "3acd5a4ec763c86101a32aac0843fc73b3a5ab95bdd2513bd307e64c913d7d22"
+    }
+  ]
+}

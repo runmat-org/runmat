@@ -586,6 +586,7 @@ fn analysis_results_op_with_field_inventory(
         electromagnetic_resonance_bandwidth_hz,
         electromagnetic_resonance_quality_factor,
         electromagnetic_resonance_flux_gain,
+        structural_load_balance: run_result.run.structural_load_balance.as_deref().cloned(),
     };
 
     let modal_results = if query.include_modal_results && query.include_field_values {

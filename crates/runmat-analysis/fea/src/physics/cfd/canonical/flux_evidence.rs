@@ -35,6 +35,7 @@ pub(super) fn evaluate(
     mesh_flux: Option<&[f64]>,
 ) -> Result<(CanonicalFluidFaceForces, Vec<V>), Error> {
     let gu = velocity_gradients(p, u)?;
+    let gc = super::limiter::convection(p, u, &gu)?.gradients;
     // Row k of a gradient is ∇u_k: ω = (∂w/∂y − ∂v/∂z, ∂u/∂z − ∂w/∂x, ∂v/∂x − ∂u/∂y).
     let vorticity = gu
         .iter()
@@ -63,7 +64,7 @@ pub(super) fn evaluate(
             };
             let transported = q[i] - mesh_flux.map_or(0.0, |w| w[i]);
             advective.push(scale(
-                face_upwind_velocity(p, i, u, transported, &gu)?,
+                face_upwind_velocity(p, i, u, transported, &gc)?,
                 p.density * transported,
             ));
             viscous.push(add(scale(delta, diffusion), remainder));

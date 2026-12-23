@@ -57,6 +57,8 @@ impl WorkingVolumeQuality {
             self.refinement.resident_bytes(),
             journals,
             journal_bytes(&self.baseline_originals),
+            self.grading_slot_bytes(),
+            btree_bytes::<CellKey, ()>(self.new_all_boundary_violations.len()),
         ]
         .into_iter()
         .fold(0, u64::saturating_add)

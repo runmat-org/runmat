@@ -56,6 +56,14 @@ pub(super) fn authoring_doc(name: &str) -> Option<AuthoringDoc> {
             "Largest permitted size change between neighboring mesh regions.",
             "Values closer to 1 produce smoother size transitions and usually more elements. The value is dimensionless and must be greater than or equal to 1.",
         ),
+        "first_height" => (
+            "Height of the mesh cells against the wall faces of a `boundary_layer` block.",
+            "The wall faces' triangles are sized so the cells standing on them are this tall on average. It must be smaller than the mesh `target_size`.",
+        ),
+        "layers" => (
+            "Number of graded wall layers in a `boundary_layer` block, from 1 to 64.",
+            "Each layer is `growth` times taller than the one below it. Past the last layer the size grows at the mesh's `maximum_grading_ratio`.",
+        ),
         "deterministic_seed" => (
             "Seed used by deterministic tie-breaking in the meshing pipeline.",
             "Keeping the seed and all admitted inputs fixed preserves canonical mesh identity across repeat runs.",

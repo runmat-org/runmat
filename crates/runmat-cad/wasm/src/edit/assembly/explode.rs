@@ -265,7 +265,8 @@ fn centre(corners: &[[f64; 3]]) -> [f64; 3] {
 }
 
 /// The Z axis of mate connector `name` in assembly coordinates, with the top-level component
-/// it is fixed in: a face connector's normal, a cylinder's or edge's axis.
+/// it is fixed in: a face connector's normal, a cylinder's or edge's axis. The compiled frame
+/// when the compile resolved one; else read from the anchor (a face, a basis, the origin).
 fn connector_z(
     document: &AssemblyDocument,
     compiled: &Compiled,
@@ -274,6 +275,11 @@ fn connector_z(
     use runmat_cad::assembly::model::{AnchorRef, OffsetExpr, RotationExpr};
     let c = document.connector(name)?;
     let segment = c.occurrence.0.first()?;
+    // The compile's own frame covers every anchor and rotation form (axis-angle, Euler, basis).
+    if let Some(z) = compiled.connector_z(name) {
+        let n = z.iter().map(|v| v * v).sum::<f64>().sqrt();
+        return (n > 1e-9).then(|| (segment.name.clone(), z.map(|v| v / n)));
+    }
     let (prototype, t) = compiled.placed_named(&segment.name)?;
     let local = match &c.anchor {
         AnchorRef::Origin => [0.0, 0.0, 1.0],

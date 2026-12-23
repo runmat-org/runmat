@@ -90,6 +90,7 @@ const analysisEnumTypes = [
   ["PreconditionerMode", "FeaPreconditionerMode"],
   ["QualityPolicy", "FeaQualityPolicy"],
   ["PressureVelocityCoupling", "FeaPressureVelocityCoupling"],
+  ["ConvectionLimiter", "FeaConvectionLimiter"],
   ["AnalysisResultsProbeInterpolation", "FeaResultsProbeInterpolation"],
 ];
 const progressEnumTypes = [
@@ -100,6 +101,7 @@ const analysisStructTypes = [
   ["AnalysisExecutionDuration", "FeaExecutionDuration", { renameAll: "camelCase" }],
   ["AnalysisResourceLimit", "FeaResourceLimit", { renameAll: "camelCase" }],
   ["AnalysisOperationEstimate", "FeaOperationEstimate", { renameAll: "camelCase" }],
+  ["AnalysisMemoryNotice", "FeaMemoryNotice", { renameAll: "camelCase" }],
   ["AnalysisExecutionCandidate", "FeaExecutionCandidate", { renameAll: "camelCase" }],
   ["AnalysisExecutionChoices", "FeaExecutionChoices", { renameAll: "camelCase" }],
   ["AnalysisRuntimeCapabilities", "FeaCapabilities", { renameAll: "camelCase" }],
@@ -123,6 +125,8 @@ const analysisStructTypes = [
   ["AnalysisTransientRunOptions", "FeaStructuralTransientOptions", {}],
   ["AnalysisCfdRunOptions", "FeaIncompressibleFlowOptions", {}],
   ["CanonicalFluidPolicy", "FeaCanonicalFluidPolicy", {}],
+  ["ConvectionScheme", "FeaConvectionScheme", {}],
+  ["BlendContinuation", "FeaBlendContinuation", {}],
   ["AndersonOnePolicy", "FeaAndersonOnePolicy", {}],
   ["FiniteVolumeProjectionPolicy", "FeaFiniteVolumeProjectionPolicy", {}],
   ["ContactEnforcementOptions", "FeaContactEnforcementOptions", {}],
@@ -156,6 +160,7 @@ const progressConstants = [
   ["ELAPSED_METADATA", "FEA_PROGRESS_ELAPSED_METADATA"],
 ];
 const progressStructTypes = [
+  ["FeaSolverProgress", "FeaSolverProgress", { renameAll: "camelCase" }],
   ["FeaProgressEvent", "FeaProgressEvent", { renameAll: "camelCase" }],
 ];
 function readAnalysisConstant(source, rustName) {
@@ -290,6 +295,12 @@ function rustTypeToTs(type) {
       return { type: "FeaCanonicalFluidPolicy", nullable: false };
     case "PressureVelocityCoupling":
       return { type: "FeaPressureVelocityCoupling", nullable: false };
+    case "ConvectionScheme":
+      return { type: "FeaConvectionScheme", nullable: false };
+    case "ConvectionLimiter":
+      return { type: "FeaConvectionLimiter", nullable: false };
+    case "BlendContinuation":
+      return { type: "FeaBlendContinuation", nullable: false };
     case "crate::solve::fixed_point::AndersonOnePolicy":
       return { type: "FeaAndersonOnePolicy", nullable: false };
     case "runmat_analysis_fea::topology::FiniteVolumeProjectionPolicy":
@@ -511,6 +522,7 @@ function main() {
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-runtime/src/analysis/contracts/results_probe.rs"), "utf8")
     + "\n" + fs.readFileSync(rustMaxwellRunOptionsPath, "utf8")
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-analysis/fea/src/physics/cfd/canonical.rs"), "utf8")
+    + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-analysis/fea/src/physics/cfd/canonical/convection_scheme.rs"), "utf8")
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-analysis/fea/src/solve/fixed_point.rs"), "utf8")
     + "\n" + fs.readFileSync(path.resolve(repoRoot, "crates/runmat-analysis/fea/src/topology/finite_volume.rs"), "utf8");
   const progressSource = fs.readFileSync(rustFeaProgressPath, "utf8");

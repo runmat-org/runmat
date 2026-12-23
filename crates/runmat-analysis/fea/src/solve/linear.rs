@@ -474,8 +474,17 @@ where
             )))
         }
     };
+    // Conjugate gradients that stall fall back to the factorization when it fits.
+    let strategy = if outcome.fallback_direct {
+        shared_sparse::SpdStrategy::Cholesky
+    } else {
+        strategy
+    };
     let (solver_method, preconditioner) = strategy.provenance();
-    let mut diagnostics = vec![SuccessfulDiagnostic::CpuMethod(strategy).diagnostic()];
+    let mut diagnostics: Vec<FeaDiagnostic> = shared_sparse::stall::outcome_diagnostic(&outcome)
+        .into_iter()
+        .collect();
+    diagnostics.push(SuccessfulDiagnostic::CpuMethod(strategy).diagnostic());
     if outcome.cancelled {
         diagnostics.push(FeaDiagnostic {
             code: "FEA_SOLVER_CANCELLED".to_string(),
@@ -654,6 +663,13 @@ fn solve_prepared_operator_system(
     })
     .map_err(ScopedSpmvError::Usage)?;
     let mut diagnostics = initial_diagnostics;
+    // Conjugate gradients that stall fall back to the factorization when it fits.
+    let strategy = if outcome.fallback_direct {
+        shared_sparse::SpdStrategy::Cholesky
+    } else {
+        strategy
+    };
+    diagnostics.extend(shared_sparse::stall::outcome_diagnostic(&outcome));
     diagnostics.push(SuccessfulDiagnostic::CpuMethod(strategy).diagnostic());
     if outcome.device_preconditioner {
         effective_backend_kind = LinearAlgebraBackendKind::Accelerator;

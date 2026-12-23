@@ -1,12 +1,16 @@
 [package]
 name = "runmat-python"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Native CPython interoperability for RunMat"
-homepage = "https://runmat.com"
+description = "CPython interop for RunMat: interpreter discovery, stable-ABI loading, calls and Python object handles"
+homepage = "https://runmat.com/runtime/interop"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-python"
+keywords = ["python", "cpython", "interop", "ffi", "runmat"]
+categories = ["api-bindings", "development-tools::ffi"]
 
 [dependencies]
 serde = { workspace = true }

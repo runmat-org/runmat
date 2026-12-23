@@ -39,6 +39,7 @@ fn publication_case(side: u32, thin: bool) {
     };
     provenance.facets.sort_by_key(|face| face.node_identities);
     let metric = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

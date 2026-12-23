@@ -126,6 +126,9 @@ use serde_json::{json, Value};
 /// display (prototypes with their faces and edges, occurrence transforms).
 pub(super) struct Compiled {
     rows: Vec<Value>,
+    /// The top assembly's mate connectors as the compile resolved them, frames in assembly
+    /// coordinates.
+    connectors: Vec<Value>,
     display: Value,
     /// The files the assembly compiled from: the parts whose publishes connectors read.
     files: Files,
@@ -137,9 +140,21 @@ impl Compiled {
             .map_err(|_| model("the assembly doesn't compile"))?;
         Ok(Self {
             rows: index["occurrences"].as_array().cloned().unwrap_or_default(),
+            connectors: index["connectors"].as_array().cloned().unwrap_or_default(),
             display,
             files: files.clone(),
         })
+    }
+
+    /// The Z axis of mate connector `name` in assembly coordinates, as the compile resolved its
+    /// frame (whatever rotation its anchor is written with).
+    fn connector_z(&self, name: &str) -> Option<[f64; 3]> {
+        let z = &self
+            .connectors
+            .iter()
+            .find(|c| c["name"].as_str() == Some(name))?["frame"][2];
+        let z = [0, 1, 2].map(|i| z[i].as_f64());
+        Some([z[0]?, z[1]?, z[2]?])
     }
 
     /// The display occurrence of top-level component `name`: its prototype and transform.

@@ -120,6 +120,9 @@ impl PreparedStar {
                 geometry.maximum_metric_edge_length,
                 geometry.metric_radius_edge_ratio,
                 geometry.metric_scaled_jacobian,
+                // A star cell's only possible surface face is the one opposite the moving
+                // node, so no dihedral angle of it joins two surface faces.
+                crate::cdt::volume_quality::euclidean_minimum_dihedral_degrees(points, 0),
                 cell.boundary_count,
                 *options,
             );

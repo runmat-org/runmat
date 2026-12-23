@@ -2273,7 +2273,9 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
     let Some(execution_result) = execution_result else {
         #[cfg(feature = "native-accel")]
         fusion_observations.abort();
-        return Err(interp_engine::cancellation_error());
+        return Err(interp_engine::cancellation_error_for(
+            cancellation.stop_reason(),
+        ));
     };
     execution_result?;
     // A completion boundary or return can stop inside a region; never infer

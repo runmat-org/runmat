@@ -1,12 +1,16 @@
 [package]
 name = "runmat-core"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Host-agnostic RunMat execution engine (parser, interpreter, and JIT integration)"
+description = "Session engine for RunMat: compiles and runs MATLAB-syntax code and keeps workspace state between requests"
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-core"
+keywords = ["matlab", "runtime", "interpreter", "session", "jit"]
+categories = ["science", "compilers"]
 
 [dependencies]
 runmat-analysis-core = { workspace = true }

@@ -24,11 +24,17 @@ impl WorkingVolumeQuality {
     /// Only new keys in the active comparison delta can introduce a new fully
     /// constrained cell. The unchanged baseline does not need another traversal.
     pub(in crate::cdt) fn creates_all_boundary_refinement_violation(&self) -> bool {
-        self.baseline_originals.iter().any(|(key, original)| {
-            original.is_none()
-                && self.cells.get(key).is_some_and(|entry| {
-                    entry.quality.boundary_node_count == 4 && entry.quality.requires_refinement()
-                })
-        })
+        let creates = !self.new_all_boundary_violations.is_empty();
+        debug_assert_eq!(
+            creates,
+            self.baseline_originals.iter().any(|(key, original)| {
+                original.is_none()
+                    && self.cells.get(key).is_some_and(|entry| {
+                        entry.quality.boundary_node_count == 4
+                            && entry.quality.requires_refinement()
+                    })
+            })
+        );
+        creates
     }
 }

@@ -15,7 +15,7 @@ use super::{
     block_on, check_dims, ApplyStatus, Control, KrylovFailure, KrylovOptions, KrylovReport,
     StopFlag,
 };
-use crate::control::{ProgressPhase, SolveControl};
+use crate::control::{Progress, ProgressPhase, SolveControl};
 use crate::distributed::Communicator;
 use crate::error::{SolverError, SolverResult};
 use crate::operator::{LinearOperator, Preconditioner};
@@ -127,6 +127,28 @@ struct SyncOperations<'a, T: Scalar> {
     capacity_owner: Option<&'a dyn runmat_simulation_usage::AsyncCapacityOwner>,
     /// Trace spans of this solve's iteration batches.
     batches: crate::trace::IterationBatches,
+    /// PCG: the recurrence reports each iteration's relative residual, so progress counts
+    /// iterations with their residual instead of bare operator applications.
+    residual_progress: Option<ResidualProgress>,
+}
+
+/// Residual progress and the stall monitor of one PCG solve.
+struct ResidualProgress {
+    target: f64,
+    monitor: Option<super::stall::StallMonitor>,
+    stalled: Option<super::stall::StallReport>,
+}
+
+impl ResidualProgress {
+    fn new(options: &KrylovOptions, target: f64) -> Self {
+        Self {
+            target,
+            monitor: options.stall.map(|policy| {
+                super::stall::StallMonitor::new(policy, target, options.max_iterations)
+            }),
+            stalled: None,
+        }
+    }
 }
 
 impl<T: Scalar> SyncOperations<'_, T> {
@@ -183,11 +205,52 @@ impl<T: Scalar> SyncOperations<'_, T> {
     fn coefficient(&mut self, input: &[T], output: &mut [T]) -> SolverResult<()> {
         self.operator.apply(input, output)?;
         self.operator_applications += 1;
-        self.batches.observe(self.operator_applications, f64::NAN);
-        // Progress counts operator applications; the residual is reported in the final report.
-        self.control
-            .report_iteration(ProgressPhase::Krylov, self.operator_applications, f64::NAN);
+        if self.residual_progress.is_none() {
+            self.batches.observe(self.operator_applications, f64::NAN);
+            // GMRES progress counts operator applications; the residual is in the final report.
+            self.control.report_iteration(
+                ProgressPhase::Krylov,
+                self.operator_applications,
+                f64::NAN,
+            );
+        }
         Ok(())
+    }
+
+    /// PCG iteration `iteration` reached `relative_residual`: trace and report it, and ask the
+    /// stall monitor whether the solve should end.
+    fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
+        let Some(progress) = self.residual_progress.as_mut() else {
+            return false;
+        };
+        let stalled = progress
+            .monitor
+            .as_mut()
+            .and_then(|monitor| monitor.observe(iteration, relative_residual));
+        let reduction_per_100 = progress
+            .monitor
+            .as_ref()
+            .map_or(f64::NAN, super::stall::StallMonitor::reduction_per_100);
+        let target = progress.target;
+        self.batches.observe(iteration, relative_residual);
+        let report = Progress {
+            target,
+            reduction_per_100,
+            ..Progress::new(ProgressPhase::Krylov, iteration, relative_residual, 0)
+        };
+        if stalled.is_some() {
+            // The last observation of a stalled solve is always reported.
+            self.control.report(report);
+        } else {
+            self.control.report_iteration_toward(report);
+        }
+        match stalled {
+            Some(report) if iteration > 0 => {
+                progress.stalled = Some(report);
+                true
+            }
+            _ => false,
+        }
     }
 
     fn precondition(&mut self, input: &[T], output: &mut [T]) -> SolverResult<ApplyStatus> {
@@ -288,6 +351,9 @@ impl<T: Scalar> PcgOperations<T> for SyncOperations<'_, T> {
                 self.precondition(input, output)
             }
         }
+    }
+    fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
+        SyncOperations::observe_residual(self, iteration, relative_residual)
     }
     fn native_dot(&mut self, left: &[T], right: &[T]) -> Option<(f64, f64, f64)> {
         let Some(comm) = self.distribution else {
@@ -458,6 +524,7 @@ fn empty_report() -> KrylovReport {
         operator_applications: 0,
         preconditioner_applications: 0,
         spectrum: None,
+        stall: None,
     }
 }
 
@@ -596,6 +663,9 @@ impl<T: Scalar, E> PcgOperations<T> for OwnedPcgOperations<'_, T, E> {
         .map_err(Into::into)
     }
 
+    fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
+        self.inner.observe_residual(iteration, relative_residual)
+    }
     fn native_dot(&mut self, left: &[T], right: &[T]) -> Option<(f64, f64, f64)> {
         <SyncOperations<'_, T> as PcgOperations<T>>::native_dot(&mut self.inner, left, right)
     }
@@ -706,6 +776,10 @@ async fn pcg_impl_typed<T: Scalar, E>(
         failure: None,
         capacity_owner: None,
         batches: Default::default(),
+        residual_progress: Some(ResidualProgress::new(
+            options,
+            relative_tolerance(options, rhs_norm),
+        )),
     };
     let mut operations = OwnedPcgOperations { inner, owner };
     let outcome = pcg::solve_with::<T, ScalarArithmetic, _>(
@@ -757,6 +831,10 @@ async fn pcg_impl_typed<T: Scalar, E>(
         operator_applications: operations.inner.operator_applications,
         preconditioner_applications: operations.inner.preconditioner_applications,
         spectrum: super::lanczos::PcgSpectrumEstimate::from_coefficients(&coefficients),
+        stall: operations
+            .inner
+            .residual_progress
+            .and_then(|progress| progress.stalled),
     })
 }
 
@@ -879,6 +957,10 @@ async fn pcg_impl_async<T: Scalar>(
         failure: None,
         capacity_owner: None,
         batches: Default::default(),
+        residual_progress: Some(ResidualProgress::new(
+            options,
+            relative_tolerance(options, rhs_norm),
+        )),
     };
     let outcome = pcg::solve_with::<T, ScalarArithmetic, _>(
         b,
@@ -924,6 +1006,9 @@ async fn pcg_impl_async<T: Scalar>(
         operator_applications: operations.operator_applications,
         preconditioner_applications: operations.preconditioner_applications,
         spectrum: super::lanczos::PcgSpectrumEstimate::from_coefficients(&coefficients),
+        stall: operations
+            .residual_progress
+            .and_then(|progress| progress.stalled),
     })
 }
 
@@ -1143,6 +1228,7 @@ fn gmres_impl<T: Scalar>(
         failure: None,
         capacity_owner: None,
         batches: Default::default(),
+        residual_progress: None,
     };
     let outcome = block_on(gmres::solve_with::<T, ScalarArithmetic, _>(
         b,
@@ -1179,6 +1265,7 @@ fn gmres_impl<T: Scalar>(
         operator_applications: operations.operator_applications,
         preconditioner_applications: operations.preconditioner_applications,
         spectrum: None,
+        stall: None,
     })
 }
 

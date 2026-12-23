@@ -7,6 +7,7 @@ fn resolver_conservatively_intersects_only_incident_contributions() {
     let region = id(PersistentEntityKind::Region, "region");
     let unit = MetricTensor3::isotropic_length_m(1.0).unwrap();
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -71,6 +72,7 @@ fn contract_rejects_duplicate_and_ambiguous_global_contributions() {
         metric: unit,
     };
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -103,6 +105,7 @@ fn request_intersects_and_canonicalizes_derived_contributions() {
     let edge_b = id(PersistentEntityKind::Edge, "edge-b");
     let unit = MetricTensor3::isotropic_length_m(1.0).unwrap();
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -144,6 +147,7 @@ fn id(kind: PersistentEntityKind, source: &str) -> PersistentEntityId {
 #[test]
 fn uniform_resolution_is_entity_independent_and_scoped_requests_cannot_claim_it() {
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -198,6 +202,7 @@ fn topology_multiplicity_preserves_density_and_all_constraint_provenance() {
         },
     ] {
         let mut request = MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -296,6 +301,7 @@ fn tensor_intersection_preserves_each_direction_and_equal_cross_terms() {
 fn compact_scope_index_matches_exhaustive_incident_selection() {
     let unit = MetricTensor3::isotropic_length_m(1.0).unwrap();
     let mut request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -348,6 +354,7 @@ fn graded_request(
     let edge = id(PersistentEntityKind::Edge, "edge");
     let face = id(PersistentEntityKind::Face, "face");
     let request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
         global_metric: MetricTensor3::isotropic_length_m(10.0).unwrap(),
         maximum_grading_ratio: ratio,
@@ -563,6 +570,7 @@ fn scattered_request(edges: usize, located: usize, ratio: f64, span: f64) -> Met
     canonicalize_located(&mut located_sources);
     contributions.sort_by(compare_contributions);
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
         global_metric: MetricTensor3::isotropic_length_m(0.05 * span).unwrap(),
         maximum_grading_ratio: ratio,
@@ -621,6 +629,44 @@ fn indexed_evaluation_matches_the_full_scan_bit_for_bit() {
         }
         assert!(tightened > 100, "the fixture must exercise local sizing");
     }
+}
+
+// A dense field of repeated features: most queries lie inside many sources' bounds (bound
+// distance zero), so ties between equal bounds decide the draw order. The nearest-first draw
+// must still return the tensor of the full scan bit for bit.
+#[test]
+fn nearest_first_draw_matches_the_full_scan_in_a_dense_field() {
+    let request = scattered_request(4_000, 400, 1.3, 0.2);
+    let resolver = ResolvedMetricField::new(&request).unwrap();
+    let all = resolver.all_local_sources().unwrap();
+    let mut random = Lcg(23);
+    let mut tightened = 0;
+    for _ in 0..1500 {
+        let point = random.point(0.25);
+        // A rotated anisotropic tensor (lengths about 3.5, 7.4 and 38 mm), whose row-sum reach
+        // (88 mm) is more than twice its coarsest length.
+        let anisotropic = MetricTensor3 {
+            xx: 6.0e4,
+            yy: 4.0e4,
+            zz: 7.0e2,
+            xy: 3.0e4,
+            xz: 1.0e2,
+            yz: -1.0e2,
+        };
+        for constant in [
+            request.global_metric,
+            MetricTensor3::isotropic_length_m(0.03).unwrap(),
+            anisotropic,
+        ] {
+            let indexed = resolver.evaluate_at(constant, &[], point).unwrap();
+            assert_eq!(
+                indexed,
+                resolver.evaluate_graded(constant, &all, point).unwrap()
+            );
+            tightened += usize::from(indexed != constant);
+        }
+    }
+    assert!(tightened > 1000, "the fixture must exercise local sizing");
 }
 
 #[test]

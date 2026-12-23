@@ -25,6 +25,7 @@ pub(super) fn simple_run_result(
             structural_static_convergence: None,
             structural_static_balance: None,
             structural_constraint_result: None,
+            structural_load_balance: None,
             structural_connector_result: None,
             observations: Vec::new(),
             observation_histories: Vec::new(),

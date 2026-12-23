@@ -177,29 +177,48 @@ fn validate_result_set<'a>(
             "surface convergence requires a bounded nonempty result set",
         ));
     }
-    let boundary = match control {
-        Some(control) => {
-            crate::build_exact_surface_boundary_with_cancellation(topology, curves, control)
-        }
-        None => crate::build_exact_surface_boundary(topology, curves),
-    }
-    .map_err(|error| {
-        if error.kind == crate::ExactSurfaceBoundaryErrorKind::Cancelled {
-            surface_error(super::ExactSurfaceMeshError::new(
-                ExactSurfaceMeshErrorKind::Cancelled,
-                error.to_string(),
-            ))
-        } else {
-            invalid(error.to_string())
-        }
-    })?;
+    // A curve restart publishes only the split demands. Converged faces in the same pass are
+    // discarded, so their meshes are not validated against the curve boundary here; the round
+    // that joins them does that. Split demands and the partition set are validated in full.
+    let restart = results.iter().any(|result| {
+        matches!(
+            result.outcome,
+            ExactFacePartitionOutcome::RequiresCurveSplits { .. }
+        )
+    });
+    let boundary = if restart {
+        None
+    } else {
+        Some(
+            match control {
+                Some(control) => {
+                    crate::build_exact_surface_boundary_with_cancellation(topology, curves, control)
+                }
+                None => crate::build_exact_surface_boundary(topology, curves),
+            }
+            .map_err(|error| {
+                if error.kind == crate::ExactSurfaceBoundaryErrorKind::Cancelled {
+                    surface_error(super::ExactSurfaceMeshError::new(
+                        ExactSurfaceMeshErrorKind::Cancelled,
+                        error.to_string(),
+                    ))
+                } else {
+                    invalid(error.to_string())
+                }
+            })?,
+        )
+    };
     let mut ordered = results.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|result| result.partition.partition_index);
     let mut covered_faces = Vec::new();
     for (index, result) in ordered.iter().enumerate() {
         checkpoint(control).map_err(surface_error)?;
         super::partition_result::validate_with_boundary(
-            result, topology, curves, &boundary, control,
+            result,
+            topology,
+            curves,
+            boundary.as_ref(),
+            control,
         )
         .map_err(surface_error)?;
         if result.partition.partition_index != index as u32
