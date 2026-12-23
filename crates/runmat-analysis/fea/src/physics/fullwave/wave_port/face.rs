@@ -2,7 +2,7 @@
 //! field. The tangential trace of the 3D basis is the 2D first-kind space of the same
 //! order, so modes and volume fields share their edge and face unknowns.
 use super::super::space::{cross, dot, WaveSpace, NOT_FREE};
-use super::super::{invalid, FullWaveError, FullWaveProblem};
+use super::super::{invalid, FullWaveError, FullWaveProblem, WaveBoundary, ETA0_OHM};
 use crate::topology::nedelec::{TET_EDGES, TET_FACES};
 use std::collections::{HashMap, HashSet};
 
@@ -10,6 +10,9 @@ use std::collections::{HashMap, HashSet};
 pub(super) const MAX_TRACE: usize = 8;
 /// Local nodal functions: 3 (order 1) or 6 (order 2).
 pub(super) const MAX_NODAL: usize = 6;
+/// Largest |Z_s|/η0 of a wall whose guided modes are taken as those of a perfect conductor.
+/// The fields then change by a relative amount of this order; copper at 10 GHz has 1e-4.
+const GOOD_CONDUCTOR: f64 = 0.01;
 
 pub(super) struct FaceTriangle {
     pub tet: usize,
@@ -21,6 +24,8 @@ pub(super) struct FaceTriangle {
     pub gradients: [[f64; 3]; 3],
     /// Tetrahedron basis index and trace unknown (or `NOT_FREE`) of each trace function.
     pub trace: Vec<(usize, usize)>,
+    /// Index into `FaceSpace::wall_rows` (or `NOT_FREE`) of each trace function.
+    pub wall: Vec<usize>,
     /// Nodal unknown (or `NOT_FREE`): corners, then the edges opposite each corner.
     pub nodal: Vec<usize>,
 }
@@ -31,7 +36,58 @@ pub(super) struct FaceSpace {
     pub inward: [f64; 3],
     /// System row of each trace unknown.
     pub trace_rows: Vec<usize>,
+    /// System rows of the trace functions on lossy walls at the rim. The modal electric field
+    /// is zero there, but the modal magnetic field drives the wall current through them.
+    pub wall_rows: Vec<usize>,
     pub nodal_count: usize,
+}
+
+/// Index of a system row, appended to `rows` on first sight.
+fn number_row(row: usize, index_of: &mut HashMap<usize, usize>, rows: &mut Vec<usize>) -> usize {
+    *index_of.entry(row).or_insert_with(|| {
+        rows.push(row);
+        rows.len() - 1
+    })
+}
+
+fn edge_key(mut nodes: [usize; 2]) -> [usize; 2] {
+    nodes.sort_unstable();
+    nodes
+}
+
+/// Edges on lossy conductor walls that may touch the port. The port's modes treat them as
+/// perfect conductors: the loss along the structure is solved in the volume, and the change
+/// of the mode shape is of order |Z_s|/η0.
+fn conductor_edges(
+    problem: &FullWaveProblem,
+    id: &str,
+    port: &[[usize; 3]],
+) -> Result<HashSet<[usize; 2]>, FullWaveError> {
+    let port_nodes: HashSet<usize> = port.iter().flatten().copied().collect();
+    let mut edges = HashSet::new();
+    for surface in &problem.surfaces {
+        let WaveBoundary::Impedance {
+            surface_impedance_ohm,
+        } = surface.boundary
+        else {
+            continue;
+        };
+        for &[a, b, c] in &surface.triangles {
+            for edge in [[a, b], [b, c], [a, c]] {
+                if !edge.iter().all(|n| port_nodes.contains(n)) {
+                    continue;
+                }
+                if surface_impedance_ohm.norm() > GOOD_CONDUCTOR * ETA0_OHM {
+                    return Err(FullWaveError::Unsupported(format!(
+                        "wave port {id} touches a wall of surface impedance {surface_impedance_ohm} ohm; its modes are only available for good conductors (at most {:.1} ohm)",
+                        GOOD_CONDUCTOR * ETA0_OHM
+                    )));
+                }
+                edges.insert(edge_key(edge));
+            }
+        }
+    }
+    Ok(edges)
 }
 
 impl FaceSpace {
@@ -42,6 +98,7 @@ impl FaceSpace {
         triangles: &[[usize; 3]],
     ) -> Result<Self, FullWaveError> {
         let nodes = &problem.mesh.nodes;
+        let walls = conductor_edges(problem, id, triangles)?;
         let mut inward: Option<([f64; 3], f64)> = None;
         let mut located = Vec::with_capacity(triangles.len());
         let mut grounded_nodes = HashSet::new();
@@ -90,7 +147,9 @@ impl FaceSpace {
             // The longitudinal field vanishes where the port meets a conductor: at both
             // ends of every eliminated edge that touches the face.
             for (e, pair) in TET_EDGES.iter().enumerate() {
-                if space.dof_row[space.tet_dofs[tet][e]] == NOT_FREE {
+                if space.dof_row[space.tet_dofs[tet][e]] == NOT_FREE
+                    || walls.contains(&edge_key(pair.map(|c| tet_nodes[c])))
+                {
                     grounded_nodes.extend(pair.map(|c| tet_nodes[c]));
                 }
             }
@@ -100,6 +159,8 @@ impl FaceSpace {
 
         let mut trace_of_row = HashMap::new();
         let mut trace_rows = Vec::new();
+        let mut wall_of_row = HashMap::new();
+        let mut wall_rows = Vec::new();
         let mut nodal_of = HashMap::new();
         let mut out = Vec::with_capacity(located.len());
         for (tet, local_face, corners, x, area_m2, unit) in located {
@@ -120,20 +181,23 @@ impl FaceSpace {
                 functions.extend(opposite.map(|e| 6 + e));
                 functions.extend([12 + 2 * local_face, 13 + 2 * local_face]);
             }
-            let trace = functions
-                .into_iter()
-                .map(|function| {
-                    let row = space.dof_row[space.tet_dofs[tet][function]];
-                    if row == NOT_FREE {
-                        return (function, NOT_FREE);
-                    }
-                    let index = *trace_of_row.entry(row).or_insert_with(|| {
-                        trace_rows.push(row);
-                        trace_rows.len() - 1
-                    });
-                    (function, index)
-                })
-                .collect();
+            let on_wall = opposite
+                .map(|e| walls.contains(&edge_key(TET_EDGES[e].map(|corner| tet_nodes[corner]))));
+            let mut wall = vec![NOT_FREE; functions.len()];
+            let mut trace = Vec::with_capacity(functions.len());
+            for (slot, function) in functions.into_iter().enumerate() {
+                let row = space.dof_row[space.tet_dofs[tet][function]];
+                // Slots 0-2 and 3-5 belong to the edges, 6 and 7 to the face.
+                let index = if row == NOT_FREE {
+                    NOT_FREE
+                } else if slot < 6 && on_wall[slot % 3] {
+                    wall[slot] = number_row(row, &mut wall_of_row, &mut wall_rows);
+                    NOT_FREE
+                } else {
+                    number_row(row, &mut trace_of_row, &mut trace_rows)
+                };
+                trace.push((function, index));
+            }
             let node_ids = corners.map(|c| tet_nodes[c]);
             let mut nodal = Vec::with_capacity(MAX_NODAL);
             let mut number = |key: (usize, usize), grounded: bool| {
@@ -149,7 +213,8 @@ impl FaceSpace {
             if space.order == 2 {
                 for (skip, edge) in opposite.into_iter().enumerate() {
                     let (a, b) = (node_ids[(skip + 1) % 3], node_ids[(skip + 2) % 3]);
-                    let grounded = space.dof_row[space.tet_dofs[tet][edge]] == NOT_FREE;
+                    let grounded =
+                        on_wall[skip] || space.dof_row[space.tet_dofs[tet][edge]] == NOT_FREE;
                     nodal.push(number((a.min(b), a.max(b)), grounded));
                 }
             }
@@ -171,6 +236,7 @@ impl FaceSpace {
                 area_m2,
                 gradients,
                 trace,
+                wall,
                 nodal,
             });
         }
@@ -181,6 +247,7 @@ impl FaceSpace {
             triangles: out,
             inward,
             trace_rows,
+            wall_rows,
             nodal_count: nodal_of.len(),
         })
     }

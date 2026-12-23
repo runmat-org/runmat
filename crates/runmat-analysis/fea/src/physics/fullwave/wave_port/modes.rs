@@ -33,6 +33,8 @@ struct Pencil {
     b: CsrMatrix<c64>,
     a_entries: Vec<ComplexEntry>,
     b_entries: Vec<ComplexEntry>,
+    /// Rows of B for the trace functions on lossy walls (row = index into `wall_rows`).
+    wall_entries: Vec<ComplexEntry>,
     dimension: usize,
     /// Largest Re(ε_r μ_r) on the face.
     index_squared: f64,
@@ -75,8 +77,17 @@ pub(crate) fn solve_port_modes(
         let mut bx = vec![ZERO; pencil.dimension];
         pencil.b.as_ref().spmv(&x, &mut bx);
         let scale = c64::new(0.0, wave.omega * MU0_H_PER_M).inv();
-        let mut functional: Vec<c64> = bx[..trace].iter().map(|v| *v * scale).collect();
+        let mut on_walls = vec![ZERO; face.wall_rows.len()];
+        for e in &pencil.wall_entries {
+            on_walls[e.row] += c64::new(e.real, e.imaginary) * x[e.column];
+        }
+        let mut functional: Vec<c64> = bx[..trace]
+            .iter()
+            .chain(&on_walls)
+            .map(|v| *v * scale)
+            .collect();
         let mut transverse: Vec<c64> = x[..trace].iter().map(|v| *v / gamma).collect();
+        transverse.resize(functional.len(), ZERO);
         let mut longitudinal = x[trace..].to_vec();
         let power: c64 = functional.iter().zip(&transverse).map(|(l, e)| l * e).sum();
         if power.norm() == 0.0 || !power.re.is_finite() || !power.im.is_finite() {
@@ -118,7 +129,7 @@ pub(crate) fn solve_port_modes(
         })
         .collect();
     Ok(PortModes {
-        rows: face.trace_rows,
+        rows: [face.trace_rows, face.wall_rows].concat(),
         modes,
         reports,
     })
@@ -148,6 +159,7 @@ fn assemble_pencil(
     let k0_sq = wave.k0 * wave.k0;
     let mut a_entries = Vec::new();
     let mut b_entries = Vec::new();
+    let mut wall_entries = Vec::new();
     let mut index_squared = 0.0_f64;
     for triangle in &face.triangles {
         let center: [f64; 3] = std::array::from_fn(|k| {
@@ -210,6 +222,18 @@ fn assemble_pencil(
                 }
             }
         };
+        for (i, &row) in triangle.wall.iter().enumerate() {
+            for j in (0..n).filter(|_| row != NOT_FREE) {
+                if index(j) != NOT_FREE && b[i][j] != ZERO {
+                    wall_entries.push(ComplexEntry {
+                        row,
+                        column: index(j),
+                        real: b[i][j].re,
+                        imaginary: b[i][j].im,
+                    });
+                }
+            }
+        }
         for i in 0..n {
             for j in 0..n {
                 let (row, column) = (index(i), index(j));
@@ -246,6 +270,7 @@ fn assemble_pencil(
         b: build(&b_entries),
         a_entries,
         b_entries,
+        wall_entries,
         dimension,
         index_squared,
     })

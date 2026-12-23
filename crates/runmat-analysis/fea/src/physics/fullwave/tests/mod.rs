@@ -4,6 +4,7 @@
 //! time and run with `--ignored`.
 mod antenna;
 mod far_field;
+mod loss;
 mod patch;
 mod transmission_line;
 mod wave_ports;

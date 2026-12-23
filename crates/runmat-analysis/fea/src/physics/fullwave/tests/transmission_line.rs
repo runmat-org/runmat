@@ -6,18 +6,23 @@
 use super::super::grid::{faces_on_plane, graded_axis, StructuredGrid};
 use super::super::*;
 
-const A: f64 = 0.1;
-const B: f64 = 0.1;
+pub(super) const A: f64 = 0.1;
+pub(super) const B: f64 = 0.1;
 
 #[derive(Clone, Copy)]
-enum End {
+pub(super) enum End {
     Absorbing,
     Short,
     /// PML of this many cells, backed by PEC.
     Pml(usize),
 }
 
-fn line(order: usize, cells_per_wavelength: f64, length: f64, end: End) -> FullWaveProblem {
+pub(super) fn line(
+    order: usize,
+    cells_per_wavelength: f64,
+    length: f64,
+    end: End,
+) -> FullWaveProblem {
     let wavelength = 1.0;
     let h = wavelength / cells_per_wavelength;
     let (pml_t, cells) = match end {
@@ -80,7 +85,7 @@ fn line(order: usize, cells_per_wavelength: f64, length: f64, end: End) -> FullW
     }
 }
 
-fn frequency() -> f64 {
+pub(super) fn frequency() -> f64 {
     SPEED_OF_LIGHT_M_PER_S // wavelength 1 m
 }
 
