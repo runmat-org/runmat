@@ -41,6 +41,10 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
     let mut directory = Directory::default();
     let mut pending: Vec<_> = vars.iter_mut().rev().map(|v| &mut v.array).collect();
     while let Some(array) = pending.pop() {
+        if matches!(&array.data, MatData::McosProject { .. }) {
+            directory.marker(array)?;
+            continue;
+        }
         let data = &mut array.data;
         if let MatData::Cell { elements }
         | MatData::Struct {
@@ -52,10 +56,6 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
             continue;
         }
         if class(data).is_none() {
-            continue;
-        }
-        if matches!(data, MatData::McosProject { .. }) {
-            directory.marker(array)?;
             continue;
         }
         let (id, _) = directory.add(data)?;
