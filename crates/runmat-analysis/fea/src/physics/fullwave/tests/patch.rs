@@ -213,7 +213,7 @@ const REFERENCE_PEAK_OHM: f64 = 33.13;
 /// The patch edges carry a singular current, so the resonance follows the cell size there.
 /// The transmission-line model is no reference here: at h/λ₀ = 0.05 it puts the resonance
 /// at 10.0 GHz, and it reads 4 to 11 % high against measured patches of this thickness
-/// (Chang, Long and Richards, IEEE T-AP 34(6), 1986).
+/// (Abboud, Damiano and Papiernik, IEE Proc. H 135(5), 1988, Table 2).
 #[test]
 #[ignore = "qualification: patch resonance against a spectral-domain moment method"]
 fn patch_resonance_converges_to_the_moment_method() {

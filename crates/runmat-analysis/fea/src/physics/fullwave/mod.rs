@@ -46,9 +46,11 @@ mod decompose;
 pub mod far_field;
 pub mod grid;
 mod linear;
+mod operator;
 pub mod reference;
 mod response;
 mod space;
+mod sweep;
 mod sweep_point;
 pub mod touchstone;
 #[cfg(test)]
@@ -60,6 +62,7 @@ pub use response::{
     SolveDiagnostics, SurfaceFacet,
 };
 pub use runmat_sparse_solvers::c64;
+pub use sweep::{sweep, sweep_on_communicator, FrequencySolver, PerFrequency, SweepOptions};
 pub use sweep_point::FullWaveSweepPoint;
 use thiserror::Error;
 pub use wave_port::{WaveImpedance, WaveModeReport, WavePort};
@@ -73,7 +76,7 @@ pub const EPS0_F_PER_M: f64 = 1.0 / (MU0_H_PER_M * SPEED_OF_LIGHT_M_PER_S * SPEE
 /// Free-space wave impedance, Ω.
 pub const ETA0_OHM: f64 = MU0_H_PER_M * SPEED_OF_LIGHT_M_PER_S;
 
-#[derive(Debug, Error, PartialEq)]
+#[derive(Debug, Clone, Error, PartialEq)]
 pub enum FullWaveError {
     #[error("invalid full-wave input: {0}")]
     InvalidInput(String),
@@ -219,10 +222,12 @@ pub fn surface_impedance_of_conductor(
 /// true residual.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LinearMethod {
-    /// Direct up to `ITERATIVE_UNKNOWN_LIMIT` unknowns, iterative above it.
+    /// Direct up to `ITERATIVE_UNKNOWN_LIMIT` unknowns, with factors in single precision
+    /// where refinement recovers the double-precision residual; iterative above it.
     #[default]
     Auto,
-    /// Factorization of the whole matrix: the reference, and the larger memory.
+    /// Factorization of the whole matrix in double precision: the reference, and the larger
+    /// memory.
     Direct,
     /// Preconditioned GMRES. First-order elements always use the direct solver, because the
     /// preconditioner factors the first-order system.
@@ -252,64 +257,9 @@ pub fn solve_with(
 ) -> Result<FullWaveSolution, FullWaveError> {
     on_cpu_pool(|| {
         let space = space::WaveSpace::build(problem)?;
-        solve_on_space(problem, &space, frequency_hz, method)
+        let reuse = linear::Reuse::default();
+        solve_on_space(problem, &space, frequency_hz, method, &reuse).map(|(solution, _)| solution)
     })
-}
-
-/// Above this many unknowns a sweep solves its points one at a time: each factorization
-/// already uses every core, and concurrent factorizations multiply the peak memory.
-pub const CONCURRENT_SWEEP_UNKNOWN_LIMIT: usize = 50_000;
-
-/// Solve a list of frequencies. Small problems run their points concurrently on the CPU
-/// pool; large ones run them in sequence (see `CONCURRENT_SWEEP_UNKNOWN_LIMIT`). Results
-/// are in input order and do not depend on the concurrency.
-pub fn sweep(
-    problem: &FullWaveProblem,
-    frequencies_hz: &[f64],
-) -> Result<Vec<FullWaveSolution>, FullWaveError> {
-    on_cpu_pool(|| {
-        let space = space::WaveSpace::build(problem)?;
-        if space.free_count() > CONCURRENT_SWEEP_UNKNOWN_LIMIT {
-            return frequencies_hz
-                .iter()
-                .map(|&frequency| solve_on_space(problem, &space, frequency, LinearMethod::Auto))
-                .collect();
-        }
-        runmat_cpu_execution::ordered_map(frequencies_hz, |&frequency| {
-            solve_on_space(problem, &space, frequency, LinearMethod::Auto)
-        })
-        .into_iter()
-        .collect()
-    })
-}
-
-/// Distributed sweep: frequencies are split over the communicator's ranks
-/// (`runmat_analysis_distributed::run_independent_items`) and every rank returns the
-/// summaries of all points in input order. Field coefficients stay on the rank that
-/// solved them.
-pub fn sweep_on_communicator<C: runmat_analysis_distributed::Communicator + ?Sized>(
-    problem: &FullWaveProblem,
-    frequencies_hz: &[f64],
-    comm: &mut C,
-) -> Result<Vec<FullWaveSweepPoint>, FullWaveError> {
-    let ranks = comm.size();
-    let packed = on_cpu_pool(|| {
-        let space = space::WaveSpace::build(problem)?;
-        runmat_analysis_distributed::run_independent_items(comm, frequencies_hz.len(), |item| {
-            solve_on_space(problem, &space, frequencies_hz[item], LinearMethod::Auto).map(
-                |solution| {
-                    let mut point = solution.summary();
-                    point.diagnostics.ranks = ranks;
-                    point.pack()
-                },
-            )
-        })
-        .map_err(|error| FullWaveError::Solve(error.to_string()))
-    })?;
-    packed
-        .iter()
-        .map(|values| FullWaveSweepPoint::unpack(problem, values))
-        .collect()
 }
 
 /// Number of unknowns of the reduced system (after PEC elimination), for sizing a run
@@ -357,39 +307,53 @@ fn solve_on_space(
     space: &space::WaveSpace,
     frequency_hz: f64,
     method: LinearMethod,
-) -> Result<FullWaveSolution, FullWaveError> {
+    reuse: &linear::Reuse,
+) -> Result<(FullWaveSolution, u64), FullWaveError> {
     let started = runmat_time::Instant::now();
+    if crate::is_fea_cancelled() {
+        return Err(FullWaveError::Solve("cancelled".into()));
+    }
     let wave = assemble::Wave::new(frequency_hz)?;
-    let mut system = assemble::assemble(problem, space, wave)?;
     let wave_ports = wave_port::solve_all_ports(problem, space, wave)?;
-    let dimension = wave_port::append_wave_ports(
-        &wave_ports,
-        wave,
-        space.free_count() + problem.ports.len(),
-        &port_drives(problem),
-        &mut system.entries,
-        &mut system.columns,
-    );
+    let assembled = |pattern| {
+        let mut system = assemble::assemble(problem, space, wave, pattern)?;
+        let dimension = wave_port::append_wave_ports(
+            &wave_ports,
+            wave,
+            space.free_count() + problem.ports.len(),
+            &port_drives(problem),
+            &mut system.entries,
+            &mut system.columns,
+        );
+        let operator = system.volume.finish(dimension, system.entries)?;
+        Ok(operator.map(|operator| (operator, system.columns)))
+    };
+    let mut system = match reuse.pattern.get() {
+        Some(pattern) => assembled(Some(pattern))?,
+        None => None,
+    };
+    if system.is_none() {
+        system = assembled(None)?;
+    }
+    let (operator, columns) =
+        system.ok_or_else(|| FullWaveError::Solve("the matrix was not assembled".into()))?;
     let assembled = runmat_time::Instant::now();
-    let solved = linear::solve_columns(
-        problem,
-        space,
-        method,
-        dimension,
-        &system.entries,
-        &system.columns,
-    )?;
-    drop(system);
+    let solved = linear::solve_columns(problem, space, method, &operator, &columns, reuse)?;
+    // Kept only after a solve, so that the pattern of a failed frequency is not.
+    let _ = reuse.pattern.set(operator.pattern.clone());
+    drop((operator, columns));
+    let working_bytes = solved.working_bytes;
     let factored = runmat_time::Instant::now();
     let mut solution = response::recover(problem, space, frequency_hz, solved, &wave_ports)?;
     let recovered = runmat_time::Instant::now();
     let d = &mut solution.diagnostics;
     d.threads = runmat_cpu_execution::current_threads();
     d.ranks = 1;
+    d.lanes = 1;
     d.assembly_s = (assembled - started).as_secs_f64();
     d.solve_s = (factored - assembled).as_secs_f64();
     d.recovery_s = (recovered - factored).as_secs_f64();
-    Ok(solution)
+    Ok((solution, working_bytes))
 }
 
 fn invalid(message: impl Into<String>) -> FullWaveError {

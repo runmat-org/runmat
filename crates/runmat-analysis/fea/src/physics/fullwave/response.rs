@@ -92,6 +92,8 @@ pub struct SolveDiagnostics {
     pub unknowns: usize,
     pub tetrahedra: usize,
     pub threads: usize,
+    /// Frequencies solved side by side on this machine while this one ran.
+    pub lanes: usize,
     /// Ranks that shared the sweep this point belongs to (1 for a local solve).
     pub ranks: usize,
     pub assembly_s: f64,
@@ -368,6 +370,9 @@ struct FieldLosses {
     poynting: Option<f64>,
 }
 
+/// Tetrahedra per task of the loss integrals.
+const LOSS_BATCH: usize = 4096;
+
 fn field_losses(
     problem: &FullWaveProblem,
     space: &WaveSpace,
@@ -375,30 +380,39 @@ fn field_losses(
     coefficients: &[c64],
 ) -> Result<FieldLosses, FullWaveError> {
     let rule = volume_rule(space.order);
-    let (mut pml, mut volume) = (0.0, 0.0);
-    for t in 0..problem.mesh.tets.len() {
-        let geometry = &space.geometry[t];
-        for (lambda, weight) in &rule {
-            let w = weight * geometry.volume_m3;
-            let x = geometry.position(lambda);
-            let (eps, nu) = material_tensors(problem, wave, t, x);
-            let (e, curl) = field(space, coefficients, t, lambda);
-            let mut density = 0.0;
-            for k in 0..3 {
-                density += -0.5 * wave.omega * EPS0_F_PER_M * eps[k].im * e[k].norm_sqr();
-                density += 0.5 / (wave.omega * MU0_H_PER_M) * nu[k].im * curl[k].norm_sqr();
-            }
-            let in_pml = problem
-                .pml
-                .as_ref()
-                .is_some_and(|p| pml_stretch(p, wave.k0, x).iter().any(|s| s.im != 0.0));
-            if in_pml {
-                pml += density * w;
-            } else {
-                volume += density * w;
+    // Fixed batches, summed in order: the result does not depend on the thread count.
+    let batches: Vec<usize> = (0..problem.mesh.tets.len()).step_by(LOSS_BATCH).collect();
+    let losses = runmat_cpu_execution::ordered_map(&batches, |&first| {
+        let (mut pml, mut volume) = (0.0, 0.0);
+        let last = (first + LOSS_BATCH).min(problem.mesh.tets.len());
+        for t in first..last {
+            let geometry = &space.geometry[t];
+            for (lambda, weight) in &rule {
+                let w = weight * geometry.volume_m3;
+                let x = geometry.position(lambda);
+                let (eps, nu) = material_tensors(problem, wave, t, x);
+                let (e, curl) = field(space, coefficients, t, lambda);
+                let mut density = 0.0;
+                for k in 0..3 {
+                    density += -0.5 * wave.omega * EPS0_F_PER_M * eps[k].im * e[k].norm_sqr();
+                    density += 0.5 / (wave.omega * MU0_H_PER_M) * nu[k].im * curl[k].norm_sqr();
+                }
+                let in_pml = problem
+                    .pml
+                    .as_ref()
+                    .is_some_and(|p| pml_stretch(p, wave.k0, x).iter().any(|s| s.im != 0.0));
+                if in_pml {
+                    pml += density * w;
+                } else {
+                    volume += density * w;
+                }
             }
         }
-    }
+        (pml, volume)
+    });
+    let (pml, volume) = losses
+        .into_iter()
+        .fold((0.0, 0.0), |sum, part| (sum.0 + part.0, sum.1 + part.1));
     let (mut absorbing, mut conductor) = (0.0, 0.0);
     for surface in &problem.surfaces {
         for tri in &surface.triangles {

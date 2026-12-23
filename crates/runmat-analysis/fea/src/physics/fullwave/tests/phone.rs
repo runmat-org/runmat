@@ -26,6 +26,14 @@ pub(super) struct PhoneMesh {
 }
 
 impl PhoneMesh {
+    /// 650,016 tetrahedra, 3.7 million unknowns.
+    pub const INSTALLED: Self = Self {
+        antenna: 0.5 * MM,
+        body: 4.0 * MM,
+        air: 6.0 * MM,
+        glass_layers: 1,
+    };
+
     pub fn problem(&self) -> FullWaveProblem {
         let (margin, pml) = (18.0 * MM, 12.0 * MM);
         let (a, body, air) = (self.antenna, self.body, self.air);
@@ -161,13 +169,7 @@ impl PhoneMesh {
 #[test]
 #[ignore = "qualification: installed antenna, 3.7 million unknowns, 44 GB"]
 fn installed_antenna_solves_iteratively_and_closes_its_power_balance() {
-    let mesh = PhoneMesh {
-        antenna: 0.5 * MM,
-        body: 4.0 * MM,
-        air: 6.0 * MM,
-        glass_layers: 1,
-    };
-    let problem = mesh.problem();
+    let problem = PhoneMesh::INSTALLED.problem();
     let solution = solve_with(&problem, 5.5e9, LinearMethod::Iterative).unwrap();
     super::antenna::report("phone", &solution);
     let power = &solution.excitations[0].power;

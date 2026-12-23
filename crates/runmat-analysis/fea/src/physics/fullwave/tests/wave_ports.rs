@@ -136,7 +136,7 @@ fn adaptive_sweep_of_a_cavity_matches_a_dense_direct_sweep() {
     let options = adaptive::AdaptiveSweepOptions::default();
     let sweep = adaptive::adaptive_sweep(&problem, 8.5e9, 11.5e9, &options).unwrap();
     let frequencies: Vec<f64> = (0..=300).map(|k| 8.5e9 + 1e7 * f64::from(k)).collect();
-    let direct = super::super::sweep(&problem, &frequencies).unwrap();
+    let direct = super::solved_sweep(&problem, &frequencies);
     let mut worst = (0.0_f64, 0.0);
     let mut peak = (0.0_f64, 0.0);
     for point in &direct {

@@ -1,30 +1,63 @@
-//! The one linear-solver boundary of the full-wave solver. Assembly hands over triplets and
-//! one right-hand side per port; recovery receives the solutions. The direct solver is the
-//! reference; the iterative one (`solve::complex_schwarz` on the blocks of `decompose`)
+//! The one linear-solver boundary of the full-wave solver. Assembly hands over the matrix
+//! and one right-hand side per port; recovery receives the solutions. The direct solver is
+//! the reference; the iterative one (`solve::complex_schwarz` on the blocks of `decompose`)
 //! takes over when the factors of the whole matrix become too large.
+use super::operator::{Operator, Pattern};
 use super::{c64, decompose, FullWaveError, FullWaveProblem, LinearMethod};
-use crate::solve::complex_schwarz::solve_complex_schwarz_columns;
-use crate::solve::complex_symmetric::solve_complex_symmetric_columns;
-use crate::solve::sparse_direct::{ComplexDirectSolution, ComplexEntry};
+use crate::solve::complex_schwarz::{
+    solve_complex_schwarz_columns, SchwarzAnalyses, SchwarzLayout,
+};
+use crate::solve::complex_symmetric::{solve_complex_symmetric_columns, FactorPrecision};
+use crate::solve::scaled_factor::KeptAnalysis;
+use std::sync::{Arc, OnceLock};
 
 /// Accepted relative residual ‖Ax − b‖/‖b‖ of each port solve.
 pub(super) const RESIDUAL_TARGET: f64 = 1e-8;
+
+/// What the frequencies of one problem share: the sparsity pattern of the matrix, the
+/// elimination orders of the factorizations and the blocks of the preconditioner. The first
+/// frequency fills it.
+#[derive(Default)]
+pub(super) struct Reuse {
+    pub pattern: OnceLock<Arc<Pattern>>,
+    direct: KeptAnalysis,
+    blocks: OnceLock<(SchwarzLayout, SchwarzAnalyses)>,
+}
+
+#[cfg(test)]
+impl Reuse {
+    /// Symbolic analyses run so far.
+    pub fn analyses(&self) -> usize {
+        self.direct.runs() + self.blocks.get().map_or(0, |(_, kept)| kept.runs())
+    }
+
+    /// Matrices factored per frequency.
+    pub fn blocks(&self) -> usize {
+        self.blocks.get().map_or(1, |(layout, _)| {
+            1 + layout.subdomains.len() + usize::from(!layout.shell.is_empty())
+        })
+    }
+}
 
 pub(super) struct LinearSolution {
     pub columns: Vec<Vec<c64>>,
     pub worst_relative_residual: f64,
     /// Iterations of the slowest column; zero for the direct solver.
     pub iterations: usize,
+    /// Upper bound of the bytes held by the matrix values and their solve.
+    pub working_bytes: u64,
 }
 
 pub(super) fn solve_columns(
     problem: &FullWaveProblem,
     space: &super::space::WaveSpace,
     method: LinearMethod,
-    dimension: usize,
-    entries: &[ComplexEntry],
+    operator: &Operator,
     columns: &[Vec<(f64, f64)>],
+    reuse: &Reuse,
 ) -> Result<LinearSolution, FullWaveError> {
+    let matrix = operator.view();
+    let dimension = matrix.nrows();
     if dimension == 0 {
         return Err(FullWaveError::InvalidInput(
             "every degree of freedom is eliminated".into(),
@@ -40,18 +73,23 @@ pub(super) fn solve_columns(
             LinearMethod::Direct => false,
             LinearMethod::Iterative => true,
         };
-    let (solved, iterations): (Vec<ComplexDirectSolution>, usize) = if iterative {
-        let layout = decompose::schwarz_layout(problem, space, dimension);
-        let solution =
-            solve_complex_schwarz_columns(dimension, entries, columns, &layout, RESIDUAL_TARGET)
-                .map_err(failed)?;
-        (solution.columns, solution.iterations)
+    let solved = if iterative {
+        let (layout, analyses) = reuse.blocks.get_or_init(|| {
+            let layout = decompose::schwarz_layout(problem, space, dimension);
+            let analyses = SchwarzAnalyses::new(&layout);
+            (layout, analyses)
+        });
+        solve_complex_schwarz_columns(matrix, columns, layout, analyses, RESIDUAL_TARGET)
     } else {
-        let solved =
-            solve_complex_symmetric_columns(dimension, entries, columns).map_err(failed)?;
-        (solved, 0)
-    };
+        let precision = match method {
+            LinearMethod::Auto => FactorPrecision::Mixed,
+            _ => FactorPrecision::Double,
+        };
+        solve_complex_symmetric_columns(matrix, columns, precision, &reuse.direct)
+    }
+    .map_err(failed)?;
     let worst = solved
+        .columns
         .iter()
         .map(|s| s.relative_residual)
         .fold(0.0, f64::max);
@@ -61,7 +99,11 @@ pub(super) fn solve_columns(
         )));
     }
     Ok(LinearSolution {
+        worst_relative_residual: worst,
+        iterations: solved.iterations,
+        working_bytes: solved.working_bytes + operator.value_bytes(),
         columns: solved
+            .columns
             .into_iter()
             .map(|s| {
                 s.solution
@@ -70,7 +112,5 @@ pub(super) fn solve_columns(
                     .collect()
             })
             .collect(),
-        worst_relative_residual: worst,
-        iterations,
     })
 }

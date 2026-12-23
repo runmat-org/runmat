@@ -19,7 +19,7 @@ use runmat_sparse_solvers::c64;
 use runmat_sparse_solvers::direct::{
     DirectOptions, DirectSolveReport, DirectSolver, DirectWorkspacePolicy, FactorKind, FactorScalar,
 };
-use runmat_sparse_solvers::{CsrMatrix, TripletBuilder};
+use runmat_sparse_solvers::{CsrMatrix, CsrRef, TripletBuilder};
 
 /// Factor and solve one square system with the shared direct LU.
 fn shared_lu<T: FactorScalar + Send + Sync>(
@@ -115,7 +115,7 @@ pub fn solve_complex(
     {
         return Err(SparseDirectError::Breakdown);
     }
-    let relative_residual = certified_residual(&matrix, &rhs_values, &values);
+    let relative_residual = certified_residual(matrix.as_ref(), &rhs_values, &values);
     Ok(ComplexDirectSolution {
         solution: values.into_iter().map(|z| (z.re, z.im)).collect(),
         relative_residual,
@@ -124,7 +124,7 @@ pub fn solve_complex(
     })
 }
 
-pub(super) fn complex_operator(
+pub(crate) fn complex_operator(
     dimension: usize,
     entries: &[ComplexEntry],
 ) -> Result<CsrMatrix<c64>, SparseDirectError> {
@@ -164,12 +164,12 @@ pub(super) fn complex_rhs(
 }
 
 pub(super) fn certified_residual<T: FactorScalar>(
-    matrix: &CsrMatrix<T>,
+    matrix: CsrRef<'_, T>,
     rhs: &[T],
     values: &[T],
 ) -> f64 {
     let mut residual = vec![T::zero(); rhs.len()];
-    matrix.as_ref().residual(values, rhs, &mut residual);
+    matrix.residual(values, rhs, &mut residual);
     if rhs
         .iter()
         .chain(&residual)
@@ -217,7 +217,7 @@ pub(crate) fn complex_relative_residual(
     let matrix = complex_operator(dimension, entries)?;
     let rhs = complex_rhs(dimension, rhs)?;
     let values: Vec<c64> = solution.iter().map(|(a, b)| c64::new(*a, *b)).collect();
-    Ok(certified_residual(&matrix, &rhs, &values))
+    Ok(certified_residual(matrix.as_ref(), &rhs, &values))
 }
 
 /// A complex LU kept for repeated solves, for example a shift-and-invert eigen iteration.
@@ -295,7 +295,7 @@ pub fn solve_real(
     if values.iter().any(|v| !v.is_finite()) {
         return Err(SparseDirectError::Breakdown);
     }
-    let relative_residual = certified_residual(&matrix, rhs, &values);
+    let relative_residual = certified_residual(matrix.as_ref(), rhs, &values);
     Ok(RealDirectSolution {
         solution: values,
         relative_residual,

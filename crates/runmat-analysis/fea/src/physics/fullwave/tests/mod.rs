@@ -8,5 +8,18 @@ mod iterative;
 mod loss;
 mod patch;
 mod phone;
+mod sweeps;
 mod transmission_line;
 mod wave_ports;
+
+/// Every point of a local sweep, none of which may fail.
+fn solved_sweep(
+    problem: &super::FullWaveProblem,
+    frequencies_hz: &[f64],
+) -> Vec<super::FullWaveSolution> {
+    super::sweep(problem, frequencies_hz, super::SweepOptions::default())
+        .unwrap()
+        .into_iter()
+        .map(Result::unwrap)
+        .collect()
+}

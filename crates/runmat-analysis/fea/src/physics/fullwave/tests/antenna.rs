@@ -312,7 +312,7 @@ fn dipole_matches_hallen_and_resonance_moves_toward_half_wave_as_radius_shrinks(
             .map(|r| r / case.length * SPEED_OF_LIGHT_M_PER_S)
             .collect();
         let problem = sized(&format!("radius w={width}"), case.problem());
-        let solutions = sweep(&problem, &frequencies).expect("sweep");
+        let solutions = super::solved_sweep(&problem, &frequencies);
         for (s, r) in solutions.iter().zip(ratios) {
             report(&format!("radius w={width}λ L/λ={r}"), s);
             check_energy(s);
@@ -475,11 +475,11 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         ..isolated
     };
     let frequencies: Vec<f64> = V09_MOM.iter().map(|row| row.ghz * 1e9).collect();
-    let iso = sweep(&sized("V09 isolated", isolated.problem()), &frequencies).expect("isolated");
+    let iso = super::solved_sweep(&sized("V09 isolated", isolated.problem()), &frequencies);
     // Ports on both wires point along +x. A PEC wall at x = 0 images the current with the
     // same direction (I2 = I1); a magnetic wall reverses it (I2 = −I1).
-    let even = sweep(&pair(MidWall::Pec).problem(), &frequencies).expect("pec wall");
-    let odd = sweep(&pair(MidWall::Natural).problem(), &frequencies).expect("magnetic wall");
+    let even = super::solved_sweep(&pair(MidWall::Pec).problem(), &frequencies);
+    let odd = super::solved_sweep(&pair(MidWall::Natural).problem(), &frequencies);
     for (k, row) in V09_MOM.iter().enumerate() {
         report(&format!("V09 isolated {} GHz", row.ghz), &iso[k]);
         report(

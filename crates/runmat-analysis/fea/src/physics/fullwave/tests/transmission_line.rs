@@ -166,35 +166,3 @@ fn pml_terminated_line_is_matched_and_improves_with_thickness() {
     }
     assert!(previous < 1e-4, "12-cell PML reflection {previous}");
 }
-
-#[test]
-fn sweep_split_over_two_ranks_matches_one_rank() {
-    let problem = line(2, 12.0, 0.6, End::Pml(6));
-    let frequencies = [0.8, 0.9, 1.0, 1.1, 1.2].map(|f| f * frequency());
-    let run = |ranks: usize| {
-        let handles: Vec<_> = runmat_analysis_distributed::ThreadCommunicator::group(ranks)
-            .into_iter()
-            .map(|mut comm| {
-                let problem = problem.clone();
-                std::thread::spawn(move || sweep_on_communicator(&problem, &frequencies, &mut comm))
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().unwrap().unwrap())
-            .collect::<Vec<_>>()
-    };
-    let single = run(1).remove(0);
-    let split = run(2);
-    let local = sweep(&problem, &frequencies).unwrap();
-    for rank in &split {
-        assert_eq!(rank.len(), frequencies.len());
-        for ((a, b), c) in rank.iter().zip(&single).zip(&local) {
-            assert_eq!(a.frequency_hz, b.frequency_hz);
-            assert_eq!(a.diagnostics.ranks, 2);
-            for (x, y) in [(a.s[0][0], b.s[0][0]), (a.s[0][0], c.s[0][0])] {
-                assert!((x - y).norm() <= 1e-12 * y.norm().max(1e-30), "{x} vs {y}");
-            }
-        }
-    }
-}

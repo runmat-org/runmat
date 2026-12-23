@@ -16,16 +16,17 @@
 //! A block is factored in single precision where that gives a few correct digits, because
 //! the factors are most of the memory, and in double precision otherwise. GMRES runs in double precision and
 //! stops on the true residual of A.
-use super::complex_symmetric::ScaledFactor;
+use super::complex_symmetric::SystemSolution;
+use super::scaled_factor::{KeptAnalysis, MixedFactor};
 use super::shared_sparse::{ambient_plan, control, with_plan};
 use super::sparse_direct::{
-    certified_residual, complex_operator, complex_rhs, ComplexDirectSolution, ComplexEntry,
-    SparseDirectError,
+    certified_residual, complex_rhs, ComplexDirectSolution, SparseDirectError,
 };
 use runmat_sparse_solvers::error::{SolverError, SolverResult};
+use runmat_sparse_solvers::estimate::{krylov_workspace_bytes, KrylovMethod};
 use runmat_sparse_solvers::krylov::{gmres, GmresOptions, KrylovOptions};
 use runmat_sparse_solvers::par;
-use runmat_sparse_solvers::{c32, c64, CsrMatrix, Preconditioner};
+use runmat_sparse_solvers::{c64, CsrRef, Preconditioner};
 
 const ZERO: c64 = c64::new(0.0, 0.0);
 /// Arnoldi vectors kept before a restart.
@@ -48,93 +49,72 @@ pub struct Subdomain {
     pub owned: Vec<usize>,
 }
 
-pub struct IterativeSolution {
-    pub columns: Vec<ComplexDirectSolution>,
-    /// Largest iteration count over the columns.
-    pub iterations: usize,
+/// The analyses of every block, kept for later matrices with the same pattern and layout.
+pub struct SchwarzAnalyses {
+    coarse: KeptAnalysis,
+    subdomains: Vec<KeptAnalysis>,
+    shell: KeptAnalysis,
 }
 
-/// Largest relative error of a single-precision block solve before the block is factored
-/// again in double precision.
-const SINGLE_PRECISION_ERROR: f64 = 0.05;
-
-/// Factorization of a diagonal block. The curl-curl operator scales gradients by (k h)²
-/// against everything else, so on cells far below the wavelength single precision loses
-/// them. Each block solves one known system to find out.
-enum BlockFactor {
-    Single(ScaledFactor<c32>),
-    Double(ScaledFactor<c64>),
-}
-
-impl BlockFactor {
-    fn new(matrix: &CsrMatrix<c64>, rows: &[usize]) -> SolverResult<Self> {
-        let block = matrix.submatrix(rows, rows);
-        let single = ScaledFactor::<c32>::new(&block)?;
-        if single.replaced_pivots() == 0
-            && known_solution_error(&block, &single)? < SINGLE_PRECISION_ERROR
-        {
-            return Ok(Self::Single(single));
+impl SchwarzAnalyses {
+    pub fn new(layout: &SchwarzLayout) -> Self {
+        Self {
+            coarse: KeptAnalysis::default(),
+            subdomains: layout
+                .subdomains
+                .iter()
+                .map(|_| Default::default())
+                .collect(),
+            shell: KeptAnalysis::default(),
         }
-        drop(single);
-        ScaledFactor::new(&block).map(Self::Double)
     }
 
-    /// Correction of the block for the residual entries at `rows`.
-    fn solve(&self, rows: &[usize], residual: &[c64]) -> SolverResult<Vec<c64>> {
-        let local: Vec<c64> = rows.iter().map(|&row| residual[row]).collect();
-        match self {
-            Self::Single(factor) => factor.solve(&local),
-            Self::Double(factor) => factor.solve(&local),
-        }
+    /// Analyses run so far, over all blocks.
+    #[cfg(test)]
+    pub fn runs(&self) -> usize {
+        let subdomains: usize = self.subdomains.iter().map(KeptAnalysis::runs).sum();
+        self.coarse.runs() + self.shell.runs() + subdomains
     }
 }
 
-/// ‖x − v‖/‖v‖ for the computed solution x of A x = A v, v a fixed vector with entries of
-/// one size in the scaled unknowns. NaN counts as a failure in the caller's comparison.
-fn known_solution_error(matrix: &CsrMatrix<c64>, factor: &ScaledFactor<c32>) -> SolverResult<f64> {
-    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-    let exact: Vec<c64> = factor
-        .scale()
-        .iter()
-        .map(|s| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            let angle = (state >> 11) as f64 / (1u64 << 53) as f64 * std::f64::consts::TAU;
-            c64::new(angle.cos(), angle.sin()) * *s
-        })
-        .collect();
-    let mut rhs = vec![ZERO; exact.len()];
-    matrix.as_ref().spmv(&exact, &mut rhs);
-    let solved = factor.solve(&rhs)?;
-    let sum: f64 = solved
-        .iter()
-        .zip(&exact)
-        .zip(factor.scale())
-        .map(|((x, v), s)| ((x - v) / *s).norm_sqr())
-        .sum();
-    Ok((sum / exact.len() as f64).sqrt())
+/// Factor of the diagonal block at `rows`.
+fn block_factor(
+    matrix: CsrRef<'_, c64>,
+    rows: &[usize],
+    kept: &KeptAnalysis,
+) -> SolverResult<MixedFactor> {
+    MixedFactor::new(matrix.submatrix(rows, rows).as_ref(), kept)
+}
+
+/// Correction of a block for the residual entries at `rows`.
+fn correction(factor: &MixedFactor, rows: &[usize], residual: &[c64]) -> SolverResult<Vec<c64>> {
+    let local: Vec<c64> = rows.iter().map(|&row| residual[row]).collect();
+    factor.solve(&local)
 }
 
 struct Schwarz<'a> {
-    matrix: &'a CsrMatrix<c64>,
+    matrix: CsrRef<'a, c64>,
     layout: &'a SchwarzLayout,
-    coarse: BlockFactor,
-    subdomains: Vec<BlockFactor>,
-    shell: Option<BlockFactor>,
+    coarse: MixedFactor,
+    subdomains: Vec<MixedFactor>,
+    shell: Option<MixedFactor>,
 }
 
 impl<'a> Schwarz<'a> {
-    fn new(matrix: &'a CsrMatrix<c64>, layout: &'a SchwarzLayout) -> SolverResult<Self> {
+    fn new(
+        matrix: CsrRef<'a, c64>,
+        layout: &'a SchwarzLayout,
+        kept: &SchwarzAnalyses,
+    ) -> SolverResult<Self> {
         check_layout(matrix.nrows(), layout)?;
         // The two large blocks spread over the cores by themselves; the subdomains are small
         // and run side by side.
-        let coarse = BlockFactor::new(matrix, &layout.coarse)?;
+        let coarse = block_factor(matrix, &layout.coarse, &kept.coarse)?;
         let shell = (!layout.shell.is_empty())
-            .then(|| BlockFactor::new(matrix, &layout.shell))
+            .then(|| block_factor(matrix, &layout.shell, &kept.shell))
             .transpose()?;
         let subdomains = par::map_range(layout.subdomains.len(), 1, |i| {
-            BlockFactor::new(matrix, &layout.subdomains[i].rows)
+            block_factor(matrix, &layout.subdomains[i].rows, &kept.subdomains[i])
         })
         .into_iter()
         .collect::<SolverResult<Vec<_>>>()?;
@@ -146,6 +126,15 @@ impl<'a> Schwarz<'a> {
             shell,
         })
     }
+
+    /// Bytes of all factors, and the most one of the two large blocks may have held besides
+    /// its factor. The subdomains are small enough to neglect there.
+    fn bytes(&self) -> u64 {
+        let large = [Some(&self.coarse), self.shell.as_ref()];
+        let working = large.iter().flatten().map(|b| b.working_bytes()).max();
+        let blocks = large.into_iter().flatten().chain(&self.subdomains);
+        blocks.map(MixedFactor::bytes).sum::<u64>() + working.unwrap_or(0)
+    }
 }
 
 impl Preconditioner<c64> for Schwarz<'_> {
@@ -155,27 +144,28 @@ impl Preconditioner<c64> for Schwarz<'_> {
         for (&row, value) in layout
             .coarse
             .iter()
-            .zip(self.coarse.solve(&layout.coarse, r)?)
+            .zip(correction(&self.coarse, &layout.coarse, r)?)
         {
             z[row] = value;
         }
         let mut residual = vec![ZERO; r.len()];
-        self.matrix.as_ref().residual(z, r, &mut residual);
+        self.matrix.residual(z, r, &mut residual);
         let corrections = par::map_range(layout.subdomains.len(), 1, |i| {
-            self.subdomains[i].solve(&layout.subdomains[i].rows, &residual)
+            correction(&self.subdomains[i], &layout.subdomains[i].rows, &residual)
         });
-        for (subdomain, correction) in layout.subdomains.iter().zip(corrections) {
-            let correction = correction?;
+        for (subdomain, solved) in layout.subdomains.iter().zip(corrections) {
+            let correction = solved?;
             for &k in &subdomain.owned {
                 z[subdomain.rows[k]] += correction[k];
             }
         }
         if let Some(shell) = &self.shell {
-            self.matrix.as_ref().residual(z, r, &mut residual);
-            for (&row, value) in layout
-                .shell
-                .iter()
-                .zip(shell.solve(&layout.shell, &residual)?)
+            self.matrix.residual(z, r, &mut residual);
+            for (&row, value) in
+                layout
+                    .shell
+                    .iter()
+                    .zip(correction(shell, &layout.shell, &residual)?)
             {
                 z[row] += value;
             }
@@ -225,20 +215,20 @@ fn check_layout(dimension: usize, layout: &SchwarzLayout) -> SolverResult<()> {
 /// Solve for every column to `target`, the relative residual ‖Ax − b‖/‖b‖. A column that
 /// does not reach it is an error that names the residual reached.
 pub fn solve_complex_schwarz_columns(
-    dimension: usize,
-    entries: &[ComplexEntry],
+    matrix: CsrRef<'_, c64>,
     columns: &[Vec<(f64, f64)>],
     layout: &SchwarzLayout,
+    kept: &SchwarzAnalyses,
     target: f64,
-) -> Result<IterativeSolution, SparseDirectError> {
-    let matrix = complex_operator(dimension, entries)?;
+) -> Result<SystemSolution, SparseDirectError> {
+    let dimension = matrix.nrows();
     let rhs = columns
         .iter()
         .map(|column| complex_rhs(dimension, column))
         .collect::<Result<Vec<_>, _>>()?;
     let failed = |error: SolverError| SparseDirectError::Factorization(error.to_string());
     with_plan(ambient_plan(), || {
-        let preconditioner = Schwarz::new(&matrix, layout).map_err(failed)?;
+        let preconditioner = Schwarz::new(matrix, layout, kept).map_err(failed)?;
         let mut iterations = 0;
         let columns = rhs
             .iter()
@@ -262,7 +252,7 @@ pub fn solve_complex_schwarz_columns(
                 )
                 .map_err(failed)?;
                 iterations = iterations.max(report.iterations);
-                let residual = certified_residual(&matrix, b, &x);
+                let residual = certified_residual(matrix, b, &x);
                 if residual.is_nan() || residual > target {
                     return Err(SparseDirectError::Factorization(format!(
                         "GMRES reached a relative residual of {residual:.2e} after {} iterations; {target:.0e} is required",
@@ -277,16 +267,23 @@ pub fn solve_complex_schwarz_columns(
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(IterativeSolution {
+        let krylov = krylov_workspace_bytes(
+            KrylovMethod::Gmres { restart: RESTART },
+            dimension,
+            std::mem::size_of::<c64>(),
+        );
+        Ok(SystemSolution {
             columns,
             iterations,
+            working_bytes: preconditioner.bytes() + krylov,
         })
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::complex_symmetric::solve_complex_symmetric_columns;
+    use super::super::complex_symmetric::{solve_complex_symmetric_columns, FactorPrecision};
+    use super::super::sparse_direct::{complex_operator, ComplexEntry};
     use super::*;
 
     /// 1D chain with loss, indefinite: every fourth unknown is coarse.
@@ -338,10 +335,26 @@ mod tests {
                     .collect()
             })
             .collect();
-        let direct = solve_complex_symmetric_columns(n, &entries, &columns).unwrap();
-        let solved = solve_complex_schwarz_columns(n, &entries, &columns, &layout, 1e-10).unwrap();
-        assert!(solved.iterations > 0);
-        for (a, b) in solved.columns.iter().zip(&direct) {
+        let matrix = complex_operator(n, &entries).unwrap();
+        let matrix = matrix.as_ref();
+        let direct = solve_complex_symmetric_columns(
+            matrix,
+            &columns,
+            FactorPrecision::Double,
+            &KeptAnalysis::default(),
+        );
+        let kept = SchwarzAnalyses::new(&layout);
+        let solve = || solve_complex_schwarz_columns(matrix, &columns, &layout, &kept, 1e-10);
+        let solved = solve().unwrap();
+        assert!(solved.iterations > 0 && solved.working_bytes > 0);
+        // A second solve reuses the analysis of every block and changes nothing.
+        let runs = kept.runs();
+        assert_eq!(runs, layout.subdomains.len() + 2);
+        for (a, b) in solve().unwrap().columns.iter().zip(&solved.columns) {
+            assert_eq!(a.solution, b.solution);
+        }
+        assert_eq!(kept.runs(), runs);
+        for (a, b) in solved.columns.iter().zip(&direct.unwrap().columns) {
             assert!(a.relative_residual <= 1e-10);
             let norm: f64 = b.solution.iter().map(|z| z.0.hypot(z.1).powi(2)).sum();
             let error: f64 = a
@@ -360,39 +373,9 @@ mod tests {
         layout.shell.clear();
         layout.subdomains[2].owned.pop();
         let columns = [vec![(1.0, 0.0); 80]];
-        let result = solve_complex_schwarz_columns(80, &entries, &columns, &layout, 1e-8);
+        let matrix = complex_operator(80, &entries).unwrap();
+        let kept = SchwarzAnalyses::new(&layout);
+        let result = solve_complex_schwarz_columns(matrix.as_ref(), &columns, &layout, &kept, 1e-8);
         assert!(matches!(result, Err(SparseDirectError::Factorization(m)) if m.contains("cover")));
-    }
-
-    /// Stiffness scaled far above a weak shift, like curl-curl against k² on tiny cells:
-    /// constant vectors are lost in single precision.
-    #[test]
-    fn a_block_that_single_precision_cannot_resolve_uses_double() {
-        let n = 400;
-        let matrix = |shift: f64| {
-            let mut entries = Vec::new();
-            for i in 0..n {
-                let j = (i + 1) % n;
-                for (row, column, real) in [(i, i, 1.0), (j, j, 1.0), (i, j, -1.0), (j, i, -1.0)] {
-                    entries.push(ComplexEntry {
-                        row,
-                        column,
-                        real,
-                        imaginary: 0.0,
-                    });
-                }
-                entries.push(ComplexEntry {
-                    row: i,
-                    column: i,
-                    real: -shift,
-                    imaginary: 0.0,
-                });
-            }
-            complex_operator(n, &entries).unwrap()
-        };
-        let rows: Vec<usize> = (0..n).collect();
-        let factor = |shift: f64| BlockFactor::new(&matrix(shift), &rows).unwrap();
-        assert!(matches!(factor(0.7), BlockFactor::Single(_)));
-        assert!(matches!(factor(1e-7), BlockFactor::Double(_)));
     }
 }

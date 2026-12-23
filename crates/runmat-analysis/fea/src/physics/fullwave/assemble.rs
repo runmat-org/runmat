@@ -1,15 +1,19 @@
 //! Assembly of the reduced complex system and one right-hand side per port.
 //! Element matrices run on the shared CPU pool (`runmat_cpu_execution::ordered_map`), in
 //! deterministic order.
+use super::operator::{Accumulator, Pattern};
 use super::space::{dot, lift_to_tet, tet_rule, triangle_rule, WaveSpace, NOT_FREE};
 use super::{
     c64, invalid, CartesianPml, FullWaveError, FullWaveProblem, PortSupport, WaveBoundary,
     EPS0_F_PER_M, ETA0_OHM, SPEED_OF_LIGHT_M_PER_S,
 };
 use crate::solve::sparse_direct::ComplexEntry;
+use std::sync::Arc;
 
 pub(super) struct AssembledSystem {
-    /// Field unknowns, then one voltage unknown per lumped port.
+    /// The volume terms. Unknowns are the fields, then one voltage per lumped port.
+    pub volume: Accumulator,
+    /// Boundary and port terms.
     pub entries: Vec<ComplexEntry>,
     /// One right-hand side per lumped port, driven with Norton source V_s = 2 V.
     pub columns: Vec<Vec<(f64, f64)>>,
@@ -151,12 +155,18 @@ pub(super) fn triangle_area_normal(nodes: &[[f64; 3]], tri: &[usize; 3]) -> (f64
 }
 
 struct LocalSystem {
-    entries: Vec<ComplexEntry>,
+    /// Entries of the element matrices, by row block.
+    entries: Vec<Vec<ComplexEntry>>,
     /// (port, row, value)
     loads: Vec<(usize, usize, c64)>,
 }
 
-fn scatter(space: &WaveSpace, t: usize, matrix: &[[c64; 20]; 20], out: &mut Vec<ComplexEntry>) {
+fn scatter(
+    space: &WaveSpace,
+    t: usize,
+    matrix: &[[c64; 20]; 20],
+    mut out: impl FnMut(ComplexEntry),
+) {
     let dofs = &space.tet_dofs[t];
     for i in 0..space.basis_count {
         let row = space.dof_row[dofs[i]];
@@ -168,7 +178,7 @@ fn scatter(space: &WaveSpace, t: usize, matrix: &[[c64; 20]; 20], out: &mut Vec<
             if column == NOT_FREE || matrix[i][j] == c64::new(0.0, 0.0) {
                 continue;
             }
-            out.push(ComplexEntry {
+            out(ComplexEntry {
                 row,
                 column,
                 real: matrix[i][j].re,
@@ -182,6 +192,7 @@ pub(super) fn assemble(
     problem: &FullWaveProblem,
     space: &WaveSpace,
     wave: Wave,
+    pattern: Option<&Arc<Pattern>>,
 ) -> Result<AssembledSystem, FullWaveError> {
     if problem.ports.is_empty() && problem.wave_ports.is_empty() {
         return Err(invalid("a driven radiating study needs at least one port"));
@@ -199,14 +210,16 @@ pub(super) fn assemble(
     let rule = volume_rule(space.order);
     let k0_sq = wave.k0 * wave.k0;
     let ik = wave.i_k0_eta0();
-    let chunk = 2048;
+    let mut sum = Accumulator::new(pattern);
+    let blocks = sum.blocks();
+    let chunk = 512;
     let ranges: Vec<(usize, usize)> = (0..problem.mesh.tets.len())
         .step_by(chunk)
         .map(|start| (start, (start + chunk).min(problem.mesh.tets.len())))
         .collect();
-    let locals = runmat_cpu_execution::ordered_map(&ranges, |&(start, end)| {
+    let element_matrices = |&(start, end): &(usize, usize)| {
         let mut local = LocalSystem {
-            entries: Vec::with_capacity((end - start) * n_basis * n_basis),
+            entries: vec![Vec::new(); blocks.count],
             loads: Vec::new(),
         };
         for t in start..end {
@@ -235,7 +248,9 @@ pub(super) fn assemble(
                     }
                 }
             }
-            scatter(space, t, &matrix, &mut local.entries);
+            scatter(space, t, &matrix, |entry| {
+                local.entries[blocks.of(entry.row)].push(entry);
+            });
             for (slot, &p) in volume_ports[t].iter().take(2).enumerate() {
                 for i in 0..n_basis {
                     let row = space.dof_row[space.tet_dofs[t][i]];
@@ -249,25 +264,35 @@ pub(super) fn assemble(
             }
         }
         local
-    });
+    };
     if volume_ports.iter().any(|ports| ports.len() > 2) {
         return Err(invalid(
             "a tetrahedron belongs to more than two volume ports",
         ));
     }
     let free = space.free_count();
-    let mut entries = Vec::with_capacity(locals.iter().map(|l| l.entries.len()).sum());
+    let mut entries = Vec::new();
     let mut columns = vec![vec![(0.0, 0.0); free]; problem.ports.len()];
-    for local in locals {
-        entries.extend(local.entries);
-        for (p, row, value) in local.loads {
-            columns[p][row].0 += value.re;
-            columns[p][row].1 += value.im;
+    // A few element batches per thread are alive at a time.
+    for window in ranges.chunks(4 * runmat_cpu_execution::current_threads()) {
+        let locals = runmat_cpu_execution::ordered_map(window, element_matrices);
+        let mut batches = Vec::with_capacity(locals.len());
+        for local in locals {
+            batches.push(local.entries);
+            for (p, row, value) in local.loads {
+                columns[p][row].0 += value.re;
+                columns[p][row].1 += value.im;
+            }
         }
+        sum.add(blocks, batches);
     }
     assemble_surfaces(problem, space, wave, &ports, &mut entries, &mut columns)?;
     append_port_resistors(&ports, ik, &mut entries, &mut columns);
-    Ok(AssembledSystem { entries, columns })
+    Ok(AssembledSystem {
+        volume: sum,
+        entries,
+        columns,
+    })
 }
 
 /// Couple each lumped port's reference resistor to its voltage, with one unknown
@@ -357,7 +382,7 @@ fn assemble_surfaces(
                 }
             }
         }
-        scatter(space, t, &matrix, entries);
+        scatter(space, t, &matrix, |entry| entries.push(entry));
         if let Some(p) = port {
             for i in 0..n_basis {
                 let row = space.dof_row[space.tet_dofs[t][i]];

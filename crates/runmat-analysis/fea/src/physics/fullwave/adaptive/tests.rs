@@ -34,10 +34,8 @@ fn ladder(f: f64) -> Vec<Vec<c64>> {
     ]
 }
 
-fn exact(
-    source: fn(f64) -> Vec<Vec<c64>>,
-) -> impl FnMut(&[f64]) -> Result<Vec<Vec<Vec<c64>>>, FullWaveError> {
-    move |frequencies| Ok(frequencies.iter().map(|&f| source(f)).collect())
+fn exact(source: fn(f64) -> Vec<Vec<c64>>) -> impl FnMut(&[f64]) -> PerFrequency<Vec<Vec<c64>>> {
+    move |frequencies| frequencies.iter().map(|&f| Ok(source(f))).collect()
 }
 
 fn worst_error(fit: &AdaptiveFit, source: fn(f64) -> Vec<Vec<c64>>, band: [f64; 2]) -> f64 {
@@ -190,4 +188,29 @@ fn narrow_and_invalid_requests_are_rejected() {
         ..options
     };
     assert!(adaptive_fit(1e9, 2e9, &few, exact(resonator)).is_err());
+}
+
+#[test]
+fn failed_frequencies_are_reported_and_the_rest_still_fit() {
+    let band = [4.5e9, 5.5e9];
+    let options = AdaptiveSweepOptions::default();
+    let failing = |f: f64| (f - 4.75e9).abs() < 1.0 || (f - 5.03e9).abs() < 5e6;
+    let source = move |frequencies: &[f64]| -> PerFrequency<Vec<Vec<c64>>> {
+        let solve = |&f: &f64| match failing(f) {
+            true => Err(FullWaveError::Solve("no solution".into())),
+            false => Ok(resonator(f)),
+        };
+        frequencies.iter().map(solve).collect()
+    };
+    let fit = adaptive_fit(band[0], band[1], &options, source).unwrap();
+    assert!(fit.converged);
+    assert!(fit.failed.iter().any(|(f, _)| (f - 4.75e9).abs() < 1.0));
+    assert!(fit.failed.iter().all(|(f, _)| failing(*f)));
+    assert!(fit.sampled_hz.iter().all(|&f| !failing(f)));
+    assert!(worst_error(&fit, resonator, band) < 2e-3);
+    let nothing = |frequencies: &[f64]| -> PerFrequency<Vec<Vec<c64>>> {
+        let failed = |_: &f64| Err(FullWaveError::Solve("no solution".into()));
+        frequencies.iter().map(failed).collect()
+    };
+    assert!(adaptive_fit(band[0], band[1], &options, nothing).is_err());
 }

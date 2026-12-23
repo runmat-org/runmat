@@ -4,113 +4,55 @@
 //! The matrix is scaled to a unit diagonal and factored as L D Lᵀ
 //! (`runmat_sparse_solvers::direct::multifrontal`). Pivoting stays inside the fronts, so
 //! every solution is refined and certified on the original operator.
+use super::scaled_factor::{KeptAnalysis, MixedFactor};
 use super::sparse_direct::{
-    certified_residual, complex_operator, complex_rhs, ComplexDirectSolution, ComplexEntry,
-    SparseDirectError,
+    certified_residual, complex_rhs, ComplexDirectSolution, SparseDirectError,
 };
-use runmat_sparse_solvers::direct::multifrontal::{SymmetricAnalysis, SymmetricFactor};
-use runmat_sparse_solvers::direct::FactorScalar;
-use runmat_sparse_solvers::error::{SolverError, SolverResult};
-use runmat_sparse_solvers::ordering::Ordering;
-use runmat_sparse_solvers::{c64, CsrMatrix};
-use std::sync::Arc;
+use runmat_sparse_solvers::error::SolverError;
+use runmat_sparse_solvers::{c64, CsrRef};
 
 const REFINEMENT_STEPS: usize = 8;
 const REFINEMENT_TARGET: f64 = 1e-13;
+/// Residual that refinement from a single-precision factor must reach; the matrix is factored
+/// in double precision otherwise.
+const SINGLE_PRECISION_RESIDUAL: f64 = 1e-12;
 /// Largest accepted |a_ij − a_ji| relative to the largest entry.
 const SYMMETRY_TOLERANCE: f64 = 1e-12;
 
-/// Factor of a complex-symmetric matrix scaled to a unit diagonal, in single or double
-/// precision.
-pub(super) struct ScaledFactor<T> {
-    factor: SymmetricFactor<T>,
-    scale: Vec<f64>,
+/// Solutions of one system and the memory its solve needed.
+#[derive(Debug)]
+pub struct SystemSolution {
+    pub columns: Vec<ComplexDirectSolution>,
+    /// Largest iteration count over the columns; zero for a direct solve.
+    pub iterations: usize,
+    /// Upper bound of the bytes the solve held besides the matrix and the right-hand sides.
+    pub working_bytes: u64,
 }
 
-impl<T: FactorScalar> ScaledFactor<T> {
-    pub fn new(matrix: &CsrMatrix<c64>) -> SolverResult<Self> {
-        let view = matrix.as_ref();
-        let scale: Vec<f64> = (0..matrix.nrows())
-            .map(|row| {
-                let diagonal = view.get(row, row).norm();
-                let largest = || view.row(row).1.iter().map(|v| v.norm()).fold(0.0, f64::max);
-                match if diagonal > 0.0 { diagonal } else { largest() } {
-                    size if size > 0.0 => size.sqrt().recip(),
-                    _ => 1.0,
-                }
-            })
-            .collect();
-        let mut values = Vec::with_capacity(matrix.nnz());
-        for (row, s) in scale.iter().enumerate() {
-            let (columns, entries) = view.row(row);
-            values.extend(columns.iter().zip(entries).map(|(&column, a)| {
-                let a = a * (s * scale[column]);
-                T::from_parts(a.re, a.im)
-            }));
-        }
-        let scaled = CsrMatrix::try_new(
-            matrix.nrows(),
-            matrix.ncols(),
-            matrix.row_ptr().to_vec(),
-            matrix.col_idx().to_vec(),
-            values,
-        )?;
-        let control = super::shared_sparse::control();
-        let analysis = SymmetricAnalysis::new(scaled.as_ref(), &Ordering::Auto, control)?;
-        let factor = SymmetricFactor::new(Arc::new(analysis), scaled.as_ref(), control)?;
-        Ok(Self { factor, scale })
-    }
-
-    /// x with A x ≈ b. The right-hand side is normalized first, so that a small residual
-    /// stays in the range of single precision.
-    pub fn solve(&self, b: &[c64]) -> SolverResult<Vec<c64>> {
-        let size = b
-            .iter()
-            .zip(&self.scale)
-            .map(|(b, s)| (b * s).norm())
-            .fold(0.0, f64::max);
-        if size == 0.0 {
-            return Ok(vec![c64::new(0.0, 0.0); b.len()]);
-        }
-        let mut packed: Vec<T> = b
-            .iter()
-            .zip(&self.scale)
-            .map(|(b, s)| {
-                let b = b * (s / size);
-                T::from_parts(b.re, b.im)
-            })
-            .collect();
-        self.factor.solve_in_place(&mut packed, 1)?;
-        Ok(packed
-            .iter()
-            .zip(&self.scale)
-            .map(|(x, s)| c64::new(x.re(), x.im()) * (s * size))
-            .collect())
-    }
-
-    pub fn scale(&self) -> &[f64] {
-        &self.scale
-    }
-
-    pub fn replaced_pivots(&self) -> usize {
-        self.factor.replaced_pivots()
-    }
+/// Precision of the factors of a direct solve. Refinement runs in double precision and to the
+/// same residual in both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FactorPrecision {
+    /// Single precision when it is accurate enough to refine from.
+    Mixed,
+    Double,
 }
 
 /// Factor one complex-symmetric system and solve it for every column. The caller decides
 /// from `relative_residual` whether a solution is acceptable.
 pub fn solve_complex_symmetric_columns(
-    dimension: usize,
-    entries: &[ComplexEntry],
+    matrix: CsrRef<'_, c64>,
     columns: &[Vec<(f64, f64)>],
-) -> Result<Vec<ComplexDirectSolution>, SparseDirectError> {
+    precision: FactorPrecision,
+    kept: &KeptAnalysis,
+) -> Result<SystemSolution, SparseDirectError> {
+    let dimension = matrix.nrows();
     if columns.is_empty() || dimension == 0 {
         return Err(SparseDirectError::Invalid(
             "multi-column solve needs a nonempty system and at least one column".into(),
         ));
     }
-    let matrix = complex_operator(dimension, entries)?;
-    check_symmetry(&matrix)?;
+    check_symmetry(matrix)?;
     let rhs = columns
         .iter()
         .map(|column| complex_rhs(dimension, column))
@@ -118,52 +60,83 @@ pub fn solve_complex_symmetric_columns(
     let failed = |error: SolverError| SparseDirectError::Factorization(error.to_string());
     let plan = super::shared_sparse::ambient_plan();
     super::shared_sparse::with_plan(plan, || {
-        let factor = ScaledFactor::<c64>::new(&matrix).map_err(failed)?;
-        rhs.iter()
-            .map(|b| {
-                let mut x = vec![c64::new(0.0, 0.0); dimension];
-                let mut correction = b.clone();
-                let mut best = f64::INFINITY;
-                let mut steps = 0;
-                loop {
-                    let step = factor.solve(&correction).map_err(failed)?;
-                    let next: Vec<c64> = x.iter().zip(step).map(|(x, d)| x + d).collect();
-                    let residual = certified_residual(&matrix, b, &next);
-                    if !residual.is_finite() && best.is_infinite() {
-                        return Err(SparseDirectError::Breakdown);
-                    }
-                    if residual >= best || !residual.is_finite() {
-                        break;
-                    }
-                    let stalled = residual > 0.5 * best;
-                    best = residual;
-                    x = next;
-                    if best <= REFINEMENT_TARGET || stalled || steps == REFINEMENT_STEPS {
-                        break;
-                    }
-                    steps += 1;
-                    matrix.as_ref().residual(&x, b, &mut correction);
-                }
-                Ok(ComplexDirectSolution {
-                    solution: x.into_iter().map(|z| (z.re, z.im)).collect(),
-                    relative_residual: best,
-                    refinement_relative_residual: best,
-                    refinement_steps: steps,
-                })
-            })
-            .collect()
+        let mut factor = match precision {
+            FactorPrecision::Mixed => MixedFactor::new(matrix, kept),
+            FactorPrecision::Double => MixedFactor::double(matrix, kept),
+        }
+        .map_err(failed)?;
+        let refined = |factor: &MixedFactor| {
+            let solve = |b: &Vec<c64>| refine(matrix, factor, b);
+            rhs.iter().map(solve).collect::<Result<Vec<_>, _>>()
+        };
+        let mut columns = refined(&factor);
+        let accurate = columns.as_ref().is_ok_and(|columns| {
+            let mut residuals = columns.iter().map(|c| c.relative_residual);
+            residuals.all(|r| r <= SINGLE_PRECISION_RESIDUAL)
+        });
+        if !accurate && !factor.is_double() {
+            drop(factor);
+            factor = MixedFactor::double(matrix, kept).map_err(failed)?;
+            columns = refined(&factor);
+        }
+        Ok(SystemSolution {
+            columns: columns?,
+            iterations: 0,
+            // The scaled values are a second copy of the matrix values.
+            working_bytes: factor.bytes()
+                + factor.working_bytes()
+                + std::mem::size_of_val(matrix.values()) as u64,
+        })
+    })
+}
+
+/// Solve A x = b with a factor of A and iterative refinement on A itself.
+fn refine(
+    matrix: CsrRef<'_, c64>,
+    factor: &MixedFactor,
+    b: &[c64],
+) -> Result<ComplexDirectSolution, SparseDirectError> {
+    let mut x = vec![c64::new(0.0, 0.0); b.len()];
+    let mut correction = b.to_vec();
+    let mut best = f64::INFINITY;
+    let mut steps = 0;
+    loop {
+        let step = factor
+            .solve(&correction)
+            .map_err(|error| SparseDirectError::Factorization(error.to_string()))?;
+        let next: Vec<c64> = x.iter().zip(step).map(|(x, d)| x + d).collect();
+        let residual = certified_residual(matrix, b, &next);
+        if !residual.is_finite() && best.is_infinite() {
+            return Err(SparseDirectError::Breakdown);
+        }
+        if residual >= best || !residual.is_finite() {
+            break;
+        }
+        let stalled = residual > 0.5 * best;
+        best = residual;
+        x = next;
+        if best <= REFINEMENT_TARGET || stalled || steps == REFINEMENT_STEPS {
+            break;
+        }
+        steps += 1;
+        matrix.residual(&x, b, &mut correction);
+    }
+    Ok(ComplexDirectSolution {
+        solution: x.into_iter().map(|z| (z.re, z.im)).collect(),
+        relative_residual: best,
+        refinement_relative_residual: best,
+        refinement_steps: steps,
     })
 }
 
 /// Compare A with Aᵀ by value. An entry stored on one side only counts as a zero on the
 /// other: assembly drops exact zeros, and rounding can make one of a pair vanish.
-fn check_symmetry(matrix: &CsrMatrix<c64>) -> Result<(), SparseDirectError> {
+fn check_symmetry(view: CsrRef<'_, c64>) -> Result<(), SparseDirectError> {
     let zero = c64::new(0.0, 0.0);
-    let largest = matrix.values().iter().map(|v| v.norm()).fold(0.0, f64::max);
+    let largest = view.values().iter().map(|v| v.norm()).fold(0.0, f64::max);
     let allowed = SYMMETRY_TOLERANCE * largest;
-    let view = matrix.as_ref();
     let transpose = view.transpose(false);
-    let symmetric = (0..matrix.nrows()).all(|row| {
+    let symmetric = (0..view.nrows()).all(|row| {
         let (columns, values) = view.row(row);
         let (mirror_columns, mirror_values) = transpose.as_ref().row(row);
         let (mut i, mut j) = (0, 0);
@@ -191,7 +164,23 @@ fn check_symmetry(matrix: &CsrMatrix<c64>) -> Result<(), SparseDirectError> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::sparse_direct::{complex_operator, ComplexEntry};
     use super::*;
+
+    fn solve(
+        n: usize,
+        entries: &[ComplexEntry],
+        columns: &[Vec<(f64, f64)>],
+    ) -> Result<Vec<ComplexDirectSolution>, SparseDirectError> {
+        let matrix = complex_operator(n, entries)?;
+        solve_complex_symmetric_columns(
+            matrix.as_ref(),
+            columns,
+            FactorPrecision::Double,
+            &KeptAnalysis::default(),
+        )
+        .map(|s| s.columns)
+    }
 
     /// 3D Helmholtz-like grid operator with loss: indefinite and complex symmetric.
     fn grid(n: usize) -> (usize, Vec<ComplexEntry>) {
@@ -236,7 +225,7 @@ mod tests {
                     .collect()
             })
             .collect();
-        let symmetric = solve_complex_symmetric_columns(n, &entries, &columns).unwrap();
+        let symmetric = solve(n, &entries, &columns).unwrap();
         for (a, rhs) in symmetric.iter().zip(&columns) {
             let b = super::super::sparse_direct::solve_complex(
                 n,
@@ -261,7 +250,7 @@ mod tests {
             real: 1e-18,
             imaginary: 0.0,
         });
-        let solved = solve_complex_symmetric_columns(n, &entries, &[vec![(1.0, 0.0); n]]).unwrap();
+        let solved = solve(n, &entries, &[vec![(1.0, 0.0); n]]).unwrap();
         assert!(solved[0].relative_residual < 1e-12);
     }
 
@@ -269,7 +258,100 @@ mod tests {
     fn unsymmetric_values_are_rejected() {
         let (n, mut entries) = grid(3);
         entries[1].real += 1e-3;
-        let error = solve_complex_symmetric_columns(n, &entries, &[vec![(1.0, 0.0); n]]);
+        let error = solve(n, &entries, &[vec![(1.0, 0.0); n]]);
         assert!(matches!(error, Err(SparseDirectError::Invalid(_))));
+    }
+
+    #[test]
+    fn a_kept_analysis_serves_equal_and_smaller_patterns_only() {
+        let (n, entries) = grid(6);
+        let kept = KeptAnalysis::default();
+        let rhs = vec![(1.0, 0.5); n];
+        let solve_kept = |entries: &[ComplexEntry]| {
+            let matrix = complex_operator(n, entries).unwrap();
+            let solved = solve_complex_symmetric_columns(
+                matrix.as_ref(),
+                std::slice::from_ref(&rhs),
+                FactorPrecision::Mixed,
+                &kept,
+            )
+            .unwrap();
+            let fresh = solve(n, entries, std::slice::from_ref(&rhs)).unwrap();
+            for (a, b) in solved.columns[0].solution.iter().zip(&fresh[0].solution) {
+                assert!((a.0 - b.0).abs() < 1e-10 && (a.1 - b.1).abs() < 1e-10);
+            }
+        };
+        solve_kept(&entries);
+        let mut shifted = entries.clone();
+        for entry in &mut shifted {
+            if entry.row == entry.column {
+                entry.real += 0.4;
+            }
+        }
+        solve_kept(&shifted);
+        assert_eq!(kept.runs(), 1);
+        for (row, column) in [(0, n - 1), (n - 1, 0)] {
+            shifted.push(ComplexEntry {
+                row,
+                column,
+                real: 0.3,
+                imaginary: 0.0,
+            });
+        }
+        solve_kept(&shifted);
+        assert_eq!(kept.runs(), 2);
+        solve_kept(&entries);
+        assert_eq!(kept.runs(), 2);
+    }
+
+    /// Refinement from single-precision factors ends at the residual of double precision, and
+    /// a matrix it cannot handle is factored in double precision.
+    #[test]
+    fn mixed_precision_reaches_the_double_precision_residual() {
+        let (n, entries) = grid(8);
+        let mut stiff = entries.clone();
+        // A ring that only a shift of 1e-7 ties down.
+        for i in 0..n {
+            let j = (i + 1) % n;
+            for (row, column, real) in [
+                (n + i, n + i, 2.0 - 1e-7),
+                (n + i, n + j, -1.0),
+                (n + j, n + i, -1.0),
+            ] {
+                stiff.push(ComplexEntry {
+                    row,
+                    column,
+                    real,
+                    imaginary: 0.0,
+                });
+            }
+        }
+        for (dimension, entries, double) in [(n, &entries, false), (2 * n, &stiff, true)] {
+            let matrix = complex_operator(dimension, entries).unwrap();
+            let rhs = vec![vec![(1.0, 0.5); dimension]];
+            let solve = |precision| {
+                let kept = KeptAnalysis::default();
+                let solved =
+                    solve_complex_symmetric_columns(matrix.as_ref(), &rhs, precision, &kept);
+                solved.unwrap()
+            };
+            let mixed = solve(FactorPrecision::Mixed);
+            let reference = solve(FactorPrecision::Double);
+            assert!(mixed.columns[0].relative_residual <= SINGLE_PRECISION_RESIDUAL);
+            assert_eq!(mixed.working_bytes == reference.working_bytes, double);
+            let size = |z: &(f64, f64)| z.0.hypot(z.1);
+            let largest = reference.columns[0]
+                .solution
+                .iter()
+                .map(size)
+                .fold(0.0, f64::max);
+            let pairs = mixed.columns[0]
+                .solution
+                .iter()
+                .zip(&reference.columns[0].solution);
+            for (a, b) in pairs {
+                assert!((a.0 - b.0).hypot(a.1 - b.1) < 1e-8 * largest);
+            }
+        }
     }
 }
