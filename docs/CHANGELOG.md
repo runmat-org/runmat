@@ -88,6 +88,10 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * The editor resolves imports of `.part` and `.assembly` files in scripts and no longer underlines them as errors.
 * The notice to convert older design files no longer lists files that are already current.
 
+#### Known issues
+
+* On Windows, a saved simulation in a cloud project does not open when this computer has no local copy of it, for example on a second computer. The run is listed, but its results fail to load. The results are stored in the cloud project, and they open on the computer that ran the simulation while its local copy is there.
+
 ### Command Line
 
 #### Fixed
