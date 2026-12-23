@@ -160,7 +160,9 @@ fn contains_mat_object(array: &MatArray) -> bool {
         return false;
     }
     match &array.data {
-        MatData::Object { .. } | MatData::McosProperties { .. } => true,
+        MatData::McosProject { .. } | MatData::Object { .. } | MatData::McosProperties { .. } => {
+            true
+        }
         MatData::Cell { elements } => elements.iter().any(contains_mat_object),
         MatData::Struct { field_values, .. } => field_values.iter().any(contains_mat_object),
         _ => false,
@@ -560,7 +562,7 @@ fn restore_mat_array<'a>(
         let MatArray { class, dims, data } = array;
         // MCOS restoration builds values directly. Install the same method
         // family as the constructors, even in a fresh session where no
-        // tabular constructor has run. Never resolve a user class from MCOS.
+        // tabular constructor has run. Builtin records never select a project class.
         if matches!(
             &data,
             MatData::McosProperties {
@@ -572,6 +574,20 @@ fn restore_mat_array<'a>(
             crate::builtins::table::ensure_table_class_registered();
         }
         match data {
+            MatData::McosProject { payload: None, .. } => {
+                Err(load_error("load: unresolved project object"))
+            }
+            MatData::McosProject {
+                payload: Some(value),
+                ..
+            } => {
+                restore_mat_array(
+                    std::sync::Arc::unwrap_or_clone(value),
+                    runtime,
+                    datetime_authority,
+                )
+                .await
+            }
             MatData::McosProperties {
                 name: "containers.Map",
                 fields,
@@ -828,8 +844,22 @@ async fn restore_mat_arrays(
     runtime: Option<&crate::context::RuntimeContext>,
     datetime_authority: &MatDatetimeReadAuthority,
 ) -> BuiltinResult<Vec<(String, Value)>> {
-    let mut restored = Vec::with_capacity(arrays.len());
+    let mut restored: Vec<(String, RootedValue)> = Vec::with_capacity(arrays.len());
+    // The subsystem uses one object ID for all aliases of a handle.
+    // Keep the original GC root live until all selected variables are restored.
+    let mut identities = std::collections::HashMap::<u32, usize>::new();
     for (name, array) in arrays {
+        if let MatData::McosProject { objects, .. } = &array.data {
+            if let [id] = objects.as_slice() {
+                if let Some(&index) = identities.get(id) {
+                    let copy = RootedValue::new(restored[index].1.value().clone())
+                        .map_err(|e| e.into_runtime_error())?;
+                    restored.push((name, copy));
+                    continue;
+                }
+                identities.insert(*id, restored.len());
+            }
+        }
         restored.push((
             name,
             restore_mat_array(array, runtime, datetime_authority).await?,

@@ -1,5 +1,5 @@
 //! Resolve supported MCOS references through the unnamed subsystem matrix.
-//! Wire class names must agree with the allowlisted class and its property schema.
+//! Builtins use fixed schemas. Project properties require a separate current-class check.
 use super::super::super::format::{
     MatArray, MatClass, MatData, MI_INT32, MI_INT8, MI_MATRIX, MI_UINT32, MI_UINT64, MI_UINT8,
 };
@@ -106,7 +106,8 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
     };
     let name_bytes = fields.field(MI_INT8)?;
     require(fields.field(MI_INT8)? == b"MCOS")?;
-    let kind = match fields.field(MI_INT8)? {
+    let class_bytes = fields.field(MI_INT8)?;
+    let kind = match class_bytes {
         b"string" => "string",
         b"table" => "table",
         b"dictionary" => "dictionary",
@@ -117,7 +118,22 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
         b"categorical" => "categorical",
         b"duration" => "duration",
         b"datetime" => "datetime",
-        _ => return Err(load_error("load: unsupported MCOS class")),
+        _ => {
+            let words = fields.vector(13, MI_UINT32, 4)?;
+            require(fields.bytes.is_empty())?;
+            return Ok(ParsedMatrix {
+                name: std::str::from_utf8(name_bytes)
+                    .map_err(|_| invalid())?
+                    .to_owned(),
+                array: project_reference(
+                    std::str::from_utf8(class_bytes).map_err(|_| invalid())?,
+                    &words
+                        .chunks_exact(4)
+                        .map(|bytes| e.read_u32(bytes))
+                        .collect::<Vec<_>>(),
+                )?,
+            });
+        }
     };
     let name = std::str::from_utf8(name_bytes)
         .map_err(|_| invalid())?
@@ -138,6 +154,36 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
                 object: word(4),
                 class: word(5),
             },
+        },
+    })
+}
+
+pub(crate) fn project_reference(name: &str, words: &[u32]) -> BuiltinResult<MatArray> {
+    let [0xdd000000, rank, tail @ ..] = words else {
+        return Err(invalid());
+    };
+    let rank = *rank as usize;
+    require((2..=32).contains(&rank) && tail.len() > rank + 1)?;
+    require(name.split('.').all(|part| {
+        let mut chars = part.chars();
+        chars.next().is_some_and(char::is_alphabetic)
+            && chars.all(|c| c == '_' || c.is_alphanumeric())
+    }))?;
+    let dims: Vec<_> = tail[..rank].iter().map(|n| *n as usize).collect();
+    let (&class, objects) = tail[rank..].split_last().ok_or_else(invalid)?;
+    require(
+        class != 0
+            && !objects.contains(&0)
+            && dims.iter().try_fold(1usize, |n, d| n.checked_mul(*d)) == Some(objects.len()),
+    )?;
+    Ok(MatArray {
+        class: MatClass::Object,
+        dims,
+        data: MatData::McosProject {
+            name: name.to_owned(),
+            class,
+            objects: objects.to_vec(),
+            payload: None,
         },
     })
 }
@@ -256,6 +302,26 @@ fn properties(
     expected: &[&str],
     nested: bool,
 ) -> BuiltinResult<Vec<usize>> {
+    let entries = property_entries(m, e, object, class, name, nested)?;
+    let expected = if nested && name == "table" && entries.len() == 6 {
+        &expected[1..]
+    } else {
+        expected
+    };
+    require(entries.len() == expected.len())?;
+    let mut mapping = vec![usize::MAX; entries.len()];
+    for (key, index) in entries {
+        let dest = expected
+            .iter()
+            .position(|s| *s == key)
+            .ok_or_else(invalid)?;
+        require(mapping[dest] == usize::MAX)?;
+        mapping[dest] = index;
+    }
+    Ok(mapping)
+}
+
+fn directory_class(m: &[u8], e: Endian, class: u32) -> BuiltinResult<([usize; 8], &str, &str)> {
     let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
     require(m.len() >= 40 && word(0) == 4)?;
     let o: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
@@ -279,18 +345,38 @@ fn properties(
     let cid = class as usize;
     require(cid > 0 && cid < (o[1] - o[0]) / 16)?;
     let record = o[0] + 16 * cid;
+    let namespace = if word(record) == 0 {
+        ""
+    } else {
+        label(word(record))?
+    };
+    Ok((o, namespace, label(word(record + 4))?))
+}
+
+fn property_entries<'a>(
+    m: &'a [u8],
+    e: Endian,
+    object: u32,
+    class: u32,
+    name: &str,
+    nested: bool,
+) -> BuiltinResult<Vec<(&'a str, usize)>> {
+    let (o, package, short_name) = directory_class(m, e, class)?;
+    let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
+    let names = &m[40..o[0]];
+    let label = |id: usize| -> BuiltinResult<&str> {
+        require(id > 0 && id <= word(4))?;
+        let bytes = names.split(|&b| b == 0).nth(id - 1).ok_or_else(invalid)?;
+        std::str::from_utf8(bytes).map_err(|_| invalid())
+    };
+    let cid = class as usize;
     let internal = matches!(name, "MLGraph" | "MLDigraph");
     let (namespace, class_name) = if internal {
         ("matlab.internal.graph", name)
     } else {
         name.rsplit_once('.').unwrap_or(("", name))
     };
-    require(if namespace.is_empty() {
-        word(record) == 0
-    } else {
-        label(word(record))? == namespace
-    })?;
-    require(label(word(record + 4))? == class_name)?;
+    require(namespace == package && class_name == short_name)?;
     let id = object as usize;
     require(id > 0 && id < (o[3] - o[2]) / 24)?;
     let obj = o[2] + 24 * id;
@@ -315,28 +401,16 @@ fn properties(
         let count = word(start);
         require(count <= (end - start - 4) / 12)?;
         if i == index {
-            // Zero-variable property tables omit the data cell.
-            let expected = if nested && name == "table" && count == 6 {
-                &expected[1..]
-            } else {
-                expected
-            };
-            require(count == expected.len())?;
-            let mut mapping = vec![usize::MAX; count];
+            let mut mapping = Vec::with_capacity(count);
             for k in 0..count {
                 let p = start + 4 + k * 12;
                 let key = label(word(p))?;
-                let dest = expected
-                    .iter()
-                    .position(|s| *s == key)
-                    .ok_or_else(invalid)?;
-                require(mapping[dest] == usize::MAX)?;
                 if internal && key == "IsMultigraph" {
                     require(word(p + 4) == 2 && word(p + 8) <= 1)?;
                 } else {
                     require(word(p + 4) == 1)?;
                 }
-                mapping[dest] = word(p + 8);
+                mapping.push((key, word(p + 8)));
             }
             return Ok(mapping);
         }
@@ -347,6 +421,148 @@ fn properties(
     }
     Err(invalid())
 }
+// Materialize only the property records here. This does not authorize
+// constructors, load methods, or class definitions from the file.
+type ProjectCache = std::collections::HashMap<u32, (String, u32, std::sync::Arc<MatArray>)>;
+
+fn resolve_project(
+    array: &mut MatArray,
+    metadata: &[u8],
+    e: Endian,
+    cache: &mut ProjectCache,
+    read: &mut dyn FnMut(usize, bool) -> BuiltinResult<MatArray>,
+    depth: usize,
+    in_property: bool,
+) -> BuiltinResult<()> {
+    require(depth <= 64)?;
+    // Only inside a serialized property can the column of uint32 words
+    // designate another object. Ordinary workspace uint32 values stay data.
+    if in_property {
+        if let MatData::Numeric {
+            real: NumericStorage::U32(words),
+            imag: None,
+        } = &array.data
+        {
+            if words.first() == Some(&0xdd000000)
+                && array.dims == [words.len(), 1]
+                && words.len() >= 6
+            {
+                let class = words[words.len() - 1];
+                let (_, package, short) = directory_class(metadata, e, class)?;
+                if package.is_empty() && short == "string" {
+                    let [_, 2, 1, 1, id, _] = words.as_slice() else {
+                        return Err(invalid());
+                    };
+                    let indices = properties(metadata, e, *id, class, "string", &["any"], true)?;
+                    *array = read(indices[0], true)?;
+                    return Ok(());
+                }
+                let name = if package.is_empty() {
+                    short.to_owned()
+                } else {
+                    format!("{package}.{short}")
+                };
+                *array = project_reference(&name, words)?;
+            }
+        }
+    }
+    match &mut array.data {
+        MatData::Cell { elements }
+        | MatData::Struct {
+            field_values: elements,
+            ..
+        } => {
+            for child in elements {
+                resolve_project(child, metadata, e, cache, read, depth + 1, in_property)?;
+            }
+        }
+        MatData::McosProject {
+            name,
+            class,
+            objects,
+            payload,
+        } => {
+            if let [id] = objects.as_slice() {
+                if let Some((cached_name, cached_class, value)) = cache.get(id) {
+                    // Nested aliases require a graph-aware restore. Do not
+                    // duplicate a shared child or expand an encoded DAG.
+                    require(
+                        depth == 0
+                            && cached_name == name
+                            && *cached_class == *class
+                            && value.dims == array.dims,
+                    )?;
+                    *payload = Some(value.clone());
+                    return Ok(());
+                }
+            }
+            let mut columns: Vec<Vec<MatArray>> = Vec::new();
+            let mut names = Vec::new();
+            for &id in objects.iter() {
+                let entries = property_entries(metadata, e, id, *class, name, true)?;
+                require(!entries.is_empty())?;
+                if names.is_empty() {
+                    let mut unique = std::collections::HashSet::new();
+                    for (key, _) in &entries {
+                        require(
+                            !key.is_empty() && !key.starts_with("__runmat_") && unique.insert(*key),
+                        )?;
+                        names.push((*key).to_owned());
+                        columns.push(Vec::new());
+                    }
+                }
+                require(names.len() == entries.len())?;
+                for ((key, index), (field, column)) in
+                    entries.into_iter().zip(names.iter().zip(&mut columns))
+                {
+                    require(key == field.as_str())?;
+                    let mut value = read(index, false)?;
+                    resolve_project(&mut value, metadata, e, cache, read, depth + 1, true)?;
+                    column.push(value);
+                }
+            }
+            let value = std::sync::Arc::new(MatArray {
+                class: MatClass::Object,
+                dims: array.dims.clone(),
+                data: MatData::Object {
+                    class_name: name.clone(),
+                    field_names: names,
+                    field_values: columns.into_iter().flatten().collect(),
+                },
+            });
+            if depth == 0 && objects.len() == 1 {
+                let id = &objects[0];
+                cache.insert(*id, (name.clone(), *class, value.clone()));
+            }
+            *payload = Some(value);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn resolve_hdf_project(
+    arrays: &mut [(String, MatArray)],
+    metadata: &[u8],
+    mut read: impl FnMut(usize, bool) -> Result<MatArray, String>,
+) -> Result<(), String> {
+    let mut cache = ProjectCache::new();
+    for (_, array) in arrays {
+        resolve_project(
+            array,
+            metadata,
+            Endian::Little,
+            &mut cache,
+            &mut |i, text| read(i, text).map_err(load_error),
+            0,
+            false,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 pub(super) fn resolve(
     mut vars: Vec<(String, MatArray)>,
     e: Endian,
@@ -368,7 +584,17 @@ pub(super) fn resolve(
     require(system.dims == [1, bytes.len()])?;
     let dir = Directory::parse(&bytes, e)?;
     let mut seen = std::collections::HashSet::new();
+    let mut cache = ProjectCache::new();
     for (_, array) in &mut vars {
+        resolve_project(
+            array,
+            dir.metadata,
+            e,
+            &mut cache,
+            &mut |i, text| dir.field(&mut seen, i, text),
+            0,
+            false,
+        )?;
         resolve_node(array, &dir, &mut seen)?;
     }
     Ok(vars)
@@ -376,7 +602,7 @@ pub(super) fn resolve(
 
 fn has_reference(a: &MatArray) -> bool {
     match &a.data {
-        MatData::McosReference { .. } => true,
+        MatData::McosProject { .. } | MatData::McosReference { .. } => true,
         MatData::Cell { elements } => elements.iter().any(has_reference),
         MatData::Struct { field_values, .. } => field_values.iter().any(has_reference),
         _ => false,
@@ -695,6 +921,14 @@ fn directory_accepts_only_bounded_empty_extension_records() {
         lookup(&m, Endian::Little, map_id, map_class, "containers.Map").unwrap(),
         vec![1]
     );
+    let reference = [0xdd000000, 2, 2, 1, 1, 2, 3];
+    assert_eq!(
+        project_reference("pkg.Item", &reference).unwrap().dims,
+        [2, 1]
+    );
+    assert!(project_reference("pkg.Item", &reference[..6]).is_err());
+    assert!(project_reference("pkg..Item", &reference).is_err());
+    assert!(project_reference("pkg.Item", &[0xdd000000, 2, u32::MAX, u32::MAX, 1, 2]).is_err());
     let mut wrong_namespace = m.clone();
     let pos = wrong_namespace
         .windows(10)

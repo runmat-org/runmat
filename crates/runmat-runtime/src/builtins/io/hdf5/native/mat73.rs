@@ -349,6 +349,7 @@ impl Writer {
             }
             MatData::Object { .. }
             | MatData::Strings { .. }
+            | MatData::McosProject { .. }
             | MatData::McosReference { .. }
             | MatData::McosProperties { .. } => {
                 Err("objects are not written to version 7.3 MAT-files".into())
@@ -538,10 +539,12 @@ fn write_objects(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
 }
 
 fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
-    if !vars
-        .iter()
-        .any(|(_, a)| matches!(a.data, MatData::McosReference { .. }))
-    {
+    if !vars.iter().any(|(_, a)| {
+        matches!(
+            a.data,
+            MatData::McosReference { .. } | MatData::McosProject { .. }
+        )
+    }) {
         return Ok(());
     }
     let wrapper = file
@@ -578,6 +581,16 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
     };
     let mut seen = std::collections::HashSet::new();
     let mut reader = Reader { file, depth: 0 };
+    crate::builtins::io::mat::load::resolve_hdf_project(vars, &meta, |index, text| {
+        if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
+            return Err("invalid MAT object payload index".into());
+        }
+        if text {
+            read_string(index)
+        } else {
+            reader.dereference(&refs[2 + index])
+        }
+    })?;
     for (_, array) in vars {
         if let MatData::McosReference {
             name,
@@ -889,6 +902,22 @@ impl Reader<'_> {
                     class: words[5],
                 },
             });
+        }
+        if has_attr(dataset, "MATLAB_object_decode")?
+            && dataset
+                .attr("MATLAB_object_decode")
+                .and_then(|a| a.read_scalar::<i32>())
+                .map_err(h5("MATLAB_object_decode"))?
+                == 3
+        {
+            let words = dataset
+                .read_raw::<u32>()
+                .map_err(h5("MAT object reference"))?;
+            if dataset.shape() != [1, words.len()] {
+                return Err("invalid MAT object reference dimensions".into());
+            }
+            return crate::builtins::io::mat::load::project_reference(&class_text, &words)
+                .map_err(|err| err.to_string());
         }
         let class = class_from_name(&class_text)?;
         if has_attr(dataset, "MATLAB_empty")? {

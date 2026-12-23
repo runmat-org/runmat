@@ -243,6 +243,7 @@ fn append_matrix<'a, 'b>(
                 .await?;
             }
             MatData::Strings { .. }
+            | MatData::McosProject { .. }
             | MatData::McosReference { .. }
             | MatData::McosProperties { .. } => {
                 return Err(owner.error(MatEncodingFailure::Io, "unexpected MAT object reference"))

@@ -152,6 +152,7 @@ pub(super) fn plan_matrix<'a, 'b>(
             }
             MatData::Logical { data } => payload.add(tagged_length(data.len(), owner)?, owner)?,
             MatData::Strings { .. }
+            | MatData::McosProject { .. }
             | MatData::McosReference { .. }
             | MatData::McosProperties { .. } => {
                 return Err(owner.error(MatEncodingFailure::Io, "unexpected MAT object reference"))

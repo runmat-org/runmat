@@ -57,6 +57,7 @@ pub(super) async fn validate_matrix(
         MatData::McosProperties { .. }
             if array.class == MatClass::Object && array.dims == [1, 1] => {}
         MatData::Strings { .. }
+        | MatData::McosProject { .. }
         | MatData::McosReference { .. }
         | MatData::McosProperties { .. } => {
             return Err(invalid(owner, "invalid MAT string payload"))

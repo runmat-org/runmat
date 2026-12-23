@@ -127,6 +127,14 @@ pub enum MatData {
         name: &'static str,
         fields: Vec<MatArray>,
     },
+    /// Data only. The reader checks the selected class and every stored
+    /// property before permitting restoration. Scalar references can alias.
+    McosProject {
+        name: String,
+        class: u32,
+        objects: Vec<u32>,
+        payload: Option<std::sync::Arc<MatArray>>,
+    },
     McosReference {
         name: &'static str,
         object: u32,

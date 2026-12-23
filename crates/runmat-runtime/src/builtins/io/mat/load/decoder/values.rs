@@ -22,7 +22,9 @@ pub(in super::super) fn mat_array_to_value(array: MatArray) -> BuiltinResult<Val
                     .map_err(|e| load_error(format!("load: {e}")))
             }
         }
-        MatData::McosReference { .. } | MatData::McosProperties { .. } => {
+        MatData::McosProject { .. }
+        | MatData::McosReference { .. }
+        | MatData::McosProperties { .. } => {
             Err(load_error("load: unresolved MAT object reference"))
         }
         MatData::Numeric { real, imag } => {
