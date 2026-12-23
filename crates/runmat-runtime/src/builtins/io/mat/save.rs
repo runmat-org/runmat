@@ -422,6 +422,201 @@ async fn time_array(
     })
 }
 
+pub(super) type ObjectAliases = std::collections::HashMap<runmat_gc_api::GcHandle, u32>;
+
+/// User workspace containers use the same object encoding and handle identities
+/// as top-level values. Class-internal payloads keep their own wire schema.
+pub(super) async fn workspace_value(
+    value: Value,
+    cooperation: &mut MatCodecCooperation<'_>,
+    preflight: &MatDeferredPreflight,
+    roots: &crate::execution::RootedValueLease,
+    aliases: &mut ObjectAliases,
+) -> BuiltinResult<super::format::MatArray> {
+    use super::format::{MatArray, MatClass, MatData};
+    use crate::builtins::{datetime, duration};
+    let ordinary = |item: &Value| -> BuiltinResult<bool> {
+        if !matches!(item, Value::Object(_) | Value::HandleObject(_)) {
+            return Ok(false);
+        }
+        use crate::builtins::introspection::object_serialization::SAVEOBJ_METHOD;
+        let facts = crate::object::protocol::selected_graph_receiver_facts(item)?;
+        Ok(facts.is_some_and(|f| f.method(&SAVEOBJ_METHOD.owned()).is_none()))
+    };
+    let items = match &value {
+        Value::ObjectArray(a) => a.data(),
+        _ => std::slice::from_ref(&value),
+    };
+    let mut project = !items.is_empty();
+    for item in items {
+        if !ordinary(item)? {
+            project = false;
+            break;
+        }
+    }
+    let mut ids = Vec::new();
+    let mut fresh = Vec::new();
+    if project {
+        for item in items {
+            if let Value::HandleObject(handle) = item {
+                let next = u32::try_from(aliases.len() + 1).map_err(|_| {
+                    save_error_with(&SAVE_ERROR_IO, "save: too many object identities")
+                })?;
+                let id = *aliases.entry(handle.target).or_insert(next);
+                ids.push(id);
+                fresh.push(id == next);
+            } else {
+                ids.push(0);
+                fresh.push(true);
+            }
+        }
+    }
+    let mut array = match value {
+        ref v if crate::builtins::containers::map::map_length(v).is_some() => {
+            table::encode_map(v, cooperation, preflight, roots).await?
+        }
+        Value::Object(ref obj)
+            if obj.is_class(runmat_types::standard::DICTIONARY)
+                && obj.selected_class().is_none()
+                && !obj.has_native_payload() =>
+        {
+            match table::encode_dictionary(obj, cooperation, preflight, roots).await? {
+                Some(array) => array,
+                None => {
+                    convert_preflighted_value(
+                        value,
+                        MatEncodingOwner::Save,
+                        Some(&mut *cooperation),
+                        preflight,
+                        roots,
+                    )
+                    .await?
+                }
+            }
+        }
+        Value::Object(ref obj)
+            if (obj.is_class(crate::builtins::table::TABLE_CLASS)
+                || obj.is_class(crate::builtins::table::TIMETABLE_CLASS))
+                && !obj.has_native_payload()
+                && obj.selected_class().is_none() =>
+        {
+            match table::encode(obj, cooperation, preflight, roots).await? {
+                Some(array) => array,
+                None => {
+                    convert_preflighted_value(
+                        value,
+                        MatEncodingOwner::Save,
+                        Some(&mut *cooperation),
+                        preflight,
+                        roots,
+                    )
+                    .await?
+                }
+            }
+        }
+        Value::Object(ref obj)
+            if obj.is_class(runmat_types::standard::CATEGORICAL)
+                && obj.properties().len() == 4
+                && obj.selected_class().is_none()
+                && !obj.has_native_payload() =>
+        {
+            categorical_array(obj, cooperation).await?
+        }
+        ref v if duration::is_duration_object(v) => {
+            time_array(
+                duration::duration_tensor_from_duration_value(v)?,
+                duration::duration_format_from_value(v)?,
+                false,
+                cooperation,
+            )
+            .await?
+        }
+        Value::Object(ref obj)
+            if datetime::is_datetime_object(&value) && !datetime::is_zoned_datetime(&value)? =>
+        {
+            time_array(
+                datetime::serial_tensor_for_object(obj)?,
+                datetime::datetime_format_from_value(&value)?,
+                true,
+                cooperation,
+            )
+            .await?
+        }
+        ref callable @ (Value::Closure(_) | Value::BoundFunctionHandle(_)) => {
+            let unsupported = || {
+                save_error_with(&SAVE_ERROR_IO, "save: expected an anonymous function with a single by-value workspace and available source")
+            };
+            let (binding, captures): (_, &[Value]) = match callable {
+                Value::Closure(c) if c.lexical_environment.is_none() => {
+                    (c.binding.clone().ok_or_else(unsupported)?, &c.captures)
+                }
+                Value::BoundFunctionHandle(h) => (
+                    runmat_value::BoundFunctionBinding {
+                        function: h.function,
+                        authority: h.authority.clone(),
+                    },
+                    &[],
+                ),
+                _ => return Err(unsupported()),
+            };
+            let (source, names) =
+                crate::user_functions::anonymous_frame(&binding).ok_or_else(unsupported)?;
+            if names.len() != captures.len() {
+                return Err(unsupported());
+            }
+            let mut values = Vec::with_capacity(names.len());
+            for capture in captures {
+                values.push(
+                    convert_preflighted_value(
+                        capture.clone(),
+                        MatEncodingOwner::Save,
+                        Some(&mut *cooperation),
+                        preflight,
+                        roots,
+                    )
+                    .await?,
+                );
+            }
+            super::function::encode_anonymous(&source, &names, values).ok_or_else(unsupported)?
+        }
+        Value::FunctionHandle(name) => super::function::encode(&name).ok_or_else(|| {
+            save_error_with(
+                &SAVE_ERROR_IO,
+                "save: expected a simple named function handle",
+            )
+        })?,
+        Value::String(s) => MatArray {
+            class: MatClass::Object,
+            dims: vec![1, 1],
+            data: MatData::Strings { values: vec![s] },
+        },
+        Value::StringArray(a) => MatArray {
+            class: MatClass::Object,
+            dims: a.shape.to_vec(),
+            data: MatData::Strings {
+                values: a.data().to_vec(),
+            },
+        },
+        value => {
+            super::encoding::convert_with_aliases(
+                value,
+                MatEncodingOwner::Save,
+                Some(&mut *cooperation),
+                preflight,
+                roots,
+                Some(aliases),
+            )
+            .await?
+        }
+    };
+    if project {
+        super::strings::prepare_project(&mut array, ids, fresh).ok_or_else(|| {
+            save_error_with(&SAVE_ERROR_IO, "save: invalid class property payload")
+        })?;
+    }
+    Ok(array)
+}
+
 async fn encode_selected_entries(
     entries: Vec<(String, Value)>,
     destination: &MatFsPath,
@@ -435,188 +630,7 @@ async fn encode_selected_entries(
     let mut aliases = std::collections::HashMap::new();
     for (name, value) in entries {
         cooperation.completed(0).await?;
-        use super::format::{MatArray, MatClass, MatData};
-        use crate::builtins::{datetime, duration};
-        let ordinary = |item: &Value| -> BuiltinResult<bool> {
-            if !matches!(item, Value::Object(_) | Value::HandleObject(_)) {
-                return Ok(false);
-            }
-            use crate::builtins::introspection::object_serialization::SAVEOBJ_METHOD;
-            let facts = crate::object::protocol::selected_graph_receiver_facts(item)?;
-            Ok(facts.is_some_and(|f| f.method(&SAVEOBJ_METHOD.owned()).is_none()))
-        };
-        let items = match &value {
-            Value::ObjectArray(a) => a.data(),
-            _ => std::slice::from_ref(&value),
-        };
-        let mut project = !items.is_empty();
-        for item in items {
-            if !ordinary(item)? {
-                project = false;
-                break;
-            }
-        }
-        let mut ids = Vec::new();
-        let mut fresh = Vec::new();
-        if project {
-            for item in items {
-                if let Value::HandleObject(handle) = item {
-                    let next = u32::try_from(aliases.len() + 1).map_err(|_| {
-                        save_error_with(&SAVE_ERROR_IO, "save: too many object identities")
-                    })?;
-                    let id = *aliases.entry(handle.target).or_insert(next);
-                    ids.push(id);
-                    fresh.push(id == next);
-                } else {
-                    ids.push(0);
-                    fresh.push(true);
-                }
-            }
-        }
-        let mut array = match value {
-            ref v if crate::builtins::containers::map::map_length(v).is_some() => {
-                table::encode_map(v, cooperation, preflight, &roots).await?
-            }
-            Value::Object(ref obj)
-                if obj.is_class(runmat_types::standard::DICTIONARY)
-                    && obj.selected_class().is_none()
-                    && !obj.has_native_payload() =>
-            {
-                match table::encode_dictionary(obj, cooperation, preflight, &roots).await? {
-                    Some(array) => array,
-                    None => {
-                        convert_preflighted_value(
-                            value,
-                            MatEncodingOwner::Save,
-                            Some(&mut *cooperation),
-                            preflight,
-                            &roots,
-                        )
-                        .await?
-                    }
-                }
-            }
-            Value::Object(ref obj)
-                if (obj.is_class(crate::builtins::table::TABLE_CLASS)
-                    || obj.is_class(crate::builtins::table::TIMETABLE_CLASS))
-                    && !obj.has_native_payload()
-                    && obj.selected_class().is_none() =>
-            {
-                match table::encode(obj, cooperation, preflight, &roots).await? {
-                    Some(array) => array,
-                    None => {
-                        convert_preflighted_value(
-                            value,
-                            MatEncodingOwner::Save,
-                            Some(&mut *cooperation),
-                            preflight,
-                            &roots,
-                        )
-                        .await?
-                    }
-                }
-            }
-            Value::Object(ref obj)
-                if obj.is_class(runmat_types::standard::CATEGORICAL)
-                    && obj.properties().len() == 4
-                    && obj.selected_class().is_none()
-                    && !obj.has_native_payload() =>
-            {
-                categorical_array(obj, cooperation).await?
-            }
-            ref v if duration::is_duration_object(v) => {
-                time_array(
-                    duration::duration_tensor_from_duration_value(v)?,
-                    duration::duration_format_from_value(v)?,
-                    false,
-                    cooperation,
-                )
-                .await?
-            }
-            Value::Object(ref obj)
-                if datetime::is_datetime_object(&value)
-                    && !datetime::is_zoned_datetime(&value)? =>
-            {
-                time_array(
-                    datetime::serial_tensor_for_object(obj)?,
-                    datetime::datetime_format_from_value(&value)?,
-                    true,
-                    cooperation,
-                )
-                .await?
-            }
-            ref callable @ (Value::Closure(_) | Value::BoundFunctionHandle(_)) => {
-                let unsupported = || {
-                    save_error_with(&SAVE_ERROR_IO, "save: expected an anonymous function with a single by-value workspace and available source")
-                };
-                let (binding, captures): (_, &[Value]) = match callable {
-                    Value::Closure(c) if c.lexical_environment.is_none() => {
-                        (c.binding.clone().ok_or_else(unsupported)?, &c.captures)
-                    }
-                    Value::BoundFunctionHandle(h) => (
-                        runmat_value::BoundFunctionBinding {
-                            function: h.function,
-                            authority: h.authority.clone(),
-                        },
-                        &[],
-                    ),
-                    _ => return Err(unsupported()),
-                };
-                let (source, names) =
-                    crate::user_functions::anonymous_frame(&binding).ok_or_else(unsupported)?;
-                if names.len() != captures.len() {
-                    return Err(unsupported());
-                }
-                let mut values = Vec::with_capacity(names.len());
-                for capture in captures {
-                    values.push(
-                        convert_preflighted_value(
-                            capture.clone(),
-                            MatEncodingOwner::Save,
-                            Some(&mut *cooperation),
-                            preflight,
-                            &roots,
-                        )
-                        .await?,
-                    );
-                }
-                super::function::encode_anonymous(&source, &names, values)
-                    .ok_or_else(unsupported)?
-            }
-            Value::FunctionHandle(name) => super::function::encode(&name).ok_or_else(|| {
-                save_error_with(
-                    &SAVE_ERROR_IO,
-                    "save: expected a simple named function handle",
-                )
-            })?,
-            Value::String(s) => MatArray {
-                class: MatClass::Object,
-                dims: vec![1, 1],
-                data: MatData::Strings { values: vec![s] },
-            },
-            Value::StringArray(a) => MatArray {
-                class: MatClass::Object,
-                dims: a.shape.to_vec(),
-                data: MatData::Strings {
-                    values: a.data().to_vec(),
-                },
-            },
-            value => {
-                convert_preflighted_value(
-                    value,
-                    MatEncodingOwner::Save,
-                    Some(&mut *cooperation),
-                    preflight,
-                    &roots,
-                )
-                .await?
-            }
-        };
-        if project {
-            super::strings::prepare_project(&mut array, ids, fresh).ok_or_else(|| {
-                save_error_with(&SAVE_ERROR_IO, "save: invalid class property payload")
-            })?;
-        }
+        let array = workspace_value(value, cooperation, preflight, &roots, &mut aliases).await?;
         mat_vars.push(MatVar { name, array });
         cooperation.completed(0).await?;
     }

@@ -20,7 +20,7 @@ pub(super) struct MatVar {
 }
 
 mod value;
-pub(super) use value::convert_preflighted_value;
+pub(super) use value::{convert_preflighted_value, convert_with_aliases};
 #[cfg(test)]
 use value::{convert_value, convert_value_with_cooperation};
 

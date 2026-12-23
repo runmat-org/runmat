@@ -94,19 +94,6 @@ pub(super) fn encode_anonymous(
     ])))
 }
 
-pub(crate) fn workspace(array: &MatArray) -> Option<&MatArray> {
-    if array.class != MatClass::Function {
-        return None;
-    }
-    let MatData::Cell { elements } = &array.data else {
-        return None;
-    };
-    let [envelope] = elements.as_slice() else {
-        return None;
-    };
-    field(field(envelope, "function_handle")?, "workspace")
-}
-
 fn field<'a>(a: &'a MatArray, key: &str) -> Option<&'a MatArray> {
     let MatData::Struct {
         field_names,

@@ -732,8 +732,17 @@ fn load_string_array_roundtrip() {
         vec![2, 2],
     )
     .unwrap();
+    let nested = Value::Cell(
+        runmat_value::CellArray::new(
+            vec![Value::Num(42.0), Value::StringArray(mixed.clone())],
+            1,
+            2,
+        )
+        .unwrap(),
+    );
     set_workspace(&[
         ("mixed", Value::StringArray(mixed.clone())),
+        ("nested", nested.clone()),
         ("labels", Value::StringArray(strings)),
         ("entries", dictionary.value().clone()),
     ]);
@@ -760,6 +769,7 @@ fn load_string_array_roundtrip() {
     let struct_value = eval.first_output().unwrap();
     match struct_value.value() {
         Value::Struct(sv) => {
+            assert_eq!(sv.fields.get("nested"), Some(&nested));
             assert_eq!(sv.fields.get("mixed"), Some(&Value::StringArray(mixed)));
             let Some(Value::Object(entries)) = sv.fields.get("entries") else {
                 panic!("missing dictionary")

@@ -92,7 +92,7 @@ pub(super) fn reference(
 
 pub(super) async fn subsystem(
     bytes: &mut Vec<u8>,
-    vars: &[MatVar],
+    objects: &[&MatArray],
     directory: &strings::Directory,
     owner: MatEncodingOwner,
     cooperation: &mut Option<&mut MatCodecCooperation<'_>>,
@@ -121,9 +121,7 @@ pub(super) async fn subsystem(
     let cells = w.matrix(1, n + 5, 1)?;
     w.metadata(directory)?;
     w.words(&[MI_MATRIX, 0])?;
-    for var in vars {
-        let object =
-            crate::builtins::io::mat::function::workspace(&var.array).unwrap_or(&var.array);
+    for &object in objects {
         if let Some(fields) = strings::fields(&object.data) {
             for field in fields {
                 let layout = super::plan::plan_matrix(field, None, owner, cooperation).await?;
@@ -133,10 +131,10 @@ pub(super) async fn subsystem(
             }
             continue;
         }
-        let MatData::Strings { values } = &var.array.data else {
+        let MatData::Strings { values } = &object.data else {
             continue;
         };
-        let dims = &var.array.dims;
+        let dims = &object.dims;
         let payload = w.matrix(15, 1, 0)?;
         let raw = w.start(super::super::super::format::MI_UINT64)?;
         for (i, word) in strings::payload(dims, values).enumerate() {

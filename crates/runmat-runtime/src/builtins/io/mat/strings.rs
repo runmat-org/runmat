@@ -38,26 +38,24 @@ pub(super) fn reference(id: u32, cid: u32) -> MatArray {
     }
 }
 pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()> {
-    if !vars.iter().any(|v| {
-        matches!(
-            class(&v.array.data),
-            Some("table" | "timetable" | "dictionary")
-        )
-    }) {
-        return Some(());
-    }
     let mut directory = Directory::default();
-    for var in vars {
-        if let Some(frame) = super::function::workspace(&var.array) {
-            directory.marker(frame)?;
+    let mut pending: Vec<_> = vars.iter_mut().rev().map(|v| &mut v.array).collect();
+    while let Some(array) = pending.pop() {
+        let data = &mut array.data;
+        if let MatData::Cell { elements }
+        | MatData::Struct {
+            field_values: elements,
+            ..
+        } = data
+        {
+            pending.extend(elements.iter_mut().rev());
             continue;
         }
-        let data = &mut var.array.data;
         if class(data).is_none() {
             continue;
         }
         if matches!(data, MatData::McosProject { .. }) {
-            directory.marker(&var.array)?;
+            directory.marker(array)?;
             continue;
         }
         let (id, _) = directory.add(data)?;
@@ -439,4 +437,46 @@ pub(crate) fn payload<'a>(
         .chain(dims.iter().map(|d| *d as u64))
         .chain(lengths)
         .chain(packed)
+}
+
+// Assign IDs in the same field-major order as bind_references. Level-5
+// emits structure arrays element-first, so look up each immutable node by
+// identity. The workspace remains borrowed for the lifetime of this plan.
+pub(crate) struct ObjectDirectory<'a> {
+    pub directory: Directory,
+    pub objects: Vec<&'a MatArray>,
+    markers: std::collections::HashMap<*const MatArray, Vec<u32>>,
+}
+
+impl<'a> ObjectDirectory<'a> {
+    pub fn plan(vars: impl DoubleEndedIterator<Item = &'a MatArray>) -> Option<Self> {
+        let mut directory = Directory::default();
+        let mut markers = std::collections::HashMap::new();
+        let mut objects = Vec::new();
+        let mut pending: Vec<_> = vars.rev().collect();
+        while let Some(array) = pending.pop() {
+            if let MatData::Cell { elements }
+            | MatData::Struct {
+                field_values: elements,
+                ..
+            } = &array.data
+            {
+                pending.extend(elements.iter().rev());
+            } else if class(&array.data).is_some() {
+                markers.insert(std::ptr::from_ref(array), directory.marker(array)?);
+                objects.push(array);
+            }
+        }
+        Some(Self {
+            directory,
+            objects,
+            markers,
+        })
+    }
+
+    pub fn words(&self, array: &MatArray) -> Option<&[u32]> {
+        self.markers
+            .get(&std::ptr::from_ref(array))
+            .map(Vec::as_slice)
+    }
 }

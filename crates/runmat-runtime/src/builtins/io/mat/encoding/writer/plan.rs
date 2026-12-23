@@ -110,14 +110,7 @@ pub(super) fn plan_matrix<'a, 'b>(
         super::completed(cooperation, 1).await?;
         validate_matrix(array, owner, cooperation).await?;
         if let Some(class) = crate::builtins::io::mat::strings::class(&array.data) {
-            let name = name
-                .or_else(|| (class == "function_handle_workspace").then_some(""))
-                .ok_or_else(|| {
-                    owner.error(
-                        MatEncodingFailure::Io,
-                        "nested MCOS object without a workspace",
-                    )
-                })?;
+            let name = name.unwrap_or("");
             // The marker contains the rank, extents, one ID per element and the class ID.
             let words = match &array.data {
                 MatData::McosProject { objects, .. } => array

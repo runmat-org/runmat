@@ -55,9 +55,20 @@ pub(in crate::builtins::io::mat) fn convert_value_with_cooperation<'a, 'b>(
 pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
     value: Value,
     owner: MatEncodingOwner,
+    cooperation: Option<&'a mut MatCodecCooperation<'b>>,
+    preflight: &'a MatDeferredPreflight,
+    roots: &'a RootedValueLease,
+) -> LocalBoxFuture<'a, BuiltinResult<MatArray>> {
+    convert_with_aliases(value, owner, cooperation, preflight, roots, None)
+}
+
+pub(in crate::builtins::io::mat) fn convert_with_aliases<'a, 'b>(
+    value: Value,
+    owner: MatEncodingOwner,
     mut cooperation: Option<&'a mut MatCodecCooperation<'b>>,
     preflight: &'a MatDeferredPreflight,
     roots: &'a RootedValueLease,
+    mut aliases: Option<&'a mut super::super::save::ObjectAliases>,
 ) -> LocalBoxFuture<'a, BuiltinResult<MatArray>> {
     Box::pin(async move {
         completed(&mut cooperation, 0).await?;
@@ -245,12 +256,13 @@ pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
                             .await?;
                     completed(&mut cooperation, 0).await?;
                     elements.push(
-                        convert_preflighted_value(
+                        convert_child(
                             gathered,
                             owner,
                             cooperation.as_deref_mut(),
                             preflight,
                             roots,
+                            aliases.as_deref_mut(),
                         )
                         .await?,
                     );
@@ -277,12 +289,13 @@ pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
                         gather_with_cooperation(val, &mut cooperation, preflight, roots).await?;
                     completed(&mut cooperation, 0).await?;
                     field_values.push(
-                        convert_preflighted_value(
+                        convert_child(
                             gathered,
                             owner,
                             cooperation.as_deref_mut(),
                             preflight,
                             roots,
+                            aliases.as_deref_mut(),
                         )
                         .await?,
                     );
@@ -323,12 +336,13 @@ pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
                                 .await?;
                         completed(&mut cooperation, 0).await?;
                         field_values.push(
-                            convert_preflighted_value(
+                            convert_child(
                                 gathered,
                                 owner,
                                 cooperation.as_deref_mut(),
                                 preflight,
                                 roots,
+                                aliases.as_deref_mut(),
                             )
                             .await?,
                         );
@@ -503,4 +517,20 @@ async fn encode_object_element(
     preflight.check_current()?;
     let (value, roots) = saved.into_value_and_lease();
     convert_preflighted_value(value, owner, cooperation.as_deref_mut(), preflight, &roots).await
+}
+
+async fn convert_child(
+    gathered: Value,
+    owner: MatEncodingOwner,
+    cooperation: Option<&mut MatCodecCooperation<'_>>,
+    preflight: &MatDeferredPreflight,
+    roots: &RootedValueLease,
+    aliases: Option<&mut super::super::save::ObjectAliases>,
+) -> BuiltinResult<MatArray> {
+    match (aliases, cooperation) {
+        (Some(ids), Some(work)) => {
+            super::super::save::workspace_value(gathered, work, preflight, roots, ids).await
+        }
+        (_, work) => convert_preflighted_value(gathered, owner, work, preflight, roots).await,
+    }
 }

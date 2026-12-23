@@ -65,25 +65,12 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
     bytes[125] = 0x01;
     bytes[126] = b'I';
     bytes[127] = b'M';
-    let mut directory = crate::builtins::io::mat::strings::Directory::default();
+    let objects = super::super::strings::ObjectDirectory::plan(vars.iter().map(|v| &v.array))
+        .ok_or_else(|| owner.error(MatEncodingFailure::Io, "invalid MAT object directory"))?;
     for (var, matrix_plan) in vars.iter().zip(&plan.matrices) {
-        if let Some(class) = crate::builtins::io::mat::strings::class(&var.array.data) {
-            let words = directory.marker(&var.array).ok_or_else(|| {
-                owner.error(MatEncodingFailure::Io, "invalid MAT object directory")
-            })?;
-            mcos::reference(&mut bytes, owner, &var.name, class, &words)?;
-            continue;
-        }
-        let workspace = super::super::function::workspace(&var.array)
-            .map(|frame| {
-                directory.marker(frame).ok_or_else(|| {
-                    owner.error(MatEncodingFailure::Io, "invalid function workspace")
-                })
-            })
-            .transpose()?;
         append_matrix(
             &mut bytes,
-            workspace.as_deref(),
+            Some(&objects),
             &var.array,
             Some(&var.name),
             matrix_plan,
@@ -99,7 +86,14 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
         ));
     }
     completed(&mut cooperation, 0).await?;
-    mcos::subsystem(&mut bytes, vars, &directory, owner, &mut cooperation).await?;
+    mcos::subsystem(
+        &mut bytes,
+        &objects.objects,
+        &objects.directory,
+        owner,
+        &mut cooperation,
+    )
+    .await?;
     Ok(bytes)
 }
 
@@ -164,7 +158,7 @@ use plan::MatrixPlan;
 
 fn append_matrix<'a, 'b>(
     bytes: &'a mut Vec<u8>,
-    workspace: Option<&'a [u32]>,
+    workspace: Option<&'a super::super::strings::ObjectDirectory<'a>>,
     array: &'a MatArray,
     name: Option<&'a str>,
     plan: &'a MatrixPlan,
@@ -173,14 +167,11 @@ fn append_matrix<'a, 'b>(
 ) -> LocalBoxFuture<'a, BuiltinResult<()>> {
     Box::pin(async move {
         completed(cooperation, 0).await?;
-        if let MatData::McosProperties {
-            name: "function_handle_workspace",
-            ..
-        } = &array.data
-        {
-            let words = workspace
-                .ok_or_else(|| owner.error(MatEncodingFailure::Io, "missing function workspace"))?;
-            return mcos::reference(bytes, owner, "", "function_handle_workspace", words);
+        if let Some(class) = super::super::strings::class(&array.data) {
+            let words = workspace.and_then(|w| w.words(array)).ok_or_else(|| {
+                owner.error(MatEncodingFailure::Io, "missing MAT object reference")
+            })?;
+            return mcos::reference(bytes, owner, name.unwrap_or(""), class, words);
         }
         let matrix = begin_tag(bytes, MI_MATRIX, owner)?;
         let (flags0, flags1) = match &array.data {

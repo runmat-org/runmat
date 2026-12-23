@@ -161,14 +161,14 @@ fn matlab_dims(shape: &[usize]) -> Vec<usize> {
     dims
 }
 
-struct Writer {
+struct Writer<'a> {
     file: File,
     refs: Option<Group>,
     next_ref: usize,
-    workspace_parent: Option<Group>,
+    objects: crate::builtins::io::mat::strings::ObjectDirectory<'a>,
 }
 
-impl Writer {
+impl Writer<'_> {
     fn refs(&mut self) -> Result<Group> {
         if self.refs.is_none() {
             self.refs = Some(self.file.create_group(REFS).map_err(h5(REFS))?);
@@ -229,6 +229,16 @@ impl Writer {
     }
 
     fn array(&mut self, parent: &Group, name: &str, array: &MatArray) -> Result<()> {
+        if let Some(class) = crate::builtins::io::mat::strings::class(&array.data) {
+            let words = self
+                .objects
+                .words(array)
+                .ok_or("missing MAT object reference")?;
+            let marker = typed(parent, name, &[words.len(), 1], words)?;
+            write_class(&marker, class)?;
+            return write_scalar_attr(&marker, "MATLAB_object_decode", 3i32);
+        }
+
         let count = array.dims.iter().product::<usize>();
         let is_handle = array.class == MatClass::Function;
         let array = if is_handle {
@@ -309,20 +319,7 @@ impl Writer {
                 for (field_index, field) in field_names.iter().enumerate() {
                     // Struct values are field-major: field f, element e at f * count + e.
                     let values = &field_values[field_index * count..(field_index + 1) * count];
-                    if scalar
-                        && field == "workspace"
-                        && matches!(
-                            &values[0].data,
-                            MatData::McosProperties {
-                                name: "function_handle_workspace",
-                                ..
-                            }
-                        )
-                    {
-                        if self.workspace_parent.replace(group.clone()).is_some() {
-                            return Err("duplicate function workspace".into());
-                        }
-                    } else if scalar {
+                    if scalar {
                         self.array(&group, field, &values[0])?;
                     } else {
                         let values = values.iter().collect::<Vec<_>>();
@@ -449,24 +446,12 @@ fn numeric_dataset(
     }
 }
 
-fn write_objects(
-    writer: &mut Writer,
-    root: &Group,
-    strings: &[(Group, &str, &MatArray)],
-) -> Result<()> {
+fn write_objects(writer: &mut Writer<'_>, root: &Group) -> Result<()> {
     use crate::builtins::io::mat::strings;
-    if strings.is_empty() {
+    if writer.objects.objects.is_empty() {
         return Ok(());
     }
-    let mut directory = strings::Directory::default();
-    let mut ids = Vec::with_capacity(strings.len());
-    for (_, _, array) in strings {
-        ids.push(
-            directory
-                .marker(array)
-                .ok_or("invalid MAT object directory")?,
-        );
-    }
+    let directory = &writer.objects.directory;
     let width = directory.width() as usize;
     let meta = directory
         .metadata()
@@ -490,11 +475,7 @@ fn write_objects(
             .reference::<ObjectReference1>("empty")
             .map_err(h5("empty reference"))?,
     );
-    for (words, (parent, name, array)) in ids.into_iter().zip(strings) {
-        let class = strings::class(&array.data).ok_or("expected MAT object")?;
-        let marker = typed(parent, name, &[words.len(), 1], &words)?;
-        write_class(&marker, class)?;
-        write_scalar_attr(&marker, "MATLAB_object_decode", 3i32)?;
+    for array in std::mem::take(&mut writer.objects.objects) {
         if let Some(fields) = strings::fields(&array.data) {
             for field in fields {
                 refs.push(writer.reference(field)?);
@@ -682,22 +663,15 @@ pub(crate) fn write(path: &Path, vars: &[(&str, &MatArray)], header: &[u8; 128])
             file,
             refs: None,
             next_ref: 0,
-            workspace_parent: None,
+            objects: crate::builtins::io::mat::strings::ObjectDirectory::plan(
+                vars.iter().map(|&(_, array)| array),
+            )
+            .ok_or("invalid MAT object directory")?,
         };
-        let mut strings = Vec::new();
         for &(name, array) in vars {
-            if crate::builtins::io::mat::strings::class(&array.data).is_some() {
-                strings.push((root.clone(), name, array));
-            } else {
-                writer.array(&root, name, array)?;
-                if let Some(parent) = writer.workspace_parent.take() {
-                    let workspace = crate::builtins::io::mat::function::workspace(array)
-                        .ok_or("unexpected nested workspace")?;
-                    strings.push((parent, "workspace", workspace));
-                }
-            }
+            writer.array(&root, name, array)?;
         }
-        write_objects(&mut writer, &root, &strings)?;
+        write_objects(&mut writer, &root)?;
         writer.file.flush().map_err(h5("flush"))?;
     }
     let mut file = std::fs::OpenOptions::new()
