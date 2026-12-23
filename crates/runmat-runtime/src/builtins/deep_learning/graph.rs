@@ -351,7 +351,7 @@ pub(super) async fn add_layers_builtin(
 ) -> BuiltinResult<Value> {
     const NAME: &str = "addLayers";
     super::errors::admit_single_output(NAME, &runmat_builtins::GRAPH_INVALID_INPUT)?;
-    if args.len() != 2 {
+    if !runmat_builtins::ADD_LAYERS_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(graph_error(
             NAME,
             "addLayers: expected a LayerGraph or dlnetwork and the layers to add",
@@ -406,7 +406,7 @@ pub(super) async fn connect_layers_builtin(
 ) -> BuiltinResult<Value> {
     const NAME: &str = "connectLayers";
     super::errors::admit_single_output(NAME, &runmat_builtins::GRAPH_INVALID_INPUT)?;
-    if args.len() != 3 {
+    if !runmat_builtins::CONNECT_LAYERS_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(graph_error(
             NAME,
             "connectLayers: expected a LayerGraph or dlnetwork, a source and a destination",

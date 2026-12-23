@@ -1074,7 +1074,7 @@ fn distributed_array_documentation_is_catalog_owned_and_executable() {
 }
 
 #[test]
-fn parallel_collective_documentation_is_catalog_owned_and_executable() {
+fn positional_forms_check_input_and_output_counts_with_unknown_values() {
     use runmat_types::{
         CallRequest, DynamicReason, InferenceSeverity, LiteralContext, OutputSelection,
         RequestedOutputCount, ValueFact,
@@ -1087,6 +1087,12 @@ fn parallel_collective_documentation_is_catalog_owned_and_executable() {
         ("labSendReceive", 3, 4, 1),
         ("createTask", 4, 4, 1),
         ("submit", 1, 1, 0),
+        ("fma", 3, 3, 1),
+        ("addLayers", 2, 2, 1),
+        ("connectLayers", 3, 3, 1),
+        ("uistyle", 0, 4, 1),
+        ("addStyle", 2, 4, 0),
+        ("removeStyle", 1, 2, 0),
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
         for inputs in 0..=max + 1 {
@@ -1105,12 +1111,19 @@ fn parallel_collective_documentation_is_catalog_owned_and_executable() {
                     .any(|d| matches!(d.severity, InferenceSeverity::Error));
                 assert_eq!(
                     rejected,
-                    inputs < min || inputs > max || requested > outputs,
+                    inputs < min
+                        || inputs > max
+                        || requested > outputs
+                        || (matches!(name, "uistyle" | "addStyle") && inputs % 2 == 1),
                     "{name}({inputs}) -> {requested}"
                 );
             }
         }
     }
+}
+
+#[test]
+fn parallel_collective_documentation_is_catalog_owned_and_executable() {
     for name in [
         "labBarrier",
         "labBroadcast",

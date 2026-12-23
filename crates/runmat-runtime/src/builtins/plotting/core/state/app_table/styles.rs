@@ -293,12 +293,11 @@ pub(crate) async fn add_arguments(
             "expected a table and Style, with optional target and index",
         )
     };
-    let Some((table, args)) = args.split_first() else {
+    if !runmat_builtins::ADDSTYLE_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(invalid());
-    };
-    let Some((style, args)) = args.split_first() else {
-        return Err(invalid());
-    };
+    }
+    let (table, args) = args.split_first().ok_or_else(invalid)?;
+    let (style, args) = args.split_first().ok_or_else(invalid)?;
     let positions;
     let cells;
     let target = match args.len() {
@@ -500,12 +499,10 @@ pub(crate) async fn remove_arguments(
 ) -> BuiltinResult<()> {
     let work = CoordinateWork::admit(Some(runtime), REMOVE)?;
     let invalid = || style_error(REMOVE, "expected a table with an optional style order");
-    let Some((table, args)) = args.split_first() else {
-        return Err(invalid());
-    };
-    if args.len() > 1 {
+    if !runmat_builtins::REMOVESTYLE_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(invalid());
     }
+    let (table, args) = args.split_first().ok_or_else(invalid)?;
     work.check()?;
     let mut retirement = retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();

@@ -235,7 +235,11 @@ pub(crate) fn construct(
 ) -> BuiltinResult<RootedValue> {
     let work = CoordinateWork::admit(Some(runtime), "uistyle")?;
     // Name=Value lowers to the same alternating value view as 'Name', Value.
-    if !args.len().is_multiple_of(2) || args.len() / 2 > MAX_STYLE_ARGUMENT_PAIRS {
+    if runmat_builtins::UISTYLE_DESCRIPTOR
+        .option_names(0, args.len())
+        .is_none()
+        || args.len() / 2 > MAX_STYLE_ARGUMENT_PAIRS
+    {
         return Err(plotting_error(
             "uistyle",
             "uistyle: expected a bounded list of name-value property pairs",

@@ -75,7 +75,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 _ => unknown,
             }
         }
-        _ => unknown,
+        _ => return crate::catalog::inference::finish_positional(entry, request, unknown),
     };
     finish_fixed(entry, request, output, diagnostics)
 }

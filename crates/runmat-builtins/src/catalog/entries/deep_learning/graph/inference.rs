@@ -229,11 +229,10 @@ pub(super) fn find_placeholder_layers(
 /// addLayers and connectLayers return a graph of the input's class: a
 /// LayerGraph, or an uninitialized dlnetwork.
 pub(super) fn edit_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }
 

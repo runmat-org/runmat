@@ -13,11 +13,26 @@ const fn param(name: &'static str, description: &'static str) -> BuiltinParamDes
     }
 }
 
+fn infer_style(
+    request: &runmat_types::CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> runmat_types::CallInference {
+    if entry.descriptor.output_limit(Some(request.arguments.len())) == Some(1) {
+        return infer(request, entry);
+    }
+    crate::catalog::inference::finish_positional(
+        entry,
+        request,
+        runmat_types::ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+    )
+}
+
 const STYLE_OUTPUT: &[BuiltinParamDescriptor] = &[param(
     "s",
     "A matlab.ui.style.Style object to pass to addStyle.",
 )];
 const STYLE_PROPERTIES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     ..param(
         "Name, Value",
@@ -157,7 +172,10 @@ pub const UISTYLE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         ..BuiltinDocumentation::EMPTY
     },
     descriptor: &UISTYLE_DESCRIPTOR,
-    contract: CONTRACT,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_style)),
+        ..CONTRACT
+    },
     placement: PLACEMENT,
     link: LINK,
     bindings: &REQUIRED_DEFAULT_BINDING,
