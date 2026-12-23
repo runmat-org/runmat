@@ -157,6 +157,18 @@ A bend line needs two points and runs on to the board's edges. A region ends at 
 
 An assembly places a flex board flat unless the instance names a pose. Write the pose as the instance's configuration: the name of a fold state, or `folded` for every bend at its full angle.
 
+The camera board below starts as a schematic, `camera_tail.circuit`, with its regions and folds in `camera_tail.circuit.layout`:
+
+```circuit file=camera_tail.circuit
+circuit camera_tail {
+    root = main
+    sheet main {
+    }
+}
+```
+
+The assembly places it in its `installed` fold state:
+
 ```assembly fragment
 import { camera_tail } from "./camera_tail.circuit"
 
