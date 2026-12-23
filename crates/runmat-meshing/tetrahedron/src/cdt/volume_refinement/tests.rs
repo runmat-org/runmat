@@ -69,6 +69,7 @@ pub(super) fn context(_topology: &DelaunayVolumeTopology) -> DelaunayVolumeProve
 
 pub(super) fn metric() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -81,6 +82,7 @@ pub(super) fn metric() -> MetricFieldRequest {
 
 fn anisotropic_metric() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

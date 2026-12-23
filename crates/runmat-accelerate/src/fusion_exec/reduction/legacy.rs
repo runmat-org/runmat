@@ -210,7 +210,7 @@ pub(super) fn execute_reduction_with_shape_core(
     let handles: Vec<GpuTensorHandle> = prepared.iter().map(|p| p.handle.clone()).collect();
     timer.mark("generate_wgsl");
     if std::env::var("RUNMAT_DEBUG_DUMP_FUSED_WGSL").is_ok() {
-        println!(
+        eprintln!(
             "---- fused reduction WGSL ----\n{}\n------------------------------",
             generated_shader.source()
         );

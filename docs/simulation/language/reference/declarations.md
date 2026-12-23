@@ -104,8 +104,10 @@ A mesh without an element block requests linear tetrahedra with the defaults bel
 | `maximum_deviation` | length | all | 0.1 mm | Largest allowed distance between the mesh and the CAD surface. |
 | `maximum_grading_ratio` | number > 1 | all | 1.3 | Largest size ratio between neighboring element layers. |
 | `deterministic_seed` | integer | all | 0 | Seed for the mesher's deterministic choices; the same seed gives the same mesh. |
-| `cells_across_gap` | integer 1–64 | `tetrahedra` | none | Elements through gaps and walls thinner than this count times `target_size`. |
+| `cells_across_gap` | integer 1–64 | `tetrahedra` | 2 across edge gaps, 1 across face gaps | Elements across each gap of meshed material (a thin wall or layer) thinner than this count times `target_size`. Void slots, cavities and the outside are not measured. |
+| `maximum_non_orthogonality` [not yet in the current release](pending:language.mesh.non-orthogonality) | number 45–89 (degrees) | `tetrahedra` | 70 for a mesh used by a flow study; no cap otherwise | Face non-orthogonality cap. The mesher relocates interior vertices of faces over the cap while every size and shape bound holds. See [meshing](../../meshing.md#face-orthogonality-for-flow-studies). |
 | `refine <name> { on = <region>; target_size = <length> }` | block, any number | `tetrahedra` | none | A smaller local size on a `solid`, `face` or `edge` region of the meshed geometry. |
+| `boundary_layer <name> { on = <face region>; first_height = <length>; growth = <ratio>; layers = <count> }` [not yet in the current release](pending:language.mesh.boundary-layer) | block, any number | `tetrahedra` | none; `growth` 1.2 | Graded wall layers: cells `first_height` tall against the faces, each layer `growth` times taller, for `layers` layers. See [meshing](../../meshing.md#wall-layers). |
 
 Where sizes overlap, the smallest wins, in any order. Away from a refined region the size grows back at `maximum_grading_ratio` per layer. See [meshing](../../meshing.md#local-sizing-controls).
 
@@ -175,6 +177,7 @@ model mounting(region body : region<solid>, region base : region<face>) {
 | `input` | `input <name> : <type>` | A model input bound by the study. |
 | `include` | `include model.<other>` | Adds another model's declarations. Binding the included model's own inputs by name, `include model.<other>(<name> = <value>, …)` [not yet in the current release](pending:language.include.parameterized). |
 | `assign` | `assign material.<m> to <region>` | Gives a region its material. Every meshed solid needs exactly one. |
+| `thermal` | `thermal { reference_temperature = <temperature> }` | The starting temperature of every node that no initial condition or prescribed temperature sets. A thermal analysis reads it, so the model or a model it includes must declare it; a thermal study without it is a check error that names the block. |
 | sections and layups | `section`, `layup`, `orientation` | Beam and shell sections, composite layups and material orientations. See [models](../../models.md). |
 | `constraint <name> { <kind> { … } }` | constraint | Supports, prescribed values, symmetry, periodic pairs and equations. See [constraints](../../constraints/index.md). |
 | `load <name> { … }` | load | Forces, pressures, tractions, body loads, heat loads, currents and acoustic or flow sources. See [loads](../../loads/index.md). |

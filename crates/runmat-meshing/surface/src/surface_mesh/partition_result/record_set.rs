@@ -75,6 +75,7 @@ pub fn decode_exact_face_partition_records(
         records,
         topology,
         curves,
+        None,
         &runmat_meshing_core::NeverCancelled,
         None,
     )
@@ -85,7 +86,7 @@ pub fn decode_exact_face_partition_records_with_cancellation(
     curves: &SharedCurveMesh,
     signal: &dyn MeshingCancellationSignal,
 ) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
-    decode(records, topology, curves, signal, None)
+    decode(records, topology, curves, None, signal, None)
 }
 pub fn decode_exact_face_partition_records_admitted(
     records: &[Vec<u8>],
@@ -94,7 +95,28 @@ pub fn decode_exact_face_partition_records_admitted(
     signal: &dyn MeshingCancellationSignal,
     allocations: &dyn GeometryEvaluationControl,
 ) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
-    decode(records, topology, curves, signal, Some(allocations))
+    decode(records, topology, curves, None, signal, Some(allocations))
+}
+/// As [`decode_exact_face_partition_records_admitted`] for a join that decodes many partitions:
+/// `boundary` must be the one built from `topology` and `curves`
+/// ([`crate::build_exact_surface_boundary_with_cancellation`]), and is reused instead of being
+/// rebuilt for each partition and face record.
+pub fn decode_exact_face_partition_records_admitted_with_boundary(
+    records: &[Vec<u8>],
+    topology: &ExactBRepTopology,
+    curves: &SharedCurveMesh,
+    boundary: &crate::ExactSurfaceBoundary,
+    signal: &dyn MeshingCancellationSignal,
+    allocations: &dyn GeometryEvaluationControl,
+) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
+    decode(
+        records,
+        topology,
+        curves,
+        Some(boundary),
+        signal,
+        Some(allocations),
+    )
 }
 fn allocation_error(error: runmat_geometry_core::GeometryEvaluationError) -> ExactSurfaceMeshError {
     ExactSurfaceMeshError::new(
@@ -110,6 +132,7 @@ fn decode(
     records: &[Vec<u8>],
     topology: &ExactBRepTopology,
     curves: &SharedCurveMesh,
+    boundary: Option<&crate::ExactSurfaceBoundary>,
     signal: &dyn MeshingCancellationSignal,
     allocations: Option<&dyn GeometryEvaluationControl>,
 ) -> Result<ExactFacePartitionResult, ExactSurfaceMeshError> {
@@ -159,6 +182,30 @@ fn decode(
         ));
     }
     validate_face_partition_descriptor(&header.partition)?;
+    // The boundary depends only on the topology and the shared curves: build it once for the
+    // partition (or take the join's), never once per face record.
+    let built;
+    let boundary = match boundary {
+        Some(boundary) => boundary,
+        None => {
+            built = crate::build_exact_surface_boundary_with_cancellation(topology, curves, signal)
+                .map_err(|error| {
+                    ExactSurfaceMeshError::new(
+                        match error.kind {
+                            crate::ExactSurfaceBoundaryErrorKind::Cancelled => {
+                                ExactSurfaceMeshErrorKind::Cancelled
+                            }
+                            crate::ExactSurfaceBoundaryErrorKind::ResourceLimit => {
+                                ExactSurfaceMeshErrorKind::ResourceLimit
+                            }
+                            _ => ExactSurfaceMeshErrorKind::InvalidInput,
+                        },
+                        error.to_string(),
+                    )
+                })?;
+            &built
+        }
+    };
     let outcome = if !header.splits.is_empty() {
         if records.len() != 1 {
             return Err(invalid(
@@ -186,11 +233,18 @@ fn decode(
             checkpoint(Some(signal))?;
             let scope = allocations.map(GeometryAllocationScope::new);
             let decoded = match &scope {
-                Some(scope) => super::codec::decode_exact_face_partition_result_admitted(
-                    bytes, topology, curves, signal, scope,
-                ),
-                None => super::codec::decode_exact_face_partition_result_with_cancellation(
-                    bytes, topology, curves, signal,
+                Some(scope) => {
+                    super::codec::decode_exact_face_partition_result_admitted_with_boundary(
+                        bytes,
+                        topology,
+                        curves,
+                        Some(boundary),
+                        signal,
+                        scope,
+                    )
+                }
+                None => super::codec::decode_exact_face_partition_result_with_boundary(
+                    bytes, topology, curves, boundary, signal,
                 ),
             }?;
             let ExactFacePartitionOutcome::Converged {
@@ -218,25 +272,10 @@ fn decode(
         }
         ExactFacePartitionOutcome::Converged { faces }
     };
-    let boundary = crate::build_exact_surface_boundary_with_cancellation(topology, curves, signal)
-        .map_err(|error| {
-            ExactSurfaceMeshError::new(
-                match error.kind {
-                    crate::ExactSurfaceBoundaryErrorKind::Cancelled => {
-                        ExactSurfaceMeshErrorKind::Cancelled
-                    }
-                    crate::ExactSurfaceBoundaryErrorKind::ResourceLimit => {
-                        ExactSurfaceMeshErrorKind::ResourceLimit
-                    }
-                    _ => ExactSurfaceMeshErrorKind::InvalidInput,
-                },
-                error.to_string(),
-            )
-        })?;
     let result = super::build_exact_face_partition_result_with_boundary(
         topology,
         curves,
-        &boundary,
+        boundary,
         header.partition,
         outcome,
         Some(signal),

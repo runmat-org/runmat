@@ -156,6 +156,18 @@ impl<'a, 'b> Run<'a, 'b> {
                                 Vec::new(),
                             );
                         }
+                        // A corner arc whose ends are swapped sweeps the long way round
+                        // and doubles back on its tangent neighbors.
+                        for r in corner_arcs::reversed_corner_arcs(s, &solved) {
+                            self.diags.push(
+                                DiagCode::SketchReversedArc,
+                                Severity::Warning,
+                                Site::feature(id, Some(r.arc.as_str())),
+                                corner_arcs::reversed_arc_message(&r),
+                                Cause::Root,
+                                Vec::new(),
+                            );
+                        }
                         Ok(Compiled::Sketch(solved, frame))
                     }
                     Err(e) => {

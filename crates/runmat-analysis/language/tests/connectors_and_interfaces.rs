@@ -180,7 +180,12 @@ model coupled {
     });
     assert!(program.is_valid(), "{:#?}", program.diagnostics);
     let model = program.models.values().next().unwrap();
-    assert_eq!(model.boundaries.len(), 8);
+    // `structural.pressure` lowers to a pressure load, so it is an excitation, not a boundary.
+    assert_eq!(model.boundaries.len(), 7);
+    assert!(model.excitations.iter().any(|excitation| {
+        excitation.excitation_id == "load.pressure"
+            && excitation.kind == runmat_analysis_core::AuthoredExcitationKind::Pressure
+    }));
     assert!(model.boundaries.iter().any(|boundary| matches!(
         &boundary.kind,
         runmat_analysis_core::AuthoredBoundaryKind::ThermalRadiation {

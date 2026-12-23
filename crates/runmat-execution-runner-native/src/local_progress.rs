@@ -9,7 +9,7 @@
 //! - meshing workers send work counts, which [`MeshingProgressTracker`] turns into `MeshPrep`
 //!   events with model-wide totals through the shared [`MeshingProgressMap`].
 use runmat_analysis_fea::progress::meshing::{MeshingPartitionFaces, MeshingProgressMap};
-use runmat_analysis_fea::progress::ProgressRelay;
+use runmat_analysis_fea::progress::{ProgressRelay, HOST_LOG_METADATA};
 use runmat_analysis_fea::{FeaProgressEvent, FeaProgressStatus};
 use runmat_meshing_core::MeshingStageKind;
 
@@ -74,18 +74,22 @@ pub(crate) fn relay_observer(
 
 /// Forwards the live counts among an analysis worker's progress frames. The parent owns the
 /// run's phase boundaries, so a worker's own `Started` and `Completed` events stay in its log.
+///
+/// An event marked [`HOST_LOG_METADATA`] (a solver's per-step summary) is also printed as an
+/// `info` line of the run log, so a terminal run shows how each step converged without a
+/// worker log file or a progress observer.
 pub(crate) fn forward_analysis_progress(
     slot: &ProgressObserverSlot,
     records: Vec<ProgramProgress>,
 ) {
-    if slot.get().is_none() {
-        return;
-    }
     for event in records
         .iter()
         .filter_map(crate::analysis_progress::decode)
         .filter(|event| event.status == FeaProgressStatus::Advanced)
     {
+        if event.metadata.contains_key(HOST_LOG_METADATA) {
+            log::info!(target: "runmat::solve", "{}", event.message);
+        }
         slot.emit(event);
     }
 }

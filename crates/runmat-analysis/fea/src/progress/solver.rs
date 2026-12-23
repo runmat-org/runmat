@@ -5,6 +5,11 @@
 //! the iteration count and relative residual; direct solves report when numeric factorization
 //! starts and finishes. Events leave at most every [`MINIMUM_EVENT_INTERVAL`], except that a
 //! reported factorization start is always followed by its finish.
+//!
+//! A solve driver opens a [`SolveScope`] naming the method, preconditioner and equation count;
+//! while it is open, every solver event carries a [`FeaSolverProgress`] with those names, the
+//! residual against its target, the convergence rate, the study step (from [`StepScope`]) and
+//! the time since the solve started.
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
@@ -12,7 +17,9 @@ use runmat_sparse_solvers::control::{Progress, ProgressPhase};
 use runmat_time::Instant;
 
 use super::rate::{MINIMUM_EVENT_INTERVAL, UNIT_METADATA};
-use super::{emit_progress, FeaProgressEvent, FeaProgressPhase, FeaProgressStatus};
+use super::{
+    emit_progress, FeaProgressEvent, FeaProgressPhase, FeaProgressStatus, FeaSolverProgress,
+};
 
 const OPERATION: &str = "fea.solve";
 
@@ -22,11 +29,119 @@ struct SolverProgressState {
     factorization_started: Option<Instant>,
 }
 
+/// What the open solve is.
+#[derive(Clone, Copy)]
+struct SolveIdentity {
+    method: &'static str,
+    preconditioner: &'static str,
+    equations: usize,
+    started: Instant,
+}
+
 thread_local! {
     static STATE: Cell<SolverProgressState> = const { Cell::new(SolverProgressState {
         emitted_at: None,
         factorization_started: None,
     }) };
+    static SOLVE: Cell<Option<SolveIdentity>> = const { Cell::new(None) };
+    static STEP: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+}
+
+/// Names the linear solve that runs while it is open; see the module documentation. Opens on
+/// the thread that drives the solve and restores the previous scope when dropped.
+pub(crate) struct SolveScope {
+    previous: Option<SolveIdentity>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl SolveScope {
+    pub(crate) fn open(
+        method: &'static str,
+        preconditioner: &'static str,
+        equations: usize,
+    ) -> Self {
+        let previous = SOLVE.with(|slot| {
+            slot.replace(Some(SolveIdentity {
+                method,
+                preconditioner,
+                equations,
+                started: Instant::now(),
+            }))
+        });
+        Self {
+            previous,
+            _thread: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for SolveScope {
+    fn drop(&mut self) {
+        SOLVE.with(|slot| slot.set(self.previous));
+    }
+}
+
+/// Marks the solves inside it as step `step` of `steps` of the study (load step, frequency or
+/// mode). Restores the previous step when dropped.
+pub(crate) struct StepScope {
+    previous: Option<(usize, usize)>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl StepScope {
+    pub(crate) fn open(step: usize, steps: usize) -> Self {
+        Self {
+            previous: STEP.with(|slot| slot.replace(Some((step, steps)))),
+            _thread: std::marker::PhantomData,
+        }
+    }
+
+    /// The open step, to carry onto a worker thread with [`StepScope::install`].
+    pub(crate) fn current() -> Option<(usize, usize)> {
+        STEP.with(Cell::get)
+    }
+
+    /// Opens a captured step (or none) on this thread.
+    pub(crate) fn install(step: Option<(usize, usize)>) -> Self {
+        Self {
+            previous: STEP.with(|slot| slot.replace(step)),
+            _thread: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for StepScope {
+    fn drop(&mut self) {
+        STEP.with(|slot| slot.set(self.previous));
+    }
+}
+
+/// The structured state of the open solve after `iteration` iterations.
+fn solver_progress(
+    iteration: usize,
+    residual: f64,
+    target: f64,
+    reduction_per_100: f64,
+) -> Option<FeaSolverProgress> {
+    let solve = SOLVE.with(Cell::get)?;
+    let step = STEP.with(Cell::get);
+    let finite = |value: f64| value.is_finite().then_some(value);
+    Some(FeaSolverProgress {
+        method: solve.method.into(),
+        preconditioner: solve.preconditioner.into(),
+        equations: solve.equations as u64,
+        iteration: iteration as u64,
+        relative_residual: finite(residual),
+        target_relative_residual: finite(target),
+        reduction_per_hundred_iterations: finite(reduction_per_100),
+        step: step.map(|(step, _)| step as u64),
+        steps: step.map(|(_, steps)| steps as u64),
+        elapsed_ms: Instant::now()
+            .saturating_duration_since(solve.started)
+            .as_millis()
+            .try_into()
+            .unwrap_or(u64::MAX),
+    })
 }
 
 /// Solver iterations between progress callbacks.
@@ -41,13 +156,15 @@ pub fn report_solver_progress(progress: Progress) {
     let event = match progress.phase {
         ProgressPhase::NumericFactorization if due => {
             state.factorization_started = Some(now);
-            Some(event(
+            let mut event = event(
                 "factorization",
                 "Factorizing the system matrix".into(),
                 Some(0),
                 Some(1),
                 BTreeMap::new(),
-            ))
+            );
+            event.solver = solver_progress(0, f64::NAN, f64::NAN, f64::NAN);
+            Some(event)
         }
         ProgressPhase::FactorizationComplete => state.factorization_started.take().map(|at| {
             let seconds = now.saturating_duration_since(at).as_secs_f64();
@@ -62,7 +179,7 @@ pub fn report_solver_progress(progress: Progress) {
         ProgressPhase::Krylov if due => {
             let mut metadata =
                 BTreeMap::from([("iteration".to_string(), progress.iteration.to_string())]);
-            let message = if progress.residual.is_finite() {
+            let mut message = if progress.residual.is_finite() {
                 metadata.insert("residual".into(), format!("{:e}", progress.residual));
                 format!(
                     "Iteration {}, relative residual {:.2e}",
@@ -71,13 +188,34 @@ pub fn report_solver_progress(progress: Progress) {
             } else {
                 format!("Iteration {}", progress.iteration)
             };
-            Some(event(
+            if progress.residual.is_finite() && progress.target.is_finite() {
+                metadata.insert("target".into(), format!("{:e}", progress.target));
+                message.push_str(&format!(" (target {:.2e})", progress.target));
+            }
+            if progress.reduction_per_100.is_finite() {
+                metadata.insert(
+                    "reductionPer100".into(),
+                    format!("{:e}", progress.reduction_per_100),
+                );
+                message.push_str(&format!(
+                    ", {:.3} reduction per 100 iterations",
+                    progress.reduction_per_100
+                ));
+            }
+            let mut event = event(
                 "iterations",
                 message,
                 Some(progress.iteration as u64),
                 None,
                 metadata,
-            ))
+            );
+            event.solver = solver_progress(
+                progress.iteration,
+                progress.residual,
+                progress.target,
+                progress.reduction_per_100,
+            );
+            Some(event)
         }
         ProgressPhase::Eigen if due => Some(event(
             "eigenpairs",
@@ -121,6 +259,7 @@ fn event(
         total,
         fraction,
         metadata,
+        solver: None,
     }
 }
 

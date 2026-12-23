@@ -865,6 +865,7 @@ fn nonencroaching_candidate_is_inserted_into_validated_trimmed_topology() {
     );
 
     let coarse_request = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -1471,6 +1472,7 @@ fn quality() -> SurfaceQualityTargets {
 
 fn metric_request() -> MetricFieldRequest {
     MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

@@ -135,8 +135,13 @@ impl<F: FnMut() -> Result<(), MeshingContractError>> Storage<'_, F> {
             limits: _,
             cancellation: _,
             size_controls,
+            boundary_layers,
         } = request;
         for control in size_controls {
+            self.add(control.control_id.len() as u64)?;
+            self.add(control.region_id.len() as u64)?;
+        }
+        for control in boundary_layers {
             self.add(control.control_id.len() as u64)?;
             self.add(control.region_id.len() as u64)?;
         }
@@ -166,6 +171,10 @@ impl<F: FnMut() -> Result<(), MeshingContractError>> Storage<'_, F> {
                 MetricContributionScope::Region { region_id } => self.entity(region_id)?,
                 MetricContributionScope::Entity { entity_id } => self.entity(entity_id)?,
             }
+        }
+        self.vector(&metric.wall_layers)?;
+        for layer in &metric.wall_layers {
+            self.entity(&layer.entity_id)?;
         }
         Ok(())
     }

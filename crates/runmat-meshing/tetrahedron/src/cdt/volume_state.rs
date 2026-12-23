@@ -23,6 +23,7 @@ mod relocation;
 mod seed;
 use error::{error, insertion_error, quality_error};
 pub(in crate::cdt) use error::{VolumeStateError, VolumeStateErrorKind};
+pub(in crate::cdt) use insertion::InsertionPlan;
 pub(in crate::cdt) use seed::VolumeSeed;
 
 #[derive(Clone, Copy)]
@@ -57,6 +58,8 @@ pub(in crate::cdt) struct WorkingState<'ctx> {
     quality: WorkingVolumeQuality,
     binding: Arc<()>,
     revision: u64,
+    /// Boxes of accepted repair changes not yet taken by refinement (see `take_repair_changes`).
+    repair_changes: Vec<crate::cdt::mutation::Bounds>,
 }
 
 pub(in crate::cdt) struct WorkingTrial<'a, 'ctx> {
@@ -159,7 +162,16 @@ impl<'ctx> WorkingState<'ctx> {
             quality,
             binding: Arc::new(()),
             revision: 0,
+            repair_changes: Vec::new(),
         })
+    }
+    /// Records the box of an accepted repair change (see `TopologyMutation::edit_bounds`).
+    pub(in crate::cdt) fn note_repair_change(&mut self, bounds: crate::cdt::mutation::Bounds) {
+        self.repair_changes.push(bounds);
+    }
+    /// The boxes of the repair changes accepted since the last call.
+    pub(in crate::cdt) fn take_repair_changes(&mut self) -> Vec<crate::cdt::mutation::Bounds> {
+        std::mem::take(&mut self.repair_changes)
     }
     #[cfg(test)]
     pub(in crate::cdt) fn rebase(
@@ -214,6 +226,7 @@ impl<'ctx> WorkingState<'ctx> {
             protected_nodes,
             binding,
             revision: _,
+            repair_changes: _,
         } = self;
         drop(protected_nodes);
         drop(binding);

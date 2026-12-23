@@ -16,7 +16,7 @@ Evidence kind: SemanticRealization. Criterion: 1. **Physical meaning is visible.
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::modal_reduction_enrichment_lowers_into_typed_procedure_settings` (crates/runmat-analysis/language/tests/studies.rs:414) - Modal residual vectors and modal-reduced static correction lower into the typed procedure settings; malformed values are rejected with a procedure diagnostic.<br>`runmat-analysis-language[test:studies]::procedure_requiredness_rejects_hidden_physical_defaults` (crates/runmat-analysis/language/tests/studies.rs:498) - A transient procedure with no start_time is rejected with a located procedure diagnostic and no study is produced, so physical defaults are not invented; covers... |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::modal_reduction_enrichment_lowers_into_typed_procedure_settings` (crates/runmat-analysis/language/tests/studies.rs:412) - Modal residual vectors and modal-reduced static correction lower into the typed procedure settings; malformed values are rejected with a procedure diagnostic.<br>`runmat-analysis-language[test:studies]::procedure_requiredness_rejects_hidden_physical_defaults` (crates/runmat-analysis/language/tests/studies.rs:512) - A transient procedure with no start_time is rejected with a located procedure diagnostic and no study is produced, so physical defaults are not invented; covers... |
 
 ## imports_and_scopes
 
@@ -32,7 +32,7 @@ Evidence kind: SemanticRealization. Criterion: | Declaration | Purpose | Require
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::procedure_requiredness_rejects_hidden_physical_defaults` (crates/runmat-analysis/language/tests/studies.rs:498) - One required procedure member (start_time) is enforced for structural transient; the full required/optional member table for all declaration kinds is not exerci... |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::procedure_requiredness_rejects_hidden_physical_defaults` (crates/runmat-analysis/language/tests/studies.rs:512) - One required procedure member (start_time) is enforced for structural transient; the full required/optional member table for all declaration kinds is not exerci... |
 
 ## formulation_admission
 
@@ -48,7 +48,7 @@ Evidence kind: SemanticRealization. Criterion: A `model` owns reusable physical 
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:models]::model_composition_and_material_assignments_retain_qualified_sources` (crates/runmat-analysis/language/tests/models.rs:11) - Included models and material assignments retain their qualified source modules across imports; the full list of model members is not exercised.<br>`runmat-analysis-language[test:models]::model_composition_rejects_cycles_and_conflicting_assignments` (crates/runmat-analysis/language/tests/models.rs:117) - Composition cycles and conflicting assignments are rejected. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:models]::model_composition_and_material_assignments_retain_qualified_sources` (crates/runmat-analysis/language/tests/models.rs:21) - Included models and material assignments retain their qualified source modules across imports; the full list of model members is not exercised.<br>`runmat-analysis-language[test:models]::model_composition_rejects_cycles_and_conflicting_assignments` (crates/runmat-analysis/language/tests/models.rs:126) - Composition cycles and conflicting assignments are rejected. |
 
 ## spectral_inputs
 
@@ -72,7 +72,7 @@ Evidence kind: SemanticRealization. Criterion: A study binds one model instance 
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::study_lowers_typed_modal_state_flow_into_the_canonical_sequence` (crates/runmat-analysis/language/tests/studies.rs:360) - A modal analysis retaining a basis feeds a modal transient through a named state reference lowered into the canonical sequence; other state kinds and the study-... |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:studies]::study_lowers_typed_modal_state_flow_into_the_canonical_sequence` (crates/runmat-analysis/language/tests/studies.rs:358) - A modal analysis retaining a basis feeds a modal transient through a named state reference lowered into the canonical sequence; other state kinds and the study-... |
 
 ## frozen_function_inputs
 
@@ -120,7 +120,7 @@ Evidence kind: SemanticRealization. Criterion: The concrete grammar will be froz
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-language[lib]::tests::parses_representative_language_surface` (crates/runmat-language/src/tests.rs:66) - Representative declarations, spans and imports only; no complete grammar or semantics proof.<br>`runmat-language[lib]::tests::formatter_is_canonical_and_idempotent` (crates/runmat-language/src/tests.rs:300) - One formatter fixture and second formatting equality; no complete recovery or adversarial grammar credit. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-language[lib]::tests::parses_representative_language_surface` (crates/runmat-language/src/tests.rs:66) - Representative declarations, spans and imports only; no complete grammar or semantics proof.<br>`runmat-language[lib]::tests::formatter_is_canonical_and_idempotent` (crates/runmat-language/src/tests.rs:430) - One formatter fixture and second formatting equality; no complete recovery or adversarial grammar credit. |
 
 ## compiler_and_editor_ownership
 

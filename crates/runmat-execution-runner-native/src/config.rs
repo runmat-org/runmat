@@ -64,6 +64,10 @@ impl NativeExecutionConfig {
         self.meshing_subtask_cache_root
             .get_or_insert_with(|| self.store_root.join("meshing-subtask-cache/v1"));
         self.store_root.push(scope.to_string());
+        if crate::meshing_subtask_cache::session_scoped_only() {
+            // Removed with the session store, so no other run reads what this one retains.
+            self.meshing_subtask_cache_root = Some(self.store_root.join("meshing-subtask-cache"));
+        }
     }
 
     pub fn for_current_executable() -> std::io::Result<Self> {

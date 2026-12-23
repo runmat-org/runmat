@@ -167,7 +167,7 @@ fn heat_generation_in_watts_is_a_total_heat_rate() {
         ),
     ] {
         let model = format!(
-            "assign material.copper to geometry.part.region.body\n    load heater {{ heat_generation on geometry.part.region.body = {value} }}\n    load_case running {{ include load.heater }}"
+            "thermal {{ reference_temperature = 293.15 K }}\n    assign material.copper to geometry.part.region.body\n    load heater {{ heat_generation on geometry.part.region.body = {value} }}\n    load_case running {{ include load.heater }}"
         );
         let program = check(material, &model, "thermal steady {}", "");
         assert!(program.is_valid(), "{value}: {:#?}", program.diagnostics);

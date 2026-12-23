@@ -383,7 +383,7 @@ impl FsProvider for SandboxFsProvider {
         if let Some(authority) = &self.captured_io {
             return authority.lookup_workspace_publication(request).await;
         }
-        crate::workspace_native::lookup(&self.root, request)
+        crate::workspace_native::lookup_scoped(&self.root, request)
     }
     async fn capture_workspace(
         &self,
@@ -392,7 +392,7 @@ impl FsProvider for SandboxFsProvider {
         if let Some(authority) = &self.captured_io {
             return authority.capture_workspace(request).await;
         }
-        crate::workspace_native::capture(&self.root, request)
+        crate::workspace_native::capture_scoped(&self.root, request)
     }
 
     async fn publish_workspace(
@@ -403,7 +403,7 @@ impl FsProvider for SandboxFsProvider {
         if let Some(authority) = &self.captured_io {
             return authority.publish_workspace(request, budget).await;
         }
-        crate::workspace_native::publish(&self.root, request, budget).await
+        crate::workspace_native::publish_scoped(&self.root, request, budget).await
     }
     fn path_namespace(&self) -> crate::FsPathNamespace {
         crate::FsPathNamespace::VirtualRooted
@@ -615,7 +615,8 @@ impl FsProvider for SandboxFsProvider {
     async fn create_dir(&self, path: &Path) -> io::Result<()> {
         let _guard = crate::workspace_native::guard(self.journal_root(), true)?;
         let target = self.resolve(path);
-        crate::workspace_native::protected(self.journal_root(), &target)?;
+        // Creating a journal ancestor leaves the journal intact.
+        crate::workspace_native::protected_contents(self.journal_root(), &target)?;
         fs::create_dir(&target)
     }
 
@@ -626,7 +627,7 @@ impl FsProvider for SandboxFsProvider {
             crate::workspace_native::ensure_no_symlink(&self.root, &target)?;
             return Ok(());
         }
-        crate::workspace_native::protected(self.journal_root(), &target)?;
+        crate::workspace_native::protected_contents(self.journal_root(), &target)?;
         fs::create_dir_all(&target)
     }
 

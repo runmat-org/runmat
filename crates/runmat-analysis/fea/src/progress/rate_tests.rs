@@ -15,6 +15,7 @@ fn advanced(
         total,
         fraction: total.map(|total| current as f64 / total as f64),
         metadata: BTreeMap::from([(UNIT_METADATA.to_string(), unit.to_string())]),
+        solver: None,
     }
 }
 

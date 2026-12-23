@@ -10,6 +10,13 @@ use runmat_execution::Digest;
 use runmat_meshing_core::SolverMeshArtifact;
 use serde::{Serialize, Serializer};
 
+mod block;
+mod retained_shape;
+pub(super) use block::{original_block_encoding_profile, original_block_profile};
+use retained_shape::{
+    ConjugateHeatTransientShape, FluidStructureShape, FluidStructureTransientShape, RetainedShape,
+};
+
 struct Repeated<T> {
     sample: T,
     count: usize,
@@ -76,6 +83,14 @@ impl<'a, I: Iterator<Item = &'a str> + Clone> Serialize for BoundaryProfiles<I> 
                     runmat_types::physical::kind::Force,
                     _,
                 >::new([0.0; 3]),
+                inflow: crate::physics::cfd::canonical::CanonicalFluidBoundaryInflow {
+                    pressure_outlet: false,
+                    face_count: 0,
+                    volume_flow_rate_m3_per_s: 0.0,
+                    inflow_fraction: 0.0,
+                    equivalent_diameter_m: 0.0,
+                    reynolds_number: 0.0,
+                },
             }
         }))
     }
@@ -142,9 +157,42 @@ struct OriginalProfile<I> {
     outer_iterations: usize,
     linear_iterations: u64,
     residual: ResidualProfile<I>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turbulence: Option<TurbulenceProfile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    convection_factors: Option<Repeated<[f64; 3]>>,
+}
+/// Shape of [`crate::physics::cfd::canonical::CanonicalTurbulenceFields`].
+#[derive(Serialize)]
+struct TurbulenceProfile {
+    kinetic_energy_m2_per_s2: Repeated<f64>,
+    specific_dissipation_per_s: Repeated<f64>,
+    eddy_viscosity_pa_s: Repeated<f64>,
+    wall_distance_m: Repeated<f64>,
+    wall_y_plus_range: [f64; 2],
+    residual_relative: [f64; 2],
 }
 fn original_profile<I>(cells: usize, faces: usize, authorities: I) -> OriginalProfile<I> {
+    original_profile_with(cells, faces, authorities, false, false)
+}
+fn original_profile_with<I>(
+    cells: usize,
+    faces: usize,
+    authorities: I,
+    turbulent: bool,
+    frozen_convection: bool,
+) -> OriginalProfile<I> {
     OriginalProfile {
+        // A steady segregated solve may retain its frozen convection factors.
+        convection_factors: frozen_convection.then(|| vector(cells)),
+        turbulence: turbulent.then(|| TurbulenceProfile {
+            kinetic_energy_m2_per_s2: scalar(cells),
+            specific_dissipation_per_s: scalar(cells),
+            eddy_viscosity_pa_s: scalar(cells),
+            wall_distance_m: scalar(cells),
+            wall_y_plus_range: [0.0; 2],
+            residual_relative: [0.0; 2],
+        }),
         numerical_input_identity: Digest::from_bytes([0; 32]),
         authored_authority_identity: Digest::from_bytes([0; 32]),
         velocity_m_per_s: runmat_types::physical::Quantity::<
@@ -221,105 +269,6 @@ fn original_profile<I>(cells: usize, faces: usize, authorities: I) -> OriginalPr
             flux_constitutive_relative: 0.0,
         },
     }
-}
-
-/// Same variant names as the retained `FluidRetainedOriginal` wire enum.
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-enum RetainedShape<S, T, F = (), E = (), G = ()> {
-    Steady(S),
-    Transient(T),
-    FluidStructure(G),
-    FluidStructureTransient(G),
-    ConjugateHeatTransient(G),
-    ConjugateHeat { flow: F, energy: E },
-}
-
-/// Field order of `ConjugateHeatTransientResult`, with maximum-width placeholder values.
-#[derive(Serialize)]
-struct ConjugateHeatTransientShape<F> {
-    flow: F,
-    departure_time_s: f64,
-    departure: crate::physics::conjugate_heat::ConjugateHeatResult,
-    energy: crate::physics::conjugate_heat::ConjugateHeatResult,
-    steps: Repeated<crate::physics::conjugate_heat::ConjugateHeatStep>,
-}
-
-/// Field order of `FluidStructureTransientResult`, with maximum-width placeholder values.
-#[derive(Serialize)]
-struct FluidStructureTransientShape<F> {
-    start_time_s: f64,
-    departure_time_s: f64,
-    departure_displacement_m: Repeated<[f64; 3]>,
-    departure_structure: crate::physics::fluid_structure::NewmarkState,
-    departure_flow: crate::physics::fluid_structure::FluidStructureFlowState,
-    departure_load: Repeated<f64>,
-    displacement_m: Repeated<[f64; 3]>,
-    structure: crate::physics::fluid_structure::NewmarkState,
-    flow: F,
-    steps: Repeated<crate::physics::fluid_structure::FluidStructureStepEvidence>,
-    energy_relative_residual: f64,
-}
-
-/// Field order of `FluidStructureResult`, with maximum-width placeholder values.
-#[derive(Serialize)]
-struct FluidStructureShape<F> {
-    displacement_m: Repeated<[f64; 3]>,
-    structural_response_m: Repeated<[f64; 3]>,
-    flow: F,
-    coupling_iterations: usize,
-    evidence: crate::physics::fluid_structure::FluidStructureEvidence,
-}
-
-pub(super) fn original_block_profile<'a>(
-    cells: usize,
-    faces: usize,
-    authorities: impl Iterator<Item = &'a str> + Clone,
-    intervals: usize,
-    retained: usize,
-) -> impl Serialize {
-    #[derive(Serialize)]
-    #[serde(bound(serialize = "BoundaryProfiles<I>: Serialize"))]
-    struct Block<I> {
-        identity: Digest,
-        start_ordinal: usize,
-        end_ordinal: usize,
-        intervals: Repeated<super::FluidIntervalEvidence>,
-        retained: Repeated<(usize, OriginalProfile<I>)>,
-    }
-    Block {
-        identity: Digest::from_bytes([0; 32]),
-        start_ordinal: usize::MAX,
-        end_ordinal: usize::MAX,
-        intervals: Repeated {
-            sample: super::FluidIntervalEvidence {
-                ordinal: usize::MAX,
-                outer_iterations: usize::MAX,
-                linear_iterations: u64::MAX,
-                momentum_relative: f64::MAX,
-                continuity_relative: f64::MAX,
-                fields_digest: Digest::from_bytes([0; 32]),
-            },
-            count: intervals,
-        },
-        retained: Repeated {
-            sample: (usize::MAX, original_profile(cells, faces, authorities)),
-            count: retained,
-        },
-    }
-}
-
-pub(super) fn original_block_encoding_profile<'a>(
-    cells: usize,
-    faces: usize,
-    authorities: impl Iterator<Item = &'a str> + Clone,
-    intervals: usize,
-    retained: usize,
-) -> AnalysisExecutionResult<SerializedCanonicalProfile> {
-    Ok(profile_serialized_shape(
-        &original_block_profile(cells, faces, authorities, intervals, retained),
-        LIMITS,
-    )?)
 }
 
 impl FluidSteadyWorkload {
@@ -413,10 +362,13 @@ impl FluidSteadyWorkload {
             let data = source_data(self, source, reservation, identity, shape)?;
             return profile_serialized_shape(&FluidResultWire { data }, LIMITS).map_err(invalid);
         }
-        let original = original_profile(
+        let original = original_profile_with(
             source.topology.cells.len(),
             source.topology.faces.len(),
             problem.boundary_balance_authorities(),
+            self.turbulence().is_some(),
+            self.policy.pressure_velocity_coupling
+                == crate::physics::cfd::canonical::PressureVelocityCoupling::Segregated,
         );
         if self.coupling() == super::workload::FluidCoupling::FluidStructure {
             let coupled = source.fluid_structure(self, mesh)?;
@@ -562,6 +514,15 @@ mod tests {
                                 >::new(
                                     v
                                 ),
+                                inflow:
+                                    crate::physics::cfd::canonical::CanonicalFluidBoundaryInflow {
+                                        pressure_outlet: true,
+                                        face_count: u64::MAX,
+                                        volume_flow_rate_m3_per_s: f64::MAX,
+                                        inflow_fraction: -f64::MAX,
+                                        equivalent_diameter_m: f64::MIN_POSITIVE,
+                                        reynolds_number: f64::MAX,
+                                    },
                             };
                             faces
                         ],
@@ -613,6 +574,8 @@ mod tests {
                     continuity_relative: f64::MAX,
                     flux_constitutive_relative: -f64::MAX,
                 },
+                turbulence: None,
+                convection_factors: None,
             };
             // The projection must have exactly the shape of a real result.
             assert_eq!(

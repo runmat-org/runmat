@@ -97,6 +97,77 @@ impl ResolvedFaceMetricField {
         control: &dyn GeometryEvaluationControl,
         memo: Option<&super::LocalMetricMemo<'_>>,
     ) -> Result<ExactFaceMetricEvaluation, ExactFaceMetricError> {
+        let (record, surface) =
+            self.surface_point(source_face_id, uv, parameterization, evaluator, control)?;
+        let ExactFaceSurfacePoint {
+            evaluator_uv,
+            point_m,
+            derivative_u_m,
+            derivative_v_m,
+        } = surface;
+        let physical_metric = pullback_identity(derivative_u_m, derivative_v_m);
+        let evaluate_local = || {
+            self.resolver
+                .evaluate_at(record.resolved.metric, &record.local, point_m)
+                .map_err(|error| invalid_evaluation(source_face_id, error.to_string()))
+        };
+        let local_metric = match memo {
+            Some(memo) => memo.local_metric(source_face_id, point_m, evaluate_local)?,
+            None => evaluate_local()?,
+        };
+        let sizing_metric = pullback_metric(local_metric, derivative_u_m, derivative_v_m);
+        validate_physical_metric(source_face_id, physical_metric)?;
+        sizing_metric.validate().map_err(|reason| {
+            ExactFaceMetricError::new(
+                ExactFaceMetricErrorKind::InvalidEvaluation,
+                Some(source_face_id),
+                format!("invalid pulled-back sizing metric: {reason}"),
+            )
+        })?;
+
+        Ok(ExactFaceMetricEvaluation {
+            provenance: std::sync::Arc::clone(&record.provenance),
+            uv,
+            evaluator_uv,
+            point_m,
+            derivative_u_m,
+            derivative_v_m,
+            physical_metric,
+            sizing_metric,
+        })
+    }
+
+    /// The exact surface point and world-space derivatives at chart coordinates `uv`, without
+    /// the sizing metric. Callers that measure only geometry (adaptive acceptance sampling of
+    /// chordal and normal deviation) use this: grading the entity-local sizing sources at
+    /// every sample point cost most of a large face's surface meshing and was never read.
+    /// It applies the same checks as [`Self::evaluate_parameterized`] to the surface itself,
+    /// including the first fundamental form.
+    pub(crate) fn evaluate_surface_parameterized(
+        &self,
+        source_face_id: &PersistentEntityId,
+        uv: [f64; 2],
+        parameterization: &ExactFaceChartParameterization,
+        evaluator: &(impl ExactSurfaceEvaluator + ?Sized),
+        control: &dyn GeometryEvaluationControl,
+    ) -> Result<ExactFaceSurfacePoint, ExactFaceMetricError> {
+        let (_, surface) =
+            self.surface_point(source_face_id, uv, parameterization, evaluator, control)?;
+        validate_physical_metric(
+            source_face_id,
+            pullback_identity(surface.derivative_u_m, surface.derivative_v_m),
+        )?;
+        Ok(surface)
+    }
+
+    fn surface_point(
+        &self,
+        source_face_id: &PersistentEntityId,
+        uv: [f64; 2],
+        parameterization: &ExactFaceChartParameterization,
+        evaluator: &(impl ExactSurfaceEvaluator + ?Sized),
+        control: &dyn GeometryEvaluationControl,
+    ) -> Result<(&FaceMetricRecord, ExactFaceSurfacePoint), ExactFaceMetricError> {
         if uv.iter().any(|value| !value.is_finite()) {
             return Err(ExactFaceMetricError::new(
                 ExactFaceMetricErrorKind::InvalidEvaluation,
@@ -146,43 +217,39 @@ impl ResolvedFaceMetricField {
                 "transformed surface derivatives are not finite",
             ));
         }
-        let physical_metric = pullback_identity(derivative_u_m, derivative_v_m);
-        let evaluate_local = || {
-            self.resolver
-                .evaluate_at(record.resolved.metric, &record.local, point_m)
-                .map_err(|error| invalid_evaluation(source_face_id, error.to_string()))
-        };
-        let local_metric = match memo {
-            Some(memo) => memo.local_metric(source_face_id, point_m, evaluate_local)?,
-            None => evaluate_local()?,
-        };
-        let sizing_metric = pullback_metric(local_metric, derivative_u_m, derivative_v_m);
-        physical_metric.validate().map_err(|reason| {
-            ExactFaceMetricError::new(
-                ExactFaceMetricErrorKind::InvalidEvaluation,
-                Some(source_face_id),
-                format!("invalid exact first fundamental form: {reason}"),
-            )
-        })?;
-        sizing_metric.validate().map_err(|reason| {
-            ExactFaceMetricError::new(
-                ExactFaceMetricErrorKind::InvalidEvaluation,
-                Some(source_face_id),
-                format!("invalid pulled-back sizing metric: {reason}"),
-            )
-        })?;
-
-        Ok(ExactFaceMetricEvaluation {
-            provenance: std::sync::Arc::clone(&record.provenance),
-            uv,
-            evaluator_uv,
-            point_m,
-            derivative_u_m,
-            derivative_v_m,
-            physical_metric,
-            sizing_metric,
-        })
+        Ok((
+            record,
+            ExactFaceSurfacePoint {
+                evaluator_uv,
+                point_m,
+                derivative_u_m,
+                derivative_v_m,
+            },
+        ))
     }
+}
+
+/// The exact surface at one chart point: evaluator parameters, world-space point and
+/// world-space chart derivatives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ExactFaceSurfacePoint {
+    pub(crate) evaluator_uv: [f64; 2],
+    pub(crate) point_m: [f64; 3],
+    pub(crate) derivative_u_m: [f64; 3],
+    pub(crate) derivative_v_m: [f64; 3],
+}
+
+fn validate_physical_metric(
+    source_face_id: &PersistentEntityId,
+    physical_metric: ParametricMetricTensor,
+) -> Result<(), ExactFaceMetricError> {
+    physical_metric.validate().map_err(|reason| {
+        ExactFaceMetricError::new(
+            ExactFaceMetricErrorKind::InvalidEvaluation,
+            Some(source_face_id),
+            format!("invalid exact first fundamental form: {reason}"),
+        )
+    })
 }
 
 struct ParameterizedSample {

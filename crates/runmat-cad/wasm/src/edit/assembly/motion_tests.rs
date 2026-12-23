@@ -330,3 +330,45 @@ fn a_saved_position_starts_the_mate_controller_on_move() {
         json!({ "name": "open", "action": "move", "mates": [] })
     );
 }
+
+/// A sub-assembly on the hinge is tracked by the centre of the box around its parts (its
+/// definition has no box of its own), not by its origin on the hinge axis, which never moves.
+#[test]
+fn a_tracked_sub_assembly_moves_with_the_centre_of_its_parts() {
+    let unit =
+        "import { block } from \"./block.part\"\n\nassembly unit {\n    instance b : block\n}\n";
+    let top = HINGE
+        .replace(
+            "import { block } from \".\"",
+            "import { block } from \".\"\nimport { unit } from \"./unit.assembly\"",
+        )
+        .replace("instance arm : block", "instance arm : unit");
+    assert_ne!(top, HINGE);
+    let mut files = files();
+    files.insert("/p/unit.assembly".into(), unit.into());
+    let request = json!({ "command": "motion.animation", "values": {
+        "name": "Open close", "mate": "mate:/hinge", "quantity": "angle",
+        "from_angle": 0, "to_angle": 90, "duration": 2, "profile": "linear" } });
+    let out: Value =
+        serde_json::from_str(&edit_json(PATH, &top, &files, &request.to_string())).unwrap();
+    assert_eq!(out["ok"], true, "{out}");
+    let text = out["files"][0]["text"].as_str().unwrap();
+    let (index, _, problems) =
+        compile_assembly(PATH, text, &files).unwrap_or_else(|d| panic!("{d:?}\n{text}"));
+    assert!(
+        problems.iter().all(|d| d.severity != "error"),
+        "{problems:?}"
+    );
+    let plot = &index["motion"][0]["plot"];
+    assert_eq!(plot["occurrence"], "arm", "{plot}");
+    // The block inside the unit: its centre (10, 10) mm from the axis at 45 deg/s.
+    let expected = 200f64.sqrt() * 45f64.to_radians();
+    let speed = numbers(&plot["speed"]);
+    assert!(!speed.is_empty(), "{plot}");
+    for v in &speed {
+        assert!(
+            (v - expected).abs() / expected < 0.01,
+            "{speed:?} vs {expected}"
+        );
+    }
+}

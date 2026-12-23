@@ -198,6 +198,7 @@ pub(super) fn finish_transient_run(
         structural_static_convergence: None,
         structural_static_balance: None,
         structural_constraint_result: None,
+        structural_load_balance: None,
         structural_connector_result: Some(Box::new(final_connector_result)),
         observations: Vec::new(),
         observation_histories: Vec::new(),

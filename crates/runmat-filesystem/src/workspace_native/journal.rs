@@ -9,15 +9,30 @@ pub(crate) struct Guard {
     _file: fs::File,
 }
 
+/// Refuse a target inside the publication journal, or a journal ancestor such
+/// as the root or `.artifacts`. Removing, renaming or replacing an ancestor
+/// would destroy the journal, so every operation that can do that uses this check.
 pub(crate) fn protected(root: &Path, target: &Path) -> io::Result<()> {
-    let journal = root.join(JOURNAL);
-    if target.starts_with(&journal) || journal.starts_with(target) {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "workspace publication journal is reserved",
-        ));
+    if root.join(JOURNAL).starts_with(target) {
+        return Err(reserved());
+    }
+    protected_contents(root, target)
+}
+
+/// Refuse only a target inside the publication journal. Creating a journal
+/// ancestor, or selecting one as a workspace scope, leaves the journal intact.
+pub(crate) fn protected_contents(root: &Path, target: &Path) -> io::Result<()> {
+    if target.starts_with(root.join(JOURNAL)) {
+        return Err(reserved());
     }
     ensure_no_symlink(root, target)
+}
+
+fn reserved() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "workspace publication journal is reserved",
+    )
 }
 
 pub(crate) fn guard(root: &Path, create: bool) -> io::Result<Option<Guard>> {

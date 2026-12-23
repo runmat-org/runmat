@@ -193,7 +193,19 @@ impl access::FilesystemAccess<'_> {
         run_id: &str,
     ) -> Result<Option<(PathBuf, Option<Digest>)>, AnalysisPublicationError> {
         match self.read_binding(run_id)? {
-            None | Some(RunBinding::Standalone) => Ok(Some((self.run_path(run_id)?, None))),
+            None | Some(RunBinding::Standalone) => {
+                let path = self.run_path(run_id)?;
+                // A file-only workspace snapshot omits empty directories. Only standalone
+                // records need this directory. Study records have their own validated
+                // runs directory under the committed publication.
+                if !self.owned_directory_exists(
+                    &self.root.join("runs"),
+                    "analysis artifact runs directory",
+                )? {
+                    return Ok(None);
+                }
+                Ok(Some((path, None)))
+            }
             Some(RunBinding::Study { publication }) => {
                 let Some(descriptor) = filesystem::descriptor(self, publication, LOOKUP_BYTES)?
                 else {
@@ -348,13 +360,17 @@ impl access::FilesystemAccess<'_> {
         }
         Ok(())
     }
+    /// Visits every committed study record in a format this runtime reads. Returns the
+    /// publications that hold a record another version of RunMat wrote. Their records cannot be
+    /// authenticated here, so callers keep those publications and never evict or collect them.
     pub(in crate::analysis::storage) fn visit_publication_records(
         &self,
         mut visit: impl FnMut(PersistedAnalysisArtifact) -> Result<(), AnalysisPublicationError>,
-    ) -> Result<(), AnalysisPublicationError> {
+    ) -> Result<BTreeSet<Digest>, AnalysisPublicationError> {
+        let mut other_versions = BTreeSet::new();
         let root = self.root.join("publication-bindings");
         if !self.owned_directory_exists(&root, "publication bindings")? {
-            return Ok(());
+            return Ok(other_versions);
         }
         let mut groups = BTreeSet::new();
         let mut group_reservation = self.reserve_resident(0)?;
@@ -393,6 +409,14 @@ impl access::FilesystemAccess<'_> {
                 let bytes = self
                     .fs_read(self.committed_record_path(publication, &id)?)
                     .map_err(AnalysisPublicationError::from_io)?;
+                if let Some(format) = record_format::other_version(&bytes) {
+                    log::debug!("stored result {id} kept unread: record format `{format}`");
+                    if !other_versions.contains(&publication) {
+                        group_reservation.grow(self.retained_estimate(&publication)?)?;
+                        other_versions.insert(publication);
+                    }
+                    continue;
+                }
                 let record = self.decode_record(&bytes, &id)?;
                 let _record_reservation =
                     self.reserve_resident(self.admit_json_metadata(&bytes)?)?;
@@ -402,6 +426,6 @@ impl access::FilesystemAccess<'_> {
                 visit(record)?;
             }
         }
-        Ok(())
+        Ok(other_versions)
     }
 }

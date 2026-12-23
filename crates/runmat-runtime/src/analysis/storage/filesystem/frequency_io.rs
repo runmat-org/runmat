@@ -71,14 +71,6 @@ impl access::FilesystemAccess<'_> {
         let Some((path, _)) = self.publication_record_path(run_id)? else {
             return Ok(None);
         };
-        if !self.owned_directory_exists(&self.root, "analysis artifact root")?
-            || !self.owned_directory_exists(
-                &self.root.join("runs"),
-                "analysis artifact runs directory",
-            )?
-        {
-            return Ok(None);
-        }
         let bytes = match self.fs_symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type() == FsFileType::File => {
                 self.fs_read(&path).map_err(|error| {
@@ -171,14 +163,6 @@ impl access::FilesystemAccess<'_> {
         let Some((path, _)) = self.publication_record_path(run_id)? else {
             return Ok(None);
         };
-        if !self.owned_directory_exists(&self.root, "analysis artifact root")?
-            || !self.owned_directory_exists(
-                &self.root.join("runs"),
-                "analysis artifact runs directory",
-            )?
-        {
-            return Ok(None);
-        }
         let bytes = match self.fs_symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type() == FsFileType::File => {
                 self.fs_read(&path).map_err(|error| {

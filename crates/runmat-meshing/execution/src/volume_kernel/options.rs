@@ -111,6 +111,8 @@ pub(crate) fn volume_options(request: &MeshingRequest) -> DelaunayVolumeMeshOpti
     options.quality.maximum_metric_edge_length = request.quality.volume.maximum_metric_edge_length;
     options.quality.maximum_radius_edge_ratio = request.quality.volume.maximum_radius_edge_ratio;
     options.quality.minimum_metric_scaled_jacobian = request.quality.volume.minimum_scaled_jacobian;
+    options.quality.maximum_non_orthogonality_degrees =
+        request.quality.volume.maximum_non_orthogonality_degrees;
     options.quality.cancellation_check_interval = requested_check_interval.min(
         DelaunayVolumeMeshOptions::default()
             .quality

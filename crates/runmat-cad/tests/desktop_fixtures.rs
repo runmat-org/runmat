@@ -590,6 +590,7 @@ fn drawing() -> DrawingDocument {
                     pmi: Some("thickness".into()),
                     group: None,
                     reference: false,
+                    basic: false,
                     condition: Default::default(),
                     occurrences: Vec::new(),
                 },

@@ -1,12 +1,16 @@
 [package]
 name = "runmat-macros"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Procedural macros for declaring RunMat builtins and utilities"
+description = "Procedural macros that declare RunMat built-in functions, constants and GPU specs"
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
+readme = "README.md"
+documentation = "https://docs.rs/runmat-macros"
+keywords = ["runmat", "builtins", "macros", "proc-macro"]
+categories = ["development-tools::procedural-macro-helpers"]
 
 [lib]
 proc-macro = true

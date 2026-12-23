@@ -424,6 +424,7 @@ pub fn canonical_tetrahedron_meshing_evidence(artifact: &SolverMeshArtifact) -> 
 
 fn request() -> MeshingRequest {
     MeshingRequest {
+        boundary_layers: Vec::new(),
         schema_version: MESHING_REQUEST_SCHEMA_VERSION,
         element_order: ElementOrder::Tet4,
         dimension: crate::MeshDimension::Solid,
@@ -445,6 +446,7 @@ fn request() -> MeshingRequest {
             maximum_healing_displacement_m: runmat_types::physical::Length::new(1.0e-6),
         },
         metric: MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: MetricCombinationRule::MostRestrictiveIntersection,
@@ -471,6 +473,7 @@ fn request() -> MeshingRequest {
                 maximum_radius_edge_ratio: 2.0,
                 minimum_scaled_jacobian: 0.05,
                 maximum_metric_edge_length: 1.5,
+                maximum_non_orthogonality_degrees: None,
             },
         },
         limits: MeshingSizeLimits {

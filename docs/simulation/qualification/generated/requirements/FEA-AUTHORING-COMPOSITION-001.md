@@ -16,11 +16,11 @@ Evidence kind: SemanticRealization. Criterion: The target authoring surface is t
 
 ## explicit_imports
 
-Evidence kind: SemanticRealization. Criterion: Composition uses explicit source-resolvable imports and named declarations, for example `import { bracket } from "./models/bracket.fea"`. Equal definitions deduplicate by typed stable identity; conflicts fail with both source locations. There is no last-writer-wins override order, hidden template/default expansion, or Rust-side builtin that manufactures physical objects. Geometry-bound selectors...
+Evidence kind: SemanticRealization. Criterion: Composition uses explicit source-resolvable imports and named declarations, for example `import { bracket } from "./models/bracket.fea"`. Equal definitions deduplicate by typed stable identity; conflicts fail with both source locations. There is no last-writer-wins override order, hidden template/default expansion, or Rust-side builtin that manufactures physical objects. Geometry-bound selectors r...
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:modules]::compiler_loads_transitive_modules_and_binds_explicit_symbols` (crates/runmat-analysis/language/tests/modules.rs:11) - Mock host checks three-module transitive imports, explicit model/function binding and symbol-use provenance; no geometry execution, numerical result or remote e...<br>`runmat-analysis-language[test:modules]::compiler_reports_cycles_duplicates_and_missing_exports` (crates/runmat-analysis/language/tests/modules.rs:66) - Mock-host binding diagnostics identify cyclic imports, duplicate symbols and missing exports; no complete semantic or numerical qualification. |
+| shared_infrastructure | mesh_independent | source_check | PARTIAL | `runmat-analysis-language[test:modules]::compiler_loads_transitive_modules_and_binds_explicit_symbols` (crates/runmat-analysis/language/tests/modules.rs:11) - Mock host checks three-module transitive imports, explicit model/function binding and symbol-use provenance; no geometry execution, numerical result or remote e...<br>`runmat-analysis-language[test:modules]::compiler_reports_cycles_duplicates_and_missing_exports` (crates/runmat-analysis/language/tests/modules.rs:162) - Mock-host binding diagnostics identify cyclic imports, duplicate symbols and missing exports; no complete semantic or numerical qualification. |
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | native_process | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |

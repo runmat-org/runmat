@@ -197,3 +197,99 @@ fn a_part_on_a_footprint_file_opened_in_place_compiles_and_previews() {
     assert_eq!(preview.footprint.pads.len(), 5);
     assert_eq!(preview.symbol.pins.len(), 5);
 }
+
+const SHARED_PIN: &str = r#"
+part "SENSOR" = {
+    package = "SOIC10"
+    pins = [
+        { name = VSS, pad = "3", type = power_in },
+        { name = SDI_ADDR, pad = "4", type = input },
+        { name = VSS, pad = "8", type = power_in },
+        { name = VSS, pad = "9", type = power_in },
+    ]
+    nc = ["1", "2", "5", "6", "7", "10"]
+}
+circuit test {
+    root = main
+    sheet main {
+        component U1 : "SENSOR"
+        net GND = { global = true }
+        connect [net.GND, U1.VSS]
+    }
+}
+"#;
+
+#[test]
+fn repeated_pin_names_print_as_one_pad_list() {
+    let parsed = parse_circuit("test.circuit", SHARED_PIN);
+    let design = parsed
+        .design
+        .unwrap_or_else(|| panic!("{:?}", parsed.diagnostics));
+    let pins = &design.parts["SENSOR"].pins;
+    assert_eq!(pins.len(), 2);
+    assert_eq!(pins[0].name, "VSS");
+    assert_eq!(pins[0].pads, ["3", "8", "9"]);
+    assert_eq!(pins[1].name, "SDI_ADDR");
+    let printed = print_circuit(&design).unwrap();
+    assert!(printed.contains(r#"pads = ["3", "8", "9"]"#), "{printed}");
+    let again = parse_circuit("test.circuit", &printed).design.unwrap();
+    assert_eq!(again.parts, design.parts);
+}
+
+#[test]
+fn mixed_pad_lists_and_single_pads_keep_declaration_order() {
+    let text = SHARED_PIN
+        .replace(r#"pad = "3""#, r#"pads = ["9", "3"]"#)
+        .replace(r#"{ name = VSS, pad = "9", type = power_in },"#, "");
+    let design = parse_circuit("test.circuit", &text).design.unwrap();
+    let pins = &design.parts["SENSOR"].pins;
+    assert_eq!(pins[0].pads, ["9", "3", "8"]);
+    assert_eq!(pins[1].name, "SDI_ADDR");
+}
+
+#[test]
+fn one_connection_reaches_every_pad_and_erc_counts_one_pin() {
+    let (nl, _) = runtime::netlist_and_pool(
+        "/p/test.circuit",
+        SHARED_PIN,
+        &Files::new(),
+        &CompileOptions::default(),
+    )
+    .unwrap();
+    let (net, gnd) = nl.net("GND").unwrap();
+    assert_eq!(gnd.pins.len(), 1);
+    let (ci, pi) = gnd.pins[0];
+    let pin = &nl.components[ci].pins[pi];
+    assert_eq!(pin.pin, "VSS");
+    assert_eq!(pin.pads, ["3", "8", "9"]);
+    assert_eq!(pin.net, Some(net));
+    for pad in ["3", "8", "9"] {
+        let matches = runmat_circuit::elab::find_pins(&nl.components[ci].pins, pad).unwrap();
+        assert_eq!(matches, [pi]);
+    }
+    let findings = runmat_circuit::erc::run(&nl, &Default::default());
+    assert!(findings
+        .iter()
+        .any(|d| d.code == "single-pin-net" && d.item == "GND"));
+}
+
+#[test]
+fn repeated_pins_require_matching_types_and_distinct_valid_pads() {
+    for (replacement, reason) in [
+        (r#"pad = "9", type = output"#, "conflicting types"),
+        (r#"pad = "3", type = power_in"#, "lists pad `3` twice"),
+        (r#"pad = "99", type = power_in"#, "lands on pad `99`"),
+        ("type = power_in", "needs distinct pads"),
+    ] {
+        let text = SHARED_PIN.replace(r#"pad = "9", type = power_in"#, replacement);
+        let parsed = parse_circuit("test.circuit", &text);
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(reason)),
+            "{:?}",
+            parsed.diagnostics
+        );
+    }
+}

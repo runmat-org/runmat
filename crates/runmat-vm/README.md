@@ -1,71 +1,60 @@
-# Module Map
+# runmat-vm
 
-`runmat-vm` owns RunMat bytecode compilation, interpreter execution mechanics, and acceleration integration. Executor-neutral language semantics live in `runmat-runtime`; the VM adapts bytecode stacks, slots, and control flow to those shared operations.
+`runmat-vm` compiles RunMat programs to bytecode and runs them in an interpreter. `compile` takes a lowered `HirAssembly`, its `MirAssembly` and an entrypoint and returns `Bytecode`; the interpreter executes it, running fused array regions on the GPU when the default `native-accel` feature is on. Language semantics that every executor shares (indexing, calls, objects, argument validation) live in `runmat-runtime`; the VM adapts bytecode stacks, slots and control flow to those shared operations.
 
-## Top-level layout
+This crate is part of RunMat's execution layer; most users want the [`runmat`](https://crates.io/crates/runmat) CLI or [`runmat-core`](https://crates.io/crates/runmat-core) instead. Its API is not stable for outside use, and serialized bytecode carries a schema version that changes between releases.
 
-```text
-src/
-  accel/
-  bytecode/
-  call/
-  compiler/
-  indexing/
-  interpreter/
-  object/
-  ops/
-  runtime/
-```
-
-## Ownership
+## Module map
 
 ### `bytecode/`
-- Bytecode contracts and compile entrypoints.
-- Owns `Instr`, `EndExpr`, `Bytecode`, `UserFunction`, `ExecutionContext`, and `compile(...)`.
+- Bytecode contracts and compile entrypoints: `Instr`, `Bytecode`, `FunctionBytecode`, `compile(...)` and the function-registry compilers.
+- Serialized interpreter payloads and their schema versions.
 - Retains the complete analyzed region inventory and maps each stable MIR entry/exit point to an exact empty-stack bytecode PC; missing boundaries fail executable construction.
 
 ### `compiler/`
-- HIR-to-bytecode lowering.
-- `core.rs` holds compiler state and shared emit/error helpers.
+- HIR- and MIR-to-bytecode lowering.
+- `core.rs` holds compiler state, expression and statement lowering, and shared emit/error helpers.
 - `exceptions.rs` derives explicit try-scope regions and normal-exit edges from the MIR control-flow graph.
-- `expressions.rs`, `statements.rs`, `lvalues.rs`, `functions.rs`, `classes.rs`, and `imports.rs` own the main lowering concerns.
-- `end_expr.rs` owns lowering-time `end` expression construction.
+- `parallel.rs` lowers `parfor` and `spmd` regions.
 
 ### `interpreter/`
-- Shared interpreter shell and dispatch.
-- `runner.rs` owns the interpreter entrypoints and main loop.
-- `engine.rs` owns loop setup and execution prelude helpers.
-- `dispatch/` owns grouped opcode routing.
+- Interpreter entrypoints, the main loop (`runner`), and loop setup (`engine.rs`).
+- `dispatch/` routes opcode groups: arithmetic, arrays, calls, control flow, exceptions, futures, indexing, objects and parallel regions.
 - `debug.rs` owns interpreter debug tracing helpers.
 
 ### `runtime/`
 - VM adapters for runtime state outside the main interpreter loop.
 - `call_stack.rs` adapts Runtime-owned call-stack limits and attaches bytecode source frames to errors.
-- `workspace.rs` owns workspace snapshot/import/export plumbing.
-- `globals.rs` synchronizes bytecode slots with Runtime-owned named global/persistent storage.
-- `gc.rs` owns interpreter GC root registration.
+- `workspace.rs` and `workspace_service.rs` own workspace snapshot, import and export.
+- `globals.rs` synchronizes bytecode slots with Runtime-owned global and persistent storage.
+- `gc.rs` registers interpreter GC roots.
 
 ### `ops/`
-- Concrete opcode-family semantics.
-- Arithmetic, comparison, arrays, stack, cells, and control-flow execution helpers live here.
+- Opcode-family semantics: arithmetic, comparison, arrays, stack and control flow.
 - Try/catch handlers carry an explicit compiler-assigned scope. Normal control-flow edges leave only the scopes whose protected MIR regions they exit, while exceptional edges consume the innermost handler and preserve enclosing handlers.
 
 ### `call/`
-- Bytecode call decoding and interpreter-frame preparation.
-- Stack argument specifications are materialized here, while comma-list expansion, callable descriptors, object brace dispatch, function-entry preparation, argument validation/defaults, and output contracts are delegated to Runtime so VM, native, and browser executors share one language implementation.
-
-### `indexing/`
-- Bytecode indexing adapters and VM-specific stack/slot coordination.
-- Selector normalization, `end` evaluation, reads, writes, and object/cell dispatch consume the corresponding Runtime-owned semantics.
+- Bytecode call decoding and interpreter-frame preparation for builtins, closures and `feval`.
+- Comma-list expansion, callable descriptors, object brace dispatch, function-entry preparation, argument validation and defaults, and output contracts are delegated to Runtime, so the VM, native and browser executors share one language implementation.
 
 ### `object/`
-- Object/class member semantics.
-- Member reads/writes, static dispatch, method loading, and runtime class registration.
+- Runtime class registration from compiled class declarations.
 
 ### `accel/`
-- Acceleration-specific compile/runtime support.
+- Acceleration support for compile and run time.
 - `graph.rs` and `stack_layout.rs` hold fusion graph metadata.
-- `idioms/` owns deterministic math-idiom detection/lowering and runtime execution hooks.
-- `fusion.rs` owns fusion execution helpers.
-- `residency.rs` owns GPU residency policy helpers.
-- `auto_promote.rs` owns accel-aware argument/value promotion.
+- `fusion.rs` and `fusion/` run fused GPU regions and write their results back.
+- `auto_promote.rs` promotes the operands of elementwise, matrix-multiply and transpose operations to the GPU provider.
+- `residency_tests.rs` checks that GPU values held in containers and closures are released with their owners.
+
+## Part of RunMat
+
+RunMat compiles and runs MATLAB-syntax code on CPUs and GPUs.
+
+- Product: https://runmat.com
+- Docs: https://runmat.com/docs/runtime/vm
+- Repository: https://github.com/runmat-org/runmat
+
+## License
+
+RunMat is source-available under the Business Source License 1.1 with the RunMat Free Use grant. Each version converts to the Apache License 2.0 three years after it is first published. See https://runmat.com/license.

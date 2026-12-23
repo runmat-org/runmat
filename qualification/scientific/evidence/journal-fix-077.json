@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "scope": "Checks of the runmat-filesystem publication-journal fix conserved into the 0.7.7 scientific receipts",
+  "source_revision": "de1af99d0289b22e325420886121e0be5a840380",
+  "checks": [
+    "runmat-filesystem tests (library and integration tests), release toolchain from rust-toolchain.toml on Linux x86_64",
+    "clippy for runmat-filesystem, all targets, no dependencies, warnings denied",
+    "rustfmt check of the changed files"
+  ],
+  "results": {
+    "lib": {
+      "passed": 231,
+      "failed": 0,
+      "ignored": 2
+    },
+    "cache_backed_cloud_publication": {
+      "passed": 5,
+      "failed": 0
+    },
+    "rename_replace": {
+      "passed": 2,
+      "failed": 0
+    },
+    "workspace_publication": {
+      "passed": 6,
+      "failed": 0
+    },
+    "workspace_transaction": {
+      "passed": 7,
+      "failed": 0
+    },
+    "clippy": "clean",
+    "rustfmt": "clean"
+  },
+  "regression_tests": [
+    "a_local_run_of_a_cloud_project_publishes_into_a_store_scoped_at_the_journal_parent",
+    "a_scope_holding_the_mount_journal_never_captures_or_publishes_it"
+  ],
+  "regression_tests_fail_on": "8a9b0bd793 with the error 'workspace publication journal is reserved'",
+  "unchanged_behavior": "Writes, removals and renames keep the previous journal check; only operations the previous code refused change."
+}

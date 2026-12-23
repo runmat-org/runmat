@@ -1,9 +1,15 @@
 [package]
 name = "runmat-geometry-wasm-host"
-description = "Typed exact-geometry host boundary for RunMat WebAssembly execution"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 license-file = "../../../LICENSE.md"
+description = "OCCT geometry host for CompileCAD in WebAssembly: exact CAD import, study meshing and the CAD runtime"
+readme = "README.md"
+homepage = "https://compilecad.com"
+repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-geometry-wasm-host"
+keywords = ["cad", "occt", "wasm", "emscripten", "geometry"]
+categories = ["wasm", "science", "graphics"]
 [lib]
 crate-type = ["rlib"]
 [[bin]]
@@ -13,10 +19,10 @@ path = "src/main.rs"
 # occt-kernel: the K1 kernel programs, so runmat-cad regenerates parts on OCCT in this host.
 runmat-geometry-io = { workspace = true, features = ["occt-native", "occt-kernel"] }
 # The CAD design runtime (.part, .assembly, .drawing compile and edit), run on OcctKernel.
-runmat-cad-wasm = { path = "../../runmat-cad/wasm", version = "=0.7.4", default-features = false }
+runmat-cad-wasm = { path = "../../runmat-cad/wasm", version = "=0.7.8", default-features = false }
 # Export: STL, 3MF, glTF and a face as DXF, from this host's exact tessellation (no default
 # features: no RunMat runtime).
-runmat-design-tools = { path = "../../runmat-design-tools", version = "=0.7.4", default-features = false }
+runmat-design-tools = { path = "../../runmat-design-tools", version = "=0.7.8", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 base64 = "0.22"
@@ -30,4 +36,4 @@ runmat-meshing-execution = { workspace = true }
 
 [dev-dependencies]
 runmat-geometry-core = { workspace = true }
-runmat-cad = { path = "../../runmat-cad", version = "=0.7.4" }
+runmat-cad = { path = "../../runmat-cad", version = "=0.7.8" }

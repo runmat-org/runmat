@@ -233,6 +233,8 @@ function enforceTransientSequenceQuarantine() {
   ]);
   for (const source of rustSources("crates")) {
     if (source.path === adapterPath) continue;
+    // A test module moved into its own file (`#[cfg(test)] mod tests;`) holds no production code.
+    if (/(^|\/)tests(\.rs$|\/)/.test(source.path)) continue;
     const body = productionRust(source.text);
     const code = maskRustTriviaAndLiterals(body);
     if (!code.includes("project_legacy_builtin_value_abi")) continue;

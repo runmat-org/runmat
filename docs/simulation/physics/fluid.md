@@ -42,9 +42,17 @@ acts on current velocity and pressure fluctuations;
 the pressure reference is retained separately, avoiding an absolute-pressure round trip. Acceptance
 checks momentum, continuity, constitutive flux and local/global physical balance.
 
+Continuity is checked cell by cell. Each cell's net face flux $|\sum_f q_f|$ is divided by
+$\max\left(\sum_f |q_f|,\ Q_{in} V_c / V\right)$, where $Q_{in}$ is the volume flux entering
+through the domain boundary, $V_c$ the cell volume and $V$ the domain volume. The largest ratio
+over all cells must meet the physical tolerance. A cell that carries flux is measured against its
+own flux. A near-stagnant cell, such as one in a closed manifold end, is measured against its
+volume share of the inflow: its own flux there is near round-off, and no solve could meet a
+relative tolerance against it. A domain without boundary inflow uses the cell's own flux alone.
+
 Reduced channel/correlation operators still used by coupled paths are separate from this
-canonical route. They do not establish 3D CFD, CHT or FSI qualification. Arbitrary turbulence,
-separation and boundary-layer accuracy require their own independent evidence and supported operators.
+canonical route. They do not establish 3D CFD, CHT or FSI qualification. Turbulent flow uses the
+k–ω SST model described in [How do I model turbulent flow?](#how-do-i-model-turbulent-flow).
 
 ## Which fluid procedures are defined?
 
@@ -139,6 +147,78 @@ excitation startup {
 
 Choosing slip to improve convergence changes wall shear and pressure drop. Choosing symmetry on a
 plane that is not physically symmetric changes the admissible flow.
+
+## How do I model turbulent flow?
+
+Add a `turbulence` block to a steady fluid analysis
+([not yet in the current release](pending:fluid.turbulence.k-omega-sst)):
+
+```fea
+analysis flow {
+    fluid steady {
+        turbulence {
+            model = k_omega_sst
+            inlet_intensity = 0.05
+            inlet_hydraulic_diameter = 10 mm
+        }
+    }
+}
+```
+
+Without the block, flow is laminar. With it, the solver solves the Reynolds-averaged momentum and
+continuity equations with the Menter (2003) k–ω shear-stress transport (SST) model. The molecular
+viscosity $\mu$ in the momentum stress becomes $\mu+\mu_t$, with the eddy viscosity
+
+$$
+\mu_t=\frac{\rho\,a_1 k}{\max(a_1\omega,\ S F_2)},\qquad a_1=0.31,
+$$
+
+where $k$ is the turbulent kinetic energy, $\omega$ the specific dissipation rate, $S$ the strain-rate
+magnitude and $F_2$ the SST blending function. Each outer Newton step solves momentum and continuity
+together, then solves the $k$ and $\omega$ transport equations with the updated velocity. The step is
+converged when momentum and continuity meet the laminar acceptance rule (1e-8 relative) and the $k$
+and $\omega$ residuals meet the same relative rule.
+
+The transport equations are
+
+$$
+\nabla\cdot(\rho\mathbf u k)=\nabla\cdot[(\mu+\sigma_k\mu_t)\nabla k]+\tilde P_k-\beta^*\rho\omega k,
+$$
+
+$$
+\nabla\cdot(\rho\mathbf u\omega)=\nabla\cdot[(\mu+\sigma_\omega\mu_t)\nabla\omega]
++\frac{\gamma\rho}{\mu_t}\tilde P_k-\beta\rho\omega^2
++2(1-F_1)\frac{\rho\sigma_{\omega2}}{\omega}\nabla k\cdot\nabla\omega,
+$$
+
+with production $\tilde P_k=\min(\mu_t S^2,\ 10\beta^*\rho k\omega)$. The constants $\sigma_k$,
+$\sigma_\omega$, $\beta$ and $\gamma$ blend between the inner (k–ω) and outer (k–ε) sets through
+$F_1$, which depends on the distance to the nearest wall. The solver computes that wall distance
+from every no-slip and moving wall before the first step.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `model` | `k_omega_sst` | required |
+| `inlet_intensity` | turbulence intensity $I$ at velocity and mass-flow inlets, a ratio in (0, 1) | 0.05 |
+| `inlet_length_scale` | turbulence length scale $\ell$ at inlets | $0.07\,D_h$ |
+| `inlet_hydraulic_diameter` | sets $\ell=0.07\,D_h$; give this or `inlet_length_scale`, not both | equivalent diameter $\sqrt{4A/\pi}$ of each inlet's area $A$ |
+
+At an inlet with mean normal speed $U$, the solver sets $k=\tfrac32(UI)^2$ and
+$\omega=\sqrt{k}/(C_\mu^{1/4}\ell)$ with $C_\mu=0.09$. Outlets take zero-gradient $k$ and $\omega$; where
+the outlet backflow law admits inflow, the entering $k$ and $\omega$ take the inlet values.
+
+**Wall treatment.** Walls use an automatic treatment, so the first cell can sit anywhere from the
+viscous sublayer to the log layer ($y^+$ from about 1 to 100). The wall $\omega$ blends the
+viscous-sublayer value $6\nu/(\beta_1 y^2)$ and the log-layer value $u_\tau/(\sqrt{\beta^*}\kappa y)$,
+and the wall shear stress follows the same blend between the laminar and log-law forms. $k$ has zero
+normal flux at walls. Each run reports the first-cell $y^+$ range on every wall region.
+
+**Validation.** The model answers to three committed regression cases: fully developed pipe flow at
+Re 5,000 to 50,000 against the Blasius and Petukhov friction factors (within 10 %), the Driver and
+Seegmiller backward-facing step reattachment length $x_r/h=6.26$ (within 10 %), and the laminar
+limit, where the Re 40 pipe with turbulence on matches the laminar result.
+
+Turbulence applies to `fluid steady`. A `turbulence` block in `fluid transient` is rejected.
 
 ## How do I describe transient flow?
 

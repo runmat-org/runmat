@@ -4,7 +4,7 @@ use runmat_geometry_core::PersistentEntityId;
 
 use super::storage::{error, MutableTetrahedron, TopologyMutation, TopologyMutationError};
 
-type ExternalBoundary = BTreeMap<[u32; 3], Option<(u32, usize)>>;
+pub(super) type ExternalBoundary = BTreeMap<[u32; 3], Option<(u32, usize)>>;
 type ReplacementNeighbors = (Vec<[Option<u32>; 4]>, Vec<(u32, usize, u32)>);
 
 pub(super) struct ReplacementPlan {
@@ -123,7 +123,11 @@ impl TopologyMutation {
             })
             .collect::<Vec<_>>();
         let (neighbors, external_neighbors) =
-            replacement_neighbors(self, &oriented, &assigned, &external)?;
+            replacement_neighbors(&oriented, &assigned, &external, |neighbor| {
+                self.tetrahedron(neighbor)
+                    .expect("prepared retained neighbor remains active")
+                    .vertex_indices
+            })?;
         let tetrahedra = oriented
             .into_iter()
             .zip(assigned.iter().copied())
@@ -254,11 +258,13 @@ impl TopologyMutation {
     }
 }
 
-fn replacement_neighbors(
-    topology: &TopologyMutation,
+/// Neighbors of the created cells and the retained-cell updates; `retained` gives the corners of
+/// a retained neighbor across the cavity interface.
+pub(super) fn replacement_neighbors(
     tetrahedra: &[([u32; 4], Option<PersistentEntityId>)],
     assigned: &[u32],
     external: &ExternalBoundary,
+    retained: impl Fn(u32) -> [u32; 4],
 ) -> Result<ReplacementNeighbors, TopologyMutationError> {
     let mut uses = BTreeMap::<[u32; 3], Vec<(usize, usize)>>::new();
     for (created, (vertices, _)) in tetrahedra.iter().enumerate() {
@@ -277,10 +283,7 @@ fn replacement_neighbors(
                     super::interface::require_opposite_sides(
                         tetrahedra[*created].0,
                         *opposite,
-                        topology
-                            .tetrahedron(*neighbor)
-                            .expect("prepared retained neighbor remains active")
-                            .vertex_indices,
+                        retained(*neighbor),
                         *neighbor_opposite,
                     )?;
                     neighbors[*created][*opposite] = Some(*neighbor);
@@ -303,12 +306,12 @@ fn replacement_neighbors(
     Ok((neighbors, external_neighbors))
 }
 
-fn sorted_tetrahedron(mut vertices: [u32; 4]) -> [u32; 4] {
+pub(super) fn sorted_tetrahedron(mut vertices: [u32; 4]) -> [u32; 4] {
     vertices.sort_unstable();
     vertices
 }
 
-fn boundary_faces(
+pub(super) fn boundary_faces(
     tetrahedra: impl Iterator<Item = [u32; 4]>,
 ) -> Result<BTreeSet<[u32; 3]>, TopologyMutationError> {
     let mut counts = BTreeMap::<[u32; 3], usize>::new();

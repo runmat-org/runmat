@@ -1,11 +1,15 @@
 [package]
 name = "runmat-package-cache"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
-description = "Portable transactional package cache policy and state machine for RunMat"
 license-file = "../../LICENSE.md"
-homepage = "https://runmat.com"
+description = "Portable transactional package cache policy for RunMat native and browser hosts"
+readme = "README.md"
+homepage = "https://runmat.com/packages"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-package-cache"
+keywords = ["runmat", "matlab", "package-cache", "transactional", "wasm"]
+categories = ["caching", "development-tools"]
 
 [dependencies]
 base64 = "0.22"

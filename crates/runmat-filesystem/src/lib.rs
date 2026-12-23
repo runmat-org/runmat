@@ -494,6 +494,14 @@ pub trait FsProvider: Send + Sync + 'static {
     /// The asynchronous capture and publication callbacks operate on an
     /// in-process store, with no wire transfer. A remote provider must not
     /// advertise this capability even if it exposes legacy inline methods.
+    ///
+    /// A cloud mount served from a local cache declares it when its capture,
+    /// publication and receipt lookup run against the cache directory and the
+    /// published edits upload afterwards. That is the local-to-cloud route for
+    /// results of a run on this computer: the transaction commits atomically in
+    /// the cache, and the mount's upload queue carries the commit to the project.
+    /// A mount that opens no scoped stream and declares no journal cannot save
+    /// simulation results.
     fn supports_local_async_workspace(&self) -> bool {
         false
     }

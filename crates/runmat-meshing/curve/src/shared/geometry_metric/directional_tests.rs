@@ -98,6 +98,7 @@ fn cylindrical_curvature_refines_the_cross_section_without_refining_the_extrusio
         };
         let evaluator = PortableExactEvaluator::new(&registry, &topology, model).unwrap();
         let request = MetricFieldRequest {
+            wall_layers: Vec::new(),
             entity_supports: Vec::new(),
             located_sources: Vec::new(),
             combination: runmat_meshing_core::MetricCombinationRule::MostRestrictiveIntersection,
@@ -171,6 +172,7 @@ fn quality_targets(
             maximum_radius_edge_ratio: 10.0,
             minimum_scaled_jacobian: 0.001,
             maximum_metric_edge_length: 1.0,
+            maximum_non_orthogonality_degrees: None,
         },
     }
 }

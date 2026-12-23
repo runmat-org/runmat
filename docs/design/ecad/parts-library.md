@@ -56,11 +56,43 @@ part "BUCK-60V-3A" = {
 | `symbol` | optional: the name of a `symbol` declaration the part draws with; without it the symbol is generated from the pins |
 | `body` | optional: the part's 3D body, a STEP file or an MCAD `.part`, over its footprint's own |
 | `params` | parameters for selection and checks |
-| `pins` | each pin's name, pad and electrical type (`passive`, `power_in`, `power_out`, `input`, `output`, `bidirectional`, `no_connect`, …); pins sharing a name become one pin on several pads |
+| `pins` | each pin's name, pad (`pad`) or pad list (`pads`), and electrical type (`passive`, `power_in`, `power_out`, `input`, `output`, `bidirectional`, `no_connect`, …); pins sharing a name become one pin on several pads |
 | `nc` | pads the part leaves without a pin on purpose, such as `nc = ["7", "8"]` |
 | `spice` | the SPICE model: `model` (a subcircuit or model name), `library`, and `nodes` in model-pin order |
 
 A declared part replaces a built-in part of the same MPN. A part with a `spice` model simulates with no `model` statement in the simulation section; a section's own `model` wins, so one section can run a switching model and another an averaged one of the same part.
+
+### Several pads on one net
+
+When pads 3, 8 and 9 are all VSS, give them one pin name. In the sheet, connecting `U1.VSS` to `GND` puts all three pads on that net. The electrical rules checker (ERC) counts one pin.
+
+```circuit fragment
+part "SENSOR" = {
+    package = "SOIC10"
+    pins = [
+        { name = VSS, pad = "3", type = power_in },
+        { name = SDI_ADDR, pad = "4", type = input },
+        { name = VSS, pad = "8", type = power_in },
+        { name = VSS, pad = "9", type = power_in },
+    ]
+    nc = ["1", "2", "5", "6", "7", "10"]
+}
+```
+
+```circuit fragment
+component U1 : "SENSOR"
+net GND = { global = true, power_flag = true }
+connect [net.GND, U1.VSS]
+```
+
+Repeated entries must have the same electrical type and distinct pads. You can also write the three VSS entries as one record, `{ name = VSS, pads = ["3", "8", "9"], type = power_in }`. Use separate names for pins that need independent connections.
+
+### A pin with two functions
+
+Suppose pad 4 receives SPI data in SPI mode and sets an address bit in I2C mode. A `.circuit` pin has one name and electrical type, with no mode selector. The example uses `SDI_ADDR` because both functions share one input. Choose one connection for the board's mode.
+
+- In SPI mode, connect the input to the controller's data line with `connect [net.MOSI, U1.SDI_ADDR]`.
+- In I2C mode, if the datasheet allows a direct low strap, use `connect [net.GND, U1.SDI_ADDR]` to set the address bit to zero.
 
 ## Footprints
 

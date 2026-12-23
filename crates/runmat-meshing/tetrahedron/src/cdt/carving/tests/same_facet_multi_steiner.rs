@@ -96,6 +96,7 @@ fn same_facet_atomic_refill_reaches_validated_carved_volume() {
     .unwrap();
 
     let metric = MetricFieldRequest {
+        wall_layers: Vec::new(),
         entity_supports: Vec::new(),
         located_sources: Vec::new(),
         combination: MetricCombinationRule::MostRestrictiveIntersection,

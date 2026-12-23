@@ -45,8 +45,8 @@ fn closed_local_port_url() -> String {
 #[test]
 #[cfg(feature = "occt-native")]
 fn signed_out_local_fea_runs_offline_with_no_server_reachable() {
-    // Local simulation needs no sign-in, organization or RunMat Server
-    // (nallana, 2026-12-11). The server URL points at a closed port, so a
+    // Local simulation needs no sign-in, organization or RunMat Server.
+    // The server URL points at a closed port, so a
     // lease or admission request would fail the run.
     let project = tempfile::tempdir().unwrap();
     let server = closed_local_port_url();

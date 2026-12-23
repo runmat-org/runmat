@@ -23,6 +23,9 @@ pub(super) struct TetrahedronEvaluationContext {
     pub(super) protected_facet_count: u8,
     /// Edges on protected facets (see `protected_edge_mask`), excluded from the size criterion.
     pub(super) protected_edges: u8,
+    /// Faces that are protected facets (see `protected_face_mask`); a dihedral angle between
+    /// two of them is fixed by the surface and excluded from the dihedral floor.
+    pub(super) protected_faces: u8,
     /// Size metrics at the corners, in vertex order (see `node_size`).
     pub(super) corner_metrics: [runmat_meshing_size::metric::MetricTensor3; 4],
 }
@@ -57,6 +60,7 @@ pub(super) fn evaluate_tetrahedron_nodes(
         boundary_node_count,
         protected_facet_count,
         protected_edges,
+        protected_faces,
         corner_metrics,
     } = context;
     let points = nodes.map(|node| node.coordinates_m.canonical_value());
@@ -84,6 +88,7 @@ pub(super) fn evaluate_tetrahedron_nodes(
         ),
         geometry.metric_radius_edge_ratio,
         geometry.metric_scaled_jacobian,
+        super::euclidean_minimum_dihedral_degrees(points, protected_faces),
         boundary_node_count,
         options,
     );
@@ -112,10 +117,13 @@ pub(super) fn evaluate_tetrahedron_nodes(
 /// Size, radius-edge and shape violations of one tetrahedron. `refinement_metric_edge_length` is
 /// the longest metric edge the volume stage can split: edges of protected facets belong to the
 /// published surface mesh and are excluded, as the surface stage owns their length.
+/// `minimum_dihedral_degrees` is the cell's smallest Euclidean dihedral angle over the edges
+/// not fixed by the surface (see `euclidean_minimum_dihedral_degrees`).
 pub(in crate::cdt) fn violation_ratios(
     refinement_metric_edge_length: f64,
     metric_radius_edge_ratio: f64,
     metric_scaled_jacobian: f64,
+    minimum_dihedral_degrees: f64,
     boundary_node_count: u8,
     options: DelaunayVolumeQualityOptions,
 ) -> (f64, f64) {
@@ -141,7 +149,12 @@ pub(in crate::cdt) fn violation_ratios(
         0.0
     };
     let refinement_violation_ratio = size_violation_ratio.max(interior_radius_violation);
-    let optimization_violation_ratio = jacobian_violation_ratio;
+    let dihedral_violation_ratio = if options.minimum_dihedral_degrees > 0.0 {
+        saturated_ratio(options.minimum_dihedral_degrees, minimum_dihedral_degrees)
+    } else {
+        0.0
+    };
+    let optimization_violation_ratio = jacobian_violation_ratio.max(dihedral_violation_ratio);
 
     (refinement_violation_ratio, optimization_violation_ratio)
 }

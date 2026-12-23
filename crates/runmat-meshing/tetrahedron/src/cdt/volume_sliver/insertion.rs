@@ -54,10 +54,7 @@ pub(super) mod visibility;
 pub(super) mod working;
 #[cfg(test)]
 use geometry::split_complete_edge_star;
-use geometry::{
-    edge_star_boundary_faces, kernel_probe_identity, pattern_search_edge_star,
-    point_is_in_edge_star_kernel, smooth_edge_star_point, PreparedEdgeStar,
-};
+use geometry::{edge_star_boundary_faces, kernel_probe_identity, EdgeStarKernel, PreparedEdgeStar};
 #[cfg(test)]
 pub(super) use search::insertion_candidates;
 use visibility::smooth_visibility_cavity_point;

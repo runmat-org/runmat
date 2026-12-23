@@ -32,9 +32,11 @@ pub mod problem {
     pub mod signal;
     pub mod structure;
     pub mod target;
+    pub mod turbulence;
 }
 mod execution_policy;
 pub mod field;
+mod model_domains;
 pub mod study;
 pub mod validate;
 mod validate_accuracy;
@@ -89,6 +91,7 @@ pub use field::{
     AnalysisField, AnalysisFieldLayout, AnalysisFieldValues, DeviceFieldRef, FieldOrdinal,
     FieldStatistic,
 };
+pub use model_domains::{missing_model_domain_detail, required_model_domain, ModelDomainBlock};
 pub use problem::acoustic_impedance::AcousticImpedanceLaw;
 pub use problem::authored_constraints::{
     authored_motion_acceleration_is_compatible, materialized_motion_acceleration_is_compatible,
@@ -235,6 +238,10 @@ pub use problem::structure::{
 pub use problem::target::{
     EntityDimension, ExpectedTopology, RegionTarget, ResolvedTopologyTarget, TargetCardinality,
 };
+pub use problem::turbulence::{
+    FluidTurbulence, InletLengthScale, TurbulenceModel, DEFAULT_INLET_INTENSITY,
+    LENGTH_SCALE_PER_HYDRAULIC_DIAMETER,
+};
 pub use study::accuracy::{
     AccuracyCriterion, AccuracyLimitAction, AccuracyPlan, AccuracyPlanId, AccuracyResourceCeiling,
     AccuracyTarget, AccuracyTolerance, AlgebraicAccuracyMeasure, ErrorContributionKind,
@@ -254,12 +261,12 @@ pub use study::output::{
     SOURCE_QUANTITIES,
 };
 pub use study::sequence::{
-    ActivationLifecycle, AnalysisSequence, ExcitationCaseSelection, IndependentDomain,
-    InitialStateConflictPolicy, ModalStaticCorrection, ProcedureSettings, ProcedureStep,
-    ProcedureStepId, ReferenceStatePolicy, RestartPolicy, SequenceBranch, SequenceBranchId,
-    SequenceDependency, SequenceDependencyReason, StateCompleteness, StateId, StateInput,
-    StateKind, StateOutput, StatePersistence, StateSource, StateTransition, StateTransitionMethod,
-    StateUse, StepObjectActivation, StepObjectRef, StructuralKinematics,
+    ActivationLifecycle, AnalysisSequence, ExcitationCaseSelection, FluidSettings,
+    IndependentDomain, InitialStateConflictPolicy, ModalStaticCorrection, ProcedureSettings,
+    ProcedureStep, ProcedureStepId, ReferenceStatePolicy, RestartPolicy, SequenceBranch,
+    SequenceBranchId, SequenceDependency, SequenceDependencyReason, StateCompleteness, StateId,
+    StateInput, StateKind, StateOutput, StatePersistence, StateSource, StateTransition,
+    StateTransitionMethod, StateUse, StepObjectActivation, StepObjectRef, StructuralKinematics,
     StructuralModalBasisSettings, StructuralModalFrequencySettings, StructuralNonlinearSettings,
     StructuralRandomResponseSettings, TopologyTransitionPolicy, TransitionId,
     ValidatedAnalysisSequence,

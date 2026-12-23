@@ -257,6 +257,20 @@ impl NativeAccess {
         action()
     }
     fn path(&self, relative: &Path, writing: bool) -> io::Result<std::path::PathBuf> {
+        let path = self.path_for(relative, writing)?;
+        if writing {
+            crate::workspace_native::protected(&self.root, &path)?;
+        }
+        Ok(path)
+    }
+    /// A directory to create: a journal ancestor already exists and creating
+    /// it leaves the journal intact, so only the journal's contents are refused.
+    fn creatable_directory(&self, relative: &Path) -> io::Result<std::path::PathBuf> {
+        let path = self.path_for(relative, true)?;
+        crate::workspace_native::protected_contents(&self.root, &path)?;
+        Ok(path)
+    }
+    fn path_for(&self, relative: &Path, writing: bool) -> io::Result<std::path::PathBuf> {
         use std::path::Component;
         if relative
             .components()
@@ -281,9 +295,6 @@ impl NativeAccess {
         }
         let path = self.root.join(relative);
         crate::workspace_native::ensure_no_symlink(&self.root, &path)?;
-        if writing {
-            crate::workspace_native::protected(&self.root, &path)?;
-        }
         Ok(path)
     }
 }
@@ -377,7 +388,9 @@ impl WorkspaceAccess for NativeAccess {
                 self.path(path, false).map(|_| ())
             });
         }
-        self.access(true, || std::fs::create_dir_all(self.path(path, true)?))
+        self.access(true, || {
+            std::fs::create_dir_all(self.creatable_directory(path)?)
+        })
     }
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         self.access(true, || std::fs::remove_file(self.path(path, true)?))

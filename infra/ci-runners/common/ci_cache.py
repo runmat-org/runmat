@@ -256,6 +256,21 @@ def git_blobs(checkout):
     return blobs
 
 
+def slot_lane(cfg, slot, lane, checkouts):
+    """Key the lane by slot when a checkout's absolute path differs per slot.
+
+    Test binaries embed env!("CARGO_MANIFEST_DIR"), and Cargo does not rebuild
+    them when only the checkout's absolute path changes. Linux slots bind their
+    checkout at the same path (/ci/w), so they share one lane. Windows slots check
+    out under <work>/<slot>/w; a lane shared there gives tests another slot's
+    paths, so each slot keeps its own lane.
+    """
+    root = cfg["work"] / slot
+    if slot and any(path == root or root in path.parents for path in checkouts.values()):
+        return valid_lane(f"{lane}.{slot}")
+    return lane
+
+
 def acquire(cfg, slot, lane, checkouts):
     """Give this job the lane's warm target, or a cold one when another job holds it.
 
@@ -511,7 +526,7 @@ def main(argv):
     elif command == "slot-start":
         slot_start(cfg, argv[1])
     elif command in ("acquire", "commit"):
-        lane = argv[1]
+        lane = valid_lane(argv[1])
         checkouts = {}
         links = []  # --link=PATH links PATH to the lane target; --link=PATH@SUB to a subdirectory of it
         for item in argv[2:]:
@@ -521,6 +536,7 @@ def main(argv):
                 continue
             name, _, path = item.partition("=")
             checkouts[name] = Path(path or name).resolve()
+        lane = slot_lane(cfg, slot, lane, checkouts)
         if command == "acquire":
             target, state = acquire(cfg, slot, lane, checkouts)
             for link, sub in links:

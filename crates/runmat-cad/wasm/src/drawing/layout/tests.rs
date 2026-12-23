@@ -550,6 +550,82 @@ fn an_angular_dimension_draws_as_an_arc_between_its_faces_lines() {
         && matches!(&q.shape, Shape::Text { text, .. } if text.contains('°'))));
 }
 
+/// The centre and radius of an arc polyline, fitted through its first, middle and last points.
+fn arc_circle(arc: &[f64]) -> ([f64; 2], f64) {
+    let pt = |i: usize| [arc[2 * i], arc[2 * i + 1]];
+    let n = arc.len() / 2;
+    let (a, b, c) = (pt(0), pt(n / 2), pt(n - 1));
+    let d = 2.0 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+    let sq = |p: [f64; 2]| p[0] * p[0] + p[1] * p[1];
+    let ctr = [
+        (sq(a) * (b[1] - c[1]) + sq(b) * (c[1] - a[1]) + sq(c) * (a[1] - b[1])) / d,
+        (sq(a) * (c[0] - b[0]) + sq(b) * (a[0] - c[0]) + sq(c) * (b[0] - a[0])) / d,
+    ];
+    (
+        ctr,
+        ((a[0] - ctr[0]).powi(2) + (a[1] - ctr[1]).powi(2)).sqrt(),
+    )
+}
+
+fn angle_arc(p: &[Prim]) -> Option<Vec<f64>> {
+    p.iter()
+        .filter(|q| q.id == "annotation:angle" && q.style == "dimink")
+        .find_map(|q| match &q.shape {
+            Shape::Polyline { points, .. } if points.len() >= 10 => Some(points.clone()),
+            _ => None,
+        })
+}
+
+/// A placed angular dimension still draws its arc about the faces' corner, through the place,
+/// rather than a leader from the place to a face.
+#[test]
+fn a_placed_angular_dimension_draws_its_arc_through_the_place() {
+    let auto = angle_arc(&prims(&sheet(&compiled(), "s1"))).expect("an arc");
+    let (ctr, r) = arc_circle(&auto);
+    let n = auto.len() / 2;
+    let mid = [auto[2 * (n / 2)], auto[2 * (n / 2) + 1]];
+    let out = [(mid[0] - ctr[0]) / r, (mid[1] - ctr[1]) / r];
+    let at = [ctr[0] + out[0] * (r + 12.0), ctr[1] + out[1] * (r + 12.0)];
+    let placed = DRAWING.replace(
+        "feature.body.face.end],\n        view = front,\n    )",
+        &format!(
+            "feature.body.face.end],\n        view = front,\n        at = [{:.3}, {:.3}] mm,\n    )",
+            at[0], at[1]
+        ),
+    );
+    assert_ne!(placed, DRAWING);
+    let files: Files = [
+        ("/p/bracket.part".to_owned(), PART.to_owned()),
+        ("/p/bracket.drawing".to_owned(), placed.clone()),
+    ]
+    .into();
+    let files = crate::test_materials::with(files);
+    let compiled: Value = serde_json::from_str(&crate::drawing::compile_json(
+        "/p/bracket.drawing",
+        &placed,
+        &files,
+    ))
+    .unwrap();
+    let p = prims(&sheet(&compiled, "s1"));
+    let arc = angle_arc(&p).expect("a placed angular dimension draws an arc");
+    let (c2, r2) = arc_circle(&arc);
+    assert!(
+        (c2[0] - ctr[0]).abs() < 1e-3 && (c2[1] - ctr[1]).abs() < 1e-3,
+        "centre {c2:?} vs {ctr:?}"
+    );
+    assert!(
+        (r2 - (r + 12.0)).abs() < 1e-2,
+        "radius {r2} vs {}",
+        r + 12.0
+    );
+    assert_eq!(
+        p.iter()
+            .filter(|q| q.id == "annotation:angle" && q.style == "arrow")
+            .count(),
+        2
+    );
+}
+
 #[test]
 fn a_custom_sheet_lays_out_at_its_own_width_and_height() {
     for (size, want) in [
@@ -672,4 +748,60 @@ fn a_full_size_view_reads_full_size_in_inches_and_feet_and_inches() {
     assert_eq!(scale_lines("ft_in"), (true, false, false));
     assert_eq!(scale_lines("inch"), (true, false, false));
     assert_eq!(scale_lines("mm"), (false, false, true));
+}
+
+/// A basic dimension draws its value in a box; the same dimension without the flag has none.
+#[test]
+fn a_basic_dimension_draws_its_value_in_a_box() {
+    let boxes = |p: &[Prim]| -> Vec<(Vec<f64>, super::solver::BoxR)> {
+        let figure = p
+            .iter()
+            .filter(|q| q.id == "annotation:dim" && q.style == "dimtext")
+            .find_map(text_box)
+            .expect("the dimension's figure");
+        p.iter()
+            .filter(|q| q.id == "annotation:dim" && q.style == "dimink")
+            .filter_map(|q| match &q.shape {
+                Shape::Polyline { points, .. } if points.len() == 10 => Some(points.clone()),
+                _ => None,
+            })
+            .filter(|pts| {
+                let xs: Vec<f64> = pts.iter().step_by(2).copied().collect();
+                let ys: Vec<f64> = pts.iter().skip(1).step_by(2).copied().collect();
+                let (x0, x1) = (
+                    xs.iter().cloned().fold(f64::MAX, f64::min),
+                    xs.iter().cloned().fold(f64::MIN, f64::max),
+                );
+                let (y0, y1) = (
+                    ys.iter().cloned().fold(f64::MAX, f64::min),
+                    ys.iter().cloned().fold(f64::MIN, f64::max),
+                );
+                x0 < figure.x0 && x1 > figure.x1 && y0 < figure.y0 && y1 > figure.y1
+            })
+            .map(|pts| (pts, figure))
+            .collect()
+    };
+    assert!(boxes(&prims(&sheet(&compiled(), "s1"))).is_empty());
+    let basic = DRAWING.replace(
+        "annotation dim = dimension(\n        style = linear,",
+        "annotation dim = dimension(\n        style = linear,\n        basic = true,",
+    );
+    assert_ne!(basic, DRAWING);
+    let files: Files = [
+        ("/p/bracket.part".to_owned(), PART.to_owned()),
+        ("/p/bracket.drawing".to_owned(), basic.clone()),
+    ]
+    .into();
+    let files = crate::test_materials::with(files);
+    let out: Value = serde_json::from_str(&crate::drawing::compile_json(
+        "/p/bracket.drawing",
+        &basic,
+        &files,
+    ))
+    .unwrap();
+    assert_eq!(
+        boxes(&prims(&sheet(&out, "s1"))).len(),
+        1,
+        "one box round the figure"
+    );
 }

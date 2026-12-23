@@ -530,6 +530,7 @@ fn dim(refs: Vec<Reference>) -> AnnotationKind {
         pmi: None,
         group: None,
         reference: false,
+        basic: false,
         condition: Default::default(),
         occurrences: Vec::new(),
     }

@@ -1,18 +1,22 @@
 [package]
 name = "runmat-cpu-execution"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 license-file = "../../LICENSE.md"
-description = "Bounded reusable shared-memory CPU execution for RunMat"
+description = "Bounded reusable shared-memory CPU thread pools and machine memory measurement for RunMat"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/parallel"
+repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-cpu-execution"
+keywords = ["runmat", "rayon", "thread-pool", "parallel", "memory"]
+categories = ["concurrency"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.11"
+sysinfo = { version = "0.30", default-features = false }
 
 [target.'cfg(all(not(target_arch = "wasm32"), target_os = "macos"))'.dependencies]
 libc = "0.2"
-
-[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))'.dependencies]
-sysinfo = { version = "0.30", default-features = false }
 
 [build-dependencies]
 runmat-build-identity = { workspace = true }

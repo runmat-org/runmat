@@ -1,12 +1,16 @@
 [package]
 name = "runmat-native-codegen"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Verified generic Native IR and deterministic native compilation products for RunMat"
-homepage = "https://runmat.com"
+description = "Verified Native IR and Cranelift object generation for the RunMat JIT and AOT compilers"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/compile"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-native-codegen"
+keywords = ["runmat", "matlab", "cranelift", "codegen", "compiler"]
+categories = ["compilers"]
 
 [features]
 default = ["compiler"]

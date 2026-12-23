@@ -12,7 +12,7 @@ Evidence kind: AccuracyAcceptance. Criterion: The supported surface comprises Te
 
 ## excluded_family_admission
 
-Evidence kind: AccuracyAcceptance. Criterion: Turbulence (RANS, LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Advertising any of them re...
+Evidence kind: AccuracyAcceptance. Criterion: Large-eddy and detached-eddy turbulence (LES, DES), perfectly matched layers, boundary elements, acoustic mean flow, antennas, waveguide ports, motors, piezoelectricity, fracture, fatigue, hexahedral, wedge and pyramid elements, view-factor radiation and arbitrary material models are outside the supported surface. They are rejected with typed diagnostics and the site makes no claim about them. Adv...
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|

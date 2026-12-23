@@ -152,6 +152,14 @@ fn evaluate(
                 ),
                 retained.metric_radius_edge_ratio,
                 retained.metric_scaled_jacobian,
+                super::euclidean_minimum_dihedral_degrees(
+                    cell.vertex_indices.map(|vertex| {
+                        topology.nodes[vertex as usize]
+                            .coordinates_m
+                            .canonical_value()
+                    }),
+                    super::protected_face_mask(identities, &protected_facets),
+                ),
                 retained.boundary_node_count,
                 options,
             );
@@ -171,6 +179,7 @@ fn evaluate(
                     .count() as u8,
                 protected_facet_count: protected_facet_count(identities, &protected_facets),
                 protected_edges: protected_edge_mask(identities, &protected_facets),
+                protected_faces: super::protected_face_mask(identities, &protected_facets),
                 incident_metric_entity_ids: context.parts().1.to_vec(),
                 metric: metric.clone(),
             },

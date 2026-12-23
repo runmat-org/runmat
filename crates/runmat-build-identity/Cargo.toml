@@ -1,9 +1,15 @@
 [package]
 name = "runmat-build-identity"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 license-file = "../../LICENSE.md"
-description = "Build-time configuration identity for dependency-aware artifact reuse"
+description = "Build-script helper that digests a crate's compiler, target, profile and features into a configuration identity"
+readme = "README.md"
+homepage = "https://runmat.com"
+repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-build-identity"
+keywords = ["build", "build-script", "cargo", "runmat"]
+categories = ["development-tools::build-utils"]
 
 [dependencies]
 sha2 = { workspace = true }

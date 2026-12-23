@@ -7,6 +7,8 @@
 //!   minimum degree on leaves). Asymptotically optimal fill for 3D meshes, and the separator tree
 //!   exposes parallelism to the supernodal factorization.
 //! - [`Ordering::Auto`]: nested dissection above [`ND_THRESHOLD`] vertices, AMD below.
+//! - [`Ordering::ReverseCuthillMcKee`]: bandwidth reduction, the order for incomplete
+//!   factorizations rather than for fill-reducing direct ones.
 //!
 //! Both work on the compressed quotient graph when rows share identical patterns (vector degrees of
 //! freedom at a node), which shrinks the ordering problem by the block size and keeps block rows
@@ -14,9 +16,11 @@
 
 mod graph;
 mod nd;
+mod rcm;
 
 pub use graph::Graph;
 pub(crate) use nd::edge_bisection;
+pub use rcm::reverse_cuthill_mckee;
 
 use crate::csr::CsrRef;
 use crate::error::{SolverError, SolverResult};
@@ -31,6 +35,8 @@ pub enum Ordering {
     Auto,
     Amd,
     NestedDissection,
+    /// Bandwidth-reducing reverse Cuthill–McKee ([`reverse_cuthill_mckee`]).
+    ReverseCuthillMcKee,
     /// Keep the given order.
     Identity,
     /// `perm[new] = old`.
@@ -88,6 +94,9 @@ pub fn order<T: Scalar>(matrix: CsrRef<'_, T>, ordering: &Ordering) -> SolverRes
             }
             Permutation::from_perm(perm.clone())
         }
+        Ordering::ReverseCuthillMcKee => {
+            Permutation::from_perm(reverse_cuthill_mckee(&Graph::from_matrix(matrix)))
+        }
         Ordering::Amd | Ordering::NestedDissection | Ordering::Auto => {
             let graph = Graph::from_matrix(matrix);
             order_graph(&graph, ordering)
@@ -98,6 +107,9 @@ pub fn order<T: Scalar>(matrix: CsrRef<'_, T>, ordering: &Ordering) -> SolverRes
 /// Orders an adjacency graph (vertices may carry weights from supervariable compression).
 pub fn order_graph(graph: &Graph, ordering: &Ordering) -> SolverResult<Permutation> {
     let n = graph.vertex_count();
+    if *ordering == Ordering::ReverseCuthillMcKee {
+        return Permutation::from_perm(reverse_cuthill_mckee(graph));
+    }
     // Compress identical rows (supervariables) first.
     let (quotient, members) = graph.compress_supervariables();
     let use_nd = match ordering {

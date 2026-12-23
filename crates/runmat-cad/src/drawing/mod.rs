@@ -524,6 +524,11 @@ pub enum AnnotationKind {
         /// Reference (driven) dimension, shown in parentheses.
         #[serde(default)]
         reference: bool,
+        /// A basic (theoretically exact) dimension, its value drawn in a box (ASME Y14.5,
+        /// ISO 1101's theoretically exact dimension): the size a GD&T tolerance zone is
+        /// located by, with no tolerance of its own.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        basic: bool,
         /// Where a linear dimension meets a cylindrical reference: its axis (the default), or
         /// the near or far side of its outline, as an overall length over two bosses measures.
         #[serde(default, skip_serializing_if = "ArcCondition::is_center")]

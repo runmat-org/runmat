@@ -1,12 +1,16 @@
 [package]
 name = "runmat-design-commands"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "RunMat design command descriptors: the one schema for CAD and PCB commands, rows, item schemas and the Desktop's design-commands.json"
-homepage = "https://runmat.com"
+description = "Command descriptor schema for CompileCAD's CAD and circuit board editors, written to design-commands.json"
+readme = "README.md"
+homepage = "https://compilecad.com"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-design-commands"
+keywords = ["cad", "pcb", "commands", "schema", "editor"]
+categories = ["science", "data-structures"]
 
 # Schema only: owned by neither the CAD nor the circuit crate, which both depend on it. The unit
 # authority (runmat-types::physical) gives each quantity's dimension.

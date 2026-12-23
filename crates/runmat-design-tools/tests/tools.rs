@@ -869,6 +869,61 @@ fn an_assembly_reports_interference_by_name_and_mass_from_its_materials() {
     assert!(all["sections"].get("interference").is_none(), "{all:#}");
 }
 
+/// A density override weighs every part in sub-assemblies at any depth, with parts and
+/// sub-assemblies in sibling folders (`../parts/`), and none of the parts has a material.
+#[test]
+fn an_assembly_density_override_weighs_every_part_in_its_sub_assemblies() {
+    let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
+    let stack = "import { plate } from \"../parts/plate.part\"\n\nassembly stack {\n    instance lower : plate\n    instance upper : plate = { placement = offset(translation = [0 mm, 0 mm, 10 mm]) }\n}\n";
+    let top = "import { stack } from \"./stack.assembly\"\n\nassembly top {\n    instance left : stack\n    instance right : stack = { placement = offset(translation = [200 mm, 0 mm, 0 mm]) }\n}\n";
+    let files: Files = [
+        ("/p/parts/plate.part", plate),
+        ("/p/assemblies/stack.assembly", stack),
+        ("/p/assemblies/top.assembly", top),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect();
+    let out = ok(
+        "design.inspect",
+        json!({ "path": "/p/assemblies/top.assembly", "sections": ["mass"], "density": 1000.0 }),
+        &files,
+    );
+    let mass = &out["sections"]["mass"];
+    // Four 40 cm³ plates at 1000 kg/m³: 40 g each.
+    assert_eq!(mass["parts_counted"], 4, "{out:#}");
+    assert!(
+        (mass["mass_kg"].as_f64().unwrap() - 0.16).abs() < 1e-9,
+        "{out:#}"
+    );
+    let c = mass["centroid_mm"].as_array().expect("a centre of mass");
+    let c: Vec<f64> = c.iter().map(|v| v.as_f64().unwrap()).collect();
+    assert!((c[0] - 140.0).abs() < 1e-6, "{out:#}");
+    assert!((c[1] - 25.0).abs() < 1e-6, "{out:#}");
+    assert!((c[2] - 10.0).abs() < 1e-6, "{out:#}");
+    assert!(mass.get("unknown").is_none(), "{out:#}");
+    for part in mass["parts"].as_array().unwrap() {
+        assert!(
+            (part["mass_kg"].as_f64().unwrap() - 0.04).abs() < 1e-9,
+            "{part}"
+        );
+    }
+
+    // Nothing to weigh: the answer says why, not a silent zero.
+    let empty = "assembly empty {\n}\n";
+    let files: Files = [("/p/empty.assembly".to_owned(), empty.to_owned())].into();
+    let out = ok(
+        "design.inspect",
+        json!({ "path": "/p/empty.assembly", "sections": ["mass"], "density": 1000.0 }),
+        &files,
+    );
+    let mass = &out["sections"]["mass"];
+    assert_eq!(mass["parts_counted"], 0, "{out:#}");
+    assert!(mass["mass_kg"].is_null(), "{out:#}");
+    assert!(mass["centroid_mm"].is_null(), "{out:#}");
+    assert!(mass["unknown"].as_str().is_some(), "{out:#}");
+}
+
 #[test]
 fn an_interference_check_limited_to_a_change_checks_only_its_pairs() {
     let plate = "import { aluminum_6061 } from \"./materials.module\"\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";

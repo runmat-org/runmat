@@ -30,6 +30,13 @@ pub(super) struct SourceTree {
     slope: f64,
 }
 
+/// What [`SourceTree::expand`] yields: a node at its bound distance, or a source index.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum TreeEntry {
+    Node(f64, usize),
+    Source(usize),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct SourceNode {
     bounds: ([f64; 3], [f64; 3]),
@@ -101,8 +108,48 @@ impl SourceTree {
         node
     }
 
+    /// The root, at its bound distance from `point`, when it may hold a candidate for
+    /// `reach_length`.
+    pub(super) fn root(&self, point: [f64; 3], reach_length: f64) -> Option<TreeEntry> {
+        self.node_entry(0, point, reach_length)
+    }
+
+    /// Opens node `index`: its children that may hold a candidate for `reach_length`, each at its
+    /// bound distance from `point`, or a leaf's sources. A node's bound distance never exceeds
+    /// that of a source below it, so drawing entries nearest first visits the sources in bound
+    /// order.
+    pub(super) fn expand(
+        &self,
+        index: usize,
+        point: [f64; 3],
+        reach_length: f64,
+        visit: &mut dyn FnMut(TreeEntry),
+    ) {
+        match self.nodes[index].kind {
+            NodeKind::Leaf { start, end } => {
+                for &source in &self.order[start..end] {
+                    visit(TreeEntry::Source(source));
+                }
+            }
+            NodeKind::Internal { left, right } => {
+                for child in [left, right] {
+                    if let Some(entry) = self.node_entry(child, point, reach_length) {
+                        visit(entry);
+                    }
+                }
+            }
+        }
+    }
+
+    fn node_entry(&self, index: usize, point: [f64; 3], reach_length: f64) -> Option<TreeEntry> {
+        let node = &self.nodes[index];
+        self.may_hold_candidate(node, point, reach_length)
+            .then(|| TreeEntry::Node(bounds_distance(node.bounds, point), index))
+    }
+
     /// Indices, ascending, of every source that may pass the dominance test at `point` for a
     /// coarsest length `reach_length`, plus possibly some that do not.
+    #[cfg(test)]
     pub(super) fn candidates(&self, point: [f64; 3], reach_length: f64) -> Vec<usize> {
         let mut result = Vec::new();
         let mut stack = vec![0usize];

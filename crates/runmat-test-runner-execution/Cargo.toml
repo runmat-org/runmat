@@ -1,10 +1,15 @@
 [package]
 name = "runmat-test-runner-execution"
-version = "0.7.4"
+version = "0.7.8"
 edition = "2021"
-description = "Execution-scheduler bridge for RunMat test worker backends"
 license-file = "../../LICENSE.md"
+description = "Runs RunMat test attempts on the RunMat execution scheduler, locally or on clusters"
+readme = "README.md"
+homepage = "https://runmat.com/runtime/ci"
 repository = "https://github.com/runmat-org/runmat"
+documentation = "https://docs.rs/runmat-test-runner-execution"
+keywords = ["runmat", "matlab", "testing", "scheduler", "ci"]
+categories = ["development-tools::testing", "concurrency"]
 
 [dependencies]
 runmat-execution = { workspace = true }
