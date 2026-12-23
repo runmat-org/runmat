@@ -34,7 +34,8 @@ mod spmd;
 pub(crate) use numerical_suspension::NumericalSuspensionEvidence;
 
 const WIDEN_AFTER_UPDATE: usize = 4;
-const MAX_BLOCK_UPDATES: usize = 64;
+/// Bounds the updates along one edge, so a slow predecessor cannot use up the budget of another.
+const MAX_EDGE_UPDATES: usize = 64;
 
 /// Reverse-postorder rank of every block reachable from the entry block.
 fn reverse_postorder_ranks(
@@ -168,6 +169,7 @@ fn analyze_body_impl(
         .collect();
     let mut entries = vec![None; body.blocks.len()];
     let mut updates = vec![0usize; body.blocks.len()];
+    let mut edge_updates = BTreeMap::new();
     entries[0] = Some(FlowState::entry(
         body,
         parameters,
@@ -194,11 +196,15 @@ fn analyze_body_impl(
             let Some(&successor_index) = block_index.get(&successor) else {
                 continue;
             };
-            updates[successor_index] += 1;
-            if updates[successor_index] > MAX_BLOCK_UPDATES {
+            let edge = edge_updates
+                .entry((block_index_value, successor_index))
+                .or_insert(0usize);
+            *edge += 1;
+            if *edge > MAX_EDGE_UPDATES {
                 converged = false;
                 continue;
             }
+            updates[successor_index] += 1;
             let should_widen = updates[successor_index] > WIDEN_AFTER_UPDATE;
             widened |= should_widen;
             let changed = match &mut entries[successor_index] {
