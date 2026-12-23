@@ -1882,7 +1882,7 @@ struct DynamicEvalRuntime {
 async fn interpret_dynamic_workspace_eval(
     bytecode: Bytecode,
     target_vars: crate::interpreter::vars::InterpreterVars,
-    names: HashMap<String, usize>,
+    mut names: HashMap<String, usize>,
     assigned: HashSet<String>,
     global_aliases: HashMap<usize, runmat_runtime::workspace::bindings::FrameGlobalBinding>,
     source_label: String,
@@ -1895,6 +1895,16 @@ async fn interpret_dynamic_workspace_eval(
     ),
     RuntimeError,
 > {
+    // A nested eval may write a name that this script only reads later.
+    // Reserve its compiled slot without making the value visible yet.
+    for (&slot, name) in &bytecode.var_names {
+        if *names.entry(name.clone()).or_insert(slot) != slot {
+            return Err(mex(
+                "DynamicWorkspaceCompile",
+                "conflicting script variable slots",
+            ));
+        }
+    }
     let admission =
         crate::runtime::workspace::transactional_workspace_admission_with_global_bindings(
             names,

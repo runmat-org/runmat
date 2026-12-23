@@ -1930,6 +1930,10 @@ fn dynamic_workspace_eval_mutates_and_reads_current_vm_workspace() {
     let bytecode = compile_repl_source(
         r#"
         eval('dyn_x = 41;');
+        eval('eval(''inner = 11;''); assert(inner == 11);');
+        assert(inner == 11 && dyn_x == 41);
+        eval('try; error(''failed''); catch ex; msg = ex.message; end');
+        assert(strcmp(msg, 'failed') && dyn_x == 41);
         dyn_y = eval('dyn_x + 1');
         [rows, cols] = eval('size([1 2 3;4 5 6])');
         assert(rows == 2 && cols == 3);

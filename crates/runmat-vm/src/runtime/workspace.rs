@@ -678,6 +678,7 @@ fn install_prepared_workspace_state(
 
 pub(crate) fn install_admitted_workspace_state(
     metadata: admitted_target::AdmittedWorkspaceMetadata,
+    compiled: &HashMap<usize, String>,
     vars: &mut InterpreterVars,
     policy: WorkspaceFramePolicy,
     base_target: BaseTargetAuthority,
@@ -686,7 +687,8 @@ pub(crate) fn install_admitted_workspace_state(
         .ok_or_else(|| workspace_target_error("admitted workspace has no active runtime"))?;
     let owner = WorkspaceOwner::Runtime(context.local_identity());
     let aliases = metadata.aliases.clone();
-    let (state, receipt) = admitted_target::build_frame_state(metadata, vars, &context, policy)?;
+    let (state, receipt) =
+        admitted_target::build_frame_state(metadata, compiled, vars, &context, policy)?;
     install_prepared_workspace_state(
         owner,
         Some(&context),

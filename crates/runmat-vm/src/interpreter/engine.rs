@@ -54,6 +54,7 @@ pub fn prepare_workspace_guard(
                 global_aliases.replace_with_owned(metadata.aliases.clone());
                 crate::runtime::workspace::install_admitted_workspace_state(
                     metadata,
+                    var_names,
                     vars,
                     pending.policy,
                     pending.base_target,

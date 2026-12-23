@@ -327,12 +327,13 @@ fn allocation_failed() -> RuntimeError {
 
 pub(crate) fn build_frame_state(
     metadata: AdmittedWorkspaceMetadata,
+    compiled: &std::collections::HashMap<usize, String>,
     vars: &mut InterpreterVars,
     context: &RuntimeContext,
     policy: WorkspaceFramePolicy,
 ) -> Result<(WorkspaceState, Option<HostAllocationReceipt>), RuntimeError> {
     let AdmittedWorkspaceMetadata {
-        names,
+        mut names,
         assigned,
         aliases: _,
         gate,
@@ -340,8 +341,38 @@ pub(crate) fn build_frame_state(
     } = metadata;
     let mut retained =
         FrameMutationPhase::retained_bytes().map_err(super::frame_allocation_error)?;
+    // Reserve the compiler's read-only references as unassigned slots. A
+    // nested workspace write must bind to the same slot as a later LoadVar.
+    let mut additional = 0usize;
+    for (&slot, name) in compiled {
+        if let Some(existing) = names.get(name.as_str()) {
+            if *existing != slot {
+                return Err(super::workspace_target_error(
+                    "conflicting script variable slots",
+                ));
+            }
+        } else {
+            if slot < ordered.len() || slot >= vars.len() {
+                return Err(super::workspace_target_error(
+                    "invalid script variable slot",
+                ));
+            }
+            additional += 1;
+            retained = quote_name(retained, name).map_err(super::frame_allocation_error)?;
+        }
+    }
+    let total = ordered
+        .len()
+        .checked_add(additional)
+        .ok_or(HostAllocationError::Overflow)
+        .map_err(super::frame_allocation_error)?;
     for bytes in [
-        frame_hash_table_retained_bytes::<usize, SlotLifecycle>(ordered.len()),
+        if total > names.capacity() {
+            frame_hash_table_retained_bytes::<WorkspaceName, usize>(total)
+        } else {
+            Ok(0)
+        },
+        frame_hash_table_retained_bytes::<usize, SlotLifecycle>(total),
         InterpreterVars::shared_control_retained_bytes(),
         if policy.captures_completion() {
             super::completion::CompletionHandle::retained_bytes()
@@ -370,8 +401,20 @@ pub(crate) fn build_frame_state(
     let allocator = gate.allocator();
     let mut lifecycle = empty_map(allocator.clone());
     lifecycle
-        .try_reserve(ordered.len())
+        .try_reserve(total)
         .map_err(|_| allocation_failed())?;
+    names
+        .try_reserve(additional)
+        .map_err(|_| allocation_failed())?;
+    for (&slot, name) in compiled {
+        if slot >= ordered.len() {
+            let owner = prepare_name(context, receipt.as_ref(), name)?;
+            if names.insert(owner.clone(), slot).is_some() {
+                return Err(super::workspace_target_error("duplicate script variable"));
+            }
+            lifecycle.insert(slot, SlotLifecycle::Unassigned(owner));
+        }
+    }
     let frame_values = vars
         .promote_shared(Some(context), receipt.as_ref())
         .map_err(super::frame_allocation_error)?;
