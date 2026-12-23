@@ -542,6 +542,7 @@ impl PreparedSequenceDestination {
             RootedValueLease::for_traced(&kind).map_err(|error| error.into_runtime_error())?,
         )?;
         Ok(Self {
+            absent_array: false,
             kind,
             _retained_roots: retained_roots,
             _source_roots: source_roots,

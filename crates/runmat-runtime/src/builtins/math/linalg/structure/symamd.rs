@@ -227,7 +227,7 @@ mod tests {
         // Eliminating the center creates a chain through all four leaves.
         {
             let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
-            let result = futures::executor::block_on(super::symbolic::symbfact_builtin(
+            let result = futures::executor::block_on(super::super::symbolic::symbfact_builtin(
                 None,
                 sparse.clone(),
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
