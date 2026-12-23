@@ -68,6 +68,15 @@ pub(super) fn trapezoids(set: &PolySet, dir: (f64, f64), cuts: &[f64]) -> Vec<Qu
     out
 }
 
+/// What the board's own surface is referenced by on a place: `bend:lift` on a bend, `board:0` on
+/// a rigid part. A folding check colors the part it names.
+pub fn part_id(board: &Board, place: Place) -> String {
+    match place {
+        Place::Island(k) => format!("board:{k}"),
+        Place::Strip { bend, .. } => format!("bend:{}", board.flex.bends[bend].name),
+    }
+}
+
 struct View<'a> {
     local: LocalBoard<'a>,
     /// Per bend: the direction across its line and the slice boundaries along it (mm).
@@ -196,6 +205,7 @@ pub(super) fn model(board: &Board, request: &PoseRequest) -> Result<BoardModel, 
     let areas = &flex.construction.areas;
     for c in &v.local.cells {
         let flexible = areas[c.area].stackup.flexible;
+        m.owner = part_id(board, c.place);
         for (k, z) in [(0, c.z1), (1, c.z0)] {
             let (name, color) = if c.film[k] {
                 ("Coverlay", colors::COVERLAY)
@@ -213,6 +223,7 @@ pub(super) fn model(board: &Board, request: &PoseRequest) -> Result<BoardModel, 
         };
         v.walls(m.mesh(name, color), c.place, &c.outline, c.z0, c.z1);
     }
+    m.owner.clear();
     for b in &v.local.backings {
         let s = &board.flex.stiffeners[b.stiffener];
         m.owner = ItemRef::stiffener(s).to_string();

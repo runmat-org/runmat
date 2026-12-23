@@ -3,6 +3,7 @@
 pub mod assembly_stages;
 pub mod memory_capacity;
 pub mod part_cache;
+mod offered;
 mod prototype_reuse;
 mod releases;
 pub use releases::store as release_store;
@@ -1132,6 +1133,7 @@ fn compile_assembly_with(
     prototype_reuse::mark(&mut display, &prototype_digests, &reused);
     let mut index = serde_json::to_value(&index).unwrap_or(Value::Null);
     unbuilt::mark_rows(&mut index, &unbuilt);
+    offered::mark_rows(&mut index, &resolved, &documents, files);
     if let Some(row) = index.as_object_mut() {
         row.insert(
             "exploded".into(),
@@ -1168,6 +1170,7 @@ pub fn assembly_index(
     let mut index =
         serde_json::to_value(build_assembly_index(&resolved, Some(&source))).unwrap_or(Value::Null);
     unbuilt::mark_rows(&mut index, &unbuilt);
+    offered::mark_rows(&mut index, &resolved, &documents, files);
     if let Some(row) = index.as_object_mut() {
         row.insert(
             "exploded".into(),

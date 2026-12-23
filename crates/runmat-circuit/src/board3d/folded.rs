@@ -54,6 +54,8 @@ pub enum PieceShape {
 pub struct BoardPiece {
     /// What it is a piece of: `board`, or a design reference (`stiffener:st1`, `component:U1`).
     pub reference: String,
+    /// The rigid part or the bend of the board it is on.
+    pub place: Place,
     pub color: [f64; 4],
     pub shape: PieceShape,
     /// The package's 3D model that stands in for a component's body, placed on the folded board.
@@ -260,6 +262,12 @@ fn shapes(
 pub fn folded_solid(board: &Board, pose: &PoseRequest) -> Result<Vec<BoardPiece>, String> {
     let flex = FlexModel::of(board);
     let local = LocalBoard::of(board, &flex, pose)?;
+    Ok(pieces(&local, &|_| true))
+}
+
+/// The solids of the places `on` picks.
+pub(super) fn pieces(local: &LocalBoard, on: &dyn Fn(Place) -> bool) -> Vec<BoardPiece> {
+    let (board, flex) = (local.board, local.flex);
     let holes: Vec<Ring> = hole_rings(board);
     let holes = (!holes.is_empty()).then(|| PolySet::from_rings(holes));
     let drilled = |p: &PolySet| match &holes {
@@ -267,15 +275,16 @@ pub fn folded_solid(board: &Board, pose: &PoseRequest) -> Result<Vec<BoardPiece>
         _ => p.clone(),
     };
     let mut out = Vec::new();
-    let mut push = |reference: &str, color, shapes: Vec<PieceShape>| {
+    let mut push = |reference: &str, place, color, shapes: Vec<PieceShape>| {
         out.extend(shapes.into_iter().map(|shape| BoardPiece {
             reference: reference.to_owned(),
+            place,
             color,
             shape,
             model: None,
         }));
     };
-    for c in &local.cells {
+    for c in local.cells.iter().filter(|c| on(c.place)) {
         let flexible = flex.construction.areas[c.area].stackup.flexible;
         let color = if flexible {
             colors::POLYIMIDE
@@ -285,11 +294,12 @@ pub fn folded_solid(board: &Board, pose: &PoseRequest) -> Result<Vec<BoardPiece>
         let outline = drilled(&c.outline);
         push(
             "board",
+            c.place,
             color,
-            shapes(&local, c.place, &outline, c.z0, c.z1),
+            shapes(local, c.place, &outline, c.z0, c.z1),
         );
     }
-    for b in &local.backings {
+    for b in local.backings.iter().filter(|b| on(b.place)) {
         let s = &board.flex.stiffeners[b.stiffener];
         let color = match &s.plate {
             Some(p) if !b.adhesive && p.material.conductivity > 0.0 => colors::METAL,
@@ -299,14 +309,18 @@ pub fn folded_solid(board: &Board, pose: &PoseRequest) -> Result<Vec<BoardPiece>
         let outline = drilled(&b.outline);
         push(
             &ItemRef::stiffener(s).to_string(),
+            b.place,
             color,
-            shapes(&local, b.place, &outline, b.z0, b.z1),
+            shapes(local, b.place, &outline, b.z0, b.z1),
         );
     }
-    for (body, r, t) in local.bodies() {
-        let m = (r, t);
+    for (body, place, m) in local.bodies() {
+        if !on(place) {
+            continue;
+        }
         out.push(BoardPiece {
             reference: body.reference,
+            place,
             color: body.color,
             shape: PieceShape::Prism {
                 frame: PieceFrame::level(&m, body.z0),
@@ -315,12 +329,12 @@ pub fn folded_solid(board: &Board, pose: &PoseRequest) -> Result<Vec<BoardPiece>
             },
             model: body.model.map(|p| PlacedModel {
                 rotation: std::array::from_fn(|i| {
-                    std::array::from_fn(|j| (0..3).map(|k| r[i][k] * p.rotation[k][j]).sum())
+                    std::array::from_fn(|j| (0..3).map(|k| m.0[i][k] * p.rotation[k][j]).sum())
                 }),
                 translation: moved(&m, p.translation),
                 ..p
             }),
         });
     }
-    Ok(out)
+    out
 }

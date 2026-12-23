@@ -9,14 +9,14 @@
 //! A check can be limited to the pairs a change touches ([`assembly_clearance_of`]), and keeps its
 //! bodies' boxes and pair answers between calls, so rounds of a change stay quick.
 
-use crate::configured::regenerate_configured;
+mod bodies;
+
 use crate::runtime::{resolve_assembly_in, Files};
-use runmat_cad::assembly::model::DefinitionKind;
+use bodies::{kept, At, Loader, Placement, Source};
+pub(crate) use bodies::{placed_bodies, Placed as PlacedBody};
 use runmat_cad::assembly::source::Aabb;
-use runmat_cad::display::part_display;
-use runmat_cad::regen::kernel::{BodyHandle, Placed, TessellationOptions, Transform};
+use runmat_cad::regen::kernel::{Placed, Transform};
 use serde::Serialize;
-use std::collections::BTreeMap;
 
 /// Two occurrences that share material, by their paths in the assembly.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -81,45 +81,12 @@ pub struct Interference {
     pub changed: Vec<String>,
 }
 
-/// Where an occurrence's body comes from: a part file in a configuration, or a circuit board.
-enum Source<'a> {
-    Part(&'a runmat_cad::assembly::source::ConfigKey),
-    /// In the pose of that name; empty for flat.
-    Board(&'a str),
-    /// An occurrence at the envelope representation: its box, in its own frame.
-    Envelope(Aabb),
-}
-
-struct Placement<'a> {
-    path: String,
-    item: String,
-    file: String,
-    source: Source<'a>,
-    /// The body's content key: its file, what that file needs and its configuration. `None`
-    /// when the file isn't among the files read; such a body is never cached.
-    key: Option<u64>,
-    world: Transform,
-    bbox: Aabb,
-    /// The occurrence is one of the changed ones (always true without a `changed` list).
-    changed: bool,
-    /// The occurrence node, or (for a space the assembly reserves) the declared envelope.
-    at: At,
-}
-
-/// What a placement stands for: an occurrence, or a declared envelope (by its index in the
-/// resolved tree's envelopes).
-#[derive(Clone, Copy)]
-enum At {
-    Node(u32),
-    Declared(usize),
-}
-
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
 /// Overlaps smaller than this are treated as contact (m^3; 1e-3 mm^3).
-const CONTACT_VOLUME: f64 = 1e-12;
+pub(crate) const CONTACT_VOLUME: f64 = 1e-12;
 
 /// The overlapping part pairs of the assembly `path` in its named configuration `configuration`
 /// (the default when `None`).
@@ -178,183 +145,9 @@ pub fn clearance_in(
     let is_changed = |p: &str| {
         changed.is_none_or(|c| c.iter().any(|n| p == n || p.starts_with(&format!("{n}/"))))
     };
-    // Content key → the regenerated body and its box in the part's frame, kept between calls
-    // (`bodies`), so a seating checks its neighbours without regenerating them each time.
-    let mut loaded: BTreeMap<String, Option<std::rc::Rc<bodies::Body>>> = BTreeMap::new();
-    let fill = std::cell::Cell::new(0usize);
     let mut errors = Vec::new();
-    let mut load = |p: &Placement, errors: &mut Vec<String>| -> Option<std::rc::Rc<bodies::Body>> {
-        let slot = format!(
-            "{}#{}",
-            p.file,
-            p.key.map_or_else(|| p.path.clone(), |k| k.to_string())
-        );
-        if let Some(entry) = loaded.get(&slot) {
-            return entry.clone();
-        }
-        if let Some(kept) = p.key.and_then(|_| bodies::get(&slot)) {
-            fill.set(fill.get() + kept.fill);
-            errors.extend(kept.problems.iter().cloned());
-            loaded.insert(slot, Some(kept.clone()));
-            return Some(kept);
-        }
-        let entry = match &p.source {
-            Source::Envelope(b) => match envelope_body(b) {
-                Ok(body) => Some(body),
-                Err(e) => {
-                    errors.push(format!(
-                        "{}: its envelope doesn't make a solid: {e}",
-                        p.path
-                    ));
-                    None
-                }
-            },
-            Source::Board(pose) => match crate::board_solid::board_body(&p.file, files, pose) {
-                Ok(board) => {
-                    let problems: Vec<String> = board
-                        .problems
-                        .iter()
-                        .map(|q| format!("{}: {q}", p.file))
-                        .collect();
-                    errors.extend(problems.iter().cloned());
-                    let solids: Vec<bodies::Solid> = board
-                        .solids
-                        .into_iter()
-                        .map(|(handle, bbox, name)| bodies::Solid { handle, bbox, name })
-                        .collect();
-                    Some(bodies::Body {
-                        kernel: board.kernel,
-                        bbox: solids.iter().fold(Aabb::EMPTY, |b, s| b.union(&s.bbox)),
-                        solids,
-                        fill: 0,
-                        problems,
-                    })
-                }
-                Err(e) => {
-                    errors.push(format!("{}: {e}", p.path));
-                    None
-                }
-            },
-            Source::Part(configuration) => resolution.documents.get(&p.file).and_then(|document| {
-                let (result, kernel) = regenerate_configured(document, configuration);
-                let display =
-                    part_display(&result, kernel.as_ref(), &TessellationOptions::default());
-                // Every body of the part, less compressible fill (batts, loose fill).
-                let mut fill = std::collections::BTreeSet::new();
-                for (m, o) in document.materials.iter().zip(&result.materials) {
-                    if runmat_cad::model::materials::is_compressible_fill(
-                        &m.material.0,
-                        &document.material_looks,
-                    ) {
-                        fill.extend(runmat_cad::appearance::assigned_bodies(&result, o));
-                    }
-                }
-                let mut solids = Vec::new();
-                for d in display.bodies.iter().filter(|d| !d.flat_pattern) {
-                    let index = d.index as usize;
-                    if fill.contains(&index) {
-                        continue;
-                    }
-                    let Some(handle) = result.state.bodies.get(index).map(|b| b.handle.clone())
-                    else {
-                        continue;
-                    };
-                    let mut bbox = Aabb::EMPTY;
-                    for f in &d.faces {
-                        for p in f.positions.chunks_exact(3) {
-                            for (i, coordinate) in p.iter().enumerate() {
-                                bbox.min[i] = bbox.min[i].min(f64::from(*coordinate));
-                                bbox.max[i] = bbox.max[i].max(f64::from(*coordinate));
-                            }
-                        }
-                    }
-                    let name = d
-                        .reference
-                        .clone()
-                        .unwrap_or_else(|| format!("body {index}"));
-                    solids.push(bodies::Solid { handle, bbox, name });
-                }
-                if solids.is_empty() {
-                    return None;
-                }
-                let bbox = solids.iter().fold(Aabb::EMPTY, |b, s| b.union(&s.bbox));
-                Some(bodies::Body {
-                    kernel,
-                    solids,
-                    bbox,
-                    fill: fill.len(),
-                    problems: Vec::new(),
-                })
-            }),
-        };
-        let entry = entry.map(|e| match p.key {
-            Some(_) => bodies::put(&slot, e),
-            None => std::rc::Rc::new(e),
-        });
-        fill.set(fill.get() + entry.as_ref().map_or(0, |b| b.fill));
-        loaded.insert(slot, entry.clone());
-        entry
-    };
-    let mut placements = Vec::new();
-    for (id, node) in resolved.nodes.iter().enumerate() {
-        // An occurrence at the envelope representation checks as its box (a sub-assembly's
-        // box stands in for everything under it).
-        let envelope = runmat_cad::assembly::representation::is_envelope(resolved, id as u32);
-        if node.reference
-            || !envelope && (node.parent.is_none() || node.failed || node.represented_by_ancestor)
-        {
-            continue;
-        }
-        let file = node.source_key();
-        let source = match node.definition.kind {
-            _ if envelope => match runmat_cad::assembly::representation::envelope_box(
-                resolved,
-                &resolution.source,
-                id as u32,
-            ) {
-                Some(b) => Source::Envelope(b),
-                None => continue,
-            },
-            DefinitionKind::Circuit => {
-                Source::Board(crate::board_pose::pose_of(&node.configuration))
-            }
-            DefinitionKind::Part => Source::Part(&node.configuration),
-            _ => continue,
-        };
-        let key = match source {
-            Source::Envelope(_) => None,
-            _ => cache::content_key(&file, &node.configuration.digest(), files),
-        };
-        let occurrence_path = resolved.path(id as u32);
-        let mut placement = Placement {
-            changed: is_changed(&occurrence_path),
-            path: occurrence_path,
-            item: format!("occurrence:{}", node.uuid),
-            file,
-            source,
-            key,
-            world: node.world,
-            bbox: Aabb {
-                min: [0.0; 3],
-                max: [0.0; 3],
-            },
-            at: At::Node(id as u32),
-        };
-        let local = match (&placement.source, key.and_then(cache::bbox)) {
-            (Source::Envelope(b), _) => Some(*b),
-            (_, Some(bbox)) => Some(bbox),
-            (_, None) => {
-                let bbox = load(&placement, &mut errors).map(|b| b.bbox);
-                if let (Some(k), Some(b)) = (key, bbox) {
-                    cache::set_bbox(k, b);
-                }
-                bbox
-            }
-        };
-        let Some(local) = local else { continue };
-        placement.bbox = local.transformed(&node.world);
-        placements.push(placement);
-    }
+    let mut loader = Loader::new(resolution, files);
+    let mut placements = loader.placements(resolved, &is_changed, &mut errors);
     // The spaces the top assembly reserves: a component inside one it doesn't admit interferes.
     for (i, e) in resolved.envelopes.iter().enumerate() {
         if e.declared_by != 0 {
@@ -416,7 +209,9 @@ pub fn clearance_in(
             let found = match pair.and_then(cache::pair) {
                 Some(found) => Ok(found),
                 None => {
-                    let pair_bodies = load(a, &mut out.errors).zip(load(b, &mut out.errors));
+                    let pair_bodies = loader
+                        .load(a, &mut out.errors)
+                        .zip(loader.load(b, &mut out.errors));
                     match pair_bodies {
                         Some((body_a, body_b)) => body_pairs(&body_a, a, &body_b, b, clearance),
                         None => continue,
@@ -430,7 +225,9 @@ pub fn clearance_in(
                     }
                     let mut named = |pair: Option<(u32, u32)>| {
                         let (i, j) = pair?;
-                        let (ba, bb) = load(a, &mut out.errors).zip(load(b, &mut out.errors))?;
+                        let (ba, bb) = loader
+                            .load(a, &mut out.errors)
+                            .zip(loader.load(b, &mut out.errors))?;
                         let (sa, sb) = (ba.solids.get(i as usize)?, bb.solids.get(j as usize)?);
                         (ba.solids.len() > 1 || bb.solids.len() > 1)
                             .then(|| [sa.name.clone(), sb.name.clone()])
@@ -459,7 +256,7 @@ pub fn clearance_in(
             }
         }
     }
-    out.fill_bodies = fill.get();
+    out.fill_bodies = loader.fill;
     Ok(out)
 }
 
@@ -471,67 +268,6 @@ pub fn content_key(file: &str, digest: &str, files: &Files) -> Option<u64> {
 /// The part-frame box an interference check found for the body with content `key`.
 pub fn cached_bbox(key: u64) -> Option<Aabb> {
     cache::bbox(key)
-}
-
-/// The regenerated bodies interference checks keep between calls on this thread, by content
-/// key, each with the kernel that made it. A seating checks the neighbours of each part it
-/// places, call after call (a curved shell, a board, the arms), and regenerating them is most
-/// of a check's time. A check of a whole assembly holds every body at once anyway, so keeping
-/// them costs no more than that peak; the least recently used go first once more are kept.
-mod bodies {
-    use super::{Aabb, BodyHandle};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    /// One solid body of a part, with its box in the part's frame and its reference.
-    pub struct Solid {
-        pub handle: BodyHandle,
-        pub bbox: Aabb,
-        pub name: String,
-    }
-
-    pub struct Body {
-        pub kernel: Box<dyn crate::kernel::DesignKernel>,
-        /// Every solid body, less compressible fill.
-        pub solids: Vec<Solid>,
-        /// The box around `solids`, in the part's frame.
-        pub bbox: Aabb,
-        /// Bodies left out as compressible fill.
-        pub fill: usize,
-        /// What regenerating it reported (a board's), repeated on every check that uses it.
-        pub problems: Vec<String>,
-    }
-
-    /// Bodies kept: about two assemblies the size of the camera drone (63 parts).
-    const KEPT: usize = 160;
-
-    thread_local! {
-        static KEPT_BODIES: RefCell<Vec<(String, Rc<Body>)>> = const { RefCell::new(Vec::new()) };
-    }
-
-    pub fn get(slot: &str) -> Option<Rc<Body>> {
-        KEPT_BODIES.with(|k| {
-            let mut k = k.borrow_mut();
-            let at = k.iter().position(|(s, _)| s == slot)?;
-            let entry = k.remove(at);
-            let body = entry.1.clone();
-            k.push(entry);
-            Some(body)
-        })
-    }
-
-    pub fn put(slot: &str, body: Body) -> Rc<Body> {
-        let body = Rc::new(body);
-        KEPT_BODIES.with(|k| {
-            let mut k = k.borrow_mut();
-            k.retain(|(s, _)| s != slot);
-            if k.len() >= KEPT {
-                k.remove(0);
-            }
-            k.push((slot.to_owned(), body.clone()));
-        });
-        body
-    }
 }
 
 /// What interference checks keep between calls on this thread, by content.
@@ -651,54 +387,13 @@ mod cache {
     }
 }
 
-/// A box grown by `by` on every side.
 /// Every pair of solids of `body_a` (placed as `a`) and `body_b` (as `b`) whose boxes come
 /// within `clearance`, through the kernel: the summed common volume, the least distance, and
 /// the first pair that overlaps.
-/// A box solid for an envelope: the box in its occurrence's frame, as one prism.
-fn envelope_body(b: &Aabb) -> Result<bodies::Body, String> {
-    // A flat box (a sheet's envelope) still makes a solid.
-    let (mut min, mut max) = (b.min, b.max);
-    for k in 0..3 {
-        if max[k] - min[k] < 1e-6 {
-            min[k] -= 5e-7;
-            max[k] += 5e-7;
-        }
-    }
-    let ring = [
-        (min[0], min[1]),
-        (max[0], min[1]),
-        (max[0], max[1]),
-        (min[0], max[1]),
-    ]
-    .map(|(x, y)| (x * 1e3, y * 1e3));
-    let kernel = crate::kernel::make();
-    let handle = crate::board_solid::prism(
-        kernel.as_ref(),
-        vec![crate::board_solid::ring_loop(&ring, "envelope")],
-        min[2],
-        max[2],
-        runmat_cad::regen::kernel::Combine::New,
-        &[],
-    )?;
-    let bbox = Aabb { min, max };
-    Ok(bodies::Body {
-        kernel,
-        solids: vec![bodies::Solid {
-            handle,
-            bbox,
-            name: "envelope".into(),
-        }],
-        bbox,
-        fill: 0,
-        problems: Vec::new(),
-    })
-}
-
 fn body_pairs(
-    body_a: &bodies::Body,
+    body_a: &kept::Body,
     a: &Placement,
-    body_b: &bodies::Body,
+    body_b: &kept::Body,
     b: &Placement,
     clearance: f64,
 ) -> Result<cache::Found, String> {
@@ -748,6 +443,7 @@ fn body_pairs(
     Ok(found)
 }
 
+/// A box grown by `by` on every side.
 fn grown(b: &Aabb, by: f64) -> Aabb {
     Aabb {
         min: b.min.map(|v| v - by),

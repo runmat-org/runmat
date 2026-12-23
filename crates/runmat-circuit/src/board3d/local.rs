@@ -15,6 +15,9 @@ use crate::geom::{to_mm, Coord, Point};
 use crate::layer_set::CopperIndex;
 use crate::layout::{Board, Footprint, Side};
 
+/// A rotation and a translation, mm.
+pub type Rigid = ([[f64; 3]; 3], [f64; 3]);
+
 /// A part of the board with one construction, one set of films and one motion.
 #[derive(Clone, Debug)]
 pub struct Cell {
@@ -107,6 +110,18 @@ impl<'a> LocalBoard<'a> {
         })
     }
 
+    /// The same slabs in another pose.
+    pub fn posed(&self, request: &PoseRequest) -> Result<LocalBoard<'a>, String> {
+        Ok(LocalBoard {
+            board: self.board,
+            flex: self.flex,
+            pose: Pose::of(self.board, &self.flex.folds, request)?,
+            cells: self.cells.clone(),
+            backings: self.backings.clone(),
+            base: self.base,
+        })
+    }
+
     /// Where a point of the flat board (mm) goes in the pose.
     pub fn apply(&self, place: Place, p: [f64; 3]) -> [f64; 3] {
         let flat = [p[0] / NM, p[1] / NM, (p[2] - self.base) / NM];
@@ -116,7 +131,7 @@ impl<'a> LocalBoard<'a> {
 
     /// The rigid motion (mm) of what stands on the board at `p` of the flat pattern: `r` then
     /// `t`.
-    pub fn frame(&self, place: Place, p: (f64, f64)) -> ([[f64; 3]; 3], [f64; 3]) {
+    pub fn frame(&self, place: Place, p: (f64, f64)) -> Rigid {
         let m = self.pose.motion(place, (p.0 / NM, p.1 / NM));
         // The datum sits `base` above z = 0, and turns with the board.
         let t = std::array::from_fn(|k| {
@@ -172,8 +187,8 @@ impl<'a> LocalBoard<'a> {
         self.flex.construction.areas[c.area].open_foil(side)
     }
 
-    /// Each fitted component's body, flat, with the motion that places it.
-    pub fn bodies(&self) -> Vec<(SolidBody, [[f64; 3]; 3], [f64; 3])> {
+    /// Each fitted component's body, flat, with the place it stands on and the motion there.
+    pub fn bodies(&self) -> Vec<(SolidBody, Place, Rigid)> {
         let n = self.board.copper_count();
         self.board
             .footprints
@@ -182,8 +197,8 @@ impl<'a> LocalBoard<'a> {
             .filter_map(|f| {
                 let body = solid_body(f, n, &self.seat(f))?;
                 let at = (to_mm(f.at.x), to_mm(f.at.y));
-                let (r, t) = self.frame(self.footprint_place(f), at);
-                Some((body, r, t))
+                let place = self.footprint_place(f);
+                Some((body, place, self.frame(place, at)))
             })
             .collect()
     }

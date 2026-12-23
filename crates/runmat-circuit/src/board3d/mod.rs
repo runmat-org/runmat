@@ -26,10 +26,12 @@ mod flex;
 mod folded;
 mod local;
 mod mesh;
+mod motion;
 mod solid;
 pub use folded::*;
 pub use local::*;
 use mesh::{signed_area, Mesh};
+pub use motion::*;
 pub use solid::*;
 
 /// One face of a body: flat triangle soup.

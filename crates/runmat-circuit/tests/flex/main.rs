@@ -16,6 +16,7 @@ use runmat_circuit::zone::fill_zones;
 
 mod construction;
 mod materials;
+mod motion;
 mod folding;
 mod coverlay;
 mod copper;

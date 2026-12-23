@@ -469,10 +469,14 @@ impl Folds {
 
     /// The angle of bend `k` part way through folding, as [`Folds::step_pose`] takes it.
     pub fn step_angle(&self, board: &Board, k: usize, done: usize, part: f64) -> f64 {
-        let full = board.flex.bends[k].angle;
+        board.flex.bends[k].angle * self.step_share(k, done, part)
+    }
+
+    /// How much of its turn (0 to 1) bend `k` has made part way through folding.
+    pub fn step_share(&self, k: usize, done: usize, part: f64) -> f64 {
         match self.steps.iter().position(|s| s.contains(&k)) {
-            Some(s) if s < done => full,
-            Some(s) if s == done => full * part.clamp(0.0, 1.0),
+            Some(s) if s < done => 1.0,
+            Some(s) if s == done => part.clamp(0.0, 1.0),
             _ => 0.0,
         }
     }

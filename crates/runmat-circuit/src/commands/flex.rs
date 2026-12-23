@@ -76,6 +76,12 @@ pub(super) fn add(c: &mut Catalog) {
             .inputs(vec![name("fold_state_1"), choice("kind", "Kind", &[("service", "In service"), ("assembly", "During assembly"), ("flat", "Flat")]), text("angles", "Angles", None).optional().help("Degrees for the bends that aren't at their full angle: lift = 45, close = 0.")])
             .on(&[K::FoldState])
             .edit(add_to("fold_state", Section::Outline)),
+        flex("board.fold-check", "Folding check", "fold", "Fold the board from flat to a pose and find where it touches itself on the way.", &["collision", "self-contact", "clearance"])
+            .inputs(vec![
+                suggested_text("pose", "Pose", None, Suggest::Poses).optional().help("A fold state, or folded for every bend at its full angle. Empty: folded."),
+                qty("clearance", "Minimum clearance", "length", Some(0.0)).min(0.0).help("Parts that come closer than this are listed too."),
+            ])
+            .edit(analyze("fold")),
         flex("board.coverlay", "Coverlay", "wrap", "Cover one side of the flex with film.", &["cover film"])
             .inputs(vec![
                 side(),
@@ -141,6 +147,7 @@ pub(super) fn folding() -> RowGroup {
             c("board.reverse-bend"),
             c("board.folding"),
             c("board.fold-state"),
+            c("board.fold-check"),
         ],
     )
 }

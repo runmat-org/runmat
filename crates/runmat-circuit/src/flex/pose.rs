@@ -21,8 +21,15 @@ pub enum PoseRequest {
     State { name: String },
     /// Every bend at its full angle.
     Folded,
-    /// Part way through folding: `done` whole steps, then `part` (0 to 1) of the next.
-    Step { done: usize, part: f64 },
+    /// Part way from flat to a pose: `done` whole folding steps, then `part` (0 to 1) of the
+    /// next. Each step turns its bends to their angle in the fold state `to`, or to their full
+    /// angle without one.
+    Step {
+        done: usize,
+        part: f64,
+        #[serde(default)]
+        to: Option<String>,
+    },
 }
 
 impl PoseRequest {
@@ -47,6 +54,27 @@ impl PoseRequest {
         }
         names
     }
+}
+
+/// The angle of every bend, degrees, in a pose that isn't part way.
+fn target_angles(board: &Board, request: &PoseRequest) -> Result<Vec<f64>, String> {
+    let bends = &board.flex.bends;
+    Ok(match request {
+        PoseRequest::State { name } => {
+            let state = board
+                .flex
+                .states
+                .iter()
+                .find(|s| s.name == *name)
+                .ok_or_else(|| format!("the layout has no fold state `{name}`"))?;
+            bends
+                .iter()
+                .map(|b| super::fold::state_angle(b, state))
+                .collect()
+        }
+        PoseRequest::Folded => bends.iter().map(|b| b.angle).collect(),
+        PoseRequest::Flat | PoseRequest::Step { .. } => vec![0.0; bends.len()],
+    })
 }
 
 /// The rigid island or the curved strip a point of the flat pattern is on.
@@ -75,23 +103,19 @@ impl<'a> Pose<'a> {
     pub fn of(board: &Board, folds: &'a Folds, request: &PoseRequest) -> Result<Pose<'a>, String> {
         let bends = &board.flex.bends;
         let angles: Vec<f64> = match request {
-            PoseRequest::Flat => vec![0.0; bends.len()],
-            PoseRequest::Folded => bends.iter().map(|b| b.angle).collect(),
-            PoseRequest::State { name } => {
-                let state = board
-                    .flex
-                    .states
-                    .iter()
-                    .find(|s| s.name == *name)
-                    .ok_or_else(|| format!("the layout has no fold state `{name}`"))?;
-                bends
-                    .iter()
-                    .map(|b| super::fold::state_angle(b, state))
+            PoseRequest::Flat | PoseRequest::Folded | PoseRequest::State { .. } => {
+                target_angles(board, request)?
+            }
+            PoseRequest::Step { done, part, to } => {
+                let to = match to {
+                    Some(name) => PoseRequest::State { name: name.clone() },
+                    None => PoseRequest::Folded,
+                };
+                let there = target_angles(board, &to)?;
+                (0..bends.len())
+                    .map(|k| there[k] * folds.step_share(k, *done, *part))
                     .collect()
             }
-            PoseRequest::Step { done, part } => (0..bends.len())
-                .map(|k| folds.step_angle(board, k, *done, *part))
-                .collect(),
         };
         if angles.iter().any(|a| *a != 0.0) {
             // A board whose folding doesn't hold together has no folded shape to show.

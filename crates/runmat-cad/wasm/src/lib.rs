@@ -50,6 +50,7 @@ pub mod exploded;
 pub mod exchange;
 pub mod feature_form;
 pub mod features;
+mod fold_sweep;
 pub mod hlr;
 pub mod kernel;
 pub mod mass;

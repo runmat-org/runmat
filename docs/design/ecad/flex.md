@@ -151,7 +151,7 @@ In Desktop these commands are on the Board tab. Each one writes only the stateme
 | Coverlay, Coverlay window | cover one side with film, and open it over contacts |
 | Stiffener, Mounting tape | bond a plate behind a connector, or lay mounting tape |
 
-A bend line needs two points and runs on to the board's edges. A region ends at the board's edge and at the regions next to it. The Board tab draws the strip each bend curves, the band kept clear of holes, lands and parts, and an arrow toward the part that moves. In the 3D tab, the Pose menu shows the board flat, in any of its fold states, or fully folded.
+A bend line needs two points and runs on to the board's edges. A region ends at the board's edge and at the regions next to it. The Board tab draws the strip each bend curves, the band kept clear of holes, lands and parts, and an arrow toward the part that moves. In the 3D tab, the Pose menu shows the board flat, in any of its fold states, or fully folded, and the bar below folds it step by step.
 
 ## A folded board in an assembly
 
@@ -182,6 +182,19 @@ The view, the envelope box, the mass and center of mass, and the interference an
 An edit to a bend radius, a stackup or a fold state changes the solids the next time a check runs. If the board can't fold into the pose, the assembly reports the reason and draws the board flat.
 
 Export STEP takes the same names in its Pose field, and `runmat design export <file> --format step --pose installed` does the same from the command line. The file holds one product for the board and one for each stiffener, tape and component. Coverlay is part of the board's solids. The solder mask and outer copper of a flex board aren't written, and the export says so when you ask for them.
+
+## Folding and collisions
+
+The bar under the 3D tab folds the board from flat to the pose in the Pose menu, one folding step after another. Fold and Unfold play the motion in either direction and Pause stops it. The slider goes to any point, and the label beside it gives the step and the angle of each bend that is turning. The camera and the selection stay as they are, and unfolding to the start shows the flat board again.
+
+**Folding check** follows the same motion with the board's exact solids and lists what touches on the way. A flex board can clear its housing both flat and installed, and still hit it halfway.
+
+- On the board's 3D tab, it checks the board against itself: its rigid parts, bent strips, stiffeners, tapes and components.
+- On an assembly's Evaluate tab, it also checks the board against every other component. Pick the board when the assembly has more than one that folds. The other components stay where the assembly places them, including parts mounted on the end of the board that moves.
+
+Each row names the two parts, the step and bend angles where contact starts and ends, and the largest volume they share. The view opens at the first contact with the touching parts in red, or with the whole board in red in an assembly. Set **Minimum clearance** to list parts that come closer than that distance without touching. When nothing touches, the summary gives the closest approach.
+
+The bends turn as prescribed arcs at their written radius. The check doesn't solve for the shape the flex takes under load, and it doesn't add the tolerances of the board or the housing, so set the clearance to cover them. The check spaces the moments by the gap at each one, so that nothing on the board can cross that gap before the next. Close to contact the farthest point of the board still moves up to 0.5 mm between moments, and a touch shorter than that can be missed. Parts that touch on the flat board, such as a strip and the rigid part it leaves, are checked for overlap, at least every 3° of bend, and not for clearance. Pairs that already overlap on the flat board are listed as a note.
 
 ## Rules by region and bend
 

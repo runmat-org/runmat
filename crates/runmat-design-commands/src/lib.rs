@@ -351,6 +351,10 @@ pub enum Suggest {
     Layers,
     /// The stackups a region of the board can use.
     Stackups,
+    /// The fold states of the board, and `folded`.
+    Poses,
+    /// The configurations the selected component's file offers; a flex board offers its poses.
+    Configurations,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

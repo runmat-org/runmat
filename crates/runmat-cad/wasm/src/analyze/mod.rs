@@ -51,6 +51,9 @@
 //! - `motion.collision`: interference at every solved frame of a motion study
 //!   ([`motion_collision`]).
 //!
+//! On a circuit's board, `board.fold-check`, and on an assembly `assembly.fold-check`: contact
+//! while a flex board folds from flat to a pose ([`fold_check`]).
+//!
 //! `values.configuration` names the active configuration. Rows name occurrences by path in
 //! `items`, so selecting a row selects them.
 
@@ -61,6 +64,7 @@ mod deviation;
 mod dfm;
 pub mod drawing_check;
 mod field;
+mod fold_check;
 mod holes;
 mod interfaces;
 mod motion_collision;
@@ -897,6 +901,15 @@ pub fn analyze(
             visualization::visualization(path, text, files, configuration, &request.values)
         }
         "motion.collision" if assembly => motion_collision::collision(
+            path,
+            text,
+            files,
+            configuration,
+            &request.values,
+            &request.selection,
+        ),
+        "board.fold-check" if !assembly => fold_check::board(path, text, files, &request.values),
+        "assembly.fold-check" if assembly => fold_check::assembly(
             path,
             text,
             files,

@@ -101,7 +101,16 @@ fn the_neutral_surface_keeps_its_length_through_the_folds() {
     let z = stack - 0.255 + 0.0275 - 0.058;
     for part in [0.0, 0.3, 1.0] {
         for done in 0..2 {
-            let l = LocalBoard::of(&b, &m, &PoseRequest::Step { done, part }).unwrap();
+            let l = LocalBoard::of(
+                &b,
+                &m,
+                &PoseRequest::Step {
+                    done,
+                    part,
+                    to: None,
+                },
+            )
+            .unwrap();
             let at = |x: f64| {
                 let place = l.pose.place_at(Point::mm(x, 10.0)).unwrap();
                 l.apply(place, [x, 10.0, z])

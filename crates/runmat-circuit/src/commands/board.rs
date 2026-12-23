@@ -248,7 +248,7 @@ pub(super) fn add(c: &mut Catalog) {
             .edit(export("fabrication")),
         brd("board.export", "Export STEP", "export", "Export the board and its components as a STEP model for mechanical design.")
             .kw(&["step", "3d model", "mcad", "enclosure", "mechanical", "ap242"])
-            .inputs(vec![flag("copper", "Copper layers", false), flag("mask", "Solder mask", true), text("pose", "Pose", Some("flat")).optional().help("A flex board's fold state, or folded for every bend at its full angle.")])
+            .inputs(vec![flag("copper", "Copper layers", false), flag("mask", "Solder mask", true), suggested_text("pose", "Pose", None, Suggest::Poses).optional().help("A flex board's fold state, or folded for every bend at its full angle. Empty: flat.")])
             .edit(export("step")),
         brd("board.to-enclosure", "To enclosure", "to-enclosure", "Place the board in an assembly and check its clearance.")
             .inputs(vec![text("assembly", "Assembly", Some("enclosure.assembly")), qty("clearance", "Minimum clearance", "length", Some(1.0))])
@@ -466,7 +466,11 @@ pub(super) fn tab_3d() -> DomainTab {
         "3d",
         "3D",
         vec![
-            group("check", "Check", vec![c("board.clearance-3d")]),
+            group(
+                "check",
+                "Check",
+                vec![c("board.fold-check"), c("board.clearance-3d")],
+            ),
             group("outputs", "Outputs", vec![c("board.export")]),
         ],
     )

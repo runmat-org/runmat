@@ -182,7 +182,8 @@ fn handler_of(command: &CommandDescriptor, editor: EditorKind) -> Handler {
         {
             Handler::Shell
         }
-        EditOp::Analyze if !is_circuit(editor) => Handler::Analyze,
+        // The Folding check moves the board's exact solids, which the CAD runtime makes.
+        EditOp::Analyze if !is_circuit(editor) || id == "board.fold-check" => Handler::Analyze,
         EditOp::Export => Handler::Export,
         _ => Handler::Edit,
     }

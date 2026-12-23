@@ -90,10 +90,11 @@ pub(super) fn add(catalog: &mut Catalog) {
             A,
         )
         .desc("Use another configuration of the component's file.")
-        .inputs(vec![text(
+        .inputs(vec![suggested_text(
             "configuration",
             "Configuration",
             Some("default"),
+            Suggest::Configurations,
         )])
         .when(selected(&[K::Occurrence]))
         .edit(edit(EditOp::Set, Section::Occurrences).item("configuration")),

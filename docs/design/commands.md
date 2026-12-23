@@ -84,6 +84,9 @@ This file is generated from the command catalog.
   - Runs on the `selection`: `occurrence`
 - `assembly.flip-mate`: Flip the mate's alignment.
   - Runs on the `selection`: `mate`
+- `assembly.fold-check`: Fold a flex board from flat to its pose and find what it touches on the way.
+  - Required: `clearance` (number in mm, default 0)
+  - Optional: `component` (pick: component); `pose` (text)
 - `assembly.hole-alignment`: Find holes across parts that don't line up.
   - Required: `tolerance` (number in mm, default 0.1)
   - Optional: `components` (picks: component)
@@ -211,6 +214,9 @@ This file is generated from the command catalog.
   - Optional: `name` (text) when `use` is region; `foils` (text)
 - `board.flip`: Move components to the other side of the board, mirrored where they stand.
   - Required: `components` (picks: component)
+- `board.fold-check`: Fold the board from flat to a pose and find where it touches itself on the way.
+  - Required: `clearance` (number in mm, default 0)
+  - Optional: `pose` (text)
 - `board.fold-state`: Name a pose of the folded board.
   - Required: `kind` (one of `service`, `assembly`, `flat`, default `service`)
   - Optional: `name` (text); `angles` (text)
