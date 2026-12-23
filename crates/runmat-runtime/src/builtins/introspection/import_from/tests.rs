@@ -137,6 +137,15 @@ assembly rack {
     close(areas.fields.get("top"), top);
     close(puck.fields.get("area"), area);
     close(puck.fields.get("volume"), top * 0.005);
+    let tray = import(dir, "tray.assembly");
+    assert_eq!(tray.fields.get("ok"), Some(&Value::Bool(true)), "{tray:?}");
+    let Some(Value::Struct(disc)) = tray.fields.get("occurrences") else {
+        panic!("one component is a scalar struct")
+    };
+    assert_eq!(
+        disc.fields.get("path"),
+        Some(&Value::string("disc".to_owned()))
+    );
     let rack = import(dir, "rack.assembly");
     assert_eq!(rack.fields.get("ok"), Some(&Value::Bool(true)), "{rack:?}");
     close(rack.fields.get("area"), area);
