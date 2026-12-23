@@ -80,9 +80,11 @@ part "SENSOR" = {
 ```
 
 ```circuit fragment
-component U1 : "SENSOR"
-net GND = { global = true, power_flag = true }
-connect [net.GND, U1.VSS]
+sheet main {
+    component U1 : "SENSOR"
+    net GND = { global = true, power_flag = true }
+    connect [net.GND, U1.VSS]
+}
 ```
 
 Repeated entries must have the same electrical type and distinct pads. You can also write the three VSS entries as one record, `{ name = VSS, pads = ["3", "8", "9"], type = power_in }`. Use separate names for pins that need independent connections.
