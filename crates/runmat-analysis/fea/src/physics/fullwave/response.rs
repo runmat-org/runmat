@@ -8,14 +8,17 @@ use super::assemble::{
 };
 use super::linear::LinearSolution;
 use super::space::{dot, lift_to_tet, WaveSpace, NOT_FREE};
+use super::wave_port::{modal_power, PortModes};
 use super::{
-    c64, invalid, FullWaveError, FullWaveProblem, PortSupport, WaveBoundary, EPS0_F_PER_M,
-    MU0_H_PER_M,
+    c64, invalid, port_drives, problem_port_ids, FullWaveError, FullWaveProblem, PortSupport,
+    WaveBoundary, WaveModeReport, EPS0_F_PER_M, MU0_H_PER_M,
 };
-use crate::topology::nedelec::TET_FACES;
+use crate::topology::nedelec::{TET_EDGES, TET_FACES};
 use std::collections::HashSet;
 
-/// Terminal quantities of one port in one excitation (full-port values).
+/// Terminal quantities of one port in one excitation (full-port values). For a wave-port
+/// mode with characteristic impedance Z, V = √Z (a + b) and I = (a − b)/√Z at the
+/// reference plane; without an impedance definition Z is taken as 1.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PortResponse {
     pub port_id: String,
@@ -27,7 +30,10 @@ pub struct PortResponse {
 /// Time-averaged powers of one excitation, in watts for the modelled domain.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PowerBalance {
-    /// Power delivered by the Norton source of the driven port, ½ Re(V I_s*).
+    /// Power of the wave incident on the driven port.
+    pub incident_w: f64,
+    /// Power delivered by the Norton source of the driven port, ½ Re(V I_s*). For a driven
+    /// wave port, the net power that enters through its face.
     pub source_w: f64,
     /// Power accepted at the driven port's terminals, ½ Re(V I*).
     pub accepted_w: f64,
@@ -39,9 +45,10 @@ pub struct PowerBalance {
     pub conductor_loss_w: f64,
     /// Dielectric, magnetic and conduction loss in the volume outside the PML.
     pub volume_loss_w: f64,
-    /// Power delivered to the other ports' reference loads, ½ |V|²/Z0.
+    /// Power delivered to the other ports' reference loads, ½ |V|²/Z0, and power that
+    /// leaves through the other wave ports.
     pub port_load_w: f64,
-    /// Field-integrated dissipation in the driven port's own reference resistor.
+    /// Dissipation in the driven port's own reference resistor, ½ |V|²/Z0.
     pub driven_port_internal_w: f64,
     /// Outward Poynting flux through the boundary of `flux_region`, when one is given.
     pub poynting_flux_w: Option<f64>,
@@ -96,9 +103,13 @@ pub struct FullWaveSolution {
     pub port_ids: Vec<String>,
     /// s[i][j]: wave out of port i when port j is driven.
     pub s: Vec<Vec<c64>>,
-    /// Input impedance of each port with all other ports terminated (full-port, Ω).
+    /// Input impedance of each port with all other ports terminated (full-port, Ω). For a
+    /// wave port it is Z (1 + S)/(1 − S) with the mode's impedance, or normalized to it
+    /// (Z = 1) when the port defines none.
     pub input_impedance_ohm: Vec<c64>,
     pub excitations: Vec<FullWaveExcitation>,
+    /// Every matched wave-port mode at this frequency, in port and mode order.
+    pub wave_modes: Vec<WaveModeReport>,
     pub diagnostics: SolveDiagnostics,
 }
 
@@ -125,28 +136,27 @@ pub(super) fn field(
     (e, c)
 }
 
+/// V = −(L/M) ∫ E·û of a lumped port.
 fn port_voltage(
     problem: &FullWaveProblem,
     space: &WaveSpace,
     port: &PortConstants,
     support: &PortSupport,
     coefficients: &[c64],
-) -> Result<(c64, f64), FullWaveError> {
-    // Returns V = −(L/M) ∫ E·û and ∫ |E·û|².
+) -> Result<c64, FullWaveError> {
     let mut integral = c64::new(0.0, 0.0);
-    let mut squared = 0.0;
+    let mut add = |t: usize, lambda: &[f64; 4], w: f64| {
+        let (e, _) = field(space, coefficients, t, lambda);
+        for k in 0..3 {
+            integral += e[k] * (port.direction[k] * w);
+        }
+    };
     match support {
         PortSupport::Volume(tets) => {
             let rule = volume_rule(space.order);
             for &t in tets {
                 for (lambda, weight) in &rule {
-                    let w = weight * space.geometry[t].volume_m3;
-                    let (e, _) = field(space, coefficients, t, lambda);
-                    let eu = e[0] * port.direction[0]
-                        + e[1] * port.direction[1]
-                        + e[2] * port.direction[2];
-                    integral += eu * w;
-                    squared += eu.norm_sqr() * w;
+                    add(t, lambda, weight * space.geometry[t].volume_m3);
                 }
             }
         }
@@ -159,17 +169,54 @@ fn port_voltage(
                 let (area, _) = triangle_area_normal(&problem.mesh.nodes, tri);
                 for (mu, weight) in &surface_rule() {
                     let lambda = lift_to_tet(&problem.mesh.tets[t], tri, mu);
-                    let (e, _) = field(space, coefficients, t, &lambda);
-                    let eu = e[0] * port.direction[0]
-                        + e[1] * port.direction[1]
-                        + e[2] * port.direction[2];
-                    integral += eu * (weight * area);
-                    squared += eu.norm_sqr() * weight * area;
+                    add(t, &lambda, weight * area);
                 }
             }
         }
     }
-    Ok((-integral * (port.length / port.measure), squared))
+    Ok(-integral * (port.length / port.measure))
+}
+
+/// One S-matrix port as recovery sees it.
+struct PortTerminals {
+    /// Incident power-wave amplitude when this port is driven.
+    drive: f64,
+    /// e^{γd}: moves an outgoing or incident wave to the port's reference plane.
+    plane_shift: c64,
+    /// Impedance that turns normalized waves into V, I and Z_in (modelled port).
+    impedance: c64,
+    symmetry_factor: f64,
+}
+
+fn port_terminals(
+    problem: &FullWaveProblem,
+    lumped: &[PortConstants],
+    waves: &[PortModes],
+) -> Vec<PortTerminals> {
+    let one = c64::new(1.0, 0.0);
+    let mut out: Vec<PortTerminals> = lumped
+        .iter()
+        .zip(&problem.ports)
+        .map(|(port, spec)| PortTerminals {
+            drive: port.z0_model.sqrt().recip(),
+            plane_shift: one,
+            impedance: c64::new(port.z0_model, 0.0),
+            symmetry_factor: spec.symmetry_impedance_factor,
+        })
+        .collect();
+    for (port, spec) in waves.iter().zip(&problem.wave_ports) {
+        for mode in &port.modes[..spec.driven_modes] {
+            out.push(PortTerminals {
+                drive: 1.0,
+                plane_shift: (mode.gamma * spec.deembed_m).exp(),
+                impedance: mode
+                    .impedance
+                    .map_or(one, |z| z * spec.symmetry_impedance_factor),
+                symmetry_factor: spec.symmetry_impedance_factor,
+            });
+        }
+    }
+    out
 }
 
 pub(super) fn recover(
@@ -177,10 +224,15 @@ pub(super) fn recover(
     space: &WaveSpace,
     frequency_hz: f64,
     solved: LinearSolution,
+    waves: &[PortModes],
 ) -> Result<FullWaveSolution, FullWaveError> {
     let wave = Wave::new(frequency_hz)?;
-    let ports = port_constants(problem, space)?;
-    let n_ports = ports.len();
+    let lumped = port_constants(problem, space)?;
+    let terminals = port_terminals(problem, &lumped, waves);
+    let drives = port_drives(problem);
+    let port_ids = problem_port_ids(problem);
+    let n_ports = terminals.len();
+    let free = space.free_count();
     let mut s = vec![vec![c64::new(0.0, 0.0); n_ports]; n_ports];
     let mut input_impedance = Vec::with_capacity(n_ports);
     let mut excitations = Vec::with_capacity(n_ports);
@@ -197,43 +249,75 @@ pub(super) fn recover(
         });
     for (j, (coefficients, losses)) in losses_by_column.into_iter().enumerate() {
         let losses = losses?;
-        let mut responses = Vec::with_capacity(n_ports);
+        let driven = &terminals[j];
         let mut port_load = 0.0;
         let mut driven_internal = 0.0;
         let mut accepted = 0.0;
         let mut source = 0.0;
-        for (i, port) in ports.iter().enumerate() {
-            let (v, squared) = port_voltage(
+        // Total normalized wave a + b at each port, at its own face.
+        let mut totals = Vec::with_capacity(n_ports);
+        for (i, port) in lumped.iter().enumerate() {
+            let v = port_voltage(
                 problem,
                 space,
                 port,
                 &problem.ports[i].support,
                 &coefficients,
             )?;
-            let i_source = if i == j { 2.0 / port.z0_model } else { 0.0 };
-            let current = c64::new(i_source, 0.0) - v / port.z0_model;
-            s[i][j] =
-                (v - if i == j { 1.0 } else { 0.0 }) * (ports[j].z0_model / port.z0_model).sqrt();
+            totals.push(v / port.z0_model.sqrt());
             if i == j {
+                let i_source = 2.0 / port.z0_model;
+                let current = c64::new(i_source, 0.0) - v / port.z0_model;
                 accepted = 0.5 * (v * current.conj()).re;
                 source = 0.5 * (v * i_source).re;
-                driven_internal = 0.5 * port.conductance * squared;
-                input_impedance.push(v / current / problem.ports[i].symmetry_impedance_factor);
+                driven_internal = 0.5 * v.norm_sqr() / port.z0_model;
             } else {
                 port_load += 0.5 * v.norm_sqr() / port.z0_model;
             }
-            let factor = problem.ports[i].symmetry_impedance_factor;
+        }
+        let mut wave_load = 0.0;
+        let mut unknown = free + lumped.len();
+        for (p, port) in waves.iter().enumerate() {
+            let v = &solved.columns[j][unknown..unknown + port.modes.len()];
+            unknown += port.modes.len();
+            let mut a = vec![c64::new(0.0, 0.0); port.modes.len()];
+            let entering = match drives[j] {
+                Some((driven_port, mode)) if driven_port == p => {
+                    a[mode] = c64::new(1.0, 0.0);
+                    let entering = modal_power(port, v, &a);
+                    accepted = entering;
+                    source = entering;
+                    0.0
+                }
+                _ => modal_power(port, v, &a),
+            };
+            wave_load -= entering;
+            totals.extend(&v[..problem.wave_ports[p].driven_modes]);
+        }
+        port_load += wave_load;
+        let mut responses = Vec::with_capacity(n_ports);
+        for (i, port) in terminals.iter().enumerate() {
+            let incident = if i == j { port.drive } else { 0.0 };
+            let scattered = totals[i] - incident;
+            s[i][j] = scattered / driven.drive * port.plane_shift * driven.plane_shift;
+            // Waves at the reference plane, for the terminal quantities.
+            let (a, b) = (incident / port.plane_shift, scattered * port.plane_shift);
+            let root = port.impedance.sqrt();
             responses.push(PortResponse {
-                port_id: problem.ports[i].id.clone(),
+                port_id: port_ids[i].clone(),
                 // Full-port terminal values: a magnetic-wall symmetry keeps V and scales I.
-                voltage_v: v,
-                current_a: current * factor,
+                voltage_v: root * (a + b),
+                current_a: (a - b) / root * port.symmetry_factor,
             });
         }
+        let one = c64::new(1.0, 0.0);
+        input_impedance
+            .push(driven.impedance * (one + s[j][j]) / (one - s[j][j]) / driven.symmetry_factor);
         let radiated = losses.pml + losses.absorbing;
         let dissipated = losses.conductor + losses.volume + port_load;
-        let sinks = radiated + losses.conductor + losses.volume + losses.port_field_internal(j);
+        let sinks = radiated + dissipated;
         let power = PowerBalance {
+            incident_w: 0.5 * driven.drive * driven.drive,
             source_w: source,
             accepted_w: accepted,
             pml_absorbed_w: losses.pml,
@@ -248,7 +332,7 @@ pub(super) fn recover(
                 / source.abs(),
         };
         excitations.push(FullWaveExcitation {
-            driven_port: problem.ports[j].id.clone(),
+            driven_port: port_ids[j].clone(),
             coefficients,
             ports: responses,
             power,
@@ -256,12 +340,13 @@ pub(super) fn recover(
     }
     Ok(FullWaveSolution {
         frequency_hz,
-        port_ids: problem.ports.iter().map(|p| p.id.clone()).collect(),
+        port_ids,
         s,
         input_impedance_ohm: input_impedance,
         excitations,
+        wave_modes: waves.iter().flat_map(|p| p.reports.clone()).collect(),
         diagnostics: SolveDiagnostics {
-            unknowns: space.free_count(),
+            unknowns: free,
             tetrahedra: problem.mesh.tets.len(),
             worst_relative_residual: solved.worst_relative_residual,
             ..SolveDiagnostics::default()
@@ -274,21 +359,7 @@ struct FieldLosses {
     absorbing: f64,
     conductor: f64,
     volume: f64,
-    /// Field-integrated dissipation of each terminated port's resistor (by port).
-    port_internal: Vec<f64>,
     poynting: Option<f64>,
-}
-
-impl FieldLosses {
-    /// Field-integrated dissipation in every port resistor except the driven one.
-    fn port_field_internal(&self, driven: usize) -> f64 {
-        self.port_internal
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != driven)
-            .map(|(_, p)| p)
-            .sum()
-    }
 }
 
 fn field_losses(
@@ -340,12 +411,6 @@ fn field_losses(
             }
         }
     }
-    let ports = port_constants(problem, space)?;
-    let mut port_internal = Vec::with_capacity(ports.len());
-    for (port, spec) in ports.iter().zip(&problem.ports) {
-        let (_, squared) = port_voltage(problem, space, port, &spec.support, coefficients)?;
-        port_internal.push(0.5 * port.conductance * squared);
-    }
     let poynting = if problem.flux_region.is_empty() {
         None
     } else {
@@ -356,7 +421,6 @@ fn field_losses(
         absorbing,
         conductor,
         volume,
-        port_internal,
         poynting,
     })
 }
@@ -449,6 +513,32 @@ impl<'a> FieldEvaluator<'a> {
         Ok((e, h))
     }
 
+    /// Gradients of the four barycentric functions and the volume of a tetrahedron.
+    pub(super) fn linear_gradients(&self, tet: usize) -> ([[f64; 3]; 4], f64) {
+        let geometry = &self.space.geometry[tet];
+        (geometry.gradients, geometry.volume_m3)
+    }
+
+    /// Node pairs of the edges of `tet` on which the tangential field is eliminated.
+    pub(super) fn conducting_edges(&self, tet: usize) -> Vec<[usize; 2]> {
+        TET_EDGES
+            .iter()
+            .enumerate()
+            .filter(|&(e, _)| self.space.dof_row[self.space.tet_dofs[tet][e]] == NOT_FREE)
+            .map(|(_, pair)| pair.map(|c| self.problem.mesh.tets[tet][c]))
+            .collect()
+    }
+
+    /// Tetrahedra on either side of a mesh face (one on the mesh boundary).
+    pub(super) fn adjacent_tets(&self, triangle: [usize; 3]) -> Result<Vec<usize>, FullWaveError> {
+        Ok(self
+            .space
+            .face_tets(triangle)?
+            .iter()
+            .map(|&(tet, _)| tet)
+            .collect())
+    }
+
     /// Boundary triangles of `flux_region` that do not face another region tetrahedron.
     pub fn flux_surface(&self) -> Result<Vec<SurfaceFacet>, FullWaveError> {
         let problem = self.problem;
@@ -522,134 +612,4 @@ fn poynting_flux(
         }
     }
     Ok(flux)
-}
-
-/// Port-level summary of one frequency: what a sweep transports between ranks.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FullWaveSweepPoint {
-    pub frequency_hz: f64,
-    pub port_ids: Vec<String>,
-    pub s: Vec<Vec<c64>>,
-    pub input_impedance_ohm: Vec<c64>,
-    /// Power balance per driven port, in port order.
-    pub power: Vec<PowerBalance>,
-    pub diagnostics: SolveDiagnostics,
-}
-
-impl FullWaveSolution {
-    pub fn summary(&self) -> FullWaveSweepPoint {
-        FullWaveSweepPoint {
-            frequency_hz: self.frequency_hz,
-            port_ids: self.port_ids.clone(),
-            s: self.s.clone(),
-            input_impedance_ohm: self.input_impedance_ohm.clone(),
-            power: self.excitations.iter().map(|e| e.power.clone()).collect(),
-            diagnostics: self.diagnostics.clone(),
-        }
-    }
-}
-
-const POWER_FIELDS: usize = 12;
-const DIAGNOSTIC_FIELDS: usize = 8;
-
-impl FullWaveSweepPoint {
-    /// Flat `f64` encoding for rank transport.
-    pub fn pack(&self) -> Vec<f64> {
-        let n = self.port_ids.len();
-        let mut out = vec![self.frequency_hz, n as f64];
-        for row in &self.s {
-            for value in row {
-                out.extend([value.re, value.im]);
-            }
-        }
-        for z in &self.input_impedance_ohm {
-            out.extend([z.re, z.im]);
-        }
-        for p in &self.power {
-            out.extend([
-                p.source_w,
-                p.accepted_w,
-                p.pml_absorbed_w,
-                p.absorbing_boundary_w,
-                p.conductor_loss_w,
-                p.volume_loss_w,
-                p.port_load_w,
-                p.driven_port_internal_w,
-                p.poynting_flux_w.unwrap_or(f64::NAN),
-                p.relative_balance_error,
-                p.relative_discrete_identity_error,
-                f64::from(u8::from(p.poynting_flux_w.is_some())),
-            ]);
-        }
-        let d = &self.diagnostics;
-        out.extend([
-            d.unknowns as f64,
-            d.tetrahedra as f64,
-            d.threads as f64,
-            d.ranks as f64,
-            d.assembly_s,
-            d.solve_s,
-            d.recovery_s,
-            d.worst_relative_residual,
-        ]);
-        out
-    }
-
-    pub fn unpack(port_ids: &[String], values: &[f64]) -> Result<Self, FullWaveError> {
-        let n = port_ids.len();
-        let expected = 2 + 2 * n * n + 2 * n + POWER_FIELDS * n + DIAGNOSTIC_FIELDS;
-        if values.len() != expected || values[1] as usize != n {
-            return Err(invalid(
-                "sweep point encoding does not match the port count",
-            ));
-        }
-        let mut cursor = 2;
-        let mut complex = || {
-            let z = c64::new(values[cursor], values[cursor + 1]);
-            cursor += 2;
-            z
-        };
-        let s = (0..n)
-            .map(|_| (0..n).map(|_| complex()).collect())
-            .collect();
-        let input_impedance_ohm = (0..n).map(|_| complex()).collect();
-        let mut cursor = 2 + 2 * n * n + 2 * n;
-        let power = (0..n)
-            .map(|_| {
-                let v = &values[cursor..cursor + POWER_FIELDS];
-                cursor += POWER_FIELDS;
-                PowerBalance {
-                    source_w: v[0],
-                    accepted_w: v[1],
-                    pml_absorbed_w: v[2],
-                    absorbing_boundary_w: v[3],
-                    conductor_loss_w: v[4],
-                    volume_loss_w: v[5],
-                    port_load_w: v[6],
-                    driven_port_internal_w: v[7],
-                    poynting_flux_w: (v[11] != 0.0).then_some(v[8]),
-                    relative_balance_error: v[9],
-                    relative_discrete_identity_error: v[10],
-                }
-            })
-            .collect();
-        let d = &values[cursor..];
-        Ok(Self {
-            frequency_hz: values[0],
-            port_ids: port_ids.to_vec(),
-            s,
-            input_impedance_ohm,
-            power,
-            diagnostics: SolveDiagnostics {
-                unknowns: d[0] as usize,
-                tetrahedra: d[1] as usize,
-                threads: d[2] as usize,
-                ranks: d[3] as usize,
-                assembly_s: d[4],
-                solve_s: d[5],
-                recovery_s: d[6],
-                worst_relative_residual: d[7],
-            },
-        })
-    }
 }

@@ -9,8 +9,9 @@ use super::{
 use crate::solve::sparse_direct::ComplexEntry;
 
 pub(super) struct AssembledSystem {
+    /// Field unknowns, then one voltage unknown per lumped port.
     pub entries: Vec<ComplexEntry>,
-    /// One right-hand side per port, driven with Norton source V_s = 2 V.
+    /// One right-hand side per lumped port, driven with Norton source V_s = 2 V.
     pub columns: Vec<Vec<(f64, f64)>>,
 }
 
@@ -89,11 +90,10 @@ pub(super) fn surface_rule() -> Vec<([f64; 3], f64)> {
     triangle_rule(3)
 }
 
-/// Port constants: modelled reference impedance, the resistive coefficient
-/// L²/(Z0m · M) and the impressed density I_s L / M for V_s = 2 V.
+/// Port constants: modelled reference impedance and the impressed density I_s L / M for
+/// V_s = 2 V.
 pub(super) struct PortConstants {
     pub z0_model: f64,
-    pub conductance: f64,
     pub impressed: f64,
     pub measure: f64,
     pub direction: [f64; 3],
@@ -132,7 +132,6 @@ pub(super) fn port_constants(
             let z0_model = port.reference_impedance_ohm * port.symmetry_impedance_factor;
             Ok(PortConstants {
                 z0_model,
-                conductance: port.length_m * port.length_m / (z0_model * measure),
                 impressed: 2.0 / z0_model * port.length_m / measure,
                 measure,
                 direction: port.direction,
@@ -182,10 +181,9 @@ fn scatter(space: &WaveSpace, t: usize, matrix: &[[c64; 20]; 20], out: &mut Vec<
 pub(super) fn assemble(
     problem: &FullWaveProblem,
     space: &WaveSpace,
-    frequency_hz: f64,
+    wave: Wave,
 ) -> Result<AssembledSystem, FullWaveError> {
-    let wave = Wave::new(frequency_hz)?;
-    if problem.ports.is_empty() {
+    if problem.ports.is_empty() && problem.wave_ports.is_empty() {
         return Err(invalid("a driven radiating study needs at least one port"));
     }
     let ports = port_constants(problem, space)?;
@@ -215,7 +213,6 @@ pub(super) fn assemble(
             let geometry = &space.geometry[t];
             let mut matrix = [[c64::new(0.0, 0.0); 20]; 20];
             let mut port_load = [[c64::new(0.0, 0.0); 20]; 2];
-            let mut port_dot = [[0.0f64; 20]; 2];
             for (lambda, weight) in &rule {
                 let w = weight * geometry.volume_m3;
                 let x = geometry.position(lambda);
@@ -234,17 +231,7 @@ pub(super) fn assemble(
                 for (slot, &p) in volume_ports[t].iter().take(2).enumerate() {
                     let u = ports[p].direction;
                     for i in 0..n_basis {
-                        port_dot[slot][i] = dot(values[i], u);
-                    }
-                    for i in 0..n_basis {
-                        port_load[slot][i] += c64::new(port_dot[slot][i] * w, 0.0);
-                        for j in 0..n_basis {
-                            matrix[i][j] += ik
-                                * (ports[p].conductance
-                                    * w
-                                    * port_dot[slot][i]
-                                    * port_dot[slot][j]);
-                        }
+                        port_load[slot][i] += c64::new(dot(values[i], u) * w, 0.0);
                     }
                 }
             }
@@ -279,7 +266,45 @@ pub(super) fn assemble(
         }
     }
     assemble_surfaces(problem, space, wave, &ports, &mut entries, &mut columns)?;
+    append_port_resistors(&ports, ik, &mut entries, &mut columns);
     Ok(AssembledSystem { entries, columns })
+}
+
+/// Couple each lumped port's reference resistor to its voltage, with one unknown
+/// φ = (L/M) ∫ E·û = −V per port after the field unknowns:
+///
+/// rows K E + g φ = f and gᵀ E − (i k0 η0 / Z0) φ = 0, g = (i k0 η0 L / (Z0 M)) ∫ w·û.
+///
+/// The resistor current is then uniform over the support, like the impressed one. A block of
+/// distributed conductivity would also damp the part of E that has no terminal voltage, and
+/// a lossless antenna would appear to lose power.
+fn append_port_resistors(
+    ports: &[PortConstants],
+    ik: c64,
+    entries: &mut Vec<ComplexEntry>,
+    columns: &mut [Vec<(f64, f64)>],
+) {
+    let free = columns.first().map_or(0, Vec::len);
+    let mut push = |row: usize, column: usize, value: c64| {
+        entries.push(ComplexEntry {
+            row,
+            column,
+            real: value.re,
+            imaginary: value.im,
+        });
+    };
+    for (p, (port, column)) in ports.iter().zip(columns.iter_mut()).enumerate() {
+        for (row, &(re, im)) in column.iter().enumerate() {
+            // The load is −i k0 η0 (2 L / (Z0 M)) ∫ w·û = −2 g.
+            let coupling = c64::new(-0.5 * re, -0.5 * im);
+            if coupling != c64::new(0.0, 0.0) {
+                push(row, free + p, coupling);
+                push(free + p, row, coupling);
+            }
+        }
+        push(free + p, free + p, -ik / port.z0_model);
+        column.resize(free + ports.len(), (0.0, 0.0));
+    }
 }
 
 /// Surface terms: absorbing and impedance boundaries, and sheet ports.
@@ -327,12 +352,8 @@ fn assemble_surfaces(
             }
             if let Some(p) = port {
                 let u = ports[p].direction;
-                let d: Vec<f64> = values[..n_basis].iter().map(|v| dot(*v, u)).collect();
                 for i in 0..n_basis {
-                    load[i] += w * d[i];
-                    for j in 0..n_basis {
-                        matrix[i][j] += ik * (ports[p].conductance * w * d[i] * d[j]);
-                    }
+                    load[i] += w * dot(values[i], u);
                 }
             }
         }

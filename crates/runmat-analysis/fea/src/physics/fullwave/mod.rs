@@ -20,13 +20,16 @@
 //!   volumes are eliminated.
 //! - Unlisted exterior faces carry the natural condition n × H = 0 (a magnetic wall, or a
 //!   symmetry plane for fields with no tangential H).
-//! - Lumped ports: a resistive sheet or block of reference impedance Z0 along a direction
-//!   û and length L, driven by a Norton current. The port voltage is
-//!   V = −(L/M) ∫ E·û over the support of measure M. The current delivered to the
+//! - Lumped ports: a Norton source with internal resistance Z0 between two terminals a
+//!   length L apart along a direction û. Its current is spread uniformly over a sheet or
+//!   block of measure M, and its voltage is V = −(L/M) ∫ E·û. The current delivered to the
 //!   structure is I = I_s − V/Z0. With V_s = 2 V the incident wave is 1 V, so
 //!   S_ij = (V_i − δ_ij) √(Z0_j / Z0_i).
+//! - Wave ports: the modes of a guide that ends on a planar boundary face, matched exactly
+//!   (`wave_port`). In the S-matrix, lumped ports come first, then the driven modes of
+//!   each wave port.
 //!
-//! All ports share one LU factorization per frequency (`solve::sparse_direct`). The linear
+//! All ports share one factorization per frequency (`solve::complex_symmetric`). The linear
 //! solve sits behind `linear::solve_columns`, so an iterative solver can replace it
 //! without touching assembly or recovery.
 //!
@@ -37,20 +40,28 @@
 // Element kernels index several parallel fixed-size arrays (basis values, curls, the
 // element matrix) by the same local basis index; iterator chains would obscure them.
 #![allow(clippy::needless_range_loop)]
+pub mod adaptive;
 mod assemble;
+pub mod far_field;
 pub mod grid;
 mod linear;
+pub mod reference;
 mod response;
 mod space;
+mod sweep_point;
+pub mod touchstone;
 #[cfg(test)]
 mod tests;
+mod wave_port;
 
 pub use response::{
-    FieldEvaluator, FullWaveExcitation, FullWaveSolution, FullWaveSweepPoint, PortResponse,
-    PowerBalance, SolveDiagnostics, SurfaceFacet,
+    FieldEvaluator, FullWaveExcitation, FullWaveSolution, PortResponse, PowerBalance,
+    SolveDiagnostics, SurfaceFacet,
 };
 pub use runmat_sparse_solvers::c64;
+pub use sweep_point::FullWaveSweepPoint;
 use thiserror::Error;
+pub use wave_port::{WaveImpedance, WaveModeReport, WavePort};
 
 /// Speed of light in vacuum, m/s.
 pub const SPEED_OF_LIGHT_M_PER_S: f64 = 299_792_458.0;
@@ -140,8 +151,8 @@ pub struct WaveSurface {
     pub boundary: WaveBoundary,
 }
 
-/// Region a lumped port spans: surface triangles (a resistive sheet) or tetrahedra (a
-/// resistive block).
+/// Region a lumped port spans: surface triangles (a current sheet) or tetrahedra (a
+/// current block).
 #[derive(Debug, Clone, PartialEq)]
 pub enum PortSupport {
     Surface(Vec<[usize; 3]>),
@@ -179,6 +190,7 @@ pub struct FullWaveProblem {
     /// Solid PEC tetrahedra: all their edge and face unknowns are eliminated.
     pub pec_tets: Vec<usize>,
     pub ports: Vec<LumpedPort>,
+    pub wave_ports: Vec<WavePort>,
     /// Optional closed region (tetrahedra) whose boundary carries a Poynting flux
     /// integral, an independent check on the radiated power.
     pub flux_region: Vec<usize>,
@@ -261,7 +273,7 @@ pub fn sweep_on_communicator<C: runmat_analysis_distributed::Communicator + ?Siz
     })?;
     packed
         .iter()
-        .map(|values| FullWaveSweepPoint::unpack(&problem_port_ids(problem), values))
+        .map(|values| FullWaveSweepPoint::unpack(problem, values))
         .collect()
 }
 
@@ -272,7 +284,23 @@ pub fn unknown_count(problem: &FullWaveProblem) -> Result<usize, FullWaveError> 
 }
 
 fn problem_port_ids(problem: &FullWaveProblem) -> Vec<String> {
-    problem.ports.iter().map(|p| p.id.clone()).collect()
+    problem
+        .ports
+        .iter()
+        .map(|p| p.id.clone())
+        .chain(problem.wave_ports.iter().flat_map(WavePort::port_ids))
+        .collect()
+}
+
+/// What each S-matrix port drives: `None` for a lumped port, (wave port, mode) otherwise.
+fn port_drives(problem: &FullWaveProblem) -> Vec<Option<(usize, usize)>> {
+    let lumped = std::iter::repeat_n(None, problem.ports.len());
+    let waves = problem
+        .wave_ports
+        .iter()
+        .enumerate()
+        .flat_map(|(p, port)| (0..port.driven_modes).map(move |m| Some((p, m))));
+    lumped.chain(waves).collect()
 }
 
 fn on_cpu_pool<T: Send>(
@@ -295,12 +323,22 @@ fn solve_on_space(
     frequency_hz: f64,
 ) -> Result<FullWaveSolution, FullWaveError> {
     let started = runmat_time::Instant::now();
-    let system = assemble::assemble(problem, space, frequency_hz)?;
+    let wave = assemble::Wave::new(frequency_hz)?;
+    let mut system = assemble::assemble(problem, space, wave)?;
+    let wave_ports = wave_port::solve_all_ports(problem, space, wave)?;
+    let dimension = wave_port::append_wave_ports(
+        &wave_ports,
+        wave,
+        space.free_count() + problem.ports.len(),
+        &port_drives(problem),
+        &mut system.entries,
+        &mut system.columns,
+    );
     let assembled = runmat_time::Instant::now();
-    let solved = linear::solve_columns(space.free_count(), &system.entries, &system.columns)?;
+    let solved = linear::solve_columns(dimension, &system.entries, &system.columns)?;
     drop(system);
     let factored = runmat_time::Instant::now();
-    let mut solution = response::recover(problem, space, frequency_hz, solved)?;
+    let mut solution = response::recover(problem, space, frequency_hz, solved, &wave_ports)?;
     let recovered = runmat_time::Instant::now();
     let d = &mut solution.diagnostics;
     d.threads = runmat_cpu_execution::current_threads();
