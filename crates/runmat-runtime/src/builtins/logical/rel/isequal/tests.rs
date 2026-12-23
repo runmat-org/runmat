@@ -43,6 +43,35 @@ fn datetime_equality_uses_shape_and_stored_times_instead_of_display_format() {
         run_isequaln(vec![nat.clone(), nat]).unwrap(),
         Value::Bool(true)
     );
+    use runmat_value::zoned_datetime::PosixInstant;
+    let zoned = |zone, instant| {
+        block_on(
+            crate::builtins::datetime::datetime_object_from_zoned_instants_shaped(
+                None,
+                zone,
+                &[1, 1],
+                "yyyy-MM-dd",
+                &[instant],
+            ),
+        )
+        .unwrap()
+    };
+    let t = PosixInstant::new(1, 42);
+    let utc = zoned("UTC", t);
+    assert!(values_equal(&utc, &zoned("America/New_York", t), false));
+    assert!(!values_equal(
+        &utc,
+        &zoned("UTC", PosixInstant::new(1, 43)),
+        true
+    ));
+    let missing = zoned("UTC", None);
+    assert!(!values_equal(&missing, &missing, false));
+    assert!(values_equal(&missing, &missing, true));
+    assert!(!values_equal(
+        &missing,
+        &dates(vec![f64::NAN], vec![1, 1], "yyyy-MM-dd"),
+        true
+    ));
 }
 
 #[test]

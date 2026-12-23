@@ -376,11 +376,27 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
             }
         }
 
-        (a @ Value::Object(_), b @ Value::Object(_))
+        (a @ Value::Object(left), b @ Value::Object(right))
             if crate::builtins::datetime::is_datetime_object(a)
                 && crate::builtins::datetime::is_datetime_object(b) =>
         {
             use crate::builtins::datetime::serials_from_datetime_value;
+            use runmat_value::zoned_datetime::ZonedArray;
+            match (
+                ZonedArray::from_object(left),
+                ZonedArray::from_object(right),
+            ) {
+                (Ok(Some(x)), Ok(Some(y))) => {
+                    return x.shape() == y.shape()
+                        && (0..x.len()).all(|i| match (x.at(i), y.at(i)) {
+                            (Ok(Some(a)), Ok(Some(b))) => a == b,
+                            (Ok(None), Ok(None)) => nan_equal,
+                            _ => false,
+                        });
+                }
+                (Ok(None), Ok(None)) => {}
+                _ => return false,
+            }
             match (
                 serials_from_datetime_value(a),
                 serials_from_datetime_value(b),
