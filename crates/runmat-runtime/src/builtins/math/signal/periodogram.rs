@@ -83,6 +83,7 @@ struct PeriodogramOptions {
     frequency_units: FrequencyUnits,
     range: FrequencyRange,
     scale: SpectrumScale,
+    reassigned: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,7 +152,14 @@ async fn evaluate_view(
     x: Value,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    if !runmat_builtins::PERIODOGRAM_DESCRIPTOR.accepts_input_count(1 + rest.len()) {
+    let descriptor = &runmat_builtins::PERIODOGRAM_DESCRIPTOR;
+    if !descriptor.accepts_input_count(1 + rest.len())
+        || crate::output_count::current_output_count().is_some_and(|count| {
+            descriptor
+                .output_limit(Some(1 + rest.len()))
+                .is_some_and(|limit| count > limit)
+        })
+    {
         return Err(periodogram_error(&PERIODOGRAM_ERROR_ARG_COUNT));
     }
     crate::builtins::common::validation::reject_typed_complex_integer(&x, BUILTIN_NAME)?;
@@ -253,18 +261,26 @@ async fn evaluate_view(
         Some(options) => options,
         None => parse_options(rest, input.rows, input.is_complex).await?,
     };
-    let eval = compute_periodogram(&input.columns, &options)?;
+    if options.reassigned {
+        let runtime = crate::context::legacy::active();
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime.as_ref(),
+            BUILTIN_NAME,
+            "frequency reassignment requires auxiliary Fourier transforms",
+        )?;
+    }
+    let (eval, centers) = compute_periodogram(&input.columns, &options)?;
     #[cfg(feature = "plot-core")]
     if plot_requested {
         presentation::plot_periodogram(&eval, &options)?;
         return Ok(Value::output_list(Vec::new()));
     }
-    let output = output_eval(eval, output_precision)?;
+    let output = output_eval(eval, centers, output_precision)?;
     match source {
         Some(source) => super::resident_output::restore_named(
             &source,
             output,
-            2,
+            if options.reassigned { 4 } else { 2 },
             BUILTIN_NAME,
             &borrowed.iter().collect::<Vec<_>>(),
         ),
@@ -294,8 +310,14 @@ async fn ensure_periodogram_integer_boundary(
     Ok(())
 }
 
+struct FrequencyReassignment {
+    original: Vec<f64>,
+    centers: Vec<f64>,
+}
+
 fn output_eval(
     eval: PeriodogramEvaluation,
+    centers: Option<FrequencyReassignment>,
     precision: super::common::output_precision::SignalPrecision,
 ) -> BuiltinResult<Value> {
     let freq_len = eval.f.len();
@@ -314,9 +336,23 @@ fn output_eval(
         if out_count == 1 {
             return Ok(Value::output_list(vec![pxx]));
         }
+        let mut outputs = vec![pxx, f];
+        if let Some(centers) = centers {
+            for data in [centers.original, centers.centers]
+                .into_iter()
+                .take(out_count - 2)
+            {
+                outputs.push(Value::Tensor(
+                    precision
+                        .real(data, vec![freq_len, eval.columns])
+                        .map_err(|e| {
+                            periodogram_error_with_detail(&PERIODOGRAM_ERROR_INTERNAL, e)
+                        })?,
+                ));
+            }
+        }
         return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![pxx, f],
+            out_count, outputs,
         ));
     }
     Ok(pxx)
@@ -329,6 +365,9 @@ async fn output_gpu(
     options: &PeriodogramOptions,
     controls: &[&runmat_accelerate_api::GpuTensorHandle],
 ) -> BuiltinResult<Option<Value>> {
+    if options.reassigned {
+        return Ok(None);
+    }
     let FrequencyGrid::Uniform { nfft } = options.grid else {
         return Ok(None);
     };
@@ -645,6 +684,7 @@ async fn parse_options(
         frequency_units,
         range: flags.range.unwrap_or(default_range),
         scale: flags.scale,
+        reassigned: flags.reassigned,
     })
 }
 
@@ -716,7 +756,7 @@ fn default_nfft(window_len: usize) -> BuiltinResult<usize> {
 fn compute_periodogram(
     columns: &[Vec<Complex<f64>>],
     options: &PeriodogramOptions,
-) -> BuiltinResult<PeriodogramEvaluation> {
+) -> BuiltinResult<(PeriodogramEvaluation, Option<FrequencyReassignment>)> {
     let window_energy = options.window.iter().map(|v| v * v).sum::<f64>();
     let coherent_gain = options.window.iter().sum::<f64>();
     if window_energy <= 0.0 || !window_energy.is_finite() {
@@ -734,57 +774,109 @@ fn compute_periodogram(
     };
 
     let mut planner = FftPlanner::<f64>::new();
-    let mut fft_plan = match &options.grid {
-        FrequencyGrid::Uniform { nfft } => Some((
-            planner.plan_fft_forward(*nfft),
-            vec![Complex::new(0.0, 0.0); *nfft],
-        )),
+    let fft_plan = match &options.grid {
+        FrequencyGrid::Uniform { nfft } => Some(planner.plan_fft_forward(*nfft)),
         FrequencyGrid::Explicit { .. } => None,
     };
-    let mut selected_columns = Vec::new();
-    let mut selected_f = Vec::new();
-
+    let mut bins = Vec::new();
+    let mut slope = Vec::new();
+    let derivative = options
+        .reassigned
+        .then(|| super::spectrogram::reassignment_windows(&options.window).1);
+    let mut extra = derivative.as_ref().map(|_| FrequencyReassignment {
+        original: Vec::new(),
+        centers: Vec::new(),
+    });
+    let mut pxx = Vec::new();
+    let mut f = Vec::new();
     for column in columns {
-        let selected = match (&options.grid, &mut fft_plan) {
-            (FrequencyGrid::Uniform { nfft }, Some((fft, buffer))) => {
-                let power = uniform_periodogram(column, &options.window, denominator, fft, buffer);
+        let transform =
+            |window: &[f64], buffer: &mut Vec<Complex<f64>>| match (&options.grid, &fft_plan) {
+                (FrequencyGrid::Uniform { nfft }, Some(fft)) => {
+                    buffer.resize(*nfft, Complex::default());
+                    uniform_transform(column, window, fft, buffer);
+                }
+                (FrequencyGrid::Explicit { frequencies }, None) => {
+                    explicit_transform(
+                        column,
+                        window,
+                        frequencies,
+                        options.frequency_units,
+                        buffer,
+                    );
+                }
+                _ => unreachable!("FFT plan follows the frequency grid"),
+            };
+        transform(&options.window, &mut bins);
+        let power = bins
+            .iter()
+            .map(|bin| bin.norm_sqr() / denominator)
+            .collect();
+        let mut selected = match &options.grid {
+            FrequencyGrid::Uniform { nfft } => {
                 select_range(power, *nfft, options.frequency_units, options.range)
             }
-            (FrequencyGrid::Explicit { frequencies }, None) => explicit_frequency_periodogram(
-                column,
-                &options.window,
-                denominator,
-                frequencies,
-                options.frequency_units,
-            ),
-            _ => return Err(periodogram_error(&PERIODOGRAM_ERROR_INTERNAL)),
+            FrequencyGrid::Explicit { frequencies } => PeriodogramEvaluation {
+                pxx: power,
+                f: frequencies.clone(),
+                columns: 1,
+            },
         };
-        if selected_f.is_empty() {
-            selected_f = selected.f;
+        if let (Some(window), Some(extra)) = (&derivative, &mut extra) {
+            transform(window, &mut slope);
+            let shift = match options.grid {
+                FrequencyGrid::Uniform { nfft } if options.range == FrequencyRange::Centered => {
+                    centered_shift(nfft)
+                }
+                _ => 0,
+            };
+            let scale = frequency_scale(options.frequency_units) / std::f64::consts::TAU;
+            let grid = &selected.f;
+            let low = grid.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = grid.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let sorted = grid.windows(2).all(|pair| pair[0] <= pair[1]);
+            let mut moved = vec![0.0; grid.len()];
+            for (i, &power) in selected.pxx.iter().enumerate() {
+                let k = (i + shift) % bins.len();
+                extra.original.push(power);
+                if bins[k] == Complex::default() {
+                    extra.centers.push(f64::NAN);
+                    continue;
+                }
+                // The derivative and original transforms use the same bin,
+                // even when the output frequencies have been rotated.
+                let center = grid[i] - (slope[k] / bins[k]).im * scale;
+                let center = if (low..=high).contains(&center) {
+                    center
+                } else {
+                    grid[i]
+                };
+                extra.centers.push(center);
+                moved[super::spectrogram::nearest(grid, center, sorted)] += power;
+            }
+            selected.pxx = moved;
         }
-        selected_columns.push(selected.pxx);
+        if f.is_empty() {
+            f = selected.f;
+        }
+        pxx.extend(selected.pxx);
     }
-
-    let rows = selected_f.len();
-    let cols = selected_columns.len();
-    let mut pxx = Vec::with_capacity(rows * cols);
-    for column in selected_columns {
-        pxx.extend(column);
-    }
-    Ok(PeriodogramEvaluation {
-        pxx,
-        f: selected_f,
-        columns: cols,
-    })
+    Ok((
+        PeriodogramEvaluation {
+            pxx,
+            f,
+            columns: columns.len(),
+        },
+        extra,
+    ))
 }
 
-fn uniform_periodogram(
+fn uniform_transform(
     column: &[Complex<f64>],
     window: &[f64],
-    denominator: f64,
     fft: &std::sync::Arc<dyn rustfft::Fft<f64>>,
     buffer: &mut [Complex<f64>],
-) -> Vec<f64> {
+) {
     buffer.fill(Complex::new(0.0, 0.0));
     for idx in 0..window.len() {
         let sample = column
@@ -795,20 +887,16 @@ fn uniform_periodogram(
         buffer[slot] += sample * window[idx];
     }
     fft.process(buffer);
-    buffer
-        .iter()
-        .map(|value| value.norm_sqr() / denominator)
-        .collect()
 }
 
-fn explicit_frequency_periodogram(
+fn explicit_transform(
     column: &[Complex<f64>],
     window: &[f64],
-    denominator: f64,
     frequencies: &[f64],
     frequency_units: FrequencyUnits,
-) -> PeriodogramEvaluation {
-    let mut pxx = Vec::with_capacity(frequencies.len());
+    bins: &mut Vec<Complex<f64>>,
+) {
+    bins.clear();
     for &frequency in frequencies {
         let omega = angular_frequency(frequency, frequency_units);
         let mut sum = Complex::new(0.0, 0.0);
@@ -821,12 +909,7 @@ fn explicit_frequency_periodogram(
             let twiddle = Complex::new(phase.cos(), phase.sin());
             sum += sample * window[idx] * twiddle;
         }
-        pxx.push(sum.norm_sqr() / denominator);
-    }
-    PeriodogramEvaluation {
-        pxx,
-        f: frequencies.to_vec(),
-        columns: 1,
+        bins.push(sum);
     }
 }
 
@@ -1078,7 +1161,7 @@ mod tests {
         assert!(descriptor
             .signatures
             .iter()
-            .any(|sig| { sig.label == "[pxx, f] = periodogram(x, window, nfft, fs, freqrange)" }));
+            .any(|sig| { sig.outputs.len() == 2 && sig.outputs[1].name == "f" }));
     }
 
     #[test]
@@ -1159,7 +1242,7 @@ mod tests {
             0.0, 1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0,
         ];
         let out = call(
-            Value::Tensor(Tensor::new(data, vec![8, 2]).unwrap()),
+            Value::Tensor(Tensor::new(data.clone(), vec![8, 2]).unwrap()),
             &[
                 Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).unwrap()),
                 Value::Num(8.0),
@@ -1172,6 +1255,28 @@ mod tests {
         assert_eq!(pxx.len(), 10);
         assert_eq!(f.len(), 5);
         assert!(pxx[0] > pxx[5]);
+        let signal = Value::Tensor(Tensor::new(data, vec![8, 2]).unwrap());
+        let args = [
+            Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).unwrap()),
+            Value::Num(8.0),
+            Value::from("reassigned"),
+        ];
+        let Value::OutputList(values) = call(signal.clone(), &args, Some(4)).unwrap() else {
+            panic!()
+        };
+        let Value::Tensor(original) = &values[2] else {
+            panic!()
+        };
+        let Value::Tensor(centers) = &values[3] else {
+            panic!()
+        };
+        assert_eq!(original.materialize_f64(), pxx);
+        assert_eq!(centers.shape(), shape.as_slice());
+        assert_eq!(centers.materialize_f64()[7], f[2]);
+        let (moved, grid) = output_pair(Value::OutputList(values));
+        assert_eq!(grid, f);
+        assert_eq!(moved, pxx); // Rectangular window has zero derivative.
+        assert!(call(signal, &args, Some(5)).is_err());
     }
 
     #[test]

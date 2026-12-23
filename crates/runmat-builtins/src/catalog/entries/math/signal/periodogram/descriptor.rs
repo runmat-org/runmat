@@ -66,18 +66,18 @@ const PERIODOGRAM_INPUTS: [BuiltinParamDescriptor; 7] = [
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
         default: None,
-        description: "Additional range or scaling selector. The last selector for each setting takes precedence.",
+        description: "Range, scaling or 'reassigned' selector.",
     },
     BuiltinParamDescriptor {
         name: "selector",
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
         default: None,
-        description: "Additional range or scaling selector. The last selector for each setting takes precedence.",
+        description: "Range, scaling or 'reassigned' selector.",
     },
 ];
 
-const PERIODOGRAM_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+const PERIODOGRAM_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "pxx = periodogram(x, window, nfft, fs, freqrange, scale, selector)",
         inputs: &PERIODOGRAM_INPUTS,
@@ -87,6 +87,25 @@ const PERIODOGRAM_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
         label: "[pxx, f] = periodogram(x, window, nfft, fs, freqrange, scale, selector)",
         inputs: &PERIODOGRAM_INPUTS,
         outputs: &PERIODOGRAM_OUTPUT_PXX_F,
+    },
+    BuiltinSignatureDescriptor {
+        label:
+            "[rpxx, f, pxx, fc] = periodogram(x, window, nfft, fs, freqrange, scale, 'reassigned')",
+        inputs: &PERIODOGRAM_INPUTS,
+        outputs: &[
+            BuiltinParamDescriptor {
+                name: "rpxx",
+                description: "Power moved to the nearest frequency centers.",
+                ..PERIODOGRAM_OUTPUT_PXX[0]
+            },
+            PERIODOGRAM_OUTPUT_PXX_F[1],
+            PERIODOGRAM_OUTPUT_PXX[0],
+            BuiltinParamDescriptor {
+                name: "fc",
+                description: "Frequency center of each original bin in each channel.",
+                ..PERIODOGRAM_OUTPUT_PXX[0]
+            },
+        ],
     },
 ];
 

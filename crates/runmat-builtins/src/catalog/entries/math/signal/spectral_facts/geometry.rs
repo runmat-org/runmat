@@ -254,7 +254,7 @@ pub(super) fn output_shape(request: &CallRequest, spectrum: Spectrum, slot: usiz
     };
     ShapeFact::from(match slot {
         1 => vec![rows, Some(1)],
-        2 => vec![Some(1), columns],
+        2 if matches!(spectrum, Spectrum::Spectrogram) => vec![Some(1), columns],
         _ => vec![rows, columns],
     })
 }
@@ -359,8 +359,8 @@ fn known_geometry(
         match text(value)?.as_str() {
             "onesided" => onesided = true,
             "twosided" | "centered" => onesided = false,
-            "psd" | "power" => {}
-            "reassigned" | "yaxis" | "xaxis" if matches!(spectrum, Spectrum::Spectrogram) => {}
+            "psd" | "power" | "reassigned" => {}
+            "yaxis" | "xaxis" if matches!(spectrum, Spectrum::Spectrogram) => {}
             _ => return None,
         }
     }

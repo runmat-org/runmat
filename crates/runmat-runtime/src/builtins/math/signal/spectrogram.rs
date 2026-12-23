@@ -913,7 +913,7 @@ fn frequency_vector(nfft: usize, units: FrequencyUnits, range: FrequencyRange) -
     }
 }
 
-fn nearest(grid: &[f64], target: f64, sorted: bool) -> usize {
+pub(super) fn nearest(grid: &[f64], target: f64, sorted: bool) -> usize {
     if !sorted {
         return (0..grid.len())
             .min_by(|&a, &b| {
@@ -935,7 +935,7 @@ fn nearest(grid: &[f64], target: f64, sorted: bool) -> usize {
 
 /// Differentiate the periodic interpolant of the window in samples.
 /// The Nyquist term has zero real derivative at integer samples.
-fn reassignment_windows(window: &[f64]) -> (Vec<f64>, Vec<f64>) {
+pub(super) fn reassignment_windows(window: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let n = window.len();
     let weighted = window
         .iter()

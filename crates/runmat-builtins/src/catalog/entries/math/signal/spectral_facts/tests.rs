@@ -31,6 +31,24 @@ fn periodogram_retains_channels_and_normalizes_row_vectors() {
         geometry::output_shape(&matrix, Spectrum::Periodogram, 0),
         ShapeFact::from(vec![Some(129), Some(3)])
     );
+    let mut reassigned = request([8, 3], vec![LiteralValue::String("reassigned".into())]);
+    reassigned.outputs = OutputSelection::new(RequestedOutputCount::Exactly(4));
+    let facts = infer(
+        &reassigned,
+        &super::super::periodogram::PERIODOGRAM_CATALOG_ENTRY,
+        Spectrum::Periodogram,
+    );
+    assert!(facts.diagnostics.is_empty());
+    for slot in [0, 2, 3] {
+        assert_eq!(
+            facts.outputs[slot].shape,
+            ShapeFact::from(vec![Some(129), Some(3)])
+        );
+        assert_eq!(
+            facts.outputs[slot].numeric().unwrap().class,
+            NumericClass::Single
+        );
+    }
     let row = request([1, 8], vec![]);
     assert_eq!(
         geometry::output_shape(&row, Spectrum::Periodogram, 0),
@@ -363,7 +381,7 @@ fn source_proven_invalid_shapes_and_options_have_no_named_success_fact() {
         domain: NumericDomain::Complex,
     });
     invalid.push((
-        request([8, 1], vec![LiteralValue::String("reassigned".into())]),
+        request([8, 1], vec![LiteralValue::String("reassigned".into()); 2]),
         Spectrum::Periodogram,
         "RM-CATALOG-SPECTRAL-OPTION",
     ));
