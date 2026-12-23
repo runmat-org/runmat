@@ -21,6 +21,9 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 const USER_BLOCK: u64 = 512;
+// Bound the in-memory conversion buffer for qualified class names. The
+// on-disk attribute has exactly the width of the unpadded ASCII name.
+type ClassName = FixedAscii<1024>;
 const REFS: &str = "#refs#";
 
 type Result<T> = std::result::Result<T, String>;
@@ -105,25 +108,17 @@ fn class_from_name(name: &str) -> Result<MatClass> {
 }
 
 fn write_class(location: &Location, name: &str) -> Result<()> {
-    macro_rules! exact {
-        ($n:literal) => {{
-            let value = FixedAscii::<$n>::from_ascii(name.as_bytes())
-                .map_err(|error| format!("MATLAB_class: {error}"))?;
-            location
-                .new_attr::<FixedAscii<$n>>()
-                .create("MATLAB_class")
-                .and_then(|attribute| attribute.write_scalar(&value))
-                .map_err(h5("MATLAB_class"))
-        }};
+    if name.is_empty() || name.as_bytes().contains(&0) {
+        return Err("invalid MATLAB_class name".into());
     }
-    match name.len() {
-        4 => exact!(4),
-        5 => exact!(5),
-        6 => exact!(6),
-        7 => exact!(7),
-        25 => exact!(25),
-        _ => exact!(16),
-    }
+    let value =
+        ClassName::from_ascii(name.as_bytes()).map_err(|error| format!("MATLAB_class: {error}"))?;
+    location
+        .new_attr_builder()
+        .empty_as(&TypeDescriptor::FixedAscii(name.len()))
+        .create("MATLAB_class")
+        .and_then(|attribute| attribute.write_scalar(&value))
+        .map_err(h5("MATLAB_class"))
 }
 
 fn write_scalar_attr<T: hdf5::H5Type>(location: &Location, name: &str, value: T) -> Result<()> {
@@ -726,9 +721,12 @@ fn read_class(location: &Location) -> Result<Option<String>> {
     {
         return Ok(None);
     }
-    let value = location
-        .attr("MATLAB_class")
-        .and_then(|attribute| attribute.read_scalar::<FixedAscii<64>>())
+    let attribute = location.attr("MATLAB_class").map_err(h5("MATLAB_class"))?;
+    if attribute.dtype().map_err(h5("MATLAB_class"))?.size() > std::mem::size_of::<ClassName>() {
+        return Err("MATLAB_class exceeds the supported name length".into());
+    }
+    let value = attribute
+        .read_scalar::<ClassName>()
         .map_err(h5("MATLAB_class"))?;
     Ok(Some(value.as_str().trim_end_matches('\0').to_owned()))
 }
