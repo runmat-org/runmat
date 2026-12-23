@@ -325,6 +325,7 @@ pub struct AxesMetadata {
     pub view_azimuth_deg: Option<f32>,
     pub view_elevation_deg: Option<f32>,
     pub view_revision: u64,
+    pub grid_directions: Option<[bool; 3]>,
     pub grid_enabled: bool,
     pub minor_grid_enabled: bool,
     pub minor_grid_explicit: bool,
@@ -429,6 +430,10 @@ pub struct AxesClearRemap {
 }
 
 impl AxesMetadata {
+    /// Major grid lines perpendicular to the x, y and z rulers.
+    pub fn major_grid_directions(&self) -> [bool; 3] {
+        self.grid_directions.unwrap_or([self.grid_enabled; 3])
+    }
     fn retained_snapshot_bytes(&self) -> Option<usize> {
         let mut total = 0usize;
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
@@ -743,6 +748,7 @@ impl Figure {
             x_limits: None,
             y_limits: None,
             z_limits: None,
+            grid_directions: None,
             grid_enabled: true,
             minor_grid_enabled: false,
             hidden_line_removal: true,
@@ -2189,9 +2195,14 @@ impl Figure {
     }
 
     pub fn set_axes_grid_enabled(&mut self, axes_index: usize, enabled: bool) {
+        self.set_axes_grid_directions(axes_index, [enabled; 3]);
+    }
+
+    pub fn set_axes_grid_directions(&mut self, axes_index: usize, directions: [bool; 3]) {
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
-            meta.grid_enabled = enabled;
+            meta.grid_enabled = directions.iter().any(|&v| v);
+            meta.grid_directions = (directions != [meta.grid_enabled; 3]).then_some(directions);
         }
         if axes_index == self.active_axes_index {
             self.sync_legacy_fields_from_active_axes();
@@ -2403,6 +2414,7 @@ impl Figure {
                 meta.y_tick_format = None;
                 meta.y_label = None;
                 meta.legend_enabled = false;
+                meta.grid_directions = None;
                 meta.grid_enabled = false;
                 meta.minor_grid_enabled = false;
             }
@@ -5224,7 +5236,20 @@ mod tests {
         figure.set_subplot_grid(1, 2);
         figure.set_axes_limits(1, Some((1.0, 2.0)), Some((3.0, 4.0)));
         figure.set_axes_z_limits(1, Some((5.0, 6.0)));
+        figure.set_axes_grid_directions(1, [true, false, false]);
+        assert_eq!(
+            figure.axes_metadata(1).unwrap().major_grid_directions(),
+            [true, false, false]
+        );
+        assert_eq!(
+            figure.axes_metadata(0).unwrap().major_grid_directions(),
+            [true; 3]
+        );
         figure.set_axes_grid_enabled(1, false);
+        assert_eq!(
+            figure.axes_metadata(1).unwrap().major_grid_directions(),
+            [false; 3]
+        );
         figure.set_axes_minor_grid_enabled(1, true);
         figure.set_axes_box_enabled(1, false);
         figure.set_axes_axis_equal(1, true);

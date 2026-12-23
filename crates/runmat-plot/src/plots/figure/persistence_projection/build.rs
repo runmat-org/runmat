@@ -252,6 +252,7 @@ fn project_axes_metadata(
         view_elevation_deg: source.view_elevation_deg,
         view_revision: source.view_revision,
         grid_enabled: source.grid_enabled,
+        grid_directions: source.grid_directions,
         minor_grid_enabled: source.minor_grid_enabled,
         minor_grid_explicit: source.minor_grid_explicit,
         hidden_line_removal: source.hidden_line_removal,

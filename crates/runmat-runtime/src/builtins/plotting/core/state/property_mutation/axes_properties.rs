@@ -21,10 +21,21 @@ pub(crate) fn set_grid_enabled_for_axes_for_property(
     handle: FigureHandle,
     axes_index: usize,
     enabled: bool,
+    direction: Option<usize>,
 ) -> Result<(), FigureError> {
     let ((), figure_clone) =
         with_axes_target_mut_for_property(property, handle, axes_index, |state| {
-            state.figure.set_axes_grid_enabled(axes_index, enabled);
+            if let Some(i) = direction {
+                let mut grid = state
+                    .figure
+                    .axes_metadata(axes_index)
+                    .map(|m| m.major_grid_directions())
+                    .unwrap_or([false; 3]);
+                grid[i] = enabled;
+                state.figure.set_axes_grid_directions(axes_index, grid);
+            } else {
+                state.figure.set_axes_grid_enabled(axes_index, enabled);
+            }
         })?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(())

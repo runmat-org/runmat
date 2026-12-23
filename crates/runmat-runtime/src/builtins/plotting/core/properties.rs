@@ -1358,7 +1358,10 @@ fn canonical_property_name(name: &str) -> Cow<'_, str> {
         "yaxis" => Cow::Borrowed("yaxis"),
         "axis" => Cow::Borrowed("axis"),
         "view" => Cow::Borrowed("view"),
-        "grid" | "xgrid" | "ygrid" | "zgrid" => Cow::Borrowed("grid"),
+        "grid" => Cow::Borrowed("grid"),
+        "xgrid" => Cow::Borrowed("xgrid"),
+        "ygrid" => Cow::Borrowed("ygrid"),
+        "zgrid" => Cow::Borrowed("zgrid"),
         "minorgrid" | "xminorgrid" | "yminorgrid" | "zminorgrid" => Cow::Borrowed("minorgrid"),
         "axisequal" => Cow::Borrowed("axisequal"),
         "colorbar" => Cow::Borrowed("colorbar"),
@@ -1714,12 +1717,21 @@ fn apply_axes_property_with_runtime(
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
         }
-        "grid" => {
+        "grid" | "xgrid" | "ygrid" | "zgrid" => {
             let enabled = value_as_bool(value).ok_or_else(|| {
                 plotting_error(builtin, format!("{builtin}: Grid must be logical"))
             })?;
             super::state::set_grid_enabled_for_axes_for_property(
-                authority, handle, axes_index, enabled,
+                authority,
+                handle,
+                axes_index,
+                enabled,
+                match key {
+                    "xgrid" => Some(0),
+                    "ygrid" => Some(1),
+                    "zgrid" => Some(2),
+                    _ => None,
+                },
             )
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
@@ -5792,6 +5804,7 @@ fn apply_heatmap_property(
                 heatmap_handle.figure,
                 heatmap_handle.axes_index,
                 enabled,
+                None,
             )
             .map_err(|err| map_figure_error(builtin, err))
         }

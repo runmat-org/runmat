@@ -29,6 +29,7 @@ struct AxesView {
     label_scale: u32,
     tick_scale: u32,
     show_grid: bool,
+    grid_directions: [bool; 3],
     show_minor_grid: bool,
     show_box: bool,
     axes_kind: AxesKind,
@@ -1008,7 +1009,7 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
         }
     }
 
-    if axes.show_grid {
+    if axes.grid_directions[0] {
         let x_grid: Vec<i32> = axes
             .x_ticks
             .as_ref()
@@ -1041,7 +1042,8 @@ fn draw_2d_axes_decorations(canvas: &mut Canvas, axes: &AxesView) {
             };
             canvas.draw_line(gv, gv2, 1.0, 0, false);
         }
-
+    }
+    if axes.grid_directions[1] {
         let y_grid: Vec<i32> = axes
             .y_ticks
             .as_ref()
@@ -1874,6 +1876,10 @@ pub async fn render_figure_rgba_bytes(
             label_scale,
             tick_scale,
             show_grid,
+            grid_directions: figure
+                .axes_metadata(axes_index)
+                .map(|m| m.major_grid_directions())
+                .unwrap_or([show_grid; 3]),
             show_minor_grid,
             show_box,
             axes_kind: figure.axes_kind(axes_index),

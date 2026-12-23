@@ -49,6 +49,12 @@ impl PlotRenderer {
     ) -> Option<wgpu::Buffer> {
         let show_major_grid = self.overlay_show_grid_for_axes(axes_index);
         let show_minor_grid = self.overlay_show_minor_grid_for_axes(axes_index);
+        let [show_x, show_y, _] = self
+            .last_figure
+            .as_ref()
+            .and_then(|f| f.axes_metadata(axes_index))
+            .map(|m| m.major_grid_directions())
+            .unwrap_or([show_major_grid; 3]);
         if !(show_major_grid || show_minor_grid) {
             return None;
         }
@@ -158,7 +164,7 @@ impl PlotRenderer {
                         Some((y_step, minor_step * 0.25)),
                     );
                 }
-                if let (true, Some(ticks)) = (show_major_grid, explicit_x_ticks.as_ref()) {
+                if let (true, Some(ticks)) = (show_x, explicit_x_ticks.as_ref()) {
                     Self::push_vertical_grid_lines_at(
                         &mut grid_vertices,
                         ticks,
@@ -166,7 +172,7 @@ impl PlotRenderer {
                         (b, t),
                         major_col,
                     );
-                } else if show_major_grid && x_step.is_finite() && x_step > 0.0 {
+                } else if show_x && x_step.is_finite() && x_step > 0.0 {
                     Self::push_vertical_grid_lines(
                         &mut grid_vertices,
                         (l, r),
@@ -176,7 +182,7 @@ impl PlotRenderer {
                         None,
                     );
                 }
-                if let (true, Some(ticks)) = (show_major_grid, explicit_y_ticks.as_ref()) {
+                if let (true, Some(ticks)) = (show_y, explicit_y_ticks.as_ref()) {
                     Self::push_horizontal_grid_lines_at(
                         &mut grid_vertices,
                         ticks,
@@ -184,7 +190,7 @@ impl PlotRenderer {
                         (l, r),
                         major_col,
                     );
-                } else if show_major_grid && y_step.is_finite() && y_step > 0.0 {
+                } else if show_y && y_step.is_finite() && y_step > 0.0 {
                     Self::push_horizontal_grid_lines(
                         &mut grid_vertices,
                         (b, t),

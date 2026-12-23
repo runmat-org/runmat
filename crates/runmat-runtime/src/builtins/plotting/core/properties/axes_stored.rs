@@ -10,6 +10,7 @@ use runmat_plot::plots::AxesMetadata;
 #[derive(Clone, Copy)]
 pub(crate) enum AxesStoredProperty {
     Grid,
+    DirectionGrid(usize),
     MinorGrid,
     Box,
     Visible,
@@ -102,6 +103,9 @@ impl AxesStoredProperty {
     pub(super) fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "grid" => Self::Grid,
+            "xgrid" => Self::DirectionGrid(0),
+            "ygrid" => Self::DirectionGrid(1),
+            "zgrid" => Self::DirectionGrid(2),
             "minorgrid" => Self::MinorGrid,
             "box" => Self::Box,
             "visible" => Self::Visible,
@@ -154,7 +158,8 @@ impl AxesStoredProperty {
         Some(match self {
             Self::Grid => Logical(meta.grid_enabled),
             Self::MinorGrid => Logical(meta.minor_grid_enabled),
-            Self::Box => Logical(meta.box_enabled),
+            Self::Box => text(on_off(meta.box_enabled)),
+            Self::DirectionGrid(i) => text(on_off(meta.major_grid_directions()[i])),
             Self::Visible => Logical(meta.axes_style.visible),
             Self::HiddenLineRemoval => text(on_off(meta.hidden_line_removal)),
             Self::AxisEqual => Logical(meta.axis_equal),
@@ -399,12 +404,11 @@ impl AxesStoredProperty {
         Ok(match self {
             Self::Grid
             | Self::MinorGrid
-            | Self::Box
             | Self::Visible
             | Self::AxisEqual
             | Self::LegendVisible
             | Self::Colorbar => Logical(toggle()?),
-            Self::HiddenLineRemoval => text(on_off(toggle()?)),
+            Self::Box | Self::DirectionGrid(_) | Self::HiddenLineRemoval => text(on_off(toggle()?)),
             Self::Colormap => {
                 let name = input
                     .text()

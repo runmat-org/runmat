@@ -361,6 +361,8 @@ pub struct SerializedAxesMetadata {
     pub view_elevation_deg: Option<f32>,
     #[serde(default)]
     pub grid_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_directions: Option<[bool; 3]>,
     #[serde(default)]
     pub minor_grid_enabled: bool,
     #[serde(default, skip_serializing_if = "is_false")]
