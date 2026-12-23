@@ -107,29 +107,6 @@ pub(crate) fn workspace(array: &MatArray) -> Option<&MatArray> {
     field(field(envelope, "function_handle")?, "workspace")
 }
 
-pub(crate) fn workspace_mut(array: &mut MatArray) -> Option<&mut MatArray> {
-    if array.class != MatClass::Function {
-        return None;
-    }
-    let MatData::Cell { elements } = &mut array.data else {
-        return None;
-    };
-    let [mut_ref] = elements.as_mut_slice() else {
-        return None;
-    };
-    let mut target = mut_ref;
-    for key in ["function_handle", "workspace"] {
-        let MatData::Struct {
-            field_names,
-            field_values,
-        } = &mut target.data
-        else {
-            return None;
-        };
-        target = field_values.get_mut(field_names.iter().position(|s| s == key)?)?;
-    }
-    Some(target)
-}
 fn field<'a>(a: &'a MatArray, key: &str) -> Option<&'a MatArray> {
     let MatData::Struct {
         field_names,

@@ -644,7 +644,7 @@ pub(super) fn resolve(
     Ok(vars)
 }
 
-fn has_reference(a: &MatArray) -> bool {
+pub(crate) fn has_reference(a: &MatArray) -> bool {
     match &a.data {
         MatData::McosProject { .. } | MatData::McosReference { .. } => true,
         MatData::Cell { elements } => elements.iter().any(has_reference),

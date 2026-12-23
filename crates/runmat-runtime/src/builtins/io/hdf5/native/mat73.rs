@@ -553,13 +553,10 @@ fn write_objects(
 }
 
 fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
-    if !vars.iter().any(|(_, a)| {
-        crate::builtins::io::mat::function::workspace(a).is_some()
-            || matches!(
-                a.data,
-                MatData::McosReference { .. } | MatData::McosProject { .. }
-            )
-    }) {
+    if !vars
+        .iter()
+        .any(|(_, a)| crate::builtins::io::mat::load::has_reference(a))
+    {
         return Ok(());
     }
     let wrapper = file
@@ -609,62 +606,58 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
             reader.dereference(&refs[2 + index])
         }
     })?;
-    for (_, array) in vars {
-        let array = if array.class == MatClass::Function {
-            let Some(frame) = crate::builtins::io::mat::function::workspace_mut(array) else {
-                continue;
-            };
-            frame
-        } else {
-            array
-        };
-        if let MatData::McosReference {
+    // Function workspaces, ordinary structures and cells share the same
+    // file-wide object directory. Visit only the original reference tree.
+    let mut pending: Vec<_> = vars.iter_mut().rev().map(|(_, a)| a).collect();
+    while let Some(array) = pending.pop() {
+        let MatData::McosReference {
             name,
             object,
             class,
         } = array.data
-        {
-            let indices =
-                crate::builtins::io::mat::load::object_payload_indices(&meta, object, class, name)
-                    .map_err(|e| e.to_string())?;
-            let mut fields = Vec::new();
-            for index in indices {
+        else {
+            if let MatData::Cell { elements }
+            | MatData::Struct {
+                field_values: elements,
+                ..
+            } = &mut array.data
+            {
+                pending.extend(elements.iter_mut().rev());
+            }
+            continue;
+        };
+        let indices =
+            crate::builtins::io::mat::load::object_payload_indices(&meta, object, class, name)
+                .map_err(|e| e.to_string())?;
+        let mut fields = Vec::new();
+        for index in indices {
+            if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
+                return Err("invalid MAT object payload index".into());
+            }
+            if name == "string" {
+                *array = read_string(index)?;
+            } else {
+                fields.push(reader.dereference(&refs[2 + index])?);
+            }
+        }
+        if name == "dictionary" {
+            crate::builtins::io::mat::load::resolve_hdf_dictionary(&meta, &mut fields, |index| {
                 if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
-                    return Err("invalid MAT object payload index".into());
+                    return Err("invalid dictionary payload index".into());
                 }
-                if name == "string" {
-                    *array = read_string(index)?;
-                } else {
-                    fields.push(reader.dereference(&refs[2 + index])?);
+                read_string(index)
+            })?;
+        }
+        if name == "timetable" {
+            crate::builtins::io::mat::load::resolve_hdf_row_times(&meta, &mut fields, |index| {
+                if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
+                    return Err("invalid timetable row time index".into());
                 }
-            }
-            if name == "dictionary" {
-                crate::builtins::io::mat::load::resolve_hdf_dictionary(
-                    &meta,
-                    &mut fields,
-                    |index| {
-                        if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
-                            return Err("invalid dictionary payload index".into());
-                        }
-                        read_string(index)
-                    },
-                )?;
-            }
-            if name == "timetable" {
-                crate::builtins::io::mat::load::resolve_hdf_row_times(
-                    &meta,
-                    &mut fields,
-                    |index| {
-                        if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
-                            return Err("invalid timetable row time index".into());
-                        }
-                        reader.dereference(&refs[2 + index])
-                    },
-                )?;
-            }
-            if name != "string" {
-                array.data = MatData::McosProperties { name, fields };
-            }
+                reader.dereference(&refs[2 + index])
+            })?;
+        }
+        if name != "string" {
+            array.data = MatData::McosProperties { name, fields };
         }
     }
     Ok(())
