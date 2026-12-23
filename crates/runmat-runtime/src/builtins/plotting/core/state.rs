@@ -87,7 +87,7 @@ pub(crate) use property_mutation::{
     set_axis_tick_angles_for_axes_for_property, set_axis_tick_formats_for_axes_for_property,
     set_axis_tick_labels_for_axes_for_property, set_axis_ticks_for_axes_for_property,
     set_axis_z_limits_preserving_selection_for_property, set_box_enabled_for_axes_for_property,
-    set_color_limits_for_axes_for_property, set_confusion_normalization,
+    set_box_face_color, set_color_limits_for_axes_for_property, set_confusion_normalization,
     set_data_aspect_ratio_for_axes_for_property, set_figure_background_color_for_property,
     set_figure_name_for_property, set_figure_number_title_for_property,
     set_figure_position_for_property, set_figure_tag_for_property, set_figure_theme_for_property,
@@ -1252,6 +1252,23 @@ pub struct StackedPlotHandleState {
 }
 
 #[derive(Clone, Debug)]
+pub struct BoxChartHandleState {
+    pub figure: FigureHandle,
+    pub axes_index: usize,
+    pub indices: Vec<usize>,
+    pub data: BoxChartData,
+}
+
+#[derive(Clone, Debug)]
+pub struct BoxChartData {
+    pub samples: Tensor,
+    pub groups: Option<Tensor>,
+    pub width: f64,
+    pub horizontal: bool,
+    pub face: glam::Vec4,
+}
+
+#[derive(Clone, Debug)]
 pub enum PlotChildHandleState {
     Decoration(PlotDecoration),
     ColorBar(ColorBarHandleState),
@@ -1289,6 +1306,7 @@ pub enum PlotChildHandleState {
     Text(TextAnnotationHandleState),
     TextScatter(TextScatterHandleState),
     WordCloud(WordCloudHandleState),
+    BoxChart(BoxChartHandleState),
     StackedPlot(StackedPlotHandleState),
 }
 
@@ -1373,6 +1391,7 @@ impl PlotChildHandleState {
             Self::Text(state) => (state.figure, state.axes_index),
             Self::TextScatter(state) => (state.figure, state.axes_index),
             Self::WordCloud(state) => (state.figure, state.axes_index),
+            Self::BoxChart(state) => (state.figure, state.axes_index),
             Self::StackedPlot(state) => (
                 state.figure,
                 state.axes_indices.first().copied().unwrap_or(0),
@@ -1413,6 +1432,7 @@ impl PlotChildHandleState {
             Self::Canvas { .. } | Self::Text(_) => return None,
             Self::TextScatter(state) => return state.marker_plot_index,
             Self::WordCloud(_) => return None,
+            Self::BoxChart(state) => return state.indices.first().copied(),
             Self::StackedPlot(state) => return state.line_plot_indices.first().copied(),
         })
     }
@@ -1610,7 +1630,7 @@ impl PlotChildHandleState {
             | Self::Text(_)
             | Self::TextScatter(_) => return None,
             Self::WordCloud(_) => return None,
-            Self::StackedPlot(_) => return None,
+            Self::BoxChart(_) | Self::StackedPlot(_) => return None,
         })
     }
 
@@ -4087,6 +4107,14 @@ pub fn register_wordcloud_handle(state: WordCloudHandleState) -> f64 {
     id as f64
 }
 
+pub(crate) fn register_box_chart(state: BoxChartHandleState) -> f64 {
+    let mut reg = registry();
+    let id = next_chart_alias();
+    reg.plot_children
+        .insert(id, PlotChildHandleState::BoxChart(state));
+    id as f64
+}
+
 pub fn register_stackedplot_handle(state: StackedPlotHandleState) -> f64 {
     let mut reg = registry();
     let id = next_chart_alias();
@@ -4532,6 +4560,7 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
         PlotChildHandleState::Text(text) => text.figure != handle,
         PlotChildHandleState::TextScatter(textscatter) => textscatter.figure != handle,
         PlotChildHandleState::WordCloud(wordcloud) => wordcloud.figure != handle,
+        PlotChildHandleState::BoxChart(chart) => chart.figure != handle,
         PlotChildHandleState::StackedPlot(stacked) => stacked.figure != handle,
     });
 }

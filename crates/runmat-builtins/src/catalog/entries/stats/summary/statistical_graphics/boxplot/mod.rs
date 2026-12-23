@@ -64,3 +64,121 @@ pub const BOXPLOT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: true,
 };
+
+const SAMPLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ydata",
+    ty: BuiltinParamType::NumericArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Numeric sample vector or matrix.",
+};
+const GROUP: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "xgroupdata",
+    description: "Group coordinates for a sample vector.",
+    ..SAMPLE
+};
+const AXES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    description: "Target axes.",
+    ..SAMPLE
+};
+const PROPS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
+    description: "BoxWidth, Orientation and BoxFaceColor.",
+    ..SAMPLE
+};
+const OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "b",
+    ty: BuiltinParamType::Any,
+    description: "Box chart object.",
+    ..SAMPLE
+}];
+pub const BOXCHART_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(ydata,...)",
+            inputs: &[SAMPLE, PROPS],
+            outputs: OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(xgroupdata,ydata,...)",
+            inputs: &[GROUP, SAMPLE, PROPS],
+            outputs: OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(ax,ydata,...)",
+            inputs: &[AXES, SAMPLE, PROPS],
+            outputs: OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "b = boxchart(ax,xgroupdata,ydata,...)",
+            inputs: &[AXES, GROUP, SAMPLE, PROPS],
+            outputs: OUTPUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[],
+};
+fn infer_chart(
+    request: &runmat_types::CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> runmat_types::CallInference {
+    use crate::catalog::inference::{argument_error, finish_fixed};
+    use runmat_types::*;
+    let mut errors = vec![];
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        errors.push(argument_error(
+            "RM-CATALOG-BOXCHART-ARITY",
+            "provide numeric samples",
+            0,
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(standard::GRAPHICS_BOX_CHART.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(true),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        ),
+        errors,
+    )
+}
+pub const BOXCHART_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
+ identity:BuiltinCatalogIdentity{name:"boxchart"},
+ contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_chart)),..BOXPLOT_CATALOG_ENTRY.contract},
+ descriptor:&BOXCHART_DESCRIPTOR,
+ documentation:BuiltinDocumentation{
+ authority:BuiltinDocumentationAuthority::Catalog,
+ title:Some("boxchart"),
+ keywords:&["quartile","median","whisker"],
+ summary:"Display a distribution for each sample column or numeric group.",
+ description:concat!(
+    "Supply a vector, a matrix of sample columns or numeric group coordinates and a sample vector. ",
+    "Set Orientation and BoxWidth at creation. Change BoxFaceColor on the returned chart. ",
+    "Table inputs and GroupByColor are unavailable.",
+ ),
+ examples:&[BuiltinExample::checked(
+    "Compare sample columns",
+    "b = boxchart([1 10;2 20;3 30]); b.BoxFaceColor = 'red';",
+    "assert(isequal(b.BoxFaceColor,[1 0 0]));",
+    BuiltinExampleHarness::BrowserGraphics,
+ )],
+ status:Some(BuiltinDocumentationStatus::Partial),
+ ..BuiltinDocumentation::EMPTY
+ },
+ ..BOXPLOT_CATALOG_ENTRY
+};

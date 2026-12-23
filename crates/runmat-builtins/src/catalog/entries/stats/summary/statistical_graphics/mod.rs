@@ -20,4 +20,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &REFLINE_CATALOG_ENTRY,
     &SCATTERHIST_CATALOG_ENTRY,
     &BOXPLOT_CATALOG_ENTRY,
+    &BOXCHART_CATALOG_ENTRY,
 ];

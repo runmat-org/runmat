@@ -136,6 +136,8 @@ fn prepare_survivor_remap(
     };
     let valid = if let PlotChildHandleState::StackedPlot(stacked) = child {
         stacked.line_plot_indices.iter().copied().all(&mut inspect)
+    } else if let PlotChildHandleState::BoxChart(chart) = child {
+        chart.indices.iter().copied().all(&mut inspect)
     } else {
         child.plot_index().is_none_or(inspect)
     };
@@ -330,6 +332,7 @@ fn remap_indices(child: &mut PlotChildHandleState, mapping: &[Option<usize>]) ->
         PlotChildHandleState::TextScatter(state) => {
             state.marker_plot_index.as_mut().is_none_or(remap)
         }
+        PlotChildHandleState::BoxChart(state) => state.indices.iter_mut().all(remap),
         PlotChildHandleState::StackedPlot(state) => state.line_plot_indices.iter_mut().all(remap),
         PlotChildHandleState::ColorBar(_)
         | PlotChildHandleState::Canvas { .. }
@@ -504,6 +507,12 @@ fn delete_registered_child(
                 &scatter.annotation_indices,
             );
             if let Some(index) = scatter.marker_plot_index {
+                clear_registered_plot(reg, handle, index).map_err(invalid)?;
+            }
+        }
+        PlotChildHandleState::BoxChart(chart) => {
+            // Removing in reverse paint order preserves the remaining indices.
+            for &index in chart.indices.iter().rev() {
                 clear_registered_plot(reg, handle, index).map_err(invalid)?;
             }
         }

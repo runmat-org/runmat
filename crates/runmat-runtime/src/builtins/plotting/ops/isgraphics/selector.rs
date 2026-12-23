@@ -50,6 +50,7 @@ impl GraphicsType {
             "quiver" => Self::Chart(class::GRAPHICS_QUIVER),
             "image" => Self::Chart(class::GRAPHICS_IMAGE),
             "confusionmatrixchart" => Self::Chart(class::GRAPHICS_CONFUSION_MATRIX),
+            "boxchart" => Self::Chart(class::GRAPHICS_BOX_CHART),
             "heatmap" => Self::Chart(class::GRAPHICS_HEATMAP),
             "binscatter" => Self::Chart(class::GRAPHICS_BINSCATTER),
             "functioncontour" => Self::Chart(class::GRAPHICS_FUNCTION_CONTOUR),

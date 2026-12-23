@@ -338,3 +338,34 @@ pub(crate) fn set_confusion_normalization(
         .normalization = mode;
     Ok(())
 }
+
+pub(crate) fn set_box_face_color(
+    property: &PropertyMutationTarget,
+    handle: f64,
+    color: glam::Vec4,
+) -> Result<(), FigureError> {
+    let key = property.child_key(handle)?;
+    let mut reg = property.registry(PropertyLocation::Child(key))?;
+    let Some(PlotChildHandleState::BoxChart(chart)) = reg.plot_children.get(&key) else {
+        return Err(FigureError::InvalidPlotObjectHandle);
+    };
+    let indices = chart.indices.clone();
+    let figure = chart.figure;
+    let state = get_state_mut(&mut reg, figure);
+    for index in indices {
+        state
+            .figure
+            .edit_plot(index, |plot| {
+                if let runmat_plot::plots::PlotElement::Patch(patch) = plot {
+                    patch.set_face_color(color);
+                }
+            })
+            .ok_or(FigureError::InvalidPlotObjectHandle)?;
+    }
+    state.revision = state.revision.wrapping_add(1);
+    let Some(PlotChildHandleState::BoxChart(chart)) = reg.plot_children.get_mut(&key) else {
+        return Err(FigureError::InvalidPlotObjectHandle);
+    };
+    chart.data.face = color;
+    Ok(())
+}

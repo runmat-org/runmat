@@ -267,6 +267,20 @@ async fn ensure_sample_group_extensions(
     Ok(())
 }
 
+mod chart;
+#[runtime_builtin(
+    name = "boxchart",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::stats::summary::boxplot"
+)]
+pub(crate) async fn boxchart_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    chart::create(runtime.as_ref(), args).await
+}
+
 #[runtime_builtin(
     name = "boxplot",
     binding_variant = "default",

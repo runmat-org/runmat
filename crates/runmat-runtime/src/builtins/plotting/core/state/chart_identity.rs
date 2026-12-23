@@ -33,6 +33,7 @@ impl PlotChildHandleState {
             Self::Heatmap(state) if state.confusion.is_some() => {
                 (class::GRAPHICS_CONFUSION_MATRIX, "confusionmatrixchart")
             }
+            Self::BoxChart(_) => (class::GRAPHICS_BOX_CHART, "boxchart"),
             Self::Heatmap(_) => (class::GRAPHICS_HEATMAP, "heatmap"),
             Self::Binscatter(_) => (class::GRAPHICS_BINSCATTER, "binscatter"),
             Self::FunctionSurface(state) => match &state.function {

@@ -100,6 +100,8 @@ pub const GRAPHICS_IMAGE: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.primitive.Image");
 pub const GRAPHICS_CONFUSION_MATRIX: StaticClassIdentity =
     StaticClassIdentity::new("mlearnlib.graphics.chart.ConfusionMatrixChart");
+pub const GRAPHICS_BOX_CHART: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.chart.primitive.BoxChart");
 pub const GRAPHICS_HEATMAP: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.HeatmapChart");
 pub const GRAPHICS_FUNCTION_SURFACE: StaticClassIdentity =

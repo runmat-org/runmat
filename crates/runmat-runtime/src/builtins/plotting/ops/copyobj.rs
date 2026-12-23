@@ -195,6 +195,7 @@ fn validate_copy_source(source_handle: f64) -> BuiltinResult<()> {
             if matches!(
                 *state,
                 crate::builtins::plotting::state::PlotChildHandleState::TextScatter(_)
+                    | crate::builtins::plotting::state::PlotChildHandleState::BoxChart(_)
                     | crate::builtins::plotting::state::PlotChildHandleState::StackedPlot(_)
             ) =>
         {
@@ -220,6 +221,7 @@ fn copy_plot_child(source_handle: f64, target: CopyParentTarget) -> BuiltinResul
             if matches!(
                 *state,
                 crate::builtins::plotting::state::PlotChildHandleState::TextScatter(_)
+                    | crate::builtins::plotting::state::PlotChildHandleState::BoxChart(_)
                     | crate::builtins::plotting::state::PlotChildHandleState::StackedPlot(_)
             ) =>
         {

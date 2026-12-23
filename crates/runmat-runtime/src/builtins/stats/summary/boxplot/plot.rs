@@ -98,6 +98,14 @@ pub(super) fn publish_boxplot(
     prepared: PreparedBoxplot,
     options: &BoxplotOptions,
 ) -> BuiltinResult<Vec<f64>> {
+    publish(prepared, options, None)
+}
+
+pub(super) fn publish(
+    prepared: PreparedBoxplot,
+    options: &BoxplotOptions,
+    chart: Option<crate::builtins::plotting::state::BoxChartData>,
+) -> BuiltinResult<Vec<f64>> {
     let PreparedBoxplot {
         plans,
         labels,
@@ -150,26 +158,41 @@ pub(super) fn publish_boxplot(
         Ok(())
     });
 
-    let handles = recorded
-        .iter()
-        .map(|(kind, axes, plot_index)| match kind {
-            HandleKind::Line => crate::builtins::plotting::state::register_line_handle(
-                figure_handle,
-                *axes,
-                *plot_index,
-            ),
-            HandleKind::Scatter => crate::builtins::plotting::state::register_scatter_handle(
-                figure_handle,
-                *axes,
-                *plot_index,
-            ),
-            HandleKind::Patch => crate::builtins::plotting::state::register_patch_handle(
-                figure_handle,
-                *axes,
-                *plot_index,
-            ),
-        })
-        .collect::<Vec<_>>();
+    let handles = if let Some(data) = chart {
+        use crate::builtins::plotting::state::{register_box_chart, BoxChartHandleState};
+        let Some(&(_, axes_index, _)) = recorded.first() else {
+            return Err(render_result
+                .err()
+                .unwrap_or_else(|| invalid("boxchart requires at least one nonmissing sample")));
+        };
+        vec![register_box_chart(BoxChartHandleState {
+            figure: figure_handle,
+            axes_index,
+            data,
+            indices: recorded.into_iter().map(|(_, _, i)| i).collect(),
+        })]
+    } else {
+        recorded
+            .iter()
+            .map(|(kind, axes, plot_index)| match kind {
+                HandleKind::Line => crate::builtins::plotting::state::register_line_handle(
+                    figure_handle,
+                    *axes,
+                    *plot_index,
+                ),
+                HandleKind::Scatter => crate::builtins::plotting::state::register_scatter_handle(
+                    figure_handle,
+                    *axes,
+                    *plot_index,
+                ),
+                HandleKind::Patch => crate::builtins::plotting::state::register_patch_handle(
+                    figure_handle,
+                    *axes,
+                    *plot_index,
+                ),
+            })
+            .collect::<Vec<_>>()
+    };
 
     if let Err(err) = render_result {
         if crate::builtins::plotting::state::presentation_unavailable(&err) {

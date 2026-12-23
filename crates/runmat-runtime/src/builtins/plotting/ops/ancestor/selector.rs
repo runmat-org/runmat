@@ -42,6 +42,7 @@ impl TypeName {
             "confusionmatrixchart" => {
                 Self::Kind(AncestorKind::Chart(class::GRAPHICS_CONFUSION_MATRIX))
             }
+            "boxchart" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_BOX_CHART)),
             "heatmap" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_HEATMAP)),
             "binscatter" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_BINSCATTER)),
             "functioncontour" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_FUNCTION_CONTOUR)),

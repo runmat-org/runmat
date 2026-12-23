@@ -9229,6 +9229,9 @@ __runmat_wasm_register_builtin_anova1_builtin();
     // @runmat-wasm-registration-v2	builtin	binscatter	some	default	crate::builtins::stats::summary::binscatter
     crate :: builtins :: stats :: summary :: binscatter ::
 __runmat_wasm_register_builtin_binscatter_builtin_registered();
+    // @runmat-wasm-registration-v2	builtin	boxchart	some	default	crate::builtins::stats::summary::boxplot
+    crate :: builtins :: stats :: summary :: boxplot ::
+__runmat_wasm_register_builtin_boxchart_builtin_registered();
     // @runmat-wasm-registration-v2	builtin	boxplot	some	default	crate::builtins::stats::summary::boxplot
     crate :: builtins :: stats :: summary :: boxplot ::
 __runmat_wasm_register_builtin_boxplot_builtin_registered();

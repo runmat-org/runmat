@@ -249,6 +249,10 @@ fn direct_axes_children(
         }
         let plot_index = match entry.state.as_ref() {
             PlotChildHandleState::Surface(surface) => surface.plot_index,
+            PlotChildHandleState::Heatmap(chart) if chart.confusion.is_some() => chart.plot_index,
+            PlotChildHandleState::BoxChart(chart) => {
+                *chart.indices.first().ok_or_else(unsupported)?
+            }
             PlotChildHandleState::Line(line) => line.plot_index,
             PlotChildHandleState::Scatter(scatter) | PlotChildHandleState::Bubble(scatter) => {
                 scatter.plot_index
@@ -281,7 +285,20 @@ fn direct_axes_children(
         if plot_axes.get(plot_index) != Some(&index) {
             return Err(unsupported());
         }
-        charts.push((plot_index, (entry.state.type_name(), value.clone())));
+        let count = if let PlotChildHandleState::BoxChart(chart) = entry.state.as_ref() {
+            if !chart
+                .indices
+                .iter()
+                .enumerate()
+                .all(|(i, &slot)| slot == plot_index + i && plot_axes.get(slot) == Some(&index))
+            {
+                return Err(unsupported());
+            }
+            chart.indices.len()
+        } else {
+            1
+        };
+        charts.push((plot_index, (entry.state.type_name(), value.clone(), count)));
     }
     // Dense scene order is the existing chart paint order. Require a complete
     // one-to-one projection: a replay-only chart or duplicate registry entry
@@ -296,19 +313,31 @@ fn direct_axes_children(
         },
         |r| HandleDiscovery::for_read(guard, state, r),
     );
+    let mut remaining = 0;
     for (plot_index, plot) in state.figure.plots().enumerate() {
         work.check()?;
         if plot_axes.get(plot_index) == Some(&index) {
+            if remaining > 0 {
+                remaining -= 1;
+                continue;
+            }
+            let (selected, (actual, value, count)) = entries.next().ok_or_else(unsupported)?;
             let kind = match plot {
+                PlotElement::Surface(surface)
+                    if actual == "confusionmatrixchart" && surface.image_mode =>
+                {
+                    actual
+                }
+                PlotElement::Patch(_) if actual == "boxchart" => actual,
                 PlotElement::Surface(_) => "surface",
                 PlotElement::Line(_) => "line",
                 PlotElement::Scatter(s) => s.chart_type(),
                 _ => return Err(unsupported()),
             };
-            let (selected, (actual, value)) = entries.next().ok_or_else(unsupported)?;
             if selected != plot_index || actual != kind {
                 return Err(unsupported());
             }
+            remaining = count - 1;
             // Check the dense scene even for hidden children before filtering.
             if let PlotElement::Line(line) = plot {
                 if !include_hidden

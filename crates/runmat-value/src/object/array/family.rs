@@ -88,6 +88,7 @@ impl BuiltinObjectArrayFamily {
                     standard::GRAPHICS_QUIVER,
                     standard::GRAPHICS_IMAGE,
                     standard::GRAPHICS_HEATMAP,
+                    standard::GRAPHICS_BOX_CHART,
                     standard::GRAPHICS_CONFUSION_MATRIX,
                     standard::GRAPHICS_FUNCTION_SURFACE,
                     standard::GRAPHICS_PARAMETERIZED_FUNCTION_SURFACE,

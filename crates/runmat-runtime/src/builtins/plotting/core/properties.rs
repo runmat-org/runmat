@@ -2662,6 +2662,48 @@ fn get_plot_child_property(
                 wordcloud, property, builtin,
             )
         }
+        super::state::PlotChildHandleState::BoxChart(chart) => {
+            let data = &chart.data;
+            let fields = [
+                ("YData", Value::Tensor(data.samples.clone())),
+                (
+                    "XData",
+                    data.groups
+                        .clone()
+                        .map(Value::Tensor)
+                        .unwrap_or_else(|| handles_value(Vec::new())),
+                ),
+                ("BoxWidth", Value::Num(data.width)),
+                ("BoxFaceColor", rgb_triplet_value(data.face)),
+                (
+                    "Orientation",
+                    Value::from(if data.horizontal {
+                        "horizontal"
+                    } else {
+                        "vertical"
+                    }),
+                ),
+            ];
+            if let Some(name) = property {
+                return match name.to_ascii_lowercase().as_str() {
+                    "type" => Ok(Value::from("boxchart")),
+                    "parent" => Ok(child_parent_handle(chart.figure, chart.axes_index)),
+                    "children" => Ok(handles_value(Vec::new())),
+                    _ => fields
+                        .into_iter()
+                        .find(|(field, _)| field.eq_ignore_ascii_case(name))
+                        .map(|(_, v)| v)
+                        .ok_or_else(|| {
+                            plotting_error(builtin, format!("unknown boxchart property {name}"))
+                        }),
+                };
+            }
+            let mut st = child_base_struct("boxchart", chart.figure, chart.axes_index);
+            for (field, v) in fields {
+                st.insert(field, v);
+            }
+            Ok(Value::Struct(st.finish()))
+        }
         super::state::PlotChildHandleState::StackedPlot(stacked) => {
             crate::builtins::plotting::stackedplot::get_stackedplot_property(
                 stacked, property, builtin,
@@ -2804,6 +2846,20 @@ fn apply_plot_child_property(
             crate::builtins::plotting::wordcloud::apply_wordcloud_property_for_property(
                 authority, handle, wordcloud, key, value, builtin,
             )
+        }
+        super::state::PlotChildHandleState::BoxChart(_) => {
+            if key != "boxfacecolor" {
+                return Err(plotting_error(
+                    builtin,
+                    format!("unsupported boxchart property change {key}"),
+                ));
+            }
+            let color = super::style::parse_color_value(
+                &super::style::LineStyleParseOptions::generic(builtin),
+                value,
+            )?;
+            super::state::set_box_face_color(authority, handle, color)
+                .map_err(|err| map_figure_error(builtin, err))
         }
         super::state::PlotChildHandleState::StackedPlot(stacked) => {
             crate::builtins::plotting::stackedplot::apply_stackedplot_property_for_property(
