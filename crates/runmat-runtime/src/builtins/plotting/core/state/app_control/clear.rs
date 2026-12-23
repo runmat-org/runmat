@@ -193,13 +193,17 @@ fn capture_clear(
         let state = selection
             .validate(&guard)
             .map_err(|source| map_figure_error(name, source))?;
-        if state.figure.kind() != FigureKind::Ui
+        if !state
+            .figure_value
+            .as_ref()
+            .is_some_and(|token| token.is_visible_to(Some(runtime)))
+            && state.figure.kind() != FigureKind::Ui
             && (state.control_owner != Some(runtime.local_identity())
                 || state.figure.app_control_frames().is_empty())
         {
             return Err(failure(
                 name,
-                "typed clear requires its original app Figure owner",
+                "clear requires the session that owns the Figure",
             ));
         }
         #[cfg(any(test, feature = "app-ui"))]

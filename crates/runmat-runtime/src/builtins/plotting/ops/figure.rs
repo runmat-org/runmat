@@ -337,19 +337,27 @@ mod tests {
     #[test]
     fn figure_creates_and_selects_handles() {
         let _guard = setup();
-        let first = figure_builtin(
+        let first = figure_object_builtin(
             None,
             crate::builtins::common::test_support::builtin_arguments(Vec::new()),
         )
         .unwrap();
-        assert!(first > 0.0);
-        let selected = figure_builtin(
+        assert!(
+            matches!(&first,Value::HandleObject(h) if h.class_name.is(runmat_types::standard::FIGURE))
+        );
+        let selected = figure_object_builtin(
             None,
-            crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(first)]),
+            crate::builtins::common::test_support::builtin_arguments(vec![first.clone()]),
         )
         .unwrap();
         assert_eq!(selected, first);
-        assert_eq!(current_figure_handle().as_u32() as f64, first);
+        let number = current_figure_handle().as_u32() as f64;
+        let by_number = figure_object_builtin(
+            None,
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(number)]),
+        )
+        .unwrap();
+        assert_eq!(by_number, first);
     }
 
     #[test]

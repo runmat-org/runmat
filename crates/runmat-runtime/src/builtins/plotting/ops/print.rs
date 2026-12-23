@@ -92,8 +92,6 @@ async fn print_in_context(
     args: crate::call::BuiltinArguments,
     snapshot: Option<super::state::ExportScene>,
 ) -> BuiltinResult<bool> {
-    #[cfg(not(feature = "plot-core"))]
-    let _ = snapshot;
     match requested_outputs {
         Some(count) if count > 1 => {
             return Err(print_error_with_detail(
@@ -150,6 +148,28 @@ async fn print_in_context(
             .build());
         }
     }
+    // Preserve the exact scene through argument gathering. The number here
+    // only names the selected snapshot for the shared print argument parser.
+    let (args, snapshot) = if let Some(target @ Value::HandleObject(_)) = args.first() {
+        let scene = super::tiles::capture_target(runtime, BUILTIN_NAME, target)?;
+        if scene.axes.is_some() {
+            return Err(print_error_with_detail(
+                &PRINT_ERROR_INVALID_INPUT,
+                "print expects a figure",
+            ));
+        }
+        let mut controls = Vec::with_capacity(args.len());
+        controls.push(Value::Num(scene.handle.as_u32() as f64));
+        controls.extend(args.iter().skip(1).cloned());
+        (
+            crate::call::BuiltinArguments::from_borrowed(&controls, runtime)?,
+            Some(scene),
+        )
+    } else {
+        (args, snapshot)
+    };
+    #[cfg(not(feature = "plot-core"))]
+    let _ = snapshot;
     let known_filename = preflight_host_arguments(args.view())?;
     super::engine::ensure_png_export_available().map_err(|source| {
         print_error_with_source(
