@@ -8,18 +8,29 @@ pub(super) fn symmetric_von_mises([xx, yy, zz, yz, xz, xy]: [f64; 6]) -> f64 {
     (normal + 3.0 * (xy * xy + yz * yz + xz * xz)).sqrt()
 }
 
-/// The tensor a published six-component field represents. Strain is published with engineering
-/// shear (twice the tensor component); every other quantity already holds tensor components.
+fn is_strain(quantity: ObservationQuantity) -> bool {
+    matches!(
+        quantity,
+        ObservationQuantity::Strain | ObservationQuantity::PlasticStrain
+    )
+}
+
+/// The tensor a published six-component field represents. Strain and plastic strain are published
+/// with engineering shear (twice the tensor component); every other quantity already holds tensor
+/// components.
 pub(super) fn published_tensor(quantity: ObservationQuantity, value: [f64; 6]) -> [f64; 6] {
     let [xx, yy, zz, yz, xz, xy] = value;
-    match quantity {
-        ObservationQuantity::Strain => [xx, yy, zz, 0.5 * yz, 0.5 * xz, 0.5 * xy],
-        _ => value,
+    if is_strain(quantity) {
+        [xx, yy, zz, 0.5 * yz, 0.5 * xz, 0.5 * xy]
+    } else {
+        value
     }
 }
 
 /// One scalar of a published real symmetric tensor `[xx, yy, zz, yz, xz, xy]`: its von Mises
 /// equivalent, largest or smallest principal value, trace, or hydrostatic part (trace / 3).
+/// The equivalent of a stress is `sqrt(3/2 s:s)` and that of a strain is `sqrt(2/3 e:e)`, with `s`
+/// and `e` the deviators, so uniaxial stress and isochoric uniaxial strain return their axial value.
 /// `None` for a component that is not a scalar of a symmetric tensor.
 pub fn symmetric_tensor_scalar(
     quantity: ObservationQuantity,
@@ -29,6 +40,7 @@ pub fn symmetric_tensor_scalar(
     use runmat_analysis_core::ObservationComponent as C;
     let tensor = published_tensor(quantity, value);
     match component {
+        C::VonMises if is_strain(quantity) => Some(symmetric_von_mises(tensor) * 2.0 / 3.0),
         C::VonMises => Some(symmetric_von_mises(tensor)),
         C::MaximumPrincipal => Some(principal_extrema(tensor)[1]),
         C::MinimumPrincipal => Some(principal_extrema(tensor)[0]),
@@ -89,18 +101,30 @@ mod tests {
         for shear in 3..6 {
             let mut value = [0.0; 6];
             value[shear] = 0.004;
-            for (quantity, expected) in [
-                (ObservationQuantity::Strain, 0.002),
-                (ObservationQuantity::Stress, 0.004),
+            for (quantity, expected, equivalent) in [
+                (ObservationQuantity::Strain, 0.002, 0.004 / 3.0_f64.sqrt()),
+                (
+                    ObservationQuantity::PlasticStrain,
+                    0.002,
+                    0.004 / 3.0_f64.sqrt(),
+                ),
+                (ObservationQuantity::Stress, 0.004, 0.004 * 3.0_f64.sqrt()),
             ] {
                 let scalar =
                     |component| symmetric_tensor_scalar(quantity, value, component).unwrap();
                 assert!((scalar(ObservationComponent::MaximumPrincipal) - expected).abs() < 1e-15);
                 assert!((scalar(ObservationComponent::MinimumPrincipal) + expected).abs() < 1e-15);
                 let von_mises = scalar(ObservationComponent::VonMises);
-                assert!((von_mises - 3.0_f64.sqrt() * expected).abs() < 1e-15);
+                assert!((von_mises - equivalent).abs() < 1e-15);
             }
         }
+        let isochoric = [0.003, -0.0015, -0.0015, 0.0, 0.0, 0.0];
+        let equivalent = symmetric_tensor_scalar(
+            ObservationQuantity::PlasticStrain,
+            isochoric,
+            ObservationComponent::VonMises,
+        );
+        assert!((equivalent.unwrap() - 0.003).abs() < 1e-15);
     }
 
     #[test]
