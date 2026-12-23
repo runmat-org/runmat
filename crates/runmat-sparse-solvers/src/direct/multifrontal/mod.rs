@@ -57,6 +57,7 @@ pub struct SymmetricAnalysis {
     nodes: Vec<Node>,
     schedule: Schedule,
     entries: u64,
+    working: u64,
 }
 
 impl SymmetricAnalysis {
@@ -127,7 +128,22 @@ impl SymmetricAnalysis {
                 k * f * f
             })
             .collect();
+        // Entries of the updates that can be alive while a node or its subtree is factored.
+        let update = |s: usize| (nodes[s].pattern.len() as u64).pow(2);
+        let (mut below, mut children) = (vec![0_u64; nodes.len()], vec![0_u64; nodes.len()]);
+        let mut working = 0;
+        for (s, parent) in parents.iter().enumerate() {
+            let peak = below[s].max(children[s] + update(s));
+            match *parent {
+                Some(p) => {
+                    below[p] += peak;
+                    children[p] += update(s);
+                }
+                None => working += peak,
+            }
+        }
         Ok(Self {
+            working,
             permutation,
             schedule: Schedule::new(&parents, &work),
             entries: nodes.iter().map(|n| (n.pivots() * n.front()) as u64).sum(),
@@ -142,6 +158,12 @@ impl SymmetricAnalysis {
     /// Entries of the factor.
     pub fn entries(&self) -> u64 {
         self.entries
+    }
+
+    /// Largest number of entries the factorization can hold besides the factor, for any
+    /// thread count and order of the branches.
+    pub fn working_entries(&self) -> u64 {
+        self.working
     }
 }
 
@@ -224,6 +246,10 @@ impl<T: FactorScalar> SymmetricFactor<T> {
     /// Negligible pivots replaced during the factorization.
     pub fn replaced_pivots(&self) -> usize {
         self.replaced_pivots
+    }
+
+    pub fn analysis(&self) -> &SymmetricAnalysis {
+        &self.analysis
     }
 
     /// Bytes of the numeric factor.
