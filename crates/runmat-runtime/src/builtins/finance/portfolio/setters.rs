@@ -12,23 +12,6 @@ impl Call<'_> {
         self.args.get(index)
     }
 
-    fn at_most(&self, count: usize) -> BuiltinResult<()> {
-        if self.args.len() > count {
-            return Err(invalid(format!("{}: too many input arguments", self.name)));
-        }
-        Ok(())
-    }
-
-    fn require(&self, count: usize) -> BuiltinResult<()> {
-        if self.args.len() < count {
-            return Err(invalid(format!(
-                "{}: not enough input arguments",
-                self.name
-            )));
-        }
-        Ok(())
-    }
-
     /// An optional trailing NumAssets argument.
     fn num_assets_arg(&self, index: usize) -> BuiltinResult<Option<usize>> {
         match self.arg(index) {
@@ -93,8 +76,6 @@ pub(super) async fn set_asset_list(mut call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `setInitPort(obj, InitPort, NumAssets)`.
 pub(super) async fn set_init_port(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(2)?;
     let n = call.num_assets_arg(1)?;
     call.set("InitPort", 0).await?;
     call.finish(n).await
@@ -103,7 +84,6 @@ pub(super) async fn set_init_port(mut call: Call<'_>) -> BuiltinResult<Value> {
 /// `setDefaultConstraints(obj, NumAssets)`: LowerBound 0, budget 1 and no
 /// upper bound; other constraints are unchanged.
 pub(super) async fn set_default_constraints(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(1)?;
     let requested = call.num_assets_arg(0)?;
     let n = requested.or(call.port.num_assets).unwrap_or(1);
     call.port.lower_bound = Some(vec![0.0; n]);
@@ -114,7 +94,6 @@ pub(super) async fn set_default_constraints(mut call: Call<'_>) -> BuiltinResult
 }
 
 pub(super) async fn get_asset_moments(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_col(&call.port.asset_mean)?,
         opt_mat(&call.port.asset_covar)?,
@@ -123,8 +102,6 @@ pub(super) async fn get_asset_moments(call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `setAssetMoments(obj, AssetMean, AssetCovar, NumAssets)`.
 pub(super) async fn set_asset_moments(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(3)?;
     let n = call.num_assets_arg(2)?;
     call.set("AssetMean", 0).await?;
     if call.arg(1).is_some() {
@@ -139,8 +116,6 @@ pub(super) async fn set_asset_moments(mut call: Call<'_>) -> BuiltinResult<Value
 
 /// `setCosts(obj, BuyCost, SellCost, InitPort, NumAssets)`.
 pub(super) async fn set_costs(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(4)?;
     let n = call.num_assets_arg(3)?;
     call.set("BuyCost", 0).await?;
     call.set("SellCost", 1).await?;
@@ -156,8 +131,6 @@ pub(super) async fn set_costs(mut call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 async fn set_pair(mut call: Call<'_>, a: &str, b: &str, append: bool) -> BuiltinResult<Value> {
-    call.require(2)?;
-    call.at_most(2)?;
     let new_a = state::matrix(&call.args[0], a)?;
     let new_b = state::vector(&call.args[1], b)?;
     let (target_a, target_b) = if a == "AEquality" {
@@ -242,8 +215,6 @@ fn append_rows(matrix: &mut Option<Mat>, limits: [Limit<'_>; 2], new: Mat) -> Bu
 
 /// `setGroups(obj, GroupMatrix, LowerGroup, UpperGroup)`.
 pub(super) async fn set_groups(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(2)?;
-    call.at_most(3)?;
     let g = state::matrix(&call.args[0], "GroupMatrix")?;
     let rows = g.as_ref().map_or(0, |g| g.rows);
     call.port.group_matrix = g;
@@ -272,8 +243,6 @@ fn fill_missing(target: &mut Option<Vec<f64>>, other: &Option<Vec<f64>>, rows: u
 
 /// `addGroups(obj, GroupMatrix, LowerGroup, UpperGroup)`.
 pub(super) async fn add_groups(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(2)?;
-    call.at_most(3)?;
     let Some(g) = state::matrix(&call.args[0], "GroupMatrix")? else {
         return call.finish(None).await;
     };
@@ -307,8 +276,6 @@ pub(super) async fn add_groups(mut call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `setGroupRatio(obj, GroupA, GroupB, LowerRatio, UpperRatio)`.
 pub(super) async fn set_group_ratio(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(3)?;
-    call.at_most(4)?;
     let a = state::matrix(&call.args[0], "GroupA")?;
     let b = state::matrix(&call.args[1], "GroupB")?;
     let rows = a.as_ref().map_or(0, |a| a.rows);
@@ -333,8 +300,6 @@ pub(super) async fn set_group_ratio(mut call: Call<'_>) -> BuiltinResult<Value> 
 
 /// `addGroupRatio(obj, GroupA, GroupB, LowerRatio, UpperRatio)`.
 pub(super) async fn add_group_ratio(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(3)?;
-    call.at_most(4)?;
     let (Some(a), Some(b)) = (
         state::matrix(&call.args[0], "GroupA")?,
         state::matrix(&call.args[1], "GroupB")?,
@@ -374,7 +339,6 @@ pub(super) async fn add_group_ratio(mut call: Call<'_>) -> BuiltinResult<Value> 
 }
 
 pub(super) async fn get_bounds(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_col(&call.port.lower_bound)?,
         opt_col(&call.port.upper_bound)?,
@@ -382,7 +346,6 @@ pub(super) async fn get_bounds(call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 pub(super) async fn get_budget(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_num(call.port.lower_budget),
         opt_num(call.port.upper_budget),
@@ -390,7 +353,6 @@ pub(super) async fn get_budget(call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 pub(super) async fn get_costs(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_col(&call.port.buy_cost)?,
         opt_col(&call.port.sell_cost)?,
@@ -398,7 +360,6 @@ pub(super) async fn get_costs(call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 pub(super) async fn get_equality(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_mat(&call.port.a_equality)?,
         opt_col(&call.port.b_equality)?,
@@ -406,7 +367,6 @@ pub(super) async fn get_equality(call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 pub(super) async fn get_inequality(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_mat(&call.port.a_inequality)?,
         opt_col(&call.port.b_inequality)?,
@@ -414,7 +374,6 @@ pub(super) async fn get_inequality(call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 pub(super) async fn get_groups(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_mat(&call.port.group_matrix)?,
         opt_col(&call.port.lower_group)?,
@@ -423,7 +382,6 @@ pub(super) async fn get_groups(call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 pub(super) async fn get_group_ratio(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_mat(&call.port.group_a)?,
         opt_mat(&call.port.group_b)?,
@@ -433,7 +391,6 @@ pub(super) async fn get_group_ratio(call: Call<'_>) -> BuiltinResult<Value> {
 }
 
 pub(super) async fn get_one_way_turnover(call: Call<'_>) -> BuiltinResult<Value> {
-    call.at_most(0)?;
     Ok(outputs(vec![
         opt_num(call.port.buy_turnover),
         opt_num(call.port.sell_turnover),
@@ -442,7 +399,6 @@ pub(super) async fn get_one_way_turnover(call: Call<'_>) -> BuiltinResult<Value>
 
 /// `setBounds(obj, LowerBound, UpperBound, 'BoundType', t, 'NumAssets', n)`.
 pub(super) async fn set_bounds(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
     let positional = call
         .args
         .iter()
@@ -503,8 +459,6 @@ pub(super) async fn set_bounds(mut call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `setBudget(obj, LowerBudget, UpperBudget)`.
 pub(super) async fn set_budget(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(2)?;
     call.set("LowerBudget", 0).await?;
     call.set("UpperBudget", 1).await?;
     call.finish(None).await
@@ -512,8 +466,6 @@ pub(super) async fn set_budget(mut call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `setConditionalBudget(obj, ConditionalBudgetThreshold, ConditionalUpperBudget)`.
 pub(super) async fn set_conditional_budget(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(2)?;
-    call.at_most(2)?;
     call.set("ConditionalBudgetThreshold", 0).await?;
     call.set("ConditionalUpperBudget", 1).await?;
     if call
@@ -530,8 +482,6 @@ pub(super) async fn set_conditional_budget(mut call: Call<'_>) -> BuiltinResult<
 
 /// `setOneWayTurnover(obj, BuyTurnover, SellTurnover, InitPort, NumAssets)`.
 pub(super) async fn set_one_way_turnover(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(4)?;
     let n = call.num_assets_arg(3)?;
     call.set("BuyTurnover", 0).await?;
     call.set("SellTurnover", 1).await?;
@@ -543,8 +493,6 @@ pub(super) async fn set_one_way_turnover(mut call: Call<'_>) -> BuiltinResult<Va
 
 /// `setTurnover(obj, Turnover, InitPort, NumAssets)`.
 pub(super) async fn set_turnover(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(3)?;
     let n = call.num_assets_arg(2)?;
     call.set("Turnover", 0).await?;
     if call.arg(1).is_some_and(|v| !state::is_empty(v)) {
@@ -555,8 +503,6 @@ pub(super) async fn set_turnover(mut call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `setTrackingPort(obj, TrackingPort, NumAssets)`.
 pub(super) async fn set_tracking_port(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(2)?;
     let n = call.num_assets_arg(1)?;
     call.set("TrackingPort", 0).await?;
     call.finish(n).await
@@ -564,8 +510,6 @@ pub(super) async fn set_tracking_port(mut call: Call<'_>) -> BuiltinResult<Value
 
 /// `setTrackingError(obj, TrackingError, TrackingPort, NumAssets)`.
 pub(super) async fn set_tracking_error(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(3)?;
     let n = call.num_assets_arg(2)?;
     call.set("TrackingError", 0).await?;
     if call.port.tracking_error.is_none() {
@@ -579,8 +523,6 @@ pub(super) async fn set_tracking_error(mut call: Call<'_>) -> BuiltinResult<Valu
 
 /// `setMinMaxNumAssets(obj, MinNumAssets, MaxNumAssets)`.
 pub(super) async fn set_min_max_num_assets(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
-    call.at_most(2)?;
     call.set("MinNumAssets", 0).await?;
     call.set("MaxNumAssets", 1).await?;
     if let (Some(n), Some(max)) = (call.port.num_assets, call.port.max_num_assets) {
@@ -596,7 +538,6 @@ const MINLP_SOLVERS: [&str; 3] = ["OuterApproximation", "ExtendedCP", "TrustRegi
 
 /// `setSolver(obj, solverType, Name, Value)` or `setSolver(obj, solverType, options)`.
 pub(super) async fn set_solver(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
     let requested = state::text(&call.args[0])?.unwrap_or_default();
     let solver = SOLVERS
         .iter()
@@ -608,6 +549,11 @@ pub(super) async fn set_solver(mut call: Call<'_>) -> BuiltinResult<Value> {
         })?;
     let rest = call.args[1..].to_vec();
     let options = if solver == &"lcprog" {
+        if !rest.len().is_multiple_of(2) {
+            return Err(invalid(
+                "setSolver: lcprog options require name-value pairs",
+            ));
+        }
         let mut fields = vec![
             (
                 "MaxIter",
@@ -622,7 +568,7 @@ pub(super) async fn set_solver(mut call: Call<'_>) -> BuiltinResult<Value> {
                 .iter_mut()
                 .find(|(k, _)| k.eq_ignore_ascii_case(&name))
                 .ok_or_else(|| invalid(format!("unknown lcprog option '{name}'")))?;
-            slot.1 = pair.get(1).cloned().unwrap_or_else(empty);
+            slot.1 = pair[1].clone();
         }
         state::struct_value(fields)
     } else if rest.len() == 1 {
@@ -650,7 +596,6 @@ pub(super) async fn set_solver(mut call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `setSolverMINLP(obj, solverTypeMINLP, Name, Value)`.
 pub(super) async fn set_solver_minlp(mut call: Call<'_>) -> BuiltinResult<Value> {
-    call.require(1)?;
     let requested = state::text(&call.args[0])?.unwrap_or_default();
     let solver = MINLP_SOLVERS
         .iter()

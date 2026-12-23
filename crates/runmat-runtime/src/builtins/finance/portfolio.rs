@@ -34,6 +34,19 @@ use state::Port;
 
 const PORTFOLIO: &str = "Portfolio";
 
+fn validate_call(name: &str, inputs: usize) -> BuiltinResult<()> {
+    let entry = runmat_builtins::builtin_catalog_entry_by_name(name)
+        .ok_or_else(|| invalid(format!("{name}: missing call declaration")))?;
+    let limit = entry
+        .descriptor
+        .output_limit(Some(inputs))
+        .ok_or_else(|| invalid(format!("{name}: invalid number of inputs ({inputs})")))?;
+    if crate::output_context::requested_output_count().is_some_and(|count| count > limit) {
+        return Err(invalid(format!("{name}: too many output arguments")));
+    }
+    Ok(())
+}
+
 /// Define each method as a builtin that takes the Portfolio object first.
 macro_rules! methods {
     ($($function:ident => $name:tt, $handler:path;)*) => {
@@ -48,6 +61,7 @@ macro_rules! methods {
                 runtime: Option<RuntimeContext>,
                 rest: crate::call::BuiltinArguments,
             ) -> BuiltinResult<Value> {
+                validate_call($name,rest.len())?;
                 let runtime = require_runtime(runtime.as_ref())?;
                 let mut args = gather(rest, runtime).await?;
                 // plotFrontier(ax, obj, ...) passes the axes first.
@@ -61,7 +75,7 @@ macro_rules! methods {
                 }
                 let object = args.remove(0);
                 let port = Port::read(runtime, &object).await?;
-                $handler(Call { runtime, name: $name, port, args }).await
+                $handler(Call { runtime, port, args }).await
             }
         )*
         /// Methods registered on the class (`p.method(...)`).
@@ -120,7 +134,6 @@ methods! {
 /// One method call: the receiver's state and the remaining arguments.
 struct Call<'a> {
     pub runtime: &'a RuntimeContext,
-    pub name: &'static str,
     pub port: Port,
     pub args: Vec<Value>,
 }
@@ -136,6 +149,7 @@ async fn portfolio_builtin(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     let runtime = require_runtime(runtime.as_ref())?;
+    validate_call(PORTFOLIO, rest.len())?;
     let mut args = gather(rest, runtime).await?;
     let mut port = if args.first().is_some_and(is_portfolio) {
         let object = args.remove(0);

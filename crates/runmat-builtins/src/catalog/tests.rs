@@ -1080,6 +1080,11 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for (name, min, max, outputs) in [
+        ("getGroupRatio", 1, 1, 4),
+        ("setAssetMoments", 2, 4, 1),
+        ("estimatePortMoments", 2, 2, 2),
+        ("estimateFrontier", 1, 2, 3),
+        ("setCosts", 2, 5, 1),
         ("range", 1, 3, 1),
         ("nonzeros", 1, 1, 1),
         ("spones", 1, 1, 1),

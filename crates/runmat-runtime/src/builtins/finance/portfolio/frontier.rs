@@ -151,9 +151,6 @@ fn solver<'a>(call: &'a Call<'_>) -> Solver<'a> {
 
 /// `estimateFrontier(obj, NumPorts)`.
 pub(super) async fn estimate_frontier(call: Call<'_>) -> BuiltinResult<Value> {
-    if call.args.len() > 1 {
-        return Err(invalid("estimateFrontier: too many input arguments"));
-    }
     let count = match call.args.first() {
         None => 10.0,
         Some(v) => state::scalar(v, "NumPorts")?.unwrap_or(10.0),
@@ -183,9 +180,6 @@ pub(super) async fn estimate_frontier(call: Call<'_>) -> BuiltinResult<Value> {
 
 /// `estimateFrontierLimits(obj, Choice)` with Choice `'Both'`, `'Min'` or `'Max'`.
 pub(super) async fn estimate_frontier_limits(call: Call<'_>) -> BuiltinResult<Value> {
-    if call.args.len() > 1 {
-        return Err(invalid("estimateFrontierLimits: too many input arguments"));
-    }
     let choice = match call.args.first() {
         None => "both".to_string(),
         Some(v) => state::text(v)?
@@ -212,9 +206,6 @@ pub(super) async fn estimate_frontier_limits(call: Call<'_>) -> BuiltinResult<Va
 
 /// `estimateFrontierByReturn(obj, TargetReturn)`.
 pub(super) async fn estimate_frontier_by_return(call: Call<'_>) -> BuiltinResult<Value> {
-    if call.args.len() != 1 {
-        return Err(invalid("estimateFrontierByReturn requires TargetReturn"));
-    }
     let targets = state::vector(&call.args[0], "TargetReturn")?
         .ok_or_else(|| invalid("TargetReturn must not be empty"))?;
     let model = Model::build(&call.port, false)?;

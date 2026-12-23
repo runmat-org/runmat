@@ -2,16 +2,15 @@
 //! (runtime owner: builtins/finance/portfolio.rs). Every method takes the
 //! Portfolio object first and is also callable as `p.method(...)`.
 
-use crate::catalog::inference::finish_fixed;
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{CallInference, CallRequest, DynamicReason, ValueFact};
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::Unspecified),
-        Vec::new(),
     )
 }
 
@@ -75,21 +74,40 @@ const OBJ: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "A Portfolio object.",
 };
 
-const ARGS: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
+const fn parameter(name: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        description: name,
+        ..OBJ
+    }
+}
+const fn optional(name: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        arity: BuiltinParamArity::Optional,
+        ..parameter(name)
+    }
+}
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "The documented inputs of this method.",
+    description: "Name-value options.",
+};
+const ASSETS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    arity: BuiltinParamArity::Variadic,
+    ..parameter("additionalAssets")
 };
 
-const OUTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "outputs",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "The documented outputs of this method.",
-};
+macro_rules! form {
+    ($label:literal, $inputs:expr, $outputs:expr) => {
+        BuiltinSignatureDescriptor {
+            label: $label,
+            inputs: $inputs,
+            outputs: $outputs,
+        }
+    };
+}
 
 const ERRORS: &[BuiltinErrorDescriptor] = &[
     BuiltinErrorDescriptor {
@@ -115,7 +133,7 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
 macro_rules! portfolio_entry {
     (
         $entry:ident, $name:literal, $page:literal, $summary:literal, $description:literal,
-        signatures: [$($signature:literal),* $(,)?],
+        signatures: [$($signature:expr),* $(,)?],
         completion: $completion:ident,
         examples: $examples:expr,
         exemption: $exemption:expr $(,)?
@@ -160,11 +178,7 @@ macro_rules! portfolio_entry {
                 status: Some(BuiltinDocumentationStatus::Stable),
             },
             descriptor: &BuiltinDescriptor {
-                signatures: &[$(BuiltinSignatureDescriptor {
-                    label: $signature,
-                    inputs: &[OBJ, ARGS],
-                    outputs: &[OUTS],
-                }),*],
+                signatures: &[$($signature),*],
                 output_mode: BuiltinOutputMode::ByRequestedOutputCount,
                 completion_policy: BuiltinCompletionPolicy::$completion,
                 errors: ERRORS,
@@ -182,7 +196,7 @@ macro_rules! portfolio_entry {
 }
 
 macro_rules! method {
-    ($entry:ident, $name:literal, $page:literal, $summary:literal, $description:literal, [$($signature:literal),* $(,)?]) => {
+    ($entry:ident, $name:literal, $page:literal, $summary:literal, $description:literal, [$($signature:expr),* $(,)?]) => {
         portfolio_entry!(
             $entry, $name, $page, $summary, $description,
             signatures: [$($signature),*],
@@ -237,7 +251,7 @@ portfolio_entry!(
     PORTFOLIO_CATALOG_ENTRY, "Portfolio", "portfolio",
     "Create a Portfolio object for mean-variance portfolio optimization.",
     "`p = Portfolio` creates an empty Portfolio object. `p = Portfolio(Name,Value)` sets properties by name (case-insensitive; the shortcuts `n`/`num`, `mean`, `covar`, `rfr`, `lb`, `ub`, `ae`, `be`, `ai`, `bi`, `assetnames`/`assets`, `group` and `budget` are accepted, and `budget` sets both budget limits). `p = Portfolio(p,Name,Value)` returns a copy of `p` with the named properties changed. The properties are the asset moments (`AssetMean`, `AssetCovar`, `RiskFreeRate`), the initial portfolio and costs (`InitPort`, `BuyCost`, `SellCost`), and the constraints: bounds and `BoundType`, budget, linear equality and inequality, groups, group ratios, turnover and one-way turnover, tracking error, asset-count limits and the conditional budget. Scalar properties expand to `NumAssets` once it is known; set methods such as `setBounds` and `setAssetMoments` validate their inputs the same way.",
-    signatures: ["p = Portfolio", "p = Portfolio(Name,Value)", "p = Portfolio(p,Name,Value)"],
+    signatures: [form!("p = Portfolio", &[], &[parameter("p")]), form!("p = Portfolio(p)", &[parameter("p")], &[parameter("p")]), form!("p = Portfolio(Name,Value)", &[OPTIONS], &[parameter("p")]), form!("p = Portfolio(p,Name,Value)", &[parameter("p"), OPTIONS], &[parameter("p")])],
     completion: Public,
     examples: PORTFOLIO_EXAMPLES,
     exemption: None,

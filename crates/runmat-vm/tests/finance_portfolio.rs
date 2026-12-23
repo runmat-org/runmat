@@ -56,6 +56,20 @@ fn compiled_portfolio_construction_and_properties() {
         [lb, ub] = getBounds(p);
         assert(isequal(lb, [0; 0]) && isempty(ub));
         [lo, hi] = getBudget(p);
+        rejected = false;
+        try
+            estimatePortReturn(p, [1;0;0;0], 42);
+        catch err
+            rejected = strcmp(err.identifier,'RunMat:Portfolio:InvalidInput');
+        end
+        assert(rejected);
+        rejected = false;
+        try
+            setSolver(p, 'lcprog', 'MaxIter');
+        catch err
+            rejected = strcmp(err.identifier,'RunMat:Portfolio:InvalidInput');
+        end
+        assert(rejected);
         assert(lo == 1 && hi == 1);
         % Asset lists.
         p = setAssetList(Portfolio('NumAssets', 3));
