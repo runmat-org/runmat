@@ -18,5 +18,8 @@ sysinfo = { version = "0.30", default-features = false }
 [target.'cfg(all(not(target_arch = "wasm32"), target_os = "macos"))'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
 [build-dependencies]
 runmat-build-identity = { workspace = true }

@@ -8843,6 +8843,7 @@ dependencies = [
  "rayon",
  "runmat-accelerate-api",
  "runmat-analysis-core",
+ "runmat-analysis-distributed",
  "runmat-canonical-codec",
  "runmat-cpu-execution",
  "runmat-execution",
@@ -8860,6 +8861,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tracing",
  "tracing-subscriber",
+ "wasm-bindgen-test",
 ]
 
 [[package]]
@@ -9217,6 +9219,7 @@ dependencies = [
  "rayon",
  "runmat-build-identity",
  "sysinfo 0.30.13",
+ "wasm-bindgen-test",
 ]
 
 [[package]]

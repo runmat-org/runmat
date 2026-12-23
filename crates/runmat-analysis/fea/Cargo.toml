@@ -40,3 +40,6 @@ rayon = "1.11"
 runmat-geometry-fixtures = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "registry"] }
 runmat-accelerate-api = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"

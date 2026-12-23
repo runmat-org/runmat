@@ -173,13 +173,22 @@ impl<'a> FrequencySolver<'a> {
 
     /// The budget less what the process holds between solves. Zero, which gives one lane,
     /// when the machine's memory cannot be read.
+    #[cfg(not(target_arch = "wasm32"))]
     fn free_bytes(&self) -> u64 {
-        let budget = self
-            .options
-            .memory_bytes
-            .or_else(|| runmat_cpu_execution::machine_memory::admissible_memory_bytes().ok());
-        let held = runmat_cpu_execution::machine_memory::process_footprint_bytes().unwrap_or(0);
-        budget.unwrap_or(0).saturating_sub(held)
+        use runmat_cpu_execution::machine_memory::{
+            admissible_memory_bytes, process_footprint_bytes,
+        };
+        let budget = self.options.memory_bytes;
+        let budget = budget.or_else(|| admissible_memory_bytes().ok());
+        budget
+            .unwrap_or(0)
+            .saturating_sub(process_footprint_bytes().unwrap_or(0))
+    }
+
+    /// The browser build has one thread and so one lane, whatever the memory.
+    #[cfg(target_arch = "wasm32")]
+    fn free_bytes(&self) -> u64 {
+        0
     }
 
     #[cfg(test)]

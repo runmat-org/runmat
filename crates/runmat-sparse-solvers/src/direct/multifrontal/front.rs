@@ -239,6 +239,20 @@ fn divide_by_pivots<T: FactorScalar>(w: &mut [T], rows: usize, diagonal: &[T], c
     }
 }
 
+/// X ← X L⁻ᵀ with the rows of X shared among the threads.
+#[cfg(not(target_arch = "wasm32"))]
+fn solve_rows_in_tiles<T: FactorScalar>(lower: MatRef<'_, T>, rows: MatMut<'_, T>) {
+    rows.par_row_chunks_mut(TILE).for_each(|rows| {
+        solve_unit_lower_triangular_in_place(lower, rows.transpose_mut(), Par::Seq)
+    });
+}
+
+/// The browser build has one thread, and faer no parallel iterators there.
+#[cfg(target_arch = "wasm32")]
+fn solve_rows_in_tiles<T: FactorScalar>(lower: MatRef<'_, T>, rows: MatMut<'_, T>) {
+    solve_unit_lower_triangular_in_place(lower, rows.transpose_mut(), Par::Seq);
+}
+
 impl<T: FactorScalar> NodeFactor<T> {
     /// Eliminates `size` pivots from `first` on and updates the remaining pivot columns.
     fn eliminate(&mut self, first: usize, size: usize, floor: f64, parallel: bool) -> usize {
@@ -282,9 +296,7 @@ impl<T: FactorScalar> NodeFactor<T> {
         if below > 0 {
             let all = view_mut(&mut w, below, size, below);
             if parallel && below > TILE {
-                all.par_row_chunks_mut(TILE).for_each(|rows| {
-                    solve_unit_lower_triangular_in_place(lower, rows.transpose_mut(), Par::Seq)
-                });
+                solve_rows_in_tiles(lower, all);
             } else {
                 solve_unit_lower_triangular_in_place(lower, all.transpose_mut(), Par::Seq);
             }

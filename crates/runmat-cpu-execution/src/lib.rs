@@ -75,10 +75,11 @@ pub fn with_lanes<T: Send>(
     threads: &[usize],
     work: impl Fn(usize) -> T + Sync,
 ) -> Result<Vec<T>, CpuExecutionError> {
-    if threads != [1] {
-        return Err(CpuExecutionError::InvalidThreadCount);
+    match threads {
+        [] => Ok(Vec::new()),
+        [1] => Ok(vec![work(0)]),
+        _ => Err(CpuExecutionError::InvalidThreadCount),
     }
-    Ok(vec![work(0)])
 }
 #[cfg(target_arch = "wasm32")]
 pub fn ordered_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
@@ -107,4 +108,22 @@ pub fn for_each_mut_indexed<T: Send>(items: &mut [T], work: impl Fn(usize, &mut 
         .iter_mut()
         .enumerate()
         .for_each(|(index, value)| work(index, value));
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod wasm_tests {
+    use super::*;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn one_lane_runs_on_the_browser_thread_and_more_are_refused() {
+        let run = |lanes: &[usize]| {
+            with_cpu_pool(1, || with_lanes(lanes, |lane| (lane, current_threads()))).unwrap()
+        };
+        assert_eq!(run(&[1]), Ok(vec![(0, 1)]));
+        assert_eq!(run(&[]), Ok(Vec::new()));
+        for refused in [&[0][..], &[2], &[1, 1]] {
+            assert_eq!(run(refused), Err(CpuExecutionError::InvalidThreadCount));
+        }
+    }
 }
