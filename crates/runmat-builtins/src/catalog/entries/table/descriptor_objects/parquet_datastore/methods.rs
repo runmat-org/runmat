@@ -173,23 +173,25 @@ const fn method(
 }
 
 fn infer_hasdata(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::scalar(ValueKindFact::Logical),
-        Vec::new(),
     )
 }
 
 fn infer_reset(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), Vec::new())
-}
-
-fn infer_read(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
-        Vec::new(),
+    )
+}
+
+fn infer_read(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    crate::catalog::inference::finish_positional(
+        entry,
+        request,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
     )
 }

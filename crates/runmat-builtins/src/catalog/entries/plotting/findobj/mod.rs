@@ -93,11 +93,10 @@ fn infer_children(
     entry: &BuiltinCatalogEntry,
 ) -> runmat_types::CallInference {
     use runmat_types::*;
-    crate::catalog::inference::finish_fixed_outputs(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
-        vec![],
+        ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
 pub const ALLCHILD_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{

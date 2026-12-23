@@ -107,36 +107,29 @@ const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Overwrite, FileType, Encoding or ExpandVariables.",
 };
 
-fn finish(
-    entry: &BuiltinCatalogEntry,
-    request: &CallRequest,
-    outputs: Vec<ValueFact>,
-) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(entry, request, outputs, Vec::new())
-}
 fn infer_string(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![ValueFact::scalar(ValueKindFact::String)],
+        ValueFact::scalar(ValueKindFact::String),
     )
 }
 fn infer_logical(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![ValueFact::scalar(ValueKindFact::Logical)],
+        ValueFact::scalar(ValueKindFact::Logical),
     )
 }
 fn infer_any(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+        ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
 fn infer_none(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish(entry, request, Vec::new())
+    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), Vec::new())
 }
 
 /// getSecret, isSecret, listSecrets and getSecretMetadata read the session's

@@ -6,27 +6,24 @@ mod documentation;
 mod termination;
 pub use termination::OptimizationExitflag;
 fn number(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         super::super::program_facts::double(ShapeFact::Scalar, StorageFact::Scalar),
-        Vec::new(),
     )
 }
 fn text(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::scalar(ValueKindFact::String),
-        Vec::new(),
     )
 }
 fn logical(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::scalar(ValueKindFact::Logical),
-        Vec::new(),
     )
 }
 const fn parameter(name: &'static str) -> BuiltinParamDescriptor {

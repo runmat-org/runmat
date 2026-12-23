@@ -71,5 +71,5 @@ pub(in crate::catalog::entries::table::descriptor_objects) const METHODS: [Built
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let fact: ValueFact = super::super::facts::object(super::ROWFILTER_STANDARD_CLASS, &[]);
-    crate::catalog::inference::finish_fixed(entry, request, fact, Vec::new())
+    crate::catalog::inference::finish_positional(entry, request, fact)
 }
