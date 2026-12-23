@@ -1131,6 +1131,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         ("labSendReceive", 3, 4, 1),
         ("createTask", 4, 4, 1),
         ("submit", 1, 1, 0),
+        ("awgn", 2, 5, 2),
         ("tf2ss", 2, 2, 4),
         ("tf2zp", 2, 2, 3),
         ("zp2tf", 3, 3, 2),

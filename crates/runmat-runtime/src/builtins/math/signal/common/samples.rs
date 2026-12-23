@@ -33,26 +33,7 @@ impl Samples {
         Self::decode(name, v, true).await
     }
     async fn decode(name: &'static str, v: &Value, matrix: bool) -> BuiltinResult<Self> {
-        let x = crate::gather_if_needed_async(v).await?;
-        let complex = matches!(x, Value::Complex(..) | Value::ComplexTensor(_));
-        let (data, shape, single): (Vec<C>, _, _) = match x {
-            Value::Num(a) => (vec![a.into()], vec![1, 1], false),
-            Value::Complex(a, b) => (vec![C::new(a, b)], vec![1, 1], false),
-            Value::Tensor(t) if t.integer_storage().is_none() => (
-                t.materialize_f64().into_iter().map(C::from).collect(),
-                t.shape().to_vec(),
-                t.as_f32_slice().is_some(),
-            ),
-            Value::ComplexTensor(t) if t.integer_storage().is_none() => (
-                t.materialize_f64()
-                    .into_iter()
-                    .map(|(a, b)| C::new(a, b))
-                    .collect(),
-                t.shape().to_vec(),
-                t.as_f32_slice().is_some(),
-            ),
-            _ => return Err(invalid(name, "expected single or double samples")),
-        };
+        let (data, shape, single, complex) = sample_data(name, v).await?;
         if (!matrix && data.is_empty()) || shape.iter().skip(2).any(|&n| n != 1) {
             return Err(invalid(
                 name,
@@ -115,4 +96,31 @@ pub(in crate::builtins::math::signal) fn zeros(
         .map_err(|_| invalid(name, "requested result is too large"))?;
     v.resize(n, C::default());
     Ok(v)
+}
+
+pub(in crate::builtins::math::signal) async fn sample_data(
+    name: &'static str,
+    v: &Value,
+) -> BuiltinResult<(Vec<C>, Vec<usize>, bool, bool)> {
+    let x = crate::gather_if_needed_async(v).await?;
+    let complex = matches!(x, Value::Complex(..) | Value::ComplexTensor(_));
+    let (data, shape, single): (Vec<C>, _, _) = match x {
+        Value::Num(a) => (vec![a.into()], vec![1, 1], false),
+        Value::Complex(a, b) => (vec![C::new(a, b)], vec![1, 1], false),
+        Value::Tensor(t) if t.integer_storage().is_none() => (
+            t.materialize_f64().into_iter().map(C::from).collect(),
+            t.shape().to_vec(),
+            t.as_f32_slice().is_some(),
+        ),
+        Value::ComplexTensor(t) if t.integer_storage().is_none() => (
+            t.materialize_f64()
+                .into_iter()
+                .map(|(a, b)| C::new(a, b))
+                .collect(),
+            t.shape().to_vec(),
+            t.as_f32_slice().is_some(),
+        ),
+        _ => return Err(invalid(name, "expected single or double samples")),
+    };
+    Ok((data, shape, single, complex))
 }

@@ -8341,6 +8341,9 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	area	some	default	crate::builtins::plotting::area
     crate :: builtins :: plotting :: area ::
 __runmat_wasm_register_builtin_area_builtin();
+    // @runmat-wasm-registration-v2	builtin	awgn	some	default	crate::builtins::math::signal::awgn
+    crate :: builtins :: math :: signal :: awgn ::
+__runmat_wasm_register_builtin_awgn_builtin();
     // @runmat-wasm-registration-v2	builtin	axes	some	default	crate::builtins::plotting::axes
     crate :: builtins :: plotting :: axes ::
 __runmat_wasm_register_builtin_axes_builtin_registered();
