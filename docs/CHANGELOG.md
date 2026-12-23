@@ -31,6 +31,8 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 #### Known issues
 
 * A structural pressure on a solid acts along the outward normal of the loaded face, so a positive value pulls on the face. A positive internal pressure on a bore makes the bore smaller. To push into a surface, enter a negative value. On a shell, the direction follows the winding of the shell elements, so check the sign of `net_force_n` in the load balance. Both `pressure on <region> = <value>` and the `structural.pressure` block are affected, as is follower pressure in a nonlinear analysis. Fluid-structure coupling applies fluid pressure in the correct direction and is not affected. The solid pressure code is the same in releases 0.7.1 through 0.7.7. In a study where pressure is the only load, displacement has the right size but the opposite direction, von Mises stress is unchanged, and signed stresses such as hoop stress have the opposite sign. Where pressure is combined with other loads, the results are wrong in size as well as direction. The simulation docs and the built-in reference for `pressure` describe the opposite sign.
+* On Windows, a study on an assembly fails its check with a message that the assembly places no part. Studies on a single part work. 0.7.7 has the same defect.
+* A static study on a thin or slender solid can fail to solve. Examples are a steel strip of 150 × 20 × 1 mm and a steel beam of 400 × 8 × 8 mm, each fixed at one end and loaded in bending. 0.7.8 reports `did not converge` or `stagnated`; 0.7.7 also fails on both examples, after a longer run. More parts are affected on Windows, where the solver cannot switch to the direct method when the iterative one stops making progress. A 300 × 10 × 10 mm steel rod solves on macOS and fails on Windows.
 
 ### MCAD
 
@@ -45,6 +47,10 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * Orbiting a model over its top or bottom no longer makes the view jump.
 * CAD previews for agents render while a study is solving. They previously timed out.
 * Mass properties at a density you supply count every part of an assembly. They previously came back as zero.
+
+#### Known issues
+
+* A script that imports an assembly cannot read its geometry on Windows. On every platform, the import fails if the assembly holds exactly one component.
 
 ### ECAD
 
