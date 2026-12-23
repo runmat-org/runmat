@@ -325,7 +325,7 @@ fn solve_on_space(
             &mut system.entries,
             &mut system.columns,
         );
-        let operator = system.volume.finish(dimension, system.entries)?;
+        let operator = system.volume.finish(dimension, &system.entries)?;
         Ok(operator.map(|operator| (operator, system.columns)))
     };
     let mut system = match reuse.pattern.get() {

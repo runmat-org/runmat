@@ -210,7 +210,8 @@ pub(super) fn assemble(
     let rule = volume_rule(space.order);
     let k0_sq = wave.k0 * wave.k0;
     let ik = wave.i_k0_eta0();
-    let mut sum = Accumulator::new(pattern);
+    let free = space.free_count();
+    let mut sum = Accumulator::new(free, pattern);
     let blocks = sum.blocks();
     let chunk = 512;
     let ranges: Vec<(usize, usize)> = (0..problem.mesh.tets.len())
@@ -270,7 +271,6 @@ pub(super) fn assemble(
             "a tetrahedron belongs to more than two volume ports",
         ));
     }
-    let free = space.free_count();
     let mut entries = Vec::new();
     let mut columns = vec![vec![(0.0, 0.0); free]; problem.ports.len()];
     // A few element batches per thread are alive at a time.
@@ -284,7 +284,7 @@ pub(super) fn assemble(
                 columns[p][row].1 += value.im;
             }
         }
-        sum.add(blocks, batches);
+        sum.add(&batches);
     }
     assemble_surfaces(problem, space, wave, &ports, &mut entries, &mut columns)?;
     append_port_resistors(&ports, ik, &mut entries, &mut columns);

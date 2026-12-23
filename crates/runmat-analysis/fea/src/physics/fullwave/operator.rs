@@ -2,7 +2,7 @@
 //! from triplets; later ones add their entries straight into that pattern, which saves the
 //! sort and the triplets, several times the memory of the matrix.
 use super::{c64, FullWaveError};
-use crate::solve::sparse_direct::{complex_operator, ComplexEntry};
+use crate::solve::sparse_direct::ComplexEntry;
 use runmat_sparse_solvers::CsrRef;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -42,8 +42,14 @@ impl Operator {
 
 /// Collects matrix entries. Entries of one position are summed in the order they are added,
 /// whatever the thread count, and in both forms alike.
-pub(super) enum Accumulator {
-    Triplets(Vec<ComplexEntry>),
+pub(super) struct Accumulator {
+    blocks: RowBlocks,
+    entries: Entries,
+}
+
+enum Entries {
+    /// By row block.
+    Triplets(Vec<Vec<ComplexEntry>>),
     Kept {
         pattern: Arc<Pattern>,
         values: Vec<c64>,
@@ -53,53 +59,52 @@ pub(super) enum Accumulator {
 }
 
 impl Accumulator {
-    pub fn new(pattern: Option<&Arc<Pattern>>) -> Self {
-        match pattern {
-            None => Self::Triplets(Vec::new()),
-            Some(pattern) => Self::Kept {
-                pattern: pattern.clone(),
-                values: vec![c64::new(0.0, 0.0); pattern.col_idx.len()],
-                outside: AtomicBool::new(false),
+    /// For a matrix of `rows` rows, to which `finish` may add a few more.
+    pub fn new(rows: usize, pattern: Option<&Arc<Pattern>>) -> Self {
+        let threads = runmat_cpu_execution::current_threads();
+        let count = if threads == 1 { 1 } else { 4 * threads };
+        Self {
+            blocks: RowBlocks {
+                count,
+                rows: rows.div_ceil(count).max(1),
+            },
+            entries: match pattern {
+                None => Entries::Triplets(vec![Vec::new(); count]),
+                Some(pattern) => Entries::Kept {
+                    pattern: pattern.clone(),
+                    values: vec![c64::new(0.0, 0.0); pattern.col_idx.len()],
+                    outside: AtomicBool::new(false),
+                },
             },
         }
     }
 
-    /// Number of row blocks the caller should sort entries into, and the block of each row.
+    /// The row blocks that `add` expects entries to be sorted into.
     pub fn blocks(&self) -> RowBlocks {
-        match self {
-            Self::Triplets(_) => RowBlocks {
-                count: 1,
-                rows: usize::MAX,
-            },
-            Self::Kept { pattern, .. } => {
-                let threads = runmat_cpu_execution::current_threads();
-                let count = if threads == 1 { 1 } else { 4 * threads };
-                RowBlocks {
-                    count,
-                    rows: pattern.rows().div_ceil(count).max(1),
-                }
-            }
-        }
+        self.blocks
     }
 
     /// Adds batches of entries sorted into `blocks`, in batch order.
-    pub fn add(&mut self, blocks: RowBlocks, batches: Vec<Vec<Vec<ComplexEntry>>>) {
-        match self {
-            Self::Triplets(entries) => {
-                let incoming = batches.iter().flatten().map(Vec::len).sum();
-                entries.reserve(incoming);
-                entries.extend(batches.into_iter().flatten().flatten());
+    pub fn add(&mut self, batches: &[Vec<Vec<ComplexEntry>>]) {
+        match &mut self.entries {
+            Entries::Triplets(kept) => {
+                runmat_cpu_execution::for_each_mut_indexed(kept, |block, kept| {
+                    kept.reserve(batches.iter().map(|batch| batch[block].len()).sum());
+                    for batch in batches {
+                        kept.extend_from_slice(&batch[block]);
+                    }
+                });
             }
-            Self::Kept {
+            Entries::Kept {
                 pattern,
                 values,
                 outside,
             } => {
                 let mut rest = &mut values[..];
-                let mut parts = Vec::with_capacity(blocks.count);
-                for block in 0..blocks.count {
-                    let bound = |b: usize| pattern.row_ptr[(b * blocks.rows).min(pattern.rows())];
-                    let (start, end) = (bound(block), bound(block + 1));
+                let mut parts = Vec::with_capacity(self.blocks.count);
+                for block in 0..self.blocks.count {
+                    let rows = self.blocks.range(block, pattern.rows());
+                    let (start, end) = (pattern.row_ptr[rows.start], pattern.row_ptr[rows.end]);
                     let (part, after) = std::mem::take(&mut rest).split_at_mut(end - start);
                     rest = after;
                     parts.push((start, part));
@@ -125,39 +130,112 @@ impl Accumulator {
     pub fn finish(
         mut self,
         dimension: usize,
-        last: Vec<ComplexEntry>,
+        last: &[ComplexEntry],
     ) -> Result<Option<Operator>, FullWaveError> {
-        if let Self::Kept { pattern, .. } = &self {
+        if let Entries::Kept { pattern, .. } = &self.entries {
             if pattern.rows() != dimension {
                 return Ok(None);
             }
         }
-        let blocks = self.blocks();
-        let mut sorted = vec![Vec::new(); blocks.count];
-        for entry in last {
-            sorted[blocks.of(entry.row)].push(entry);
+        if last.iter().any(|e| e.row.max(e.column) >= dimension) {
+            return Err(FullWaveError::Solve("matrix entry out of range".into()));
         }
-        self.add(blocks, vec![sorted]);
-        match self {
-            Self::Triplets(entries) => {
-                let matrix = complex_operator(dimension, &entries)
-                    .map_err(|error| FullWaveError::Solve(error.to_string()))?;
-                let (_, _, row_ptr, col_idx, values) = matrix.into_parts();
-                Ok(Some(Operator {
-                    pattern: Arc::new(Pattern { row_ptr, col_idx }),
-                    values,
-                }))
-            }
-            Self::Kept {
+        let mut sorted = vec![Vec::new(); self.blocks.count];
+        for entry in last {
+            sorted[self.blocks.of(entry.row)].push(*entry);
+        }
+        self.add(&[sorted]);
+        let operator = match self.entries {
+            Entries::Triplets(entries) => Some(compress(dimension, self.blocks, entries)),
+            Entries::Kept {
                 pattern,
                 values,
                 outside,
-            } => Ok((!outside.into_inner()).then_some(Operator { pattern, values })),
+            } => (!outside.into_inner()).then_some(Operator { pattern, values }),
+        };
+        match operator {
+            Some(operator) if operator.values.iter().any(|v| !v.is_finite()) => {
+                Err(FullWaveError::Solve("non-finite matrix entry".into()))
+            }
+            operator => Ok(operator),
         }
     }
 }
 
-/// Consecutive rows whose values one task owns.
+/// Rows of one block in compressed form.
+#[derive(Default)]
+struct BlockRows {
+    entries: Vec<ComplexEntry>,
+    lengths: Vec<usize>,
+    columns: Vec<usize>,
+    values: Vec<c64>,
+}
+
+fn compress(dimension: usize, blocks: RowBlocks, entries: Vec<Vec<ComplexEntry>>) -> Operator {
+    let mut parts: Vec<BlockRows> = entries
+        .into_iter()
+        .map(|entries| BlockRows {
+            entries,
+            ..BlockRows::default()
+        })
+        .collect();
+    runmat_cpu_execution::for_each_mut_indexed(&mut parts, |block, part| {
+        let rows = blocks.range(block, dimension);
+        let entries = std::mem::take(&mut part.entries);
+        let mut start = vec![0; rows.len() + 1];
+        for entry in &entries {
+            start[entry.row - rows.start + 1] += 1;
+        }
+        for row in 0..rows.len() {
+            start[row + 1] += start[row];
+        }
+        let mut next = start.clone();
+        let mut sorted = vec![(0, c64::new(0.0, 0.0)); entries.len()];
+        for entry in &entries {
+            let at = &mut next[entry.row - rows.start];
+            sorted[*at] = (entry.column, c64::new(entry.real, entry.imaginary));
+            *at += 1;
+        }
+        drop(entries);
+        for row in start.windows(2) {
+            let row = &mut sorted[row[0]..row[1]];
+            // Stable, so that equal positions keep the order they were added in.
+            row.sort_by_key(|(column, _)| *column);
+            let before = part.columns.len();
+            for &(column, value) in row.iter() {
+                if part.columns.len() > before && part.columns.last() == Some(&column) {
+                    if let Some(last) = part.values.last_mut() {
+                        *last += value;
+                    }
+                } else {
+                    part.columns.push(column);
+                    part.values.push(value);
+                }
+            }
+            part.lengths.push(part.columns.len() - before);
+        }
+    });
+    let stored = parts.iter().map(|part| part.columns.len()).sum();
+    let mut row_ptr = Vec::with_capacity(dimension + 1);
+    let mut col_idx = Vec::with_capacity(stored);
+    let mut values = Vec::with_capacity(stored);
+    let mut end = 0;
+    row_ptr.push(end);
+    for part in parts {
+        row_ptr.extend(part.lengths.iter().map(|length| {
+            end += length;
+            end
+        }));
+        col_idx.extend_from_slice(&part.columns);
+        values.extend_from_slice(&part.values);
+    }
+    Operator {
+        pattern: Arc::new(Pattern { row_ptr, col_idx }),
+        values,
+    }
+}
+
+/// Consecutive rows that one task owns. The last block also takes any rows beyond.
 #[derive(Clone, Copy)]
 pub(super) struct RowBlocks {
     pub count: usize,
@@ -166,13 +244,23 @@ pub(super) struct RowBlocks {
 
 impl RowBlocks {
     pub fn of(self, row: usize) -> usize {
-        row / self.rows
+        (row / self.rows).min(self.count - 1)
+    }
+
+    fn range(self, block: usize, dimension: usize) -> std::ops::Range<usize> {
+        let start = (block * self.rows).min(dimension);
+        if block + 1 == self.count {
+            start..dimension
+        } else {
+            start..((block + 1) * self.rows).min(dimension)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::solve::sparse_direct::complex_operator;
 
     fn entry(row: usize, column: usize, real: f64) -> ComplexEntry {
         ComplexEntry {
@@ -189,24 +277,37 @@ mod tests {
         let entries: Vec<ComplexEntry> = (0..400)
             .map(|k| entry(k * 7 % n, k * 11 % n, 0.1 * k as f64 + 0.3))
             .collect();
+        let last = entry(n, n, 2.0);
         let build = |pattern: Option<&Arc<Pattern>>, entries: &[ComplexEntry]| {
-            let mut sum = Accumulator::new(pattern);
+            let mut sum = Accumulator::new(n, pattern);
             let blocks = sum.blocks();
             for part in entries.chunks(90) {
                 let mut sorted = vec![Vec::new(); blocks.count];
                 for e in part {
                     sorted[blocks.of(e.row)].push(*e);
                 }
-                sum.add(blocks, vec![sorted]);
+                sum.add(&[sorted]);
             }
-            sum.finish(n + 1, vec![entry(n, n, 2.0)]).unwrap()
+            sum.finish(n + 1, &[last]).unwrap()
         };
-        let first = build(None, &entries).unwrap();
-        runmat_cpu_execution::with_cpu_pool(3, || {
-            let again = build(Some(&first.pattern), &entries).unwrap();
-            assert_eq!(again.values, first.values);
-            assert!(build(Some(&first.pattern), &[entry(0, 1, 1.0)]).is_none());
-        })
-        .unwrap();
+        let all: Vec<ComplexEntry> = entries.iter().copied().chain([last]).collect();
+        let reference = complex_operator(n + 1, &all).unwrap();
+        for threads in [1, 3] {
+            runmat_cpu_execution::with_cpu_pool(threads, || {
+                let first = build(None, &entries).unwrap();
+                assert_eq!(first.values, reference.as_ref().values());
+                assert_eq!(first.pattern.row_ptr, reference.as_ref().row_ptr());
+                assert_eq!(first.pattern.col_idx, reference.as_ref().col_idx());
+                let again = build(Some(&first.pattern), &entries).unwrap();
+                assert_eq!(again.values, first.values);
+                assert!(build(Some(&first.pattern), &[entry(0, 1, 1.0)]).is_none());
+                let mut sum = Accumulator::new(n, None);
+                let mut batch = vec![Vec::new(); sum.blocks().count];
+                batch[0].push(entry(0, 0, f64::NAN));
+                sum.add(&[batch]);
+                assert!(sum.finish(n, &[]).is_err());
+            })
+            .unwrap();
+        }
     }
 }
