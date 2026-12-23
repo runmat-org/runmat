@@ -10,6 +10,13 @@ fn invalid_style() -> Vec<Value> {
     ]
 }
 
+// Two strings are a valid title and subtitle, even if the second names a property.
+fn invalid_title_style() -> Vec<Value> {
+    let mut args = invalid_style();
+    args.push(Value::String("invalid-color".into()));
+    args
+}
+
 #[test]
 fn invalid_annotation_forms_do_not_create_an_implicit_scene() {
     let _guard = lock_plot_registry();
@@ -41,10 +48,17 @@ fn invalid_annotation_forms_do_not_create_an_implicit_scene() {
     .is_err());
     assert!(absent());
 
+    reset_plot_state();
+    assert!(absent());
+    assert!(super::super::title::title_builtin(
+        crate::builtins::common::test_support::builtin_arguments(invalid_title_style())
+    )
+    .is_err());
+    assert!(absent());
+
     for invoke in [
-        super::super::title::title_builtin
+        super::super::xlabel::xlabel_builtin
             as fn(crate::call::BuiltinArguments) -> crate::BuiltinResult<f64>,
-        super::super::xlabel::xlabel_builtin,
         super::super::ylabel::ylabel_builtin,
         super::super::zlabel::zlabel_builtin,
     ] {
@@ -96,7 +110,7 @@ fn invalid_text_and_reference_line_leave_existing_scene_unchanged() {
     assert!(original_title.is_some());
     assert!(original_plots > 0);
     assert!(super::super::title::title_builtin(
-        crate::builtins::common::test_support::builtin_arguments(invalid_style())
+        crate::builtins::common::test_support::builtin_arguments(invalid_title_style())
     )
     .is_err());
     assert!(super::super::xline::xline_builtin(

@@ -90,7 +90,7 @@ mod tests {
         let handle = title_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![
                 Value::String("Signal".into()),
-                Value::String("Filtered".into()),
+                Value::String("Color".into()),
             ],
         ))
         .unwrap();
@@ -102,7 +102,7 @@ mod tests {
         let fig = clone_figure(figure).unwrap();
         assert_eq!(
             fig.axes_metadata(0).and_then(|m| m.subtitle.as_deref()),
-            Some("Filtered")
+            Some("Color")
         );
         assert_eq!(
             fig.axes_metadata(0).and_then(|m| m.title.as_deref()),
