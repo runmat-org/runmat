@@ -472,6 +472,20 @@ fn sweep_operation_classes_are_exact_and_do_not_inherit_single_run_methods() {
 
 #[test]
 fn fea_json_preserves_native_integer_scalars_and_tensors() {
+    for source in [
+        "42",
+        "[42]",
+        "[42,18446744073709551615]",
+        "[[42],[18446744073709551615]]",
+        "[[42,43]]",
+        "[true,false]",
+    ] {
+        let json: serde_json::Value = serde_json::from_str(source).unwrap();
+        let value =
+            value_from_json_preserving_integer_kinds("fea.test", &ERROR_INTERNAL, &json).unwrap();
+        assert_eq!(value_to_json("fea.test", &value).unwrap(), json, "{source}");
+    }
+
     let maximum = runmat_value::IntValue::U64(u64::MAX);
     assert_eq!(
         value_to_json("fea.test", &Value::Int(maximum.clone()))

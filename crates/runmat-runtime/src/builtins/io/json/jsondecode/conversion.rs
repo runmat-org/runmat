@@ -10,7 +10,7 @@ pub(crate) fn value_from_json(value: &JsonValue) -> BuiltinResult<Value> {
             let char_array = CharArray::new_row(s);
             Ok(Value::CharArray(char_array))
         }
-        JsonValue::Array(arr) => decode_json_array(arr),
+        JsonValue::Array(arr) => decode_json_array(arr, decoded_shape),
         JsonValue::Object(map) => decode_json_object(map),
     }
 }
@@ -105,7 +105,16 @@ fn decoded_shape(mut shape: Vec<usize>) -> Vec<usize> {
     shape
 }
 
-fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
+/// Typed object payloads distinguish [x] from x and [[x], [y]] from [x, y].
+/// Preserve their source rank before the domain decoder orients its vectors.
+pub(crate) fn array_preserving_rank(values: &[JsonValue]) -> BuiltinResult<Value> {
+    decode_json_array(values, std::convert::identity)
+}
+
+fn decode_json_array(
+    values: &[JsonValue],
+    shape_for: fn(Vec<usize>) -> Vec<usize>,
+) -> BuiltinResult<Value> {
     if values.is_empty() {
         let tensor = Tensor::new(Vec::new(), vec![0, 0]).map_err(|e| {
             jsondecode_error_with(
@@ -117,7 +126,7 @@ fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     }
 
     if let Some(numeric) = parse_numeric_array(values)? {
-        let tensor = Tensor::new(numeric.data, decoded_shape(numeric.shape)).map_err(|e| {
+        let tensor = Tensor::new(numeric.data, shape_for(numeric.shape)).map_err(|e| {
             jsondecode_error_with(
                 &JSONDECODE_ERROR_INTERNAL,
                 format!("{} ({e})", JSONDECODE_ERROR_INTERNAL.message),
@@ -127,7 +136,7 @@ fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     }
 
     if let Some(logical) = parse_logical_array(values) {
-        let array = LogicalArray::new(logical.data, decoded_shape(logical.shape)).map_err(|e| {
+        let array = LogicalArray::new(logical.data, shape_for(logical.shape)).map_err(|e| {
             jsondecode_error_with(
                 &JSONDECODE_ERROR_INTERNAL,
                 format!("{} ({e})", JSONDECODE_ERROR_INTERNAL.message),
@@ -137,7 +146,7 @@ fn decode_json_array(values: &[JsonValue]) -> BuiltinResult<Value> {
     }
 
     if let Some(strings) = parse_string_array(values) {
-        let array = StringArray::new(strings.data, decoded_shape(strings.shape)).map_err(|e| {
+        let array = StringArray::new(strings.data, shape_for(strings.shape)).map_err(|e| {
             jsondecode_error_with(
                 &JSONDECODE_ERROR_INTERNAL,
                 format!("{} ({e})", JSONDECODE_ERROR_INTERNAL.message),

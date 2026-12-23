@@ -1,7 +1,7 @@
 //! MATLAB-compatible `jsondecode` builtin for deserialising JSON text into RunMat values.
 
 mod conversion;
-pub(crate) use conversion::value_from_json;
+pub(crate) use conversion::{array_preserving_rank, value_from_json};
 
 use runmat_builtins::{
     BuiltinErrorDescriptor, JSONDECODE_ERROR_INPUT_TYPE, JSONDECODE_ERROR_INTERNAL,

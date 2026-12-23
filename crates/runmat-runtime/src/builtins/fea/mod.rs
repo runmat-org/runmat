@@ -2152,11 +2152,14 @@ fn typed_value_from_json(json: &serde_json::Value) -> BuiltinResult<Value> {
                 .map(Value::Cell)
                 .map_err(|message| build_runtime_error(message).build())
         }
+        serde_json::Value::Array(items) => {
+            crate::builtins::io::json::jsondecode::array_preserving_rank(items)
+        }
         other => value_from_json(other),
     }
 }
 
-/// JSON arrays decode to rank-1 tensors, which report `1xN` from `size` but
+/// Flat arrays in typed payloads retain rank one. These tensors report `1xN` from `size` but
 /// do not combine with ordinary row vectors in `==` or `isequal`. Typed FEA
 /// objects expose authored coordinate vectors as `1xN` rows instead. A
 /// single-element array keeps its rank-1 shape so it still re-encodes as a
