@@ -23,4 +23,5 @@ pub const FEA_COORDINATE_FRAME_CYLINDRICAL_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.CoordinateFrame.cylindrical",
         DOCUMENTATION,
         &contract::CYLINDRICAL_FRAME_DESCRIPTOR,
+        super::super::entry::cylindrical,
     );

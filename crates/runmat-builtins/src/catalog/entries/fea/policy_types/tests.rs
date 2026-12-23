@@ -15,6 +15,26 @@ fn frame_reference_and_dof_bindings_have_unique_complete_canonical_owners() {
     let names: BTreeSet<_> = entries.iter().map(|entry| entry.identity.name).collect();
     assert_eq!(names.len(), 16);
     for entry in entries {
+        use runmat_types::{CallRequest, DynamicReason, ShapeFact, ValueFact, ValueKindFact};
+        let n = entry.descriptor.signatures[0].inputs.len();
+        for count in n.saturating_sub(1)..=n + 1 {
+            let request = CallRequest {
+                arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); count],
+                literals: Default::default(),
+                outputs: Default::default(),
+            };
+            let result = infer_catalog_call(entry, &request);
+            assert_eq!(
+                result.diagnostics.is_empty(),
+                count == n,
+                "{}({count})",
+                entry.identity.name
+            );
+            if count == n {
+                assert_eq!(result.outputs[0].shape, ShapeFact::Scalar);
+                assert!(matches!(result.outputs[0].kind, ValueKindFact::Object(_)));
+            }
+        }
         assert_eq!(entry.bindings, REQUIRED_DEFAULT_BINDING.as_slice());
         assert_eq!(entry.descriptor.output_mode, BuiltinOutputMode::Fixed);
         assert_eq!(

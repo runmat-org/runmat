@@ -23,4 +23,5 @@ pub const FEA_STRUCTURAL_DOF_VALUE_TRANSLATION_CATALOG_ENTRY: BuiltinCatalogEntr
         "fea.StructuralDofValue.translation",
         DOCUMENTATION,
         &contract::DOF_VALUE_DESCRIPTOR,
+        super::super::entry::translation_value,
     );

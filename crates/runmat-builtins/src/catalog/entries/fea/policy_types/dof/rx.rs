@@ -22,4 +22,5 @@ pub const FEA_STRUCTURAL_DOF_RX_CATALOG_ENTRY: BuiltinCatalogEntry = super::supe
     "fea.StructuralDof.rx",
     DOCUMENTATION,
     &contract::DOF_DESCRIPTOR,
+    super::super::entry::rotation,
 );

@@ -22,4 +22,5 @@ pub const FEA_STRUCTURAL_DOF_UY_CATALOG_ENTRY: BuiltinCatalogEntry = super::supe
     "fea.StructuralDof.uy",
     DOCUMENTATION,
     &contract::DOF_DESCRIPTOR,
+    super::super::entry::translation,
 );

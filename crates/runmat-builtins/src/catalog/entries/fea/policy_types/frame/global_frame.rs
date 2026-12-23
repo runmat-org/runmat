@@ -23,4 +23,5 @@ pub const FEA_COORDINATE_FRAME_GLOBAL_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.CoordinateFrame.globalFrame",
         DOCUMENTATION,
         &contract::GLOBAL_FRAME_DESCRIPTOR,
+        super::super::entry::global_frame,
     );

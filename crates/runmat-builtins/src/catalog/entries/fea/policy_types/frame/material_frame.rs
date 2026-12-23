@@ -23,4 +23,5 @@ pub const FEA_COORDINATE_FRAME_MATERIAL_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.CoordinateFrame.material",
         DOCUMENTATION,
         &contract::MATERIAL_FRAME_DESCRIPTOR,
+        super::super::entry::material_frame,
     );

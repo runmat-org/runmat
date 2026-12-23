@@ -23,6 +23,7 @@ pub const FEA_REFERENCE_POINT_FROM_COORDINATES_CATALOG_ENTRY: BuiltinCatalogEntr
         "fea.ReferencePoint.fromCoordinates",
         DOCUMENTATION,
         &contract::REFERENCE_POINT_DESCRIPTOR,
+        super::entry::reference_point,
     );
 
 #[cfg(test)]

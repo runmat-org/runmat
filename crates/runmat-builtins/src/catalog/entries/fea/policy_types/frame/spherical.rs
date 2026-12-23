@@ -23,4 +23,5 @@ pub const FEA_COORDINATE_FRAME_SPHERICAL_CATALOG_ENTRY: BuiltinCatalogEntry =
         "fea.CoordinateFrame.spherical",
         DOCUMENTATION,
         &contract::SPHERICAL_FRAME_DESCRIPTOR,
+        super::super::entry::spherical,
     );
