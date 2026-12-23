@@ -98,7 +98,7 @@ pub(super) fn assignment_root_reference_for_place(
     state: &mut HostState,
     place: &MirPlace,
     creation: AssignmentCreationPolicy,
-) -> NativeExecutorResult<NativeValueRef> {
+) -> NativeExecutorResult<(NativeValueRef, bool)> {
     validate_creation_policy(place, false, creation)?;
     let root = place.root_local().ok_or_else(|| {
         NativeExecutorError::Host("assignment root is not a canonical Native local".into())
@@ -116,7 +116,15 @@ pub(super) fn assignment_root_reference_for_place(
         };
         let (value, seed) = state.sequence_root(root.0, recipe)?;
         if let Some(seed) = seed {
-            return Ok(seed);
+            return Ok((
+                seed,
+                matches!(
+                    recipe,
+                    runmat_mir::SequenceRootCreation::OrdinaryContainer(
+                        runmat_types::AssignmentChildCreation::NumericArray
+                    )
+                ),
+            ));
         }
         value
     } else {
@@ -128,10 +136,10 @@ pub(super) fn assignment_root_reference_for_place(
         NativeExecutorError::Host("assignment root is outside the native frame".into())
     })?;
     if reference.is_null() {
-        return state.arena.insert(value, Some(&state.runtime));
+        return Ok((state.arena.insert(value, Some(&state.runtime))?, false));
     }
     state.arena.retain(reference)?;
-    Ok(reference)
+    Ok((reference, false))
 }
 
 mod sequence;

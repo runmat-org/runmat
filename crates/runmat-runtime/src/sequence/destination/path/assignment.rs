@@ -72,6 +72,12 @@ impl PreparedSequenceDestination {
         rhs: Value,
         caller: Option<&str>,
     ) -> Result<RootedValue, RuntimeError> {
+        let root = match &root {
+            Value::Tensor(seed) if self.absent_array && matches!(&rhs, Value::CharArray(_)) => {
+                crate::indexing::value::empty_character_seed(Some(context), seed)?
+            }
+            _ => root,
+        };
         let values = crate::sequence::single_value_sequence(rhs)?;
         self.assign_with_context(Some(context), root, values, caller)
             .await
@@ -85,6 +91,7 @@ impl PreparedSequenceDestination {
         caller: Option<&str>,
     ) -> Result<RootedValue, RuntimeError> {
         let Self {
+            absent_array: _,
             kind,
             _retained_roots,
             _source_roots,

@@ -46,18 +46,20 @@ pub(in crate::execute) fn prepare_fixed(
             NativeExecutorError::Host("fixed receiver has no canonical site".into())
         })?;
         let source = super::super::FixedSourceOwner::capture(state, owner)?;
-        let original = crate::execute::mutation::continuation::assignment_root_reference_for_place(
-            state,
-            &owner.mutation.place,
-            owner.mutation.creation_policy,
-        )?;
-        let active = match PendingSequenceTarget::new_fixed(state, source.clone(), original) {
-            Ok(active) => active,
-            Err(error) => {
-                let _ = state.arena.release(original);
-                return Err(error);
-            }
-        };
+        let (original, absent_array) =
+            crate::execute::mutation::continuation::assignment_root_reference_for_place(
+                state,
+                &owner.mutation.place,
+                owner.mutation.creation_policy,
+            )?;
+        let active =
+            match PendingSequenceTarget::new_fixed(state, source.clone(), original, absent_array) {
+                Ok(active) => active,
+                Err(error) => {
+                    let _ = state.arena.release(original);
+                    return Err(error);
+                }
+            };
         state.pending_multi_preparation = Some(PendingMultiPreparation {
             request,
             targets: PreparationTargets::Fixed(source),

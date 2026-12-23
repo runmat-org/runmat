@@ -7,6 +7,7 @@ use crate::runtime_error::semantic_error;
 use crate::RuntimeError;
 
 mod character;
+pub(crate) use character::empty_character_seed;
 mod logical;
 pub(in crate::indexing) mod primitive_output;
 mod scalar;

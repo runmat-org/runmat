@@ -119,6 +119,7 @@ impl PendingSequenceTarget {
         state: &mut HostState,
         source: super::FixedSourceOwner,
         original: NativeValueRef,
+        absent_array: bool,
     ) -> NativeExecutorResult<Self> {
         let owner = source.descriptor()?;
         let place = &owner.mutation.place;
@@ -136,6 +137,11 @@ impl PendingSequenceTarget {
         let builder =
             SequenceDestinationBuilder::from_owned_in_context(&state.runtime, root_value)?
                 .with_assignment_creation(creation);
+        let builder = if absent_array {
+            builder.with_absent_array()
+        } else {
+            builder
+        };
         let builder = retain_method_frame(builder, state)?;
         let mut pending = Self {
             target: TargetEndpoint::Fixed { mutation, creation },

@@ -66,6 +66,7 @@ pub(super) enum ReceiverCreationOrigin {
 
 #[derive(Debug)]
 pub struct PreparedSequenceDestination {
+    absent_array: bool,
     kind: PreparedDestinationKind,
     _retained_roots: ControlVec<RootedValueLease>,
     _source_roots: RootedValueLease,
@@ -103,6 +104,7 @@ struct ObjectSuffixBuilder {
 
 #[derive(Debug)]
 pub struct SequenceDestinationBuilder {
+    absent_array: bool,
     current: RootedValue,
     source_roots: RootedValueLease,
     steps: ControlVec<PreparedAssignmentStep>,
@@ -147,6 +149,7 @@ impl SequenceDestinationBuilder {
         };
         let current = RootedValue::in_optional_context(root, context)?;
         Ok(Self {
+            absent_array: false,
             current,
             source_roots,
             steps: control.vector(),
@@ -157,6 +160,13 @@ impl SequenceDestinationBuilder {
             current_origin: ReceiverCreationOrigin::Existing,
             method_frame: None,
         })
+    }
+
+    /// The selector sees an empty numeric placeholder before the RHS exists.
+    /// Only a missing binding may take its initial class from that RHS.
+    pub fn with_absent_array(mut self) -> Self {
+        self.absent_array = true;
+        self
     }
 
     pub fn current(&self) -> &Value {
@@ -457,6 +467,7 @@ impl SequenceDestinationBuilder {
             destination.cardinality_method = cardinality.method;
             self.control.reserve(context, &mut self.selector_roots, 0)?;
             return Ok(PreparedSequenceDestination {
+                absent_array: false,
                 kind: PreparedDestinationKind::ObjectProtocol(destination),
                 _retained_roots: self.selector_roots,
                 _source_roots: self.source_roots,
@@ -473,6 +484,7 @@ impl SequenceDestinationBuilder {
         .await?;
         self.control.reserve(context, &mut self.selector_roots, 0)?;
         Ok(PreparedSequenceDestination {
+            absent_array: self.absent_array && self.steps.is_empty(),
             kind: PreparedDestinationKind::Structural {
                 steps: self.steps,
                 endpoint,

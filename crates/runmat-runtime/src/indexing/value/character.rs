@@ -182,6 +182,20 @@ fn validate_length(length: usize, shape: &[usize]) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+pub(crate) fn empty_character_seed(
+    context: Option<&RuntimeContext>,
+    seed: &runmat_value::Tensor,
+) -> Result<Value, RuntimeError> {
+    debug_assert_eq!(seed.shape(), &[0, 0]);
+    construct(
+        context,
+        seed.shared_shape(),
+        |_, _, _| unreachable!("empty assignment seed"),
+        |_, _, _| Ok(()),
+    )
+    .map(Value::CharArray)
+}
+
 fn construct(
     context: Option<&RuntimeContext>,
     shape: SharedShape,

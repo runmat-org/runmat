@@ -273,6 +273,17 @@ impl SequenceState {
             ),
             _ => builder,
         };
+        let builder = if absent_root.is_some()
+            && matches!(
+                root_creation,
+                runmat_mir::SequenceRootCreation::OrdinaryContainer(
+                    runmat_types::AssignmentChildCreation::NumericArray
+                )
+            ) {
+            builder.with_absent_array()
+        } else {
+            builder
+        };
         self.destination_builder = Some(PendingSequenceDestination {
             root_slot,
             builder,
