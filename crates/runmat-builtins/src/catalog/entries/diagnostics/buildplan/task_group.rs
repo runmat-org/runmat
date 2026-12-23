@@ -1,7 +1,8 @@
 //! `matlab.buildtool.TaskGroup`: a group of tasks a Plan stores under one
 //! name and runs as one task.
 
-use super::{finish_fixed, TASK_CATALOG_ENTRY};
+use super::TASK_CATALOG_ENTRY;
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{
     CallInference, CallRequest, EffectKind, ObjectFact, ShapeFact, StaticClassIdentity,
@@ -18,7 +19,7 @@ const TASKS: BuiltinParamDescriptor = BuiltinParamDescriptor {
 
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name-value pairs for TaskNames, Description and Dependencies.",
@@ -70,7 +71,7 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         ValueFact::proven(
@@ -84,7 +85,6 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             ShapeFact::Scalar,
             StorageFact::Opaque,
         ),
-        Vec::new(),
     )
 }
 
@@ -138,7 +138,7 @@ const OUTPUT_FOLDER: BuiltinParamDescriptor = BuiltinParamDescriptor {
 
 const FOR_EACH_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name-value pairs for CommonSourceFiles, Options, Dependencies and Description.",

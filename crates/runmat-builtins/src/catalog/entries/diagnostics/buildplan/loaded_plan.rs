@@ -23,9 +23,14 @@ const RUN_RESULT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Typed matlab.buildtool.BuildResult from the completed serial run.",
 }];
+const TASK_ARGUMENTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "taskArgs",
+    description: "Arguments passed to the selected tasks.",
+    ..TASK_NAMES
+};
 const RUN_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name, Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Skip named tasks or continue independent tasks after an action failure.",
@@ -66,6 +71,11 @@ const RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "result = run(plan, taskName, Name=Value)",
             inputs: &[INDEX_PLAN, TASK_NAMES, RUN_OPTIONS],
+            outputs: RUN_RESULT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "result = run(plan, taskName, taskArgs, Name=Value)",
+            inputs: &[INDEX_PLAN, TASK_NAMES, TASK_ARGUMENTS, RUN_OPTIONS],
             outputs: RUN_RESULT,
         },
     ],
@@ -117,9 +127,9 @@ const FILES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 const SHOW_ALL_TASKS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "ShowAllTasks",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Optional,
-    default: Some("false"),
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
     description: "Name-value option, logical or numeric 0 or 1. When true, plot each member of a task group as its own node; when false (the default), plot each group as one node.",
 };
 const PLOT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
@@ -131,7 +141,17 @@ const PLOT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "plot(plan, ShowAllTasks=tf)",
-            inputs: &[INDEX_PLAN, SHOW_ALL_TASKS_INPUT],
+            inputs: &[
+                INDEX_PLAN,
+                SHOW_ALL_TASKS_INPUT,
+                BuiltinParamDescriptor {
+                    name: "tf",
+                    ty: BuiltinParamType::Any,
+                    description:
+                        "Logical or numeric scalar. Defaults to false when the option is omitted.",
+                    ..SHOW_ALL_TASKS_INPUT
+                },
+            ],
             outputs: &[],
         },
     ],

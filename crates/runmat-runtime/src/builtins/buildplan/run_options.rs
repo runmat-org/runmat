@@ -29,6 +29,9 @@ pub(super) fn parse(
         // source positions. Preserve the unambiguous historical forms.
         1 + arguments.len().saturating_sub(1) % 2
     };
+    let names = runmat_builtins::builtin_catalog_entry_by_name("matlab.buildtool.Plan.run")
+        .and_then(|entry| entry.descriptor.option_names(first_pair, arguments.len()))
+        .ok_or_else(unavailable)?;
     let explicit = first_pair > 1;
     let requested = if explicit {
         let names = decode_task_names(&arguments[1], "taskName")?;
@@ -44,7 +47,7 @@ pub(super) fn parse(
     };
     let mut skip = None;
     let mut continue_on_failure = None;
-    for index in (first_pair..arguments.len()).step_by(2) {
+    for index in names {
         let name = crate::builtins::common::validation::value_text_scalar_string(&arguments[index])
             .ok_or_else(unavailable)?;
         let value = &arguments[index + 1];

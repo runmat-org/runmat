@@ -1,6 +1,7 @@
 //! Constructors of the built-in task classes in `matlab.buildtool.tasks`.
 
-use super::{finish_fixed, TASK_CATALOG_ENTRY};
+use super::TASK_CATALOG_ENTRY;
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{
     CallInference, CallRequest, EffectKind, ObjectFact, ShapeFact, StaticClassIdentity,
@@ -9,7 +10,7 @@ use runmat_types::{
 
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name-value pairs.",
@@ -69,6 +70,11 @@ const CODE_ISSUES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: TASK_OUTPUT,
         },
         BuiltinSignatureDescriptor {
+            label: "task = matlab.buildtool.tasks.CodeIssuesTask(Name=Value)",
+            inputs: &[OPTIONS],
+            outputs: TASK_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
             label: "task = matlab.buildtool.tasks.CodeIssuesTask(sourceFiles,Name=Value)",
             inputs: &[SOURCE_FILES, OPTIONS],
             outputs: TASK_OUTPUT,
@@ -97,6 +103,11 @@ const TEST_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "task = matlab.buildtool.tasks.TestTask(tests)",
             inputs: &[TESTS],
+            outputs: TASK_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "task = matlab.buildtool.tasks.TestTask(Name=Value)",
+            inputs: &[OPTIONS],
             outputs: TASK_OUTPUT,
         },
         BuiltinSignatureDescriptor {
@@ -174,7 +185,7 @@ const MEX_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         ValueFact::proven(
@@ -188,7 +199,6 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             ShapeFact::Scalar,
             StorageFact::Opaque,
         ),
-        Vec::new(),
     )
 }
 

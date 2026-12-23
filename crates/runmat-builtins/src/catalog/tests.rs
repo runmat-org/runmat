@@ -1080,6 +1080,12 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for (name, min, max, outputs) in [
+        ("matlab.buildtool.Plan.subsref", 2, 2, 1),
+        ("matlab.buildtool.Plan.subsasgn", 3, 3, 1),
+        ("matlab.buildtool.Plan.load", 0, 1, 1),
+        ("matlab.buildtool.Plan.files", 2, 2, 1),
+        ("matlab.buildtool.Plan.plot", 1, 3, 0),
+        ("matlab.buildtool.io.FileCollection.replace", 3, 3, 1),
         ("getGroupRatio", 1, 1, 4),
         ("setAssetMoments", 2, 4, 1),
         ("estimatePortMoments", 2, 2, 2),
@@ -1138,6 +1144,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                     inputs < min
                         || inputs > max
                         || requested > outputs
+                        || (name == "matlab.buildtool.Plan.plot" && inputs == 2)
                         || (matches!(name, "uistyle" | "addStyle") && inputs % 2 == 1),
                     "{name}({inputs}) -> {requested}"
                 );

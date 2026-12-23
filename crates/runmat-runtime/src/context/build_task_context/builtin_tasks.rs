@@ -500,6 +500,19 @@ pub(super) fn decode(
     }))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn task_pairs<'a>(
+    class: &str,
+    arguments: &'a [Value],
+    prefix: usize,
+) -> BuiltinResult<impl Iterator<Item = &'a [Value]>> {
+    let name = format!("matlab.buildtool.tasks.{class}");
+    let names = runmat_builtins::builtin_catalog_entry_by_name(&name)
+        .and_then(|entry| entry.descriptor.option_names(prefix, arguments.len()))
+        .ok_or_else(|| invalid(format!("{class} options must be name-value pairs")))?;
+    Ok(names.map(move |i| &arguments[i..i + 2]))
+}
+
 /// Read constructor arguments for a built-in task class: the leading
 /// positional text argument (source files or tests), then name-value pairs.
 /// Returns the task, its Description and its Dependencies value.
@@ -544,18 +557,16 @@ pub(crate) fn parse_constructor<'a>(
     if class == "MexTask" {
         return parse_mex_constructor(arguments, is_option_name);
     }
-    let (positional, options) = match arguments.first() {
+    let positional = match arguments.first() {
         Some(first)
             if class != "CleanTask"
                 && !(arguments.len().is_multiple_of(2) && is_option_name(first)) =>
         {
-            (Some(first), &arguments[1..])
+            Some(first)
         }
-        _ => (None, arguments),
+        _ => None,
     };
-    if !options.len().is_multiple_of(2) {
-        return Err(invalid(format!("{class} options must be name-value pairs")));
-    }
+    let options = task_pairs(class, arguments, usize::from(positional.is_some()))?;
     let mut description = None;
     let mut dependencies = None;
     let mut source_files = None;
@@ -570,7 +581,7 @@ pub(crate) fn parse_constructor<'a>(
     let mut supporting_files = None;
     let mut test_results = None;
     let mut coverage_results = None;
-    for pair in options.chunks(2) {
+    for pair in options {
         let name = value_text_scalar_string(&pair[0])
             .ok_or_else(|| invalid(format!("{class} option names must be text")))?;
         let value = &pair[1];
@@ -703,10 +714,7 @@ fn parse_pcode_constructor(
             "PcodeTask requires the source code and the output folder",
         ));
     }
-    let options = &arguments[2..];
-    if !options.len().is_multiple_of(2) {
-        return Err(invalid("PcodeTask options must be name-value pairs"));
-    }
+    let options = task_pairs("PcodeTask", arguments, 2)?;
     let mut settings = super::PcodeTaskSettings {
         source: super::decode_file_patterns(source, "source")?,
         output_folder: match super::decode_file_patterns(output, "outputFolder")?.as_slice() {
@@ -719,7 +727,7 @@ fn parse_pcode_constructor(
     };
     let (mut description, mut dependencies) = (None, None);
     let mut seen = Vec::new();
-    for pair in options.chunks(2) {
+    for pair in options {
         let given = value_text_scalar_string(&pair[0])
             .ok_or_else(|| invalid("PcodeTask option names must be text"))?;
         let name = given.to_ascii_lowercase();
@@ -774,10 +782,7 @@ fn parse_mex_constructor(
     if is_option_name(source) && arguments.len().is_multiple_of(2) {
         return Err(missing());
     }
-    let options = &arguments[2..];
-    if !options.len().is_multiple_of(2) {
-        return Err(invalid("MexTask options must be name-value pairs"));
-    }
+    let options = task_pairs("MexTask", arguments, 2)?;
     let mut settings = super::MexTaskSettings {
         source_files: super::decode_file_patterns(source, "sourceFiles")?,
         output_folder: match super::decode_file_patterns(output, "outputFolder")?.as_slice() {
@@ -793,7 +798,7 @@ fn parse_mex_constructor(
     }
     let (mut description, mut dependencies) = (None, None);
     let mut seen = Vec::new();
-    for pair in options.chunks(2) {
+    for pair in options {
         let given = value_text_scalar_string(&pair[0])
             .ok_or_else(|| invalid("MexTask option names must be text"))?;
         let name = given.to_ascii_lowercase();

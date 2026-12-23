@@ -98,11 +98,11 @@ const SUBSASGN: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer_index(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut contract =
-        runmat_types::CallContract::dynamic(runmat_types::DynamicReason::DynamicDispatch);
-    contract.effects = entry.contract.effect_set();
-    contract.capabilities = entry.contract.capability_set();
-    runmat_types::infer_call(&contract, request)
+    crate::catalog::inference::finish_positional(
+        entry,
+        request,
+        runmat_types::ValueFact::unknown(runmat_types::DynamicReason::DynamicDispatch),
+    )
 }
 
 pub(super) const fn index_method(

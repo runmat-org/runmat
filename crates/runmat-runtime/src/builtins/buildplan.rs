@@ -305,8 +305,8 @@ fn buildtool_task_group(
             "TaskGroup(tasks) accepts the options TaskNames, Description and Dependencies",
         )
     };
-    let mut values = arguments.iter();
-    let tasks = values.next().ok_or_else(|| {
+    let values = arguments.view();
+    let tasks = values.first().ok_or_else(|| {
         error(
             "RunMat:buildplan:InvalidTaskGroupOptions",
             "TaskGroup requires a row vector of matlab.buildtool.Task values",
@@ -315,9 +315,12 @@ fn buildtool_task_group(
     let mut names = None;
     let mut description = None;
     let mut dependencies = None;
-    while let Some(name) = values.next() {
-        let name = value_text_scalar_string(name).ok_or_else(invalid_options)?;
-        let value = values.next().ok_or_else(invalid_options)?;
+    let options = runmat_builtins::builtin_catalog_entry_by_name("matlab.buildtool.TaskGroup")
+        .and_then(|entry| entry.descriptor.option_names(1, values.len()))
+        .ok_or_else(invalid_options)?;
+    for index in options {
+        let name = value_text_scalar_string(&values[index]).ok_or_else(invalid_options)?;
+        let value = &values[index + 1];
         if name.eq_ignore_ascii_case("TaskNames") && names.is_none() {
             names = Some(crate::context::decode_task_names(value, "TaskNames")?);
         } else if name.eq_ignore_ascii_case("Description") && description.is_none() {
@@ -496,14 +499,17 @@ async fn buildtool_mex_task_for_each_file(
         )
     };
     let values = arguments.iter().cloned().collect::<Vec<_>>();
-    if values.len() < 2 || values.len() % 2 != 0 {
-        return Err(invalid());
-    }
+    let option_names = runmat_builtins::builtin_catalog_entry_by_name(
+        "matlab.buildtool.tasks.MexTask.forEachFile",
+    )
+    .and_then(|entry| entry.descriptor.option_names(2, values.len()))
+    .ok_or_else(invalid)?;
     let mut common = Vec::new();
     let mut options = None;
     let mut dependencies = None;
     let mut description = None;
-    for pair in values[2..].chunks(2) {
+    for index in option_names {
+        let pair = &values[index..index + 2];
         let name = value_text_scalar_string(&pair[0]).ok_or_else(invalid)?;
         if name.eq_ignore_ascii_case("CommonSourceFiles") && common.is_empty() {
             common = crate::context::decode_file_patterns(&pair[1], "CommonSourceFiles")?;
