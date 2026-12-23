@@ -19,20 +19,6 @@ fn request(arguments: Vec<ValueFact>, literals: Vec<LiteralValue>) -> CallReques
     }
 }
 
-fn entry() -> BuiltinCatalogEntry {
-    catalog_entry::entry(ConstructorEntryDefinition {
-        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-        name: "fea.model",
-        documentation: BuiltinDocumentation::EMPTY,
-        descriptor: &FEA_MODEL_DESCRIPTOR,
-        inference: |request, entry| infer_constructor(request, entry, FeaConstructorKind::Model),
-        integer_capabilities: &[],
-        integer_audit: Some(&FEA_STRUCTURAL_INTEGER_AUDIT),
-        filesystem_read: false,
-        distributed: crate::BuiltinDistributedPolicy::Unsupported,
-    })
-}
-
 fn text() -> ValueFact {
     ValueFact::scalar(ValueKindFact::String)
 }
@@ -61,7 +47,11 @@ fn infer(
     arguments: Vec<ValueFact>,
     literals: Vec<LiteralValue>,
 ) -> CallInference {
-    infer_constructor(&request(arguments, literals), &entry(), kind)
+    infer_constructor(
+        &request(arguments, literals),
+        crate::builtin_catalog_entry_by_name(kind.name()).unwrap(),
+        kind,
+    )
 }
 
 #[test]

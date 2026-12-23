@@ -31,8 +31,9 @@ pub fn infer_constructor(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     let arguments = &request.arguments;
-    let positional = kind.positional();
-    if arguments.len() < positional || !(arguments.len() - positional).is_multiple_of(2) {
+    let positional = entry.descriptor.signatures[0].inputs.len() - 1;
+    let options = entry.descriptor.option_names(positional, arguments.len());
+    if options.is_none() {
         diagnostics.push(argument_error(
             "RM-CATALOG-FEA-ARITY",
             format!(
@@ -111,7 +112,9 @@ pub fn infer_constructor(
             2,
         ));
     }
-    infer_options(request, kind, positional, &mut diagnostics);
+    if let Some(indices) = options {
+        infer_options(request, kind, positional, indices, &mut diagnostics);
+    }
     finish_fixed(entry, request, object_fact(kind.class()), diagnostics)
 }
 
@@ -119,6 +122,7 @@ fn infer_options(
     request: &CallRequest,
     kind: FeaConstructorKind,
     positional: usize,
+    indices: impl Iterator<Item = usize>,
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) {
     let arguments = &request.arguments;
@@ -126,7 +130,7 @@ fn infer_options(
     let mut all_names_known = true;
     let mut has_steps = false;
     let mut has_sequence = false;
-    for index in (positional..arguments.len()).step_by(2) {
+    for index in indices {
         if !host_text(&arguments[index]) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-OPTION",

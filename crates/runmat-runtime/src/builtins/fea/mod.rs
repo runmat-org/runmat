@@ -1295,20 +1295,22 @@ fn expect_name_value_tail<'a>(
     builtin: &'static str,
     args: crate::call::FunctionArgumentView<'a>,
 ) -> BuiltinResult<Vec<NameValuePair<'a>>> {
-    if !args.len().is_multiple_of(2) {
+    let Some(names) =
+        runmat_builtins::fea_contract::parameters::OPTION_PAIRS.pair_offsets(args.len())
+    else {
         return Err(builtin_error(
             builtin,
             &ERROR_INPUT,
             format!("{builtin} options must be Name, Value pairs"),
         ));
-    }
-    args.chunks_exact(2)
-        .map(|pair| {
-            let key = option_key(&pair[0], builtin)?;
+    };
+    names
+        .map(|index| {
+            let name = args.get(index).expect("validated option name");
             Ok(NameValuePair {
-                name: pair.get(0).expect("validated name/value pair"),
-                key,
-                value: pair.get(1).expect("validated name/value pair"),
+                name,
+                key: option_key(name, builtin)?,
+                value: args.get(index + 1).expect("validated option value"),
             })
         })
         .collect()

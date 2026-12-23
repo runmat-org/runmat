@@ -61,7 +61,8 @@ pub fn infer_evidence(
 ) -> CallInference {
     let mut diagnostics = Vec::new();
     if kind == FeaEvidenceKind::Trends {
-        if !request.arguments.len().is_multiple_of(2) {
+        let indices = entry.descriptor.option_names(0, request.arguments.len());
+        if indices.is_none() {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-ARITY",
                 "fea.trends requires complete Name, Value pairs",
@@ -69,7 +70,7 @@ pub fn infer_evidence(
             ));
         }
         let mut window_seen = false;
-        for index in (0..request.arguments.len()).step_by(2) {
+        for index in indices.into_iter().flatten() {
             if !host_text(&request.arguments[index]) {
                 diagnostics.push(argument_error(
                     "RM-CATALOG-FEA-OPTION",
@@ -115,7 +116,10 @@ pub fn infer_evidence(
         }
         return finish_fixed(entry, request, object_fact(FEA_TRENDS_CLASS), diagnostics);
     }
-    if request.arguments.len() != 1 {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-FEA-ARITY",
             format!(

@@ -203,17 +203,10 @@ pub(super) async fn create_study_object_from_args(
 
 impl StudyConstructorOptions {
     pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<Self> {
-        if !args.len().is_multiple_of(2) {
-            return Err(builtin_error(
-                STUDY_NAME,
-                &ERROR_INPUT,
-                "fea.study options must be Name, Value pairs",
-            ));
-        }
         let mut options = Self::default();
         let mut seen = HashSet::new();
-        for pair in args.chunks_exact(2) {
-            let key = option_key(&pair[0], STUDY_NAME)?;
+        for pair in expect_name_value_tail(STUDY_NAME, args)? {
+            let key = pair.key;
             let canonical = key.as_str();
             if !seen.insert(canonical.to_string()) {
                 return Err(builtin_error(
@@ -225,12 +218,12 @@ impl StudyConstructorOptions {
             match FeaStudyOption::from_normalized(key.as_str()) {
                 Some(FeaStudyOption::Execution) => {
                     options.execution = Some(super::execution::execution_plan_from_value(
-                        STUDY_NAME, &pair[1],
+                        STUDY_NAME, pair.value,
                     )?)
                 }
                 Some(FeaStudyOption::Mesh) => {
                     options.mesh = Some(crate::builtins::meshing::execution_output_from_value(
-                        STUDY_NAME, &pair[1],
+                        STUDY_NAME, pair.value,
                     )?);
                 }
                 None => {

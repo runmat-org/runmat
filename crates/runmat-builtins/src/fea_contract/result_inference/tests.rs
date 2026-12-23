@@ -2,32 +2,9 @@ use super::*;
 use crate::fea_contract::identities::{
     FEA_OUTPUT_FIELD_CLASS, FEA_STRUCTURAL_FIELD_CLASS, FEA_STUDY_CLASS,
 };
-use crate::fea_contract::{
-    descriptors::FEA_RESULTS_DESCRIPTOR,
-    operation_entry::{self, OperationEffectProfile, OperationEntryDefinition},
-};
-use crate::{
-    BuiltinAcceleratorPolicy, BuiltinCatalogProvenance, BuiltinDistributedPolicy,
-    BuiltinDocumentation,
-};
 use runmat_types::{
     DynamicReason, LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount,
 };
-
-fn entry() -> BuiltinCatalogEntry {
-    operation_entry::entry(OperationEntryDefinition {
-        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-        name: "fea.results",
-        documentation: BuiltinDocumentation::EMPTY,
-        descriptor: &FEA_RESULTS_DESCRIPTOR,
-        inference: |request, entry| infer_result(request, entry, FeaResultKind::Results),
-        integer_capabilities: &[],
-        integer_audit: None,
-        effects: OperationEffectProfile::ArtifactRead,
-        accelerator: BuiltinAcceleratorPolicy::Forbidden,
-        distributed: BuiltinDistributedPolicy::Unsupported,
-    })
-}
 
 fn request(arguments: Vec<ValueFact>, literals: Vec<LiteralValue>) -> CallRequest {
     CallRequest {
@@ -50,7 +27,20 @@ fn infer(
     arguments: Vec<ValueFact>,
     literals: Vec<LiteralValue>,
 ) -> CallInference {
-    infer_result(&request(arguments, literals), &entry(), kind)
+    let name = match kind {
+        FeaResultKind::Plot => "__runmat_fea_plot",
+        FeaResultKind::Mesh => "__runmat_fea_mesh",
+        FeaResultKind::Field => "fea.field",
+        FeaResultKind::FieldPage => "fea.fieldPage",
+        FeaResultKind::Results => "fea.results",
+        FeaResultKind::Compare => "fea.compare",
+        FeaResultKind::StepResult => "fea.stepResult",
+    };
+    infer_result(
+        &request(arguments, literals),
+        crate::builtin_catalog_entry_by_name(name).unwrap(),
+        kind,
+    )
 }
 
 fn codes(inference: &CallInference) -> Vec<&str> {
@@ -211,6 +201,22 @@ fn plot_and_mesh_overloads_peel_display_options() {
         ],
     );
     assert!(plot.diagnostics.is_empty(), "{:?}", plot.diagnostics);
+    let dynamic = infer(
+        FeaResultKind::Plot,
+        vec![object_fact(FEA_FIELD_CLASS), unknown(), unknown()],
+        vec![LiteralValue::Unknown; 3],
+    );
+    assert!(dynamic.diagnostics.is_empty(), "{:?}", dynamic.diagnostics);
+    let invalid = infer(
+        FeaResultKind::Mesh,
+        vec![object_fact(FEA_RUN_RESULT_CLASS), text(), unknown()],
+        vec![
+            LiteralValue::Unknown,
+            LiteralValue::String("NotAnOption".into()),
+            LiteralValue::Unknown,
+        ],
+    );
+    assert!(codes(&invalid).contains(&"RM-CATALOG-FEA-DISPLAY-OPTION"));
     let study_context = infer(
         FeaResultKind::Plot,
         vec![object_fact(FEA_STUDY_CLASS), text()],

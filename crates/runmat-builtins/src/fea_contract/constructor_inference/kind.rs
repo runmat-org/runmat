@@ -20,14 +20,6 @@ pub enum FeaConstructorKind {
 }
 
 impl FeaConstructorKind {
-    pub(super) const fn positional(self) -> usize {
-        match self {
-            Self::Study => 3,
-            Self::Sweep | Self::Model | Self::MaterialAssignment => 2,
-            Self::Material => 1,
-        }
-    }
-
     pub(super) const fn class(self) -> StaticClassIdentity {
         match self {
             Self::Study => FEA_STUDY_CLASS,

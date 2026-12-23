@@ -5,6 +5,14 @@ use crate::BuiltinParamArity;
 use crate::BuiltinParamDescriptor;
 use crate::BuiltinParamType;
 
+pub const OPTION_PAIRS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Name, Value",
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Name-value options.",
+};
+
 pub const OUT_ANY: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "result",
     ty: BuiltinParamType::Any,
@@ -42,11 +50,8 @@ pub const IN_STUDY_ARGS: [BuiltinParamDescriptor; 4] = [
         description: "Explicit fea.Model bound to the supplied geometry revision.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Optional Mesh and Execution settings.",
+        ..OPTION_PAIRS
     },
 ];
 pub const IN_VARIADIC_ARGS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -71,14 +76,7 @@ pub const MODEL_INPUTS: [BuiltinParamDescriptor; 3] = [
         default: None,
         description: "Existing geometry.Asset object.",
     },
-    BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description:
-            "Explicit frame, materials, assignments, constraints, boundaries, signals, excitations, steps or sequence, domains, and interfaces.",
-    },
+    BuiltinParamDescriptor {description:"Explicit frame, materials, assignments, constraints, boundaries, signals, excitations, steps or sequence, domains, and interfaces.", ..OPTION_PAIRS},
 ];
 pub const MATERIAL_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
@@ -89,11 +87,8 @@ pub const MATERIAL_INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Material id.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Mechanical, thermal, acoustic, electrical, and plastic material fields.",
+        ..OPTION_PAIRS
     },
 ];
 pub const SWEEP_INPUTS: [BuiltinParamDescriptor; 3] = [
@@ -112,11 +107,8 @@ pub const SWEEP_INPUTS: [BuiltinParamDescriptor; 3] = [
         description: "A fea.Study or cell array of fea.Study objects.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Optional logical FailFast control.",
+        ..OPTION_PAIRS
     },
 ];
 pub const RESULTS_INPUTS: [BuiltinParamDescriptor; 2] = [
@@ -128,19 +120,13 @@ pub const RESULTS_INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Persisted run id, fea.RunResult, or fea.Results object.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Field, diagnostic, one-based mode/snapshot selector, and inclusion options.",
+        ..OPTION_PAIRS
     },
 ];
 pub const TRENDS_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "Name, Value",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
     description: "Optional positive integer WindowSize.",
+    ..OPTION_PAIRS
 }];
 pub const FIELD_INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
@@ -213,11 +199,8 @@ pub const PLOT_CONTEXT_INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "FEA field carrying result and study context.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Visualization options such as Edges, Overlay, or Deformed.",
+        ..OPTION_PAIRS
     },
 ];
 pub const MESH_CONTEXT_INPUTS: [BuiltinParamDescriptor; 2] = [
@@ -229,11 +212,8 @@ pub const MESH_CONTEXT_INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "FEA run, results, or field carrying mesh context.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Mesh display options such as Source or Edges.",
+        ..OPTION_PAIRS
     },
 ];
 pub const COMPARE_INPUTS: [BuiltinParamDescriptor; 2] = [
@@ -268,10 +248,7 @@ pub const MATERIAL_ASSIGNMENT_INPUTS: [BuiltinParamDescriptor; 3] = [
         description: "Typed fea.Material value.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Expected-material and confidence options.",
+        ..OPTION_PAIRS
     },
 ];

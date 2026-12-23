@@ -110,9 +110,13 @@ fn arity(
     }
 }
 
-fn infer_results_options(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) {
+fn infer_results_options(
+    indices: impl Iterator<Item = usize>,
+    request: &CallRequest,
+    diagnostics: &mut Vec<InferenceDiagnostic>,
+) {
     let mut seen = BTreeSet::new();
-    for index in (1..request.arguments.len()).step_by(2) {
+    for index in indices {
         if !host_text(&request.arguments[index]) {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-OPTION",
@@ -179,42 +183,61 @@ fn infer_results_options(request: &CallRequest, diagnostics: &mut Vec<InferenceD
     }
 }
 
-/// Peel trailing literal display options; returns the positional prefix length.
-fn peel_display_options(
+fn infer_display_options(
     request: &CallRequest,
     kind: FeaResultKind,
+    indices: impl Iterator<Item = usize>,
     diagnostics: &mut Vec<InferenceDiagnostic>,
-) -> usize {
-    let mut end = request.arguments.len();
-    while end >= 2 {
-        let Some(name) = request.literals.literal_string_at(end - 2) else {
-            break;
+) {
+    for index in indices {
+        if !host_text(&request.arguments[index]) {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-FEA-DISPLAY-OPTION",
+                "FEA display option names must be host text",
+                index,
+            ));
+            continue;
+        }
+        let Some(name) = request.literals.literal_string_at(index) else {
+            continue;
         };
-        let value = &request.arguments[end - 1];
+        let value = &request.arguments[index + 1];
         let valid = match kind {
             FeaResultKind::Plot => match FeaPlotOption::decode(&name) {
                 Some(FeaPlotOption::Overlay) => host_text(value),
                 Some(FeaPlotOption::Edges | FeaPlotOption::Deformed) => {
                     possible_exact_scalar(value)
                 }
-                None => break,
+                None => {
+                    diagnostics.push(argument_error(
+                        "RM-CATALOG-FEA-DISPLAY-OPTION",
+                        "Unknown FEA display option",
+                        index,
+                    ));
+                    continue;
+                }
             },
             _ => match FeaMeshOption::decode(&name) {
                 Some(FeaMeshOption::Source) => host_text(value),
                 Some(FeaMeshOption::Edges) => possible_exact_scalar(value),
-                None => break,
+                None => {
+                    diagnostics.push(argument_error(
+                        "RM-CATALOG-FEA-DISPLAY-OPTION",
+                        "Unknown FEA display option",
+                        index,
+                    ));
+                    continue;
+                }
             },
         };
         if !valid {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FEA-DISPLAY-OPTION",
                 "FEA display option value has an incompatible host type",
-                end - 1,
+                index + 1,
             ));
         }
-        end -= 2;
     }
-    end
 }
 
 pub fn infer_result(
@@ -229,7 +252,7 @@ pub fn infer_result(
             arity(
                 &mut diagnostics,
                 request,
-                !arguments.is_empty() && !arguments.len().is_multiple_of(2),
+                entry.descriptor.accepts_input_count(arguments.len()),
                 "fea.results requires a run reference and complete Name, Value pairs",
             );
             if let Some(input) = arguments.first() {
@@ -248,14 +271,16 @@ pub fn infer_result(
                     ));
                 }
             }
-            infer_results_options(request, &mut diagnostics);
+            if let Some(indices) = entry.descriptor.option_names(1, arguments.len()) {
+                infer_results_options(indices, request, &mut diagnostics);
+            }
             object_fact(FEA_RESULTS_CLASS)
         }
         FeaResultKind::Field => {
             arity(
                 &mut diagnostics,
                 request,
-                (2..=3).contains(&arguments.len()),
+                entry.descriptor.accepts_input_count(arguments.len()),
                 "fea.field requires results or run input, a typed field selector, and an optional typed sample",
             );
             if arguments
@@ -294,7 +319,7 @@ pub fn infer_result(
             arity(
                 &mut diagnostics,
                 request,
-                (1..=3).contains(&arguments.len()),
+                entry.descriptor.accepts_input_count(arguments.len()),
                 "fea.fieldPage requires a field and optional one-based start and count",
             );
             if arguments
@@ -333,7 +358,7 @@ pub fn infer_result(
             arity(
                 &mut diagnostics,
                 request,
-                arguments.len() == 2,
+                entry.descriptor.accepts_input_count(arguments.len()),
                 "fea.stepResult requires an aggregate run and one step id",
             );
             if arguments
@@ -359,7 +384,7 @@ pub fn infer_result(
             arity(
                 &mut diagnostics,
                 request,
-                arguments.len() == 2,
+                entry.descriptor.accepts_input_count(arguments.len()),
                 "fea.compare requires exactly two run ids",
             );
             for (index, value) in arguments.iter().enumerate().take(2) {
@@ -374,11 +399,15 @@ pub fn infer_result(
             object_fact(FEA_COMPARE_CLASS)
         }
         FeaResultKind::Plot | FeaResultKind::Mesh => {
-            let core = peel_display_options(request, kind, &mut diagnostics);
+            let indices = entry.descriptor.option_names(1, arguments.len());
+            let valid = indices.is_some();
+            if let Some(indices) = indices {
+                infer_display_options(request, kind, indices, &mut diagnostics);
+            }
             arity(
                 &mut diagnostics,
                 request,
-                core == 1,
+                valid,
                 "FEA plot and mesh overloads require one FEA context followed by display Name, Value options",
             );
             let classes: &[_] = if kind == FeaResultKind::Plot {
