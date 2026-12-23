@@ -141,6 +141,16 @@ Coverlay covers every region whose stackup has a `coverlay` layer. `overlap` car
 `:in-region(<region>)` and `:in-bend(<bend>)` narrow a [rule](/docs/ecad/layout#design-rules) to the copper in that place. The main construction goes by its stackup's name. They combine with the net, class and layer selectors:
 
 ```circuit.layout fragment
+stackup rigid {
+    layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+    layer core = { kind = core, thickness = 0.8 mm, material = fr4 }
+}
+stackup flex {
+    flexible = true
+    layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+    layer base = { kind = core, thickness = 0.025 mm, material = polyimide }
+}
+region tail = { stackup = flex, outline = [[20, 7], [50, 7], [50, 13], [20, 13]] mm }
 rule battery = { select = "track:net(VBAT):in-region(tail)", track_width_min = 1.2 mm }
 rule camera = { select = "track:in-region(tail):diff-pair", diff_gap = 0.12 mm }
 rule tail_space = { between = ["track:in-region(tail)", "copper"], clearance = 0.12 mm }
