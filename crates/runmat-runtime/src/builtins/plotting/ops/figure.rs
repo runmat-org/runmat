@@ -337,6 +337,11 @@ mod tests {
         let guard = lock_plot_registry();
         ensure_plot_test_env();
         reset_hold_state_for_run();
+        // Direct-call objects belong to the test thread that issued them.
+        // Clearing a figure only removes its plots and retains that identity.
+        for handle in figure_handles() {
+            state::close_figure(Some(handle)).expect("close previous test figure");
+        }
         let _ = clear_figure(None);
         guard
     }
@@ -735,7 +740,7 @@ mod tests {
             capability.output_class,
             BuiltinIntegerOutputClassRule::NotApplicable
         );
-        assert!(capability.notes.contains("representation gap"));
+        assert!(capability.notes.contains("representable as u32"));
     }
 
     #[test]

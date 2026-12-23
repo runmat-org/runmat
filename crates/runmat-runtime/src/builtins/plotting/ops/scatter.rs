@@ -1090,7 +1090,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn scatter_catalog_infers_host_double_handle() {
+    fn scatter_catalog_infers_scalar_scatter_object() {
         use runmat_types::*;
         let numeric = ValueKindFact::Numeric(NumericFact {
             class: NumericClass::Double,
@@ -1111,9 +1111,16 @@ pub(crate) mod tests {
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         assert_eq!(result.outputs.len(), 1);
         let output = &result.outputs[0];
-        assert_eq!(output.kind, numeric);
+        let ValueKindFact::Object(object) = &output.kind else {
+            panic!("expected Scatter object")
+        };
+        assert_eq!(
+            object.runtime_class,
+            Some(standard::GRAPHICS_SCATTER.owned())
+        );
+        assert_eq!(object.handle_semantics, Some(true));
         assert_eq!(output.shape, ShapeFact::Scalar);
-        assert_eq!(output.storage, StorageFact::Dense);
+        assert_eq!(output.storage, StorageFact::Opaque);
         assert_eq!(output.residency, ResidencyFact::Host);
     }
 

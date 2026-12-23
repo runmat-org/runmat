@@ -1083,9 +1083,25 @@ fn resolve_handles(
                 DiscoveryHandle::Retained(token) => token
                     .resolve_in_context(runtime)
                     .ok_or_else(|| failure(name, "app handle retired during discovery"))?,
-                DiscoveryHandle::Exact(receiver) => {
-                    super::super::tiles::retain_axes_object(receiver, runtime, name)?
-                }
+                DiscoveryHandle::Exact(receiver) => match receiver.kind() {
+                    GraphicsReceiverKind::Axes { .. } => {
+                        super::super::tiles::retain_axes_object(receiver, runtime, name)?
+                    }
+                    GraphicsReceiverKind::PlotChild { .. } => {
+                        super::super::graphics_receiver::graphics_receiver_object_in_context(
+                            receiver, runtime,
+                        )
+                        .map_err(|e| {
+                            crate::builtins::plotting::plotting_error_with_source(
+                                name,
+                                e.to_string(),
+                                e,
+                            )
+                        })?
+                        .ok_or_else(|| failure(name, "chart retired during discovery"))?
+                    }
+                    _ => return Err(failure(name, "unexpected graphics child")),
+                },
             };
             values.push(RootedValue::in_optional_context(value, runtime)?);
         }
