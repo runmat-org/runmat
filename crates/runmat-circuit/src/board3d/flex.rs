@@ -11,6 +11,9 @@ use crate::flex::FlexModel;
 use crate::geom::poly::PolySet;
 use crate::layout::{Layer, Track, Via};
 
+/// The body a piece of artwork joins, and its color.
+type Paint = (&'static str, [f64; 4]);
+
 /// The most a strip turns in one drawn slice, degrees.
 const SLICE: f64 = 5.0;
 
@@ -133,7 +136,7 @@ impl View<'_> {
         shape: &PolySet,
         side: Side,
         lift: f64,
-        pick: &dyn Fn(&Cell) -> Option<(&'static str, [f64; 4])>,
+        pick: &dyn Fn(&Cell) -> Option<Paint>,
     ) {
         let up = side == Side::Top;
         let bb = shape.bbox();
@@ -246,9 +249,9 @@ pub(super) fn model(board: &Board, request: &PoseRequest) -> Result<BoardModel, 
         .flat_map(|b| &b.faces)
         .flat_map(|f| f.positions.chunks_exact(3))
     {
-        for k in 0..3 {
-            bounds.min[k] = bounds.min[k].min(p[k]);
-            bounds.max[k] = bounds.max[k].max(p[k]);
+        for (k, &v) in p.iter().enumerate() {
+            bounds.min[k] = bounds.min[k].min(v);
+            bounds.max[k] = bounds.max[k].max(v);
         }
     }
     Ok(BoardModel { bodies, bounds })

@@ -157,13 +157,13 @@ pub(super) fn stiffener(i: &Input, c: &mut Construction, plate: bool) -> Result<
             false => None,
         },
         attach,
-        finished: match i.length("finished").filter(|t| *t > 0) {
-            Some(thickness) => Some(Finished {
+        finished: i
+            .length("finished")
+            .filter(|t| *t > 0)
+            .map(|thickness| Finished {
                 thickness,
                 tolerance: i.length("finished_tolerance").unwrap_or(mm(0.03)).max(0),
             }),
-            None => None,
-        },
     };
     put(&mut c.flex.stiffeners, old.as_deref(), |s| &s.name, s);
     Ok(())
