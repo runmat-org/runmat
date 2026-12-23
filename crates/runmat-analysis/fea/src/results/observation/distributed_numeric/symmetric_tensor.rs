@@ -1,19 +1,33 @@
 //! Scalars and tractions of a real symmetric tensor in the order fields are published in:
 //! `[xx, yy, zz, yz, xz, xy]`.
 
+use runmat_analysis_core::ObservationQuantity;
+
 pub(super) fn symmetric_von_mises([xx, yy, zz, yz, xz, xy]: [f64; 6]) -> f64 {
     let normal = 0.5 * ((xx - yy).powi(2) + (yy - zz).powi(2) + (zz - xx).powi(2));
     (normal + 3.0 * (xy * xy + yz * yz + xz * xz)).sqrt()
 }
 
-/// One scalar of a real symmetric tensor stored `[xx, yy, zz, yz, xz, xy]`: its von Mises
+/// The tensor a published six-component field represents. Strain is published with engineering
+/// shear (twice the tensor component); every other quantity already holds tensor components.
+pub(super) fn published_tensor(quantity: ObservationQuantity, value: [f64; 6]) -> [f64; 6] {
+    let [xx, yy, zz, yz, xz, xy] = value;
+    match quantity {
+        ObservationQuantity::Strain => [xx, yy, zz, 0.5 * yz, 0.5 * xz, 0.5 * xy],
+        _ => value,
+    }
+}
+
+/// One scalar of a published real symmetric tensor `[xx, yy, zz, yz, xz, xy]`: its von Mises
 /// equivalent, largest or smallest principal value, trace, or hydrostatic part (trace / 3).
 /// `None` for a component that is not a scalar of a symmetric tensor.
 pub fn symmetric_tensor_scalar(
-    tensor: [f64; 6],
+    quantity: ObservationQuantity,
+    value: [f64; 6],
     component: runmat_analysis_core::ObservationComponent,
 ) -> Option<f64> {
     use runmat_analysis_core::ObservationComponent as C;
+    let tensor = published_tensor(quantity, value);
     match component {
         C::VonMises => Some(symmetric_von_mises(tensor)),
         C::MaximumPrincipal => Some(principal_extrema(tensor)[1]),
@@ -65,7 +79,29 @@ pub(super) fn stress_traction([xx, yy, zz, yz, zx, xy]: [f64; 6], area: [f64; 3]
 
 #[cfg(test)]
 mod tests {
-    use super::{principal_extrema, stress_traction};
+    use super::{principal_extrema, stress_traction, symmetric_tensor_scalar};
+    use runmat_analysis_core::{ObservationComponent, ObservationQuantity};
+
+    /// Pure shear `g` in one plane has principal strains -+g/2, and principal stresses -+t for a
+    /// shear stress t. Strain stores engineering shear, stress stores the tensor component.
+    #[test]
+    fn strain_scalars_read_engineering_shear() {
+        for shear in 3..6 {
+            let mut value = [0.0; 6];
+            value[shear] = 0.004;
+            for (quantity, expected) in [
+                (ObservationQuantity::Strain, 0.002),
+                (ObservationQuantity::Stress, 0.004),
+            ] {
+                let scalar =
+                    |component| symmetric_tensor_scalar(quantity, value, component).unwrap();
+                assert!((scalar(ObservationComponent::MaximumPrincipal) - expected).abs() < 1e-15);
+                assert!((scalar(ObservationComponent::MinimumPrincipal) + expected).abs() < 1e-15);
+                let von_mises = scalar(ObservationComponent::VonMises);
+                assert!((von_mises - 3.0_f64.sqrt() * expected).abs() < 1e-15);
+            }
+        }
+    }
 
     #[test]
     fn traction_reads_shear_in_the_published_component_order() {

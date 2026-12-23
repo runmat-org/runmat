@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use runmat_analysis_core::{
-    ComplexRepresentation, FieldLocation, ObservationValueShape, SignConvention, SpatialReduction,
+    ComplexRepresentation, FieldLocation, ObservationQuantity, ObservationValueShape,
+    SignConvention, SpatialReduction,
 };
 
 use crate::{results::field::RecoveredFieldPartitionSet, topology::AnalysisProjection};
@@ -352,6 +353,7 @@ pub(super) fn select_values(
 
 fn project_component(
     value: &[f64],
+    quantity: ObservationQuantity,
     component: ResolvedComponentProjection,
     complex_output: bool,
 ) -> Result<Vec<f64>, ObservationError> {
@@ -388,7 +390,9 @@ fn project_component(
             let tensor = <[f64; 6]>::try_from(value).map_err(|_| {
                 ObservationError::Identity("symmetric stress projection has the wrong shape")
             })?;
-            Ok(vec![symmetric_tensor::symmetric_von_mises(tensor)])
+            Ok(vec![symmetric_tensor::symmetric_von_mises(
+                symmetric_tensor::published_tensor(quantity, tensor),
+            )])
         }
         ResolvedComponentProjection::MaximumPrincipalSymmetricTensor
         | ResolvedComponentProjection::MinimumPrincipalSymmetricTensor
@@ -397,7 +401,9 @@ fn project_component(
             let tensor = <[f64; 6]>::try_from(value).map_err(|_| {
                 ObservationError::Identity("symmetric tensor projection has the wrong shape")
             })?;
-            let [minimum, maximum] = symmetric_tensor::principal_extrema(tensor);
+            let [minimum, maximum] = symmetric_tensor::principal_extrema(
+                symmetric_tensor::published_tensor(quantity, tensor),
+            );
             Ok(vec![match component {
                 ResolvedComponentProjection::MaximumPrincipalSymmetricTensor => maximum,
                 ResolvedComponentProjection::MinimumPrincipalSymmetricTensor => minimum,
@@ -460,6 +466,7 @@ fn project_observation_value(
     };
     project_component(
         &represented,
+        field.definition.quantity(),
         observation.component,
         observation.spec.complex_representation == ComplexRepresentation::Complex,
     )

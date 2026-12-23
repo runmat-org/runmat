@@ -114,34 +114,50 @@ struct DeformationOverlay {
     scale: f32,
 }
 
+/// Frequencies and solver relative residuals of a structural or acoustic frequency run.
+fn frequency_sweep_residuals(run_id: &str) -> Result<(Vec<f64>, Vec<f64>), String> {
+    use super::AnalysisStudyStepNumericalResultData as Numerical;
+    let step = match storage::load_structural_frequency_result(run_id)? {
+        Some(step) => Some(step),
+        None => storage::load_acoustic_frequency_result(run_id)?,
+    }
+    .ok_or_else(|| format!("FEA run_id '{run_id}' was not found"))?;
+    match step.numerical_result {
+        Numerical::StructuralFrequency(result) => {
+            let publication = &result.publication;
+            Ok((
+                publication
+                    .result()
+                    .samples()
+                    .iter()
+                    .map(|sample| sample.plan_entry().frequency_hz())
+                    .collect(),
+                publication
+                    .receipt()
+                    .samples()
+                    .iter()
+                    .map(|sample| sample.solver_relative_residual())
+                    .collect(),
+            ))
+        }
+        Numerical::AcousticFrequency(result) => Ok(result
+            .entries
+            .iter()
+            .map(|entry| (entry.entry.frequency_hz(), entry.result.relative_residual))
+            .unzip()),
+        _ => Err("expected a frequency result".into()),
+    }
+}
+
 pub fn analysis_generate_study_run_figures(
     study: &AnalysisStudySpec,
     run_id: &str,
     options: AnalysisFigureGenerationOptions,
 ) -> Result<Vec<AnalysisGeneratedFigure>, String> {
     let Some(current) = storage::load_run_result(run_id)? else {
-        let step = storage::load_structural_frequency_result(run_id)?
-            .ok_or_else(|| format!("FEA run_id '{run_id}' was not found"))?;
-        let super::AnalysisStudyStepNumericalResultData::StructuralFrequency(result) =
-            step.numerical_result
-        else {
-            return Err("expected a structural frequency result".into());
-        };
         // A sweep has no single representative field. Plot the entire schedule
         // and leave individual phasors to the explicitly sampled field API.
-        let publication = &result.publication;
-        let frequencies = publication
-            .result()
-            .samples()
-            .iter()
-            .map(|sample| sample.plan_entry().frequency_hz())
-            .collect();
-        let residuals = publication
-            .receipt()
-            .samples()
-            .iter()
-            .map(|sample| sample.solver_relative_residual())
-            .collect();
+        let (frequencies, residuals) = frequency_sweep_residuals(run_id)?;
         return Ok(vec![line_figure(
             AnalysisGeneratedFigureKind::Convergence,
             "FEA frequency sweep residuals",

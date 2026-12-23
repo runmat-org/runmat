@@ -556,7 +556,9 @@ impl SelectedField {
             Reduction::Tensor(component) => {
                 let tensor: [f64; 6] = std::array::from_fn(|k| set[k][0]);
                 runmat_analysis_fea::results::observation::symmetric_tensor_scalar(
-                    tensor, component,
+                    self.quantity,
+                    tensor,
+                    component,
                 )
                 .unwrap_or(f64::NAN)
             }
