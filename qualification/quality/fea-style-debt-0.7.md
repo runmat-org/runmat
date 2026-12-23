@@ -7,15 +7,19 @@ Every other first-party crate retains strict all-target Clippy.
 
 ## Architecture inventory
 
-`fea-architecture-debt-0.7.json` records 103 findings covering module
+`fea-architecture-debt-0.7.json` records 105 findings covering module
 concentration, module size and existing suppression sites in the listed FEA
 domains. The checker requires the exact diagnostic multiset, an ancestor review
 commit, its Git input identity and the pinned compiler. The language-surface
-ledger runs independently and covers 136 current members.
+ledger runs independently and covers 139 current members.
 
-The 0.7.2 candidate update removed eight findings that the 0.7.2 FEA work
-resolved and lowered the recorded line counts of others. No finding was added
-and no recorded line count rose.
+The 0.7.8 update adds ten findings from the 0.7.8 stalled-solve, load-balance,
+pressure and thermal-domain work: two new `allow` suppressions (three
+diagnostics), two language modules over the 600-line limits (four diagnostics)
+and three runtime modules above their recorded ceilings. It also records new line
+counts for eight existing findings: seven rose and
+`results/observation/distributed_numeric.rs` fell. The register's
+`conservation_updates` entry lists each added and replaced diagnostic.
 
 ## Clippy inventory
 

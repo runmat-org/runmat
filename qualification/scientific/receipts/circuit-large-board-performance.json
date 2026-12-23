@@ -3,7 +3,7 @@
   "cohort": "circuit-large-board-performance",
   "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
   "measured": {
-    "source_revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+    "source_revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,7 +27,7 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "19bd4948032c75df2ab3abb8093be464dd7ead829e49d5bc49a2f4c9bf1a4a4b",
+    "log_sha256": "266287b43764bcb5161b21cb3a5beade79379084403113b8ae9063a04be4a564",
     "log_location": "circuit-large-board-performance.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 1,
     "failed": 0,
@@ -39,7 +39,7 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "96ea32b027390e2f7551ed2d8d557533868092c4490c462dd3e942162c868dd0",
+      "sha256": "dd2a74fdb05171bdde470f427c68465b8cf72ec1a8006f41a75503a7a862b268",
       "files": 29088,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
@@ -49,33 +49,33 @@
         "location": "release/deps/runtime_scale-2ef498841865317d"
       }
     ],
-    "test_seconds": 65.46,
+    "test_seconds": 65.32,
     "source_verification": {
       "status": "verified",
-      "revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+      "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
       "files": 30474,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
           "host": "the measuring host",
           "tracked_files": 30474,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T04:27:34Z",
+          "checked_at": "2026-12-23T07:32:21Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
           "host": "the measuring host",
           "tracked_files": 30474,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T04:35:52Z",
+          "checked_at": "2026-12-23T07:36:02Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.8 qualification run on the frozen candidate 440726667a (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is kept with the test log. Cargo found the test binary up to date: the source changes since it was built (a runmat-core test fixture, runmat-analysis-fea, runmat-runtime and the wasm32-only registry) are in crates this cohort does not compile, and the tree matched this revision before and after the run."
+  "scope": "Fresh 0.7.8 qualification run on the frozen candidate dc042c42bf (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is kept with the test log. Cargo found the test binary up to date: the source changes since it was built (a runmat-core test fixture, runmat-analysis-fea, runmat-runtime and the wasm32-only registry) are in crates this cohort does not compile, the FEA language surface ledger and qualification records are not compiled by any crate, and the tree matched this revision before and after the run."
 }

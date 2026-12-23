@@ -3,7 +3,7 @@
   "cohort": "authored-cli-physics",
   "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
   "measured": {
-    "source_revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+    "source_revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,7 +27,7 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "eaa7fa8ee594c4594057806fb519fee5b2d0f566ce7106e0fd050893e8fd0c0d",
+    "log_sha256": "362d976d5960632d44bc8035b34a5a5cb5d39ce89891f06d8b5088dbc43768d6",
     "log_location": "authored-cli-physics.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 18,
     "failed": 0,
@@ -56,7 +56,7 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "96ea32b027390e2f7551ed2d8d557533868092c4490c462dd3e942162c868dd0",
+      "sha256": "dd2a74fdb05171bdde470f427c68465b8cf72ec1a8006f41a75503a7a862b268",
       "files": 29088,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
@@ -64,41 +64,35 @@
       {
         "sha256": "d634b1de2ea13ca47aca81bf294e0df5fb23942534174e6761049d1fd8ae5b57",
         "location": "release/deps/typed_fea_geometry_cli-00777cd03ef92123"
-      },
-      {
-        "sha256": "c410da399c7881ce7e994d04559a93e59d39a0e7e4abde1220475ba078bce0e4",
-        "bytes": 1018080072,
-        "location": "release/runmat",
-        "executed_path": "release/runmat"
       }
     ],
-    "test_seconds": 1200.38,
+    "test_seconds": 1253.54,
     "source_verification": {
       "status": "verified",
-      "revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+      "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
       "files": 30474,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
           "host": "the measuring host",
           "tracked_files": 30474,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T04:26:30Z",
+          "checked_at": "2026-12-23T07:32:54Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         },
         {
-          "revision": "440726667a2e8541f1459b4efcbeb10393e48a93",
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
           "host": "the measuring host",
           "tracked_files": 30474,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T06:01:23Z",
+          "checked_at": "2026-12-23T07:59:44Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.8 qualification run on the frozen candidate 440726667a (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
+  "scope": "Fresh 0.7.8 qualification run on the frozen candidate dc042c42bf (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }
