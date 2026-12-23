@@ -624,7 +624,7 @@ fn sparse_other(
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     if let Some(complex) = complex_tensor(other, builtin)? {
-        return sparse_full_complex(sparse, &complex, op, sparse_is_lhs, builtin);
+        return sparse_full_complex(sparse, &complex, false, op, sparse_is_lhs, builtin);
     }
     if sparse.is_complex() {
         if let Some(dense) = dense_tensor(other, builtin)? {
@@ -635,7 +635,7 @@ fn sparse_other(
                 floating_dtype(dense.numeric_dtype()),
             )
             .map_err(|err| map_internal_error(builtin, err))?;
-            return sparse_full_complex(sparse, &complex, op, sparse_is_lhs, builtin);
+            return sparse_full_complex(sparse, &complex, true, op, sparse_is_lhs, builtin);
         }
     }
     if let Some(scalar) = scalar_real(other) {

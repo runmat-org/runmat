@@ -671,3 +671,18 @@ fn complex_sparse_times_infinite_scalar_gives_nan_at_implicit_zeros() {
     assert!(result.complex_at(0, 0).unwrap().0.is_nan());
     assert_eq!(result.complex_at(1, 0).unwrap().1, f64::INFINITY);
 }
+
+#[test]
+fn sparse_times_complex_gives_the_same_nan_pattern_in_both_orders() {
+    let sparse = Value::SparseTensor(
+        SparseTensor::new(2, 1, vec![0, 1], vec![0], vec![f64::INFINITY]).unwrap(),
+    );
+    let full =
+        Value::ComplexTensor(ComplexTensor::new(vec![(2.0, 0.0), (1.0, 1.0)], vec![2, 1]).unwrap());
+    for (lhs, rhs) in [(&sparse, &full), (&full, &sparse)] {
+        let product = expect_sparse(sparse_binary(lhs, rhs, SparseBinaryOp::Mul, "times").unwrap());
+        let (re, im) = product.complex_at(0, 0).unwrap();
+        assert!(re.is_infinite() && im.is_nan());
+        assert_eq!(product.complex_at(1, 0).unwrap_or((0.0, 0.0)), (0.0, 0.0));
+    }
+}

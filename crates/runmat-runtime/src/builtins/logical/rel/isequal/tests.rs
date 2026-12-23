@@ -848,3 +848,57 @@ fn complex_sparse_values_compare_with_sparse_and_full_values() {
         Value::Bool(true)
     );
 }
+
+#[test]
+fn large_complex_sparse_compares_without_a_full_copy() {
+    let size = 1 << 30;
+    let mut col_ptrs = vec![1; 5];
+    col_ptrs[0] = 0;
+    let large =
+        SparseTensor::new_complex(size, 4, col_ptrs, vec![size - 1], vec![(0.0, 1.0)]).unwrap();
+    let large = Value::SparseTensor(large);
+    for (other, equal) in [
+        (Value::Num(0.0), false),
+        (Value::Complex(0.0, 1.0), false),
+        (large.clone(), true),
+    ] {
+        for args in [
+            vec![large.clone(), other.clone()],
+            vec![other.clone(), large.clone()],
+        ] {
+            assert_eq!(run_isequal(args.clone()).unwrap(), Value::Bool(equal));
+            assert_eq!(run_isequaln(args).unwrap(), Value::Bool(equal));
+        }
+    }
+}
+
+#[test]
+fn complex_sparse_compares_exactly_with_integer_sparse() {
+    let complex = SparseTensor::new_complex(
+        1,
+        1,
+        vec![0, 1],
+        vec![0],
+        vec![(9_007_199_254_740_992.0, 0.0)],
+    )
+    .unwrap();
+    for (integer, equal) in [
+        (9_007_199_254_740_992_u64, true),
+        (9_007_199_254_740_993, false),
+    ] {
+        let integer = SparseTensor::new_integer(
+            1,
+            1,
+            vec![0, 1],
+            vec![0],
+            IntegerStorage::U64(vec![integer]),
+        )
+        .unwrap();
+        let args = vec![
+            Value::SparseTensor(complex.clone()),
+            Value::SparseTensor(integer),
+        ];
+        assert_eq!(run_isequal(args.clone()).unwrap(), Value::Bool(equal));
+        assert_eq!(run_isequaln(args).unwrap(), Value::Bool(equal));
+    }
+}

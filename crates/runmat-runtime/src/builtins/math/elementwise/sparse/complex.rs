@@ -32,14 +32,23 @@ fn dtype_of(sparse: &SparseTensor) -> NumericDType {
     sparse_floating_dtype(sparse.numeric_dtype())
 }
 
-fn apply(a: Complex, b: Complex, op: SparseBinaryOp) -> Complex {
-    match op {
-        SparseBinaryOp::Add => (a.0 + b.0, a.1 + b.1),
-        SparseBinaryOp::Sub => (a.0 - b.0, a.1 - b.1),
-        // A real factor scales both parts, so an infinite part gives no spurious NaN.
-        SparseBinaryOp::Mul if b.1 == 0.0 => (a.0 * b.0, a.1 * b.0),
-        SparseBinaryOp::Mul if a.1 == 0.0 => (a.0 * b.0, a.0 * b.1),
-        SparseBinaryOp::Mul => (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0),
+/// The operation and the storage of its operands: a real operand scales both parts.
+#[derive(Clone, Copy)]
+struct Kernel {
+    op: SparseBinaryOp,
+    lhs_real: bool,
+    rhs_real: bool,
+}
+
+impl Kernel {
+    fn apply(self, a: Complex, b: Complex) -> Complex {
+        match self.op {
+            SparseBinaryOp::Add => (a.0 + b.0, a.1 + b.1),
+            SparseBinaryOp::Sub => (a.0 - b.0, a.1 - b.1),
+            SparseBinaryOp::Mul if self.rhs_real => (a.0 * b.0, a.1 * b.0),
+            SparseBinaryOp::Mul if self.lhs_real => (a.0 * b.0, a.0 * b.1),
+            SparseBinaryOp::Mul => (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0),
+        }
     }
 }
 
@@ -163,7 +172,7 @@ fn sparse_from_dense(
 fn broadcast(
     (lhs, lhs_shape): (&[Complex], &[usize]),
     (rhs, rhs_shape): (&[Complex], &[usize]),
-    op: SparseBinaryOp,
+    kernel: Kernel,
     builtin: &'static str,
 ) -> BuiltinResult<(Vec<Complex>, Vec<usize>)> {
     let shape = checked_broadcast_shape(lhs_shape, rhs_shape, builtin, "sparse and complex sizes")?;
@@ -172,7 +181,7 @@ fn broadcast(
         .map_err(|err| shape_error(builtin, err.to_string()))?;
     let mut out = vec![(0.0, 0.0); plan.len()];
     for (index, left, right) in plan.iter() {
-        out[index] = apply(lhs[left], rhs[right], op);
+        out[index] = kernel.apply(lhs[left], rhs[right]);
     }
     Ok((out, shape))
 }
@@ -184,17 +193,26 @@ pub(super) fn sparse_sparse_complex(
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     let dtype = combined_floating_dtype(dtype_of(lhs), dtype_of(rhs));
+    let kernel = Kernel {
+        op,
+        lhs_real: !lhs.is_complex(),
+        rhs_real: !rhs.is_complex(),
+    };
     if (lhs.rows, lhs.cols) != (rhs.rows, rhs.cols) {
         if matches!(op, SparseBinaryOp::Mul) {
             if is_sparse_scalar(rhs) {
                 let scalar = entry_or_zero(rhs)?;
                 if is_finite(scalar) {
-                    return map_entries(lhs, dtype, builtin, |value, _| apply(value, scalar, op));
+                    return map_entries(lhs, dtype, builtin, |value, _| {
+                        kernel.apply(value, scalar)
+                    });
                 }
             } else if is_sparse_scalar(lhs) {
                 let scalar = entry_or_zero(lhs)?;
                 if is_finite(scalar) {
-                    return map_entries(rhs, dtype, builtin, |value, _| apply(scalar, value, op));
+                    return map_entries(rhs, dtype, builtin, |value, _| {
+                        kernel.apply(scalar, value)
+                    });
                 }
             }
         }
@@ -203,7 +221,9 @@ pub(super) fn sparse_sparse_complex(
                 return map_entries(lhs, dtype, builtin, |value, _| value);
             }
             if is_sparse_scalar(lhs) && is_zero(entry_or_zero(lhs)?) {
-                return map_entries(rhs, dtype, builtin, |value, _| apply((0.0, 0.0), value, op));
+                return map_entries(rhs, dtype, builtin, |value, _| {
+                    kernel.apply((0.0, 0.0), value)
+                });
             }
         }
         checked_len(&sparse_shape(lhs), builtin)?;
@@ -211,7 +231,7 @@ pub(super) fn sparse_sparse_complex(
         let (values, shape) = broadcast(
             (&dense_values(lhs)?, &sparse_shape(lhs)),
             (&dense_values(rhs)?, &sparse_shape(rhs)),
-            op,
+            kernel,
             builtin,
         )?;
         return sparse_from_dense(&values, &shape, dtype, builtin);
@@ -244,7 +264,7 @@ pub(super) fn sparse_sparse_complex(
                 b = right[r];
                 r += 1;
             }
-            let value = apply(a, b, op);
+            let value = kernel.apply(a, b);
             if !is_zero(value) {
                 row_indices.push(row);
                 values.push(value);
@@ -267,6 +287,7 @@ pub(super) fn sparse_sparse_complex(
 pub(super) fn sparse_full_complex(
     sparse: &SparseTensor,
     full: &ComplexTensor,
+    full_is_real: bool,
     op: SparseBinaryOp,
     sparse_is_lhs: bool,
     builtin: &'static str,
@@ -274,11 +295,24 @@ pub(super) fn sparse_full_complex(
     let dtype = combined_floating_dtype(dtype_of(sparse), floating_dtype(full.numeric_dtype()));
     let shape = sparse_shape(sparse);
     let values = full.materialize_f64();
+    let kernel = if sparse_is_lhs {
+        Kernel {
+            op,
+            lhs_real: !sparse.is_complex(),
+            rhs_real: full_is_real,
+        }
+    } else {
+        Kernel {
+            op,
+            lhs_real: full_is_real,
+            rhs_real: !sparse.is_complex(),
+        }
+    };
     let ordered = |stored: Complex, other: Complex| {
         if sparse_is_lhs {
-            apply(stored, other, op)
+            kernel.apply(stored, other)
         } else {
-            apply(other, stored, op)
+            kernel.apply(other, stored)
         }
     };
     let scalar = (full.len() == 1).then(|| values[0]);
@@ -301,9 +335,9 @@ pub(super) fn sparse_full_complex(
     let sparse_side = (stored.as_slice(), shape.as_slice());
     let full_side = (values.as_ref(), full.shape());
     let (out, out_shape) = if sparse_is_lhs {
-        broadcast(sparse_side, full_side, op, builtin)?
+        broadcast(sparse_side, full_side, kernel, builtin)?
     } else {
-        broadcast(full_side, sparse_side, op, builtin)?
+        broadcast(full_side, sparse_side, kernel, builtin)?
     };
     if matches!(op, SparseBinaryOp::Mul) && out_shape.len() == 2 {
         return sparse_from_dense(&out, &out_shape, dtype, builtin);
