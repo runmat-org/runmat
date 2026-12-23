@@ -256,7 +256,39 @@ pub(super) fn concatenate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::host_effect::ManagedHostEffectLedger;
+    use crate::context::{
+        ParallelCapability, RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
     use runmat_value::{ComplexTensor, IntegerStorage, LogicalArray, Tensor};
+    use std::rc::Rc;
+
+    struct ManagedParallel(ManagedHostEffectLedger);
+
+    impl RuntimeParallelService for ManagedParallel {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn runtime(ledger: &ManagedHostEffectLedger) -> RuntimeContext {
+        RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+            .with_service_ports(
+                RuntimeServicePorts::default()
+                    .with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
+            )
+    }
 
     fn join(dim_zero: usize, operands: &[Value]) -> SparseTensor {
         match concatenate(None, dim_zero, FunctionArgumentView::from_slice(operands)).unwrap() {
@@ -345,5 +377,33 @@ mod tests {
         assert!(join(0, &[empty, logical_column()]).is_logical());
         let mismatch = [logical_column(), Value::SparseTensor(column(vec![1.0]))];
         assert!(concatenate(None, 1, FunctionArgumentView::from_slice(&mismatch)).is_err());
+    }
+
+    #[test]
+    fn sparse_cat_output_is_charged_and_denied_past_the_budget() {
+        let column = runmat_value::SparseTensor::new(
+            256,
+            1,
+            vec![0, 256],
+            (0..256).collect::<Vec<_>>(),
+            vec![1.0; 256],
+        )
+        .unwrap();
+        let operands = [
+            Value::SparseTensor(column.clone()),
+            Value::SparseTensor(column),
+        ];
+        let join = |ledger: &ManagedHostEffectLedger| {
+            let context = runtime(ledger);
+            futures::executor::block_on(crate::call_builtin_async_in_context(
+                &context, "vertcat", &operands,
+            ))
+        };
+        let ledger = ManagedHostEffectLedger::new(1 << 20);
+        let joined = join(&ledger).unwrap();
+        assert!(ledger.snapshot().live_claimed_bytes >= 512 * 16);
+        drop(joined);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        assert!(join(&ManagedHostEffectLedger::new(4096)).is_err());
     }
 }
