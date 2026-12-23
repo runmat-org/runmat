@@ -322,7 +322,19 @@ pub(super) async fn minibatchqueue_builtin(
         (dataset.count(), variables, Vec::new())
     };
     // Without numOutputs the queue has one output per datastore variable.
-    let count = if rest.len().is_multiple_of(2) {
+    let descriptor = runmat_builtins::builtin_catalog_entry_by_name(FUNCTION)
+        .expect("registered queue constructor")
+        .descriptor;
+    let total = rest.len() + 1;
+    let (prefix, names) = [1, 2]
+        .into_iter()
+        .find_map(|prefix| {
+            descriptor
+                .option_names(prefix, total)
+                .map(|names| (prefix, names))
+        })
+        .ok_or_else(|| fail(FUNCTION, "expected name-value pairs"))?;
+    let count = if prefix == 1 {
         variables.unwrap_or(1)
     } else {
         let count = rest.pop_front().expect("optional output count");
@@ -331,9 +343,11 @@ pub(super) async fn minibatchqueue_builtin(
     let options = options::Options::parse(
         count,
         variables,
-        rest.view()
-            .chunks_exact(2)
-            .map(|pair| Ok((scalar_text(&pair[0], FUNCTION)?, pair[1].clone())))
+        names
+            .map(|index| {
+                let key = index - prefix;
+                Ok((scalar_text(&rest[key], FUNCTION)?, rest[key + 1].clone()))
+            })
             .collect::<BuiltinResult<Vec<_>>>()?,
     )?;
     if custom.as_ref().is_some_and(|custom| !custom.subsettable)

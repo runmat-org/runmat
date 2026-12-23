@@ -128,7 +128,7 @@ const QUEUE_INPUTS: &[BuiltinParamDescriptor] = &[
     ),
     parameter(
         "Name,Value",
-        BuiltinParamType::Any,
+        BuiltinParamType::NameValuePairs,
         BuiltinParamArity::Variadic,
         "Queue and output options.",
     ),
@@ -173,29 +173,22 @@ fn infer_queue(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfere
         ShapeFact::Scalar,
         StorageFact::Opaque,
     );
-    crate::catalog::inference::finish_fixed(entry, request, fact, Vec::new())
+    crate::catalog::inference::finish_positional(entry, request, fact)
 }
 
 fn infer_hasdata(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::scalar(ValueKindFact::Logical),
-        Vec::new(),
     )
 }
 
 fn infer_method(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let count = if entry.identity.name == "next" {
-        request.outputs.requested.known_count().unwrap_or(1)
-    } else {
-        0
-    };
-    crate::catalog::inference::finish_fixed_outputs(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![ValueFact::unknown(DynamicReason::RuntimeValue); count],
-        Vec::new(),
+        ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
 
