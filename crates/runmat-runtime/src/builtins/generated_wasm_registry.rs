@@ -8773,6 +8773,9 @@ __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	pie	some	default	crate::builtins::plotting::pie
     crate :: builtins :: plotting :: pie ::
 __runmat_wasm_register_builtin_pie_builtin();
+    // @runmat-wasm-registration-v2	builtin	geoplot	some	default	crate::builtins::plotting::plot
+    crate :: builtins :: plotting :: plot ::
+__runmat_wasm_register_builtin_geoplot_builtin_registered();
     // @runmat-wasm-registration-v2	builtin	plot	some	default	crate::builtins::plotting::plot
     crate :: builtins :: plotting :: plot ::
 __runmat_wasm_register_builtin_plot_builtin_registered();

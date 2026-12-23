@@ -3377,6 +3377,10 @@ fn line_property_with_data(
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = child_base_struct("line", line_handle.figure, line_handle.axes_index);
+            if let Some(geo) = &line.geographic {
+                st.insert("LatitudeData", numeric_plot_data_value(&geo.latitude));
+                st.insert("LongitudeData", numeric_plot_data_value(&geo.longitude));
+            }
             st.insert("XData", line_x_value(line, &x_data, builtin)?);
             st.insert("YData", numeric_plot_data_value(&y_data));
             st.insert("Color", rgb_triplet_value(line.color));
@@ -3423,6 +3427,16 @@ fn line_property_without_data(
 ) -> BuiltinResult<SourcePropertyRead> {
     let value = match property.map(canonical_property_name).as_deref() {
         None | Some("xdata" | "ydata") => return Ok(SourcePropertyRead::RequiresCoordinates),
+        Some("latitudedata" | "longitudedata") if line.geographic.is_some() => {
+            let geo = line.geographic.as_ref().expect("checked geographic series");
+            numeric_plot_data_value(
+                if property.is_some_and(|name| name.eq_ignore_ascii_case("LatitudeData")) {
+                    &geo.latitude
+                } else {
+                    &geo.longitude
+                },
+            )
+        }
         Some("type") => Value::String("line".into()),
         Some("parent") => child_parent_handle(line_handle.figure, line_handle.axes_index),
         Some("children") => handles_value(Vec::new()),

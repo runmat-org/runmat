@@ -131,47 +131,81 @@ pub(super) async fn plot_builtin_with_runtime(
     Ok(handles.first().copied().unwrap_or(f64::NAN))
 }
 
+#[path = "plot/geographic.rs"]
+mod geographic;
+
+#[runtime_builtin(
+    name = "geoplot",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::plot"
+)]
+pub async fn geoplot_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let ids = render_series(runtime.as_ref(), args, true).await?;
+    super::state::chart_objects(
+        runmat_types::standard::GRAPHICS_LINE,
+        "geoplot",
+        &ids,
+        runtime.as_ref(),
+        true,
+    )?
+    .ok_or_else(|| plotting_error("geoplot", "expected a geographic line"))
+}
+
 /// `plot`, returning the handle of every line it created, in creation order.
 pub(super) async fn plot_handles_with_runtime(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Vec<f64>> {
+    render_series(runtime, args, false).await
+}
+
+async fn render_series(
+    runtime: Option<&crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+    geographic: bool,
+) -> BuiltinResult<Vec<f64>> {
     crate::output_count::validate_fixed_outputs(
         &PLOT_DESCRIPTOR,
         &runmat_builtins::PLOT_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
-    if let Some(results) = args
-        .first()
-        .filter(|value| crate::builtins::stats::ml::lime::is_lime_object(value))
-    {
-        return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results)
-            .await
-            .map(|handle| vec![handle]);
-    }
-    if args.len() == 2
-        && args
-            .get(1)
-            .is_some_and(crate::builtins::stats::ml::lime::is_lime_object)
-    {
-        let axes = args.first().cloned();
-        return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1])
-            .await
-            .map(|handle| vec![handle]);
-    }
-    // R2026a plot(lgraph) and plot(net) draw the network architecture.
-    if args.len() == 1
-        && args
+    if !geographic {
+        if let Some(results) = args
             .first()
-            .is_some_and(crate::builtins::deep_learning::graph::is_plottable_layer_graph)
-    {
-        let graph = args.first().expect("one argument").clone();
-        // Boxed: the layer-graph drawing calls plot for its lines.
-        return Box::pin(crate::builtins::deep_learning::graph::plot_layer_graph(
-            &graph,
-        ))
-        .await
-        .map(|handle| vec![handle]);
+            .filter(|value| crate::builtins::stats::ml::lime::is_lime_object(value))
+        {
+            return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results)
+                .await
+                .map(|handle| vec![handle]);
+        }
+        if args.len() == 2
+            && args
+                .get(1)
+                .is_some_and(crate::builtins::stats::ml::lime::is_lime_object)
+        {
+            let axes = args.first().cloned();
+            return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1])
+                .await
+                .map(|handle| vec![handle]);
+        }
+        // R2026a plot(lgraph) and plot(net) draw the network architecture.
+        if args.len() == 1
+            && args
+                .first()
+                .is_some_and(crate::builtins::deep_learning::graph::is_plottable_layer_graph)
+        {
+            let graph = args.first().expect("one argument").clone();
+            // Boxed: the layer-graph drawing calls plot for its lines.
+            return Box::pin(crate::builtins::deep_learning::graph::plot_layer_graph(
+                &graph,
+            ))
+            .await
+            .map(|handle| vec![handle]);
+        }
     }
     let cancellation = runtime.map(crate::context::RuntimeContext::cancellation);
     let check_geometry = || {
@@ -198,9 +232,13 @@ pub(super) async fn plot_handles_with_runtime(
         ));
     }
     let mut date_sources = std::collections::HashMap::new();
-    let (args, time_ticks) = datetime_axes(args, runtime, &mut date_sources)?;
+    let (args, time_ticks) = if geographic {
+        (args, None)
+    } else {
+        datetime_axes(args, runtime, &mut date_sources)?
+    };
     let (mut series_plans, line_style_order) =
-        parse_series_specs(args, runtime).map_err(map_plot_invalid_argument)?;
+        parse_series_specs(args, runtime, geographic).map_err(map_plot_invalid_argument)?;
     let target = PreparedPlotTarget::prepare(prepared.resolve(BUILTIN_NAME)?, explicit)
         .map_err(|source| super::properties::map_figure_error(BUILTIN_NAME, source))?;
     let hold_enabled = target
@@ -212,7 +250,18 @@ pub(super) async fn plot_handles_with_runtime(
             .set_style_order(order)
             .map_err(|source| super::properties::map_figure_error(BUILTIN_NAME, source))?;
     }
-    let opts = PlotRenderOptions::default();
+    let opts = if geographic {
+        PlotRenderOptions {
+            x_label: "Longitude",
+            y_label: "Latitude",
+            axis_equal: Some(true),
+            grid: Some(true),
+            ..Default::default()
+        }
+    } else {
+        PlotRenderOptions::default()
+    };
+    let mut extent = geographic::Extent::default();
     let total = series_plans.len();
     let mut plots: Vec<LinePlot> = Vec::with_capacity(series_plans.len());
     for (series_idx, mut plan) in series_plans.drain(..).enumerate() {
@@ -274,7 +323,7 @@ pub(super) async fn plot_handles_with_runtime(
                 .unwrap_or("<none: at least one input not GPU-resident>")
         );
 
-        if !requires_cpu {
+        if !requires_cpu && !geographic {
             if let Some((x_gpu, y_gpu)) = data.gpu_handles() {
                 match build_line_gpu_plot_async(x_gpu, y_gpu, &label, &appearance).await? {
                     Some(line_plot) => {
@@ -300,10 +349,17 @@ pub(super) async fn plot_handles_with_runtime(
             .into_tensors_async("plot")
             .await
             .map_err(map_plot_invalid_argument)?;
-        let (x_data, y_data) = numeric_plot_data_pair(x_tensor, y_tensor, "plot")
-            .map_err(map_plot_invalid_argument)?;
+        let (x_data, y_data, coordinates) = if geographic {
+            let (x, y, source) = extent.project(x_tensor, y_tensor, &check_geometry)?;
+            (x, y, Some(std::sync::Arc::new(source)))
+        } else {
+            let (x, y) = numeric_plot_data_pair(x_tensor, y_tensor, "plot")
+                .map_err(map_plot_invalid_argument)?;
+            (x, y, None)
+        };
         let mut line = build_line_plot_from_numeric_data(x_data, y_data, &label, &appearance)
             .map_err(map_plot_invalid_argument)?;
+        line.geographic = coordinates;
         // Use the same row/column choice as split_matrix_series. Selecting
         // the original dates preserves NaT, the time zone and subsecond precision.
         if let Some((source, shape, series)) = plan
@@ -359,6 +415,11 @@ pub(super) async fn plot_handles_with_runtime(
         for plot in plots {
             let plot_index = figure.add_line_plot_on_axes(plot, axes_index);
             plot_index_slot.borrow_mut().push((axes_index, plot_index));
+        }
+        if geographic {
+            let ((xs, xlabels), (ys, ylabels)) = extent.ticks();
+            figure.set_axes_ticks(axes_index, Some(xs), Some(ys));
+            figure.set_axes_tick_labels(axes_index, Some(xlabels), Some(ylabels));
         }
         if let Some((ticks, labels)) = time_ticks {
             figure.set_axes_single_axis_ticks(axes_index, true, ticks);
@@ -580,6 +641,7 @@ fn datetime_axes(
 fn parse_series_specs(
     args: crate::call::BuiltinArguments,
     runtime: Option<&crate::context::RuntimeContext>,
+    geographic: bool,
 ) -> BuiltinResult<(Vec<SeriesRenderPlan>, Option<Vec<LineStyle>>)> {
     if args.is_empty() {
         return Err(plot_err("expected at least one data series"));
@@ -605,6 +667,12 @@ fn parse_series_specs(
             Some(next) => !is_numeric_value(next),
         };
 
+        if geographic && shorthand_plot_y {
+            return Err(plotting_error(
+                "geoplot",
+                "expected a longitude after each latitude array",
+            ));
+        }
         let (x_val, y_val, y_arg_index) = if shorthand_plot_y {
             let y_val = first_val;
             let x_val = infer_plot_x_from_y(&y_val, runtime)?;
@@ -801,7 +869,7 @@ pub(crate) mod tests {
     fn parse_series_specs(
         args: crate::call::BuiltinArguments,
     ) -> BuiltinResult<(Vec<SeriesRenderPlan>, Option<Vec<LineStyle>>)> {
-        super::parse_series_specs(args, None)
+        super::parse_series_specs(args, None, false)
     }
     fn infer_plot_x_from_y(y: &Value) -> BuiltinResult<Value> {
         super::infer_plot_x_from_y(y, None)

@@ -5,7 +5,17 @@ use crate::{
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = vec![];
-    if request.arguments.is_empty() {
+    if entry.identity.name == "geoplot"
+        && !entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-GEOPLOT-DATA",
+            "geoplot requires latitude and longitude",
+            0,
+        ));
+    } else if request.arguments.is_empty() {
         diagnostics.push(argument_error(
             "RM-CATALOG-PLOT-DATA",
             "plot requires coordinate data",

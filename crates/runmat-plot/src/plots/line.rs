@@ -17,6 +17,13 @@ use runmat_value::NumericStorage;
 
 pub type HostLineData = (Vec<f64>, Vec<f64>);
 
+/// Degree coordinates retained separately from the projected line geometry.
+#[derive(Clone, Debug)]
+pub struct GeographicCoordinates {
+    pub latitude: NumericPlotData,
+    pub longitude: NumericPlotData,
+}
+
 /// Calendar data shared by frame snapshots. Only the runtime constructs
 /// datetime objects, so the renderer never retains session-owned values.
 #[derive(Debug, Clone)]
@@ -40,6 +47,7 @@ pub struct LinePlot {
     /// Authoritative host source values. GPU-backed plots keep these empty and
     /// retain their source buffers in `gpu_line_inputs` instead.
     source_x: Option<NumericPlotData>,
+    pub geographic: Option<std::sync::Arc<GeographicCoordinates>>,
     /// Original dates for XData. The renderer uses elapsed seconds in source_x.
     pub datetime_x: Option<std::sync::Arc<DateCoordinates>>,
     source_y: Option<NumericPlotData>,
@@ -316,6 +324,7 @@ impl LinePlot {
         }
 
         Ok(Self {
+            geographic: None,
             datetime_x: None,
             source_x: Some(x_data),
             source_y: Some(y_data),
@@ -354,6 +363,7 @@ impl LinePlot {
         marker_buffer: Option<GpuVertexBuffer>,
     ) -> Self {
         Self {
+            geographic: None,
             datetime_x: None,
             source_x: None,
             source_y: None,
@@ -393,6 +403,7 @@ impl LinePlot {
         marker_buffer: Option<GpuVertexBuffer>,
     ) -> Self {
         Self {
+            geographic: None,
             datetime_x: None,
             source_x: None,
             source_y: None,
@@ -493,6 +504,18 @@ impl LinePlot {
             .is_some_and(|old| old.shares_storage_with(&x_data))
         {
             self.datetime_x = None;
+        }
+        if self.geographic.is_some()
+            && !(self
+                .source_x
+                .as_ref()
+                .is_some_and(|x| x.shares_storage_with(&x_data))
+                && self
+                    .source_y
+                    .as_ref()
+                    .is_some_and(|y| y.shares_storage_with(&y_data)))
+        {
+            self.geographic = None;
         }
         self.source_x = Some(x_data);
         self.source_y = Some(y_data);
