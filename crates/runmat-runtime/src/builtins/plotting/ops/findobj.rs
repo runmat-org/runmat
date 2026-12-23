@@ -55,6 +55,9 @@ pub fn allchild_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
             "allchild expects one handle or handle vector",
         ));
     }
+    if matches!(args.first(), Some(Value::HandleObject(_))) {
+        return find_app_subtree(&args[0], true, args.view().range(1..)?, true);
+    }
     let runtime = crate::context::legacy::active();
     let children = |id| -> crate::BuiltinResult<crate::execution::RootedValue> {
         let handles = child_handles(id)?;
@@ -102,6 +105,7 @@ async fn search(
                     root,
                     include_hidden,
                     args.view().range(1..).expect("root tail"),
+                    false,
                 );
             }
             Value::ObjectArray(_) => {
@@ -169,6 +173,7 @@ async fn search(
                         root.value(),
                         state::app_control::SubtreeTraversal {
                             include_hidden,
+                            include_root: true,
                             max_depth: request.max_depth,
                             controls_only: request.expr.is_exact_app_control_type()?,
                             menus_only: false,
@@ -261,6 +266,7 @@ fn find_app_subtree(
     root: &Value,
     include_hidden: bool,
     controls: crate::call::FunctionArgumentView<'_>,
+    children_only: bool,
 ) -> crate::BuiltinResult<Value> {
     let result = (|| {
         let runtime = crate::context::legacy::active()
@@ -295,7 +301,8 @@ fn find_app_subtree(
             root,
             state::app_control::SubtreeTraversal {
                 include_hidden,
-                max_depth,
+                include_root: !children_only,
+                max_depth: if children_only { Some(1) } else { max_depth },
                 controls_only: expr.is_exact_app_control_type()?,
                 menus_only,
             },

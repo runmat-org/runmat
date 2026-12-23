@@ -93,7 +93,12 @@ fn axes_selects_existing_axes() {
     reset_plot_state();
 
     let first = axes_builtin(Vec::new()).expect("first axes");
+    let children = || {
+        crate::builtins::plotting::state::axes_handles_for_figure(current_figure_handle()).unwrap()
+    };
+    assert_eq!(children(), vec![first]);
     let second = axes_builtin(Vec::new()).expect("second axes");
+    assert_eq!(children(), vec![first, second]);
     assert_ne!(first, second);
     let selected = axes_builtin(vec![Value::Num(first)]).expect("select first");
     assert_eq!(selected, first);

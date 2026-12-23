@@ -5142,6 +5142,16 @@ pub(crate) fn create_axes_for_figure_for_property(
             (0..count)
                 .find(|index| !state.figure.axes_is_live(*index))
                 .unwrap_or(count)
+        } else if count == 1
+            && state.revision == 0
+            && state.tiles.is_none()
+            && state.axes_receivers.is_empty()
+            && state.figure.plots().next().is_none()
+            && !state.figure.axes_use_independent_layout()
+        {
+            // A new scene reserves one viewport for implicit plotting. The
+            // first explicit axes can claim it until a receiver is issued.
+            0
         } else {
             count
         };

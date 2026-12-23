@@ -103,10 +103,10 @@ fn direct_figure_children<'a>(
     selection: &GraphicsPropertySelection,
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
+    visibility: HandleDiscovery,
     name: &'static str,
 ) -> BuiltinResult<Option<FigureChildren<'a>>> {
     let figure = selection.figure_handle();
-    let visibility = HandleDiscovery::for_read(guard, state, runtime);
     let mut unsupported =
         state.figure.sg_title.is_some() || state.figure.geometry_source().is_some();
     let mut has_live_axes = false;
@@ -469,8 +469,15 @@ pub(crate) fn read_figure_children(
         if state.has_menu_discovery() {
             read_revision = Some(MenuDiscoveryRevision::capture(&guard, state, selection));
         }
-        let Some(children) =
-            direct_figure_children(&guard, state, selection, runtime, &work, name)?
+        let Some(children) = direct_figure_children(
+            &guard,
+            state,
+            selection,
+            runtime,
+            &work,
+            HandleDiscovery::for_read(&guard, state, runtime),
+            name,
+        )?
         else {
             return Ok(None);
         };
@@ -597,6 +604,7 @@ pub(super) fn read_children(
 }
 
 pub(crate) struct SubtreeTraversal {
+    pub(crate) include_root: bool,
     pub(crate) include_hidden: bool,
     pub(crate) max_depth: Option<usize>,
     // An exact app-control Type predicate rules out the axes layer and tables.
@@ -644,6 +652,8 @@ fn menu_candidates<'a>(
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     max_depth: Option<usize>,
+    visibility: HandleDiscovery,
+    include_root: bool,
     name: &'static str,
 ) -> BuiltinResult<Vec<DiscoveryCandidate<'a>>> {
     use super::super::app_menu;
@@ -651,7 +661,6 @@ fn menu_candidates<'a>(
         return Ok(Vec::new());
     }
     app_menu::owned_figure(guard, runtime, selection, name)?;
-    let visibility = HandleDiscovery::for_read(guard, state, runtime);
     let mut pending = Vec::new();
     let mut candidates = Vec::new();
     if selection.receiver().kind() == GraphicsReceiverKind::Menu {
@@ -683,8 +692,10 @@ fn menu_candidates<'a>(
     }
     while let Some((entry, depth)) = pending.pop() {
         work.check()?;
-        let (value, class, tag) = entry.discovery_candidate();
-        candidates.push((DiscoveryHandle::Retained(value), class, Some(tag)));
+        if include_root || depth != 0 {
+            let (value, class, tag) = entry.discovery_candidate();
+            candidates.push((DiscoveryHandle::Retained(value), class, Some(tag)));
+        }
         if max_depth.is_none_or(|max| depth < max) {
             pending.extend(
                 state
@@ -714,6 +725,7 @@ pub(crate) fn find_subtree(
 ) -> BuiltinResult<Value> {
     const LIMIT: usize = runmat_plot::plots::app_control::MAX_APP_GRID_CHILDREN;
     let SubtreeTraversal {
+        include_root,
         include_hidden,
         max_depth,
         controls_only,
@@ -735,7 +747,8 @@ pub(crate) fn find_subtree(
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
         let owner = runtime.local_identity();
-        let visibility = HandleDiscovery::for_read(&guard, state, runtime);
+        let mut visibility = HandleDiscovery::for_read(&guard, state, runtime);
+        visibility.show_hidden |= include_hidden;
         let mut stack = Vec::new();
         let mut candidates: Vec<DiscoveryCandidate<'_>> = Vec::new();
         let mut axes = Vec::new();
@@ -744,23 +757,26 @@ pub(crate) fn find_subtree(
             if !state.has_menu_discovery() && !menus_only {
                 require_app_figure(state, runtime, name)?;
             }
-            candidates.push((
-                DiscoveryHandle::Original(original),
-                "figure",
-                Some(state.tag.clone()),
-            ));
+            if include_root {
+                candidates.push((
+                    DiscoveryHandle::Original(original),
+                    "figure",
+                    Some(state.tag.clone()),
+                ));
+            }
             if max_depth != Some(0) && !menus_only {
                 let controls = if controls_only {
                     direct_children(state, None, owner, visibility, name)?
                 } else {
-                    let children =
-                        direct_figure_children(&guard, state, selection, runtime, work, name)?
-                            .ok_or_else(|| {
-                                failure(
-                                    name,
-                                    "typed Figure search cannot include unowned plot children",
-                                )
-                            })?;
+                    let children = direct_figure_children(
+                        &guard, state, selection, runtime, work, visibility, name,
+                    )?
+                    .ok_or_else(|| {
+                        failure(
+                            name,
+                            "typed Figure search cannot include unowned plot children",
+                        )
+                    })?;
                     axes = children.axes;
                     tables = children.tables;
                     children.controls
@@ -782,7 +798,9 @@ pub(crate) fn find_subtree(
             {
                 return Err(failure(name, "axes belong to a different session"));
             }
-            candidates.push((DiscoveryHandle::Original(original), "axes", None));
+            if include_root {
+                candidates.push((DiscoveryHandle::Original(original), "axes", None));
+            }
             if max_depth != Some(0) && !menus_only && !controls_only {
                 let charts = direct_axes_children(
                     &guard,
@@ -817,7 +835,15 @@ pub(crate) fn find_subtree(
                 read_revision = Some(MenuDiscoveryRevision::capture(&guard, state, selection));
             }
             candidates.extend(menu_candidates(
-                &guard, state, runtime, work, selection, max_depth, name,
+                &guard,
+                state,
+                runtime,
+                work,
+                selection,
+                max_depth,
+                visibility,
+                include_root,
+                name,
             )?);
         }
         let control_base = candidates.len();
@@ -852,11 +878,13 @@ pub(crate) fn find_subtree(
                         continue;
                     }
                 };
-            candidates.push((
-                DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
-                graphics_type(control.entry.class),
-                Some(control.entry.properties.tag.clone().unwrap_or_default()),
-            ));
+            if include_root || depth != 0 {
+                candidates.push((
+                    DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
+                    graphics_type(control.entry.class),
+                    Some(control.entry.properties.tag.clone().unwrap_or_default()),
+                ));
+            }
             if control.frame.kind.accepts_children() && max_depth.is_none_or(|max| depth < max) {
                 if control.frame.grid.is_some() {
                     for child in grid::visible_grid_children(
@@ -971,7 +999,15 @@ pub(crate) fn find_menu_roots(
             let selected = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard)
                 .map_err(|cause| map_figure_error(name, cause))?;
             candidates.extend(menu_candidates(
-                &guard, state, runtime, work, &selected, depth, name,
+                &guard,
+                state,
+                runtime,
+                work,
+                &selected,
+                depth,
+                HandleDiscovery::for_read(&guard, state, runtime),
+                true,
+                name,
             )?);
             revisions.push(MenuDiscoveryRevision::capture(&guard, state, &selected));
             Ok(())
