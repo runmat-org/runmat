@@ -14,6 +14,12 @@
 //! - **Divergence.** A relative residual that is not finite, or that exceeds
 //!   [`StallWindow::divergence_ratio`] times the best residual reached, ends the solve.
 //!
+//! Stagnation and the projection apply only once the best residual has fallen below the
+//! residual of the first observed iteration. Conjugate gradients minimize the energy norm, so
+//! the residual norm of a bending-dominated system can stay at or above its starting value for
+//! several windows before it falls; such a solve has not stalled. Divergence and the solve's own
+//! iteration limit apply throughout.
+//!
 //! The monitor also measures the convergence rate, as the average factor by which the best
 //! residual falls per 100 iterations over the last completed window.
 //!
@@ -67,6 +73,18 @@ impl StallWindow {
             projection_limit: None,
         }
     }
+
+    /// This policy with stagnation and the projection turned off, leaving divergence and the
+    /// solve's iteration limit. For a caller with nothing to fall back on, ending a slow solve
+    /// early only turns a possible convergence into a certain failure.
+    pub fn divergence_only(self) -> Self {
+        Self {
+            stagnation_ratio: f64::INFINITY,
+            project_limit: false,
+            projection_limit: None,
+            ..self
+        }
+    }
 }
 
 /// Why a monitored solve ended early.
@@ -111,6 +129,8 @@ pub struct StallMonitor {
     policy: StallWindow,
     tolerance: f64,
     maximum_iterations: usize,
+    /// Relative residual of the first observed iteration.
+    initial: f64,
     best: f64,
     /// Best residual at the end of the previous window.
     best_before_window: f64,
@@ -129,6 +149,7 @@ impl StallMonitor {
             },
             tolerance,
             maximum_iterations,
+            initial: f64::NAN,
             best: f64::INFINITY,
             best_before_window: f64::INFINITY,
             windows_completed: 0,
@@ -172,6 +193,9 @@ impl StallMonitor {
         {
             return Some(report(self, StallKind::Divergence, 0));
         }
+        if self.initial.is_nan() {
+            self.initial = relative_residual;
+        }
         if iteration == 0 {
             self.best = self.best.min(relative_residual);
             self.best_before_window = self.best;
@@ -190,6 +214,11 @@ impl StallMonitor {
         let reduction = self.best / before;
         self.window_reduction = reduction;
         self.reduction_per_100 = reduction.powf(100.0 / self.policy.window as f64);
+        // Until the residual first falls below its starting value, a flat window is the
+        // residual-norm plateau of conjugate gradients, not a stall.
+        if self.best >= self.initial {
+            return None;
+        }
         if reduction > self.policy.stagnation_ratio {
             return Some(report(self, StallKind::Stagnation, 0));
         }
@@ -294,6 +323,58 @@ mod tests {
         let report = ended.expect("out of reach of the projection limit");
         assert_eq!(report.kind, StallKind::ToleranceOutOfReach);
         assert_eq!((report.iteration, report.limit), (20, 100));
+    }
+
+    #[test]
+    fn a_plateau_at_the_starting_residual_is_not_stagnation() {
+        // Conjugate gradients on a bending-dominated system: the residual norm stays at its
+        // starting value for several windows, then falls.
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 1000);
+        assert!(monitor.observe(0, 1.0).is_none());
+        for k in 1..=45 {
+            assert!(monitor.observe(k, 1.0).is_none(), "{k}");
+        }
+        for k in 46..=260 {
+            let residual = 0.9f64.powi(k as i32 - 45);
+            assert!(monitor.observe(k, residual).is_none(), "{k}");
+        }
+    }
+
+    #[test]
+    fn once_below_the_start_a_flat_window_stagnates() {
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 1000);
+        monitor.observe(0, 1.0);
+        let mut ended = None;
+        for k in 1..=100 {
+            let residual = if k <= 25 { 1.0 } else { 0.5 };
+            if let Some(report) = monitor.observe(k, residual) {
+                ended = Some(report);
+                break;
+            }
+        }
+        let report = ended.expect("stagnation after the first fall");
+        assert_eq!(report.kind, StallKind::Stagnation);
+        assert_eq!(report.iteration, 40);
+    }
+
+    #[test]
+    fn divergence_only_runs_a_flat_solve_to_the_limit_and_still_diverges() {
+        let policy = policy(10).divergence_only();
+        let mut monitor = StallMonitor::new(policy, 1e-8, 1000);
+        monitor.observe(0, 1.0);
+        for k in 1..=1000 {
+            assert!(monitor.observe(k, 0.5).is_none(), "{k}");
+        }
+        let mut monitor = StallMonitor::new(policy, 1e-8, 1000);
+        monitor.observe(0, 1.0);
+        for k in 1..=1000 {
+            // 0.995 per iteration: out of reach of the limit, but never stopped early.
+            assert!(monitor.observe(k, 0.995f64.powi(k as i32)).is_none(), "{k}");
+        }
+        assert_eq!(
+            monitor.observe(1001, 1e9).map(|report| report.kind),
+            Some(StallKind::Divergence)
+        );
     }
 
     #[test]
