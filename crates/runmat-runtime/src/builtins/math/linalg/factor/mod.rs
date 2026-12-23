@@ -1,6 +1,7 @@
 pub mod chol;
 pub mod ichol;
 pub mod ilu;
+pub mod ldl;
 mod cholesky;
 pub mod decomposition;
 pub mod eig;

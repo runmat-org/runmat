@@ -6198,6 +6198,9 @@ __runmat_wasm_register_builtin_ichol_builtin();
     // @runmat-wasm-registration-v2	builtin	ilu	some	default	crate::builtins::math::linalg::factor::ilu
     crate :: builtins :: math :: linalg :: factor :: ilu ::
 __runmat_wasm_register_builtin_ilu_builtin();
+    // @runmat-wasm-registration-v2	builtin	ldl	some	default	crate::builtins::math::linalg::factor::ldl
+    crate :: builtins :: math :: linalg :: factor :: ldl ::
+__runmat_wasm_register_builtin_ldl_builtin();
     // @runmat-wasm-registration-v2	builtin	decomposition	some	default	crate::builtins::math::linalg::factor::decomposition
     crate :: builtins :: math :: linalg :: factor :: decomposition ::
 __runmat_wasm_register_builtin_decomposition_builtin_context();
