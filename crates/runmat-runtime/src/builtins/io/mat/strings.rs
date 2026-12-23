@@ -38,10 +38,12 @@ pub(super) fn reference(id: u32, cid: u32) -> MatArray {
     }
 }
 pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()> {
-    if !vars
-        .iter()
-        .any(|v| matches!(class(&v.array.data), Some("timetable" | "dictionary")))
-    {
+    if !vars.iter().any(|v| {
+        matches!(
+            class(&v.array.data),
+            Some("table" | "timetable" | "dictionary")
+        )
+    }) {
         return Some(());
     }
     let mut directory = Directory::default();
@@ -59,62 +61,70 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
             continue;
         }
         let (id, _) = directory.add(data)?;
-        if let MatData::McosProperties {
-            name: "timetable",
-            fields,
-        } = data
-        {
-            let [axis, record] = fields.as_mut_slice() else {
-                return None;
-            };
-            let cid = directory
-                .classes
-                .iter()
-                .position(|name| Some(name.as_str()) == class(&axis.data))?
-                as u32
-                + 1;
-            let MatData::Struct {
-                field_names,
-                field_values,
-            } = &mut record.data
-            else {
-                return None;
-            };
-            let i = field_names.iter().position(|name| name == "rowTimes")?;
-            *field_values.get_mut(i)? = reference(id.checked_sub(1)?, cid);
-        } else if let MatData::McosProperties {
-            name: "dictionary",
-            fields,
-        } = data
-        {
-            let (record, nested) = fields.split_last_mut()?;
-            if nested.is_empty() {
-                continue;
+        let MatData::McosProperties { name, fields } = data else {
+            continue;
+        };
+        let (nested, columns, end) = match *name {
+            "table" => {
+                let (nested, properties) =
+                    fields.split_at_mut(fields.len().checked_sub(schema("table")?.len())?);
+                (nested, std::slice::from_mut(properties.first_mut()?), id)
             }
-            let cid = directory.classes.iter().position(|n| n == "string")? as u32 + 1;
-            let mut next = id.checked_sub(u32::try_from(nested.len()).ok()?)?;
-            let mut bind = |a: &mut MatArray| -> Option<()> {
-                if matches!(a.data, MatData::McosReference { name: "string", .. }) {
-                    *a = reference(next, cid);
+            "timetable" => {
+                let [nested @ .., axis, record] = fields.as_mut_slice() else {
+                    return None;
+                };
+                let cid = directory
+                    .classes
+                    .iter()
+                    .position(|n| Some(n.as_str()) == class(&axis.data))?
+                    as u32
+                    + 1;
+                let MatData::Struct {
+                    field_names,
+                    field_values,
+                } = &mut record.data
+                else {
+                    return None;
+                };
+                let i = field_names.iter().position(|n| n == "rowTimes")?;
+                let axis_id = id.checked_sub(1)?;
+                *field_values.get_mut(i)? = reference(axis_id, cid);
+                let i = field_names.iter().position(|n| n == "data")?;
+                (
+                    nested,
+                    std::slice::from_mut(field_values.get_mut(i)?),
+                    axis_id,
+                )
+            }
+            "dictionary" => {
+                let (record, nested) = fields.split_last_mut()?;
+                let MatData::Struct { field_values, .. } = &mut record.data else {
+                    return None;
+                };
+                (nested, field_values.as_mut_slice(), id)
+            }
+            _ => continue,
+        };
+        if nested.is_empty() {
+            continue;
+        }
+        let cid = directory.classes.iter().position(|n| n == "string")? as u32 + 1;
+        let mut next = end.checked_sub(u32::try_from(nested.len()).ok()?)?;
+        for column in columns {
+            let items = match &mut column.data {
+                MatData::Cell { elements } => elements.as_mut_slice(),
+                _ => std::slice::from_mut(column),
+            };
+            for item in items {
+                if matches!(item.data, MatData::McosReference { name: "string", .. }) {
+                    *item = reference(next, cid);
                     next = next.checked_add(1)?;
                 }
-                Some(())
-            };
-            let MatData::Struct { field_values, .. } = &mut record.data else {
-                return None;
-            };
-            for column in field_values {
-                if let MatData::Cell { elements } = &mut column.data {
-                    for item in elements {
-                        bind(item)?;
-                    }
-                } else {
-                    bind(column)?;
-                }
             }
-            if next != id {
-                return None;
-            }
+        }
+        if next != end {
+            return None;
         }
     }
     Some(())
@@ -225,8 +235,9 @@ impl Directory {
         let name = class(data)?;
         let keys = schema(name)?;
         if let MatData::McosProperties { fields, .. } = data {
-            if name == "dictionary" {
-                let (_, children) = fields.split_last()?;
+            if matches!(name, "dictionary" | "table" | "timetable") {
+                let tail = keys.len() + usize::from(name == "timetable");
+                let children = fields.get(..fields.len().checked_sub(tail)?)?;
                 for child in children {
                     if !matches!(&child.data,MatData::McosProperties{name:"string",fields} if fields.len()==1)
                     {
@@ -234,14 +245,15 @@ impl Directory {
                     }
                     self.add(&child.data)?;
                 }
-            } else if name == "timetable" {
-                let [axis, _] = fields.as_slice() else {
-                    return None;
-                };
-                if !matches!(class(&axis.data)?, "datetime" | "duration") {
-                    return None;
+                if name == "timetable" {
+                    let [.., axis, _] = fields.as_slice() else {
+                        return None;
+                    };
+                    if !matches!(class(&axis.data)?, "datetime" | "duration") {
+                        return None;
+                    }
+                    self.add(&axis.data)?;
                 }
-                self.add(&axis.data)?;
             } else if fields.len() != keys.len() {
                 return None;
             }

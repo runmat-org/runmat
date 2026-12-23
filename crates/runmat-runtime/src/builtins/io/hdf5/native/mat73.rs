@@ -640,13 +640,18 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
                 fields.push(reader.dereference(&refs[2 + index])?);
             }
         }
-        if name == "dictionary" {
-            crate::builtins::io::mat::load::resolve_hdf_dictionary(&meta, &mut fields, |index| {
-                if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
-                    return Err("invalid dictionary payload index".into());
-                }
-                read_string(index)
-            })?;
+        if matches!(name, "dictionary" | "table" | "timetable") {
+            crate::builtins::io::mat::load::resolve_hdf_strings(
+                name,
+                &meta,
+                &mut fields,
+                |index| {
+                    if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
+                        return Err("invalid nested string payload index".into());
+                    }
+                    read_string(index)
+                },
+            )?;
         }
         if name == "timetable" {
             crate::builtins::io::mat::load::resolve_hdf_row_times(&meta, &mut fields, |index| {

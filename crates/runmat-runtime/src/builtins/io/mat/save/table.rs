@@ -196,6 +196,8 @@ pub(super) async fn encode(
                 | Value::LogicalArray(_)
                 | Value::Complex(..)
                 | Value::ComplexTensor(_)
+                | Value::String(_)
+                | Value::StringArray(_)
                 | Value::CharArray(_)
         )
     }) {
@@ -204,23 +206,42 @@ pub(super) async fn encode(
     let Some(rows) = default_mat_table_rows(object, &names)? else {
         return Ok(None);
     };
+    let mut nested = Vec::new();
     let mut data = Vec::with_capacity(width);
     for name in &names {
         let value = variables
             .fields
             .get(name)
             .ok_or_else(|| save_error_with(&SAVE_ERROR_IO, "save: missing table variable"))?;
-        let array = convert_preflighted_value(
-            value.clone(),
-            MatEncodingOwner::Save,
-            Some(&mut *cooperation),
-            preflight,
-            roots,
-        )
-        .await?;
-        if array.dims.first() != Some(&height) {
-            return Ok(None);
-        }
+        let array = match value {
+            Value::String(t) if height == 1 => {
+                nested_string(&mut nested, &[1, 1], std::slice::from_ref(t))
+            }
+            Value::StringArray(t) if t.shape().first() == Some(&height) => {
+                nested_string(&mut nested, t.shape(), t.data())
+            }
+            _ => {
+                let array = convert_preflighted_value(
+                    value.clone(),
+                    MatEncodingOwner::Save,
+                    Some(&mut *cooperation),
+                    preflight,
+                    roots,
+                )
+                .await?;
+                if array.dims.first() != Some(&height) {
+                    return Ok(None);
+                }
+                if matches!(&array.data,MatData::Numeric{real:NumericStorage::U32(v),imag:None} if matches!(v.as_slice(),[0xdd000000,2,1,1,_,_]) && array.dims==[6,1])
+                {
+                    return Err(save_error_with(
+                        &SAVE_ERROR_IO,
+                        "save: ambiguous table column matches a MAT object reference",
+                    ));
+                }
+                array
+            }
+        };
         data.push(array);
     }
     if object.is_class(crate::builtins::table::TIMETABLE_CLASS) {
@@ -250,9 +271,9 @@ pub(super) async fn encode(
         } else {
             return Ok(None);
         };
-        return Ok(Some(timetable(axis, names, data, height)));
+        return Ok(Some(timetable(axis, names, data, height, nested)));
     }
-    let fields = vec![
+    nested.extend([
         cell(data, vec![1, width]),
         cell(names.iter().map(|n| label(n)).collect(), vec![1, width]),
         number(height),
@@ -260,18 +281,24 @@ pub(super) async fn encode(
         cell(rows.iter().map(|n| label(n)).collect(), vec![rows.len(), 1]),
         number(2),
         properties(),
-    ];
+    ]);
     Ok(Some(MatArray {
         class: MatClass::Object,
         dims: vec![1, 1],
         data: MatData::McosProperties {
             name: "table",
-            fields,
+            fields: nested,
         },
     }))
 }
 
-fn timetable(axis: MatArray, names: Vec<String>, data: Vec<MatArray>, height: usize) -> MatArray {
+fn timetable(
+    axis: MatArray,
+    names: Vec<String>,
+    data: Vec<MatArray>,
+    height: usize,
+    mut nested: Vec<MatArray>,
+) -> MatArray {
     fn record(fields: impl IntoIterator<Item = (&'static str, MatArray)>) -> MatArray {
         let (field_names, field_values) =
             fields.into_iter().map(|(n, v)| (n.to_owned(), v)).unzip();
@@ -344,7 +371,10 @@ fn timetable(axis: MatArray, names: Vec<String>, data: Vec<MatArray>, height: us
         dims: vec![1, 1],
         data: MatData::McosProperties {
             name: "timetable",
-            fields: vec![axis, saved],
+            fields: {
+                nested.extend([axis, saved]);
+                nested
+            },
         },
     }
 }

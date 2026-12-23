@@ -733,8 +733,10 @@ impl Directory<'_> {
         for i in indices {
             fields.push(self.field(seen, i, name == "string")?);
         }
-        if name == "table" {
-            self.resolve_string_columns(seen, &mut fields)?;
+        if matches!(name, "table" | "timetable") {
+            resolve_string_columns(self.metadata, self.e, name, &mut fields, |index| {
+                self.field(seen, index, true)
+            })?;
         }
         if name == "timetable" {
             resolve_row_times(self.metadata, self.e, &mut fields, |index| {
@@ -748,55 +750,79 @@ impl Directory<'_> {
         }
         Ok(fields)
     }
-
-    fn resolve_string_columns(
-        &self,
-        seen: &mut Seen,
-        fields: &mut [MatArray],
-    ) -> BuiltinResult<()> {
+}
+fn resolve_string_columns(
+    metadata: &[u8],
+    e: Endian,
+    name: &str,
+    fields: &mut [MatArray],
+    mut read: impl FnMut(usize) -> BuiltinResult<MatArray>,
+) -> BuiltinResult<()> {
+    let (data, height) = if name == "table" {
         let [data, _, height, ..] = fields else {
             return Err(invalid());
         };
-        let MatData::Numeric {
-            real: NumericStorage::F64(rows),
-            imag: None,
-        } = &height.data
+        (data, height)
+    } else {
+        let [record] = fields else {
+            return Err(invalid());
+        };
+        let MatData::Struct {
+            field_names,
+            field_values,
+        } = &mut record.data
         else {
             return Err(invalid());
         };
-        let MatData::Cell { elements } = &mut data.data else {
+        let data = field_names
+            .iter()
+            .position(|n| n == "data")
+            .ok_or_else(invalid)?;
+        let rows = field_names
+            .iter()
+            .position(|n| n == "numRows")
+            .ok_or_else(invalid)?;
+        let [data, height] = field_values
+            .get_disjoint_mut([data, rows])
+            .map_err(|_| invalid())?;
+        (data, height)
+    };
+    let MatData::Cell { elements } = &mut data.data else {
+        return Err(invalid());
+    };
+    let six = matches!(&height.data,MatData::Numeric{real:NumericStorage::F64(v),imag:None} if v.as_slice()==[6.]);
+    for column in elements {
+        // A six-row uint32 column is valid ordinary data. Do not
+        // reinterpret it as an object on the basis of its prefix.
+        if column.dims != [6, 1] {
+            continue;
+        }
+        let MatData::Numeric {
+            real: NumericStorage::U32(words),
+            imag: None,
+        } = &column.data
+        else {
+            continue;
+        };
+        let [0xdd000000, 2, 1, 1, id, class] = words.as_slice() else {
+            continue;
+        };
+        // Resolve only primitive strings. The directory validates
+        // both class and property identity before reading the payload.
+        let indices = match properties(metadata, e, *id, *class, "string", &["any"], true) {
+            Ok(indices) => indices,
+            Err(_) if six => continue,
+            Err(err) => return Err(err),
+        };
+        let [index] = indices.as_slice() else {
             return Err(invalid());
         };
-        for column in elements {
-            // A six-row uint32 column is valid ordinary data. Do not
-            // reinterpret it as an object on the basis of its prefix.
-            if column.dims != [6, 1] || rows.as_slice() == [6.] {
-                continue;
-            }
-            let MatData::Numeric {
-                real: NumericStorage::U32(words),
-                imag: None,
-            } = &column.data
-            else {
-                continue;
-            };
-            let [0xdd000000, 2, 1, 1, id, class] = words.as_slice() else {
-                continue;
-            };
-            // Resolve only primitive strings. The directory validates
-            // both class and property identity before reading the payload.
-            let [index]: [usize; 1] =
-                properties(self.metadata, self.e, *id, *class, "string", &["any"], true)?
-                    .try_into()
-                    .map_err(|_| invalid())?;
-            *column = self.field(seen, index, true)?;
-        }
-        Ok(())
+        *column = read(*index)?;
     }
+    Ok(())
 }
 
-// A timetable saves its properties as one structure. Only rowTimes
-// carries a typed reference. Never interpret ordinary uint32 variables as IDs.
+// Resolve the row time axis independently of the table's data columns.
 fn resolve_row_times(
     metadata: &[u8],
     e: Endian,
@@ -918,14 +944,18 @@ fn resolve_dictionary_strings(
     Ok(())
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn resolve_hdf_dictionary(
+pub(crate) fn resolve_hdf_strings(
+    name: &str,
     metadata: &[u8],
     fields: &mut [MatArray],
     mut read: impl FnMut(usize) -> Result<MatArray, String>,
 ) -> Result<(), String> {
-    resolve_dictionary_strings(metadata, Endian::Little, fields, |i| {
-        read(i).map_err(|e| load_error(format!("load: {e}")))
-    })
+    let load = |i| read(i).map_err(|e| load_error(format!("load: {e}")));
+    if name == "dictionary" {
+        resolve_dictionary_strings(metadata, Endian::Little, fields, load)
+    } else {
+        resolve_string_columns(metadata, Endian::Little, name, fields, load)
+    }
     .map_err(|e| e.to_string())
 }
 

@@ -404,8 +404,8 @@ pub(in crate::builtins::io::mat) use decoder::read_mat_arrays_cooperative;
 use decoder::read_mat_reader;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use decoder::{
-    has_reference, object_payload_indices, project_reference, resolve_hdf_dictionary,
-    resolve_hdf_project, resolve_hdf_row_times, string_payload,
+    has_reference, object_payload_indices, project_reference, resolve_hdf_project,
+    resolve_hdf_row_times, resolve_hdf_strings, string_payload,
 };
 
 #[cfg(test)]

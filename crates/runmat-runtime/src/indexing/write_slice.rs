@@ -2361,7 +2361,15 @@ mod tests {
     }
 
     #[test]
-    fn string_rhs_view_invalid_rhs_type_reports_identifier() {
+    fn string_rhs_view_accepts_missing_and_rejects_numeric_values() {
+        let missing = Value::Object(runmat_value::ObjectInstance::new(
+            runmat_types::standard::MISSING,
+        ));
+        let view = build_string_rhs_view(&missing, &[2]).unwrap();
+        assert!(matches!(
+            view.value_at(0),
+            runmat_value::StringElement::Missing
+        ));
         let rhs = Value::Tensor(Tensor::new(vec![1.0], vec![1, 1]).expect("tensor"));
         let err = match build_string_rhs_view(&rhs, &[1]) {
             Ok(_) => panic!("non-string rhs should be rejected"),

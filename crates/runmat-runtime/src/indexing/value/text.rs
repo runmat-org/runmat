@@ -133,6 +133,7 @@ fn cell_text(value: &Value) -> Result<CellText<'_>, RuntimeError> {
 pub fn validate_rhs(rhs: &Value, selection: &[usize]) -> Result<(), RuntimeError> {
     match rhs {
         Value::String(_) => Ok(()),
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => Ok(()),
         Value::CharArray(chars) if chars.rows == 1 => Ok(()),
         Value::CharArray(_) => Err(semantic_error(
             "InvalidSliceAssignmentRhs",
@@ -165,6 +166,10 @@ pub fn build_rhs(
     let checkpoint = HostAllocationReceipt::capture_owner(context)
         .map_err(|e| primitive_output::allocation(context, e))?;
     let (source, layout) = match rhs {
+        Value::Object(obj) if obj.is_class(runmat_types::standard::MISSING) => (
+            TextSource::Scalar(StringElement::Missing),
+            AssignmentRhsLayout::multidimensional(&[1, 1], 1, selection)?,
+        ),
         Value::String(text) => (
             TextSource::Scalar(retain(text, context)?),
             AssignmentRhsLayout::multidimensional(&[1, 1], 1, selection)?,
