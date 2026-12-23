@@ -30,7 +30,7 @@ impl FullWaveSolution {
 }
 
 const POWER_FIELDS: usize = 13;
-const DIAGNOSTIC_FIELDS: usize = 8;
+const DIAGNOSTIC_FIELDS: usize = 9;
 const MODE_FIELDS: usize = 7;
 
 impl FullWaveSweepPoint {
@@ -73,6 +73,7 @@ impl FullWaveSweepPoint {
             d.solve_s,
             d.recovery_s,
             d.worst_relative_residual,
+            d.iterations as f64,
         ]);
         for m in &self.wave_modes {
             let z = m.impedance_ohm.unwrap_or(c64::new(0.0, 0.0));
@@ -162,6 +163,7 @@ impl FullWaveSweepPoint {
                 solve_s: d[5],
                 recovery_s: d[6],
                 worst_relative_residual: d[7],
+                iterations: d[8] as usize,
             },
         })
     }

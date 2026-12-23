@@ -50,7 +50,10 @@ pub struct PowerBalance {
     pub port_load_w: f64,
     /// Dissipation in the driven port's own reference resistor, ½ |V|²/Z0.
     pub driven_port_internal_w: f64,
-    /// Outward Poynting flux through the boundary of `flux_region`, when one is given.
+    /// Outward Poynting flux through the boundary of `flux_region`, when one is given. It is
+    /// an independent check on the other terms, and coarser than they are: they close on the
+    /// discrete system to the solver's residual, while the flux takes H from the curl of E,
+    /// whose error on first-order elements falls only in proportion to the cell size.
     pub poynting_flux_w: Option<f64>,
     /// |accepted − (radiated + dissipated)| / accepted, with radiated = PML + absorbing
     /// boundary and dissipated = conductor + volume + other port loads.
@@ -95,6 +98,8 @@ pub struct SolveDiagnostics {
     pub solve_s: f64,
     pub recovery_s: f64,
     pub worst_relative_residual: f64,
+    /// Iterations of the slowest port; zero when the direct solver ran.
+    pub iterations: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -349,6 +354,7 @@ pub(super) fn recover(
             unknowns: free,
             tetrahedra: problem.mesh.tets.len(),
             worst_relative_residual: solved.worst_relative_residual,
+            iterations: solved.iterations,
             ..SolveDiagnostics::default()
         },
     })

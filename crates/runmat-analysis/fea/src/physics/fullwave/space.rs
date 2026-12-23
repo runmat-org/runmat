@@ -224,6 +224,16 @@ impl WaveSpace {
         Ok(())
     }
 
+    /// Pairs of tetrahedra that share a face, in no particular order.
+    pub fn face_pairs(&self) -> impl Iterator<Item = [usize; 2]> + '_ {
+        self.faces
+            .values()
+            .filter_map(|(_, sides)| match sides[..] {
+                [(a, _), (b, _)] => Some([a, b]),
+                _ => None,
+            })
+    }
+
     pub fn face_index(&self, tri: [usize; 3]) -> Result<usize, FullWaveError> {
         self.faces
             .get(&sorted3(tri))

@@ -30,8 +30,8 @@
 //!   each wave port.
 //!
 //! All ports share one factorization per frequency (`solve::complex_symmetric`). The linear
-//! solve sits behind `linear::solve_columns`, so an iterative solver can replace it
-//! without touching assembly or recovery.
+//! solve sits behind `linear::solve_columns`, which chooses between that factorization and
+//! a preconditioned iteration (`solve::complex_schwarz`, `LinearMethod`).
 //!
 //! References: J.-M. Jin, *The Finite Element Method in Electromagnetics*, 3rd ed.
 //! (2014), chapters 8–9 (vector elements, PML and ports); J. P. Webb, "Hierarchal vector
@@ -42,6 +42,7 @@
 #![allow(clippy::needless_range_loop)]
 pub mod adaptive;
 mod assemble;
+mod decompose;
 pub mod far_field;
 pub mod grid;
 mod linear;
@@ -141,7 +142,11 @@ pub enum WaveBoundary {
     Pec,
     /// First-order (Silver–Müller) absorbing boundary into the adjacent medium.
     Absorbing,
-    /// Leontovich surface impedance Z_s (Ω); see `surface_impedance_of_conductor`.
+    /// Leontovich surface impedance Z_s (Ω); see `surface_impedance_of_conductor`. On an
+    /// exterior face it is the conductor behind the face. On an interior sheet the total
+    /// current of both sides meets Z_s once: the loss is right when one side carries the
+    /// current, as under a patch, and at most twice the true loss when both do. Mesh the
+    /// conductor's thickness and exclude its volume to resolve the two sides.
     Impedance { surface_impedance_ohm: c64 },
 }
 
@@ -210,6 +215,25 @@ pub fn surface_impedance_of_conductor(
     c64::new(r, r)
 }
 
+/// How each frequency's linear system is solved. Both methods accept a port only at the same
+/// true residual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinearMethod {
+    /// Direct up to `ITERATIVE_UNKNOWN_LIMIT` unknowns, iterative above it.
+    #[default]
+    Auto,
+    /// Factorization of the whole matrix: the reference, and the larger memory.
+    Direct,
+    /// Preconditioned GMRES. First-order elements always use the direct solver, because the
+    /// preconditioner factors the first-order system.
+    Iterative,
+}
+
+/// Unknown count above which `LinearMethod::Auto` iterates on second-order elements. On a
+/// patch antenna with 0.5 million unknowns both methods take the same time and the direct
+/// solver twice the memory; the direct solver's share of both grows with the size.
+pub const ITERATIVE_UNKNOWN_LIMIT: usize = 1_000_000;
+
 /// Solve one frequency with each port driven in turn, all other ports terminated in
 /// their reference impedance. Runs on the installed CPU pool, or on a pool of every
 /// available core when none is installed.
@@ -217,9 +241,18 @@ pub fn solve(
     problem: &FullWaveProblem,
     frequency_hz: f64,
 ) -> Result<FullWaveSolution, FullWaveError> {
+    solve_with(problem, frequency_hz, LinearMethod::Auto)
+}
+
+/// `solve` with a chosen linear solver.
+pub fn solve_with(
+    problem: &FullWaveProblem,
+    frequency_hz: f64,
+    method: LinearMethod,
+) -> Result<FullWaveSolution, FullWaveError> {
     on_cpu_pool(|| {
         let space = space::WaveSpace::build(problem)?;
-        solve_on_space(problem, &space, frequency_hz)
+        solve_on_space(problem, &space, frequency_hz, method)
     })
 }
 
@@ -239,11 +272,11 @@ pub fn sweep(
         if space.free_count() > CONCURRENT_SWEEP_UNKNOWN_LIMIT {
             return frequencies_hz
                 .iter()
-                .map(|&frequency| solve_on_space(problem, &space, frequency))
+                .map(|&frequency| solve_on_space(problem, &space, frequency, LinearMethod::Auto))
                 .collect();
         }
         runmat_cpu_execution::ordered_map(frequencies_hz, |&frequency| {
-            solve_on_space(problem, &space, frequency)
+            solve_on_space(problem, &space, frequency, LinearMethod::Auto)
         })
         .into_iter()
         .collect()
@@ -263,11 +296,13 @@ pub fn sweep_on_communicator<C: runmat_analysis_distributed::Communicator + ?Siz
     let packed = on_cpu_pool(|| {
         let space = space::WaveSpace::build(problem)?;
         runmat_analysis_distributed::run_independent_items(comm, frequencies_hz.len(), |item| {
-            solve_on_space(problem, &space, frequencies_hz[item]).map(|solution| {
-                let mut point = solution.summary();
-                point.diagnostics.ranks = ranks;
-                point.pack()
-            })
+            solve_on_space(problem, &space, frequencies_hz[item], LinearMethod::Auto).map(
+                |solution| {
+                    let mut point = solution.summary();
+                    point.diagnostics.ranks = ranks;
+                    point.pack()
+                },
+            )
         })
         .map_err(|error| FullWaveError::Solve(error.to_string()))
     })?;
@@ -321,6 +356,7 @@ fn solve_on_space(
     problem: &FullWaveProblem,
     space: &space::WaveSpace,
     frequency_hz: f64,
+    method: LinearMethod,
 ) -> Result<FullWaveSolution, FullWaveError> {
     let started = runmat_time::Instant::now();
     let wave = assemble::Wave::new(frequency_hz)?;
@@ -335,7 +371,14 @@ fn solve_on_space(
         &mut system.columns,
     );
     let assembled = runmat_time::Instant::now();
-    let solved = linear::solve_columns(dimension, &system.entries, &system.columns)?;
+    let solved = linear::solve_columns(
+        problem,
+        space,
+        method,
+        dimension,
+        &system.entries,
+        &system.columns,
+    )?;
     drop(system);
     let factored = runmat_time::Instant::now();
     let mut solution = response::recover(problem, space, frequency_hz, solved, &wave_ports)?;
