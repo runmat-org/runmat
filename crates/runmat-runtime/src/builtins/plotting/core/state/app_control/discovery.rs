@@ -238,6 +238,7 @@ fn direct_axes_children(
         let plot_index = match entry.state.as_ref() {
             PlotChildHandleState::Surface(surface) => surface.plot_index,
             PlotChildHandleState::Line(line) => line.plot_index,
+            PlotChildHandleState::Scatter(scatter) => scatter.plot_index,
             // A property snapshot can issue these metadata handles before
             // Children is read. They aren't chart entries in the scene.
             PlotChildHandleState::Decoration(decoration)
@@ -287,6 +288,7 @@ fn direct_axes_children(
             let kind = match plot {
                 PlotElement::Surface(_) => "surface",
                 PlotElement::Line(_) => "line",
+                PlotElement::Scatter(_) => "scatter",
                 _ => return Err(unsupported()),
             };
             let (selected, (actual, value)) = entries.next().ok_or_else(unsupported)?;

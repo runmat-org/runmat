@@ -8850,7 +8850,7 @@ __runmat_wasm_register_gpu_spec_GPU_SPEC();
 __runmat_wasm_register_fusion_spec_FUSION_SPEC();
     // @runmat-wasm-registration-v2	builtin	scatter	some	default	crate::builtins::plotting::scatter
     crate :: builtins :: plotting :: scatter ::
-__runmat_wasm_register_builtin_scatter_builtin();
+__runmat_wasm_register_builtin_scatter_builtin_registered();
     // @runmat-wasm-registration-v2	gpu_spec	GPU_SPEC	none		crate::builtins::plotting::scatter3
     crate :: builtins :: plotting :: scatter3 ::
 __runmat_wasm_register_gpu_spec_GPU_SPEC();

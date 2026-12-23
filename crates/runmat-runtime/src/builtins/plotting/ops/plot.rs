@@ -73,8 +73,14 @@ pub async fn plot_builtin_registered(
     if ids.is_empty() || crate::output_count::current_output_count() == Some(0) {
         return Ok(line_handles_value(ids));
     }
-    super::state::line_objects(&ids, runtime.as_ref(), true)?
-        .ok_or_else(|| plot_error_with_detail(&PLOT_ERROR_INTERNAL, "Expected line handles"))
+    super::state::chart_objects(
+        runmat_types::standard::GRAPHICS_LINE,
+        "plot",
+        &ids,
+        runtime.as_ref(),
+        true,
+    )?
+    .ok_or_else(|| plot_error_with_detail(&PLOT_ERROR_INTERNAL, "Expected line handles"))
 }
 
 /// Handles for the lines one plotting call created, as MATLAB returns them: a scalar for one

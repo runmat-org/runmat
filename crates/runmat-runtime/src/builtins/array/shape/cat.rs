@@ -220,13 +220,15 @@ async fn cat_builtin(
         return managed::layers(context.as_ref(), dim_zero, inputs.view());
     }
 
-    if inputs.iter().any(managed::is_build_task_value)
+    if inputs.iter().any(managed::is_family_value)
         && !inputs.iter().any(|value| matches!(value, Value::Cell(_)))
     {
         if like.explicit {
-            return Err(cat_err("cat: 'like' does not support Task arrays"));
+            return Err(cat_err(
+                "cat: 'like' does not support builtin object arrays",
+            ));
         }
-        return managed::build_tasks(context.as_ref(), dim_zero, inputs.view());
+        return managed::concatenate_family(context.as_ref(), dim_zero, inputs.view());
     }
 
     if inputs.iter().any(managed::is_testing_object)

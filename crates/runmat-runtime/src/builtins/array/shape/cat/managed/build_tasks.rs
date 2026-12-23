@@ -2,17 +2,19 @@
 //! tasks of several Task classes, as in `TaskGroup([Task(...) Task(...)])`),
 //! and `[fc1 fc2]` of `matlab.buildtool.io.FileCollection` values (File and
 //! Glob elements; a mixed array has class FileCollection).
+//! Graphics handles use the same family projection for mixed chart arrays.
 use super::*;
 use runmat_value::BuiltinObjectArrayFamily;
 
-const FAMILIES: [BuiltinObjectArrayFamily; 2] = [
+const FAMILIES: [BuiltinObjectArrayFamily; 3] = [
+    BuiltinObjectArrayFamily::GraphicsHandle,
     BuiltinObjectArrayFamily::BuildTask,
     BuiltinObjectArrayFamily::BuildFileCollection,
 ];
 
 fn member_of(family: BuiltinObjectArrayFamily, value: &Value) -> bool {
     match value {
-        Value::Object(_) => family.leaf(value).is_some(),
+        Value::Object(_) | Value::HandleObject(_) => family.leaf(value).is_some(),
         Value::ObjectArray(array) => {
             array.selected_provenance().is_empty()
                 && (family.leaf_class(array.class_name()).is_some()
@@ -28,19 +30,19 @@ fn family_of(value: &Value) -> Option<BuiltinObjectArrayFamily> {
         .find(|family| member_of(*family, value))
 }
 
-pub(in crate::builtins::array::shape::cat) fn is_build_task_value(value: &Value) -> bool {
+pub(in crate::builtins::array::shape::cat) fn is_family_value(value: &Value) -> bool {
     family_of(value).is_some()
 }
 
-fn task_values(value: &Value) -> &[Value] {
+fn family_values(value: &Value) -> &[Value] {
     match value {
         Value::ObjectArray(array) => array.data(),
-        Value::Object(_) => std::slice::from_ref(value),
+        Value::Object(_) | Value::HandleObject(_) => std::slice::from_ref(value),
         _ => &[], // admission allowed only neutral []
     }
 }
 
-pub(in crate::builtins::array::shape::cat) fn build_tasks(
+pub(in crate::builtins::array::shape::cat) fn concatenate_family(
     runtime: Option<&RuntimeContext>,
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
@@ -82,7 +84,7 @@ pub(in crate::builtins::array::shape::cat) fn build_tasks(
         empty_class.unwrap_or(family.root())
     } else {
         family
-            .common_class(values.iter().flat_map(task_values).map(Some))
+            .common_class(values.iter().flat_map(family_values).map(Some))
             .ok_or_else(class_error)?
     };
     concatenate_objects(

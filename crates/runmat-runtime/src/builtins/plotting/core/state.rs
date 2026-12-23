@@ -243,11 +243,11 @@ pub use graphics_receiver::{
 pub(crate) use graphics_receiver::{
     axes_receiver_for_alias, existing_plot_child_graphics_receiver,
 };
+pub(crate) use graphics_receiver::{chart_objects, graphics_receiver_class, retain_figure_object};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use graphics_receiver::{
     claim_native_window_placement, observe_presented_figure_size, record_native_window_position,
 };
-pub(crate) use graphics_receiver::{graphics_receiver_class, line_objects, retain_figure_object};
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 #[path = "state/axes_modes.rs"]
 mod axes_modes;

@@ -205,9 +205,13 @@ async fn search(
         )
         .await?;
     }
-    if let Some(lines) =
-        state::line_objects(&matches, crate::context::legacy::active().as_ref(), false)?
-    {
+    if let Some(lines) = state::chart_objects(
+        runmat_types::standard::GRAPHICS_LINE,
+        "findobj",
+        &matches,
+        crate::context::legacy::active().as_ref(),
+        false,
+    )? {
         return Ok(lines);
     }
     Ok(handle_array(matches))

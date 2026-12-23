@@ -323,6 +323,8 @@ fn compiled_portfolio_plot_frontier() {
         p = setDefaultConstraints(Portfolio('AssetMean', m, 'AssetCovar', C, 'InitPort', 0.25*ones(4,1)));
         [prsk, pret, h] = plotFrontier(p, 5);
         assert(numel(prsk) == 5 && numel(h) == 2);
+        assert(isa(h(1), 'matlab.graphics.chart.primitive.Line'));
+        assert(isa(h(2), 'matlab.graphics.chart.primitive.Scatter'));
         ax = gca;
         assert(strcmp(ax.Title.String, 'Efficient Frontier'));
         assert(strcmp(ax.XLabel.String, 'Standard Deviation of Portfolio Returns'));

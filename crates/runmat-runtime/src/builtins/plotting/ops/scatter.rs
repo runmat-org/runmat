@@ -104,6 +104,24 @@ fn map_scatter_internal(err: RuntimeError) -> RuntimeError {
     context = true,
     builtin_path = "crate::builtins::plotting::scatter"
 )]
+pub async fn scatter_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let id = scatter_builtin(runtime.clone(), args).await?;
+    if crate::output_count::current_output_count() == Some(0) {
+        return Ok(Value::Num(id));
+    }
+    super::state::chart_objects(
+        runmat_types::standard::GRAPHICS_SCATTER,
+        BUILTIN_NAME,
+        &[id],
+        runtime.as_ref(),
+        true,
+    )?
+    .ok_or_else(|| scatter_err("Expected a live scatter handle"))
+}
+
 pub async fn scatter_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,

@@ -109,23 +109,24 @@ pub fn graphics_receiver_valid(receiver: &GraphicsReceiverRef) -> bool {
     graphics_receiver_class(receiver).is_some()
 }
 
-/// Keep the same language identity for a line returned by plot and rediscovered
+/// Keep the same language identity for a chart returned by its constructor and rediscovered
 /// through a later search. Never hold the registry mutex during GC work.
-pub(crate) fn line_objects(
+pub(crate) fn chart_objects(
+    class: runmat_types::StaticClassIdentity,
+    builtin: &'static str,
     ids: &[f64],
     runtime: Option<&crate::context::RuntimeContext>,
     publish: bool,
 ) -> crate::BuiltinResult<Option<runmat_value::Value>> {
     use crate::execution::RootedValue;
     use runmat_value::{ObjectArray, Value};
-    let class = runmat_types::standard::GRAPHICS_LINE;
     if ids.is_empty() {
         return Ok(None);
     }
     let stale = || {
         crate::runtime_error::semantic_error(
             "graphics:ReceiverRetired",
-            "Line handle is no longer valid in this session",
+            "Chart handle is no longer valid in this session",
         )
     };
     let entries = {
@@ -157,14 +158,14 @@ pub(crate) fn line_objects(
             token.resolve_in_context(runtime).ok_or_else(stale)?
         } else {
             materialize_receiver_object(class, receiver.clone()).map_err(|e| {
-                crate::builtins::plotting::plotting_error_with_source("plot", e.to_string(), e)
+                crate::builtins::plotting::plotting_error_with_source(builtin, e.to_string(), e)
             })?
         };
         let root = RootedValue::in_optional_context(value, runtime)?;
         if token.is_none() {
             pending.push((
                 *id,
-                callbacks::retain_value_in_context(runtime, root.value().clone(), "plot")?,
+                callbacks::retain_value_in_context(runtime, root.value().clone(), builtin)?,
             ));
         }
         roots.push(root);
@@ -175,7 +176,7 @@ pub(crate) fn line_objects(
         let values = roots.iter().map(|r| r.value().clone()).collect();
         Value::ObjectArray(
             ObjectArray::new(class, values, vec![ids.len(), 1])
-                .map_err(|msg| crate::builtins::plotting::plotting_error("plot", msg))?,
+                .map_err(|msg| crate::builtins::plotting::plotting_error(builtin, msg))?,
         )
     };
     let mut guard = registry();
@@ -195,7 +196,7 @@ pub(crate) fn line_objects(
             .plot_children
             .entries
             .get_mut(&id)
-            .expect("validated live line")
+            .expect("validated live chart")
             .value = Some(token);
     }
     Ok(Some(result))

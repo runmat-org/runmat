@@ -21,7 +21,7 @@ mod strings;
 pub(super) mod sparse;
 mod testing_objects;
 pub(super) use authored_objects::{authored_object_class, authored_objects};
-pub(super) use build_tasks::{build_tasks, is_build_task_value};
+pub(super) use build_tasks::{concatenate_family, is_family_value};
 pub(super) use character::character;
 pub(super) use complex::complex;
 pub(super) use layers::{is_layer_value, layers};
