@@ -8,7 +8,7 @@ There is no implicit global Rayon pool: callers must install an admitted thread 
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on all CPU cores, GPUs and clusters. RunMat, CompileCAD and RunPhysics share this execution layer, along with one runtime, matrix and GPU math substrate, and sign-in.
+RunMat runs MATLAB-syntax code on all CPU cores, GPUs and clusters. RunMat and CompileCAD share this execution layer, along with one runtime, matrix and GPU math substrate, and sign-in.
 
 - Product page: https://runmat.com/runtime/parallel
 - Docs: https://runmat.com/docs/runtime/execution/parallel

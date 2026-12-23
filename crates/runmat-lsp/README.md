@@ -18,7 +18,7 @@ The presentation envelope is explicitly labeled `editor_prose` with `executable_
 
 ## Part of RunMat
 
-The same server backs code editing in RunMat Desktop and the browser, including CompileCAD design files and RunPhysics studies.
+The same server backs code editing in RunMat Desktop and the browser, including CompileCAD design files and studies.
 
 - Product: https://runmat.com
 - Docs: https://runmat.com/docs/runtime/lsp

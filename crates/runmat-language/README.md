@@ -23,9 +23,9 @@ print!("{}", formatted.source);
 
 ## Part of RunMat
 
-EML is the text format behind CompileCAD parts, assemblies, drawings and circuits, and RunPhysics simulation studies. All three products share one runtime, GPU math, parallel execution and sign-in.
+EML is the text format behind CompileCAD parts, assemblies, drawings, circuits and simulation studies. Both products share one runtime, GPU math, parallel execution and sign-in.
 
-- Product: https://runmat.com, with [CompileCAD](https://compilecad.com) for CAD and circuit design and [RunPhysics](https://runphysics.com) for simulation
+- Product: https://runmat.com, with [CompileCAD](https://compilecad.com) for CAD, circuit design and simulation
 - Docs: https://runmat.com/docs/eml
 - Repository: https://github.com/runmat-org/runmat
 

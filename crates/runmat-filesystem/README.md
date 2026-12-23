@@ -10,7 +10,7 @@ This crate is part of the RunMat runtime; most users want the `runmat` CLI or th
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs and GPUs, natively and in the browser. RunMat, CompileCAD and RunPhysics share one runtime, and file functions in all three read and write through this layer.
+RunMat runs MATLAB-syntax code on CPUs and GPUs, natively and in the browser. RunMat and CompileCAD share one runtime, and file functions in both read and write through this layer.
 
 - Product page: https://runmat.com
 - Docs: https://runmat.com/docs/runtime/fs

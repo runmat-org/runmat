@@ -4,7 +4,7 @@
 
 With the `occt-kernel` feature, `OcctKernel` implements the `runmat-geometry-kernel` contract, so `runmat-cad` regenerates parts on exact B-rep and writes STEP.
 
-This crate is part of RunMat's geometry layer, which CompileCAD and RunPhysics both use; most users want CompileCAD, RunPhysics or the `runmat` crate instead. Its API changes between releases and is not stable for outside use.
+This crate is part of RunMat's geometry layer, which CompileCAD uses; most users want CompileCAD or the `runmat` crate instead. Its API changes between releases and is not stable for outside use.
 
 ## Features and build
 
@@ -16,12 +16,12 @@ This crate is part of RunMat's geometry layer, which CompileCAD and RunPhysics b
 
 With `occt-native`, the build script compiles a bundled OCCT through `occt-sys`, which needs CMake. To link an installed OCCT instead, set `RUNMAT_OCCT_ROOT`, or set `RUNMAT_OCCT_INCLUDE_DIR` and `RUNMAT_OCCT_LIB_DIR` together. `RUNMAT_OCCT_LINK_MODE` is `static` (default) or `dylib`; `dylib` needs an installed OCCT.
 
-## Part of CompileCAD and RunPhysics
+## Part of CompileCAD
 
-CompileCAD regenerates parts and exports STEP through this crate's kernel, and RunPhysics imports the CAD geometry its studies mesh.
+CompileCAD regenerates parts and exports STEP through this crate's kernel, and imports the CAD geometry its studies mesh.
 
-- Products: https://compilecad.com and https://runphysics.com
-- Docs: https://compilecad.com/docs/mcad/import-export and https://runphysics.com/docs/simulation/geometry
+- Product: https://compilecad.com
+- Docs: https://compilecad.com/docs/mcad/import-export and https://compilecad.com/docs/simulation/geometry
 - Repository: https://github.com/runmat-org/runmat
 
 ## License

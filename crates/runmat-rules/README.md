@@ -35,7 +35,7 @@ The crate-level documentation has the complete example, including a small `ItemG
 
 ## Part of CompileCAD
 
-CompileCAD models parts, assemblies, drawings and circuit boards. It shares one runtime, one matrix and GPU math layer, and one sign-in with RunMat and RunPhysics.
+CompileCAD models parts, assemblies, drawings and circuit boards. It shares one runtime, one matrix and GPU math layer, and one sign-in with RunMat.
 
 - Product page: https://compilecad.com
 - Docs: https://compilecad.com/docs

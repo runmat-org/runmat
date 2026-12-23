@@ -23,7 +23,7 @@ The `schema` feature adds a JSON Schema for `index::FileState`.
 
 ## Part of CompileCAD
 
-CompileCAD models parts, assemblies, drawings and circuit boards as text files, and shares one runtime, math substrate and sign-in with RunMat and RunPhysics.
+CompileCAD models parts, assemblies, drawings and circuit boards as text files, and shares one runtime, math substrate and sign-in with RunMat.
 
 - Product: https://compilecad.com
 - Docs: https://compilecad.com/docs/mcad/files and the file format reference at https://runmat.com/docs/eml

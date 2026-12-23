@@ -211,7 +211,7 @@ an explicit supported version; null typed fields and old/future versions fail.
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs and GPUs. The same settings schema also holds the simulation (`fea`) artifact settings that RunPhysics studies use.
+RunMat runs MATLAB-syntax code on CPUs and GPUs. The same settings schema also holds the simulation (`fea`) artifact settings that CompileCAD studies use.
 
 - Product page: https://runmat.com
 - Docs: https://runmat.com/docs/runtime/getting-started/config

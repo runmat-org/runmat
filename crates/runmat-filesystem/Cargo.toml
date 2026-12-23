@@ -1,6 +1,6 @@
 [package]
 name = "runmat-filesystem"
-version = "0.7.7"
+version = "0.7.8"
 edition = "2021"
 description = "Swappable file layer for RunMat: native, in-memory, sandbox, browser and remote object-storage providers"
 license-file = "../../LICENSE.md"

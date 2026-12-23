@@ -12,13 +12,13 @@ This crate is part of RunMat's electrical CAD layer; most users want CompileCAD 
 | Physical design | `layout` (outline, stackup, rigid-flex, placement, tracks, vias, zones, keepouts, rooms), `zone`, `drc`, `connectivity`, `route`, `router`, `autoroute` (fanout and a grid maze router), `impedance` and `high_speed` (controlled impedance, matched lengths), `eco` (schematic and board sync) |
 | Interchange and outputs | `kicad` (KiCad 8, 9 and 10 board, footprint, schematic, symbol and rules files), `import` (projects from other PCB tools, with a report of what was carried and what was approximated), `fab` (Gerber X2 and job file, Excellon, ODB++, IPC-D-356A, BOM and pick-and-place per variant), `ipc2581` (IPC-2581 revision C), `netlists` (KiCad and EDIF 2.0.0) |
 | Views and review | `display`, `board3d`, `review` (design-review suites with typed fixes) |
-| Simulation hand-off | `fea`: the board as a layered source for RunPhysics studies, with named regions, a material per layer and a power map |
+| Simulation hand-off | `fea`: the board as a layered source for CompileCAD studies, with named regions, a material per layer and a power map |
 
 The `openapi` feature derives `utoipa` schemas for the part record that the server's part search returns.
 
 ## Part of CompileCAD
 
-CompileCAD draws schematics and lays out boards as text files, next to the mechanical parts and assemblies they fit into. It shares one runtime, math substrate and sign-in with RunMat and RunPhysics.
+CompileCAD draws schematics and lays out boards as text files, next to the mechanical parts and assemblies they fit into. It shares one runtime, math substrate and sign-in with RunMat.
 
 - Product: https://compilecad.com/#electrical
 - Docs: https://compilecad.com/docs/ecad/guides/draw-a-schematic, https://compilecad.com/docs/ecad/layout and https://compilecad.com/docs/ecad/fabrication

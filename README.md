@@ -32,7 +32,7 @@
 </tr>
 <tr>
 <td width="50%"><a href="https://compilecad.com/#electrical"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/daq-board-r4-app/daq-board-r4-app-light.webp"><img src="https://runmat.com/design-assets/daq-board-r4-app/daq-board-r4-app-dark.webp" alt="A data-acquisition circuit board laid out in CompileCAD"></picture></a><br><a href="https://compilecad.com/#electrical"><strong>ECAD</strong></a>: schematics, board layouts and circuit simulation.</td>
-<td width="50%"><a href="https://runphysics.com"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-light.webp"><img src="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-dark.webp" alt="A bracket's von Mises stress result in RunPhysics"></picture></a><br><a href="https://runphysics.com"><strong>Simulation</strong></a>: stress, heat, vibration and flow on your parts.</td>
+<td width="50%"><a href="https://compilecad.com"><picture><source media="(prefers-color-scheme: light)" srcset="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-light.webp"><img src="https://runmat.com/design-assets/bracket-sideload-app/bracket-sideload-app-dark.webp" alt="A bracket's von Mises stress result in CompileCAD"></picture></a><br><a href="https://compilecad.com"><strong>Simulation</strong></a>: stress, heat, vibration and flow on your parts.</td>
 </tr>
 </table>
 
@@ -135,11 +135,10 @@ Cloud projects open in RunMat Desktop, the browser and the CLI. Sign in with `ru
 
 ## CAD, PCB design and simulation
 
-Projects also hold engineering models as text files in [EML](https://runmat.com/docs/eml), and those files can call your MATLAB-syntax functions. The same runtime powers three products:
+Projects also hold engineering models as text files in [EML](https://runmat.com/docs/eml), and those files can call your MATLAB-syntax functions. The same runtime powers two products:
 
 - **[RunMat](https://runmat.com):** math and code: MATLAB-syntax scripts, functions, plots and tests (`.m`).
-- **[CompileCAD](https://compilecad.com):** parametric parts, assemblies and drawings (`.part`, `.assembly`, `.drawing`), and schematics, board layouts and circuit simulation (`.circuit`, `.circuit.layout`).
-- **[RunPhysics](https://runphysics.com):** stress, heat, vibration and flow studies on your parts (`.fea`).
+- **[CompileCAD](https://compilecad.com):** parametric parts, assemblies and drawings (`.part`, `.assembly`, `.drawing`), schematics, board layouts and circuit simulation (`.circuit`, `.circuit.layout`), and stress, heat, vibration and flow studies on your parts (`.fea`).
 
 A part is a short text file:
 

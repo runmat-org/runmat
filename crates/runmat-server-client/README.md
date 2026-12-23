@@ -6,7 +6,7 @@ This crate is part of RunMat's account and remote-execution layer; most users wa
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on your computer, in the browser and on clusters coordinated by RunMat Server. RunMat, CompileCAD and RunPhysics share one sign-in, runtime and execution substrate.
+RunMat runs MATLAB-syntax code on your computer, in the browser and on clusters coordinated by RunMat Server. RunMat and CompileCAD share one sign-in, runtime and execution substrate.
 
 - Product page: https://runmat.com
 - Remote execution docs: https://runmat.com/docs/runtime/execution/remote

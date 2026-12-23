@@ -2,6 +2,84 @@
 
 _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtime release binaries._
 
+## v0.7.8 - December 2026
+
+### Simulation
+
+#### Added
+
+* While a study solves, Desktop shows the residual against its target, how fast it is falling, an estimate of the time left and whether the solve is converging, stalled or diverging. Agents get the same figures over MCP.
+* A static structural study reports a load balance: the net force from each load beside the support reactions.
+
+#### Changed
+
+* A thermal study must declare the model's `thermal` block with its `reference_temperature`. `runmat check` now reports a missing block. In earlier versions the check passed and the run failed after meshing.
+* A static study fails if a nonzero load adds up to zero over the faces it acts on, or if nothing loads the model. The message names the load and its region.
+
+#### Fixed
+
+* A `load` block that sets `structural.pressure` now applies the pressure. In earlier versions the solver ignored it, so a study with no other load reported zero displacement and could pass its checks. Rerun any static study that sets pressure this way. The `pressure on <region> = <value>` form was not affected.
+* An iterative solve that stops making progress now ends early and switches to the direct solver, where it could previously run to its 100,000-iteration limit.
+* The first local run of a frequency study in a cloud project opens its results. It could previously report that the run was not found.
+* A study can import parts from other folders of a project that has no `runmat.toml`.
+* When a run stops, the message gives the reason, such as a time limit or a memory limit. It previously always said the user had cancelled it.
+
+### MCAD
+
+#### Added
+
+* Scripts that import a part or an assembly can read its surfaces, their areas and the position of each component.
+* A drawing view can show an exploded state defined in the assembly it imports, with balloons on the moved parts.
+* A sketch warns when a corner arc has its ends swapped.
+
+#### Fixed
+
+* Orbiting a model over its top or bottom no longer makes the view jump.
+* CAD previews for agents render while a study is solving. They previously timed out.
+* Mass properties at a density you supply count every part of an assembly. They previously came back as zero.
+
+### ECAD
+
+#### Changed
+
+* A pin declared more than once in a component is one pin with several pads.
+
+#### Fixed
+
+* Updating a board from its schematic accepts the row IDs shown in the preview, and the preview returns the command that applies them.
+
+### Agents
+
+#### Added
+
+* `design.audit` returns an assembly's parts, sizes, positions, mass and check results in one call.
+* An agent can return a project to its live workspace after viewing an earlier run.
+* Study results are marked out of date when a file they depend on changes.
+
+#### Changed
+
+* Edits you make in Desktop count as project revisions. An agent working from an older revision is told which files changed.
+
+#### Fixed
+
+* **Stop** always ends an agent's turn, and an interrupted reply offers **Retry**.
+* `run_file` stops at the time limit the agent sets and reports that it timed out.
+* Plans with unlimited MCP calls show as unlimited. They previously showed 0 calls left.
+
+### Desktop
+
+#### Fixed
+
+* Links to project files in a Markdown notebook open the file.
+* The editor resolves imports of `.part` and `.assembly` files in scripts and no longer underlines them as errors.
+* The notice to convert older design files no longer lists files that are already current.
+
+### Command Line
+
+#### Fixed
+
+* `runmat check --json` and `runmat run --json` print only JSON to standard output. Messages from the CAD kernel and the GPU go to standard error.
+
 ## v0.7.7 - December 2026
 
 ### Simulation

@@ -49,7 +49,7 @@ runmat fmt models/            # print design files in canonical form
 runmat run bracket.fea        # run a simulation study
 ```
 
-`runmat mesh` builds a solver mesh from STEP, IGES or B-rep geometry, and `runmat design export` writes a design file to an exchange format. See [CompileCAD](https://compilecad.com) for CAD and circuit design, and [RunPhysics](https://runphysics.com) for simulation.
+`runmat mesh` builds a solver mesh from STEP, IGES or B-rep geometry, and `runmat design export` writes a design file to an exchange format. See [CompileCAD](https://compilecad.com) for CAD, circuit design and simulation.
 
 ## Parallel work, clusters and cloud projects
 
@@ -61,7 +61,7 @@ The crate also exposes its command-line definition (`runmat::Cli`) and command i
 
 ## Part of RunMat
 
-This crate is the front door to [RunMat](https://runmat.com), the MATLAB-syntax runtime that RunMat Desktop, the browser sandbox, CompileCAD and RunPhysics share. All of them run on the same runtime, GPU math, parallel execution and sign-in.
+This crate is the front door to [RunMat](https://runmat.com), the MATLAB-syntax runtime that RunMat Desktop, the browser sandbox and CompileCAD share. All of them run on the same runtime, GPU math, parallel execution and sign-in.
 
 - Product: https://runmat.com
 - Docs: https://runmat.com/docs

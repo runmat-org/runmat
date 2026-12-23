@@ -1,14 +1,14 @@
 [package]
 name = "runmat-analysis-qualification"
-version = "0.7.7"
+version = "0.7.8"
 edition = "2021"
 # Repository-only crate: nothing publishable depends on it, so it stays off crates.io.
 publish = false
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
-description = "FEA requirement register from the RunPhysics capability ledger, with witness-tag scanning and evidence reports"
+description = "FEA requirement register from the CompileCAD capability ledger, with witness-tag scanning and evidence reports"
 readme = "README.md"
-homepage = "https://runphysics.com"
+homepage = "https://compilecad.com"
 repository = "https://github.com/runmat-org/runmat"
 documentation = "https://docs.rs/runmat-analysis-qualification"
 keywords = ["fea", "verification", "validation", "simulation", "runmat"]
