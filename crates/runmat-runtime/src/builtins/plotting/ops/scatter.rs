@@ -109,9 +109,7 @@ pub async fn scatter_builtin_registered(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     let id = scatter_builtin(runtime.clone(), args).await?;
-    if crate::output_count::current_output_count() == Some(0) {
-        return Ok(Value::Num(id));
-    }
+    // Axes.Children and findall need the same object even when the caller discards it.
     super::state::chart_objects(
         runmat_types::standard::GRAPHICS_SCATTER,
         BUILTIN_NAME,

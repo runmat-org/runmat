@@ -70,9 +70,10 @@ pub async fn plot_builtin_registered(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     let ids = plot_handles_with_runtime(runtime.as_ref(), args).await?;
-    if ids.is_empty() || crate::output_count::current_output_count() == Some(0) {
+    if ids.is_empty() {
         return Ok(line_handles_value(ids));
     }
+    // Axes.Children and findall need the same object even when the caller discards it.
     super::state::chart_objects(
         runmat_types::standard::GRAPHICS_LINE,
         "plot",
