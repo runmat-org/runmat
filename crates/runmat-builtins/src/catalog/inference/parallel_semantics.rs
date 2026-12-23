@@ -1,4 +1,4 @@
-use super::finish_fixed;
+use super::finish_positional;
 use crate::{BuiltinCatalogEntry, BuiltinInferenceRule, ParallelInferenceRule};
 use runmat_types::{
     codistributor_fact, CallInference, CallRequest, CodistributorClass, DynamicReason, ShapeFact,
@@ -79,10 +79,5 @@ pub(super) fn infer_parallel_data(
         | ParallelInferenceRule::CodistributedBuild
         | ParallelInferenceRule::Receive => ValueFact::unknown(DynamicReason::RuntimeValue),
     };
-    use ParallelInferenceRule::*;
-    match rule {
-        Barrier | Broadcast | Send | Receive | Probe | SendReceive | Gplus | Cat
-        | FunctionalReduce => super::finish_positional(entry, request, output),
-        _ => finish_fixed(entry, request, output, Vec::new()),
-    }
+    finish_positional(entry, request, output)
 }
