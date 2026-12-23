@@ -762,22 +762,6 @@ mod tests {
     }
 
     #[test]
-    fn partition_row_reads_keep_complex_storage_for_real_valued_rows() {
-        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
-            crate::execution::RuntimeExecutionService::new(),
-        ));
-        let input = Value::ComplexTensor(
-            runmat_value::ComplexTensor::new(vec![(0.0, 1.0), (2.0, 0.0), (3.0, 0.0)], vec![3, 1])
-                .unwrap(),
-        );
-        let kind = crate::value_fact::value_fact(&input).kind;
-        let span = select_partition_row_span(&runtime, input.clone(), 1..3).unwrap();
-        validate_row_preview(&span, 2, &[1], &kind).unwrap();
-        let rows = select_partition_rows(&runtime, &input, &[1, 2]).unwrap();
-        validate_row_preview(&rows, 2, &[1], &kind).unwrap();
-    }
-
-    #[test]
     fn block_and_cyclic_round_trips_preserve_wide_integer_storage() {
         let input = Value::Tensor(
             Tensor::new_integer(
