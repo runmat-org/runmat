@@ -27,7 +27,7 @@ use runmat_cad::sketch_solver::ConstraintSketchSolver;
 use runmat_cad::syntax::{parse_assembly_in, parse_part};
 use runmat_cad::units::Units;
 use runmat_cad::value::NoDynamicValues;
-use runmat_language::semantic::workspace_path::normalize;
+use runmat_language::semantic::workspace_path::{host_root_len, normalize};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,7 +93,7 @@ fn folder(path: &str) -> &str {
 /// the referencing file's folder; a project-relative path that only matches a file's tail
 /// (`library/clip.part` for `/p/library/clip.part`) takes that file.
 pub fn resolve_path(from: &str, reference: &str, files: &Files) -> String {
-    if reference.starts_with('/') {
+    if host_root_len(reference) > 0 {
         return normalize(reference);
     }
     let local = normalize(&format!("{}/{reference}", folder(from)));
@@ -1359,5 +1359,26 @@ mod tests {
             resolve_path("/p/sub/rig.assembly", "library/clip.part", &files),
             "/p/library/clip.part"
         );
+    }
+
+    #[test]
+    fn a_reference_with_a_windows_root_is_absolute() {
+        let files: Files = [("C:/p/library/clip.part".to_owned(), String::new())].into();
+        for (from, reference, resolved) in [
+            ("C:/p/rig.assembly", "./a.part", "C:/p/a.part"),
+            ("C:/p/rig.assembly", "C:/p/sub/a.part", "C:/p/sub/a.part"),
+            ("C:/p/rig.assembly", "D:/q/../a.part", "D:/a.part"),
+            (
+                "C:/p/sub/rig.assembly",
+                "library/clip.part",
+                "C:/p/library/clip.part",
+            ),
+        ] {
+            assert_eq!(
+                resolve_path(from, reference, &files),
+                resolved,
+                "{reference}"
+            );
+        }
     }
 }
