@@ -552,6 +552,8 @@ pub enum SequenceRootCreation {
     Ordinary(runmat_types::AssignmentCreationPolicy),
     OrdinaryCell,
     OrdinaryContainer(runmat_types::AssignmentChildCreation),
+    /// Direct field destinations on an unbound name have scalar cardinality.
+    ScalarStructure,
 }
 
 impl SequenceRootCreation {
@@ -570,6 +572,9 @@ impl MirSequenceTarget {
                 SequenceRootCreation::EmptyCell
             }
             None if matches!(self, Self::CellContents { .. }) => SequenceRootCreation::EmptyCell,
+            None if matches!(self, Self::Member { .. } | Self::DynamicMember { .. }) => {
+                SequenceRootCreation::ScalarStructure
+            }
             _ => SequenceRootCreation::Existing,
         }
     }

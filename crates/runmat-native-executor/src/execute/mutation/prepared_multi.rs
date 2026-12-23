@@ -251,11 +251,15 @@ impl PreparedMultiAssignment {
                         None => match self.roots.get(root) {
                             Some(reference) => state.arena.get(*reference)?.clone(),
                             None => {
-                                if *root_creation == runmat_mir::SequenceRootCreation::EmptyCell
-                                    && state.sequence_root_still_absent(root.0)?
+                                if matches!(
+                                    root_creation,
+                                    runmat_mir::SequenceRootCreation::EmptyCell
+                                        | runmat_mir::SequenceRootCreation::ScalarStructure
+                                ) && state.sequence_root_still_absent(root.0)?
                                 {
                                     match *absent_root {
                                         Some(reference) => state.arena.get(reference)?.clone(),
+                                        None if *root_creation == runmat_mir::SequenceRootCreation::ScalarStructure => runmat_value::Value::Struct(runmat_value::StructValue::new()),
                                         None => HostState::empty_cell_root(),
                                     }
                                 } else {

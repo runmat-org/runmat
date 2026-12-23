@@ -37,6 +37,7 @@ impl HostState {
         let absent = if matches!(
             creation,
             runmat_mir::SequenceRootCreation::EmptyCell
+                | runmat_mir::SequenceRootCreation::ScalarStructure
                 | runmat_mir::SequenceRootCreation::OrdinaryContainer(_)
         ) {
             self.sequence_binding_absent(slot, reference)?
@@ -46,6 +47,9 @@ impl HostState {
         if absent {
             let intent = match creation {
                 runmat_mir::SequenceRootCreation::OrdinaryContainer(intent) => intent,
+                runmat_mir::SequenceRootCreation::ScalarStructure => {
+                    runmat_types::AssignmentChildCreation::ScalarStructure
+                }
                 _ => runmat_types::AssignmentChildCreation::CellArray,
             };
             runmat_runtime::sequence::assignment_container_in_context(Some(&self.runtime), intent)?

@@ -172,7 +172,18 @@ pub(super) async fn commit(
                                 root_slot,
                                 Some(
                                     RootedValue::new(
-                                        if absent_now
+                                        if root_creation
+                                            == runmat_mir::SequenceRootCreation::ScalarStructure
+                                            && (absent_now
+                                                || authority
+                                                    .empty_global_for_field(vars, root_slot))
+                                        {
+                                            absent_root.unwrap_or_else(|| {
+                                                runmat_value::Value::Struct(
+                                                    runmat_value::StructValue::new(),
+                                                )
+                                            })
+                                        } else if absent_now
                                             && root_creation
                                                 == runmat_mir::SequenceRootCreation::EmptyCell
                                         {

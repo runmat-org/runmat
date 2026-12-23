@@ -83,6 +83,14 @@ fn mixed_fixed_and_member_destinations_preserve_source_order() {
 
 #[test]
 fn multiple_member_destinations_on_one_root_accumulate_left_to_right() {
+    execute_source(
+        "field = 'b'; [s.a, s.(field), other.x] = deal(2, 4, 8); assert(s.a == 2 && s.b == 4 && other.x == 8);",
+    ).unwrap();
+    execute_source(
+        "s = make_pair(); assert(s.a == 3 && s.b == 9);\nfunction s = make_pair()\n[s.a, s.b] = deal(3, 9);\nend",
+    ).unwrap();
+    execute_source("s = 4; [s.a, s.b] = deal(1, 2);")
+        .expect_err("assigned numeric root cannot become a structure");
     let values = execute_source(
         "s = struct('a', {1, 2}, 'b', {3, 4}); [s.a, s.b] = deal(10, 20, 30, 40); out = s;",
     )
@@ -136,7 +144,7 @@ fn absent_cell_root_is_created_only_at_successful_sequence_commit() {
         // A single deal input is replicated and succeeds. Three inputs for
         // two destinations are rejected before any destination is committed.
         "[replicated{1}, replicated{2}] = deal(9); assert(isequal(replicated, {9, 9}));\n\
-         try; [fresh{2}, other{2}] = deal(9, 8, 7); catch; end;\n\
+         try; [fresh{2}, other.x] = deal(9, 8, 7); catch; end;\n\
          assert(exist('fresh', 'var') == 0); assert(exist('other', 'var') == 0);\n\
          c = {1}; try; [c{1}, c{2}] = deal(9, 8, 7); catch; end; assert(c{1} == 1);",
     )
