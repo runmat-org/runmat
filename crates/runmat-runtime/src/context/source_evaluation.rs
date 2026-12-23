@@ -240,6 +240,7 @@ pub struct SessionSourceEvaluation {
     requested_outputs: usize,
     policy: SourceEvaluationPolicy,
     purpose: SessionSourcePurpose,
+    captures: Rc<[(String, crate::execution::RootedValue)]>,
 }
 
 impl SessionSourceEvaluation {
@@ -350,6 +351,26 @@ impl SessionSourceEvaluation {
         )
     }
 
+    pub(crate) fn prepare_saved_function(
+        runtime: &RuntimeContext,
+        source: String,
+        captures: Vec<(String, crate::execution::RootedValue)>,
+    ) -> Result<Self, RuntimeError> {
+        let mut request = Self::prepare_for_purpose(
+            runtime,
+            source.into(),
+            Arc::from("<MAT function>"),
+            1,
+            SessionSourcePurpose::AnonymousFunction,
+        )?;
+        request.captures = captures.into();
+        Ok(request)
+    }
+
+    pub fn anonymous_captures(&self) -> &[(String, crate::execution::RootedValue)] {
+        &self.captures
+    }
+
     /// Executor construction after allocating source identity in its catalog.
     pub fn capture(
         runtime: &RuntimeContext,
@@ -374,6 +395,7 @@ impl SessionSourceEvaluation {
                 dynamic_eval_enabled: runtime.dynamic_eval_enabled(),
             },
             purpose: SessionSourcePurpose::WorkspaceCallback,
+            captures: Rc::default(),
         }
     }
 

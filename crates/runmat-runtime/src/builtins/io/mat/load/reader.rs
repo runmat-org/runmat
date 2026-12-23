@@ -157,7 +157,7 @@ pub fn decode_workspace_from_mat_bytes(bytes: &[u8]) -> BuiltinResult<RootedMatE
 
 fn contains_mat_object(array: &MatArray) -> bool {
     if array.class == MatClass::Function {
-        return false;
+        return matches!(&array.data,MatData::Cell{elements} if super::super::function::decode(elements).is_none());
     }
     match &array.data {
         MatData::McosProject { .. } | MatData::Object { .. } | MatData::McosProperties { .. } => {
@@ -565,6 +565,33 @@ fn restore_mat_array<'a>(
                 .map_err(|error| error.into_runtime_error());
         }
         let MatArray { class, dims, data } = array;
+        if class == MatClass::Function {
+            let MatData::Cell { elements } = data else {
+                return Err(load_error("load: invalid function envelope"));
+            };
+            let (expression,bindings)=super::super::function::anonymous(&elements)
+                .ok_or_else(||load_error("load: expected a simple named function handle or a supported anonymous workspace"))?;
+            let runtime =
+                runtime.ok_or_else(|| load_error("load: anonymous functions require a session"))?;
+            let mut captures = Vec::with_capacity(bindings.len());
+            for (name, array) in bindings {
+                let value = RootedValue::in_optional_context(
+                    decoder::mat_array_to_value(array)?,
+                    Some(runtime),
+                )?;
+                captures.push((name, value));
+            }
+            let request = crate::context::SessionSourceEvaluation::prepare_saved_function(
+                runtime, expression, captures,
+            )?;
+            return request.evaluate(runtime.clone()).await?.try_map_owned(
+                |sequence| match sequence.as_slice() {
+                    [handle @ Value::Closure(_)] => Ok(handle.clone()),
+                    _ => Err(load_error("load: invalid anonymous function")),
+                },
+                |error| error.into_runtime_error(),
+            );
+        }
         // MCOS restoration builds values directly. Install the same method
         // family as the constructors, even in a fresh session where no
         // tabular constructor has run. Builtin records never select a project class.

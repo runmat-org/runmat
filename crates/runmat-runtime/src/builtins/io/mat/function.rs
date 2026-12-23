@@ -54,38 +54,38 @@ pub(super) fn encode(name: &str) -> Option<MatArray> {
     })
 }
 
+fn field<'a>(a: &'a MatArray, key: &str) -> Option<&'a MatArray> {
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = &a.data
+    else {
+        return None;
+    };
+    if a.dims != [1, 1] || field_names.len() != field_values.len() {
+        return None;
+    }
+    let mut matches = field_names
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.as_str() == key);
+    let (i, _) = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    field_values.get(i)
+}
+fn text(a: &MatArray, key: &str) -> Option<String> {
+    let v = field(a, key)?;
+    let MatData::Char { data } = &v.data else {
+        return None;
+    };
+    if v.dims != [1, data.len()] {
+        return None;
+    }
+    String::from_utf16(data).ok()
+}
 pub(super) fn decode(elements: &[MatArray]) -> Option<String> {
-    fn field<'a>(a: &'a MatArray, key: &str) -> Option<&'a MatArray> {
-        let MatData::Struct {
-            field_names,
-            field_values,
-        } = &a.data
-        else {
-            return None;
-        };
-        if a.dims != [1, 1] || field_names.len() != field_values.len() {
-            return None;
-        }
-        let mut matches = field_names
-            .iter()
-            .enumerate()
-            .filter(|(_, name)| name.as_str() == key);
-        let (i, _) = matches.next()?;
-        if matches.next().is_some() {
-            return None;
-        }
-        field_values.get(i)
-    }
-    fn text(a: &MatArray, key: &str) -> Option<String> {
-        let v = field(a, key)?;
-        let MatData::Char { data } = &v.data else {
-            return None;
-        };
-        if v.dims != [1, data.len()] {
-            return None;
-        }
-        String::from_utf16(data).ok()
-    }
     let [record] = elements else { return None };
     let handle = field(record, "function_handle")?;
     if text(record, "sentinel")? != "@" || text(handle, "type")? != "simple" {
@@ -93,4 +93,84 @@ pub(super) fn decode(elements: &[MatArray]) -> Option<String> {
     }
     let name = text(handle, "function")?;
     valid(&name).then_some(name)
+}
+
+/// Read only a single lexical frame. The leading zero object ID terminates
+/// the parent chain. A nonzero ID requires resolving another workspace.
+pub(super) fn anonymous(elements: &[MatArray]) -> Option<(String, Vec<(String, MatArray)>)> {
+    let [record] = elements else { return None };
+    let handle = field(record, "function_handle")?;
+    if text(record, "sentinel")? != "@" || text(handle, "type")? != "anonymous" {
+        return None;
+    }
+    let source = text(handle, "function")?;
+    let expression = source.strip_prefix("sf%0").unwrap_or(&source);
+    if !expression.starts_with("@(") {
+        return None;
+    }
+    let MatData::McosProperties {
+        name: "function_handle_workspace",
+        fields,
+    } = &field(handle, "workspace")?.data
+    else {
+        return None;
+    };
+    let [frame] = fields.as_slice() else {
+        return None;
+    };
+    let MatData::Cell { elements } = &frame.data else {
+        return None;
+    };
+    let [parent, bindings] = elements.as_slice() else {
+        return None;
+    };
+    let MatData::Numeric {
+        real: runmat_value::NumericStorage::U32(words),
+        imag: None,
+    } = &parent.data
+    else {
+        return None;
+    };
+    if frame.dims != [2, 1]
+        || parent.dims != [6, 1]
+        || words.as_slice() != [0xdd000000, 2, 1, 1, 0, 1]
+        || bindings.dims != [1, 1]
+    {
+        return None;
+    }
+    let MatData::Struct {
+        field_names,
+        field_values,
+    } = &bindings.data
+    else {
+        return None;
+    };
+    let mut seen = std::collections::HashSet::new();
+    if field_names.len() != field_values.len()
+        || field_names
+            .iter()
+            .any(|name| name.contains('.') || !valid(name) || !seen.insert(name))
+    {
+        return None;
+    }
+    // Reject objects and nested functions before invoking any restoration hooks.
+    fn plain(a: &MatArray) -> bool {
+        match &a.data {
+            MatData::Numeric { .. } | MatData::Logical { .. } | MatData::Char { .. } => true,
+            MatData::Cell { elements } => a.class == MatClass::Cell && elements.iter().all(plain),
+            MatData::Struct { field_values, .. } => field_values.iter().all(plain),
+            _ => false,
+        }
+    }
+    if !field_values.iter().all(plain) {
+        return None;
+    }
+    Some((
+        expression.to_owned(),
+        field_names
+            .iter()
+            .cloned()
+            .zip(field_values.iter().cloned())
+            .collect(),
+    ))
 }

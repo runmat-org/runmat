@@ -259,8 +259,8 @@ impl RuntimeSourceEvaluationAuthority for CapturedSourceEvaluationAuthority {
                     }
                     result
                 }
-                purpose @ (runmat_runtime::context::SessionSourcePurpose::NumericText(_)
-                | runmat_runtime::context::SessionSourcePurpose::AnonymousFunction) => {
+                runmat_runtime::context::SessionSourcePurpose::NumericText(_)
+                | runmat_runtime::context::SessionSourcePurpose::AnonymousFunction => {
                     runtime
                         .clone()
                         .scope(runmat_vm::evaluate_isolated_expression_in_context(
@@ -268,7 +268,7 @@ impl RuntimeSourceEvaluationAuthority for CapturedSourceEvaluationAuthority {
                             source,
                             source_label,
                             source_ref,
-                            purpose,
+                            &request,
                             &registry,
                             selected,
                         ))

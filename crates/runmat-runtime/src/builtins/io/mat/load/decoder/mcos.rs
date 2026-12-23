@@ -109,6 +109,7 @@ pub(super) fn reference(cursor: Cursor<&[u8]>, e: Endian) -> BuiltinResult<Parse
     let class_bytes = fields.field(MI_INT8)?;
     let kind = match class_bytes {
         b"string" => "string",
+        b"function_handle_workspace" => "function_handle_workspace",
         b"table" => "table",
         b"dictionary" => "dictionary",
         b"timetable" => "timetable",
@@ -240,17 +241,26 @@ impl<'a> Directory<'a> {
         require(wrapper.opaque(b"FileWrapper__")?.is_empty())?;
         let mut cells = wrapper.matrix(1)?;
         let [rows, cols] = cells.dims()?;
-        require(cols == 1 && rows >= 6 && rows <= cells.bytes.len() / 8)?;
+        require(cols == 1 && rows >= 4 && rows <= cells.bytes.len() / 8)?;
         let metadata = cells.vector(9, MI_UINT8, 1)?;
+        require(metadata.len() >= 40)?;
+        let overhead = match e.read_u32(&metadata[..4]) {
+            2 => 3,
+            4 => 5,
+            _ => return Err(invalid()),
+        };
+        require(rows > overhead)?;
         require(cells.field(MI_MATRIX)?.is_empty())?;
         let mut payloads = Vec::new();
-        for _ in 0..rows - 5 {
+        for _ in 0..rows - overhead {
             let framed = cells.bytes;
             cells.field(MI_MATRIX)?;
             payloads.push(&framed[..framed.len() - cells.bytes.len()]);
         }
-        cells.field(MI_MATRIX)?;
-        cells.field(MI_MATRIX)?;
+        if overhead == 5 {
+            cells.field(MI_MATRIX)?;
+            cells.field(MI_MATRIX)?;
+        }
         let defaults = cells.field(MI_MATRIX)?;
         // A writer may terminate the stream with a second unnamed
         // subsystem whose only field is an empty MCOS matrix.
@@ -325,8 +335,12 @@ fn properties(
 
 fn directory_class(m: &[u8], e: Endian, class: u32) -> BuiltinResult<([usize; 8], &str, &str)> {
     let word = |pos: usize| e.read_u32(&m[pos..pos + 4]) as usize;
-    require(m.len() >= 40 && word(0) == 4)?;
-    let o: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
+    require(m.len() >= 40 && matches!(word(0), 2 | 4))?;
+    let mut o: [usize; 8] = std::array::from_fn(|i| word(8 + 4 * i));
+    if word(0) == 2 {
+        require(o[5] == m.len() && o[6..] == [0, 0])?;
+        o[6..].fill(m.len());
+    }
     require(o[0] >= 40 && o.is_sorted() && o[7] <= m.len())?;
     // Some v4 directories end with a one-entry extension index pointing
     // to an empty eight-byte record. Reject unknown records or offsets.
@@ -388,7 +402,7 @@ fn property_entries<'a>(
     if !nested {
         require(word(obj + 20) == id)?;
     }
-    let (section, index) = if matches!(name, "string" | "timetable") {
+    let (section, index) = if matches!(name, "string" | "timetable" | "function_handle_workspace") {
         require(word(obj + 16) == 0)?;
         (1, word(obj + 12))
     } else {
@@ -702,7 +716,11 @@ impl Directory<'_> {
         object: u32,
         class: u32,
     ) -> BuiltinResult<Vec<MatArray>> {
-        let schema = crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?;
+        let schema: &[&str] = if name == "function_handle_workspace" {
+            &["any"]
+        } else {
+            crate::builtins::io::mat::strings::schema(name).ok_or_else(invalid)?
+        };
         let indices = properties(self.metadata, self.e, object, class, name, schema, true)?;
         let mut fields = Vec::with_capacity(schema.len());
         if name == "table" && indices.len() == 6 {

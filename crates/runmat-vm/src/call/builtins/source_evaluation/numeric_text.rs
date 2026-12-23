@@ -111,7 +111,7 @@ pub async fn evaluate_isolated_expression_in_context(
     source: String,
     source_label: String,
     source_ref: runmat_runtime::source_context::RuntimeSourceRef,
-    purpose: runmat_runtime::context::SessionSourcePurpose,
+    request: &runmat_runtime::context::SessionSourceEvaluation,
     function_registry: &FunctionRegistry,
     selected: DynamicSessionEvalAdmission,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
@@ -123,7 +123,7 @@ pub async fn evaluate_isolated_expression_in_context(
         .build());
     }
     use runmat_runtime::context::SessionSourcePurpose;
-    let (builtin, method, ast) = match purpose {
+    let (builtin, method, ast) = match request.purpose() {
         SessionSourcePurpose::AnonymousFunction => {
             let ast = parse_dynamic_eval("str2func", &source)?;
             if !matches!(
@@ -153,8 +153,16 @@ pub async fn evaluate_isolated_expression_in_context(
             return Err(runmat_runtime::build_runtime_error("expected isolated expression").build())
         }
     };
-    let names = HashMap::new();
-    let assigned = HashSet::new();
+    // Only the MAT decoder can populate this detached lexical environment.
+    // The request keeps captures rooted until closure construction finishes.
+    let mut names = HashMap::new();
+    let mut assigned = HashSet::new();
+    let mut values = Vec::new();
+    for (name, root) in request.anonymous_captures() {
+        names.insert(name.clone(), values.len());
+        assigned.insert(name.clone());
+        values.push(root.value().clone());
+    }
     let requires_product = |canonical: &crate::bytecode::Bytecode, inherited: &FunctionRegistry| {
         selected
             .port
@@ -165,7 +173,7 @@ pub async fn evaluate_isolated_expression_in_context(
         builtin,
         ast: &ast,
         workspace_bindings: &names,
-        workspace_value_count: 0,
+        workspace_value_count: values.len(),
         lowering_bindings: &names,
         function_registry,
         source_ref: Some(source_ref),
@@ -299,7 +307,7 @@ pub async fn evaluate_isolated_expression_in_context(
         );
     let execution = interpret_workspace(
         &bytecode,
-        crate::InterpreterVars::from_owned(Vec::new()),
+        crate::InterpreterVars::from_owned(values),
         Some(&source_label),
         runtime.with_invocation_arity(runmat_runtime::context::RuntimeInvocationArity::Script),
         Some(admission),
