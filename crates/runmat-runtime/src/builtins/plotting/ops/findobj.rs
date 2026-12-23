@@ -111,7 +111,11 @@ async fn search(
     if let Some(root) = args.first() {
         match root {
             Value::HandleObject(_) => {
-                return find_app_subtree(root, args.view().range(1..).expect("root tail"));
+                return find_app_subtree(
+                    root,
+                    include_hidden,
+                    args.view().range(1..).expect("root tail"),
+                );
             }
             Value::ObjectArray(_) => {
                 return Err(invalid_argument(
@@ -177,6 +181,7 @@ async fn search(
                         &selected,
                         root.value(),
                         state::app_control::SubtreeTraversal {
+                            include_hidden,
                             max_depth: request.max_depth,
                             controls_only: request.expr.is_exact_app_control_type()?,
                             menus_only: false,
@@ -263,6 +268,7 @@ fn parse_search_tail(
 
 fn find_app_subtree(
     root: &Value,
+    include_hidden: bool,
     controls: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<Value> {
     let result = (|| {
@@ -297,6 +303,7 @@ fn find_app_subtree(
             &selection,
             root,
             state::app_control::SubtreeTraversal {
+                include_hidden,
                 max_depth,
                 controls_only: expr.is_exact_app_control_type()?,
                 menus_only,

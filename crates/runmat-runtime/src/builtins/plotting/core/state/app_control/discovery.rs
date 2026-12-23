@@ -192,6 +192,7 @@ fn direct_axes_children(
     index: usize,
     work: &CoordinateWork<'_>,
     runtime: Option<&RuntimeContext>,
+    include_hidden: bool,
     name: &'static str,
 ) -> BuiltinResult<Vec<(&'static str, callbacks::GraphicsValueToken)>> {
     let metadata = state
@@ -265,9 +266,15 @@ fn direct_axes_children(
     // one-to-one projection: a replay-only chart or duplicate registry entry
     // cannot be silently omitted or substituted.
     charts.sort_unstable_by_key(|&(plot_index, _)| plot_index);
-    let mut entries = charts
-        .iter()
-        .map(|(plot_index, (kind, _))| (*plot_index, *kind));
+    let mut entries = charts.into_iter();
+    let mut visible = Vec::new();
+    let discovery = runtime.map_or(
+        HandleDiscovery {
+            show_hidden: guard.root_show_hidden_handles,
+            in_callback: false,
+        },
+        |r| HandleDiscovery::for_read(guard, state, r),
+    );
     for (plot_index, plot) in state.figure.plots().enumerate() {
         work.check()?;
         if plot_axes.get(plot_index) == Some(&index) {
@@ -276,15 +283,29 @@ fn direct_axes_children(
                 PlotElement::Line(_) => "line",
                 _ => return Err(unsupported()),
             };
-            if entries.next() != Some((plot_index, kind)) {
+            let (selected, (actual, value)) = entries.next().ok_or_else(unsupported)?;
+            if selected != plot_index || actual != kind {
                 return Err(unsupported());
             }
+            // Check the dense scene even for hidden children before filtering.
+            if let PlotElement::Line(line) = plot {
+                if !include_hidden
+                    && !discovery.show_hidden
+                    && (line.handle_visibility.eq_ignore_ascii_case("off")
+                        || (line.handle_visibility.eq_ignore_ascii_case("callback")
+                            && !discovery.in_callback))
+                {
+                    continue;
+                }
+            }
+            visible.push((kind, value));
         }
     }
     if entries.next().is_some() {
         return Err(unsupported());
     }
-    Ok(charts.into_iter().rev().map(|(_, chart)| chart).collect())
+    visible.reverse();
+    Ok(visible)
 }
 
 enum DiscoveryHandle<'a> {
@@ -485,6 +506,7 @@ pub(crate) fn read_axes_children(
             index,
             &work,
             runtime,
+            false,
             name,
         )?
         .into_iter()
@@ -545,6 +567,7 @@ pub(super) fn read_children(
 }
 
 pub(crate) struct SubtreeTraversal {
+    pub(crate) include_hidden: bool,
     pub(crate) max_depth: Option<usize>,
     // An exact app-control Type predicate rules out the axes layer and tables.
     pub(crate) controls_only: bool,
@@ -661,6 +684,7 @@ pub(crate) fn find_subtree(
 ) -> BuiltinResult<Value> {
     const LIMIT: usize = runmat_plot::plots::app_control::MAX_APP_GRID_CHILDREN;
     let SubtreeTraversal {
+        include_hidden,
         max_depth,
         controls_only,
         menus_only,
@@ -737,6 +761,7 @@ pub(crate) fn find_subtree(
                     index,
                     work,
                     Some(runtime),
+                    include_hidden,
                     name,
                 )?;
                 candidates.extend(
@@ -787,6 +812,7 @@ pub(crate) fn find_subtree(
                                 index,
                                 work,
                                 Some(runtime),
+                                include_hidden,
                                 name,
                             )?;
                             candidates.extend(charts.into_iter().map(|(kind, value)| {
@@ -850,6 +876,7 @@ pub(crate) fn find_subtree(
                     index,
                     work,
                     Some(runtime),
+                    include_hidden,
                     name,
                 )?;
                 candidates.extend(
