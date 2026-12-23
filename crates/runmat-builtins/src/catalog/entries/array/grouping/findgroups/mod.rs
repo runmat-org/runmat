@@ -25,7 +25,16 @@ const ID: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Sorted group identifiers, one output per input, or one identifier table.",
 };
-const INPUTS: [BuiltinParamDescriptor; 1] = [A];
+const INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        arity: BuiltinParamArity::Required,
+        ..A
+    },
+    BuiltinParamDescriptor {
+        name: "additional",
+        ..A
+    },
+];
 const OUTPUTS: [BuiltinParamDescriptor; 2] = [G, ID];
 const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "[G,ID1,...,IDN] = findgroups(A1,...,AN)",

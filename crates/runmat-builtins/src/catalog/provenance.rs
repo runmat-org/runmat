@@ -8,6 +8,10 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct BuiltinImplementationProvenance {
     pub name: &'static str,
+    /// Minimum number of arguments consumed by the generated wrapper,
+    /// and whether the wrapper accepts additional arguments.
+    #[serde(skip)]
+    pub wrapper_inputs: crate::DeclaredArity,
     pub binding_variant: Option<&'static str>,
     pub source_file: &'static str,
     pub module_path: &'static str,
@@ -105,6 +109,10 @@ mod tests {
 
     static PROVENANCE: BuiltinImplementationProvenance = BuiltinImplementationProvenance {
         name: "IndexWitness",
+        wrapper_inputs: crate::DeclaredArity {
+            fixed: 0,
+            variadic: false,
+        },
         binding_variant: Some("default"),
         source_file: "test",
         module_path: "test",

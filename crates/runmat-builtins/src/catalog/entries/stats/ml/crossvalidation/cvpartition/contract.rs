@@ -155,7 +155,7 @@ const PARAM_KIND: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const PARAM_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "value",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Optional,
+    arity: BuiltinParamArity::Required,
     default: None,
     description: "Partition parameter such as fold count, holdout fraction, holdout count, or custom test sets.",
 };

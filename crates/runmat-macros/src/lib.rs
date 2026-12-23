@@ -773,9 +773,11 @@ pub fn runtime_builtin(args: TokenStream, input: TokenStream) -> TokenStream {
     } else {
         quote! { None }
     };
+    let fixed_inputs = param_len - usize::from(is_last_variadic);
     let provenance_expr = quote! {
         runmat_builtins::BuiltinImplementationProvenance {
             name: #name_str,
+            wrapper_inputs: runmat_builtins::DeclaredArity { fixed: #fixed_inputs, variadic: #is_last_variadic },
             binding_variant: #provenance_variant,
             source_file: file!(),
             module_path: module_path!(),

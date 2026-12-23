@@ -24,13 +24,21 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Host table whose variables preserve the corresponding input classes.",
 }];
-const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const FIRST: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "A",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
+    arity: BuiltinParamArity::Required,
     default: None,
     description: "One or more arrays, each linearized in column-major order.",
-}];
+};
+const INPUTS: [BuiltinParamDescriptor; 2] = [
+    FIRST,
+    BuiltinParamDescriptor {
+        name: "additional",
+        arity: BuiltinParamArity::Variadic,
+        ..FIRST
+    },
+];
 const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "T = combinations(A1, A2, ..., An)",
     inputs: &INPUTS,

@@ -183,6 +183,41 @@ fn build_feature_inventory_covers_the_runtime_manifest() {
 
 #[test]
 fn catalog_provenance_covers_every_canonical_binding_identity() {
+    use runmat_builtins::{BuiltinImplementationAuthority, BuiltinParamArity};
+    let entries = runmat_builtins::builtin_catalog_entries()
+        .iter()
+        .map(|entry| (entry.identity.name, *entry))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let mut incompatible = Vec::new();
+    for implementation in runmat_builtins::builtin_implementation_provenance() {
+        if implementation.authority != BuiltinImplementationAuthority::CanonicalBinding {
+            continue;
+        }
+        let Some(entry) = entries.get(implementation.name) else {
+            continue;
+        };
+        let wrapper = implementation.wrapper_inputs;
+        for form in entry.descriptor.signatures {
+            // The job wrapper takes only the job. UniformOutput belongs to
+            // the VM's FetchOutputs instruction for arrays of futures.
+            if implementation.name == "fetchOutputs" && form.inputs.len() == 3 {
+                continue;
+            }
+            let minimum = form
+                .inputs
+                .iter()
+                .filter(|p| p.arity == BuiltinParamArity::Required)
+                .count();
+            if minimum < wrapper.fixed || (!wrapper.variadic && form.inputs.len() != wrapper.fixed)
+            {
+                incompatible.push((implementation.name, form.label, wrapper));
+            }
+        }
+    }
+    assert!(
+        incompatible.is_empty(),
+        "catalog forms outside wrapper bounds: {incompatible:#?}"
+    );
     let inventory = migration_inventory();
     let expected = runmat_builtins::builtin_catalog_entries()
         .iter()

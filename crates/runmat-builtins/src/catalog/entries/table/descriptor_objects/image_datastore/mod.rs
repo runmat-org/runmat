@@ -77,7 +77,24 @@ const REST: BuiltinParamDescriptor = parameter(
     BuiltinParamArity::Variadic,
     "Further positional and name-value arguments.",
 );
-const ARGS: &[BuiltinParamDescriptor] = &[DS, REST];
+const fn required(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    parameter(
+        name,
+        BuiltinParamType::Any,
+        BuiltinParamArity::Required,
+        description,
+    )
+}
+const ONE: &[BuiltinParamDescriptor] = &[required("out", "Result.")];
+const TWO: &[BuiltinParamDescriptor] = &[
+    required("data", "Data read."),
+    parameter(
+        "info",
+        BuiltinParamType::Any,
+        BuiltinParamArity::Optional,
+        "Information about the data.",
+    ),
+];
 
 const READS: &[EffectKind] = &[
     EffectKind::EnvironmentRead,
@@ -146,14 +163,14 @@ const fn entry(
 }
 
 macro_rules! datastore_entry {
-    ($constant:ident, $name:literal, $syntax:literal, $mode:ident, $policy:ident, $documentation:expr, $infer:ident, $effects:expr) => {
+    ($constant:ident, $name:literal, $syntax:literal, $inputs:expr, $outputs:expr, $mode:ident, $policy:ident, $documentation:expr, $infer:ident, $effects:expr) => {
         pub const $constant: BuiltinCatalogEntry = entry(
             $name,
             &BuiltinDescriptor {
                 signatures: &[BuiltinSignatureDescriptor {
                     label: $syntax,
-                    inputs: ARGS,
-                    outputs: &[ANY_OUT],
+                    inputs: $inputs,
+                    outputs: $outputs,
                 }],
                 output_mode: BuiltinOutputMode::$mode,
                 completion_policy: BuiltinCompletionPolicy::$policy,
@@ -181,24 +198,29 @@ fn handle_fact(class: StaticClassIdentity) -> ValueFact {
 }
 
 fn infer_image(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
-        entry,
-        request,
-        handle_fact(IMAGE_DATASTORE_CLASS),
-        Vec::new(),
-    )
+    crate::catalog::inference::finish_positional(entry, request, handle_fact(IMAGE_DATASTORE_CLASS))
 }
 
 fn infer_augmented(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         handle_fact(AUGMENTED_IMAGE_DATASTORE_CLASS),
-        Vec::new(),
     )
 }
 
 fn infer_dynamic(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    if entry.descriptor.output_limit(None).is_some()
+        || !entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
+    {
+        return crate::catalog::inference::finish_positional(
+            entry,
+            request,
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+        );
+    }
     let count = request.outputs.requested.known_count().unwrap_or(1);
     crate::catalog::inference::finish_fixed_outputs(
         entry,
@@ -212,6 +234,8 @@ datastore_entry!(
     IMAGE_DATASTORE_ENTRY,
     "imageDatastore",
     "imds = imageDatastore(location, Name, Value)",
+    &[required("location", "Image location."), REST],
+    ONE,
     Fixed,
     Public,
     documentation::IMAGE_DATASTORE,
@@ -222,6 +246,12 @@ datastore_entry!(
     AUGMENTED_IMAGE_DATASTORE_ENTRY,
     "augmentedImageDatastore",
     "auimds = augmentedImageDatastore(outputSize, imds_or_X, Y, Name, Value)",
+    &[
+        required("outputSize", "Target size."),
+        required("imds_or_X", "Source datastore or images."),
+        REST
+    ],
+    ONE,
     Fixed,
     Public,
     documentation::AUGMENTED_IMAGE_DATASTORE,
@@ -232,6 +262,8 @@ datastore_entry!(
     COMBINE_ENTRY,
     "combine",
     "dsnew = combine(ds1, ..., dsN, ReadOrder=order)",
+    &[DS, REST],
+    ONE,
     Fixed,
     Public,
     documentation::COMBINE,
@@ -242,6 +274,8 @@ datastore_entry!(
     TRANSFORM_ENTRY,
     "transform",
     "dsnew = transform(ds, @fcn, IncludeInfo=tf)",
+    &[DS, required("fcn", "Transform function."), REST],
+    ONE,
     Fixed,
     Public,
     documentation::TRANSFORM,
@@ -252,6 +286,8 @@ datastore_entry!(
     SPLIT_EACH_LABEL_ENTRY,
     "splitEachLabel",
     "[imds1, ..., imdsM] = splitEachLabel(imds, p1, ..., pN, 'randomized', Name, Value)",
+    &[DS, required("p1", "First split size."), REST],
+    &[ANY_OUT],
     ByRequestedOutputCount,
     Public,
     documentation::SPLIT_EACH_LABEL,
@@ -262,6 +298,8 @@ datastore_entry!(
     READ_DATASTORE_IMAGE_ENTRY,
     "readDatastoreImage",
     "img = readDatastoreImage(filename)",
+    &[required("filename", "Image file.")],
+    ONE,
     Fixed,
     Public,
     documentation::READ_DATASTORE_IMAGE,
@@ -270,11 +308,13 @@ datastore_entry!(
 );
 
 macro_rules! method_entry {
-    ($constant:ident, $name:literal, $syntax:literal, $mode:ident, $effects:expr) => {
+    ($constant:ident, $name:literal, $syntax:literal, $inputs:expr, $outputs:expr, $mode:ident, $effects:expr) => {
         datastore_entry!(
             $constant,
             $name,
             $syntax,
+            $inputs,
+            $outputs,
             $mode,
             MethodOnly,
             documentation::METHOD,
@@ -288,6 +328,8 @@ method_entry!(
     READ_ENTRY,
     "datastore.read",
     "[data, info] = read(ds)",
+    &[DS],
+    TWO,
     ByRequestedOutputCount,
     READS
 );
@@ -295,6 +337,8 @@ method_entry!(
     READALL_ENTRY,
     "datastore.readall",
     "data = readall(ds)",
+    &[DS, REST],
+    ONE,
     Fixed,
     READS
 );
@@ -302,14 +346,26 @@ method_entry!(
     HASDATA_ENTRY,
     "datastore.hasdata",
     "tf = hasdata(ds)",
+    &[DS],
+    ONE,
     Fixed,
     READS
 );
-method_entry!(RESET_ENTRY, "datastore.reset", "reset(ds)", Fixed, READS);
+method_entry!(
+    RESET_ENTRY,
+    "datastore.reset",
+    "reset(ds)",
+    &[DS],
+    &[],
+    Fixed,
+    READS
+);
 method_entry!(
     PREVIEW_ENTRY,
     "datastore.preview",
     "data = preview(ds)",
+    &[DS],
+    ONE,
     Fixed,
     READS
 );
@@ -317,6 +373,8 @@ method_entry!(
     READIMAGE_ENTRY,
     "datastore.readimage",
     "[img, info] = readimage(imds, i)",
+    &[DS, required("i", "Image index.")],
+    TWO,
     ByRequestedOutputCount,
     READS
 );
@@ -324,6 +382,8 @@ method_entry!(
     SHUFFLE_ENTRY,
     "datastore.shuffle",
     "dsnew = shuffle(ds)",
+    &[DS],
+    ONE,
     Fixed,
     RANDOM_READS
 );
@@ -331,6 +391,12 @@ method_entry!(
     PARTITION_ENTRY,
     "datastore.partition",
     "subds = partition(ds, n, index)",
+    &[
+        DS,
+        required("n", "Partition count."),
+        required("index", "Partition index.")
+    ],
+    ONE,
     Fixed,
     READS
 );
@@ -338,6 +404,8 @@ method_entry!(
     NUMPARTITIONS_ENTRY,
     "datastore.numpartitions",
     "n = numpartitions(ds)",
+    &[DS, REST],
+    ONE,
     Fixed,
     READS
 );
@@ -345,6 +413,8 @@ method_entry!(
     SUBSET_ENTRY,
     "datastore.subset",
     "subds = subset(ds, indices)",
+    &[DS, required("indices", "Selected observations.")],
+    ONE,
     Fixed,
     READS
 );
@@ -352,6 +422,8 @@ method_entry!(
     COUNT_EACH_LABEL_ENTRY,
     "datastore.countEachLabel",
     "tbl = countEachLabel(imds)",
+    &[DS],
+    ONE,
     Fixed,
     READS
 );

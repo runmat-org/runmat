@@ -3,7 +3,7 @@
 //! selector can take, and the TestSuite methods that apply a selector
 //! (`selectIf`, `TestSuite.fromFolder`, `fromFile`, `fromClass`).
 
-use crate::catalog::inference::finish_fixed;
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{
     CallInference, CallRequest, EffectKind, ExecutionStackRequirement, ObjectFact, ShapeFact,
@@ -59,13 +59,31 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
     notes: &[],
 };
 
+const FAILURE_INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "testCase",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Test case receiving the qualification.",
+    },
+    BuiltinParamDescriptor {
+        name: "diagnostic",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Diagnostic for this failure.",
+    },
+];
 macro_rules! selector_entry {
-    ($entry:ident, $descriptor:ident, $name:literal, $label:literal, $summary:literal, $description:literal, $link:literal, $class:expr, $purity:expr) => {
+(@args $default:expr) => { $default };
+(@args $default:expr, $override:expr) => { $override };
+    ($entry:ident, $descriptor:ident, $name:literal, $label:literal, $summary:literal, $description:literal, $link:literal, $class:expr, $purity:expr $(, $inputs:expr, $outputs:expr)?) => {
         pub const $descriptor: BuiltinDescriptor = BuiltinDescriptor {
             signatures: &[BuiltinSignatureDescriptor {
                 label: $label,
-                inputs: ANY_INPUTS,
-                outputs: OBJECT_OUTPUT,
+                inputs: selector_entry!(@args ANY_INPUTS $(, $inputs)?),
+                outputs: selector_entry!(@args OBJECT_OUTPUT $(, $outputs)?),
             }],
             output_mode: BuiltinOutputMode::Fixed,
             completion_policy: BuiltinCompletionPolicy::Public,
@@ -144,7 +162,7 @@ fn infer_object(
         ),
         None => ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
     };
-    finish_fixed(entry, request, output, Vec::new())
+    finish_positional(entry, request, output)
 }
 
 const PURE: BuiltinPurity = BuiltinPurity::Pure;
@@ -275,10 +293,10 @@ selector_entry!(VERIFY_FAIL_CATALOG_ENTRY, VERIFY_FAIL_DESCRIPTOR, "matlab.unitt
     "Produce an unconditional verification failure.",
     "`verifyFail(testCase)` and `verifyFail(testCase, diagnostic)` record a verification failure with the diagnostic text; the test continues to run.",
     "https://www.mathworks.com/help/matlab/ref/matlab.unittest.qualifications.verifiable.verifyfail.html",
-    None, IMPURE);
+    None, IMPURE, FAILURE_INPUTS, &[]);
 selector_entry!(ASSUME_FAIL_CATALOG_ENTRY, ASSUME_FAIL_DESCRIPTOR, "matlab.unittest.TestCase.assumeFail",
     "assumeFail(testCase, diagnostic)",
     "Filter the current test.",
     "Use `assumeFail(testCase)` to stop the current test when a prerequisite is missing. An optional diagnostic explains why the test was filtered.",
     "https://www.mathworks.com/help/matlab/ref/matlab.unittest.qualifications.assumable.assumefail.html",
-    None, IMPURE);
+    None, IMPURE, FAILURE_INPUTS, &[]);
