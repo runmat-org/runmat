@@ -66,8 +66,8 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
         };
         let (nested, columns, end) = match *name {
             "table" => {
-                let (nested, properties) =
-                    fields.split_at_mut(fields.len().checked_sub(schema("table")?.len())?);
+                let offset = fields.len().checked_sub(schema("table")?.len())?;
+                let (nested, properties) = fields.split_at_mut(offset);
                 (nested, std::slice::from_mut(properties.first_mut()?), id)
             }
             "timetable" => {
