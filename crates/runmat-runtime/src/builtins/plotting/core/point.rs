@@ -309,8 +309,7 @@ pub(crate) async fn tensor_from_value_async(
             let gathered = gather_if_needed_async(&tmp)
                 .await
                 .map_err(|flow| map_control_flow_with_builtin(flow, context))?;
-            Tensor::try_from(&gathered)
-                .map_err(|e| plotting_error(context, format!("{context}: {e}")))
+            tensor_from_value(&gathered, context)
         }
         _ => tensor_from_value(value, context),
     }
@@ -321,6 +320,13 @@ pub(crate) fn tensor_from_value(value: &Value, context: &'static str) -> Builtin
     // host projection usable inside an active async property transaction;
     // provider readback belongs to the async conversion above.
     match value {
+        Value::Num(x) => Tensor::new(vec![*x], vec![1, 1])
+            .map_err(|e| plotting_error(context, format!("{context}: {e}"))),
+        Value::Int(x) => Tensor::new_integer(
+            runmat_value::IntegerStorage::from_scalar(x.clone()),
+            vec![1, 1],
+        )
+        .map_err(|e| plotting_error(context, format!("{context}: {e}"))),
         Value::Tensor(tensor) => Ok(tensor.clone()),
         Value::GpuTensor(_) => Err(plotting_error(
             context,
@@ -698,6 +704,16 @@ mod tests {
             Tensor::new_integer(IntegerStorage::U16(vec![12]), vec![1, 1]).expect("scalar");
         let value = Value::Tensor(scalar);
 
+        for (input, expected) in [(&value, 12.0), (&Value::Num(9.0), 9.0)] {
+            let sizes = tensor_from_value(input, "set").unwrap();
+            assert_eq!(sizes.shape(), &[1, 1]);
+            assert_eq!(bubble_sizes(&sizes, 3, "set").unwrap(), vec![expected]);
+            let created = block_on(tensor_from_value_async(input, "bubblechart")).unwrap();
+            assert_eq!(
+                bubble_sizes(&created, 3, "bubblechart").unwrap(),
+                vec![expected]
+            );
+        }
         assert!(is_scalar_numeric(&value));
         assert!(matches!(
             PointColorArg::from_value(value, &LineStyleParseOptions::scatter()).expect("color"),
