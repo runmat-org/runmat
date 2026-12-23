@@ -1,4 +1,4 @@
-use crate::catalog::inference::{default_double_scalar, finish_fixed_outputs, numeric_kind};
+use crate::catalog::inference::{default_double_scalar, numeric_kind};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DynamicReason, NumericClass,
@@ -66,7 +66,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .known_count()
             .is_some_and(|count| count <= 1)
     {
-        return finish_fixed_outputs(entry, request, vec![output], Vec::new());
+        return crate::catalog::inference::finish_positional(entry, request, output);
     }
     let mut id = ValueFact::unknown(DynamicReason::RuntimeValue);
     id.kind = numeric_kind(NumericClass::Double, NumericDomain::Real);

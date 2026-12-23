@@ -13,12 +13,12 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{IntValue, Tensor, Value};
 
 use crate::build_runtime_error;
-use crate::builtins::common::arg_tokens::tokens_from_values;
 use crate::builtins::common::spec::{
     BroadcastSemantics, BuiltinFusionSpec, BuiltinGpuSpec, ConstantStrategy, GpuOpKind,
     ProviderHook, ReductionNaN, ResidencyPolicy, ScalarType, ShapeRequirements,
 };
 use crate::builtins::common::{gpu_helpers, tensor};
+use runmat_builtins::{RangeControl, RANGE_DESCRIPTOR};
 
 #[runmat_macros::register_gpu_spec(builtin_path = "crate::builtins::array::creation::range")]
 pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
@@ -158,24 +158,6 @@ fn ensure_compatibility(
             "range",
         )?;
     }
-    let mut explicit_nan_flag = false;
-    for value in rest.iter() {
-        if crate::builtins::common::random_args::keyword_of(value)?.is_some_and(|keyword| {
-            matches!(
-                keyword.to_ascii_lowercase().as_str(),
-                "omitnan" | "includenan"
-            )
-        }) {
-            explicit_nan_flag = true;
-            break;
-        }
-    }
-    if explicit_nan_flag {
-        crate::compatibility::ensure_builtin_extension_enabled(
-            &EXPLICIT_NANFLAG_EXTENSION,
-            "range",
-        )?;
-    }
     Ok(())
 }
 
@@ -197,121 +179,30 @@ struct ResolvedDims {
 fn parse_arguments(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<(DimSelection, NanMode)> {
+    if !RANGE_DESCRIPTOR.accepts_input_count(args.len() + 1) {
+        return Err(builtin_error(
+            "range: expected data and at most a dimension and a NaN flag",
+        ));
+    }
     let mut selection = DimSelection::Auto;
-    let mut nan_mode = NanMode::Omit;
-    let mut selection_set = false;
-
-    let tokens = tokens_from_values(args);
-    for (arg, token) in args.iter().zip(tokens.iter()) {
-        if let crate::builtins::common::arg_tokens::ArgToken::String(text) = token {
-            match text.as_str() {
-                "omitnan" => {
-                    nan_mode = NanMode::Omit;
-                    continue;
+    let mut mode = NanMode::Omit;
+    for (index, arg) in args.iter().enumerate() {
+        let text = crate::builtins::common::arg_tokens::scalar_keyword_of(arg, "range")?;
+        match RangeControl::bind(text.as_deref(), index, args.len()).map_err(builtin_error)? {
+            RangeControl::Dimension => selection = parse_dim_spec(arg)?,
+            RangeControl::All => selection = DimSelection::All,
+            control @ (RangeControl::Include | RangeControl::Omit) => {
+                crate::compatibility::ensure_builtin_extension_enabled(
+                    &EXPLICIT_NANFLAG_EXTENSION,
+                    "range",
+                )?;
+                if control == RangeControl::Include {
+                    mode = NanMode::Include;
                 }
-                "includenan" => {
-                    nan_mode = NanMode::Include;
-                    continue;
-                }
-                "all" => {
-                    if selection_set && !matches!(selection, DimSelection::Auto) {
-                        return Err(builtin_error(
-                            "range: 'all' cannot be combined with an explicit dimension",
-                        ));
-                    }
-                    selection = DimSelection::All;
-                    selection_set = true;
-                    continue;
-                }
-                _ => {}
             }
         }
-
-        if let Some(mode) = parse_nan_flag(arg)? {
-            nan_mode = mode;
-            continue;
-        }
-
-        if is_all_flag(arg)? {
-            if selection_set && !matches!(selection, DimSelection::Auto) {
-                return Err(builtin_error(
-                    "range: 'all' cannot be combined with an explicit dimension",
-                ));
-            }
-            selection = DimSelection::All;
-            selection_set = true;
-            continue;
-        }
-
-        if selection_set && !matches!(selection, DimSelection::Auto) {
-            return Err(builtin_error("range: too many dimension arguments"));
-        }
-
-        selection = parse_dim_spec(arg)?;
-        selection_set = true;
     }
-
-    Ok((selection, nan_mode))
-}
-
-fn parse_nan_flag(value: &Value) -> crate::BuiltinResult<Option<NanMode>> {
-    let text = match value {
-        Value::String(runmat_value::StringElement::Text(s)) => {
-            Some(std::borrow::Cow::Borrowed(s.as_str()))
-        }
-        Value::StringArray(sa) if sa.data().len() == 1 && !sa.data()[0].is_missing() => {
-            Some(std::borrow::Cow::Borrowed(
-                sa.data()[0]
-                    .text_ref()
-                    .expect("checked nonmissing scalar string")
-                    .as_str(),
-            ))
-        }
-        Value::CharArray(ca) if ca.rows == 1 => Some(std::borrow::Cow::Owned(
-            runmat_value::decode_utf16_code_units(ca.data()).map_err(|source| {
-                let mut error = builtin_error(format!("range: invalid flag text: {source}"));
-                error.source = Some(Box::new(source));
-                error
-            })?,
-        )),
-        _ => None,
-    };
-    let Some(text) = text else {
-        return Ok(None);
-    };
-    let lowered = text.trim().to_ascii_lowercase();
-    match lowered.as_str() {
-        "omitnan" => Ok(Some(NanMode::Omit)),
-        "includenan" => Ok(Some(NanMode::Include)),
-        _ => Ok(None),
-    }
-}
-
-fn is_all_flag(value: &Value) -> crate::BuiltinResult<bool> {
-    let text = match value {
-        Value::String(runmat_value::StringElement::Text(s)) => {
-            Some(std::borrow::Cow::Borrowed(s.as_str()))
-        }
-        Value::StringArray(sa) if sa.data().len() == 1 && !sa.data()[0].is_missing() => {
-            Some(std::borrow::Cow::Borrowed(
-                sa.data()[0]
-                    .text_ref()
-                    .expect("checked nonmissing scalar string")
-                    .as_str(),
-            ))
-        }
-        Value::CharArray(ca) if ca.rows == 1 => Some(std::borrow::Cow::Owned(
-            runmat_value::decode_utf16_code_units(ca.data()).map_err(|source| {
-                let mut error = builtin_error(format!("range: invalid flag text: {source}"));
-                error.source = Some(Box::new(source));
-                error
-            })?,
-        )),
-        _ => None,
-    };
-    Ok(text
-        .map(|s| s.trim().eq_ignore_ascii_case("all"))
-        .unwrap_or(false))
+    Ok((selection, mode))
 }
 
 fn parse_dim_spec(value: &Value) -> crate::BuiltinResult<DimSelection> {
@@ -1083,6 +974,15 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn range_omit_nan() {
+        for flags in [
+            vec!["omitnan", "includenan"],
+            vec!["all", "omitnan", "includenan"],
+        ] {
+            assert!(
+                range_builtin(Value::Num(3.), flags.into_iter().map(Value::from).collect())
+                    .is_err()
+            );
+        }
         let tensor = Tensor::new(vec![2.0, 4.0, f64::NAN, 6.0, 5.0, f64::NAN], vec![2, 3]).unwrap();
         let args = vec![Value::Int(IntValue::I32(1)), Value::from("omitnan")];
         let result = range_builtin(Value::Tensor(tensor), args).expect("range");

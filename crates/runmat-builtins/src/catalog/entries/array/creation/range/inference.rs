@@ -1,4 +1,7 @@
-use crate::catalog::inference::{finish_fixed, literal_text, numeric_kind};
+use super::RangeControl;
+use crate::catalog::inference::{
+    argument_error, finish_fixed, finish_positional, literal_text, numeric_kind,
+};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     CallInference, CallRequest, DynamicReason, NumericClass, NumericDomain, ResidencyFact,
@@ -6,14 +9,33 @@ use runmat_types::{
 };
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let Some(input) = request.arguments.first() else {
-        return finish_fixed(
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        return finish_positional(
             entry,
             request,
             ValueFact::unknown(DynamicReason::RuntimeValue),
-            Vec::new(),
         );
-    };
+    }
+    let input = &request.arguments[0];
+    for i in 1..request.arguments.len() {
+        let text = request.literals.literal_args.get(i).and_then(literal_text);
+        if text.is_none() && request.arguments[i].numeric().is_none() {
+            continue;
+        }
+        if let Err(message) =
+            RangeControl::bind(text.as_deref(), i - 1, request.arguments.len() - 1)
+        {
+            return finish_fixed(
+                entry,
+                request,
+                ValueFact::unknown(DynamicReason::RuntimeValue),
+                vec![argument_error("RM-RANGE-CONTROL", message, i)],
+            );
+        }
+    }
     // The host implementation widens exact integer differences to double. A
     // real Single input remains Single; resident results require the provider
     // result's actual physical class, which is not proven by this static fact.
@@ -78,9 +100,9 @@ fn host_result_shape(request: &CallRequest, input: &ShapeFact) -> ShapeFact {
             .get(index)
             .and_then(literal_text)
         {
-            match text.to_ascii_lowercase().as_str() {
-                "omitnan" | "includenan" => continue,
-                "all" => {
+            match RangeControl::bind(Some(&text), index - 1, request.arguments.len() - 1) {
+                Ok(RangeControl::Omit | RangeControl::Include) => continue,
+                Ok(RangeControl::All) => {
                     all = true;
                     continue;
                 }

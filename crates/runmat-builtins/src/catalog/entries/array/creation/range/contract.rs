@@ -1,6 +1,34 @@
 //! Canonical range signatures, errors, extensions, and integer forms.
 use crate::*;
 
+/// Position within range(X, dimension, nanflag), after X.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RangeControl {
+    Dimension,
+    All,
+    Include,
+    Omit,
+}
+impl RangeControl {
+    pub fn bind(text: Option<&str>, index: usize, count: usize) -> Result<Self, &'static str> {
+        let control = match text.map(str::trim) {
+            None => Self::Dimension,
+            Some(t) if t.eq_ignore_ascii_case("all") => Self::All,
+            Some(t) if t.eq_ignore_ascii_case("omitnan") => Self::Omit,
+            Some(t) if t.eq_ignore_ascii_case("includenan") => Self::Include,
+            Some(_) => return Err("range: unknown option"),
+        };
+        match control {
+            Self::All | Self::Dimension if index != 0 => {
+                Err("range: expected a final NaN flag after the dimension")
+            }
+            Self::Omit | Self::Include if index + 1 != count => {
+                Err("range: a NaN flag must be the final argument")
+            }
+            _ => Ok(control),
+        }
+    }
+}
 const RANGE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "y",
     ty: BuiltinParamType::NumericArray,

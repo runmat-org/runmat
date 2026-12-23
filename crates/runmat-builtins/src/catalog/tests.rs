@@ -1080,6 +1080,12 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for (name, min, max, outputs) in [
+        ("range", 1, 3, 1),
+        ("nonzeros", 1, 1, 1),
+        ("spones", 1, 1, 1),
+        ("speye", 0, 3, 1),
+        ("sprand", 1, 5, 1),
+        ("sprandn", 1, 5, 1),
         ("distributed", 1, 1, 1),
         ("codistributed", 1, 3, 1),
         ("codistributed.build", 1, 3, 1),

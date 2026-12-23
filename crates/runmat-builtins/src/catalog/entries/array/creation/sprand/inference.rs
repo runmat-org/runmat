@@ -1,4 +1,4 @@
-use crate::catalog::inference::{finish_fixed, literal_text, numeric_kind};
+use crate::catalog::inference::{finish_positional, literal_text, numeric_kind};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     CallInference, CallRequest, DynamicReason, NumericClass, NumericDomain, ResidencyFact,
@@ -39,5 +39,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     };
     output.storage = StorageFact::Sparse;
     output.residency = ResidencyFact::Host;
-    finish_fixed(entry, request, output, Vec::new())
+    finish_positional(entry, request, output)
 }
