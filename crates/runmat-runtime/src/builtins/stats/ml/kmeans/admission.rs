@@ -58,7 +58,10 @@ fn keyword(value: &Value) -> BuiltinResult<Option<String>> {
 pub(super) fn parse_option_headers(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Vec<OptionHeader>> {
-    if !args.len().is_multiple_of(2) {
+    if runmat_builtins::KMEANS_DESCRIPTOR
+        .option_names(2, 2 + args.len())
+        .is_none()
+    {
         return Err(invalid("kmeans: options must be name-value pairs"));
     }
     let mut values = args.into_iter();

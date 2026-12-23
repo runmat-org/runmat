@@ -84,7 +84,7 @@ const HISTCOUNTS_INPUTS_X_NAMEVALUE: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "name_value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description:
@@ -109,7 +109,7 @@ const HISTCOUNTS_INPUTS_X_BINS_NAMEVALUE: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "name_value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Additional name/value pairs.",

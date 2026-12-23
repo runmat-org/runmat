@@ -175,14 +175,36 @@ const HISTCOUNTS2_INPUTS_XY_NAMEVALUE: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "name_value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name/value pairs controlling binning and normalization.",
     },
 ];
 
-const HISTCOUNTS2_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
+const HISTCOUNTS2_SIGNATURES: [BuiltinSignatureDescriptor; 13] = [
+    BuiltinSignatureDescriptor {
+        label: "[N, Xedges, Yedges, binX, binY] = histcounts2(X, Y, bins, Name, Value, ...)",
+        inputs: &[
+            HISTCOUNTS2_INPUTS_XY[0],
+            HISTCOUNTS2_INPUTS_XY[1],
+            HISTCOUNTS2_INPUTS_XY_BINS[2],
+            HISTCOUNTS2_INPUTS_XY_NAMEVALUE[2],
+        ],
+        outputs: &HISTCOUNTS2_OUTPUT_ALL,
+    },
+    BuiltinSignatureDescriptor {
+        label:
+            "[N, Xedges, Yedges, binX, binY] = histcounts2(X, Y, binsX, binsY, Name, Value, ...)",
+        inputs: &[
+            HISTCOUNTS2_INPUTS_XY[0],
+            HISTCOUNTS2_INPUTS_XY[1],
+            HISTCOUNTS2_INPUTS_XY_BINS_BINSY[2],
+            HISTCOUNTS2_INPUTS_XY_BINS_BINSY[3],
+            HISTCOUNTS2_INPUTS_XY_NAMEVALUE[2],
+        ],
+        outputs: &HISTCOUNTS2_OUTPUT_ALL,
+    },
     BuiltinSignatureDescriptor {
         label: "N = histcounts2(X, Y)",
         inputs: &HISTCOUNTS2_INPUTS_XY,

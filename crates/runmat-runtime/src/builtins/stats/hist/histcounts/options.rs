@@ -86,17 +86,20 @@ pub(super) fn parse_options(
         index += 1;
     }
 
-    while index < args.len() {
+    let names = runmat_builtins::HISTCOUNTS_DESCRIPTOR
+        .option_names(1 + index, 1 + args.len())
+        .ok_or_else(|| {
+            let key = args
+                .get(args.len().saturating_sub(1))
+                .and_then(|v| tensor::value_to_string(v))
+                .unwrap_or_default();
+            builtin_error(format!("histcounts: missing value for option '{key}'"))
+        })?;
+    for position in names {
+        let index = position - 1;
         let key = tensor::value_to_string(&args[index])
             .ok_or_else(|| builtin_error("histcounts: expected name/value pair arguments"))?;
-        index += 1;
-        if index >= args.len() {
-            return Err(builtin_error(format!(
-                "histcounts: missing value for option '{key}'"
-            )));
-        }
-        let value = &args[index];
-        index += 1;
+        let value = &args[index + 1];
 
         match runmat_builtins::HistcountsOption::parse(&key) {
             Some(runmat_builtins::HistcountsOption::BinEdges) => {

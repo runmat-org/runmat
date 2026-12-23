@@ -135,17 +135,20 @@ pub(super) fn parse_options(
         }
     }
 
-    while index < args.len() {
+    let names = runmat_builtins::HISTCOUNTS2_DESCRIPTOR
+        .option_names(2 + index, 2 + args.len())
+        .ok_or_else(|| {
+            let key = args
+                .get(args.len().saturating_sub(1))
+                .and_then(|v| tensor::value_to_string(v))
+                .unwrap_or_default();
+            builtin_error(format!("histcounts2: missing value for option '{key}'"))
+        })?;
+    for position in names {
+        let index = position - 2;
         let key = tensor::value_to_string(&args[index])
             .ok_or_else(|| builtin_error(format!("{NAME}: expected name/value pair arguments")))?;
-        index += 1;
-        if index >= args.len() {
-            return Err(builtin_error(format!(
-                "{NAME}: missing value for option '{key}'"
-            )));
-        }
-        let value = &args[index];
-        index += 1;
+        let value = &args[index + 1];
         match Histcounts2Option::parse(&key) {
             Some(Histcounts2Option::NumBins) => {
                 let bins = num_bins_vector(value)?;

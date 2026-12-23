@@ -131,6 +131,16 @@ fn complex_observations_are_rejected_by_static_admission() {
 
 #[test]
 fn descriptor_covers_core_forms() {
+    let mut args = vec![value(&[4, 1]); 2];
+    args.push(ValueFact::unknown(
+        runmat_types::DynamicReason::RuntimeValue,
+    ));
+    let mut literals = vec![LiteralValue::Unknown; args.len()];
+    assert!(infer(args.clone(), literals.clone(), 1)
+        .diagnostics
+        .is_empty());
+    literals[2] = LiteralValue::Character("Normalization".into());
+    assert!(!infer(args, literals, 1).diagnostics.is_empty());
     let labels: Vec<&str> = HISTCOUNTS2_DESCRIPTOR
         .signatures
         .iter()

@@ -63,7 +63,28 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         bins = request.arguments[1].shape.element_count();
     }
     let mut index = options_start;
-    while index + 1 < request.arguments.len() {
+    // A dynamic control can still be a positional bin argument. Select
+    // that prefix only when a name/value tail would otherwise be incomplete.
+    let total = request.arguments.len();
+    if index < 2
+        && entry.descriptor.option_names(index, total).is_none()
+        && request
+            .arguments
+            .get(index)
+            .is_some_and(|arg| matches!(arg.kind, ValueKindFact::Unknown))
+        && request.literals.literal_string_at(index).is_none()
+    {
+        index += 1;
+    }
+    let names = entry.descriptor.option_names(index, total);
+    if total >= 1 && names.is_none() {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-HISTCOUNTS-OPTIONS",
+            "histcounts options require name/value pairs",
+            total.saturating_sub(1),
+        ));
+    }
+    for index in names.into_iter().flatten() {
         match request
             .literals
             .literal_string_at(index)
@@ -79,14 +100,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             Some(HistcountsOption::BinWidth | HistcountsOption::BinMethod) => bins = None,
             _ => {}
         }
-        index += 2;
-    }
-    if index < request.arguments.len() {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-HISTCOUNTS-OPTIONS",
-            "histcounts options require name/value pairs",
-            index,
-        ));
     }
     let count_shape = bins.map_or(ShapeFact::Unknown, row);
     let edge_shape = bins

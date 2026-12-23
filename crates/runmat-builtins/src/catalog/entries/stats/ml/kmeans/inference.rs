@@ -166,14 +166,19 @@ struct KnownControls {
 
 fn controls(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) -> KnownControls {
     let mut known = KnownControls::default();
-    if !request.arguments.len().saturating_sub(2).is_multiple_of(2) {
+    let names = super::KMEANS_DESCRIPTOR.option_names(2, request.arguments.len());
+    let Some(names) = names else {
+        if request.arguments.len() < 2 {
+            return known;
+        }
         diagnostics.push(argument_error(
             "RM-CATALOG-KMEANS-OPTIONS",
             "options must be name-value pairs",
             2,
         ));
-    }
-    for index in (2..request.arguments.len().saturating_sub(1)).step_by(2) {
+        return known;
+    };
+    for index in names {
         let Some(name) = request
             .literals
             .literal_args

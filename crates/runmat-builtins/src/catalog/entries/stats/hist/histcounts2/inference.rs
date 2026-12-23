@@ -95,7 +95,28 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             index += 1;
         }
     }
-    while index + 1 < request.arguments.len() {
+    // A dynamic control can still be a positional bin argument. Select
+    // that prefix only when a name/value tail would otherwise be incomplete.
+    let total = request.arguments.len();
+    if index < 4
+        && entry.descriptor.option_names(index, total).is_none()
+        && request
+            .arguments
+            .get(index)
+            .is_some_and(|arg| matches!(arg.kind, ValueKindFact::Unknown))
+        && request.literals.literal_string_at(index).is_none()
+    {
+        index += 1;
+    }
+    let names = entry.descriptor.option_names(index, total);
+    if total >= 2 && names.is_none() {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-HISTCOUNTS2-OPTIONS",
+            "histcounts2 options require name/value pairs",
+            total.saturating_sub(1),
+        ));
+    }
+    for index in names.into_iter().flatten() {
         let argument = index + 1;
         match request
             .literals
@@ -134,14 +155,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
             _ => {}
         }
-        index += 2;
-    }
-    if index < request.arguments.len() {
-        diagnostics.push(argument_error(
-            "RM-CATALOG-HISTCOUNTS2-OPTIONS",
-            "histcounts2 options require name/value pairs",
-            index,
-        ));
     }
     let requested = request.outputs.requested.known_count().unwrap_or(5);
     if requested > 5 {
