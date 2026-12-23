@@ -22,8 +22,10 @@ fn gcf_creates_once_preserves_selection_and_recreates_after_close() {
     assert!(
         matches!(&first,runmat_value::Value::HandleObject(h) if h.class_name.is(runmat_types::standard::FIGURE))
     );
+    let (_, initial_axes) = state::create_axes_for_figure(Some(handle)).unwrap();
+    assert_eq!(initial_axes, 0);
     let (_, extra_axes) = state::create_axes_for_figure(Some(handle)).unwrap();
-    assert!(extra_axes > 0);
+    assert_ne!(extra_axes, initial_axes);
     let axes = state::current_axes_state();
     let axes_handles = state::axes_handles_for_figure(handle).unwrap();
     let revision = state::current_figure_revision(handle);

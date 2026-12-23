@@ -59,8 +59,19 @@ fn invalid_string_encoding_precedes_file_creation_and_attribute_replacement() {
     let Value::Struct(metadata) = metadata else {
         panic!("dataset metadata struct")
     };
-    let Some(Value::Cell(attributes)) = metadata.fields.get("Attributes") else {
-        panic!("attribute cell")
+    let Some(Value::Struct(attribute)) = metadata.fields.get("Attributes") else {
+        panic!("expected scalar attribute metadata")
     };
-    assert_eq!(attributes.data().len(), 1);
+    assert_eq!(attribute.fields.get("Name"), Some(&Value::string("units")));
+    let dataset = hdf5::File::open(dir.path().join("existing.h5"))
+        .unwrap()
+        .dataset("/A")
+        .unwrap();
+    let units = dataset
+        .attr("units")
+        .unwrap()
+        .read_raw::<hdf5::types::VarLenUnicode>()
+        .unwrap();
+    assert_eq!(units.len(), 1);
+    assert_eq!(units[0].as_str(), "m/s");
 }

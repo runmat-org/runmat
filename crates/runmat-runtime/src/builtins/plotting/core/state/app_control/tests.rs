@@ -2559,7 +2559,16 @@ fn selected_control_read_delete_and_slot_reuse_scenario() {
                 .unwrap(),
                 *value
             );
-            assert!(crate::builtins::plotting::findobj::findobj_builtin(vec![parent]).is_err());
+            let found =
+                crate::builtins::plotting::findobj::findobj_builtin(vec![parent.clone()]).unwrap();
+            let Value::ObjectArray(subtree) = found else {
+                panic!("expected the figure and its control")
+            };
+            assert_eq!(subtree.data().first(), Some(&parent));
+            assert_eq!(
+                subtree.data().iter().filter(|item| *item == value).count(),
+                1
+            );
         }
         for value in [modern.value(), classic.value()] {
             assert!(futures::executor::block_on(try_delete(Some(&runtime), value)).unwrap());
