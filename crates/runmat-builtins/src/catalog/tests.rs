@@ -1224,6 +1224,11 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
     for (name, prefix) in [
         ("lasso", 2),
         ("lassoglm", 3),
+        ("arrayDatastore", 1),
+        ("datastore", 1),
+        ("tabularTextDatastore", 1),
+        ("fileDatastore", 1),
+        ("parquetDatastore", 1),
         ("mnrfit", 2),
         ("tsne", 1),
         ("tcpclient", 2),

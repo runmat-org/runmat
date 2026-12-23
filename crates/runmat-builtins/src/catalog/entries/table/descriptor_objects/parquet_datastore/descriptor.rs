@@ -137,7 +137,7 @@ pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "ds = parquetDatastore(location, Name, Value...)",
             inputs: &[
                 LOCATION,
-                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, PartitionMethod, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, RowFilter, FileExtensions, and IncludeSubfolders." },
+                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::NameValuePairs, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, PartitionMethod, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, RowFilter, FileExtensions, and IncludeSubfolders." },
             ],
             outputs: &[DATASTORE],
         },

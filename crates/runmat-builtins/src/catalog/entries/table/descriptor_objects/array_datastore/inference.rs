@@ -20,10 +20,10 @@ impl OptionName {
 }
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    option_pairs(request, &mut diagnostics);
+    let names = option_pairs(entry, request, &mut diagnostics);
     let mut dimension = Some(1.0);
     let mut same = Some(false);
-    for index in (1..request.arguments.len().saturating_sub(1)).step_by(2) {
+    for index in names {
         text(request, index, &mut diagnostics);
         let Some(name) = request.literals.literal_string_at(index) else {
             dimension = None;

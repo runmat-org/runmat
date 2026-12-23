@@ -436,16 +436,16 @@ pub(crate) async fn array_datastore_builtin(
             "arrayDatastore: input array A is required",
         ));
     };
-    if (args.len() - 1) % 2 != 0 {
+    let Some(names) = runmat_builtins::ARRAY_DATASTORE_DESCRIPTOR.option_names(1, args.len())
+    else {
         return Err(invalid_argument(
             "arrayDatastore: name-value options must be provided in pairs",
         ));
-    }
+    };
     let mut read_size = 1usize;
     let mut iteration_dimension = 1usize;
     let mut output_type = "cell".to_string();
-    let mut index = 1usize;
-    while index < args.len() {
+    for index in names {
         let name = scalar_text(&args[index], "arrayDatastore option")?;
         let value = &args[index + 1];
         if name.eq_ignore_ascii_case("ReadSize") {
@@ -465,7 +465,6 @@ pub(crate) async fn array_datastore_builtin(
                 "arrayDatastore: unsupported option '{name}'"
             )));
         }
-        index += 2;
     }
     if output_type == "same" && iteration_dimension != 1 {
         return Err(invalid_argument(
@@ -516,7 +515,12 @@ pub(crate) async fn tabular_text_datastore_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    text_source(runtime.as_ref(), args).await
+    text_source(
+        runtime.as_ref(),
+        args,
+        &runmat_builtins::TEXT_DATASTORE_DESCRIPTOR,
+    )
+    .await
 }
 #[runtime_builtin(
     name = "datastore",
@@ -528,19 +532,25 @@ pub(crate) async fn datastore_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    text_source(runtime.as_ref(), args).await
+    text_source(
+        runtime.as_ref(),
+        args,
+        &runmat_builtins::DATASTORE_DESCRIPTOR,
+    )
+    .await
 }
 
 async fn text_source(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
+    descriptor: &runmat_builtins::BuiltinDescriptor,
 ) -> BuiltinResult<Value> {
     ensure_table_class_registered();
-    if args.is_empty() || args.len().is_multiple_of(2) {
+    let Some(names) = descriptor.option_names(1, args.len()) else {
         return Err(invalid_argument(
             "datastore: supply a file location followed by name-value pairs",
         ));
-    }
+    };
     let args = gather_retained_values(&args, runtime).await?;
     let paths = string_list(&args[0])?;
     if paths.is_empty()
@@ -554,7 +564,7 @@ async fn text_source(
     }
     let mut size = Value::Num(20000.0);
     let mut recursive = false;
-    for i in (1..args.len()).step_by(2) {
+    for i in names {
         let key = scalar_text(&args[i], "datastore option")?;
         let value = &args[i + 1];
         if key.eq_ignore_ascii_case("ReadSize") {
@@ -654,16 +664,16 @@ pub(crate) async fn parquet_datastore_builtin(
             "parquetDatastore: files location is required",
         ));
     };
-    if (args.len() - 1) % 2 != 0 {
+    let Some(names) = runmat_builtins::PARQUET_DATASTORE_DESCRIPTOR.option_names(1, args.len())
+    else {
         return Err(invalid_argument(
             "parquetDatastore: name-value options must be provided in pairs",
         ));
-    }
+    };
     let mut read_size = Value::from("rowgroup");
     let mut block_size = Value::Num(128_000_000.0);
     let mut projection = super::super::import::DatastoreProjectionOptions::default();
-    let mut idx = 1usize;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], "parquetDatastore option")?;
         let value = args[idx + 1].clone();
         let control = ParquetDatastoreControl::parse(&name).ok_or_else(|| {
@@ -695,7 +705,6 @@ pub(crate) async fn parquet_datastore_builtin(
         } else {
             projection.set(control, &value)?;
         }
-        idx += 2;
     }
     use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
     use crate::execution::{

@@ -78,7 +78,7 @@ pub const ARRAY_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "ds = arrayDatastore(A, Name, Value...)",
             inputs: &[
                 BuiltinParamDescriptor { name: "A", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "In-memory data retained in Data, including exact native integer storage." },
-                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize (default 1), IterationDimension (default 1), OutputType (default 'cell'). Positive integer controls must be double; 'same' requires dimension 1." },
+                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::NameValuePairs, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize (default 1), IterationDimension (default 1), OutputType (default 'cell'). Positive integer controls must be double; 'same' requires dimension 1." },
             ],
             outputs: &[BuiltinParamDescriptor { name: "descriptor", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar host value descriptor; not a live iterator or UI handle." }],
         },

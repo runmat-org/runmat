@@ -14,7 +14,7 @@ const INPUTS: &[BuiltinParamDescriptor] = &[
     },
     BuiltinParamDescriptor {
         name: "name,value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "ReadSize or IncludeSubfolders.",
@@ -71,8 +71,8 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         }
     }
     let mut size = double();
-    option_pairs(request, &mut diagnostics);
-    for i in (1..request.arguments.len().saturating_sub(1)).step_by(2) {
+    let names = option_pairs(entry, request, &mut diagnostics);
+    for i in names {
         text(request, i, &mut diagnostics);
         if let Some(key) = request.literals.literal_string_at(i) {
             if key.eq_ignore_ascii_case("ReadSize") {

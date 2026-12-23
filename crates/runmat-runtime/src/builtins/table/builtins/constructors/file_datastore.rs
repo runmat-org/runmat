@@ -72,11 +72,11 @@ pub(super) async fn construct(
             "fileDatastore: files location is required",
         ));
     }
-    if !(args.len() - 1).is_multiple_of(2) {
+    let Some(names) = runmat_builtins::FILE_DATASTORE_DESCRIPTOR.option_names(1, args.len()) else {
         return Err(invalid_argument(
             "fileDatastore: name-value options must be provided in pairs",
         ));
-    }
+    };
     if args.iter().any(crate::value_contains_gpu) {
         extension(runtime, &FILE_DATASTORE_GPU_INPUT_EXTENSION)?;
     }
@@ -90,7 +90,7 @@ pub(super) async fn construct(
     let mut include = false;
     let mut read_mode = Value::from("file");
     let mut uniform_read = false;
-    for index in (1..args.len()).step_by(2) {
+    for index in names {
         let name = scalar_text(&args[index], "fileDatastore option")?;
         let value = &args[index + 1];
         match FileDatastoreOption::parse(&name) {

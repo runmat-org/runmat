@@ -62,12 +62,12 @@ fn boolean(request: &CallRequest, index: usize, diagnostics: &mut Vec<InferenceD
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    option_pairs(request, &mut diagnostics);
+    let names = option_pairs(entry, request, &mut diagnostics);
     let mut reader = string();
     let mut extensions = empty_names();
     let include = ValueFact::scalar(ValueKindFact::Logical);
     let mut mode = string();
-    for index in (1..request.arguments.len().saturating_sub(1)).step_by(2) {
+    for index in names {
         text(request, index, &mut diagnostics);
         let Some(name) = request.literals.literal_string_at(index) else {
             // An unknown option may overwrite any retained option payload.

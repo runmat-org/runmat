@@ -88,15 +88,21 @@ pub(super) fn arity(
         ));
     }
 }
-pub(super) fn option_pairs(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic>) {
+pub(super) fn option_pairs(
+    entry: &crate::BuiltinCatalogEntry,
+    request: &CallRequest,
+    diagnostics: &mut Vec<InferenceDiagnostic>,
+) -> impl Iterator<Item = usize> {
     arity(request, 1, None, diagnostics);
-    if !request.arguments.is_empty() && !(request.arguments.len() - 1).is_multiple_of(2) {
+    let names = entry.descriptor.option_names(1, request.arguments.len());
+    if !request.arguments.is_empty() && names.is_none() {
         diagnostics.push(argument_error(
             "RM-TABLE-DESCRIPTOR-PAIRS",
             "name-value options must be provided in pairs",
             1,
         ));
     }
+    names.into_iter().flatten()
 }
 pub(super) fn positive_double(
     request: &CallRequest,

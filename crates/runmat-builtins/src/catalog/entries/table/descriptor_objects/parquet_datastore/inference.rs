@@ -29,7 +29,7 @@ fn rejected_integer(value: &ValueFact) -> bool {
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     use ParquetDatastoreControl::*;
     let mut diagnostics = Vec::new();
-    option_pairs(request, &mut diagnostics);
+    let names = option_pairs(entry, request, &mut diagnostics);
     if let Some(location) = request.arguments.first() {
         let possible = match &location.kind {
             ValueKindFact::Unknown
@@ -62,7 +62,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut read_size = string();
     let mut projection = BTreeMap::new();
     let mut complete = true;
-    for index in (1..request.arguments.len().saturating_sub(1)).step_by(2) {
+    for index in names {
         text(request, index, &mut diagnostics);
         let Some(name) = request.literals.literal_string_at(index) else {
             read_size = ValueFact::unknown(DynamicReason::RuntimeValue);
