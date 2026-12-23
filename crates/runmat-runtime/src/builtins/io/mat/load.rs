@@ -342,14 +342,7 @@ async fn evaluate_with_context(
         regex_tokens: invocation.regex_tokens,
     };
     let path = normalise_path(&path_value)?;
-    let source = MatFsPath::capture(path).map_err(|err| {
-        load_error_with_source(
-            &LOAD_ERROR_IO,
-            format!("load: failed to resolve MAT path: {err}"),
-            err,
-        )
-    })?;
-    let receipt = admission::select(runtime, &source, &request, output)?;
+    let (source, receipt) = select_source(path, runtime, &request, output).await?;
     let result = async {
         let entries = reader::read_selection(
             Some(&request),
@@ -377,6 +370,60 @@ async fn evaluate_with_context(
             Err(error)
         }
     }
+}
+
+// Only a bare file name participates in path search. Keep explicit paths
+// exact, and admit each candidate before asking its provider for metadata.
+async fn select_source(
+    path: PathBuf,
+    runtime: Option<&crate::context::RuntimeContext>,
+    request: &LoadRequest,
+    output: MatDecodeOutput,
+) -> BuiltinResult<(MatFsPath, Option<HostEffectReceipt>)> {
+    let roots = if path.file_name() == Some(path.as_os_str()) {
+        let _scope = runtime.map(|ctx| ctx.enter());
+        crate::builtins::common::path_search::search_directories("load")
+            .map_err(|err| err.into_builtin_error("load", &LOAD_ERROR_IO))?
+    } else {
+        vec![PathBuf::new()]
+    };
+    let search = roots.len() > 1;
+    // Capture the selected providers before any async lookup can suspend.
+    let candidates = roots
+        .iter()
+        .map(|root| reader::capture_file(&root.join(&path), "load"))
+        .collect::<Vec<_>>();
+    for candidate in candidates {
+        let source = candidate?;
+        let receipt = admission::select(runtime, &source, request, output)?;
+        if search {
+            let mut cooperation =
+                decoder::MatCodecCooperation::new(runtime, Some(&source), "load", &LOAD_ERROR_IO)
+                    .with_resource_liveness(receipt.as_ref().map(|r| r.resource_liveness_lease()));
+            let error = match cooperation.await_io(source.metadata()).await {
+                Ok(Ok(_)) => return Ok((source, receipt)),
+                Ok(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => {
+                    admission::finish(receipt, &Ok(()));
+                    continue;
+                }
+                Err(error) => error,
+                Ok(Err(err)) => load_error_with_source(
+                    &LOAD_ERROR_IO,
+                    format!("load: cannot inspect '{}': {err}", source.path().display()),
+                    err,
+                ),
+            };
+            admission::finish_error(receipt, &error);
+            return Err(error);
+        }
+        return Ok((source, receipt));
+    }
+    let err = std::io::Error::from(std::io::ErrorKind::NotFound);
+    Err(load_error_with_source(
+        &LOAD_ERROR_IO,
+        format!("load: failed to open '{}': {err}", path.display()),
+        err,
+    ))
 }
 
 mod controls;

@@ -508,6 +508,33 @@ fn load_roundtrip_numeric() {
 
     let eval = block_on(evaluate(&[Value::from(path.to_string_lossy().to_string())]))
         .expect("load numeric");
+    let search = crate::builtins::common::path_state::SearchPath::new(
+        dir.path().to_string_lossy().into_owned(),
+    );
+    let runtime = crate::context::RuntimeContext::new(Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ))
+    .with_search_path(std::sync::Arc::new(search));
+    let _scope = runtime.enter();
+    for name in ["numeric", "numeric.mat"] {
+        let found = block_on(evaluate(&[Value::from(name)])).expect("search a bare MAT name");
+        assert_eq!(found.variables(), eval.variables());
+    }
+    assert!(block_on(evaluate(&[Value::from("./numeric.mat")])).is_err());
+    {
+        let shadow = tempdir().unwrap();
+        runmat_filesystem::write(shadow.path().join("numeric.mat"), b"invalid MAT header").unwrap();
+        let search = crate::builtins::common::path_state::SearchPath::for_job(
+            shadow.path().to_path_buf(),
+            dir.path().to_string_lossy().into_owned(),
+        );
+        let other = crate::context::RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ))
+        .with_search_path(std::sync::Arc::new(search));
+        let _other = other.enter();
+        assert!(block_on(evaluate(&[Value::from("numeric.mat")])).is_err());
+    }
     let struct_value = eval.first_output().unwrap();
     match struct_value.value() {
         Value::Struct(sv) => {

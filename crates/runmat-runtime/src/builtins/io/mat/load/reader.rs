@@ -15,7 +15,7 @@ pub(crate) async fn read_mat_file_for_builtin(
     read_mat_file_for_builtin_on_with_resource_liveness(&source, builtin, runtime, None).await
 }
 
-fn capture_file(path: &Path, builtin: &str) -> BuiltinResult<MatFsPath> {
+pub(super) fn capture_file(path: &Path, builtin: &str) -> BuiltinResult<MatFsPath> {
     MatFsPath::capture(path.to_path_buf()).map_err(|err| {
         load_error_with_source(
             &LOAD_ERROR_IO,
