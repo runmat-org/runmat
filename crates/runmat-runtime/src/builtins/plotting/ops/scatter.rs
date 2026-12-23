@@ -120,6 +120,34 @@ pub async fn scatter_builtin_registered(
     .ok_or_else(|| scatter_err("Expected a live scatter handle"))
 }
 
+#[runtime_builtin(
+    name = "swarmchart",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::scatter"
+)]
+pub async fn swarmchart_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::SWARMCHART_DESCRIPTOR,
+        &runmat_builtins::COORDINATE_ERROR_TOO_MANY_OUTPUTS,
+        "swarmchart",
+    )?;
+    let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "swarmchart")?;
+    let _arguments = args.fork();
+    let id = work.finish(scatter_impl(args, &work, true).await)?;
+    super::state::chart_objects(
+        runmat_types::standard::GRAPHICS_SCATTER,
+        "swarmchart",
+        &[id],
+        runtime.as_ref(),
+        true,
+    )?
+    .ok_or_else(|| scatter_err("Expected a live scatter handle"))
+}
+
 pub async fn scatter_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
@@ -132,12 +160,13 @@ pub async fn scatter_builtin(
     let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "scatter")?;
     // Keep the original rooted owner alive even when helpers extract native data.
     let _arguments = args.fork();
-    work.finish(scatter_impl(args, &work).await)
+    work.finish(scatter_impl(args, &work, false).await)
 }
 
 async fn scatter_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
+    swarm: bool,
 ) -> crate::BuiltinResult<f64> {
     let (axes_target, mut args) =
         split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_scatter_invalid_argument)?;
@@ -160,7 +189,7 @@ async fn scatter_impl(
     let mut resolved_style = resolve_scatter_style_async(point_count, &style_args, "scatter")
         .await
         .map_err(map_scatter_invalid_argument)?;
-    let plot = if !resolved_style.requires_cpu {
+    let plot = if !swarm && !resolved_style.requires_cpu {
         if let (Some(x_gpu), Some(y_gpu)) = (x_input.gpu_handle(), y_input.gpu_handle()) {
             build_scatter_gpu_plot(x_gpu, y_gpu, &resolved_style)?
         } else {
@@ -180,6 +209,15 @@ async fn scatter_impl(
                 .into_tensor_async("scatter")
                 .await
                 .map_err(map_scatter_invalid_argument)?;
+            if swarm
+                && [&x_tensor, &y_tensor]
+                    .iter()
+                    .any(|values| values.shape().iter().filter(|&&extent| extent > 1).count() > 1)
+            {
+                return Err(scatter_err(
+                    "swarmchart requires vector coordinates for a single series",
+                ));
+            }
             ensure_host_marker_metadata_async(&mut resolved_style, point_count)
                 .await
                 .map_err(map_scatter_invalid_argument)?;
@@ -189,6 +227,9 @@ async fn scatter_impl(
                 .map_err(map_scatter_invalid_argument)?
         }
     };
+    if swarm {
+        plot.enable_swarm();
+    }
     if let Some(visible) = style_args.style.appearance.visible {
         plot.set_visible(visible);
     }

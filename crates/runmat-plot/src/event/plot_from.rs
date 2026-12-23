@@ -46,7 +46,7 @@ impl ScenePlot {
                 color_auto: line.color_auto,
             },
             PlotElement::Scatter(scatter) => {
-                let (x, y) = scatter.host_xy_f64().ok().flatten().unwrap_or_default();
+                let (x, y) = scatter.display_xy_f64().ok().flatten().unwrap_or_default();
                 let (source_x, source_y) = scatter.source_data();
                 Self::Scatter {
                     x,

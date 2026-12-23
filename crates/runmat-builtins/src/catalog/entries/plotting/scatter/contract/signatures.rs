@@ -8,55 +8,61 @@ use super::parameters_output_handle::{
 };
 use crate::*;
 
-pub(super) const SCATTER_SIGNATURES: [BuiltinSignatureDescriptor; 10] = [
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(X, Y)",
-        inputs: &SCATTER_INPUTS_X_Y,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(X, Y, S)",
-        inputs: &SCATTER_INPUTS_X_Y_S,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(X, Y, S, C)",
-        inputs: &SCATTER_INPUTS_X_Y_S_C,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(X, Y, LineSpec)",
-        inputs: &SCATTER_INPUTS_X_Y_STYLE,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(X, Y, Name, Value, ...)",
-        inputs: &SCATTER_INPUTS_X_Y_PROPS,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(ax, X, Y)",
-        inputs: &SCATTER_INPUTS_AX_X_Y,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(ax, X, Y, S)",
-        inputs: &SCATTER_INPUTS_AX_X_Y_S,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(ax, X, Y, S, C)",
-        inputs: &SCATTER_INPUTS_AX_X_Y_S_C,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(ax, X, Y, LineSpec)",
-        inputs: &SCATTER_INPUTS_AX_X_Y_STYLE,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "h = scatter(ax, X, Y, Name, Value, ...)",
-        inputs: &SCATTER_INPUTS_AX_X_Y_PROPS,
-        outputs: &SCATTER_OUTPUT_HANDLE,
-    },
-];
+macro_rules! signatures {
+    ($name:literal) => {
+        [
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(X, Y)"),
+                inputs: &SCATTER_INPUTS_X_Y,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(X, Y, S)"),
+                inputs: &SCATTER_INPUTS_X_Y_S,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(X, Y, S, C)"),
+                inputs: &SCATTER_INPUTS_X_Y_S_C,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(X, Y, LineSpec)"),
+                inputs: &SCATTER_INPUTS_X_Y_STYLE,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(X, Y, Name, Value, ...)"),
+                inputs: &SCATTER_INPUTS_X_Y_PROPS,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(ax, X, Y)"),
+                inputs: &SCATTER_INPUTS_AX_X_Y,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(ax, X, Y, S)"),
+                inputs: &SCATTER_INPUTS_AX_X_Y_S,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(ax, X, Y, S, C)"),
+                inputs: &SCATTER_INPUTS_AX_X_Y_S_C,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(ax, X, Y, LineSpec)"),
+                inputs: &SCATTER_INPUTS_AX_X_Y_STYLE,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+            BuiltinSignatureDescriptor {
+                label: concat!("h = ", $name, "(ax, X, Y, Name, Value, ...)"),
+                inputs: &SCATTER_INPUTS_AX_X_Y_PROPS,
+                outputs: &SCATTER_OUTPUT_HANDLE,
+            },
+        ]
+    };
+}
+pub(super) const SCATTER_SIGNATURES: [BuiltinSignatureDescriptor; 10] = signatures!("scatter");
+pub(super) const SWARM_SIGNATURES: [BuiltinSignatureDescriptor; 10] = signatures!("swarmchart");

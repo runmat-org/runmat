@@ -28,6 +28,7 @@ pub struct ScatterPlot {
     /// buffers in `gpu_inputs` instead.
     source_x: Option<NumericPlotData>,
     source_y: Option<NumericPlotData>,
+    swarm: bool,
     pub theta_data: Option<Vec<f64>>,
     pub r_data: Option<Vec<f64>>,
 
@@ -208,6 +209,7 @@ impl ScatterPlot {
         Ok(Self {
             source_x: Some(x_data),
             source_y: Some(y_data),
+            swarm: false,
             theta_data: None,
             r_data: None,
             color: Vec4::new(1.0, 0.2, 0.2, 1.0), // Brighter red
@@ -245,6 +247,7 @@ impl ScatterPlot {
         Self {
             source_x: None,
             source_y: None,
+            swarm: false,
             theta_data: None,
             r_data: None,
             color: style.color,
@@ -467,6 +470,24 @@ impl ScatterPlot {
         }
     }
 
+    /// Apply density jitter only to display coordinates. XData and YData
+    /// continue to expose the original samples, even after a redraw.
+    pub fn enable_swarm(&mut self) {
+        self.swarm = true;
+        self.bounds = None;
+        self.dirty = true;
+    }
+
+    pub fn display_xy_f64(&self) -> Result<Option<HostScatterData>, String> {
+        let mut coordinates = self.host_xy_f64()?;
+        if self.swarm {
+            if let Some((x, y)) = &mut coordinates {
+                swarm_positions(x, y);
+            }
+        }
+        Ok(coordinates)
+    }
+
     /// Generate vertices for GPU rendering
     pub fn generate_vertices(&mut self) -> &Vec<Vertex> {
         if self.gpu_vertices.is_some() {
@@ -477,7 +498,7 @@ impl ScatterPlot {
         }
         if self.dirty || self.vertices.is_none() {
             let (x_data, y_data) = self
-                .host_xy_f64()
+                .display_xy_f64()
                 .expect("validated scatter host source")
                 .unwrap_or_default();
             let base_color = self.color;
@@ -548,7 +569,7 @@ impl ScatterPlot {
         }
         if self.dirty || self.bounds.is_none() {
             let (x_data, y_data) = self
-                .host_xy_f64()
+                .display_xy_f64()
                 .expect("validated scatter host source")
                 .unwrap_or_default();
             let points: Vec<Vec3> = x_data
@@ -775,6 +796,88 @@ pub mod matlab_compat {
     }
 }
 
+// A binned Gaussian kernel bounds the cost for large groups. A base-two
+// low-discrepancy sequence spreads ties without consuming the user's RNG.
+fn swarm_positions(x: &mut [f64], y: &[f64]) {
+    let mut indices: Vec<_> = (0..x.len())
+        .filter(|&i| x[i].is_finite() && y[i].is_finite())
+        .collect();
+    indices.sort_by(|&a, &b| {
+        x[a].partial_cmp(&x[b])
+            .unwrap()
+            .then_with(|| y[a].total_cmp(&y[b]))
+    });
+    let spacing = indices
+        .windows(2)
+        .map(|w| x[w[1]] - x[w[0]])
+        .filter(|&v| v > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    let width = if spacing.is_finite() {
+        0.9 * spacing
+    } else {
+        0.9
+    };
+    let mut remaining = indices.as_slice();
+    while let Some(&first) = remaining.first() {
+        let end = remaining.iter().take_while(|&&i| x[i] == x[first]).count();
+        let group = &remaining[..end];
+        remaining = &remaining[end..];
+        if group.len() < 2 {
+            continue;
+        }
+        let center = x[group[0]];
+        let low = y[group[0]];
+        let high = y[*group.last().unwrap()];
+        if low == high {
+            for (k, &i) in group.iter().enumerate() {
+                x[i] = center + width * ((k as f64 + 0.5) / group.len() as f64 - 0.5);
+            }
+            continue;
+        }
+        let scale = low.abs().max(high.abs());
+        let unit = |v: f64| {
+            if (high - low).is_finite() {
+                (v - low) / (high - low)
+            } else {
+                (v / scale - low / scale) / (high / scale - low / scale)
+            }
+        };
+        const BINS: usize = 128;
+        let bin = |i: usize| (unit(y[i]) * (BINS - 1) as f64).round() as usize;
+        let mut histogram = [0usize; BINS];
+        let mut mean = 0.;
+        let mut m2 = 0.;
+        for (k, &i) in group.iter().enumerate() {
+            histogram[bin(i)] += 1;
+            let v = unit(y[i]);
+            let delta = v - mean;
+            mean += delta / (k + 1) as f64;
+            m2 += delta * (v - mean);
+        }
+        let n = group.len() as f64;
+        let bandwidth = (1.06 * (m2 / (n - 1.)).sqrt() * n.powf(-0.2) * (BINS - 1) as f64).max(1.);
+        let mut density = [0_f64; BINS];
+        let mut peak = 0_f64;
+        for (a, &count) in histogram.iter().enumerate() {
+            if count == 0 {
+                continue;
+            }
+            for (b, &weight) in histogram.iter().enumerate() {
+                if weight == 0 {
+                    continue;
+                }
+                let distance = a.abs_diff(b) as f64 / bandwidth;
+                density[a] += weight as f64 * (-0.5 * distance * distance).exp();
+            }
+            peak = peak.max(density[a]);
+        }
+        for (k, &i) in group.iter().enumerate() {
+            let u = ((k + 2) as u32).reverse_bits() as f64 / 4294967296.0;
+            x[i] = center + width * (u - 0.5) * density[bin(i)] / peak;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -790,6 +893,23 @@ mod tests {
         assert_eq!(plot.len(), 4);
         assert!(!plot.is_empty());
         assert!(plot.visible);
+    }
+
+    #[test]
+    fn swarm_offsets_are_stable_and_leave_source_coordinates_intact() {
+        let x = vec![1., 1., 1., 1., 3., 3.];
+        let y = vec![2., 2., 2., 20., 0., f64::NAN];
+        let mut plot = ScatterPlot::new(x.clone(), y).unwrap();
+        plot.enable_swarm();
+        let (display, _) = plot.display_xy_f64().unwrap().unwrap();
+        assert_ne!(display[0], display[1]);
+        assert!((display[0] - 1.).abs() > (display[3] - 1.).abs());
+        assert!(display[..4].iter().all(|v| (v - 1.).abs() < 0.9));
+        assert_eq!(&display[4..], &[3., 3.]);
+        assert_eq!(plot.host_xy_f64().unwrap().unwrap().0, x);
+        assert_eq!(plot.display_xy_f64().unwrap().unwrap().0, display);
+        plot.update_data(vec![1., 2.], vec![5., 5.]).unwrap();
+        assert_eq!(plot.display_xy_f64().unwrap().unwrap().0, vec![1., 2.]);
     }
 
     #[test]

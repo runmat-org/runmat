@@ -49,4 +49,23 @@ pub const SCATTER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: true,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&SCATTER_CATALOG_ENTRY];
+pub const SWARMCHART_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {name: "swarmchart"},
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("swarmchart"),
+        summary: "Spread points horizontally according to the distribution of Y at each X.",
+        description: "Pass equal-length numeric vectors and optional scatter marker sizes, colors and styles. RunMat groups finite samples by X and estimates density on the host. The returned Scatter object retains the input coordinates. Table inputs, multiple series and custom jitter settings are not supported.",
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &SWARMCHART_DESCRIPTOR,
+    integer_capabilities: &[BuiltinIntegerCapabilityDescriptor{
+        form:"h = swarmchart(integer_X, integer_Y [, integer_S, integer_C], ...)",
+        notes:"Coordinates keep their native storage. Density and marker positions use floating-point values on the host.",
+        ..SCATTER_INTEGER_CAPABILITIES[0]
+    }],
+    ..SCATTER_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&SCATTER_CATALOG_ENTRY, &SWARMCHART_CATALOG_ENTRY];
