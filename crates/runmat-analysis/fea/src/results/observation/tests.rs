@@ -932,7 +932,7 @@ fn principal_projections_execute_through_the_canonical_observation_plan() {
         &projection,
         &definition,
         vec![1, 6],
-        vec![2.0, 2.0, 1.0, 1.0, 0.0, 0.0],
+        vec![2.0, 2.0, 1.0, 0.0, 0.0, 1.0],
     );
     let result = evaluate_observations(&plan, &projection, &fields).unwrap();
 
