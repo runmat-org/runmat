@@ -111,6 +111,9 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
     if let Some(equal) = super::comparison::graphics_equal(a, b) {
         return equal;
     }
+    if let Some(equal) = complex_sparse_equal(a, b, nan_equal) {
+        return equal;
+    }
     if let (Some(a), Some(b)) = (real_numeric_view(a), real_numeric_view(b)) {
         return real_numeric_views_equal(&a, &b, nan_equal);
     }
@@ -396,6 +399,54 @@ fn real_numeric_view(value: &Value) -> Option<RealNumericView<'_>> {
         }
         _ => None,
     }
+}
+
+/// Compare values when at least one is a complex sparse matrix.
+fn complex_sparse_equal(a: &Value, b: &Value, nan_equal: bool) -> Option<bool> {
+    let is_complex_sparse =
+        |value: &Value| matches!(value, Value::SparseTensor(sparse) if sparse.is_complex());
+    if !is_complex_sparse(a) && !is_complex_sparse(b) {
+        return None;
+    }
+    let part_equal = |x: f64, y: f64| x == y || (nan_equal && x.is_nan() && y.is_nan());
+    let entries = |sparse: &SparseTensor| -> Vec<(usize, usize, f64, f64)> {
+        let mut out = Vec::with_capacity(sparse.nnz());
+        for col in 0..sparse.cols {
+            for index in sparse.col_ptrs[col]..sparse.col_ptrs[col + 1] {
+                let row = sparse.row_indices[index];
+                let (re, im) = sparse
+                    .complex_at(row, col)
+                    .or_else(|| sparse.get(row, col).map(|value| (value, 0.0)))
+                    .unwrap_or((0.0, 0.0));
+                if re != 0.0 || im != 0.0 {
+                    out.push((row, col, re, im));
+                }
+            }
+        }
+        out
+    };
+    if let (Value::SparseTensor(a), Value::SparseTensor(b)) = (a, b) {
+        if (a.rows, a.cols) != (b.rows, b.cols) {
+            return Some(false);
+        }
+        let (a, b) = (entries(a), entries(b));
+        return Some(
+            a.len() == b.len()
+                && a.iter().zip(&b).all(|(x, y)| {
+                    (x.0, x.1) == (y.0, y.1) && part_equal(x.2, y.2) && part_equal(x.3, y.3)
+                }),
+        );
+    }
+    let full = |value: &Value| match value {
+        Value::SparseTensor(sparse) if sparse.is_complex() => {
+            sparse.to_dense_complex().ok().map(Value::ComplexTensor)
+        }
+        other => Some(other.clone()),
+    };
+    Some(match (full(a), full(b)) {
+        (Some(a), Some(b)) => values_equal(&a, &b, nan_equal),
+        _ => false,
+    })
 }
 
 fn sparse_numeric_value_at(value: &SparseTensor, index: usize) -> NumericScalar {

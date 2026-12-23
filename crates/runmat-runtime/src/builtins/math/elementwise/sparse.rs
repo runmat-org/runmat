@@ -7,6 +7,9 @@ use crate::builtins::common::random_args::complex_tensor_into_value;
 use crate::builtins::common::tensor;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+mod complex;
+use complex::{sparse_full_complex, sparse_sparse_complex};
+
 const MAX_SPARSE_FULL_RESULT_ELEMENTS: usize = 10_000_000;
 
 #[derive(Clone, Copy)]
@@ -307,6 +310,9 @@ fn sparse_sparse(
     op: SparseBinaryOp,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
+    if lhs.is_complex() || rhs.is_complex() {
+        return sparse_sparse_complex(lhs, rhs, op, builtin);
+    }
     let dtype = combined_floating_dtype(
         sparse_floating_dtype(lhs.numeric_dtype()),
         sparse_floating_dtype(rhs.numeric_dtype()),
@@ -618,7 +624,19 @@ fn sparse_other(
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     if let Some(complex) = complex_tensor(other, builtin)? {
-        return sparse_complex(sparse, &complex, op, sparse_is_lhs, builtin);
+        return sparse_full_complex(sparse, &complex, op, sparse_is_lhs, builtin);
+    }
+    if sparse.is_complex() {
+        if let Some(dense) = dense_tensor(other, builtin)? {
+            let values = dense.materialize_f64().iter().map(|v| (*v, 0.0)).collect();
+            let complex = ComplexTensor::from_f64_values_with_dtype(
+                values,
+                dense.shape().to_vec(),
+                floating_dtype(dense.numeric_dtype()),
+            )
+            .map_err(|err| map_internal_error(builtin, err))?;
+            return sparse_full_complex(sparse, &complex, op, sparse_is_lhs, builtin);
+        }
     }
     if let Some(scalar) = scalar_real(other) {
         let dtype =
@@ -911,46 +929,6 @@ fn dense_index_for_sparse_position(dense: &Tensor, row: usize, col: usize) -> us
     dense_row + dense_col * rows
 }
 
-fn sparse_complex(
-    sparse: &SparseTensor,
-    complex: &ComplexTensor,
-    op: SparseBinaryOp,
-    sparse_is_lhs: bool,
-    builtin: &'static str,
-) -> BuiltinResult<Value> {
-    let dtype = combined_floating_dtype(
-        sparse_floating_dtype(sparse.numeric_dtype()),
-        floating_dtype(complex.numeric_dtype()),
-    );
-    let sparse_shape = sparse_shape(sparse);
-    let output_shape = checked_broadcast_shape(
-        &sparse_shape,
-        complex.shape(),
-        builtin,
-        "sparse and complex sizes",
-    )?;
-    checked_len(&output_shape, builtin)?;
-    let plan = BroadcastPlan::new(&sparse_shape, complex.shape()).map_err(|err| {
-        shape_error(
-            builtin,
-            format!("sparse and complex sizes are not compatible: {err}"),
-        )
-    })?;
-    let mut out = vec![(0.0, 0.0); plan.len()];
-    for (out_idx, sparse_idx, complex_idx) in plan.iter() {
-        let sparse_value = sparse_value_by_linear(sparse, sparse_idx);
-        let (cr, ci) = complex.materialize_f64()[complex_idx];
-        out[out_idx] = if sparse_is_lhs {
-            apply_real_complex_op(sparse_value, (cr, ci), op)
-        } else {
-            apply_complex_real_op((cr, ci), sparse_value, op)
-        };
-    }
-    let tensor = ComplexTensor::from_f64_values_with_dtype(out, output_shape, dtype)
-        .map_err(|err| map_internal_error(builtin, err))?;
-    Ok(complex_tensor_into_value(tensor))
-}
-
 fn sparse_value_by_linear(sparse: &SparseTensor, linear: usize) -> f64 {
     if sparse.rows == 0 || sparse.cols == 0 {
         return 0.0;
@@ -965,24 +943,6 @@ fn apply_real_op(lhs: f64, rhs: f64, op: SparseBinaryOp) -> f64 {
         SparseBinaryOp::Add => lhs + rhs,
         SparseBinaryOp::Sub => lhs - rhs,
         SparseBinaryOp::Mul => lhs * rhs,
-    }
-}
-
-fn apply_real_complex_op(lhs: f64, rhs: (f64, f64), op: SparseBinaryOp) -> (f64, f64) {
-    let (rr, ri) = rhs;
-    match op {
-        SparseBinaryOp::Add => (lhs + rr, ri),
-        SparseBinaryOp::Sub => (lhs - rr, -ri),
-        SparseBinaryOp::Mul => (lhs * rr, lhs * ri),
-    }
-}
-
-fn apply_complex_real_op(lhs: (f64, f64), rhs: f64, op: SparseBinaryOp) -> (f64, f64) {
-    let (lr, li) = lhs;
-    match op {
-        SparseBinaryOp::Add => (lr + rhs, li),
-        SparseBinaryOp::Sub => (lr - rhs, li),
-        SparseBinaryOp::Mul => (lr * rhs, li * rhs),
     }
 }
 
@@ -1490,9 +1450,9 @@ mod tests {
     }
 
     #[test]
-    fn sparse_times_complex_returns_full_complex_result() {
+    fn sparse_times_complex_scalar_stays_sparse() {
         let complex = ComplexTensor::new(vec![(1.0, -1.0)], vec![1, 1]).unwrap();
-        let result = expect_complex(
+        let result = expect_sparse(
             sparse_binary(
                 &Value::ComplexTensor(complex),
                 &Value::SparseTensor(sparse_a()),
@@ -1502,8 +1462,8 @@ mod tests {
             .expect("complex times sparse"),
         );
         assert_eq!(result.shape(), [3, 2]);
-        assert_eq!(result.materialize_f64()[0], (10.0, -10.0));
-        assert_eq!(result.materialize_f64()[1], (0.0, -0.0));
+        assert_eq!(result.nnz(), sparse_a().nnz());
+        assert_eq!(result.complex_at(0, 0), Some((10.0, -10.0)));
     }
 
     #[test]
@@ -1638,5 +1598,105 @@ mod tests {
             err.identifier.as_deref(),
             Some("RunMat:plus:SparseDensifyTooLarge")
         );
+    }
+
+    #[test]
+    fn complex_sparse_operands_match_full_arithmetic() {
+        let lhs = SparseTensor::new_complex(
+            2,
+            2,
+            vec![0, 1, 2],
+            vec![0, 1],
+            vec![(0.0, 1.0), (2.0, 0.0)],
+        )
+        .unwrap();
+        let rhs =
+            SparseTensor::new(2, 2, vec![0, 2, 3], vec![0, 1, 1], vec![1.0, 3.0, 2.0]).unwrap();
+        let run = |a: &SparseTensor, b: &SparseTensor, op| {
+            let (a, b) = (
+                Value::SparseTensor(a.clone()),
+                Value::SparseTensor(b.clone()),
+            );
+            let result = expect_sparse(sparse_binary(&a, &b, op, "test").unwrap());
+            (0..4)
+                .map(|index| {
+                    let (row, col) = (index % 2, index / 2);
+                    let value = if result.is_complex() {
+                        result.complex_at(row, col)
+                    } else {
+                        result.get(row, col).map(|value| (value, 0.0))
+                    };
+                    value.unwrap_or((0.0, 0.0))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            run(&lhs, &rhs, SparseBinaryOp::Add),
+            [(1.0, 1.0), (3.0, 0.0), (0.0, 0.0), (4.0, 0.0)]
+        );
+        assert_eq!(
+            run(&rhs, &lhs, SparseBinaryOp::Sub),
+            [(1.0, -1.0), (3.0, 0.0), (0.0, 0.0), (0.0, 0.0)]
+        );
+        assert_eq!(
+            run(&lhs, &lhs, SparseBinaryOp::Mul),
+            [(-1.0, 0.0), (0.0, 0.0), (0.0, 0.0), (4.0, 0.0)]
+        );
+        let product = Value::SparseTensor(lhs.clone());
+        let squared =
+            expect_sparse(sparse_binary(&product, &product, SparseBinaryOp::Mul, "times").unwrap());
+        assert!(!squared.is_complex());
+    }
+
+    #[test]
+    fn complex_sparse_plus_full_is_full_and_scaling_is_sparse() {
+        let sparse = Value::SparseTensor(
+            SparseTensor::new_complex(2, 1, vec![0, 1], vec![1], vec![(0.0, 2.0)]).unwrap(),
+        );
+        let full = Value::Tensor(Tensor::new(vec![5.0, 6.0], vec![2, 1]).unwrap());
+        let sum =
+            expect_complex(sparse_binary(&full, &sparse, SparseBinaryOp::Sub, "minus").unwrap());
+        assert_eq!(sum.materialize_f64()[..], [(5.0, 0.0), (6.0, -2.0)]);
+        let scaled = expect_sparse(
+            sparse_binary(&sparse, &Value::Num(-1.0), SparseBinaryOp::Mul, "times").unwrap(),
+        );
+        assert_eq!(scaled.complex_at(1, 0), Some((0.0, -2.0)));
+    }
+
+    #[test]
+    fn complex_sparse_plus_sparse_zero_scalar_keeps_large_sparse_storage() {
+        let size = 1_000_000;
+        let mut col_ptrs = vec![0; size + 1];
+        col_ptrs[size] = 1;
+        let sparse =
+            SparseTensor::new_complex(size, size, col_ptrs, vec![7], vec![(1.0, 2.0)]).unwrap();
+        let sparse = Value::SparseTensor(sparse);
+        let zero =
+            Value::SparseTensor(SparseTensor::new(1, 1, vec![0, 0], vec![], vec![]).unwrap());
+        let kept =
+            expect_sparse(sparse_binary(&sparse, &zero, SparseBinaryOp::Add, "plus").unwrap());
+        assert_eq!(kept.complex_at(7, size - 1), Some((1.0, 2.0)));
+        let negated =
+            expect_sparse(sparse_binary(&zero, &sparse, SparseBinaryOp::Sub, "minus").unwrap());
+        assert_eq!(negated.complex_at(7, size - 1), Some((-1.0, -2.0)));
+    }
+
+    #[test]
+    fn complex_sparse_times_infinite_scalar_gives_nan_at_implicit_zeros() {
+        let sparse = Value::SparseTensor(
+            SparseTensor::new_complex(2, 1, vec![0, 1], vec![1], vec![(0.0, 2.0)]).unwrap(),
+        );
+        let result = expect_sparse(
+            sparse_binary(
+                &sparse,
+                &Value::Num(f64::INFINITY),
+                SparseBinaryOp::Mul,
+                "times",
+            )
+            .unwrap(),
+        );
+        assert_eq!(result.nnz(), 2);
+        assert!(result.complex_at(0, 0).unwrap().0.is_nan());
+        assert_eq!(result.complex_at(1, 0).unwrap().1, f64::INFINITY);
     }
 }

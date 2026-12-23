@@ -808,3 +808,43 @@ fn complex_scalar_tensor_bridge_is_symmetric_and_exact() {
         );
     }
 }
+
+#[test]
+fn complex_sparse_values_compare_with_sparse_and_full_values() {
+    let sparse = |values| {
+        Value::SparseTensor(
+            SparseTensor::new_complex(2, 2, vec![0, 1, 2], vec![0, 1], values).unwrap(),
+        )
+    };
+    let a = sparse(vec![(0.0, 1.0), (2.0, 0.0)]);
+    let full = |last| {
+        Value::ComplexTensor(
+            ComplexTensor::new(vec![(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), last], vec![2, 2]).unwrap(),
+        )
+    };
+    for (other, equal) in [
+        (a.clone(), true),
+        (sparse(vec![(0.0, 1.0), (2.0, 1.0)]), false),
+        (full((2.0, 0.0)), true),
+        (full((3.0, 0.0)), false),
+        (Value::Num(1.0), false),
+    ] {
+        assert_eq!(
+            run_isequal(vec![a.clone(), other.clone()]).unwrap(),
+            Value::Bool(equal)
+        );
+        assert_eq!(
+            run_isequal(vec![other, a.clone()]).unwrap(),
+            Value::Bool(equal)
+        );
+    }
+    let nan = sparse(vec![(0.0, f64::NAN), (2.0, 0.0)]);
+    assert_eq!(
+        run_isequal(vec![nan.clone(), nan.clone()]).unwrap(),
+        Value::Bool(false)
+    );
+    assert_eq!(
+        run_isequaln(vec![nan.clone(), nan]).unwrap(),
+        Value::Bool(true)
+    );
+}

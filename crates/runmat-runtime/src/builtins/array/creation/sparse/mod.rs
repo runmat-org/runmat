@@ -456,6 +456,22 @@ fn nonzeros_value(value: &Value) -> BuiltinResult<Value> {
             if let Some(storage) = sparse.integer_storage() {
                 return integer_tensor_column(storage.clone(), "nonzeros");
             }
+            if sparse.is_complex() {
+                let dtype = if sparse.as_complex_f32_slice().is_some() {
+                    NumericDType::F32
+                } else {
+                    NumericDType::F64
+                };
+                let values = sparse
+                    .materialize_complex_f64()
+                    .map_err(|err| sparse_error(&SPARSE_ERROR_INTERNAL, err))?;
+                let len = values.len();
+                return ComplexTensor::from_f64_values_with_dtype(values, vec![len, 1], dtype)
+                    .map(crate::builtins::common::random_args::complex_tensor_into_value)
+                    .map_err(|err| {
+                        sparse_error(&SPARSE_ERROR_INTERNAL, format!("nonzeros: {err}"))
+                    });
+            }
             if let Some(values) = sparse.as_f32_slice() {
                 let values = values.to_vec();
                 let len = values.len();
@@ -4108,6 +4124,24 @@ pub(crate) mod tests {
             }
             other => panic!("expected complex tensor, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn nonzeros_of_complex_sparse_returns_stored_complex_values() {
+        let sparse = SparseTensor::new_complex(
+            3,
+            2,
+            vec![0, 1, 2],
+            vec![2, 0],
+            vec![(0.0, 1.0), (2.0, 0.0)],
+        )
+        .expect("complex sparse");
+        let out = nonzeros_builtin(Value::SparseTensor(sparse)).expect("nonzeros");
+        let Value::ComplexTensor(tensor) = out else {
+            panic!("expected complex tensor, got {out:?}");
+        };
+        assert_eq!(tensor.shape(), [2, 1]);
+        assert_eq!(tensor.materialize_f64()[..], [(0.0, 1.0), (2.0, 0.0)]);
     }
 
     #[test]

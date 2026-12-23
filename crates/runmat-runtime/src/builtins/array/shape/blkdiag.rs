@@ -942,12 +942,22 @@ fn assemble_complex(blocks: Vec<Block>, dtype: NumericDType) -> BuiltinResult<Va
                 }
             }
             Block::Sparse(sparse) => {
-                let values = sparse.materialize_f64();
+                let values: Vec<(f64, f64)> = if sparse.is_complex() {
+                    sparse
+                        .materialize_complex_f64()
+                        .map_err(|detail| error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, detail))?
+                } else {
+                    sparse
+                        .materialize_f64()
+                        .into_iter()
+                        .map(|v| (v, 0.0))
+                        .collect()
+                };
                 for col in 0..sparse.cols {
                     for idx in sparse.col_ptrs[col]..sparse.col_ptrs[col + 1] {
                         let row = sparse.row_indices[idx];
                         let dst = (row_offset + row) + (col_offset + col) * rows;
-                        data[dst] = (values[idx], 0.0);
+                        data[dst] = values[idx];
                     }
                 }
             }
@@ -992,7 +1002,17 @@ fn assemble_sparse(blocks: Vec<Block>, dtype: Option<NumericDType>) -> BuiltinRe
     col_ptrs.push(0);
     let mut row_offset = 0usize;
     for block in sparse_blocks {
-        let block_values = block.materialize_f64();
+        let block_values = if block.is_complex() {
+            block
+                .materialize_complex_f64()
+                .map_err(|detail| error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, detail))?
+        } else {
+            block
+                .materialize_f64()
+                .into_iter()
+                .map(|v| (v, 0.0))
+                .collect()
+        };
         for col in 0..block.cols {
             for idx in block.col_ptrs[col]..block.col_ptrs[col + 1] {
                 row_indices.push(row_offset + block.row_indices[idx]);
@@ -1003,6 +1023,20 @@ fn assemble_sparse(blocks: Vec<Block>, dtype: Option<NumericDType>) -> BuiltinRe
         row_offset += block.rows;
     }
 
+    if values.iter().any(|value: &(f64, f64)| value.1 != 0.0) {
+        return if dtype == Some(NumericDType::F32) {
+            let values = values
+                .into_iter()
+                .map(|v| (v.0 as f32, v.1 as f32))
+                .collect();
+            SparseTensor::new_complex_f32(rows, cols, col_ptrs, row_indices, values)
+        } else {
+            SparseTensor::new_complex(rows, cols, col_ptrs, row_indices, values)
+        }
+        .map(Value::SparseTensor)
+        .map_err(|detail| error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, detail));
+    }
+    let values: Vec<f64> = values.into_iter().map(|value| value.0).collect();
     let sparse = match dtype {
         Some(NumericDType::F32) => SparseTensor::new_f32(
             rows,
@@ -2018,5 +2052,30 @@ mod tests {
             assert_eq!(gathered.materialize_f64()[4], (1.0, 2.0));
             assert_eq!(gathered.materialize_f64()[5], (3.0, -4.0));
         });
+    }
+
+    #[test]
+    fn blkdiag_keeps_imaginary_parts_of_complex_sparse_blocks() {
+        let complex = Value::SparseTensor(
+            SparseTensor::new_complex(1, 1, vec![0, 1], vec![0], vec![(0.0, 1.0)]).unwrap(),
+        );
+        let real =
+            Value::SparseTensor(SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![2.0]).unwrap());
+        let Value::SparseTensor(sparse) = call(vec![complex.clone(), real]).expect("blkdiag")
+        else {
+            panic!("expected sparse result");
+        };
+        assert_eq!((sparse.rows, sparse.cols, sparse.nnz()), (2, 2, 2));
+        assert_eq!(sparse.complex_at(0, 0), Some((0.0, 1.0)));
+        assert_eq!(sparse.complex_at(1, 1), Some((2.0, 0.0)));
+
+        let full = Value::ComplexTensor(ComplexTensor::new(vec![(0.0, 3.0)], vec![1, 1]).unwrap());
+        let Value::ComplexTensor(full) = call(vec![complex, full]).expect("blkdiag") else {
+            panic!("expected full complex result");
+        };
+        assert_eq!(
+            full.materialize_f64()[..],
+            [(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 3.0)]
+        );
     }
 }
