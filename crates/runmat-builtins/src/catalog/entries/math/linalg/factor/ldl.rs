@@ -49,6 +49,26 @@ fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
         .cloned()
         .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
     let dense = !matches!(a.storage, StorageFact::Unknown | StorageFact::Sparse);
+    match &a.kind {
+        ValueKindFact::Numeric(n)
+            if !matches!(
+                n.class,
+                runmat_types::NumericClass::Single | runmat_types::NumericClass::Double
+            ) =>
+        {
+            diagnostics.push(argument_error(code, "expected a floating point matrix", 0))
+        }
+        ValueKindFact::Numeric(n)
+            if a.storage == StorageFact::Sparse
+                && n.domain == runmat_types::NumericDomain::Complex =>
+        {
+            diagnostics.push(argument_error(code, "expected a real sparse matrix", 0))
+        }
+        ValueKindFact::Logical => {
+            diagnostics.push(argument_error(code, "expected a floating point matrix", 0))
+        }
+        _ => {}
+    }
     let mut opts = LdlOptions::default();
     let mut dynamic = false;
     if let Err(msg) = LdlOptions::validate(
@@ -74,9 +94,9 @@ fn infer(r: &CallRequest, e: &BuiltinCatalogEntry) -> CallInference {
         }
     }
     let n = dimensions(&a).and_then(|x| x.0);
-    let mut l = factor_output(&a, a.shape.clone(), false, false, false);
+    let mut l = factor_output(&a, a.shape.clone(), false, false, true);
     l.storage = a.storage;
-    let mut scale = factor_output(&a, a.shape.clone(), true, false, false);
+    let mut scale = factor_output(&a, a.shape.clone(), true, false, true);
     scale.storage = StorageFact::Sparse;
     let p = match opts.vector {
         Some(true) => binary64_output(&a, matrix_shape(n, Some(1)), true, false),

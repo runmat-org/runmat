@@ -234,6 +234,11 @@ async fn ldl_builtin(
     let sparse = matches!(value, Value::SparseTensor(_));
     let args = rest.view();
     LdlOptions::validate(args.len() + 1, count, !sparse).map_err(invalid)?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(&runtime),
+        "ldl",
+        "symmetric pivoting requires host workspace for the changing sparsity pattern",
+    )?;
     let mut options = LdlOptions::default();
     for (i, arg) in args.iter().enumerate() {
         if let Some(s) = tensor::value_to_string(arg) {
@@ -254,7 +259,11 @@ async fn ldl_builtin(
     let (shape, dtype) = match &value {
         Value::Tensor(t) => (t.shape().to_vec(), t.numeric_dtype()),
         Value::ComplexTensor(t) => (t.shape().to_vec(), t.numeric_dtype()),
-        Value::SparseTensor(s) if s.as_f32_slice().is_some() || s.as_f64_slice().is_some() => {
+        Value::SparseTensor(s)
+            if !s.is_logical()
+                && !s.is_complex()
+                && (s.as_f32_slice().is_some() || s.as_f64_slice().is_some()) =>
+        {
             (vec![s.rows, s.cols], s.numeric_dtype().unwrap())
         }
         Value::Num(_) | Value::Complex(..) => (vec![1, 1], NumericDType::F64),
@@ -272,8 +281,17 @@ async fn ldl_builtin(
     }
     let single = dtype == NumericDType::F32;
     let n = shape[0];
+    let mut work = runtime.cpu_cooperation();
     let mut a = vec![Column::new(); n];
     for j in 0..n {
+        let entries = match &value {
+            Value::SparseTensor(s) => s.col_ptrs[j + 1] - s.col_ptrs[j],
+            _ if upper => j + 1,
+            _ => n - j,
+        };
+        work.checkpoint(entries.max(1) as u64)
+            .await
+            .map_err(|e| e.into_runtime_error_in_context(Some(&runtime)))?;
         if let Value::SparseTensor(s) = &value {
             for k in s.col_ptrs[j]..s.col_ptrs[j + 1] {
                 let i = s.row_indices[k];
