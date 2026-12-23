@@ -2,16 +2,17 @@
 //! runtime test harness but are not public builtin documentation identities.
 
 use crate::*;
-use runmat_types::{CallContract, CallInference, CallRequest, DynamicReason, EffectKind};
+use runmat_types::{CallInference, CallRequest, DynamicReason, EffectKind, ValueFact};
 
 mod contract;
 pub use contract::{DEEP_LEARNING_NETWORK_GRAD_DESCRIPTOR, DEEP_LEARNING_SQUARE_GRAD_DESCRIPTOR};
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut contract = CallContract::dynamic(DynamicReason::DynamicDispatch);
-    contract.effects = entry.contract.effect_set();
-    contract.capabilities = entry.contract.capability_set();
-    runmat_types::infer_call(&contract, request)
+    crate::catalog::inference::finish_positional(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::DynamicDispatch),
+    )
 }
 
 const EFFECTS: &[EffectKind] = &[

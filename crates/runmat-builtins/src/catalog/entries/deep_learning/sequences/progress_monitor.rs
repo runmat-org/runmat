@@ -124,11 +124,14 @@ const MONITOR: BuiltinParamDescriptor = parameter(
     BuiltinParamArity::Required,
     "Training progress monitor handle.",
 );
-const PAIRS: BuiltinParamDescriptor = parameter(
-    "Name,Value",
-    BuiltinParamArity::Variadic,
-    "Names and values.",
-);
+pub const TRAINING_MONITOR_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    ty: BuiltinParamType::NameValuePairs,
+    ..parameter(
+        "Name,Value",
+        BuiltinParamArity::Variadic,
+        "Names and values.",
+    )
+};
 const RECORD_INPUTS: &[BuiltinParamDescriptor] = &[
     MONITOR,
     parameter(
@@ -136,9 +139,9 @@ const RECORD_INPUTS: &[BuiltinParamDescriptor] = &[
         BuiltinParamArity::Required,
         "Custom training loop step value.",
     ),
-    PAIRS,
+    TRAINING_MONITOR_OPTIONS,
 ];
-const INFO_INPUTS: &[BuiltinParamDescriptor] = &[MONITOR, PAIRS];
+const INFO_INPUTS: &[BuiltinParamDescriptor] = &[MONITOR, TRAINING_MONITOR_OPTIONS];
 const GROUP_INPUTS: &[BuiltinParamDescriptor] = &[
     MONITOR,
     parameter(
@@ -195,25 +198,14 @@ fn infer_monitor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfe
         ShapeFact::Scalar,
         StorageFact::Opaque,
     );
-    crate::catalog::inference::finish_fixed(entry, request, fact, Vec::new())
+    crate::catalog::inference::finish_positional(entry, request, fact)
 }
 
-fn infer_none(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), Vec::new())
-}
-
-fn infer_sample(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let count = request
-        .outputs
-        .requested
-        .known_count()
-        .unwrap_or(1)
-        .clamp(1, 3);
-    crate::catalog::inference::finish_fixed_outputs(
+fn infer_values(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![ValueFact::unknown(DynamicReason::RuntimeValue); count],
-        Vec::new(),
+        ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
 
@@ -248,7 +240,7 @@ monitor_entry!(
     MONITOR_ENTRY,
     "trainingProgressMonitor",
     "monitor = trainingProgressMonitor(Name=Value)",
-    &[PAIRS],
+    &[TRAINING_MONITOR_OPTIONS],
     &[MONITOR],
     Fixed,
     Public,
@@ -265,7 +257,7 @@ monitor_entry!(
     Fixed,
     MethodOnly,
     METHOD_DOCUMENTATION,
-    infer_none,
+    infer_values,
     &[INVALID]
 );
 monitor_entry!(
@@ -277,7 +269,7 @@ monitor_entry!(
     Fixed,
     MethodOnly,
     METHOD_DOCUMENTATION,
-    infer_none,
+    infer_values,
     &[INVALID]
 );
 monitor_entry!(
@@ -289,7 +281,7 @@ monitor_entry!(
     Fixed,
     MethodOnly,
     METHOD_DOCUMENTATION,
-    infer_none,
+    infer_values,
     &[INVALID]
 );
 monitor_entry!(
@@ -301,7 +293,7 @@ monitor_entry!(
     Fixed,
     MethodOnly,
     METHOD_DOCUMENTATION,
-    infer_none,
+    infer_values,
     &[INVALID]
 );
 monitor_entry!(
@@ -313,7 +305,7 @@ monitor_entry!(
     Fixed,
     MethodOnly,
     METHOD_DOCUMENTATION,
-    infer_none,
+    infer_values,
     &[INVALID]
 );
 const SETTER_INPUTS: &[BuiltinParamDescriptor] = &[
@@ -381,7 +373,7 @@ monitor_entry!(
     Fixed,
     MethodOnly,
     METHOD_DOCUMENTATION,
-    infer_none,
+    infer_values,
     &[INVALID]
 );
 monitor_entry!(
@@ -393,6 +385,6 @@ monitor_entry!(
     ByRequestedOutputCount,
     Public,
     SAMPLE_DOCUMENTATION,
-    infer_sample,
+    infer_values,
     &[SAMPLE_INVALID]
 );

@@ -1140,6 +1140,22 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         ("connectLayers", 3, 3, 1),
         ("uistyle", 0, 4, 1),
         ("addStyle", 2, 4, 0),
+        ("trainingProgressMonitor", 0, 6, 1),
+        ("recordMetrics", 2, 6, 0),
+        ("updateInfo", 1, 5, 0),
+        ("groupSubPlot", 3, 3, 0),
+        ("__trainingProgressMonitor_yscale", 3, 3, 0),
+        ("__trainingProgressMonitor_stop", 2, 2, 0),
+        ("exportPlotAsImage", 2, 2, 0),
+        ("digitTrain4DArrayData", 0, 0, 3),
+        ("__deep_learning_square_grad", 1, 1, 2),
+        ("__deep_learning_network_grad", 2, 2, 1),
+        ("__trainingProgressMonitor_set_Metrics", 2, 2, 1),
+        ("__trainingProgressMonitor_set_Info", 2, 2, 1),
+        ("__trainingProgressMonitor_set_Visible", 2, 2, 1),
+        ("__trainingProgressMonitor_set_Progress", 2, 2, 1),
+        ("__trainingProgressMonitor_set_Status", 2, 2, 1),
+        ("__trainingProgressMonitor_set_XLabel", 2, 2, 1),
         ("removeStyle", 1, 2, 0),
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
@@ -1163,7 +1179,14 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                         || inputs > max
                         || (requested > outputs && name != "MemoizedFunction.subsref")
                         || (name == "matlab.buildtool.Plan.plot" && inputs == 2)
-                        || (matches!(name, "uistyle" | "addStyle") && inputs % 2 == 1),
+                        || (matches!(
+                            name,
+                            "uistyle"
+                                | "addStyle"
+                                | "trainingProgressMonitor"
+                                | "recordMetrics"
+                                | "updateInfo"
+                        ) && (inputs - min) % 2 == 1),
                     "{name}({inputs}) -> {requested}"
                 );
             }

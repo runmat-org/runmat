@@ -406,9 +406,7 @@ pub(super) async fn training_progress_monitor_builtin(
     runtime: Option<RuntimeContext>,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
-    if !rest.len().is_multiple_of(2) {
-        return Err(fail(FUNCTION, "options must be name-value pairs"));
-    }
+    let options = pairs(&rest, FUNCTION)?;
     register_class();
     let mut object = ObjectInstance::new(TRAINING_PROGRESS_MONITOR_CLASS.owned());
     for (name, value) in [
@@ -426,13 +424,12 @@ pub(super) async fn training_progress_monitor_builtin(
     ] {
         object.replace_dl_property(name, value)?;
     }
-    for pair in rest.view().chunks_exact(2) {
-        let name = scalar_text(&pair[0], FUNCTION)?;
+    for (name, value) in options {
         let canonical = SETTABLE
             .iter()
             .find(|candidate| candidate.eq_ignore_ascii_case(&name))
             .ok_or_else(|| fail(FUNCTION, format!("unknown option '{name}'")))?;
-        set_property(&mut object, canonical, pair[1].clone(), FUNCTION)?;
+        set_property(&mut object, canonical, value, FUNCTION)?;
     }
     refresh_data_fields(&mut object, FUNCTION)?;
     let valid = Value::Bool(true);
@@ -497,12 +494,10 @@ fn pairs(
     rest: &crate::call::BuiltinArguments,
     function: &'static str,
 ) -> BuiltinResult<Vec<(String, Value)>> {
-    if !rest.len().is_multiple_of(2) {
-        return Err(fail(function, "values must be name-value pairs"));
-    }
-    rest.view()
-        .chunks_exact(2)
-        .map(|pair| Ok((scalar_text(&pair[0], function)?, pair[1].clone())))
+    runmat_builtins::TRAINING_MONITOR_OPTIONS
+        .pair_offsets(rest.len())
+        .ok_or_else(|| fail(function, "values must be name-value pairs"))?
+        .map(|i| Ok((scalar_text(&rest[i], function)?, rest[i + 1].clone())))
         .collect()
 }
 

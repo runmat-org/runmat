@@ -20,7 +20,7 @@ pub use contract::{
 };
 pub use minibatch_queue::MINIBATCHQUEUE_CLASS;
 pub use options::{PadBooleanKeyword, PadDirection, PadLengthKeyword, PadOptionKey};
-pub use progress_monitor::TRAINING_PROGRESS_MONITOR_CLASS;
+pub use progress_monitor::{TRAINING_MONITOR_OPTIONS, TRAINING_PROGRESS_MONITOR_CLASS};
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &COMBVEC_CATALOG_ENTRY,
