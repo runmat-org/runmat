@@ -33,7 +33,16 @@ const OUTPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description:
         "Vertically concatenated callback results, one output for each requested callback output.",
 }];
-const INPUTS: [BuiltinParamDescriptor; 3] = [FUNCTION, DATA, GROUPS];
+const INPUTS: [BuiltinParamDescriptor; 4] = [
+    FUNCTION,
+    BuiltinParamDescriptor {
+        name: "X1",
+        arity: BuiltinParamArity::Required,
+        ..DATA
+    },
+    DATA,
+    GROUPS,
+];
 const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "[Y1,...,YM] = splitapply(func,X1,...,XN,G)",
     inputs: &INPUTS,

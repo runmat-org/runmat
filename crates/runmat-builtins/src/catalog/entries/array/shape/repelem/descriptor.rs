@@ -25,7 +25,7 @@ pub const REPELEM_INPUTS_A_R: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-pub const REPELEM_INPUTS_A_RN: [BuiltinParamDescriptor; 2] = [
+pub const REPELEM_INPUTS_A_RN: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "A",
         ty: BuiltinParamType::Any,
@@ -33,6 +33,7 @@ pub const REPELEM_INPUTS_A_RN: [BuiltinParamDescriptor; 2] = [
         default: None,
         description: "Input array.",
     },
+    REPELEM_INPUTS_A_R[1],
     BuiltinParamDescriptor {
         name: "R1_RN",
         ty: BuiltinParamType::Any,

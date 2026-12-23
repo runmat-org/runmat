@@ -103,7 +103,7 @@ const MESHGRID_SIG_XYZ_INPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "z",
         ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Z-axis vector.",
     },
@@ -182,7 +182,7 @@ const MESHGRID_SIG_XYZ_LIKE_INPUTS: [BuiltinParamDescriptor; 5] = [
     BuiltinParamDescriptor {
         name: "z",
         ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Z-axis vector.",
     },
@@ -204,9 +204,9 @@ const MESHGRID_SIG_XYZ_LIKE_INPUTS: [BuiltinParamDescriptor; 5] = [
 
 const MESHGRID_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
-        label: "[X,Y] = meshgrid(x)",
+        label: "[X,Y,Z] = meshgrid(x)",
         inputs: &MESHGRID_SIG_X_INPUTS,
-        outputs: &MESHGRID_OUTPUT_XY,
+        outputs: &MESHGRID_OUTPUT_XYZ,
     },
     BuiltinSignatureDescriptor {
         label: "[X,Y] = meshgrid(x, y)",
@@ -219,9 +219,9 @@ const MESHGRID_SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
         outputs: &MESHGRID_OUTPUT_XYZ,
     },
     BuiltinSignatureDescriptor {
-        label: "[X,Y] = meshgrid(x, \"like\", prototype)",
+        label: "[X,Y,Z] = meshgrid(x, \"like\", prototype)",
         inputs: &MESHGRID_SIG_X_LIKE_INPUTS,
-        outputs: &MESHGRID_OUTPUT_XY,
+        outputs: &MESHGRID_OUTPUT_XYZ,
     },
     BuiltinSignatureDescriptor {
         label: "[X,Y] = meshgrid(x, y, \"like\", prototype)",

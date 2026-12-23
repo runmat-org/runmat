@@ -61,11 +61,18 @@ const ERROR_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Error-handler function handle or name.",
 };
 
-const BASIC: &[BuiltinParamDescriptor] = &[FUNC, CELLS];
-const UNIFORM: &[BuiltinParamDescriptor] = &[FUNC, CELLS, UNIFORM_NAME, UNIFORM_VALUE];
-const ERROR_HANDLER: &[BuiltinParamDescriptor] = &[FUNC, CELLS, ERROR_NAME, ERROR_VALUE];
+const FIRST_CELL: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "C1",
+    arity: BuiltinParamArity::Required,
+    ..CELLS
+};
+const BASIC: &[BuiltinParamDescriptor] = &[FUNC, FIRST_CELL, CELLS];
+const UNIFORM: &[BuiltinParamDescriptor] = &[FUNC, FIRST_CELL, CELLS, UNIFORM_NAME, UNIFORM_VALUE];
+const ERROR_HANDLER: &[BuiltinParamDescriptor] =
+    &[FUNC, FIRST_CELL, CELLS, ERROR_NAME, ERROR_VALUE];
 const BOTH: &[BuiltinParamDescriptor] = &[
     FUNC,
+    FIRST_CELL,
     CELLS,
     UNIFORM_NAME,
     UNIFORM_VALUE,

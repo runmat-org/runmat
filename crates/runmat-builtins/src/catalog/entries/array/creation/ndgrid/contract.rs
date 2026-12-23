@@ -19,7 +19,7 @@ const NDGRID_OUTPUTS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "Xn",
         ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Full grid coordinates for the nth dimension.",
     },
@@ -44,14 +44,14 @@ const NDGRID_MULTI_INPUT: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "x2",
         ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Grid vector for the second dimension.",
     },
     BuiltinParamDescriptor {
         name: "xn",
         ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Grid vector for the nth dimension.",
     },

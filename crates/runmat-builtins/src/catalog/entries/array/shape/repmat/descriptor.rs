@@ -49,7 +49,7 @@ pub const REPMAT_INPUTS_A_M_N: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-pub const REPMAT_INPUTS_A_DIMS: [BuiltinParamDescriptor; 2] = [
+pub const REPMAT_INPUTS_A_DIMS: [BuiltinParamDescriptor; 3] = [
     BuiltinParamDescriptor {
         name: "A",
         ty: BuiltinParamType::Any,
@@ -57,6 +57,7 @@ pub const REPMAT_INPUTS_A_DIMS: [BuiltinParamDescriptor; 2] = [
         default: None,
         description: "Input array to replicate.",
     },
+    REPMAT_INPUTS_A_M_N[1],
     BuiltinParamDescriptor {
         name: "dims",
         ty: BuiltinParamType::NumericScalar,

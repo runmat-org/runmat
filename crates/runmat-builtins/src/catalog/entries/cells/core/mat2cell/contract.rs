@@ -25,7 +25,7 @@ const INPUT_A: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Array to partition.",
 };
 const INPUT_DIM_REQUIRED: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "dimdist",
+    name: "dim1dist",
     ty: BuiltinParamType::SizeArg,
     arity: BuiltinParamArity::Required,
     default: None,
@@ -39,7 +39,8 @@ const INPUT_DIM_VARIADIC: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "One non-negative partition-size vector per selected dimension.",
 };
 const SINGLE_DIM_INPUTS: &[BuiltinParamDescriptor] = &[INPUT_A, INPUT_DIM_REQUIRED];
-const MULTI_DIM_INPUTS: &[BuiltinParamDescriptor] = &[INPUT_A, INPUT_DIM_VARIADIC];
+const MULTI_DIM_INPUTS: &[BuiltinParamDescriptor] =
+    &[INPUT_A, INPUT_DIM_REQUIRED, INPUT_DIM_VARIADIC];
 const SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {
         label: "C = mat2cell(A, dim1dist)",

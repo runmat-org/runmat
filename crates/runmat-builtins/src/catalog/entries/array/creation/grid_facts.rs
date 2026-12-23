@@ -70,12 +70,19 @@ pub(super) fn infer(
             3,
         ));
     }
+    let requested = request.outputs.requested.known_count();
+    let repeated_axis = axes.len() == 1 && requested == Some(3);
     let shape = match grid {
+        GridKind::Mesh if axes.len() == 1 && requested.is_none() => ShapeFact::Unknown,
         GridKind::Mesh => {
             let x = axes.first().and_then(axis_len);
             let y = axes.get(1).map_or(x, axis_len);
-            let z = axes.get(2).and_then(axis_len);
-            match (axes.len() > 2, z) {
+            let z = if repeated_axis {
+                x
+            } else {
+                axes.get(2).and_then(axis_len)
+            };
+            match (axes.len() > 2 || repeated_axis, z) {
                 (false, _) | (true, Some(1)) => ShapeFact::from(vec![y, x]),
                 (true, Some(z)) => ShapeFact::from(vec![y, x, Some(z)]),
                 (true, None) => ShapeFact::Unknown,
@@ -95,6 +102,7 @@ pub(super) fn infer(
         }
     };
     let outputs = match grid {
+        GridKind::Mesh if axes.len() == 1 => 3,
         GridKind::Mesh => axes.len().clamp(2, 3),
         GridKind::Nd if axes.len() == 1 => {
             request.outputs.requested.known_count().unwrap_or(1).max(1)
