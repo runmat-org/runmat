@@ -143,3 +143,36 @@ pub(crate) fn select_tile(
     layout.used = used;
     Ok(axes)
 }
+
+/// Capture the scene under the same registry guard that authenticates
+/// the caller's receiver. A reused figure number must never redirect an export.
+pub(crate) struct ExportScene {
+    pub(crate) handle: FigureHandle,
+    pub(crate) axes: Option<usize>,
+    pub(crate) scene: Figure,
+}
+pub(crate) fn export_scene(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    axes: Option<usize>,
+    layout: Option<u32>,
+) -> Result<ExportScene, FigureError> {
+    let location = axes.map_or(PropertyLocation::Figure(handle), |i| {
+        PropertyLocation::Axes(handle, i)
+    });
+    let reg = property.registry(location)?;
+    let state = reg
+        .figures
+        .get(&handle)
+        .ok_or(FigureError::StalePlotSnapshot)?;
+    if layout.is_some_and(|id| !state.tiles.as_ref().is_some_and(|t| t.id == id))
+        || axes.is_some_and(|i| !state.figure.axes_is_live(i))
+    {
+        return Err(FigureError::InvalidAxesHandle);
+    }
+    Ok(ExportScene {
+        handle,
+        axes,
+        scene: state.figure.owned_clone(),
+    })
+}

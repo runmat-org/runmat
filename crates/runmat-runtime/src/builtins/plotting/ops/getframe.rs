@@ -42,25 +42,18 @@ pub async fn getframe_builtin(
 
 #[cfg(feature = "plot-core")]
 async fn capture(runtime: Option<&RuntimeContext>, args: BuiltinArguments) -> BuiltinResult<Value> {
-    use super::{
-        properties::{resolve_plot_handle, PlotHandle},
-        state,
-    };
+    use super::state;
     use runmat_plot::plots::figure::AxesPositionUnits;
     use runmat_value::{NumericStorage, Tensor};
-    let (handle, axes) = if args.is_empty() {
+    let state::ExportScene { scene, axes, .. } = if args.is_empty() {
         let target = state::PropertyMutationTarget::alias().with_runtime(runtime);
         let current = state::current_axes_state_for_property(&target)
             .map_err(|_| invalid("no current axes"))?;
-        (current.handle, Some(current.active_index))
+        state::export_scene(&target, current.handle, Some(current.active_index), None)
+            .map_err(|_| invalid("no current axes"))?
     } else {
-        match resolve_plot_handle(&args[0], "getframe")? {
-            PlotHandle::Figure(handle) => (handle, None),
-            PlotHandle::Axes(handle, index) => (handle, Some(index)),
-            _ => return Err(invalid("expected a figure or axes handle")),
-        }
+        super::tiles::capture_target(runtime, "getframe", &args[0])?
     };
-    let scene = state::clone_figure(handle).ok_or_else(|| invalid("figure has been closed"))?;
     let [_, _, width, height] = scene.position.map(f64::round);
     let extent = 1.0..=f64::from(runmat_builtins::PRINT_MAX_EXPORT_DIMENSION);
     if !extent.contains(&width) || !extent.contains(&height) {

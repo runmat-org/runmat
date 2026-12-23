@@ -557,7 +557,7 @@ impl LineColorCycle {
 
 #[path = "state/tiles.rs"]
 mod tiles;
-pub(crate) use tiles::{select_tile, start_tile_layout, tile_figure};
+pub(crate) use tiles::{export_scene, select_tile, start_tile_layout, tile_figure, ExportScene};
 struct FigureState {
     tiles: Option<tiles::TileLayout>,
     figure: SharedFigure,

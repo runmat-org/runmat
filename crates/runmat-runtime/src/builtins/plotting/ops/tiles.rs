@@ -111,22 +111,6 @@ pub async fn exportgraphics_builtin(
     if requested_outputs.unwrap_or(0) > 0 {
         return Err(invalid("exportgraphics has no output"));
     }
-    let property = state::PropertyMutationTarget::alias().with_runtime(runtime.as_ref());
-    use super::properties::{resolve_plot_handle, PlotHandle};
-    let (handle, axes) = if let Some(id) = layout_id(&target)? {
-        (state::tile_figure(&property, id).map_err(invalid)?, None)
-    } else {
-        match resolve_plot_handle(&target, "exportgraphics")? {
-            PlotHandle::Figure(handle) => (handle, None),
-            PlotHandle::Axes(handle, index) if state::axes_handle_exists(handle, index) => {
-                (handle, Some(index))
-            }
-            _ => return Err(invalid("expected a live figure, axes or tiled layout")),
-        }
-    };
-    if !state::figure_handle_exists(handle) {
-        return Err(invalid("figure has been closed"));
-    }
     let text = crate::builtins::common::validation::value_text_scalar_string;
     if !text(&filename).is_some_and(|s| s.to_ascii_lowercase().ends_with(".png")) {
         return Err(invalid("expected a PNG file name"));
@@ -138,13 +122,39 @@ pub async fn exportgraphics_builtin(
         }
         _ => return Err(invalid("expected Resolution and a positive integer")),
     };
+    let snapshot = if let Some(id) = layout_id(&target)? {
+        let property = state::PropertyMutationTarget::alias().with_runtime(runtime.as_ref());
+        let handle = state::tile_figure(&property, id).map_err(invalid)?;
+        state::export_scene(&property, handle, None, Some(id)).map_err(invalid)?
+    } else {
+        capture_target(runtime.as_ref(), "exportgraphics", &target)?
+    };
     let values = [
-        Value::Num(handle.as_u32() as f64),
+        Value::Num(snapshot.handle.as_u32() as f64),
         filename,
         Value::string("-dpng".to_owned()),
         Value::string(format!("-r{dpi}")),
     ];
     let args = BuiltinArguments::from_borrowed(&values, runtime.as_ref())?;
-    super::print::execute_selection(runtime, Some(0), args, axes).await?;
+    super::print::execute_selection(runtime, Some(0), args, Some(snapshot)).await?;
     Ok(Value::output_list(Vec::new()))
+}
+
+pub(super) fn capture_target(
+    runtime: Option<&RuntimeContext>,
+    builtin: &'static str,
+    value: &Value,
+) -> BuiltinResult<state::ExportScene> {
+    use super::properties::{map_figure_error, PlotHandle};
+    let bad =
+        || crate::builtins::plotting::plotting_error(builtin, "expected a live figure or axes");
+    let prepared = super::op_common::axes_target::prepare_graphics_target(runtime, builtin, value)?
+        .ok_or_else(bad)?;
+    let (handle, axes) = match *prepared.handle() {
+        PlotHandle::Figure(handle) => (handle, None),
+        PlotHandle::Axes(handle, index) => (handle, Some(index)),
+        _ => return Err(bad()),
+    };
+    state::export_scene(prepared.authority(), handle, axes, None)
+        .map_err(|e| map_figure_error(builtin, e))
 }

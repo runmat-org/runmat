@@ -76,10 +76,10 @@ pub(super) async fn execute_selection(
     runtime: Option<crate::context::RuntimeContext>,
     requested_outputs: Option<usize>,
     args: crate::call::BuiltinArguments,
-    axes: Option<usize>,
+    snapshot: Option<super::state::ExportScene>,
 ) -> BuiltinResult<bool> {
     let selected_runtime = runtime.clone();
-    let operation = print_in_context(runtime.as_ref(), requested_outputs, args, axes);
+    let operation = print_in_context(runtime.as_ref(), requested_outputs, args, snapshot);
     match selected_runtime.as_ref() {
         Some(runtime) => runtime.scope(operation).await,
         None => operation.await,
@@ -90,10 +90,10 @@ async fn print_in_context(
     runtime: Option<&crate::context::RuntimeContext>,
     requested_outputs: Option<usize>,
     args: crate::call::BuiltinArguments,
-    axes: Option<usize>,
+    snapshot: Option<super::state::ExportScene>,
 ) -> BuiltinResult<bool> {
     #[cfg(not(feature = "plot-core"))]
-    let _ = axes;
+    let _ = snapshot;
     match requested_outputs {
         Some(count) if count > 1 => {
             return Err(print_error_with_detail(
@@ -168,7 +168,16 @@ async fn print_in_context(
     // The ordinary host-known scene is cloned before any provider or renderer
     // await. A resident handle is resolved and cloned after materialization.
     #[cfg(feature = "plot-core")]
-    let early_scene = early_handle.and_then(clone_figure);
+    let (early_scene, axes) = match snapshot {
+        Some(export) if Some(export.handle) == early_handle => (Some(export.scene), export.axes),
+        Some(_) => {
+            return Err(print_error_with_detail(
+                &PRINT_ERROR_RENDER,
+                "export target changed",
+            ))
+        }
+        None => (early_handle.and_then(clone_figure), None),
+    };
     let owner = export::PrintFsOwner::capture(known_filename.as_deref()).map_err(export::map_io)?;
     // A wide resident integer handle needs one authenticated provider readback
     // to establish binary64 exactness. Retain and materialize that payload so
