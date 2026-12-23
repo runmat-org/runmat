@@ -114,6 +114,22 @@ impl LocalSupervisor {
                         if !closed {
                             probe.close()?;
                         }
+                    } else if attempt.cancellation_requested_at.is_some()
+                        && store
+                            .driver_marker(record.handle.id, Some(attempt.request.id))?
+                            .is_none()
+                    {
+                        // Started records the launch request. The driver must
+                        // hold this same lease and publish its marker before
+                        // executing any work. Fence a delayed launch before
+                        // reporting retirement, including on crash recovery.
+                        store.require_program_assignment(record.handle.id, &attempt.request)?;
+                        probe.close()?;
+                        let retired = runmat_execution_runner::port::BackendReport::for_request(
+                            &attempt.request,
+                            AttemptReport::Retired,
+                        );
+                        actions.extend(scheduler.command(DriverCommand::BackendReport(retired))?);
                     } else if closed
                         || store
                             .driver_marker(record.handle.id, Some(attempt.request.id))?

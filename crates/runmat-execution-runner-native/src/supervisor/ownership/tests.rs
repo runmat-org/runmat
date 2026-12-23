@@ -313,6 +313,18 @@ async fn escalation_routes_original_control_and_cannot_signal_a_foreign_saved_pi
     assert!(unrelated.try_wait().unwrap().is_none());
     unrelated.terminate_tree().await.unwrap();
     drop(lease);
+    drop(scheduler);
+    drop(store);
+    // A launch cancelled before the driver marker cannot reappear when
+    // the scheduler eventually grants an allocation.
+    let attachment = supervisor.attach(job, 0, 0).await.unwrap();
+    assert_eq!(attachment.record.state, LocalJobState::Cancelled);
+    let history = attachment.execution.unwrap();
+    history.validate().unwrap();
+    assert!(history.attempts[0].terminal.is_some());
+    assert!(history.attempts[0].unverified_retirement.is_none());
+    assert!(closed_path(&directory, &request).exists());
+    assert!(DurableAttemptLease::acquire_for_job(&directory, &request, job).is_err());
 }
 
 #[tokio::test]
