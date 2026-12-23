@@ -42,7 +42,7 @@ async fn clear_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Val
                 continue;
             }
             let bound = service
-                .is_current_global_binding(&name)
+                .is_current_global_binding(&context, &name)
                 .map_err(clear_flow)?;
             let prepared = session
                 .prepare_remove_global(&context, &name)

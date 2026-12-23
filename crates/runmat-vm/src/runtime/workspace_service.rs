@@ -263,8 +263,12 @@ impl RuntimeWorkspaceService for VmWorkspaceService {
         self.snapshot_in_context(Some(context))
     }
 
-    fn is_current_global_binding(&self, name: &str) -> Result<bool, RuntimeError> {
-        self.ensure_effect_in_context(None)?;
+    fn is_current_global_binding(
+        &self,
+        context: &runmat_runtime::context::RuntimeContext,
+        name: &str,
+    ) -> Result<bool, RuntimeError> {
+        self.ensure_effect_in_context(Some(context))?;
         Ok(matches!(
             super::workspace::workspace_frame_global_binding(self.frame, name),
             Some((_, runmat_runtime::workspace::GlobalBindingTarget::Named(target))) if target.as_str() == name

@@ -176,7 +176,12 @@ pub trait RuntimeWorkspaceService {
 
     /// Whether the current workspace name refers to this named session global.
     /// A local with the same spelling must survive an explicit global clear.
-    fn is_current_global_binding(&self, name: &str) -> Result<bool, RuntimeError> {
+    fn is_current_global_binding(
+        &self,
+        context: &RuntimeContext,
+        name: &str,
+    ) -> Result<bool, RuntimeError> {
+        self.ensure_effect_authority_with_context(context)?;
         self.is_base_global_binding(name)
     }
 
