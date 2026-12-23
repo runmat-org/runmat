@@ -18,6 +18,7 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 
 #### Fixed
 
+* Maximum and minimum principal stress, and forces computed from stress over a face, are now correct where a part carries shear. In 0.7.5 through 0.7.7 the shear components were read in the wrong order, so these values could be wrong. Rerun any study that relies on them. Von Mises stress, displacement and support reactions were not affected.
 * A `load` block that sets `structural.pressure` now applies the pressure. In earlier versions the solver ignored it, so a study with no other load reported zero displacement and could pass its checks. Rerun any static study that sets pressure this way. The `pressure on <region> = <value>` form was not affected.
 * An iterative solve that stops making progress now ends early and switches to the direct solver, where it could previously run to its 100,000-iteration limit.
 * The first local run of a frequency study in a cloud project opens its results. It could previously report that the run was not found.
