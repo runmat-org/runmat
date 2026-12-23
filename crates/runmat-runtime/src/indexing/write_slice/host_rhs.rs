@@ -6,6 +6,7 @@ use runmat_value::{ComplexTensor, LogicalArray, NumericScalar, SparseTensor, Ten
 
 enum Source<'a> {
     Scalar(NumericScalar),
+    Character(&'a runmat_value::CharArray),
     Tensor(&'a Tensor),
     Logical(&'a LogicalArray),
     Sparse(&'a SparseTensor),
@@ -49,6 +50,9 @@ impl<'a> HostRhs<'a> {
                 *sparse_shape = [value.rows, value.cols];
                 let len = super::rhs_shape::checked_assignment_element_count(sparse_shape)?;
                 (Source::Sparse(value), sparse_shape, len)
+            }
+            Value::CharArray(value) => {
+                (Source::Character(value), value.shape(), value.data().len())
             }
             Value::Tensor(value) => (Source::Tensor(value), value.shape(), value.len()),
             Value::LogicalArray(value) if logical => {
@@ -129,6 +133,15 @@ impl<'a> HostRhs<'a> {
         let zero = NumericScalar::F64(0.0);
         match &self.source {
             Source::Scalar(value) => (*value, zero),
+            Source::Character(value) => (
+                NumericScalar::F64(f64::from(
+                    value
+                        .column_major_value_at(index)
+                        .expect("validated character RHS")
+                        .raw(),
+                )),
+                zero,
+            ),
             Source::Tensor(value) => (
                 value
                     .numeric_value_at(index)
@@ -213,6 +226,14 @@ mod tests {
 
     #[test]
     fn borrowed_views_keep_native_identity_and_scalar_or_linear_order() {
+        let chars = Value::CharArray(
+            runmat_value::CharArray::from_unicode_scalars(vec!['a', 'b', 'c', 'd'], 2, 2).unwrap(),
+        );
+        let codes = HostRhs::multidimensional(&chars, &[2, 2]).unwrap();
+        assert_eq!(
+            [0, 1, 2, 3].map(|i| codes.real_at(i)),
+            [97., 99., 98., 100.]
+        );
         let source = Value::Tensor(
             Tensor::new_integer(
                 IntegerStorage::U64(vec![u64::MAX, 9_007_199_254_740_993]),
