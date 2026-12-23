@@ -1333,6 +1333,19 @@ async fn cat_gpu_values(
         }
     }
 
+    // Automatic residency must not change sparse output storage. Explicit
+    // gpuArray inputs require a sparse device representation of their own.
+    let sparse = values.iter().any(|v| matches!(v, Value::SparseTensor(_)));
+    if sparse
+        && handles
+            .iter()
+            .any(|h| runmat_accelerate_api::handle_is_explicit(h))
+    {
+        return Err(cat_err(
+            "cat: sparse concatenation with an explicit gpuArray is unsupported",
+        ));
+    }
+
     let gathered_values = values
         .try_map_preserving_roots_async(values.len(), context, async |index| {
             let value = &values[index];
@@ -1343,6 +1356,9 @@ async fn cat_gpu_values(
         })
         .await?;
 
+    if sparse {
+        return cat_host_values(dim_zero, gathered_values, like, context);
+    }
     let category = determine_category(gathered_values.view(), &output_like)?;
     if matches!(category, CatCategory::Complex) {
         let host_like = LikeSpec {
@@ -2722,6 +2738,26 @@ pub(crate) mod tests {
                     shape: &[2, 3],
                 })
                 .expect("upload nonempty");
+            let sparse = Value::SparseTensor(runmat_value::SparseTensor::zeros(2, 2));
+            let expected = cat_builtin(
+                Value::Num(2.),
+                vec![
+                    Value::Tensor(Tensor::new(values.to_vec(), vec![2, 3]).unwrap()),
+                    sparse.clone(),
+                ],
+            )
+            .unwrap();
+            let mixed = cat_builtin(
+                Value::Num(2.),
+                vec![Value::GpuTensor(nonempty.clone()), sparse.clone()],
+            )
+            .unwrap();
+            assert!(matches!(&mixed, Value::SparseTensor(_)));
+            assert_eq!(mixed, expected);
+            let explicit = nonempty
+                .with_provenance(runmat_accelerate_api::GpuHandleProvenance::Explicit)
+                .unwrap();
+            assert!(cat_builtin(Value::Num(2.), vec![Value::GpuTensor(explicit), sparse]).is_err());
             let result = cat_builtin(
                 Value::Int(IntValue::I32(1)),
                 vec![Value::GpuTensor(empty), Value::GpuTensor(nonempty)],
