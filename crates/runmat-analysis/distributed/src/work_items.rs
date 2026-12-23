@@ -5,7 +5,7 @@
 //! only item indices and buffers.
 //!
 //! A rank whose item fails still joins the gather, so no rank deadlocks. The failure
-//! travels as a marker and is reported on every rank with the failing item's index.
+//! travels with its message and is reported on every rank with the failing item's index.
 use crate::{Communicator, DistributedError, DistributedResult};
 use std::ops::Range;
 
@@ -20,10 +20,12 @@ pub fn work_item_range(count: usize, rank: usize, size: usize) -> Range<usize> {
     start.min(count)..(start + length).min(count)
 }
 
-const FAILED: f64 = -1.0;
+const SOLVED: f64 = 0.0;
+const FAILED: f64 = 1.0;
 
 /// Solve `count` independent items across the communicator's ranks and return all packed
-/// results, in item order, on every rank. `solve` receives the global item index.
+/// results, in item order, on every rank. `solve` receives the global item index. The first
+/// failed item fails the call; [`run_item_blocks`] keeps the others.
 pub fn run_independent_items<C, E>(
     comm: &mut C,
     count: usize,
@@ -33,48 +35,63 @@ where
     C: Communicator + ?Sized,
     E: std::fmt::Display,
 {
+    run_item_blocks(comm, count, |range| range.map(&mut solve).collect())?
+        .into_iter()
+        .enumerate()
+        .map(|(item, result)| {
+            result.map_err(|error| DistributedError::Kernel(format!("item {item}: {error}")))
+        })
+        .collect()
+}
+
+/// Solve `count` independent items across the communicator's ranks. `solve` receives the
+/// block of global item indices this rank owns and returns one result per item, so a rank can
+/// run its items side by side. Every rank receives every result in item order, and a failed
+/// item carries its message.
+pub fn run_item_blocks<C, E>(
+    comm: &mut C,
+    count: usize,
+    solve: impl FnOnce(Range<usize>) -> Vec<Result<Vec<f64>, E>>,
+) -> DistributedResult<Vec<Result<Vec<f64>, String>>>
+where
+    C: Communicator + ?Sized,
+    E: std::fmt::Display,
+{
     let range = work_item_range(count, comm.rank(), comm.size());
-    // Layout per item: [index, length or FAILED, values...]
+    let solved = solve(range.clone());
+    // Layout per item: [index, status, length, values or message bytes...]
     let mut local = Vec::new();
-    let mut first_error = None;
-    for item in range {
-        local.push(item as f64);
-        match solve(item) {
-            Ok(values) => {
-                local.push(values.len() as f64);
-                local.extend(values);
-            }
+    for (item, result) in range.zip(solved) {
+        let (status, body) = match result {
+            Ok(values) => (SOLVED, values),
             Err(error) => {
-                local.push(FAILED);
-                first_error.get_or_insert_with(|| format!("item {item}: {error}"));
+                let message = error.to_string();
+                (FAILED, message.bytes().map(f64::from).collect())
             }
-        }
+        };
+        local.extend([item as f64, status, body.len() as f64]);
+        local.extend(body);
     }
     let gathered = comm.allgather(&local)?;
-    if let Some(error) = first_error {
-        return Err(DistributedError::Kernel(error));
-    }
-    let mut results: Vec<Option<Vec<f64>>> = vec![None; count];
+    let mut results: Vec<Option<Result<Vec<f64>, String>>> = vec![None; count];
     for (rank, buffer) in gathered.iter().enumerate() {
+        let truncated =
+            || DistributedError::Communication(format!("truncated work item from rank {rank}"));
         let mut cursor = 0;
         while cursor < buffer.len() {
-            let header = buffer.get(cursor..cursor + 2).ok_or_else(|| {
-                DistributedError::Communication(format!("truncated work item from rank {rank}"))
-            })?;
-            let (item, length) = (header[0] as usize, header[1]);
-            cursor += 2;
-            if length == FAILED {
-                return Err(DistributedError::Kernel(format!(
-                    "item {item} failed on rank {rank}"
-                )));
-            }
-            let length = length as usize;
-            let values = buffer.get(cursor..cursor + length).ok_or_else(|| {
-                DistributedError::Communication(format!("truncated item {item} from rank {rank}"))
-            })?;
+            let header = buffer.get(cursor..cursor + 3).ok_or_else(truncated)?;
+            let (item, status, length) = (header[0] as usize, header[1], header[2] as usize);
+            cursor += 3;
+            let body = buffer.get(cursor..cursor + length).ok_or_else(truncated)?;
             cursor += length;
+            let result = if status == FAILED {
+                let bytes: Vec<u8> = body.iter().map(|&b| b as u8).collect();
+                Err(String::from_utf8_lossy(&bytes).into_owned())
+            } else {
+                Ok(body.to_vec())
+            };
             match results.get_mut(item) {
-                Some(slot @ None) => *slot = Some(values.to_vec()),
+                Some(slot @ None) => *slot = Some(result),
                 _ => {
                     return Err(DistributedError::Communication(format!(
                         "rank {rank} returned unexpected or duplicate item {item}"
@@ -142,6 +159,34 @@ mod tests {
             .collect();
         for handle in handles {
             assert!(handle.join().unwrap().is_err());
+        }
+    }
+
+    #[test]
+    fn a_failed_item_keeps_the_others_on_every_rank() {
+        let handles: Vec<_> = ThreadCommunicator::group(3)
+            .into_iter()
+            .map(|mut comm| {
+                std::thread::spawn(move || {
+                    run_item_blocks(&mut comm, 5, |range| {
+                        range
+                            .map(|item| match item {
+                                3 => Err("no pivot at 3 Ω".to_string()),
+                                _ => Ok(vec![item as f64]),
+                            })
+                            .collect()
+                    })
+                })
+            })
+            .collect();
+        for handle in handles {
+            let results = handle.join().unwrap().unwrap();
+            for (item, result) in results.into_iter().enumerate() {
+                match item {
+                    3 => assert_eq!(result, Err("no pivot at 3 Ω".to_string())),
+                    _ => assert_eq!(result, Ok(vec![item as f64])),
+                }
+            }
         }
     }
 }

@@ -10,7 +10,7 @@
 //! small reductions; no rank ever holds the global operator.
 //!
 //! The crate also spreads independent work items (sweep points, load cases, batches) across
-//! ranks: see [`run_independent_items`].
+//! ranks: see [`run_independent_items`] and [`run_item_blocks`].
 //!
 //! The crate is placement neutral: a [`Communicator`] connects ranks that run as threads in one
 //! process, as worker processes on one machine, or as processes on several nodes.
@@ -43,7 +43,7 @@ pub use rank::{
     SubdomainInput, SubdomainOutput,
 };
 
-pub use work_items::{run_independent_items, work_item_range};
+pub use work_items::{run_independent_items, run_item_blocks, work_item_range};
 
 #[cfg(test)]
 mod tests;
