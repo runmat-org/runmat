@@ -1697,3 +1697,28 @@ fn induction_gear_example_runs_its_three_frequency_harmonic_study() {
         "{payload}"
     );
 }
+
+/// A transient recovers reactions per node. An output of the reactions grouped by constraint is
+/// refused before the solve, and the nodal one is accepted.
+#[test]
+fn check_rejects_a_constraint_reaction_output_on_a_transient() {
+    let temp = TempDir::new().unwrap();
+    let source = fs::read_to_string(
+        repository_fixture(&temp).join("docs/simulation/examples/structural-transient.fea"),
+    )
+    .unwrap();
+    let study = |location: &str| {
+        source.replace(
+            "analysis.response.field.node.displacement",
+            &format!("analysis.response.field.{location}.reaction_force"),
+        )
+    };
+    let nodal = check_variant(&temp, "transient-node-reaction.fea", &study("node"));
+    assert_eq!(nodal["status"], "valid", "{nodal}");
+    let grouped = check_variant(
+        &temp,
+        "transient-constraint-reaction.fea",
+        &study("constraint"),
+    );
+    assert_eq!(grouped["status"], "invalid", "{grouped}");
+}

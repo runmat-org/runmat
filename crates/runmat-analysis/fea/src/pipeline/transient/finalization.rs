@@ -309,6 +309,19 @@ pub(super) fn finish_transient_run(
         field.field_id = crate::contracts::FEA_FIELD_STRUCTURAL_CONNECTOR_STORED_ENERGY.into();
         run.fields.push(field);
     }
+    if let Some(connectors) = connector_results.last() {
+        final_observations::evaluate(
+            final_observations::FinalObservationInputs {
+                model: active_model,
+                mesh: options.solver_mesh.as_ref(),
+                step: execution_step,
+                velocity: velocity_snapshots.last(),
+                acceleration: acceleration_snapshots.last(),
+            },
+            connectors,
+            &mut run,
+        )?;
+    }
     let evaluated_histories = if execution_step.observations.iter().any(|request| {
         matches!(
             request,

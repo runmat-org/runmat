@@ -103,6 +103,26 @@ fn project(extra: &str) -> TempDir {
     project
 }
 
+/// The value an output declared as `id` has in the published run record.
+pub(super) fn published_scalar(root: &std::path::Path, id: &str) -> f64 {
+    fn search(root: &std::path::Path, id: &str) -> Option<f64> {
+        fs::read_dir(root).ok()?.flatten().find_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                return search(&path, id);
+            }
+            path.extension().filter(|extension| *extension == "json")?;
+            let document: Value = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+            document["metadata"]["observation_scalars"]
+                .as_array()?
+                .iter()
+                .find(|scalar| scalar["observation_id"] == id)?["value"]
+                .as_f64()
+        })
+    }
+    search(root, id).unwrap_or_else(|| panic!("no run record holds output `{id}`"))
+}
+
 /// Every published document that holds impact histories.
 fn histories(root: &std::path::Path, found: &mut Vec<Value>) {
     for entry in fs::read_dir(root).into_iter().flatten().flatten() {
@@ -166,6 +186,10 @@ fn dropped_assembly_publishes_part_loads_and_a_closed_energy_balance() {
     ] {
         assert_eq!(transient[snapshots].as_array().unwrap().len(), 41);
     }
+
+    // The declared `max` over the lid reaches the run record.
+    let peak = published_scalar(project.path(), "peak_stress");
+    assert!(peak.is_finite() && peak > 0.0, "peak stress {peak} Pa");
 
     // Two blocks: 12 x 12 x 4 mm and 9 x 9 x 3 mm of 2,700 kg/m3, falling 2 m.
     let bodies = impact["bodies"].as_array().unwrap();
