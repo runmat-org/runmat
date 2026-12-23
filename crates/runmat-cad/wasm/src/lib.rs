@@ -34,6 +34,7 @@
 pub mod analyze;
 pub mod annotate;
 pub mod board;
+mod board_pose;
 mod board_solid;
 mod direct_edits;
 mod drawing_views;

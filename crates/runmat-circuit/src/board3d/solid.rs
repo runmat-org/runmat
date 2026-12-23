@@ -5,6 +5,7 @@
 //! and clearance; the board's STEP export (runmat-cad-wasm `exchange::board`) writes all of it.
 
 use super::{body_extent, ring_mm, signed_area, thickness_mm, Seat, MASK_T, TOL};
+use crate::geom::poly::Ring;
 use crate::geom::shape::Prim;
 use crate::geom::to_mm;
 use crate::item_ref::ItemRef;
@@ -57,9 +58,14 @@ pub struct BoardSolid {
     pub bodies: Vec<SolidBody>,
 }
 
+/// [`hole_rings`] in millimetres.
+fn drilled_holes(board: &Board) -> Vec<Vec<(f64, f64)>> {
+    hole_rings(board).iter().map(|r| ring_mm(r)).collect()
+}
+
 /// The rings of `board`'s drilled footprint holes that lie wholly inside its outline, apart from
 /// its cut-outs and from each other.
-pub(super) fn drilled_holes(board: &Board) -> Vec<Vec<(f64, f64)>> {
+pub(super) fn hole_rings(board: &Board) -> Vec<Ring> {
     let mut kept: Vec<Prim> = Vec::new();
     let mut rings = Vec::new();
     for (_, h) in crate::fab::drill::footprint_holes(board) {
@@ -81,7 +87,7 @@ pub(super) fn drilled_holes(board: &Board) -> Vec<Vec<(f64, f64)>> {
             continue;
         }
         kept.push(prim);
-        rings.push(ring_mm(&ring));
+        rings.push(ring);
     }
     rings
 }

@@ -54,8 +54,11 @@ impl Stage {
 pub fn compile_parts(path: &str, text: &str, files: &Files) -> String {
     match resolve_assembly(path, text, files) {
         Ok(resolution) => {
-            let _ =
-                crate::configured::configured_displays(&resolution.resolved, &resolution.documents);
+            let _ = crate::configured::configured_displays(
+                &resolution.resolved,
+                &resolution.documents,
+                files,
+            );
             let components = resolution
                 .resolved
                 .nodes

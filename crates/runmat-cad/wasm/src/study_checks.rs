@@ -11,7 +11,7 @@
 //! An error stops the study; a warning is reported with its results. The Desktop runs the same
 //! checks as `simulate.check` through [`crate::analyze`].
 
-use crate::evaluate::{assembly_clearance, Interference, Near};
+use crate::evaluate::{assembly_clearance, named, Interference, Near};
 use crate::mass::{assembly_mass, part_mass, MassReport};
 use crate::runtime::Files;
 use serde::Serialize;
@@ -100,8 +100,8 @@ pub fn study_checks(
                 severity: "error",
                 message: format!(
                     "{} and {} overlap by {:.3} mm³; the mesh would merge them",
-                    o.a,
-                    o.b,
+                    named(&o.a, &o.bodies, 0),
+                    named(&o.b, &o.bodies, 1),
                     o.volume * 1e9
                 ),
                 items: o.items.to_vec(),
@@ -126,14 +126,12 @@ pub fn study_checks(
 /// A pair closer than the contact gap: a touching contact (`info`), else an open gap (`warning`).
 fn near_finding(n: &Near) -> StudyCheck {
     let items = n.items.to_vec();
+    let (a, b) = (named(&n.a, &n.bodies, 0), named(&n.b, &n.bodies, 1));
     if n.distance <= TOUCHING {
         return StudyCheck {
             check: "fit",
             severity: "info",
-            message: format!(
-                "{} and {} touch; a contact or bond between them carries load",
-                n.a, n.b
-            ),
+            message: format!("{a} and {b} touch; a contact or bond between them carries load"),
             items,
         };
     }
@@ -141,9 +139,7 @@ fn near_finding(n: &Near) -> StudyCheck {
         check: "fit",
         severity: "warning",
         message: format!(
-            "{} and {} are {:.3} mm apart; a contact between them carries no load until the gap closes",
-            n.a,
-            n.b,
+            "{a} and {b} are {:.3} mm apart; a contact between them carries no load until the gap closes",
             n.distance * 1000.0
         ),
         items,
@@ -165,6 +161,7 @@ mod tests {
             b: "frame/plate".into(),
             items: ["occurrence:1".into(), "occurrence:2".into()],
             distance,
+            bodies: None,
         };
         let touching = near_finding(&near(0.0));
         assert_eq!(touching.severity, "info");

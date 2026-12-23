@@ -42,6 +42,18 @@ pub struct Near {
     pub items: [String; 2],
     /// The gap between their exact bodies (m).
     pub distance: f64,
+    /// The pair of bodies closest to each other, by reference, when the parts have several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bodies: Option<[String; 2]>,
+}
+
+/// An occurrence as a report names it, with which of its bodies was found when the pair has
+/// several: `camera (stiffener:backing)`.
+pub(crate) fn named(path: &str, bodies: &Option<[String; 2]>, side: usize) -> String {
+    match bodies {
+        Some(b) => format!("{path} ({})", b[side]),
+        None => path.to_owned(),
+    }
 }
 
 /// The result of [`assembly_interference`] and [`assembly_clearance`].
@@ -72,7 +84,8 @@ pub struct Interference {
 /// Where an occurrence's body comes from: a part file in a configuration, or a circuit board.
 enum Source<'a> {
     Part(&'a runmat_cad::assembly::source::ConfigKey),
-    Board,
+    /// In the pose of that name; empty for flat.
+    Board(&'a str),
     /// An occurrence at the envelope representation: its box, in its own frame.
     Envelope(Aabb),
 }
@@ -196,7 +209,7 @@ pub fn clearance_in(
                     None
                 }
             },
-            Source::Board => match crate::board_solid::board_body(&p.file, files) {
+            Source::Board(pose) => match crate::board_solid::board_body(&p.file, files, pose) {
                 Ok(board) => {
                     let problems: Vec<String> = board
                         .problems
@@ -204,15 +217,15 @@ pub fn clearance_in(
                         .map(|q| format!("{}: {q}", p.file))
                         .collect();
                     errors.extend(problems.iter().cloned());
-                    let solids = vec![bodies::Solid {
-                        handle: board.body,
-                        bbox: board.bbox,
-                        name: "board".into(),
-                    }];
+                    let solids: Vec<bodies::Solid> = board
+                        .solids
+                        .into_iter()
+                        .map(|(handle, bbox, name)| bodies::Solid { handle, bbox, name })
+                        .collect();
                     Some(bodies::Body {
                         kernel: board.kernel,
+                        bbox: solids.iter().fold(Aabb::EMPTY, |b, s| b.union(&s.bbox)),
                         solids,
-                        bbox: board.bbox,
                         fill: 0,
                         problems,
                     })
@@ -302,7 +315,9 @@ pub fn clearance_in(
                 Some(b) => Source::Envelope(b),
                 None => continue,
             },
-            DefinitionKind::Circuit => Source::Board,
+            DefinitionKind::Circuit => {
+                Source::Board(crate::board_pose::pose_of(&node.configuration))
+            }
             DefinitionKind::Part => Source::Part(&node.configuration),
             _ => continue,
         };
@@ -413,14 +428,15 @@ pub fn clearance_in(
                     if let Some(k) = pair {
                         cache::set_pair(k, p);
                     }
+                    let mut named = |pair: Option<(u32, u32)>| {
+                        let (i, j) = pair?;
+                        let (ba, bb) = load(a, &mut out.errors).zip(load(b, &mut out.errors))?;
+                        let (sa, sb) = (ba.solids.get(i as usize)?, bb.solids.get(j as usize)?);
+                        (ba.solids.len() > 1 || bb.solids.len() > 1)
+                            .then(|| [sa.name.clone(), sb.name.clone()])
+                    };
                     if p.volume > CONTACT_VOLUME {
-                        let bodies = p.first.and_then(|(i, j)| {
-                            let (ba, bb) =
-                                load(a, &mut out.errors).zip(load(b, &mut out.errors))?;
-                            let (sa, sb) = (ba.solids.get(i as usize)?, bb.solids.get(j as usize)?);
-                            (ba.solids.len() > 1 || bb.solids.len() > 1)
-                                .then(|| [sa.name.clone(), sb.name.clone()])
-                        });
+                        let bodies = named(p.first);
                         out.overlaps.push(Overlap {
                             a: a.path.clone(),
                             b: b.path.clone(),
@@ -429,11 +445,13 @@ pub fn clearance_in(
                             bodies,
                         });
                     } else if clearance > 0.0 && p.distance < clearance {
+                        let bodies = named(p.nearest);
                         out.near.push(Near {
                             a: a.path.clone(),
                             b: b.path.clone(),
                             items: [a.item.clone(), b.item.clone()],
                             distance: p.distance,
+                            bodies,
                         });
                     }
                 }
@@ -530,6 +548,8 @@ mod cache {
         pub distance: f64,
         /// The first overlapping pair of bodies, as indexes into each part's solids.
         pub first: Option<(u32, u32)>,
+        /// The pair of bodies closest to each other.
+        pub nearest: Option<(u32, u32)>,
     }
 
     /// Entries kept before the cache starts over (a pair answer is a few dozen bytes).
@@ -691,6 +711,7 @@ fn body_pairs(
         volume: 0.0,
         distance: f64::INFINITY,
         first: None,
+        nearest: None,
     };
     for (i, sa) in body_a.solids.iter().enumerate() {
         let box_a = grown(&sa.bbox.transformed(&a.world), clearance);
@@ -715,7 +736,10 @@ fn body_pairs(
                 )
                 .map_err(|e| format!("{e:?}"))?;
             found.volume += p.common_volume;
-            found.distance = found.distance.min(p.distance);
+            if p.distance < found.distance {
+                found.distance = p.distance;
+                found.nearest = Some((i as u32, j as u32));
+            }
             if p.common_volume > CONTACT_VOLUME && found.first.is_none() {
                 found.first = Some((i as u32, j as u32));
             }

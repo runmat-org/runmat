@@ -36,4 +36,5 @@ runmat-meshing-execution = { workspace = true }
 
 [dev-dependencies]
 runmat-geometry-core = { workspace = true }
+runmat-circuit = { path = "../../runmat-circuit", version = "=0.7.8" }
 runmat-cad = { path = "../../runmat-cad", version = "=0.7.8" }

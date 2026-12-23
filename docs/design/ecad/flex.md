@@ -153,6 +153,24 @@ In Desktop these commands are on the Board tab. Each one writes only the stateme
 
 A bend line needs two points and runs on to the board's edges. A region ends at the board's edge and at the regions next to it. The Board tab draws the strip each bend curves, the band kept clear of holes, lands and parts, and an arrow toward the part that moves. In the 3D tab, the Pose menu shows the board flat, in any of its fold states, or fully folded.
 
+## A folded board in an assembly
+
+An assembly places a flex board flat unless the instance names a pose. Write the pose as the instance's configuration: the name of a fold state, or `folded` for every bend at its full angle.
+
+```assembly fragment
+import { camera_tail } from "./camera_tail.circuit"
+
+instance camera : camera_tail = {
+    configuration = { select = named, name = installed }
+}
+```
+
+The view, the envelope box, the mass and center of mass, and the interference and clearance checks all use that pose. The board is solid at its local thickness, each bend is a true arc, and its stiffeners, tapes and components are separate bodies, so a finding names the one it is about: `camera (stiffener:backing)`. Where the board's edge crosses a bend at a slant, the solid follows it in steps that reach at most 0.05 mm past the edge.
+
+An edit to a bend radius, a stackup or a fold state changes the solids the next time a check runs. If the board can't fold into the pose, the assembly reports the reason and draws the board flat.
+
+Export STEP takes the same names in its Pose field, and `runmat design export <file> --format step --pose installed` does the same from the command line. The file holds one product for the board and one for each stiffener, tape and component. Coverlay is part of the board's solids. The solder mask and outer copper of a flex board aren't written, and the export says so when you ask for them.
+
 ## Rules by region and bend
 
 `:in-region(<region>)` and `:in-bend(<bend>)` narrow a [rule](/docs/ecad/layout#design-rules) to the copper in that place. The main construction goes by its stackup's name. They combine with the net, class and layer selectors:

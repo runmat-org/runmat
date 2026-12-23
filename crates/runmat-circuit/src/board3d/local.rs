@@ -125,6 +125,14 @@ impl<'a> LocalBoard<'a> {
         (m.r, t)
     }
 
+    /// How a curved strip turns: the height of its axis over the flat pattern and the radius of
+    /// its neutral surface (mm, negative when it turns down), and the direction across its bend
+    /// line. `None` where the board is flat.
+    pub fn curve(&self, place: Place) -> Option<(f64, f64, (f64, f64))> {
+        let (height, rho, across) = self.pose.curve(place)?;
+        Some((height * NM + self.base, rho * NM, across))
+    }
+
     /// The place of a footprint: where its origin is.
     pub fn footprint_place(&self, f: &Footprint) -> Place {
         self.pose.place_at(f.at).unwrap_or(Place::Island(0))

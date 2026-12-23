@@ -723,6 +723,25 @@ impl Session {
         state.parsed.board.as_ref().map(crate::board3d::board_solid)
     }
 
+    /// The poses the last compiled board offers beside flat ([`PoseRequest::offered`]).
+    pub fn poses(&self) -> Vec<String> {
+        self.compiled_board()
+            .map(crate::flex::pose::PoseRequest::offered)
+            .unwrap_or_default()
+    }
+
+    /// The last compiled board in a pose as exact solids ([`crate::board3d::folded_solid`]).
+    /// `None` for a board with no regions or flex statements, which is one
+    /// [`Self::board_solid`].
+    pub fn folded_solid(
+        &self,
+        pose: &str,
+    ) -> Option<Result<Vec<crate::board3d::BoardPiece>, String>> {
+        let board = self.compiled_board().filter(|b| b.has_flex())?;
+        let pose = crate::flex::pose::PoseRequest::named(board, pose);
+        Some(crate::board3d::folded_solid(board, &pose))
+    }
+
     /// The last compiled board's outer copper as thin solids ([`crate::board3d::outer_copper`])
     /// and its solder mask's extent on each face ([`crate::board3d::mask_extent`]), for its STEP.
     pub fn board_surfaces(&self) -> Option<crate::board3d::BoardSurfaces> {
@@ -736,12 +755,18 @@ impl Session {
     /// The board's mass properties ([`crate::mass::board_mass`]), with the library parts' masses
     /// when the schematic compiled.
     pub fn board_mass(&self) -> Option<crate::mass::BoardMass> {
-        let board = self.board.as_ref()?.parsed.board.as_ref()?;
+        self.posed_mass("").and_then(Result::ok)
+    }
+
+    /// [`Self::board_mass`] in the pose of that name, or why the board can't fold into it.
+    pub fn posed_mass(&self, pose: &str) -> Option<Result<crate::mass::BoardMass, String>> {
+        let board = self.compiled_board()?;
         let project = self.schematic.as_ref().map(|s| &s.project);
-        Some(crate::mass::board_mass(
+        Some(crate::mass::posed_mass(
             board,
             project.map(|p| &p.netlist),
             project.map(|p| &p.pool),
+            &crate::flex::pose::PoseRequest::named(board, pose),
         ))
     }
 

@@ -138,10 +138,15 @@ pub fn assembly_meshes_with(
                             document.material_looks.clone(),
                         )
                     }
-                    DefinitionKind::Circuit => match resolution.displays.get(&file) {
-                        Some(display) => (display_bodies(display), None, None, Default::default()),
-                        None => continue,
-                    },
+                    DefinitionKind::Circuit => {
+                        let pose = crate::board_pose::pose_of(&node.configuration);
+                        match crate::board_pose::posed_display(&file, files, pose) {
+                            Ok(display) => {
+                                (display_bodies(&display), None, None, Default::default())
+                            }
+                            Err(_) => continue,
+                        }
+                    }
                     _ => continue,
                 };
                 out.prototypes.push(MeshPrototype {

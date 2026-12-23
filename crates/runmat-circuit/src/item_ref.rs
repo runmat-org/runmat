@@ -72,6 +72,18 @@ pub enum ItemRef {
 }
 
 impl ItemRef {
+    /// A stiffener's reference, or mounting tape's, which has no plate.
+    pub fn stiffener(s: &crate::flex::Stiffener) -> ItemRef {
+        ItemRef::Flex {
+            word: if s.plate.is_some() {
+                words::STIFFENER
+            } else {
+                words::TAPE
+            },
+            name: s.name.clone(),
+        }
+    }
+
     /// The reference `text` spells, or `None` when it has no known kind or a malformed key.
     pub fn parse(text: &str) -> Option<ItemRef> {
         let (kind, key) = text.split_once(':')?;

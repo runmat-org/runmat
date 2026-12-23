@@ -37,6 +37,16 @@ impl PoseRequest {
             _ => PoseRequest::State { name: name.into() },
         }
     }
+
+    /// The names [`PoseRequest::named`] takes for `board` beside `flat`: its fold states, and
+    /// `folded` when it has bends.
+    pub fn offered(board: &Board) -> Vec<String> {
+        let mut names: Vec<String> = board.flex.states.iter().map(|s| s.name.clone()).collect();
+        if !board.flex.bends.is_empty() && !names.iter().any(|n| n == "folded") {
+            names.push("folded".into());
+        }
+        names
+    }
 }
 
 /// The rigid island or the curved strip a point of the flat pattern is on.
@@ -111,6 +121,22 @@ impl<'a> Pose<'a> {
     /// The angle of bend `k` in this pose, degrees.
     pub fn angle(&self, k: usize) -> f64 {
         self.angles[k]
+    }
+
+    /// How the strip at `place` curves: the height of its axis, the radius of its neutral
+    /// surface (nm, negative when it turns down) and the direction across its bend line.
+    /// `None` on an island, and on a strip that lies flat.
+    pub fn curve(&self, place: Place) -> Option<(f64, f64, (f64, f64))> {
+        let Place::Strip { bend, piece } = place else {
+            return None;
+        };
+        self.folds.near_island(bend, piece)?;
+        let s = self.folds.strips[bend].as_ref()?;
+        let angle = self.angles[bend];
+        (angle != 0.0).then(|| {
+            let rho = s.length / angle.to_radians();
+            (s.height + rho, rho, s.across)
+        })
     }
 
     /// Every place of the board with the part of the flat pattern it covers.

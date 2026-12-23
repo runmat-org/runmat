@@ -248,7 +248,7 @@ pub(super) fn add(c: &mut Catalog) {
             .edit(export("fabrication")),
         brd("board.export", "Export STEP", "export", "Export the board and its components as a STEP model for mechanical design.")
             .kw(&["step", "3d model", "mcad", "enclosure", "mechanical", "ap242"])
-            .inputs(vec![flag("copper", "Copper layers", false), flag("mask", "Solder mask", true)])
+            .inputs(vec![flag("copper", "Copper layers", false), flag("mask", "Solder mask", true), text("pose", "Pose", Some("flat")).optional().help("A flex board's fold state, or folded for every bend at its full angle.")])
             .edit(export("step")),
         brd("board.to-enclosure", "To enclosure", "to-enclosure", "Place the board in an assembly and check its clearance.")
             .inputs(vec![text("assembly", "Assembly", Some("enclosure.assembly")), qty("clearance", "Minimum clearance", "length", Some(1.0))])

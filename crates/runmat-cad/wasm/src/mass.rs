@@ -408,10 +408,11 @@ pub fn solid_volume(path: &str, text: &str) -> Result<f64, String> {
 /// What a board's row names as its material: its mass is the layout's, item by item.
 pub const BOARD_MATERIAL: &str = "board stackup and components";
 
-/// A board's mass properties in its 3D frame (metres), from its compiled layout.
-fn board_mass(file: &str, files: &Files) -> Result<Mass, String> {
+/// A board's mass properties in its 3D frame (metres), from its compiled layout in `pose`
+/// (empty for flat).
+fn board_mass(file: &str, files: &Files, pose: &str) -> Result<Mass, String> {
     let session = crate::board::compiled_board(file, files)?;
-    let m = session.board_mass().ok_or("no board")?;
+    let m = session.posed_mass(pose).ok_or("no board")??;
     if m.mass <= 0.0 {
         return Err("the board has no mass (no outline or stackup)".into());
     }
@@ -539,7 +540,8 @@ fn assembly_report(
         if node.definition.kind == DefinitionKind::Circuit {
             let file = node.source_key();
             let occurrence = resolved.path(id as u32);
-            match board_mass(&file, files) {
+            let pose = crate::board_pose::pose_of(&node.configuration);
+            match board_mass(&file, files, pose) {
                 Err(e) => report.problems.push(format!("{occurrence}: {e}")),
                 Ok(m) => {
                     let placed_mass = placed(&m, &node.world);
@@ -547,7 +549,7 @@ fn assembly_report(
                         path: occurrence,
                         item: Some(format!("occurrence:{}", node.uuid)),
                         file,
-                        configuration: "default".into(),
+                        configuration: if pose.is_empty() { "default" } else { pose }.into(),
                         material: Some(BOARD_MATERIAL.into()),
                         density: None,
                         density_source: None,

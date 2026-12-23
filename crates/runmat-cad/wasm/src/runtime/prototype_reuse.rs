@@ -8,7 +8,7 @@
 //! digest of its model's key (the layout and every circuit file it reads,
 //! [`part_cache::board_key`]), so an unchanged board isn't sent again either.
 
-use super::part_cache;
+use super::{part_cache, Files};
 use runmat_cad::assembly::model::DefinitionKind;
 use runmat_cad::assembly::resolve::ResolvedAssembly;
 use runmat_cad::assembly::source::ConfigKey;
@@ -34,6 +34,7 @@ pub fn prototype_digests(
     documents: &BTreeMap<String, PartDocument>,
     digests: &BTreeMap<String, String>,
     operated: &BTreeMap<u32, String>,
+    files: &Files,
 ) -> Vec<Option<String>> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -63,6 +64,11 @@ pub fn prototype_digests(
                 document,
                 &node.configuration,
             ))),
+            _ if crate::board_pose::is_posed(node) => crate::board_pose::posed_digest(
+                file,
+                files,
+                crate::board_pose::pose_of(&node.configuration),
+            ),
             _ => digests.get(file).cloned(),
         };
         out.push(digest);

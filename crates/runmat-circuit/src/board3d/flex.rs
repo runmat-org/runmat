@@ -22,7 +22,7 @@ type Quad = [(f64, f64); 4];
 
 /// `set` cut into trapezoids between lines at right angles to `dir` (a unit vector), and at
 /// each of `cuts` (distances along `dir`, mm).
-fn trapezoids(set: &PolySet, dir: (f64, f64), cuts: &[f64]) -> Vec<Quad> {
+pub(super) fn trapezoids(set: &PolySet, dir: (f64, f64), cuts: &[f64]) -> Vec<Quad> {
     // Along `dir`, then across it.
     let turn = |p: (f64, f64)| (p.0 * dir.0 + p.1 * dir.1, p.1 * dir.0 - p.0 * dir.1);
     let back = |s: f64, w: f64| (s * dir.0 - w * dir.1, s * dir.1 + w * dir.0);
@@ -215,16 +215,7 @@ pub(super) fn model(board: &Board, request: &PoseRequest) -> Result<BoardModel, 
     }
     for b in &v.local.backings {
         let s = &board.flex.stiffeners[b.stiffener];
-        let word = if s.plate.is_some() {
-            crate::syntax::layout::words::STIFFENER
-        } else {
-            crate::syntax::layout::words::TAPE
-        };
-        m.owner = ItemRef::Flex {
-            word,
-            name: s.name.clone(),
-        }
-        .to_string();
+        m.owner = ItemRef::stiffener(s).to_string();
         let (name, color) = match (b.adhesive, s.plate.as_ref()) {
             (true, _) | (_, None) => ("Adhesive", colors::ADHESIVE),
             (_, Some(p)) if p.material.conductivity > 0.0 => ("Metal stiffeners", colors::METAL),

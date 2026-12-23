@@ -259,12 +259,14 @@ pub fn configured_key(path: &str, document: &PartDocument, key: &ConfigKey) -> S
 }
 
 /// The key of circuit board `file`'s 3D model: its layout's text and every circuit file the
-/// layout reads, by path. A board's compile reads nothing else.
+/// layout reads, by path, and the pose it is drawn in (empty for flat). A board's compile reads
+/// nothing else.
 pub fn board_key(
     file: &str,
     layout: &str,
     text: &str,
     circuit_files: &BTreeMap<String, String>,
+    pose: &str,
 ) -> String {
     let mut key = format!("board\0{file}\0{layout}\0{text}");
     for (path, content) in circuit_files {
@@ -272,6 +274,10 @@ pub fn board_key(
         key.push_str(path);
         key.push('\0');
         key.push_str(content);
+    }
+    if !pose.is_empty() {
+        key.push_str("\0pose\0");
+        key.push_str(pose);
     }
     key
 }

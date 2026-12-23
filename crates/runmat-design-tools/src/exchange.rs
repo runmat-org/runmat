@@ -308,6 +308,8 @@ pub struct BoardStepInput {
     pub copper: Option<bool>,
     /// The solder mask's extent on each face (default on).
     pub mask: Option<bool>,
+    /// The pose of a flex board: a fold state's name, `folded`, or `flat` (the default).
+    pub pose: Option<String>,
 }
 
 /// One exported file.
@@ -510,12 +512,17 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
             let options = runmat_cad_wasm::exchange::board::BoardStepOptions {
                 copper: given.copper.unwrap_or(defaults.copper),
                 mask: given.mask.unwrap_or(defaults.mask),
+                pose: given.pose.unwrap_or(defaults.pose),
             };
             match runmat_cad_wasm::exchange::board::board_step(&input.path, files, options)
                 .map_err(|m| ToolError::new("not_compiled", format!("{}: {m}", input.path)))?
             {
                 Some(out) => {
-                    notes.push("STEP AP242: the board, its solder mask, each component (its package's STEP model, else its body box) and, when asked, the outer copper, each a product under its name".into());
+                    let layers = match out.layers.as_slice() {
+                        [] => String::new(),
+                        some => format!(" With: {}.", some.join(", ")),
+                    };
+                    notes.push(format!("STEP AP242: the board and each component (its package's STEP model, else its body box), each a product under its name.{layers}"));
                     notes.push(format!(
                         "components: {} from their package's STEP model, {} as body boxes",
                         out.models, out.boxes

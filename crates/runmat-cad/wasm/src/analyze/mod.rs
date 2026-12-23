@@ -494,8 +494,8 @@ pub fn analyze(
                 .iter()
                 .map(|o| Row {
                     cells: vec![
-                        o.a.clone(),
-                        o.b.clone(),
+                        crate::evaluate::named(&o.a, &o.bodies, 0),
+                        crate::evaluate::named(&o.b, &o.bodies, 1),
                         format!("overlap {:.3} cm³", o.volume * 1e6),
                     ],
                     items: o.items.to_vec(),
@@ -506,8 +506,8 @@ pub fn analyze(
                 .collect();
             rows.extend(found.near.iter().map(|n| Row {
                 cells: vec![
-                    n.a.clone(),
-                    n.b.clone(),
+                    crate::evaluate::named(&n.a, &n.bodies, 0),
+                    crate::evaluate::named(&n.b, &n.bodies, 1),
                     format!("gap {} mm", mm(n.distance)),
                 ],
                 items: n.items.to_vec(),

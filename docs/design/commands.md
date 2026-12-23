@@ -197,7 +197,7 @@ This file is generated from the command catalog.
   - Required: `clearance` (number in mm, default 0.25); `connect` (one of `relief`, `relief_tht`, `solid`, `none`, default `relief`); `priority` (whole number, default 0)
   - Optional: `net` (text); `layer` (text)
 - `board.export`: Export the board and its components as a STEP model for mechanical design.
-  - Optional: `copper` (true or false, default false); `mask` (true or false, default true)
+  - Optional: `copper` (true or false, default false); `mask` (true or false, default true); `pose` (text)
 - `board.fab-outputs`: Make the fabrication and assembly files for the board.
   - Required: `preset` (one of `fab_house`, `assembly`, `full`, `custom`, default `fab_house`)
 - `board.fanout`: Fan out a component's pads to vias: BGA balls to the diagonals, other pads past their outer end.

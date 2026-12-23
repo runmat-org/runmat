@@ -5,7 +5,7 @@
 //! Each distinct configuration is regenerated once on the installed kernel and tessellated, so
 //! every occurrence draws its own configuration's geometry.
 
-use crate::runtime::part_cache;
+use crate::runtime::{part_cache, Files};
 use runmat_cad::assembly::model::DefinitionKind;
 use runmat_cad::assembly::resolve::ResolvedAssembly;
 use runmat_cad::assembly::source::ConfigKey;
@@ -74,14 +74,17 @@ fn regenerate_configured_watched(
 }
 
 /// Displays of every non-default part configuration `resolved` places, keyed as
-/// `assembly_display_configured` reads them. `documents` holds each part file's document.
+/// `assembly_display_configured` reads them, and of every pose it places a flex board in.
+/// `documents` holds each part file's document.
 pub fn configured_displays(
     resolved: &ResolvedAssembly,
     documents: &BTreeMap<String, PartDocument>,
+    files: &Files,
 ) -> BTreeMap<(String, String), PartDisplay> {
     let mut out = BTreeMap::new();
     for node in &resolved.nodes {
-        if node.definition.kind != DefinitionKind::Part || node.represented_by_ancestor {
+        let posed = crate::board_pose::is_posed(node);
+        if node.definition.kind != DefinitionKind::Part && !posed || node.represented_by_ancestor {
             continue;
         }
         if node.configuration == ConfigKey::default() {
@@ -89,6 +92,17 @@ pub fn configured_displays(
         }
         let key = configuration_key(node);
         if out.contains_key(&key) {
+            continue;
+        }
+        if posed {
+            let pose = crate::board_pose::pose_of(&node.configuration);
+            if crate::board_pose::left_out(&key.0, files, pose) {
+                continue;
+            }
+            // A pose the board can't take is reported where the assembly resolves.
+            if let Ok(display) = crate::board_pose::posed_display(&key.0, files, pose) {
+                out.insert(key, display);
+            }
             continue;
         }
         let Some(document) = documents.get(&key.0) else {

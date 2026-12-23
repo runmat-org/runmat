@@ -58,13 +58,14 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
         let options = super::board::BoardStepOptions {
             copper: flag("copper", defaults.copper),
             mask: flag("mask", defaults.mask),
+            pose: values["pose"].as_str().unwrap_or("").trim().to_owned(),
         };
         let mut files = files.clone();
         files.insert(path.to_owned(), text.to_owned());
         let name = stem(path);
         return match super::board::board_step(path, &files, options) {
             Ok(Some(out)) => match String::from_utf8(out.step) {
-                Ok(text) => json!({ "ok": true, "name": format!("{name}.step"), "mime": "model/step", "text": text, "notes": out.notes, "components": { "models": out.models, "boxes": out.boxes } }).to_string(),
+                Ok(text) => json!({ "ok": true, "name": format!("{name}.step"), "mime": "model/step", "text": text, "notes": out.notes, "layers": out.layers, "components": { "models": out.models, "boxes": out.boxes } }).to_string(),
                 Err(_) => failed("the kernel's STEP file is not text"),
             },
             Ok(None) => failed("this build's geometry kernel doesn't write STEP"),

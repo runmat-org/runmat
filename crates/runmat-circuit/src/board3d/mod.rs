@@ -23,9 +23,11 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 mod flex;
+mod folded;
 mod local;
 mod mesh;
 mod solid;
+pub use folded::*;
 pub use local::*;
 use mesh::{signed_area, Mesh};
 pub use solid::*;

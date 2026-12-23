@@ -9,16 +9,23 @@
 //!   body volume at [`PACKAGE_DENSITY`]; a package with no body takes its footprint outline at
 //!   1 mm.
 //!
+//! A board with regions or flex statements is weighed at its local construction, in a pose
+//! ([`posed_mass`]).
+//!
 //! Each item is a box for its inertia: a layer over the outline's bounding box, a component over
 //! its body. The frame is the board's: x and y in metres from the board origin, z = 0 at the
 //! board's bottom face (the 3D model's frame, [`crate::board3d`]).
 
 use crate::elab::Netlist;
 use crate::fea::{pcb_source, LayerKind};
+use crate::flex::pose::PoseRequest;
 use crate::geom::poly::Ring;
-use crate::layout::{Board, Side, StackKind};
+use crate::layout::{Board, Footprint, Side, StackKind};
 use crate::library::Pool;
 use std::collections::BTreeMap;
+
+mod flex;
+pub use flex::posed_mass;
 
 /// Density of a component without its own mass: a molded package with its lead frame, kg/m³.
 pub const PACKAGE_DENSITY: f64 = 2000.0;
@@ -168,9 +175,13 @@ pub fn combine(items: Vec<MassItem>) -> BoardMass {
     }
 }
 
-/// The board's mass properties. `netlist` and `pool` give library parts' `mass` params; without
+/// The board's mass properties, flat. `netlist` and `pool` give library parts' `mass` params; without
 /// them a component takes its own property or its package default.
 pub fn board_mass(board: &Board, netlist: Option<&Netlist>, pool: Option<&Pool>) -> BoardMass {
+    if board.has_flex() {
+        return posed_mass(board, netlist, pool, &PoseRequest::Flat)
+            .expect("a board always lies flat");
+    }
     let source = pcb_source(board, netlist, pool, &BTreeMap::new());
     let thickness = source.thickness;
     let (outline_area, c) = area_centroid(board.outline.rings());
@@ -234,6 +245,21 @@ pub fn board_mass(board: &Board, netlist: Option<&Netlist>, pool: Option<&Pool>)
             });
         }
     }
+    items.extend(component_items(board, netlist, pool, |f| match f.side {
+        Side::Top => thickness,
+        Side::Bottom => 0.0,
+    }));
+    combine(items)
+}
+
+/// Each fitted component, flat. `face` is the height (m) of the face it stands on.
+fn component_items(
+    board: &Board,
+    netlist: Option<&Netlist>,
+    pool: Option<&Pool>,
+    face: impl Fn(&Footprint) -> f64,
+) -> Vec<MassItem> {
+    let mut items = Vec::new();
     let part_of = |designator: &str| {
         let comp = netlist?
             .components
@@ -272,8 +298,8 @@ pub fn board_mass(board: &Board, netlist: Option<&Netlist>, pool: Option<&Pool>)
             }
         };
         let z = match f.side {
-            Side::Top => thickness + h / 2.0,
-            Side::Bottom => -h / 2.0,
+            Side::Top => face(f) + h / 2.0,
+            Side::Bottom => face(f) - h / 2.0,
         };
         let size = if body.is_some() {
             [bw, bl, h]
@@ -288,7 +314,7 @@ pub fn board_mass(board: &Board, netlist: Option<&Netlist>, pool: Option<&Pool>)
             source: src,
         });
     }
-    combine(items)
+    items
 }
 
 #[cfg(test)]

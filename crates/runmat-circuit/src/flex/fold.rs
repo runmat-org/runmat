@@ -60,7 +60,7 @@ pub struct Strip {
     /// Depth of the neutral surface from the inside face.
     pub neutral: f64,
     /// Height of the neutral surface above the primary stackup's top face.
-    height: f64,
+    pub(super) height: f64,
     /// The strip clipped to the board.
     pub area: PolySet,
     /// The areas of the construction it crosses, with the layers there.
