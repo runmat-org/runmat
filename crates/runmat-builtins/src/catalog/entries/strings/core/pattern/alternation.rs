@@ -49,11 +49,10 @@ fn infer(
     request: &runmat_types::CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> runmat_types::CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         super::facts::composed_pattern_fact(),
-        Vec::new(),
     )
 }
 

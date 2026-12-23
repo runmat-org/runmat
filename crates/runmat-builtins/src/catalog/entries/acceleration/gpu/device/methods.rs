@@ -264,7 +264,7 @@ fn set_cache_policy(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         .first()
         .cloned()
         .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
-    crate::catalog::inference::finish_fixed(entry, request, output, Vec::new())
+    crate::catalog::inference::finish_positional(entry, request, output)
 }
 /// `D.CachePolicy = policy`: the setter of the one settable GPUDevice property.
 pub(super) const SET_CACHE_POLICY: BuiltinCatalogEntry = BuiltinCatalogEntry {

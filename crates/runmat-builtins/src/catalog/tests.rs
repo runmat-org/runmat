@@ -1159,6 +1159,17 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         ("__trainingProgressMonitor_set_XLabel", 2, 2, 1),
         ("plotmatrix", 1, 4, 5),
         ("removeStyle", 1, 2, 0),
+        ("pattern.plus", 2, 2, 1),
+        ("pattern.or", 2, 2, 1),
+        ("optim.problemdef.OptimizationExpression.uminus", 1, 1, 1),
+        ("optim.problemdef.OptimizationExpression.times", 2, 2, 1),
+        ("optim.problemdef.OptimizationExpression.subsasgn", 3, 3, 1),
+        ("parallel.defaultProfile", 0, 1, 1),
+        ("saveProfile", 1, 1, 0),
+        ("saveAsProfile", 2, 2, 0),
+        ("__runmat_cluster_get_jobs", 1, 1, 1),
+        ("__runmat_cluster_set_num_threads", 2, 2, 1),
+        ("__runmat_gpudevice_set_cache_policy", 2, 2, 1),
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
         for inputs in 0..=max + 1 {

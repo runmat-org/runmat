@@ -1,7 +1,7 @@
 //! Conservative object/result facts. Symbolic values are not numerical
 //! arrays, and runtime-selected property/index paths are not guessed.
 use crate::{
-    catalog::inference::{argument_error, finish_fixed},
+    catalog::inference::{argument_error, finish_fixed, finish_positional},
     BuiltinCatalogEntry,
 };
 use runmat_types::*;
@@ -61,35 +61,31 @@ pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
     )
 }
 pub(super) fn expression(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         object(standard::OPTIMIZATION_EXPRESSION, ShapeFact::Unknown),
-        Vec::new(),
     )
 }
 pub(super) fn equality(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         object(standard::OPTIMIZATION_EQUALITY, ShapeFact::Unknown),
-        Vec::new(),
     )
 }
 pub(super) fn inequality(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         object(standard::OPTIMIZATION_INEQUALITY, ShapeFact::Unknown),
-        Vec::new(),
     )
 }
 pub(super) fn read(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }
 pub(super) fn numeric(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -104,5 +100,5 @@ pub(super) fn numeric(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
             .map_or(ShapeFact::Unknown, |value| value.shape.clone()),
         StorageFact::Unknown,
     );
-    finish_fixed(entry, request, output, Vec::new())
+    finish_positional(entry, request, output)
 }

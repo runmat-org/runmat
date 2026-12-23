@@ -5,11 +5,10 @@ use crate::*;
 use runmat_types::{CallInference, CallRequest, DynamicReason, EffectKind, ValueFact};
 
 fn infer_dynamic(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        vec![],
     )
 }
 
@@ -276,7 +275,12 @@ const fn member_documentation(name: &'static str) -> BuiltinDocumentation {
 }
 
 fn infer_scheduler(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut result = infer_dynamic(request, entry);
+    let mut result = crate::catalog::inference::finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        Vec::new(),
+    );
     if !request.arguments.is_empty() {
         result
             .diagnostics
