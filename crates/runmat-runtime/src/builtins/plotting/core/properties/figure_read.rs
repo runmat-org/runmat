@@ -113,6 +113,16 @@ pub(super) fn get_selected(
         let runtime = crate::context::legacy::active()
             .ok_or_else(|| super::receiver::property_unavailable(builtin))?;
         super::super::state::app_control::read_figure_children(&runtime, selection, builtin)?
+    } else if reads_children(property)
+        && snapshot.figure.annotations.is_empty()
+        && snapshot.sg_title.is_none()
+    {
+        let runtime = crate::context::legacy::active();
+        super::super::state::app_control::resolve_children(
+            runtime.as_ref(),
+            &snapshot.axes,
+            builtin,
+        )?
     } else {
         None
     };

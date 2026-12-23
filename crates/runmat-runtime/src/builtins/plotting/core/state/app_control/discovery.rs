@@ -1022,16 +1022,26 @@ pub(in super::super) fn publish_retained_graphics_handles(
 /// the whole list together keeps earlier values rooted during allocation.
 pub(crate) fn resolve_children(
     runtime: Option<&RuntimeContext>,
-    receivers: Vec<GraphicsReceiverRef>,
+    handles: &[f64],
     name: &'static str,
-) -> BuiltinResult<RootedValue> {
+) -> BuiltinResult<Option<RootedValue>> {
+    // Legacy coordinates without issued receivers remain numeric. Resolve
+    // the whole list together so mixed arrays keep their order and shape.
+    if handles.is_empty() {
+        return Ok(None);
+    }
     let work = CoordinateWork::admit(runtime, name)?;
-    resolve_handles(
-        runtime,
-        &work,
-        receivers.into_iter().map(DiscoveryHandle::Exact).collect(),
-        name,
-    )
+    let mut children = Vec::new();
+    for &handle in handles {
+        work.check()?;
+        let Some(receiver) = super::super::existing_plot_child_graphics_receiver(handle as u64)
+            .or_else(|| super::super::axes_receiver_for_alias(handle as u64))
+        else {
+            return Ok(None);
+        };
+        children.push(DiscoveryHandle::Exact(receiver));
+    }
+    resolve_handles(runtime, &work, children, name).map(Some)
 }
 
 pub(super) fn empty_handles(name: &'static str) -> BuiltinResult<Value> {

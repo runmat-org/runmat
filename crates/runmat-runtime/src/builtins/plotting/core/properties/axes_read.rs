@@ -77,6 +77,13 @@ pub(super) fn get_selected(
             selection,
             builtin,
         )?)
+    } else if reads_children(property.as_deref()) {
+        let runtime = crate::context::legacy::active();
+        super::super::state::app_control::resolve_children(
+            runtime.as_ref(),
+            &snapshot.children,
+            builtin,
+        )?
     } else {
         None
     };

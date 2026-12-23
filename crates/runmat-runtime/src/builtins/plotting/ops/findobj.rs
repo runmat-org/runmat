@@ -58,23 +58,10 @@ pub fn allchild_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
     let runtime = crate::context::legacy::active();
     let children = |id| -> crate::BuiltinResult<crate::execution::RootedValue> {
         let handles = child_handles(id)?;
-        // Root figure numbers and legacy numeric axes can lack an issued
-        // receiver. Never manufacture authority from a numeric coordinate.
-        if !handles.is_empty() {
-            let issued: Option<Vec<_>> = handles
-                .iter()
-                .map(|&h| {
-                    state::existing_plot_child_graphics_receiver(h as u64)
-                        .or_else(|| state::axes_receiver_for_alias(h as u64))
-                })
-                .collect();
-            if let Some(receivers) = issued {
-                return state::app_control::resolve_children(
-                    runtime.as_ref(),
-                    receivers,
-                    "allchild",
-                );
-            }
+        if let Some(children) =
+            state::app_control::resolve_children(runtime.as_ref(), &handles, "allchild")?
+        {
+            return Ok(children);
         }
         crate::execution::RootedValue::in_optional_context(handle_array(handles), runtime.as_ref())
     };
