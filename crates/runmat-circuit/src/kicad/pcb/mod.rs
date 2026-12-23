@@ -584,3 +584,41 @@ pub fn write_board(board: &Board) -> Result<String, String> {
     check_copper_count(board)?;
     Ok(KicadPcb::from_board(board).write())
 }
+
+/// What of a board with flex data this format has no place for.
+pub fn left_out(board: &Board) -> Vec<String> {
+    let flex = &board.flex;
+    let names = |names: Vec<&str>| names.join(", ");
+    let mut out = Vec::new();
+    if !board.regions.is_empty() {
+        out.push(format!(
+            "regions with their own stackups ({})",
+            names(board.regions.iter().map(|r| r.name.as_str()).collect())
+        ));
+    }
+    if !flex.coverlays.is_empty() {
+        out.push(format!(
+            "coverlay ({})",
+            names(flex.coverlays.iter().map(|c| c.name.as_str()).collect())
+        ));
+    }
+    if !flex.stiffeners.is_empty() {
+        out.push(format!(
+            "stiffeners and tapes ({})",
+            names(flex.stiffeners.iter().map(|s| s.name.as_str()).collect())
+        ));
+    }
+    if !flex.bends.is_empty() {
+        out.push(format!(
+            "bends ({})",
+            names(flex.bends.iter().map(|b| b.name.as_str()).collect())
+        ));
+    }
+    if out.is_empty() {
+        return out;
+    }
+    vec![format!(
+        "KiCad's board format holds one stackup. Not written: {}.",
+        out.join("; ")
+    )]
+}

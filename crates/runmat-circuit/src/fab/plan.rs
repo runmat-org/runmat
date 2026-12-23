@@ -1,5 +1,6 @@
 //! The rows of a board's fabrication layer table, top to bottom: paste, legend and mask over
 //! the stackup's copper and dielectrics, then the bottom's mask, legend and paste, the
+//! coverlay, stiffeners, adhesives, regions and bends of a flex board, then the
 //! courtyards and the board outline. Each row says which Gerber it makes (dielectrics make
 //! none) and whether it is in the set by default: courtyards are off.
 
@@ -14,7 +15,9 @@ use serde::Serialize;
 pub struct LayerRow {
     /// The layer's name (`F.Cu`, `F.Mask`, `core`, `Edge.Cuts`); `skip_layers` names it.
     pub name: String,
-    /// `copper`, `core`, `prepreg`, `mask`, `paste`, `silk`, `courtyard` or `outline`.
+    /// `copper`, a dielectric's label (`core`, `prepreg`), `mask`, `paste`, `silk`,
+    /// `courtyard` or `outline`; on a flex board also `coverlay`, `stiffener`, `adhesive`,
+    /// `region` and `bend`.
     pub kind: String,
     /// The material, when the stackup gives one.
     pub material: String,
@@ -28,7 +31,7 @@ pub struct LayerRow {
     pub default_on: bool,
 }
 
-fn side_name(s: Side) -> &'static str {
+pub(super) fn side_name(s: Side) -> &'static str {
     if s == Side::Top {
         "F"
     } else {
@@ -44,7 +47,18 @@ pub fn layer_rows(board: &Board) -> Vec<LayerRow> {
         .stackup
         .layers
         .iter()
-        .find(|l| matches!(l.kind, StackKind::SolderMask | StackKind::Coverlay));
+        .find(|l| l.kind == StackKind::SolderMask)
+        .or_else(|| {
+            let film = |l: &&crate::layout::StackLayer| l.kind == StackKind::Coverlay;
+            let rigid = !board.has_flex();
+            board.stackup.layers.iter().find(film).filter(|_| rigid)
+        });
+    // A flex circuit under coverlay may have no solder mask at all.
+    let flex = super::flex::flex_model(board);
+    let unmasked = [Side::Top, Side::Bottom].map(|s| {
+        flex.as_ref()
+            .is_some_and(|f| super::flex::masked(board, f, s).is_empty())
+    });
     let side_rows = |s: Side, top: bool| -> Vec<LayerRow> {
         let p = side_name(s);
         let row = |name: String, kind: &str, layer: GerberLayer, suffix: &str| LayerRow {
@@ -77,6 +91,9 @@ pub fn layer_rows(board: &Board) -> Vec<LayerRow> {
             ),
             mask,
         ];
+        if unmasked[usize::from(!top)] {
+            rows.pop();
+        }
         if !top {
             rows.reverse();
         }
@@ -108,6 +125,18 @@ pub fn layer_rows(board: &Board) -> Vec<LayerRow> {
         });
     }
     out.extend(side_rows(Side::Bottom, false));
+    for r in super::flex::flex_rows(board) {
+        out.push(LayerRow {
+            file: file(&super::flex::file_word(&r.name)),
+            name: r.name,
+            kind: r.kind.into(),
+            material: r.material,
+            thickness_mm: r.thickness.map(to_mm),
+            copper_oz: None,
+            gerber: Some(r.layer),
+            default_on: true,
+        });
+    }
     for s in [Side::Top, Side::Bottom] {
         let p = side_name(s);
         out.push(LayerRow {

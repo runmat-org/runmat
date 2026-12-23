@@ -59,10 +59,7 @@ pub fn export_fabrication(
         )]);
     };
     crate::fab::progress::step("board");
-    let mut board = board.clone();
-    let (mut rules, _) = BoardRules::for_board(&board);
-    rules.rebuild(&BoardGraph::new(&board, &[]));
-    fill_zones(&mut board, &rules, &[]);
+    let board = super::session::poured(board);
 
     let mut names: Vec<Option<String>> = vec![None];
     names.extend(project.design.variants.keys().cloned().map(Some));

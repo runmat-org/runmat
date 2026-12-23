@@ -283,6 +283,7 @@ pub fn fabrication(
             named.join(", ")
         ));
     }
+    notes.extend(runmat_circuit::fab::flex::left_out(board, &request));
     let rows = runmat_circuit::fab::plan::layer_rows(board);
     let chosen: Vec<String> = runmat_circuit::fab::plan::included(&rows, settings.layers.as_ref())
         .into_iter()

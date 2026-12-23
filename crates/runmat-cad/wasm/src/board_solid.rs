@@ -28,10 +28,25 @@ pub(crate) struct BoardBody {
     pub problems: Vec<String>,
 }
 
-/// A closed ring (mm) as one profile loop (m) of line segments.
+/// The shortest side a profile keeps, m. The kernel takes points nearer than 0.1 µm as one, and
+/// a pour's filled outline has a few sides that short.
+const SHORTEST: f64 = 2e-7;
+
+/// A closed ring (mm) as one profile loop (m) of line segments. Points nearer to the one before
+/// than [`SHORTEST`] are left out.
 pub(crate) fn ring_loop(ring: &[(f64, f64)], name: &str) -> Vec<ProfileSegment> {
     let id = SketchEntityId::new(name);
-    let pts: Vec<[f64; 2]> = ring.iter().map(|&(x, y)| [x * 1e-3, y * 1e-3]).collect();
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < SHORTEST;
+    let mut pts: Vec<[f64; 2]> = Vec::with_capacity(ring.len());
+    for &(x, y) in ring {
+        let p = [x * 1e-3, y * 1e-3];
+        if pts.last().is_none_or(|q| !near(*q, p)) {
+            pts.push(p);
+        }
+    }
+    while pts.len() > 1 && near(pts[0], pts[pts.len() - 1]) {
+        pts.pop();
+    }
     (0..pts.len())
         .filter_map(|i| {
             let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);

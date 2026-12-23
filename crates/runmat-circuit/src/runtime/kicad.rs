@@ -17,6 +17,7 @@ pub enum KicadExportError {
 
 /// The circuit `path` belongs to as a KiCad project: one `.kicad_sch` per sheet instance (the
 /// root named `<project>.kicad_sch`) and, with a board, `<project>.kicad_pcb`. File name → text.
+/// The second value says what of the board KiCad's format has no place for.
 /// A board deeper than KiCad's copper stack fails the whole export: no file is written.
 pub fn export_kicad(
     path: &str,
@@ -24,7 +25,8 @@ pub fn export_kicad(
     files: &Files,
     options: &CompileOptions,
     project_name: &str,
-) -> Result<BTreeMap<String, String>, KicadExportError> {
+) -> Result<(BTreeMap<String, String>, Vec<String>), KicadExportError> {
+    let mut left_out = Vec::new();
     let project = load(path, text, files, options).map_err(KicadExportError::NotCompiled)?;
     if let Some(board) = project
         .layout
@@ -49,12 +51,13 @@ pub fn export_kicad(
         let (mut rules, _) = BoardRules::for_board(&board);
         rules.rebuild(&BoardGraph::new(&board, &[]));
         fill_zones(&mut board, &rules, &[]);
+        left_out = crate::kicad::pcb::left_out(&board);
         out.insert(
             format!("{project_name}.kicad_pcb"),
             crate::kicad::pcb::write_board(&board).map_err(KicadExportError::Unsupported)?,
         );
     }
-    Ok(out)
+    Ok((out, left_out))
 }
 
 /// RunMat sources read from a KiCad project.

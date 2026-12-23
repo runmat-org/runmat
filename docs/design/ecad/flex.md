@@ -181,7 +181,9 @@ The view, the envelope box, the mass and center of mass, and the interference an
 
 An edit to a bend radius, a stackup or a fold state changes the solids the next time a check runs. If the board can't fold into the pose, the assembly reports the reason and draws the board flat.
 
-Export STEP takes the same names in its Pose field, and `runmat design export <file> --format step --pose installed` does the same from the command line. The file holds one product for the board and one for each stiffener, tape and component. Coverlay is part of the board's solids. The solder mask and outer copper of a flex board aren't written, and the export says so when you ask for them.
+Export STEP takes the same names in its Pose field, and `runmat design export <file> --format step --pose installed` does the same from the command line. The file holds one product for the board and one for each stiffener, tape and component. Solder mask is a product on each side that has any. Turn on **Copper layers** to write the outer copper of each region, with the pours filled, at its own height in the stack. The coverlay over it is then a product too. Without the copper, coverlay is part of the board's solids. Where a track crosses a bend at a slant, its solid follows the track in steps of at most 0.02 mm.
+
+Exporting an assembly to STEP writes each board it places as a sub-assembly of the same products, in the pose its occurrence names.
 
 ## Folding and collisions
 
@@ -251,6 +253,24 @@ Write the values your fabricator agrees to in `flex_limits`. A finding against a
 The defaults are screening values, drawn from the design guidance in IPC-2223 and from published fabricator guidelines. The `coverlay_registration` and `coverlay_flow` defaults are RunMat's own assumptions. Confirm all of them with your fabricator before you order.
 
 The radius check multiplies the ratio by the finished thickness where the bend is, counting plating, cured adhesive and coverlay at the thick end of their tolerances. A two-layer flex 0.15 mm thick needs a 1.5 mm inside radius when it is bent once, and 22.5 mm when it flexes in service. A bend in unbonded leaves is checked leaf by leaf and reported for review. A bend of three or more copper layers in service is reported for qualification, because no ratio covers it.
+
+## Fabrication outputs
+
+The [fabrication set](/docs/ecad/fabrication) of a flex board has more layers than a rigid board's:
+
+| Layer | Draws |
+|---|---|
+| `F.Coverlay`, `B.Coverlay` | the film as it is cut: its outline with the windows removed |
+| `F.Stiffener.<name>`, `B.Stiffener.<name>` | a stiffener's plate |
+| `F.Adhesive.<name>`, `B.Adhesive.<name>` | a stiffener's adhesive, or a tape |
+| `Region.<name>` | the outline of a region, and of the main construction |
+| `Bends` | the bend lines |
+
+A copper layer is one file for the whole board, because a foil that runs through several regions is one sheet of copper. The solder mask file is open wherever the board has no mask, such as on a tail. A side with no mask at all has no mask file.
+
+A Gerber set describes one stackup, so the set also has `<board>-regions.json`. For each region it lists the layers from top to bottom with their materials, thicknesses and tolerances, the file that holds each layer's artwork, and the drill files with holes in the region and the layers those holes pass. It also lists the coverlays, the stiffeners with their adhesives and finished thicknesses, and the bends in folding order. Send it with the Gerber files.
+
+IPC-2581 and ODB++ carry the regions themselves. IPC-2581 has a stackup and a zone for each construction, and a bend area for each bend. ODB++ has a zone for each region, and coverlay, stiffener, adhesive, bend, flex and rigid layers of the matching types. Its coverlay layer draws the windows, as the format asks. Neither has a field for foil grain and temper, the pressing order or a stiffener's finished thickness, so the ODB++ job also holds the region list in its `user` folder. The export's notes name what each format leaves out.
 
 ## Checks
 

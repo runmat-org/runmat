@@ -222,7 +222,7 @@ fn items_of(prim: &Prim, hole: Option<Vec<(f64, f64)>>) -> Vec<Vec<Vec<(f64, f64
     items
 }
 
-/// The outer copper the 3D tab draws (tracks, via rings and pads on the top and bottom layers),
+/// The outer copper (filled pours, tracks, via rings and pads on the top and bottom layers),
 /// standing on each face at the layer's thickness from the stack-up. Inner layers sit inside the
 /// substrate and are left out, as the 3D tab leaves them out.
 pub fn outer_copper(board: &Board) -> Vec<CopperSolid> {
@@ -264,6 +264,13 @@ pub fn outer_copper(board: &Board) -> Vec<CopperSolid> {
         }
     };
     let circle = |c, d| ring_mm(&crate::geom::poly::circle_ring(c, d / 2, TOL));
+    for z in board.zones.values() {
+        for (l, fill) in &z.fill {
+            let Some(k) = slot(*l) else { continue };
+            let item = |p: &crate::geom::poly::Polygon| p.rings().map(|r| ring_mm(r)).collect();
+            out[k].items.extend(fill.polys.iter().map(item));
+        }
+    }
     for t in board.tracks.values() {
         let Some(k) = slot(t.layer) else { continue };
         for prim in t.prims() {

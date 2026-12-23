@@ -737,9 +737,21 @@ impl Session {
         &self,
         pose: &str,
     ) -> Option<Result<Vec<crate::board3d::BoardPiece>, String>> {
+        self.folded_layers(pose, Default::default())
+    }
+
+    /// [`Self::folded_solid`] with the outer `layers` as pieces of their own
+    /// ([`crate::board3d::folded_layers`]). Pours are filled when the copper is asked for.
+    pub fn folded_layers(
+        &self,
+        pose: &str,
+        layers: crate::board3d::SkinLayers,
+    ) -> Option<Result<Vec<crate::board3d::BoardPiece>, String>> {
         let board = self.compiled_board().filter(|b| b.has_flex())?;
         let pose = crate::flex::pose::PoseRequest::named(board, pose);
-        Some(crate::board3d::folded_solid(board, &pose))
+        let filled = layers.copper.then(|| poured(board));
+        let board = filled.as_ref().unwrap_or(board);
+        Some(crate::board3d::folded_layers(board, &pose, layers))
     }
 
     /// The last compiled board's outer copper as thin solids ([`crate::board3d::outer_copper`])
@@ -747,7 +759,7 @@ impl Session {
     pub fn board_surfaces(&self) -> Option<crate::board3d::BoardSurfaces> {
         let board = self.board.as_ref()?.parsed.board.as_ref()?;
         Some((
-            crate::board3d::outer_copper(board),
+            crate::board3d::outer_copper(&poured(board)),
             crate::board3d::mask_extent(board),
         ))
     }
@@ -843,4 +855,13 @@ impl Session {
         }
         result
     }
+}
+
+/// `board` with its pours filled, as a fabrication export fills them.
+pub(super) fn poured(board: &crate::layout::Board) -> crate::layout::Board {
+    let mut board = board.clone();
+    let (mut rules, _) = crate::board_rules::BoardRules::for_board(&board);
+    rules.rebuild(&crate::board_rules::BoardGraph::new(&board, &[]));
+    crate::zone::fill_zones(&mut board, &rules, &[]);
+    board
 }

@@ -44,6 +44,19 @@ test('a project with no old files has no changes', () => {
   assert.deepEqual(convertProject(new Map([['/a.part', 'part a {\n}\n']]), { manifest: false }).changes().created, []);
 });
 
+test('a file that differs only in line-end commas is current', () => {
+  // The reader takes a comma at the end of a record's line and a list's last item without one.
+  const files = new Map([
+    ['/tail.circuit.layout', 'layout tail {\n    package header = {\n        pads = [\n            { number = "1", at = [0, 0] mm },\n            { number = "2", at = [0, 1] mm }\n        ],\n        courtyard = rect([-1, -3] mm, [1, 3] mm),\n    }\n}\n'],
+  ]);
+  const converted = convertProject(files, { manifest: false });
+  assert.deepEqual(converted.oldFormatFiles, []);
+  // The layout is still offered as a change, and an old form beside the commas still counts.
+  assert.deepEqual(converted.changes().changed.map((c) => c.path), ['/tail.circuit.layout']);
+  const old = new Map([['/a.part', 'part a {\n    feature b = extrude(profile = sketch.s, distance = 2 mm, suppressed)\n    p = {\n        x = 1,\n    }\n}\n']]);
+  assert.deepEqual(convertProject(old, { manifest: false }).oldFormatFiles, ['/a.part']);
+});
+
 test('current-format files written without a comma after a list\'s last item are not old', () => {
   // A current assembly and drawing whose multi-line lists end without a trailing comma: the
   // design pass lays them out with one, which is not a format change.

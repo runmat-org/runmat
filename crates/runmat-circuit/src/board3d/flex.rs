@@ -165,7 +165,7 @@ impl View<'_> {
     }
 }
 
-fn filled(prims: &[Prim]) -> PolySet {
+pub(super) fn filled(prims: &[Prim]) -> PolySet {
     PolySet::from_rings(prims.iter().flat_map(|p| p.outline(0, TOL)).collect())
 }
 

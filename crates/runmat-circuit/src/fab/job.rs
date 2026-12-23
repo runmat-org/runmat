@@ -85,6 +85,9 @@ pub fn gerber_job(
                 StackKind::SolderMask | StackKind::Coverlay => {
                     v["Type"] = "SolderMask".into();
                     v["Material"] = s.material.name.clone().into();
+                    if s.kind == StackKind::Coverlay {
+                        v["Notes"] = "Coverlay".into();
+                    }
                 }
                 StackKind::Silkscreen => v["Type"] = "Legend".into(),
                 StackKind::Paste => v["Type"] = "SolderPaste".into(),

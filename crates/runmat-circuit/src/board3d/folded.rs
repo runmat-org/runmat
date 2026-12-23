@@ -9,6 +9,7 @@
 //! [`STEP_OUT`] past the edge and never fall short of it, so a check doesn't miss a contact.
 
 use super::flex::trapezoids;
+use super::skin::{Skin, SkinLayers};
 use super::solid::hole_rings;
 use super::{colors, flat_ring, LocalBoard, PlacedModel};
 use crate::flex::pose::{Place, PoseRequest};
@@ -19,6 +20,19 @@ use crate::layout::Board;
 
 /// How far past a slanted edge a sector may reach, mm.
 pub const STEP_OUT: f64 = 0.05;
+
+/// The steps a slanted copper edge is followed in round a bend, mm. They lie half to each side
+/// of the edge, so tracks keep their width and their spacing.
+const COPPER_STEP: f64 = 0.02;
+
+/// How a sector follows an edge that crosses a bend at a slant.
+#[derive(Clone, Copy, PartialEq)]
+enum Slant {
+    /// Never short of the edge.
+    Over,
+    /// Half to each side of it.
+    Across,
+}
 
 /// Shorter than this along or across a bend is rounding, mm.
 const NOTHING: f64 = 1e-5;
@@ -52,7 +66,8 @@ pub enum PieceShape {
 /// One solid of a flex board.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoardPiece {
-    /// What it is a piece of: `board`, or a design reference (`stiffener:st1`, `component:U1`).
+    /// What it is a piece of: `board`, an outer layer of it (`copper F.Cu`, `coverlay top`,
+    /// `solder mask top`), or a design reference (`stiffener:st1`, `component:U1`).
     pub reference: String,
     /// The rigid part or the bend of the board it is on.
     pub place: Place,
@@ -185,8 +200,8 @@ fn shapes(
     local: &LocalBoard,
     place: Place,
     outline: &PolySet,
-    z0: f64,
-    z1: f64,
+    (z0, z1): (f64, f64),
+    slanted: Slant,
 ) -> Vec<PieceShape> {
     let Some((centre, rho, dir)) = local.curve(place) else {
         return outline
@@ -228,13 +243,25 @@ fn shapes(
         let n = if slant < NOTHING {
             1
         } else {
-            (slant / STEP_OUT).ceil() as usize
+            let step = match slanted {
+                Slant::Over => STEP_OUT,
+                Slant::Across => COPPER_STEP,
+            };
+            (slant / step).ceil() as usize
         };
         for i in 0..n {
             let (a, b) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
             let mix = |p: (f64, f64), q: (f64, f64), t: f64| p.1 + (q.1 - p.1) * t;
-            let w0 = mix(l0, l1, a).min(mix(l0, l1, b));
-            let w1 = mix(r0, r1, a).max(mix(r0, r1, b));
+            let (w0, w1) = match slanted {
+                Slant::Over => (
+                    mix(l0, l1, a).min(mix(l0, l1, b)),
+                    mix(r0, r1, a).max(mix(r0, r1, b)),
+                ),
+                Slant::Across => (mix(l0, l1, (a + b) / 2.0), mix(r0, r1, (a + b) / 2.0)),
+            };
+            if w1 - w0 < NOTHING {
+                continue;
+            }
             let s = l0.0 + (l1.0 - l0.0) * a;
             let from = (s * dir.0, s * dir.1);
             let m = local.frame(place, from);
@@ -265,8 +292,25 @@ pub fn folded_solid(board: &Board, pose: &PoseRequest) -> Result<Vec<BoardPiece>
     Ok(pieces(&local, &|_| true))
 }
 
+/// [`folded_solid`] with outer layers as pieces of their own: `copper <foil>`, `coverlay <side>`
+/// and `solder mask <side>`, each at its height in the stack. What is left of a slab is `board`.
+pub fn folded_layers(
+    board: &Board,
+    pose: &PoseRequest,
+    layers: SkinLayers,
+) -> Result<Vec<BoardPiece>, String> {
+    let flex = FlexModel::of(board);
+    let local = LocalBoard::of(board, &flex, pose)?;
+    let skin = Skin::of(&local, layers);
+    Ok(pieces_with(&local, &|_| true, &skin))
+}
+
 /// The solids of the places `on` picks.
 pub(super) fn pieces(local: &LocalBoard, on: &dyn Fn(Place) -> bool) -> Vec<BoardPiece> {
+    pieces_with(local, on, &Skin::of(local, SkinLayers::default()))
+}
+
+fn pieces_with(local: &LocalBoard, on: &dyn Fn(Place) -> bool, skin: &Skin) -> Vec<BoardPiece> {
     let (board, flex) = (local.board, local.flex);
     let holes: Vec<Ring> = hole_rings(board);
     let holes = (!holes.is_empty()).then(|| PolySet::from_rings(holes));
@@ -291,13 +335,18 @@ pub(super) fn pieces(local: &LocalBoard, on: &dyn Fn(Place) -> bool) -> Vec<Boar
         } else {
             colors::SUBSTRATE
         };
-        let outline = drilled(&c.outline);
-        push(
-            "board",
-            c.place,
-            color,
-            shapes(local, c.place, &outline, c.z0, c.z1),
-        );
+        for s in skin.slabs(local, c, color) {
+            let slanted = match s.reference.starts_with("copper ") {
+                true => Slant::Across,
+                false => Slant::Over,
+            };
+            push(
+                &s.reference,
+                c.place,
+                s.color,
+                shapes(local, c.place, &drilled(&s.outline), (s.z0, s.z1), slanted),
+            );
+        }
     }
     for b in local.backings.iter().filter(|b| on(b.place)) {
         let s = &board.flex.stiffeners[b.stiffener];
@@ -311,7 +360,7 @@ pub(super) fn pieces(local: &LocalBoard, on: &dyn Fn(Place) -> bool) -> Vec<Boar
             &ItemRef::stiffener(s).to_string(),
             b.place,
             color,
-            shapes(local, b.place, &outline, b.z0, b.z1),
+            shapes(local, b.place, &outline, (b.z0, b.z1), Slant::Over),
         );
     }
     for (body, place, m) in local.bodies() {

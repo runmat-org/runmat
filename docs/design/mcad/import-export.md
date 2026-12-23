@@ -71,6 +71,8 @@ runmat design export bracket.drawing --format pdf
 runmat design export enclosure.part --format dxf --out flat
 ```
 
+A board placed in an assembly is written to STEP as a sub-assembly: the board, its solder mask and each component, in the pose the occurrence names. Turn on **Copper layers** in the Export dialog to add the outer copper. If a component or a board can't be written, the export lists it with the reason.
+
 Region labels become STEP face names, which is how a study selects them: a region `label = "Mounting bores"` in the part is `select name "Mounting bores"` in the `.fea` file.
 
 ## Studies of a design

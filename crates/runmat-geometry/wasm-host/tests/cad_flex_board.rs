@@ -213,17 +213,35 @@ fn a_folded_board_exports_as_named_solids() {
             json!([path, files[path], all, request.to_string()]),
         )
     };
-    let out = export(json!({ "pose": "installed", "copper": true }));
+    let out = export(json!({ "pose": "installed" }));
     assert_eq!(out["ok"], true, "{out}");
     let step = out["text"].as_str().unwrap();
     assert!(step.contains("'stiffener:backing'") && step.contains("'board'"));
-    let notes = out["notes"].to_string();
+    assert!(step.contains("'solder mask top'") && step.contains("'solder mask bottom'"));
     assert!(
-        notes.contains("outer copper") && notes.contains("solder mask"),
-        "{notes}"
+        out["notes"].as_array().unwrap().is_empty(),
+        "{}",
+        out["notes"]
     );
-    // Copper was asked for and left out, so the layers written don't claim it.
-    assert_eq!(out["layers"], json!(["coverlay, as part of the board"]));
+    // Without the copper the film is in the board's own solids, and the layers say so.
+    assert_eq!(
+        out["layers"],
+        json!(["solder mask", "coverlay, as part of the board"])
+    );
+    let out = export(json!({ "pose": "installed", "copper": true }));
+    let step = out["text"].as_str().unwrap();
+    for name in ["copper F.Cu", "copper In1.Cu", "coverlay bottom"] {
+        assert!(step.contains(&format!("'{name}'")), "{name}");
+    }
+    assert!(
+        out["notes"].as_array().unwrap().is_empty(),
+        "{}",
+        out["notes"]
+    );
+    assert_eq!(
+        out["layers"],
+        json!(["solder mask", "outer copper", "coverlay"])
+    );
     let out = export(json!({ "pose": "shut" }));
     assert_eq!(out["ok"], false);
     assert!(out["message"].as_str().unwrap().contains("shut"), "{out}");

@@ -36,6 +36,18 @@ impl Span {
             "Buried"
         }
     }
+    /// The end of its drill file's name, after the board's.
+    pub fn file_name(&self, copper_count: CopperIndex) -> String {
+        match self.plated {
+            true => format!(
+                "{}-{}-{}.drl",
+                self.kind(copper_count),
+                self.from + 1,
+                self.to + 1
+            ),
+            false => "NPTH.drl".into(),
+        }
+    }
 }
 
 /// Every footprint's drilled hole (round or slotted) with whether it is plated. Footprint holes
@@ -249,12 +261,7 @@ fn plated_and_npth(board: &Board) -> BTreeMap<String, String> {
             }
         }
         s.push_str("M30\n");
-        let name = if plated {
-            format!("{}-{}-{}-{}.drl", board.name, kind, from + 1, to + 1)
-        } else {
-            format!("{}-NPTH.drl", board.name)
-        };
-        out.insert(name, s);
+        out.insert(format!("{}-{}", board.name, span.file_name(n)), s);
     }
     out
 }

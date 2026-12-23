@@ -9,7 +9,8 @@
 //! design tools' host export (`runmat_design_tools::exchange::host`), which falls back here. The
 //! active configuration travels in `values.configuration`. A board's STEP ([`super::board`]) takes
 //! `values.copper` and `values.mask`, counts its components written from STEP models and as body
-//! boxes in `components`, and lists what it couldn't write in `notes`.
+//! boxes in `components`, and lists what it couldn't write in `notes`. An assembly takes the same
+//! two values for the boards it places, and its `notes` say what of it isn't written and why.
 
 use crate::runtime::Files;
 use serde_json::{json, Value};
@@ -52,14 +53,14 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
             "this export writes STEP AP242 and IGES, not `{format}`"
         ));
     }
+    let flag = |id: &str, default: bool| values[id].as_bool().unwrap_or(default);
+    let defaults = super::board::BoardStepOptions::default();
+    let options = super::board::BoardStepOptions {
+        copper: flag("copper", defaults.copper),
+        mask: flag("mask", defaults.mask),
+        pose: values["pose"].as_str().unwrap_or("").trim().to_owned(),
+    };
     if path.ends_with(".circuit") || path.ends_with(".circuit.layout") {
-        let flag = |id: &str, default: bool| values[id].as_bool().unwrap_or(default);
-        let defaults = super::board::BoardStepOptions::default();
-        let options = super::board::BoardStepOptions {
-            copper: flag("copper", defaults.copper),
-            mask: flag("mask", defaults.mask),
-            pose: values["pose"].as_str().unwrap_or("").trim().to_owned(),
-        };
         let mut files = files.clone();
         files.insert(path.to_owned(), text.to_owned());
         let name = stem(path);
@@ -74,14 +75,16 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
     }
     let step = if path.ends_with(".part") {
         super::part_step_in_files(path, text, files, configuration)
+            .map(|step| step.map(|step| (step, Vec::new())))
     } else if path.ends_with(".assembly") {
-        super::assembly_step_in(path, text, files, configuration)
+        super::assembly_step_in(path, text, files, configuration, Some(&options))
+            .map(|out| out.map(|out| (out.step, out.notes)))
     } else {
         return failed("export writes STEP from a part, an assembly or a board");
     };
     match step {
-        Ok(Some(bytes)) => match String::from_utf8(bytes) {
-            Ok(text) => json!({ "ok": true, "name": format!("{}.step", stem(path)), "mime": "model/step", "text": text }).to_string(),
+        Ok(Some((bytes, notes))) => match String::from_utf8(bytes) {
+            Ok(text) => json!({ "ok": true, "name": format!("{}.step", stem(path)), "mime": "model/step", "text": text, "notes": notes }).to_string(),
             Err(_) => failed("the kernel's STEP file is not text"),
         },
         Ok(None) => failed("this build's geometry kernel doesn't write STEP"),

@@ -177,6 +177,12 @@ pub(super) fn manage() -> Vec<CommandDescriptor> {
                 &[("step", "STEP assembly"), ("gltf", "glTF"), ("usd", "USD")],
             ),
             flag("hidden", "Include hidden components", false),
+            flag("copper", "Copper layers", false)
+                .shown("format", &["step"])
+                .help("The outer copper of the boards placed, as thin solids."),
+            flag("mask", "Solder mask", true)
+                .shown("format", &["step"])
+                .help("The solder mask of the boards placed."),
         ])
         .edit(export("selected")),
         asm(

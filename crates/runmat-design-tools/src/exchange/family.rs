@@ -3,7 +3,7 @@
 //! documents come from one model in one call.
 
 use super::sheet::drawing_sheet;
-use super::{binary_file, model_export, stem, text_file, ExportFormat, ExportedFile};
+use super::{binary_file, model_export, stem, text_file, ExportFormat, ExportedFile, ModelOptions};
 use crate::{kind_of, text_of, DesignKind, Files, ToolError};
 use serde_json::Value;
 
@@ -61,10 +61,11 @@ pub fn assembly_configurations(path: &str, files: &Files) -> Vec<String> {
 
 /// A part's or an assembly's 3D file (STEP, 3MF, STL or glTF) once per configuration: the
 /// default as `<name>.<ext>`, then each named one as `<name>-<configuration>.<ext>`.
-pub fn model_family(
+pub(crate) fn model_family(
     path: &str,
     files: &Files,
     format: ExportFormat,
+    options: &ModelOptions,
     notes: &mut Vec<String>,
 ) -> Result<Vec<ExportedFile>, ToolError> {
     let names = match kind_of(path)? {
@@ -87,7 +88,7 @@ pub fn model_family(
             c.as_deref(),
             &format!("{name}{}", suffix(&c)),
             notes,
-            &Default::default(),
+            options,
         )?);
     }
     notes.push(format!("{} configurations of {path}", out.len()));

@@ -27,6 +27,8 @@ mod incremental;
 mod edit;
 mod pose;
 mod solid;
+mod readback;
+mod fabrication;
 
 /// Reads `text` as the file its layout is named for.
 fn read(text: &str) -> ParsedBoard {

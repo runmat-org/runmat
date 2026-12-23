@@ -3,6 +3,7 @@
 //! | Output | Paths |
 //! |---|---|
 //! | Gerber X2 | `gerber/<board>-<layer>.gbr`, `gerber/<board>.gbrjob` |
+//! | Regions of a flex board | `gerber/<board>-regions.json` |
 //! | Drill | `drill/<board>-<span>.drl` (plated per span, `NPTH`) |
 //! | Drill map | `drill/<board>-drill-map.gbr` |
 //! | Fabrication drawing | `drawing/<board>-fab-drawing.gbr` |
@@ -131,6 +132,12 @@ pub fn fabrication(
             format!("gerber/{name}.gbrjob"),
             job::gerber_job(board, &layers, &drill_functions, req.date.as_deref(), rev),
         );
+        if let Some(flex) = super::flex::flex_model(board) {
+            out.insert(
+                format!("gerber/{name}-regions.json"),
+                super::regions::region_list(board, &flex, &layers, req.drill),
+            );
+        }
     }
     if req.drill {
         step("drill");

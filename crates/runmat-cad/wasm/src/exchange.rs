@@ -11,29 +11,28 @@
 //!   configuration, regenerated in it.
 //!
 //! - **Boards.** A `.circuit` or `.circuit.layout` as the 3D tab shows it, one named product
-//!   per solid ([`board`]).
+//!   per solid ([`board`]). A board placed in an assembly is a sub-assembly of those products,
+//!   in the pose its occurrence names.
 //!
 //! The kernel that cannot write STEP (the grid test double) gives `None`.
 
-use crate::configured::regenerate_configured;
-use crate::runtime::{resolve_assembly_in, Diagnostic, Files};
-use runmat_cad::assembly::model::DefinitionKind;
-use runmat_cad::assembly::source::ConfigKey;
-use runmat_cad::display::{part_display, PartDisplay};
+use crate::runtime::Diagnostic;
+use runmat_cad::display::PartDisplay;
 use runmat_cad::model::PartDocument;
 use runmat_cad::regen::kernel::{
-    BodyHandle, ExchangeDocument, ExchangeFaceName, ExchangeFormat, ExchangeOccurrence,
-    ExchangePart, TessellationOptions,
+    BodyHandle, ExchangeDocument, ExchangeFaceName, ExchangeFormat, ExchangePart,
 };
 use runmat_cad::regen::RegenResult;
-use std::collections::BTreeMap;
 
+pub mod assembly;
 pub mod board;
 pub mod export;
 pub mod flat;
 pub mod meshes;
 pub mod pmi;
 pub mod study;
+
+pub use assembly::{assembly_step, assembly_step_in, AssemblyStep};
 
 fn stem(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -354,140 +353,4 @@ pub fn part_iges_in(
         occurrences: Vec::new(),
     };
     Ok(product.kernel.export(&doc, ExchangeFormat::Iges).ok())
-}
-
-/// The assembly at `path` as exact STEP AP242 with its hierarchy, or `None` when the kernel
-/// writes no STEP or the assembly places no part.
-pub fn assembly_step(path: &str, text: &str, files: &Files) -> Result<Option<Vec<u8>>, String> {
-    assembly_step_in(path, text, files, None)
-}
-
-/// [`assembly_step`] in the assembly's named configuration `configuration`.
-pub fn assembly_step_in(
-    path: &str,
-    text: &str,
-    files: &Files,
-    configuration: Option<&str>,
-) -> Result<Option<Vec<u8>>, String> {
-    let resolution =
-        resolve_assembly_in(path, text, files, configuration).map_err(|d| first_message(&d))?;
-    let resolved = &resolution.resolved;
-    let mut products: Vec<Product> = Vec::new();
-    // (file, configuration) → the product and its first exported part's position.
-    let mut by_key: BTreeMap<(String, String), (u32, u32)> = BTreeMap::new();
-    let mut first_part: Vec<u32> = Vec::new();
-    // Node id → its occurrence's position in the export (the root has none).
-    let mut placed: BTreeMap<u32, u32> = BTreeMap::new();
-    // A sub-assembly (file, configuration) → the occurrence that defines its product.
-    let mut assemblies: BTreeMap<(String, String), u32> = BTreeMap::new();
-    let mut occurrences = Vec::new();
-    for (id, node) in resolved.nodes.iter().enumerate() {
-        let id = id as u32;
-        let Some(parent) = node.parent else {
-            continue;
-        };
-        if node.failed || !runmat_cad::assembly::representation::exported(resolved, id) {
-            continue;
-        }
-        let part = match node.definition.kind {
-            DefinitionKind::Part => {
-                let file = node.source_key();
-                let key = (file.clone(), node.configuration.digest());
-                let index = match by_key.get(&key) {
-                    Some(i) => *i,
-                    None => {
-                        let Some(document) = resolution.documents.get(&file) else {
-                            continue;
-                        };
-                        let (result, kernel) = regenerate_configured(document, &node.configuration);
-                        let display =
-                            part_display(&result, kernel.as_ref(), &TessellationOptions::default());
-                        // A configuration with its own part number (the other hand) is
-                        // its own product under that number.
-                        let configured =
-                            document.in_configuration(node.configuration.name.as_ref());
-                        let own_number = node
-                            .configuration
-                            .name
-                            .as_ref()
-                            .and_then(|n| document.configuration(n))
-                            .and_then(|c| c.part_number);
-                        let name = match own_number {
-                            _ if node.configuration == ConfigKey::default() => stem(&file),
-                            Some(pn) if node.configuration.inputs.is_empty() => pn,
-                            _ => format!("{} ({})", stem(&file), node.configuration.label()),
-                        };
-                        let product = Product::new(&name, configured, result, display, kernel);
-                        let at = first_part.last().copied().unwrap_or(0)
-                            + products.last().map(|p| p.groups.len() as u32).unwrap_or(0);
-                        first_part.push(at);
-                        products.push(product);
-                        let i = (products.len() as u32 - 1, at);
-                        by_key.insert(key, i);
-                        i
-                    }
-                };
-                Some(index)
-            }
-            _ => None,
-        };
-        let parent = match resolved.node(parent).parent {
-            None => None,
-            Some(_) => match placed.get(&parent) {
-                Some(p) => Some(*p),
-                // A parent left out (failed, or a sub-assembly used again, whose contents its
-                // first use holds) leaves its subtree out.
-                None => continue,
-            },
-        };
-        let (definition, same_as) = match part {
-            Some(_) => (None, None),
-            None => {
-                let key = (node.source_key(), node.configuration.digest());
-                (
-                    Some(stem(node.definition.file.as_str())),
-                    assemblies.get(&key).copied(),
-                )
-            }
-        };
-        let at = occurrences.len() as u32;
-        if part.is_none() {
-            let key = (node.definition.file.0.clone(), node.configuration.digest());
-            assemblies.entry(key).or_insert(at);
-        }
-        if same_as.is_none() {
-            placed.insert(id, at);
-        }
-        occurrences.push(ExchangeOccurrence {
-            name: node.segment.to_string(),
-            part: part.map(|(_, at)| at),
-            definition,
-            same_as,
-            parent,
-            transform: node.local,
-        });
-        // A part with several outputs places each of its other products beside the first.
-        if let Some((p, at)) = part {
-            for (k, g) in products[p as usize].groups.iter().enumerate().skip(1) {
-                occurrences.push(ExchangeOccurrence {
-                    name: format!("{} {}", node.segment, g.name),
-                    part: Some(at + k as u32),
-                    definition: None,
-                    same_as: None,
-                    parent,
-                    transform: node.local,
-                });
-            }
-        }
-    }
-    let Some(first) = products.first() else {
-        return Ok(None);
-    };
-    let doc = ExchangeDocument {
-        name: stem(path),
-        parts: products.iter().flat_map(Product::parts).collect(),
-        occurrences,
-    };
-    // OCCT keeps bodies in one process-wide store, so one product's kernel writes them all.
-    Ok(first.kernel.export(&doc, ExchangeFormat::Ap242).ok())
 }

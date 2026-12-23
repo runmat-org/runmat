@@ -121,7 +121,8 @@ fn an_assembly_exports_its_hierarchy_and_face_names_as_ap242() {
     .collect();
     let step = runmat_cad_wasm::exchange::assembly_step("/p/stack.assembly", STACK, &files)
         .expect("exports")
-        .expect("OCCT writes STEP");
+        .expect("OCCT writes STEP")
+        .step;
     let text = String::from_utf8(step).expect("STEP is text");
     assert!(
         text.contains("AP242_MANAGED_MODEL_BASED_3D_ENGINEERING"),
@@ -281,7 +282,8 @@ fn a_configured_part_with_an_angle_input_exports_and_imports_back() {
     .collect();
     let step = runmat_cad_wasm::exchange::assembly_step("/p/study.assembly", TILTED_STUDY, &files)
         .expect("exports")
-        .expect("OCCT writes STEP");
+        .expect("OCCT writes STEP")
+        .step;
     if let Ok(dir) = std::env::var("RUNMAT_STEP_DUMP_DIR") {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(format!("{dir}/study.step"), &step).unwrap();
