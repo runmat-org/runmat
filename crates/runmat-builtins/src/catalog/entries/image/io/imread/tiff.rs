@@ -15,6 +15,13 @@ const ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     when: "The mode, image or handle is invalid.",
     message: "Expected a readable TIFF image or open handle.",
 };
+const EXAMPLES: &[crate::BuiltinExample] = &[crate::BuiltinExample::checked(
+    "Read a grayscale image",
+    "x = uint8([1 3;2 4]); imwrite(x,'example.tif'); t = Tiff('example.tif','r'); y = read(t); close(t);",
+    "assert(isequal(y,x));",
+    crate::BuiltinExampleHarness::NativeFilesystem,
+)];
+
 const fn entry(
     name: &'static str,
     descriptor: &'static BuiltinDescriptor,
@@ -48,7 +55,8 @@ const fn entry(
         documentation: BuiltinDocumentation {
             authority: BuiltinDocumentationAuthority::Catalog,
             title: Some(name),
-            keywords: &["TIFF","image","pixels"],examples: &[crate::BuiltinExample::checked("Read a grayscale image","x = uint8([1 3;2 4]); imwrite(x,'example.tif'); t = Tiff('example.tif','r'); y = read(t); close(t);","assert(isequal(y,x));",crate::BuiltinExampleHarness::NativeFilesystem)],
+            keywords: &["TIFF", "image", "pixels"],
+            examples: EXAMPLES,
             summary,
             description: concat!(
 "Tiff(filename,'r') loads the first grayscale or RGB image from a local TIFF file. ",
