@@ -86,7 +86,7 @@ fn cell_output(shape: ShapeFact) -> ValueFact {
 pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count == 1 || count == 3 || count > 4 {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CONTAINERS-MAP-CONSTRUCTOR-ARITY",
             "expected an empty map, key/value pairs, or supported name/value options",

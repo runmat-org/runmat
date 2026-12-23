@@ -1080,6 +1080,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for (name, min, max, outputs) in [
+        ("slice", 4, 9, 1),
         ("OverIdx.subsref", 2, 2, 1),
         ("OverIdx.subsasgn", 3, 3, 1),
         ("optim.problemdef.OptimizationProblem.subsref", 2, 2, 1),

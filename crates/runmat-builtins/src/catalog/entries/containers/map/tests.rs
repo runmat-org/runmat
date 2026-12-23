@@ -15,7 +15,14 @@ fn infer(entry: &BuiltinCatalogEntry, arguments: Vec<ValueFact>, outputs: usize)
 
 #[test]
 fn constructor_produces_host_handle_identity_for_known_and_unknown_inputs() {
+    for count in 0..=6 {
+        assert_eq!(
+            constructor::ENTRY.descriptor.accepts_input_count(count),
+            matches!(count, 0 | 2 | 4)
+        );
+    }
     for args in [
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue); 4],
         vec![],
         vec![ValueFact::unknown(DynamicReason::RuntimeValue); 2],
     ] {

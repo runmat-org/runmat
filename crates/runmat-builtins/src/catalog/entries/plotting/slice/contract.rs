@@ -14,29 +14,52 @@ const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "The native Surface object created for the slice.",
 }];
-const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic,
-    default: None, description: "Optional leading axes; optional X,Y,Z; V,xslice,yslice,zslice; optional interpolation method. See the supported host forms and limits.",
-}];
+const fn input(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        ty: BuiltinParamType::NumericArray,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description,
+    }
+}
+
+const AX: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    ty: BuiltinParamType::AxesHandle,
+    ..input("ax", "Target axes.")
+};
+const X: BuiltinParamDescriptor = input("X", "Grid x coordinates.");
+const Y: BuiltinParamDescriptor = input("Y", "Grid y coordinates.");
+const Z: BuiltinParamDescriptor = input("Z", "Grid z coordinates.");
+const V: BuiltinParamDescriptor = input("V", "Volume samples.");
+const SX: BuiltinParamDescriptor = input("xslice", "Slice x coordinates.");
+const SY: BuiltinParamDescriptor = input("yslice", "Slice y coordinates.");
+const SZ: BuiltinParamDescriptor = input("zslice", "Slice z coordinates.");
+const METHOD: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Optional,
+    default: Some("linear"),
+    ..input("method", "Interpolation method.")
+};
 const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
-        label: "s = slice(V,xslice,yslice,zslice)",
-        inputs: &INPUTS,
+        label: "s = slice(V,xslice,yslice,zslice[,method])",
+        inputs: &[V, SX, SY, SZ, METHOD],
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "s = slice(X,Y,Z,V,xslice,yslice,zslice)",
-        inputs: &INPUTS,
+        label: "s = slice(X,Y,Z,V,xslice,yslice,zslice[,method])",
+        inputs: &[X, Y, Z, V, SX, SY, SZ, METHOD],
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "s = slice(___,method)",
-        inputs: &INPUTS,
+        label: "s = slice(ax,V,xslice,yslice,zslice[,method])",
+        inputs: &[AX, V, SX, SY, SZ, METHOD],
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "s = slice(ax,___)",
-        inputs: &INPUTS,
+        label: "s = slice(ax,X,Y,Z,V,xslice,yslice,zslice[,method])",
+        inputs: &[AX, X, Y, Z, V, SX, SY, SZ, METHOD],
         outputs: &OUTPUT,
     },
 ];

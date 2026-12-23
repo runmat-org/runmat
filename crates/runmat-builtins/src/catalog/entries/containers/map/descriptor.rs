@@ -56,13 +56,22 @@ const CONTAINERS_MAP_INPUTS_KEYS_VALUES_OPTS: [BuiltinParamDescriptor; 4] = [
     },
 ];
 
-const CONTAINERS_MAP_INPUTS_OPTIONS_ONLY: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "options",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "The required KeyType and ValueType name/value pairs, in either order.",
-}];
+const fn type_option(name: &'static str, description: &'static str) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        name,
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description,
+    }
+}
+
+const CONTAINERS_MAP_INPUTS_OPTIONS_ONLY: [BuiltinParamDescriptor; 4] = [
+    type_option("firstName", "KeyType or ValueType."),
+    type_option("firstType", "Type for the first option."),
+    type_option("secondName", "The other option name."),
+    type_option("secondType", "Type for the second option."),
+];
 
 const CONTAINERS_MAP_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
