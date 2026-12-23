@@ -744,6 +744,9 @@ model structure {
     constraint base {
         structural.fixed { target = geometry.part.region.support }
     }
+    load weight {
+        body_force on geometry.part.region.body = [0, 0, -77] kN/m^3
+    }
 }
 study static {
     geometry = geometry.part

@@ -56,7 +56,7 @@ fn signed_out_local_fea_runs_offline_with_no_server_reachable() {
         format!(r#"{{"credential_store":"file","server_url":"{server}"}}"#),
     )
     .unwrap();
-    // A box fixed on its faces with a steel body: the smallest study that meshes and solves.
+    // A steel box fixed on its faces under its own weight: the smallest study that meshes and solves.
     fs::write(
         project.path().join("study.fea"),
         include_str!("fixtures/typed_box_static.fea"),
