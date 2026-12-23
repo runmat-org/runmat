@@ -243,11 +243,14 @@ impl Drc {
                         }
                     }
                     if let (Some(n), Some(gap)) = (partner, len(props::DIFF_GAP)) {
-                        let here = g.in_place(k);
-                        let (x, y) = (
-                            rules.pair.probe(&here, t),
-                            rules.pair.probe(&here, BItem::Net(n.0)),
-                        );
+                        // Both halves are tracks here, so a rule between tracks counts.
+                        let x = rules.pair.probe(&g.in_place(k), t);
+                        g.probe = Some(TrackProbe {
+                            net: Some(n),
+                            layer,
+                            width: 0,
+                        });
+                        let y = rules.pair.probe(&g.in_place(k), t);
                         let clear = rules.pair.resolve_probes(&x, &y, props::CLEARANCE);
                         let value = clear.as_ref().and_then(|c| c.value.as_len()).unwrap_or(0);
                         if gap.value < value {

@@ -111,3 +111,49 @@ fn rules_no_track_can_meet_are_found_before_routing() {
     ));
     assert!(d.iter().any(|(_, m)| m.contains("region `lnk`")), "{d:?}");
 }
+
+#[test]
+fn a_pair_s_width_and_gap_fit_the_track_and_clearance_rules() {
+    let conflicts = |rules: &str| {
+        let mut f = ruled(rules, &[]);
+        f.retain(|f| f.code == "rule-conflict");
+        f
+    };
+    // A pair width above the widest track, then below the narrowest.
+    let width = |w: &str, limit: &str| {
+        conflicts(&format!(
+            "rule pair = {{ select = \":diff-pair:in-region(link)\", diff_width = {w} mm }}\n    rule tail = {{ select = \":in-region(link)\", {limit} }}"
+        ))
+    };
+    for w in ["0.249", "0.25"] {
+        assert_clean(&width(w, "track_width_max = 0.25 mm"));
+    }
+    let f = assert_only(
+        &width("0.251", "track_width_max = 0.25 mm"),
+        "rule-conflict",
+    );
+    assert_eq!((f.actual, f.required), (Some(251_000.0), Some(250_000.0)));
+    for w in ["0.151", "0.15"] {
+        assert_clean(&width(w, "track_width_min = 0.15 mm"));
+    }
+    let f = assert_only(
+        &width("0.149", "track_width_min = 0.15 mm"),
+        "rule-conflict",
+    );
+    assert_eq!((f.actual, f.required), (Some(149_000.0), Some(150_000.0)));
+    // A gap under the clearance.
+    let gap = |g: &str| {
+        conflicts(&format!(
+            "rule pair = {{ select = \":diff-pair:in-region(link)\", diff_gap = {g} mm }}\n    rule apart = {{ between = [\"track:in-region(link)\", \"track\"], clearance = 0.15 mm }}"
+        ))
+    };
+    assert_clean(&gap("0.151"));
+    assert_clean(&gap("0.15"));
+    let f = assert_only(&gap("0.149"), "rule-conflict");
+    assert_eq!((f.actual, f.required), (Some(149_000.0), Some(150_000.0)));
+    assert!(
+        f.message.contains("a pair gap of 0.149 mm (pair)"),
+        "{}",
+        f.message
+    );
+}

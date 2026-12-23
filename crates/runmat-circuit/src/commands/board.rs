@@ -8,14 +8,14 @@ use SelectKind as K;
 /// The enclosure part Outline (From = Enclosure part) reads when its Part field is empty.
 pub const ENCLOSURE_PART: &str = "enclosure.part";
 
-fn brd(id: &str, label: &str, icon: &str, desc: &str) -> CommandDescriptor {
+pub(super) fn brd(id: &str, label: &str, icon: &str, desc: &str) -> CommandDescriptor {
     cmd(id, label, icon, CIRCUIT)
         .desc(desc)
         .kw(&["board", "pcb"])
         .when(has(Facet::Board))
 }
 
-fn add_to(item: &str, section: Section) -> ModelEdit {
+pub(super) fn add_to(item: &str, section: Section) -> ModelEdit {
     edit(EditOp::Add, section).item(item)
 }
 
@@ -52,7 +52,7 @@ const CAPABILITIES: &[(&str, &str)] = &[
 ];
 
 /// Points clicked in the board view (`point:x,y` picks), in click order.
-fn points(label: &str, help: &str) -> Field {
+pub(super) fn points(label: &str, help: &str) -> Field {
     picks("points", label, &[K::Point])
         .drag(Manipulator::Point)
         .help(help)
@@ -438,6 +438,8 @@ pub(super) fn tab() -> DomainTab {
                 "Outputs",
                 vec![c("board.fab-outputs"), c("board.export")],
             ),
+            super::flex::construction(),
+            super::flex::folding(),
             group("mechanical", "Mechanical", vec![c("board.to-enclosure")]),
             group(
                 "analysis",

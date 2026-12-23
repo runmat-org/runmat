@@ -581,6 +581,7 @@ pub(super) fn site_of(
                 .cloned()
                 .ok_or_else(|| EditError::new(format!("`{id}` is not on the board")))
         }
+        _ if matches!(ItemRef::parse(id), Some(ItemRef::Flex { .. })) => Ok(id.to_owned()),
         _ => Err(EditError::new(format!("`{id}` is not a board item"))),
     }
 }
@@ -742,6 +743,20 @@ pub(super) fn board_edit(
                     .and_then(|id| id.strip_prefix("pad:"))
                     .map(|pad| pad.rsplit_once('.').map_or(pad, |(r, _)| r).to_owned()),
             })
+        }
+        c if super::flex_edit::COMMANDS.contains(&c) => {
+            let command = super::flex_edit::COMMANDS
+                .into_iter()
+                .find(|x| *x == c)
+                .expect("listed");
+            super::flex_edit::flex_edit(
+                board,
+                command,
+                values,
+                &request.selection,
+                request.replace.as_deref(),
+            )
+            .map_err(EditError::new)
         }
         "board.place" => super::placement::place(board, sites, request),
         "board.align" => super::placement::align(board, sites, request),

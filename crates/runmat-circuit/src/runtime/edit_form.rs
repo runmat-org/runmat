@@ -237,6 +237,10 @@ pub fn edit_form(
             values.insert("layer".into(), json!(dimension.layer));
             "board.dimension"
         }
+        _ if crate::item_ref::FLEX_WORDS.contains(&kind) => {
+            let flex = board()?.flex.as_ref().ok_or_else(missing)?;
+            super::flex_edit::form(flex, kind, key, &mut values).ok_or_else(missing)?
+        }
         "board" if key == "outline" => {
             let outline = &board()?.outline;
             let outer = outline

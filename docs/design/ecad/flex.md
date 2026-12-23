@@ -138,6 +138,21 @@ Coverlay covers every region whose stackup has a `coverlay` layer. `overlap` car
 
 `finished = { thickness, tolerance }` is the total thickness a connector grips. DRC adds the board, the adhesive, the plate and anything on the other side, at both ends of their tolerances, where contacts are bare over the stiffener. With no contact there, it checks the whole stiffener.
 
+## Drawing a flex board
+
+In Desktop these commands are on the Board tab. Each one writes only the statements it changes; comments and the order of the rest of the layout stay as they are.
+
+| Command | Use it to |
+|---|---|
+| Flex stackup | make a flexible stackup for a region, from the foils that run on out of the main stackup, or for the whole board |
+| Region, Split region, Merge regions | draw a part of the board that has its own stackup, cut it along a line, or join touching parts |
+| Bend, Reverse bend | draw a bend line with its inside radius, angle and direction, or fold it the other way |
+| Folding order, Fold state | choose the part that stays still, the order the bends fold in, and named poses |
+| Coverlay, Coverlay window | cover one side with film, and open it over contacts |
+| Stiffener, Mounting tape | bond a plate behind a connector, or lay mounting tape |
+
+A bend line needs two points and runs on to the board's edges. A region ends at the board's edge and at the regions next to it. The Board tab draws the strip each bend curves, the band kept clear of holes, lands and parts, and an arrow toward the part that moves. In the 3D tab, the Pose menu shows the board flat, in any of its fold states, or fully folded.
+
 ## Rules by region and bend
 
 `:in-region(<region>)` and `:in-bend(<bend>)` narrow a [rule](/docs/ecad/layout#design-rules) to the copper in that place. The main construction goes by its stackup's name. They combine with the net, class and layer selectors:

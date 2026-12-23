@@ -21,7 +21,9 @@ mod coverlay;
 mod copper;
 mod rules;
 mod bends;
+mod limits;
 mod incremental;
+mod edit;
 mod pose;
 
 /// Reads `text` as the file its layout is named for.

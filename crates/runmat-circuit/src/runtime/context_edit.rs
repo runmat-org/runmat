@@ -206,13 +206,14 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
             "track" | "via" | "zone" | "pour" | "keepout" | "dimension" => {
                 board_items.push(id.clone())
             }
+            k if crate::item_ref::FLEX_WORDS.contains(&k) => board_items.push(id.clone()),
             "room" => rooms.push(key.to_owned()),
             "rule" => rules.push(key.to_owned()),
             "pad" => test_points.push(key.rsplit_once('.').map_or(key, |(r, _)| r).to_owned()),
             "board" if key == "outline" => outline = true,
             _ => {
                 return Err(EditError::new(format!(
-                    "`{id}` can't be deleted here; select components, sheet symbols, notes, test points, tracks, vias, pours, keepouts, dimensions, rooms, rules, the board outline, or a simulation's analyses and probes"
+                    "`{id}` can't be deleted here; select components, sheet symbols, notes, test points, tracks, vias, pours, keepouts, dimensions, rooms, rules, the board outline, a flex board's stackups, regions, bends, folding, coverlay, stiffeners and tape, or a simulation's analyses and probes"
                 )))
             }
         }

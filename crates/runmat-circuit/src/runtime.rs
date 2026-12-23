@@ -48,6 +48,7 @@ mod coupled;
 pub mod delta;
 mod edit;
 mod edit_form;
+pub(crate) mod flex_edit;
 mod fabrication;
 mod kicad;
 mod library_edit;

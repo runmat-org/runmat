@@ -53,6 +53,9 @@ pub struct BoardIndex {
     /// Placement rooms in board order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rooms: Vec<RoomRow>,
+    /// Regions, bends, films and stiffeners, on a flex or rigid-flex board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flex: Option<super::flex::FlexIndex>,
     /// The board edge: outer boundary first, then cut-outs.
     pub outline: crate::display::OutlineGeometry,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -698,6 +701,7 @@ pub fn add_board_reusing(
                 }
             })
             .collect(),
+        flex: super::flex::flex(board),
         outline: crate::display::outline(board),
         keepouts: crate::display::keepouts(board),
         texts: crate::display::board_texts(board),

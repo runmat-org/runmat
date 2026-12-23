@@ -39,11 +39,41 @@ const EDITABLE: &[SelectKind] = &[
     K::Wire,
     K::Analysis,
     K::Probe,
+    K::BoardArea,
+    K::Bend,
+    K::Folding,
+    K::FoldState,
+    K::Coverlay,
+    K::Stiffener,
+    K::Tape,
 ];
 
 /// The menu entry that reopens the item's command, under the item's own label ("Edit track").
 fn edit_entry(id: &str, label: &str) -> RowItem {
     menu(id, label, "edit", vec![labeled("circuit.edit", label)])
+}
+
+/// The menu of a flex item: reopen its command, the commands that act on it, and delete it.
+fn flex_menu(kind: SelectKind, edit: &str, more: &[&str]) -> ContextMenu {
+    let mut quick = vec!["circuit.edit"];
+    quick.extend(more);
+    quick.extend([
+        "design.show-source",
+        "design.copy-reference",
+        "circuit.delete",
+    ]);
+    let mut first = vec![edit_entry(&edit.to_lowercase().replace(' ', "-"), edit)];
+    first.extend(more.iter().map(|id| c(id)));
+    context_menu(
+        kind,
+        CIRCUIT,
+        &quick,
+        vec![
+            first,
+            vec![c("design.show-source"), c("design.copy-reference")],
+            vec![c("circuit.delete")],
+        ],
+    )
 }
 
 pub(super) fn add(catalog: &mut Catalog) {
@@ -404,6 +434,28 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![edit_entry("edit-keepout", "Edit keepout")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        flex_menu(K::BoardArea, "Edit region", &["board.split-region"]),
+        flex_menu(K::Bend, "Edit bend", &["board.reverse-bend"]),
+        flex_menu(K::Folding, "Edit folding order", &[]),
+        flex_menu(K::FoldState, "Edit fold state", &[]),
+        flex_menu(K::Coverlay, "Edit coverlay", &["board.coverlay-window"]),
+        flex_menu(K::Stiffener, "Edit stiffener", &[]),
+        flex_menu(K::Tape, "Edit tape", &[]),
+        context_menu(
+            K::Stackup,
+            CIRCUIT,
+            &[
+                "board.region",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![c("board.region")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],

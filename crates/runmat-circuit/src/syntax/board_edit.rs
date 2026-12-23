@@ -984,6 +984,11 @@ pub enum BoardEdit {
         thickness: Coord,
         dielectric: Option<Material>,
     },
+    /// A flex command: the board's regions, stackups and flex statements after it.
+    Construction {
+        command: &'static str,
+        to: Box<crate::runtime::flex_edit::Construction>,
+    },
     /// `board.outline` (draw).
     Outline { outline: Polygon },
     /// `board.test-points`: a test point footprint on each net.
@@ -1016,6 +1021,7 @@ impl BoardEdit {
             BoardEdit::Rule(_) => "board.rules",
             BoardEdit::Capability(_) => "board.capability",
             BoardEdit::LayerStack { .. } => "board.layer-stack",
+            BoardEdit::Construction { command, .. } => command,
             BoardEdit::Outline { .. } => "board.outline",
             BoardEdit::TestPoint { .. } => "board.test-points",
         }
@@ -1158,7 +1164,25 @@ pub fn apply_board_edit(
             }
         }
         BoardEdit::Delete { items } => {
-            for id in ids(board, items)? {
+            let flex: Vec<(&str, String)> = items
+                .iter()
+                .filter_map(|s| match crate::item_ref::ItemRef::parse(s) {
+                    Some(crate::item_ref::ItemRef::Flex { word, name }) => Some((word, name)),
+                    _ => None,
+                })
+                .collect();
+            let rest: Vec<Site> = items
+                .iter()
+                .filter(|s| {
+                    !matches!(
+                        crate::item_ref::ItemRef::parse(s),
+                        Some(crate::item_ref::ItemRef::Flex { .. })
+                    )
+                })
+                .cloned()
+                .collect();
+            crate::runtime::flex_edit::delete(board, &flex)?;
+            for id in ids(board, &rest)? {
                 let gone = board.footprints.remove(&id).is_some()
                     | board.tracks.remove(&id).is_some()
                     | board.vias.remove(&id).is_some()
@@ -1348,6 +1372,7 @@ pub fn apply_board_edit(
             }
             board.stackup = s;
         }
+        BoardEdit::Construction { to, .. } => (**to).clone().apply(board),
         BoardEdit::Outline { outline } => board.outline = outline.clone(),
         BoardEdit::TestPoint {
             net,
