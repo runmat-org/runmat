@@ -1,5 +1,5 @@
 use super::*;
-use crate::catalog::inference::{argument_error, default_double_scalar, finish_fixed_outputs};
+use crate::catalog::inference::{argument_error, finish_fixed_outputs};
 use runmat_types::*;
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let s = &entry.descriptor.signatures[0];
@@ -32,7 +32,17 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             ShapeFact::Scalar,
             StorageFact::Opaque,
         )],
-        "nexttile" => vec![default_double_scalar()],
+        "nexttile" => vec![ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(runmat_types::standard::AXES.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(true),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        )],
         "getframe" => {
             let fields = ["cdata", "colormap"]
                 .into_iter()
@@ -84,7 +94,7 @@ macro_rules! layout {
             extensions:&[],integer_capabilities:&[],
             documentation:BuiltinDocumentation{
                 authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),summary:$summary,
-                description:"Create a fixed grid in the current figure with tiledlayout(m,n). Use nexttile to select the first vacant tile or specify an index and a [rows columns] span. Export the whole figure or layout to PNG with an optional Resolution in dots per inch. Automatic grid resizing and single-axis export are unavailable.",
+                description:"Create a fixed grid in the current figure with tiledlayout(m,n). Use nexttile to select the first vacant tile or specify an index and a [rows columns] span. Export a figure, layout or individual axes to PNG with an optional Resolution in dots per inch. The grid size stays fixed.",
                 status:Some(BuiltinDocumentationStatus::Partial),
                 ..BuiltinDocumentation::EMPTY},
             ..$base
@@ -119,7 +129,7 @@ layout!(
 layout!(
     EXPORTGRAPHICS_CATALOG_ENTRY,
     "exportgraphics",
-    "Write a figure or layout to PNG.",
+    "Write a figure, layout or axes to PNG.",
     PRINT_CATALOG_ENTRY,
     "exportgraphics(target,filename,'Resolution',dpi)",
     [

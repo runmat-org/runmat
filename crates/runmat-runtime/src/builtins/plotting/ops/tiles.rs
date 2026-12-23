@@ -64,7 +64,7 @@ pub fn tiledlayout_builtin(
 pub fn nexttile_builtin(
     runtime: Option<RuntimeContext>,
     args: BuiltinArguments,
-) -> BuiltinResult<f64> {
+) -> BuiltinResult<Value> {
     let entry = &runmat_builtins::NEXTTILE_CATALOG_ENTRY;
     crate::output_count::validate_fixed_outputs(
         entry.descriptor,
@@ -92,7 +92,8 @@ pub fn nexttile_builtin(
         pos = Some(positive(arg)?);
     }
     let property = state::PropertyMutationTarget::alias().with_runtime(runtime.as_ref());
-    state::select_tile(&property, id, pos, span.unwrap_or([1, 1])).map_err(invalid)
+    let alias = state::select_tile(&property, id, pos, span.unwrap_or([1, 1])).map_err(invalid)?;
+    state::tile_axes_object(alias as u64, runtime.as_ref())
 }
 #[runtime_builtin(
     name = "exportgraphics",

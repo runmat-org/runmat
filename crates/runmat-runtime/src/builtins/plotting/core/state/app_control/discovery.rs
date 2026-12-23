@@ -193,14 +193,20 @@ fn direct_axes_children(
     work: &CoordinateWork<'_>,
     runtime: Option<&RuntimeContext>,
     name: &'static str,
-) -> BuiltinResult<Vec<callbacks::GraphicsValueToken>> {
+) -> BuiltinResult<Vec<(&'static str, callbacks::GraphicsValueToken)>> {
     let metadata = state
         .figure
         .axes_metadata(index)
         .filter(|metadata| {
-            metadata.presentation == AxesPresentation::Ui || state.has_menu_discovery()
+            metadata.presentation == AxesPresentation::Ui
+                || state.has_menu_discovery()
+                || state
+                    .axes_receivers
+                    .get(&index)
+                    .and_then(|e| e.value.as_ref())
+                    .is_some_and(|v| v.is_visible_to(runtime))
         })
-        .ok_or_else(|| failure(name, "ui axes retired during discovery"))?;
+        .ok_or_else(|| failure(name, "axes retired during discovery"))?;
     // Rulers and title/label text are dedicated axes properties, not chart
     // children of a typed UIAxes. Legacy numeric findobj still visits them.
     if metadata.legend_enabled || !metadata.world_text_annotations.is_empty() {
@@ -222,8 +228,9 @@ fn direct_axes_children(
         if entry.state.figure_axes() != (figure, index) {
             continue;
         }
-        let surface = match entry.state.as_ref() {
-            PlotChildHandleState::Surface(surface) => surface,
+        let plot_index = match entry.state.as_ref() {
+            PlotChildHandleState::Surface(surface) => surface.plot_index,
+            PlotChildHandleState::Line(line) => line.plot_index,
             // A property snapshot can issue these metadata handles before
             // Children is read. They aren't chart entries in the scene.
             PlotChildHandleState::Decoration(decoration)
@@ -249,22 +256,29 @@ fn direct_axes_children(
         if !value.is_visible_to(runtime) {
             return Err(failure(name, "chart belongs to another or retired Runtime"));
         }
-        if plot_axes.get(surface.plot_index) != Some(&index) {
+        if plot_axes.get(plot_index) != Some(&index) {
             return Err(unsupported());
         }
-        charts.push((surface.plot_index, value.clone()));
+        charts.push((plot_index, (entry.state.type_name(), value.clone())));
     }
     // Dense scene order is the existing chart paint order. Require a complete
     // one-to-one projection: a replay-only chart or duplicate registry entry
     // cannot be silently omitted or substituted.
     charts.sort_unstable_by_key(|&(plot_index, _)| plot_index);
-    let mut entries = charts.iter().map(|(plot_index, _)| *plot_index);
+    let mut entries = charts
+        .iter()
+        .map(|(plot_index, (kind, _))| (*plot_index, *kind));
     for (plot_index, plot) in state.figure.plots().enumerate() {
         work.check()?;
-        if plot_axes.get(plot_index) == Some(&index)
-            && (!matches!(plot, PlotElement::Surface(_)) || entries.next() != Some(plot_index))
-        {
-            return Err(unsupported());
+        if plot_axes.get(plot_index) == Some(&index) {
+            let kind = match plot {
+                PlotElement::Surface(_) => "surface",
+                PlotElement::Line(_) => "line",
+                _ => return Err(unsupported()),
+            };
+            if entries.next() != Some((plot_index, kind)) {
+                return Err(unsupported());
+            }
         }
     }
     if entries.next().is_some() {
@@ -474,7 +488,7 @@ pub(crate) fn read_axes_children(
             name,
         )?
         .into_iter()
-        .map(DiscoveryHandle::Retained)
+        .map(|(_, v)| DiscoveryHandle::Retained(v))
         .collect()
     };
     publish_handles(runtime, &work, selection, children, name)
@@ -702,6 +716,36 @@ pub(crate) fn find_subtree(
                 }
             }
             LIMIT
+        } else if let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() {
+            let entry = state
+                .axes_receivers
+                .get(&index)
+                .ok_or_else(|| failure(name, "axes retired during discovery"))?;
+            if !entry
+                .value
+                .as_ref()
+                .is_some_and(|v| v.is_visible_to(Some(runtime)))
+            {
+                return Err(failure(name, "axes belong to a different session"));
+            }
+            candidates.push((DiscoveryHandle::Original(original), "axes", None));
+            if max_depth != Some(0) && !menus_only && !controls_only {
+                let charts = direct_axes_children(
+                    &guard,
+                    state,
+                    selection.figure_handle(),
+                    index,
+                    work,
+                    Some(runtime),
+                    name,
+                )?;
+                candidates.extend(
+                    charts
+                        .into_iter()
+                        .map(|(kind, value)| (DiscoveryHandle::Retained(value), kind, None)),
+                );
+            }
+            LIMIT
         } else if selection.receiver().kind() == GraphicsReceiverKind::Menu || menus_only {
             LIMIT
         } else {
@@ -726,33 +770,32 @@ pub(crate) fn find_subtree(
             if candidates.len() - control_base >= app_limit {
                 return Err(failure(name, "app subtree exceeds the live control limit"));
             }
-            let control = match child {
-                AppFinding::Control(control) => control,
-                AppFinding::Table(value) => {
-                    candidates.push((DiscoveryHandle::Retained(value), "uitable", None));
-                    continue;
-                }
-                AppFinding::Axes(index, value) => {
-                    candidates.push((DiscoveryHandle::Retained(value), "axes", None));
-                    if max_depth.is_none_or(|max| depth < max) {
-                        let charts = direct_axes_children(
-                            &guard,
-                            state,
-                            selection.figure_handle(),
-                            index,
-                            work,
-                            Some(runtime),
-                            name,
-                        )?;
-                        candidates.extend(
-                            charts
-                                .into_iter()
-                                .map(|value| (DiscoveryHandle::Retained(value), "surface", None)),
-                        );
+            let control =
+                match child {
+                    AppFinding::Control(control) => control,
+                    AppFinding::Table(value) => {
+                        candidates.push((DiscoveryHandle::Retained(value), "uitable", None));
+                        continue;
                     }
-                    continue;
-                }
-            };
+                    AppFinding::Axes(index, value) => {
+                        candidates.push((DiscoveryHandle::Retained(value), "axes", None));
+                        if max_depth.is_none_or(|max| depth < max) {
+                            let charts = direct_axes_children(
+                                &guard,
+                                state,
+                                selection.figure_handle(),
+                                index,
+                                work,
+                                Some(runtime),
+                                name,
+                            )?;
+                            candidates.extend(charts.into_iter().map(|(kind, value)| {
+                                (DiscoveryHandle::Retained(value), kind, None)
+                            }));
+                        }
+                        continue;
+                    }
+                };
             candidates.push((
                 DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
                 graphics_type(control.entry.class),
@@ -812,7 +855,7 @@ pub(crate) fn find_subtree(
                 candidates.extend(
                     charts
                         .into_iter()
-                        .map(|value| (DiscoveryHandle::Retained(value), "surface", None)),
+                        .map(|(kind, value)| (DiscoveryHandle::Retained(value), kind, None)),
                 );
             }
         }

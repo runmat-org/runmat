@@ -378,6 +378,9 @@ mod tests {
         };
         let span = Value::Tensor(runmat_value::Tensor::new(vec![1., 2.], vec![1, 2]).unwrap());
         let first = next(&[layout.clone(), span]).unwrap();
+        assert!(
+            matches!(&first,Value::HandleObject(h) if h.class_name.is(runmat_types::standard::AXES))
+        );
         let third = next(&[]).unwrap();
         assert_ne!(third, first);
         assert_eq!(next(&[Value::Num(3.)]).unwrap(), third);
@@ -386,6 +389,7 @@ mod tests {
         assert!(next(&[]).is_err());
         clear_figure(None).unwrap();
         assert!(next(&[layout]).is_err());
+        assert!(matches!(&first,Value::HandleObject(h) if !crate::is_handle_valid(h)));
     }
 
     #[test]

@@ -274,12 +274,16 @@ fn find_app_subtree(
             .filter(|selection| {
                 matches!(
                     selection.receiver().kind(),
-                    GraphicsReceiverKind::AppControl { .. } | GraphicsReceiverKind::Figure { .. }
+                    GraphicsReceiverKind::AppControl { .. }
+                        | GraphicsReceiverKind::Figure { .. }
+                        | GraphicsReceiverKind::Axes { .. }
                 ) || (cfg!(any(test, feature = "app-ui"))
                     && selection.receiver().kind() == GraphicsReceiverKind::Menu)
             })
             .ok_or_else(|| {
-                invalid_argument("typed search requires a live Figure, app control or Menu root")
+                invalid_argument(
+                    "typed search requires a live Figure, Axes, app control or Menu root",
+                )
             })?;
         let (max_depth, expr) = parse_search_tail(controls)?;
         expr.validate_app_predicates()?;

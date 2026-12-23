@@ -176,3 +176,51 @@ pub(crate) fn export_scene(
         scene: state.figure.owned_clone(),
     })
 }
+
+/// Bind the exact alias selected by nexttile to a single GC object. Resolve
+/// tokens outside the registry borrow and recheck the lease before publication.
+pub(crate) fn tile_axes_object(
+    alias: u64,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<runmat_value::Value> {
+    let stale = || {
+        crate::runtime_error::semantic_error(
+            "graphics:ReceiverRetired",
+            "Tile axes are no longer available in this session",
+        )
+    };
+    let receiver = axes_receiver_for_alias(alias).ok_or_else(stale)?;
+    let GraphicsReceiverKind::Axes { figure, index } = receiver.kind() else {
+        return Err(stale());
+    };
+    let handle = FigureHandle::from(figure);
+    let existing = {
+        let reg = registry();
+        let entry = reg
+            .figures
+            .get(&handle)
+            .and_then(|f| f.axes_receivers.get(&index))
+            .filter(|e| e.receiver.shares_lease(&receiver))
+            .ok_or_else(stale)?;
+        entry.value.clone()
+    };
+    if let Some(token) = existing {
+        return token.resolve_in_context(runtime).ok_or_else(stale);
+    }
+    let value = graphics_receiver::graphics_receiver_object_in_context(receiver.clone(), runtime)
+        .map_err(|e| {
+            crate::builtins::plotting::plotting_error_with_source("nexttile", e.to_string(), e)
+        })?
+        .ok_or_else(stale)?;
+    let root = crate::execution::RootedValue::in_optional_context(value, runtime)?;
+    let token = callbacks::retain_value_in_context(runtime, root.value().clone(), "nexttile")?;
+    let mut reg = registry();
+    let entry = reg
+        .figures
+        .get_mut(&handle)
+        .and_then(|f| f.axes_receivers.get_mut(&index))
+        .filter(|e| e.receiver.shares_lease(&receiver) && e.value.is_none())
+        .ok_or_else(stale)?;
+    entry.value = Some(token);
+    Ok(root.value().clone())
+}
