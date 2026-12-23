@@ -90,6 +90,30 @@ fn factor_literal_options_follow_runtime_normalization_and_last_selector() {
             entry.identity.name
         );
     }
+
+    let mut generalized =
+        factor_request_with_options(3, 3, NumericClass::Double, 2, &["matrix", "vector"]);
+    generalized.arguments.insert(1, matrix(3, 3));
+    generalized
+        .literals
+        .literal_args
+        .insert(1, LiteralValue::Unknown);
+    for previous in [
+        LiteralValue::Character("matrix".into()),
+        LiteralValue::Unknown,
+    ] {
+        generalized.literals.literal_args[2] = previous;
+        let inferred = infer_catalog_call(&EIG_CATALOG_ENTRY, &generalized);
+        assert!(inferred.diagnostics.is_empty());
+        assert_eq!(
+            inferred.outputs[1].shape,
+            ShapeFact::from(vec![Some(3), Some(1)])
+        );
+    }
+    generalized.literals.literal_args[2] = LiteralValue::Character("econ".into());
+    assert!(!infer_catalog_call(&EIG_CATALOG_ENTRY, &generalized)
+        .diagnostics
+        .is_empty());
 }
 
 #[test]

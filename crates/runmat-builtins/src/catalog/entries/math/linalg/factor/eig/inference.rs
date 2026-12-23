@@ -1,10 +1,11 @@
+use super::EigOptions;
 use super::{EIG_ERROR_INVALID_ARGUMENT, EIG_ERROR_INVALID_INPUT};
 use crate::catalog::entries::math::linalg::factor::inference::{
-    dimensions, extent, factor_output, literal_factor_option, matrix_input, matrix_shape,
+    dimensions, extent, factor_output, matrix_input, matrix_shape,
 };
+use crate::catalog::inference::literal_text;
 use crate::catalog::inference::{argument_error, finish_fixed_outputs};
 use crate::BuiltinCatalogEntry;
-use crate::FactorOption;
 use runmat_types::{
     CallInference, CallRequest, DynamicReason, ShapeFact, ValueFact, ValueKindFact,
 };
@@ -12,7 +13,7 @@ use runmat_types::{
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = matrix_input(
         request,
-        3,
+        usize::MAX, // Both eig forms accept variadic selectors.
         true,
         EIG_ERROR_INVALID_ARGUMENT.code,
         EIG_ERROR_INVALID_INPUT.code,
@@ -55,22 +56,43 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     } else {
         1
     };
-    let mut selector = Some(FactorOption::Matrix);
+    let mut options = EigOptions::default();
+    let mut shape_known = true;
     for index in first_option..request.arguments.len() {
-        match literal_factor_option(request, index) {
-            Some(FactorOption::Vector) => selector = Some(FactorOption::Vector),
-            Some(FactorOption::Matrix) => selector = Some(FactorOption::Matrix),
-            Some(FactorOption::Balance | FactorOption::NoBalance) => {}
-            Some(_) | None => {
-                selector = None;
-                break;
+        if let Some(text) = request
+            .literals
+            .literal_args
+            .get(index)
+            .and_then(literal_text)
+        {
+            match options.apply(&text) {
+                Some(true) => shape_known = true,
+                Some(false) => {}
+                None => diagnostics.push(argument_error(
+                    EIG_ERROR_INVALID_ARGUMENT.code,
+                    "unknown eigenvalue option",
+                    index,
+                )),
             }
+        } else if matches!(
+            &request.arguments[index].kind,
+            ValueKindFact::Unknown | ValueKindFact::Character | ValueKindFact::String
+        ) {
+            shape_known = false;
+        } else {
+            diagnostics.push(argument_error(
+                EIG_ERROR_INVALID_ARGUMENT.code,
+                "expected a character vector or string scalar",
+                index,
+            ));
         }
     }
-    let second_shape = match selector {
-        Some(FactorOption::Vector) => matrix_shape(n, Some(1)),
-        Some(FactorOption::Matrix) => matrix_shape(n, n),
-        _ => ShapeFact::Ranked { rank: 2 },
+    let second_shape = if !shape_known {
+        ShapeFact::Ranked { rank: 2 }
+    } else if options.vector_output {
+        matrix_shape(n, Some(1))
+    } else {
+        matrix_shape(n, n)
     };
     let second = factor_output(&matrix, second_shape, false, true, false);
     let first = match request.outputs.requested.known_count() {

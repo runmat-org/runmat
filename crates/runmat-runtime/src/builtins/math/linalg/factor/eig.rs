@@ -20,7 +20,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use nalgebra::DMatrix;
 use num_complex::Complex64;
 use runmat_accelerate_api::GpuTensorHandle;
-use runmat_builtins::{BuiltinErrorDescriptor, FactorOption};
+use runmat_builtins::{BuiltinErrorDescriptor, EigOptions};
 use runmat_macros::runtime_builtin;
 #[cfg(test)]
 use runmat_value::{ComplexTensor, Tensor};
@@ -233,21 +233,6 @@ impl EigEval {
             right: Value::GpuTensor(right),
             left: left.map(Value::GpuTensor),
         })
-    }
-}
-
-#[derive(Clone, Copy)]
-struct EigOptions {
-    balance: bool,
-    vector_output: bool,
-}
-
-impl Default for EigOptions {
-    fn default() -> Self {
-        Self {
-            balance: true,
-            vector_output: false,
-        }
     }
 }
 
@@ -634,17 +619,11 @@ fn parse_request(
     let mut b = None;
     for (idx, arg) in args.iter().enumerate() {
         if let Some(text) = option_text(runtime, arg)? {
-            match FactorOption::parse(&text) {
-                Some(FactorOption::Balance) => opts.balance = true,
-                Some(FactorOption::NoBalance) => opts.balance = false,
-                Some(FactorOption::Vector) => opts.vector_output = true,
-                Some(FactorOption::Matrix) => opts.vector_output = false,
-                _ => {
-                    return Err(eig_invalid_argument(format!(
-                        "eig: unknown option '{}'",
-                        text.trim().to_ascii_lowercase()
-                    )));
-                }
+            if opts.apply(&text).is_none() {
+                return Err(eig_invalid_argument(format!(
+                    "eig: unknown option '{}'",
+                    text.trim().to_ascii_lowercase()
+                )));
             }
         } else if idx == 0 {
             b = Some(arg.clone());
@@ -1293,7 +1272,11 @@ pub(crate) mod tests {
         let b = Tensor::new(vec![1.0, 0.0, 0.0, 3.0], vec![2, 2]).unwrap();
         let eval = evaluate(
             Value::Tensor(a),
-            &[Value::Tensor(b), Value::from("vector")],
+            &[
+                Value::Tensor(b),
+                Value::from("matrix"),
+                Value::from("vector"),
+            ],
             false,
         )
         .expect("evaluate");
