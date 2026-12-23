@@ -157,7 +157,7 @@ const TCPCLIENT_INPUTS_HOST_PORT_NAME_VALUE: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "name_value_pairs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description:

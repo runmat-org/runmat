@@ -30,7 +30,7 @@ const Y: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name-value options K, Distance, P, Cov, Scale, IncludeTies, NSMethod, BucketSize, CacheSize, and SortIndices.",

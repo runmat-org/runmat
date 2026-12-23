@@ -29,7 +29,7 @@ pub const READLINES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             },
             BuiltinParamDescriptor {
                 name: "options",
-                ty: BuiltinParamType::Any,
+                ty: BuiltinParamType::NameValuePairs,
                 arity: BuiltinParamArity::Variadic,
                 default: None,
                 description: "Encoding and EmptyLineRule name-value pairs.",

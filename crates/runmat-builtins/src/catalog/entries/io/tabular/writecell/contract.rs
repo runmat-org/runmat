@@ -71,7 +71,7 @@ const WRITECELL_INPUTS_NAME_VALUE_PAIRS: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "nameValuePairs...",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value option pairs.",

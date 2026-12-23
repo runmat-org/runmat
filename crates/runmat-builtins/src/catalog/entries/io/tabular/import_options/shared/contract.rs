@@ -16,7 +16,7 @@ pub(crate) const SELECTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 pub(crate) const PAIRS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "nameValuePairs",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Supported per-variable name/value controls.",

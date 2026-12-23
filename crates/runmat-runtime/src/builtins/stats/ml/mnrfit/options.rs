@@ -53,7 +53,10 @@ pub(super) fn validate(
     values: crate::call::FunctionArgumentView<'_>,
     slots: Vec<OptionSlot>,
 ) -> BuiltinResult<Vec<OptionName>> {
-    if !values.len().is_multiple_of(2) {
+    if runmat_builtins::MNRFIT_DESCRIPTOR
+        .option_names(2, 2 + values.len())
+        .is_none()
+    {
         return Err(invalid("mnrfit: name-value options must be paired"));
     }
     slots

@@ -126,7 +126,7 @@ pub const WRITEMATRIX_INPUTS_DATA_FILENAME_NAME_VALUE_PAIRS: [BuiltinParamDescri
     },
     BuiltinParamDescriptor {
         name: "nameValuePairs...",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value option pairs.",

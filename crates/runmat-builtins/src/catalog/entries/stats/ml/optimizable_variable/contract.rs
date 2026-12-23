@@ -16,7 +16,7 @@ const RANGE: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "NameValue",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Type, Transform and Optimize name-value pairs.",

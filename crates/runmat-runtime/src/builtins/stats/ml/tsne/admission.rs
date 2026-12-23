@@ -57,7 +57,10 @@ pub(super) enum AdmittedStatsetField {
 pub(super) fn option_headers(
     values: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Vec<OptionHeader>> {
-    if !values.len().is_multiple_of(2) {
+    if runmat_builtins::TSNE_DESCRIPTOR
+        .option_names(1, 1 + values.len())
+        .is_none()
+    {
         return Err(invalid("tsne: name-value options must be paired"));
     }
     let mut headers = Vec::new();

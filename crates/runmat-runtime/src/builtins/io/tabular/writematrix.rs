@@ -84,7 +84,10 @@ async fn writematrix_builtin(
     preflight_data(&data)?;
     let path = resolve_path(&rest[0])?;
     let options_args = rest.range(1..)?;
-    if !options_args.len().is_multiple_of(2) {
+    if runmat_builtins::WRITEMATRIX_DESCRIPTOR
+        .option_names(2, 2 + options_args.len())
+        .is_none()
+    {
         return Err(writematrix_error(&WRITEMATRIX_ERROR_ARG_CONFIG));
     }
     preflight_host_options(options_args.view())?;

@@ -21,7 +21,10 @@ pub(super) fn contains_explicit_gpu(value: &Value) -> bool {
 pub(super) fn admit_options(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Vec<OptionInput>> {
-    if !rest.len().is_multiple_of(2) {
+    if runmat_builtins::LASSO_DESCRIPTOR
+        .option_names(2, 2 + rest.len())
+        .is_none()
+    {
         return Err(invalid_argument(
             "lasso: name-value options must be supplied in pairs",
         ));

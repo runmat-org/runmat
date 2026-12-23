@@ -29,7 +29,7 @@ const PARAM_Y: BuiltinParamDescriptor = BuiltinParamDescriptor {
 
 const PARAM_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "nameValuePairs",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Scatterhist name-value options.",

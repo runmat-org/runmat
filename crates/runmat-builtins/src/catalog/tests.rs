@@ -1221,6 +1221,48 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
             }
         }
     }
+    for (name, prefix) in [
+        ("lasso", 2),
+        ("lassoglm", 3),
+        ("mnrfit", 2),
+        ("tsne", 1),
+        ("tcpclient", 2),
+        ("tcpserver", 2),
+        ("writematrix", 2),
+        ("writecell", 2),
+    ] {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        for tail in 0..=4 {
+            let count = prefix + tail;
+            let paired = tail % 2 == 0;
+            assert_eq!(
+                entry.descriptor.option_names(prefix, count).is_some(),
+                paired,
+                "{name}({count})"
+            );
+            assert_eq!(
+                entry.descriptor.accepts_input_count(count),
+                paired,
+                "{name}({count})"
+            );
+            let result = infer_catalog_call(
+                entry,
+                &CallRequest {
+                    arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); count],
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+                },
+            );
+            assert_eq!(
+                result
+                    .diagnostics
+                    .iter()
+                    .any(|d| matches!(d.severity, InferenceSeverity::Error)),
+                !paired,
+                "{name}({count})"
+            );
+        }
+    }
 }
 
 #[test]

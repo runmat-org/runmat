@@ -16,7 +16,7 @@ const INPUTS: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "options",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "FileType, Delimiter and WriteVariableNames name-value pairs.",

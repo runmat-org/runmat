@@ -114,7 +114,7 @@ const TCPSERVER_INPUTS_ADDRESS_PORT_NAME_VALUE: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "name_value_pairs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name/Value options such as Timeout, UserData, Name, and ByteOrder.",

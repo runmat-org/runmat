@@ -123,7 +123,7 @@ const PARAM_Y: BuiltinParamDescriptor = BuiltinParamDescriptor {
 
 const PARAM_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name-value options such as Lambda, Alpha, Standardize, Intercept, Weights, CV, NumLambda, LambdaRatio, MaxIter, and RelTol.",

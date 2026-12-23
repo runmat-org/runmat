@@ -111,7 +111,10 @@ async fn writecell_builtin(
 
     let path = resolve_path(&rest[0])?;
     let options_args = rest.range(1..)?;
-    if !options_args.len().is_multiple_of(2) {
+    if runmat_builtins::WRITECELL_DESCRIPTOR
+        .option_names(2, 2 + options_args.len())
+        .is_none()
+    {
         return Err(writecell_error(&WRITECELL_ERROR_ARG_CONFIG));
     }
     controls::preflight_host_options(options_args.view())?;

@@ -18,7 +18,7 @@ const INPUTS: &[BuiltinParamDescriptor] = &[
     },
     BuiltinParamDescriptor {
         name: "NameValue",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Dimension, FillValue, Pattern and Side controls.",

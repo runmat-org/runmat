@@ -160,7 +160,7 @@ const INPUT_Y: BuiltinParamDescriptor = BuiltinParamDescriptor {
 
 const INPUT_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "NameValue",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description:

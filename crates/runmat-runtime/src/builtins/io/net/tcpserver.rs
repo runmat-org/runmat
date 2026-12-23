@@ -191,7 +191,10 @@ fn parse_endpoint_port(port: &Value) -> BuiltinResult<u16> {
 async fn preflight_name_value_extensions(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Vec<Option<NetConstructorOption>>> {
-    if !rest.len().is_multiple_of(2) {
+    if runmat_builtins::TCPSERVER_DESCRIPTOR
+        .option_names(2, 2 + rest.len())
+        .is_none()
+    {
         return Err(tcpserver_flow(
             &TCPSERVER_ERROR_INVALID_NAME_VALUE,
             "tcpserver: name-value arguments must appear in pairs",
@@ -324,7 +327,10 @@ async fn parse_name_value_pairs(
     if rest.is_empty() {
         return Ok(ParsedOptions::default());
     }
-    if !rest.len().is_multiple_of(2) {
+    if runmat_builtins::TCPSERVER_DESCRIPTOR
+        .option_names(2, 2 + rest.len())
+        .is_none()
+    {
         return Err(tcpserver_flow(
             &TCPSERVER_ERROR_INVALID_NAME_VALUE,
             "tcpserver: name-value arguments must appear in pairs",

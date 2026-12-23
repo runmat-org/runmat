@@ -16,7 +16,7 @@ const INPUT_FAMILY: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const INPUT_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "NameValue",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Optional Frequency name-value pair.",

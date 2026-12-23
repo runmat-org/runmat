@@ -6,7 +6,7 @@ const INPUTS: &[BuiltinParamDescriptor] = &[
         arity: BuiltinParamArity::Variadic,
         ..param(
             "options",
-            BuiltinParamType::Any,
+            BuiltinParamType::NameValuePairs,
             "Name-value pairs controlling cycle count and length.",
         )
     },
