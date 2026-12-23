@@ -1175,6 +1175,14 @@ impl RuntimeWorkspaceService for NativeWorkspaceService {
             .map_err(|error| *error)
     }
 
+    fn is_current_global_binding(&self, name: &str) -> Result<bool, runmat_runtime::RuntimeError> {
+        self.ensure_effect_authority()?;
+        Ok(self
+            .local_names
+            .slot(name)
+            .is_some_and(|slot| self.global_aliases.is_bound(slot, name)))
+    }
+
     fn try_global_names(&self) -> Result<Vec<String>, runmat_runtime::RuntimeError> {
         self.try_global_names_in_operation(None)
             .map_err(|error| *error)

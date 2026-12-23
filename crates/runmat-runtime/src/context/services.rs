@@ -174,6 +174,12 @@ pub trait RuntimeWorkspaceService {
         Ok(self.snapshot())
     }
 
+    /// Whether the current workspace name refers to this named session global.
+    /// A local with the same spelling must survive an explicit global clear.
+    fn is_current_global_binding(&self, name: &str) -> Result<bool, RuntimeError> {
+        self.is_base_global_binding(name)
+    }
+
     fn try_global_names(&self) -> Result<Vec<String>, RuntimeError> {
         Ok(self.global_names())
     }

@@ -476,7 +476,10 @@ impl Parser {
                 }
             }
             match self.peek_token() {
-                Some(token) if token.can_be_identifier() => {
+                Some(token)
+                    if token.can_be_identifier()
+                        || (verb.eq_ignore_ascii_case("clear") && *token == Token::Global) =>
+                {
                     let token = self.next().unwrap();
                     let start = token.position;
                     let mut end = token.end;
@@ -578,7 +581,10 @@ impl Parser {
             return true;
         }
         match self.peek_token_at(*offset) {
-            Some(token) if token.can_be_identifier() => {
+            Some(token)
+                if token.can_be_identifier()
+                    || (verb.eq_ignore_ascii_case("clear") && *token == Token::Global) =>
+            {
                 if self.can_parse_syms_function_arg(verb)
                     && matches!(self.peek_token_at(*offset + 1), Some(Token::LParen))
                 {

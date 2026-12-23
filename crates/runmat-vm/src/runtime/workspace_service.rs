@@ -263,6 +263,14 @@ impl RuntimeWorkspaceService for VmWorkspaceService {
         self.snapshot_in_context(Some(context))
     }
 
+    fn is_current_global_binding(&self, name: &str) -> Result<bool, RuntimeError> {
+        self.ensure_effect_in_context(None)?;
+        Ok(matches!(
+            super::workspace::workspace_frame_global_binding(self.frame, name),
+            Some((_, runmat_runtime::workspace::GlobalBindingTarget::Named(target))) if target.as_str() == name
+        ))
+    }
+
     fn try_global_names(&self) -> Result<Vec<String>, RuntimeError> {
         self.global_names_in_context(None)
     }

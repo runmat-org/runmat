@@ -23,6 +23,49 @@ async fn clear_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Val
         collect_clear_targets(arg, &mut names)?;
     }
 
+    if names
+        .first()
+        .is_some_and(|name| name.eq_ignore_ascii_case("global"))
+    {
+        let context = crate::context::legacy::active()
+            .ok_or_else(|| clear_error("clear global requires an active session"))?;
+        let service = context
+            .service_ports()
+            .workspace()
+            .ok_or_else(|| clear_error("clear global requires a workspace"))?;
+        service
+            .ensure_effect_authority_with_context(&context)
+            .map_err(clear_flow)?;
+        let session = context.session_variable_authority();
+        for name in session.global_names().map_err(clear_flow)? {
+            if names.len() > 1 && !names[1..].contains(&name) {
+                continue;
+            }
+            let bound = service
+                .is_current_global_binding(&name)
+                .map_err(clear_flow)?;
+            let prepared = session
+                .prepare_remove_global(&context, &name)
+                .map_err(clear_flow)?;
+            prepared.checkpoint(&context).map_err(clear_flow)?;
+            let detached = if bound {
+                Some(
+                    workspace::try_detach_selected(&workspace::WorkspaceDetachSelection::Names(
+                        vec![name],
+                    ))
+                    .map_err(clear_flow)?,
+                )
+            } else {
+                None
+            };
+            prepared.commit();
+            if let Some(values) = detached {
+                cleanup_workspace_values(&values).await?;
+            }
+        }
+        return Ok(empty_return_value());
+    }
+
     for name in names {
         if name.is_empty() {
             continue;

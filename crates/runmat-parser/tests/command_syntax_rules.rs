@@ -186,6 +186,8 @@ fn documented_commands_from_the_brief() {
     assert_command("format short eng", "format", &["shorteng"]);
     assert_command("hold on", "hold", &["on"]);
     assert_command("clear all", "clear", &["all"]);
+    assert_command("clear global", "clear", &["global"]);
+    assert_command("clear global x y", "clear", &["global", "x", "y"]);
     assert_command("cd folder", "cd", &["folder"]);
     assert_command("cd ..", "cd", &[".."]);
     assert_command("close all force", "close", &["all", "force"]);

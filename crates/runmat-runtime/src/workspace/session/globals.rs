@@ -29,6 +29,7 @@ enum GlobalTarget<'a> {
 }
 
 enum GlobalPayloadSource<'a> {
+    Remove(WorkspaceValueLease),
     Owned(Value),
     Borrowed(&'a Value),
     CanonicalEmpty,
@@ -63,6 +64,7 @@ impl GlobalValueSource<'_> {
 }
 
 enum PreparedTarget {
+    Remove(WorkspaceName),
     Named(WorkspaceName),
     Slot(usize),
 }
@@ -331,6 +333,28 @@ impl SessionGlobals {
         )
     }
 
+    pub(super) fn prepare_removal(
+        &self,
+        context: &RuntimeContext,
+        name: &str,
+    ) -> Result<PreparedGlobalWrite, crate::RuntimeError> {
+        let value = self
+            .generation
+            .as_ref()
+            .and_then(|generation| generation.get().named.get(name))
+            .ok_or_else(super::session_variables_closed)?;
+        // Keep the existing lease through preparation. Copy-on-write forks must
+        // retain their own binding when the current session drops its entry.
+        self.prepare(
+            context,
+            GlobalTarget::Named(name),
+            GlobalValueSource {
+                payload: GlobalPayloadSource::Remove(value.clone()),
+                roots: crate::execution::RootedValueHandles::empty(),
+            },
+        )
+    }
+
     pub(super) fn prepare_declaration(
         &self,
         context: &RuntimeContext,
@@ -393,7 +417,7 @@ impl SessionGlobals {
             GlobalPayloadSource::Borrowed(value) => {
                 crate::execution::validate_storable_value(value)?;
             }
-            GlobalPayloadSource::CanonicalEmpty => {}
+            GlobalPayloadSource::Remove(_) | GlobalPayloadSource::CanonicalEmpty => {}
         }
         let empty = matches!(&payload, GlobalPayloadSource::CanonicalEmpty);
         let plan = self
@@ -410,7 +434,9 @@ impl SessionGlobals {
             .map(|receipt| receipt.output_permit(context))
             .transpose()
             .map_err(|cause| session_allocation_error(context, cause))?;
+        let removing = matches!(&payload, GlobalPayloadSource::Remove(_));
         let prepared_value = match payload {
+            GlobalPayloadSource::Remove(existing) => existing,
             GlobalPayloadSource::Owned(value) => match &permit {
                 Some(permit) => WorkspaceValueLease::from_retained(
                     WorkspaceRetainedValue::prepare_owned(value, roots, permit)
@@ -509,6 +535,9 @@ impl SessionGlobals {
         Ok(PreparedGlobalWrite {
             kind: PreparedGlobalWriteKind::Mutation {
                 target: match target {
+                    GlobalTarget::Named(_) if removing => {
+                        PreparedTarget::Remove(key.expect("existing name"))
+                    }
                     GlobalTarget::Named(_) => {
                         PreparedTarget::Named(key.expect("named target has a key"))
                     }
@@ -565,6 +594,11 @@ impl SessionGlobals {
             }
         }
         match target {
+            PreparedTarget::Remove(key) => {
+                retired._value = generation.named.remove(key.as_str());
+                retired._existing = Some(value);
+                retired._name = Some(key);
+            }
             PreparedTarget::Named(key) => {
                 if let Some(existing) = generation.named.get_mut(key.as_str()) {
                     retired._value = Some(std::mem::replace(existing, value));

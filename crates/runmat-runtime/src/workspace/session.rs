@@ -290,6 +290,18 @@ impl SessionVariableAuthority {
         })
     }
 
+    pub(crate) fn prepare_remove_global(
+        &self,
+        context: &crate::context::RuntimeContext,
+        name: &str,
+    ) -> Result<PreparedSessionGlobalWrite, crate::RuntimeError> {
+        self.prepare_write(
+            context,
+            crate::execution::RootedValueLease::empty(),
+            |globals, _| globals.prepare_removal(context, name),
+        )
+    }
+
     pub fn prepare_declare_global_with_context(
         &self,
         context: &crate::context::RuntimeContext,

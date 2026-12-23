@@ -172,6 +172,21 @@ fn prepared_global_write_reserves_until_commit_or_drop() {
         authority.global_value("answer").unwrap(),
         Some(Value::Num(5.0))
     );
+
+    let snapshot = authority.capture_global_generation(&context).unwrap();
+    let revision = authority.global_revision().unwrap();
+    drop(authority.prepare_remove_global(&context, "answer").unwrap());
+    assert_eq!(authority.global_revision().unwrap(), revision);
+    let removal = authority.prepare_remove_global(&context, "answer").unwrap();
+    removal.checkpoint(&context).unwrap();
+    removal.commit();
+    assert_ne!(authority.global_revision().unwrap(), revision);
+    assert_eq!(authority.global_value("answer").unwrap(), None);
+    assert_eq!(snapshot.named("answer"), Some(&Value::Num(5.0)));
+    assert_eq!(
+        authority.global_value("second").unwrap(),
+        Some(Value::Num(3.0))
+    );
 }
 
 #[test]
