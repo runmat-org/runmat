@@ -82,6 +82,8 @@ impl Strip {
 #[derive(Clone, Copy, Debug)]
 struct Joint {
     bend: usize,
+    /// The piece's place in the strip's area.
+    piece: usize,
     /// The island on the right of `a → b`, and the one on the left.
     right: usize,
     left: usize,
@@ -367,13 +369,24 @@ impl Folds {
         let Some(s) = &self.strips[j.bend] else {
             return Motion3::STILL;
         };
-        if degrees == 0.0 {
+        let sign = if from == j.right { 1.0 } else { -1.0 };
+        self.curl(j.bend, sign, degrees, s.length)
+    }
+
+    /// The motion of the strip of `bend` at `along` (nm) from its near edge, with the bend at
+    /// `degrees` and the near island still. `sign` is 1 when the near island is on the right
+    /// of `a → b`, -1 when it is on the left.
+    pub fn curl(&self, bend: usize, sign: f64, degrees: f64, along: f64) -> Motion3 {
+        let Some(s) = &self.strips[bend] else {
+            return Motion3::STILL;
+        };
+        if degrees == 0.0 || along <= 0.0 {
             return Motion3::STILL;
         }
-        let sign = if from == j.right { 1.0 } else { -1.0 };
         let (ux, uy) = (s.across.0 * sign, s.across.1 * sign);
-        let phi = degrees.to_radians();
-        let (sin, cos) = phi.sin_cos();
+        let rho = s.length / degrees.to_radians();
+        let along = along.min(s.length);
+        let (sin, cos) = (along / rho).sin_cos();
         // Turns `u` toward +z.
         let r = [
             [
@@ -388,10 +401,9 @@ impl Folds {
             ],
             [sin * ux, sin * uy, cos],
         ];
-        let rho = s.length / phi;
-        let edge = self.edge(j.bend, sign);
-        let far = [edge[0] + s.length * ux, edge[1] + s.length * uy, edge[2]];
-        let turned = Motion3 { r, t: [0.0; 3] }.rotate(far);
+        let edge = self.edge(bend, sign);
+        let flat = [edge[0] + along * ux, edge[1] + along * uy, edge[2]];
+        let turned = Motion3 { r, t: [0.0; 3] }.rotate(flat);
         let end = [
             edge[0] + rho * sin * ux,
             edge[1] + rho * sin * uy,
@@ -401,6 +413,24 @@ impl Folds {
             r,
             t: std::array::from_fn(|k| end[k] - turned[k]),
         }
+    }
+
+    /// The island a piece of a strip hangs from, with the side it is on (as [`Folds::curl`]
+    /// takes it). `None` when no island there is joined to the fixed one.
+    pub fn near_island(&self, bend: usize, piece: usize) -> Option<(usize, f64)> {
+        self.parent.iter().flatten().find_map(|(j, from)| {
+            (j.bend == bend && j.piece == piece)
+                .then(|| (*from, if *from == j.right { 1.0 } else { -1.0 }))
+        })
+    }
+
+    /// How far across the strip of `bend` a point is from the edge on its near side, nm.
+    pub fn along(&self, bend: usize, sign: f64, p: (f64, f64)) -> f64 {
+        let Some(s) = &self.strips[bend] else {
+            return 0.0;
+        };
+        let e = self.edge(bend, sign);
+        ((p.0 - e[0]) * s.across.0 + (p.1 - e[1]) * s.across.1) * sign
     }
 
     /// A point of the neutral surface where the strip leaves the island on its near side.
@@ -434,14 +464,17 @@ impl Folds {
     /// Each island's motion part way through folding: `done` whole steps, then `part` (0 to 1)
     /// of the next.
     pub fn step_pose(&self, board: &Board, done: usize, part: f64) -> Vec<Option<Motion3>> {
-        self.pose(&|k| {
-            let full = board.flex.bends[k].angle;
-            match self.steps.iter().position(|s| s.contains(&k)) {
-                Some(s) if s < done => full,
-                Some(s) if s == done => full * part.clamp(0.0, 1.0),
-                _ => 0.0,
-            }
-        })
+        self.pose(&|k| self.step_angle(board, k, done, part))
+    }
+
+    /// The angle of bend `k` part way through folding, as [`Folds::step_pose`] takes it.
+    pub fn step_angle(&self, board: &Board, k: usize, done: usize, part: f64) -> f64 {
+        let full = board.flex.bends[k].angle;
+        match self.steps.iter().position(|s| s.contains(&k)) {
+            Some(s) if s < done => full,
+            Some(s) if s == done => full * part.clamp(0.0, 1.0),
+            _ => 0.0,
+        }
     }
 
     /// The island at a point of the flat pattern.
@@ -568,7 +601,7 @@ fn joints(
         if s.area.is_empty() {
             fault(midpoint(b), format!("bend `{}` is off the board", b.name));
         }
-        for p in &s.area.polys {
+        for (n, p) in s.area.polys.iter().enumerate() {
             let piece = PolySet {
                 polys: vec![p.clone()],
             };
@@ -597,6 +630,7 @@ fn joints(
                     for &l in &left {
                         out.push(Joint {
                             bend: k,
+                            piece: n,
                             right: r,
                             left: l,
                         });

@@ -704,6 +704,19 @@ impl Session {
         state.parsed.board.as_ref().map(crate::board3d::board_model)
     }
 
+    /// The last compiled board in 3D in a pose, or why it can't fold into it.
+    pub fn posed_model(
+        &self,
+        pose: &crate::flex::pose::PoseRequest,
+    ) -> Result<crate::board3d::BoardModel, String> {
+        crate::board3d::posed_model(self.compiled_board().ok_or("no board")?, pose)
+    }
+
+    /// The last compiled board.
+    pub fn compiled_board(&self) -> Option<&crate::layout::Board> {
+        self.board.as_ref()?.parsed.board.as_ref()
+    }
+
     /// The last compiled board as an exact solid's input ([`crate::board3d::board_solid`]).
     pub fn board_solid(&self) -> Option<crate::board3d::BoardSolid> {
         let state = self.board.as_ref()?;

@@ -12,6 +12,7 @@
 //! the rest of a material is one face referenced by the material's name. Millimetres; z = 0 is the
 //! board's bottom surface.
 
+use crate::flex::pose::PoseRequest;
 use crate::geom::shape::Prim;
 use crate::geom::{to_mm, Point};
 use crate::item_ref::ItemRef;
@@ -21,7 +22,12 @@ use crate::library::PadKind;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod flex;
+mod local;
+mod mesh;
 mod solid;
+pub use local::*;
+use mesh::{signed_area, Mesh};
 pub use solid::*;
 
 /// One face of a body: flat triangle soup.
@@ -76,127 +82,16 @@ pub mod colors {
     pub const LED: [f64; 4] = [0.75, 0.93, 0.78, 1.0];
     pub const METAL: [f64; 4] = [0.78, 0.79, 0.80, 1.0];
     pub const PLASTIC: [f64; 4] = [0.08, 0.08, 0.08, 1.0];
+    pub const COVERLAY: [f64; 4] = [0.62, 0.33, 0.05, 1.0];
+    pub const COPPER_UNDER_COVERLAY: [f64; 4] = [0.74, 0.44, 0.09, 1.0];
+    pub const POLYIMIDE: [f64; 4] = [0.70, 0.47, 0.13, 1.0];
+    pub const ADHESIVE: [f64; 4] = [0.80, 0.76, 0.62, 1.0];
 }
 
 /// Mask and silk thicknesses as drawn (they lift each layer just off the one below).
 pub(crate) const MASK_T: f64 = 0.02;
 const SILK_T: f64 = 0.01;
 const TOL: i64 = 20_000;
-
-#[derive(Default)]
-struct Mesh {
-    positions: Vec<f64>,
-    triangles: Vec<u32>,
-}
-
-impl Mesh {
-    fn vertex(&mut self, x: f64, y: f64, z: f64) -> u32 {
-        let k = (self.positions.len() / 3) as u32;
-        self.positions.extend([x, y, z]);
-        k
-    }
-    /// A flat convex ring at height `z`, facing up (or down when `down`).
-    fn cap(&mut self, ring: &[(f64, f64)], z: f64, down: bool) {
-        if ring.len() < 3 {
-            return;
-        }
-        let ccw = signed_area(ring) > 0.0;
-        let base = self.vertex(ring[0].0, ring[0].1, z);
-        let mut prev = self.vertex(ring[1].0, ring[1].1, z);
-        for p in &ring[2..] {
-            let next = self.vertex(p.0, p.1, z);
-            if ccw != down {
-                self.triangles.extend([base, prev, next]);
-            } else {
-                self.triangles.extend([base, next, prev]);
-            }
-            prev = next;
-        }
-    }
-    /// A simple (possibly concave) ring at height `z`, by ear clipping.
-    fn polygon(&mut self, ring: &[(f64, f64)], z: f64, down: bool) {
-        let mut idx: Vec<usize> = (0..ring.len()).collect();
-        if signed_area(ring) < 0.0 {
-            idx.reverse();
-        }
-        let verts: Vec<u32> = ring.iter().map(|p| self.vertex(p.0, p.1, z)).collect();
-        let mut guard = 0;
-        while idx.len() > 3 && guard < 10_000 {
-            guard += 1;
-            let n = idx.len();
-            let mut clipped = false;
-            for i in 0..n {
-                let (a, b, c) = (idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]);
-                let (pa, pb, pc) = (ring[a], ring[b], ring[c]);
-                if cross(pa, pb, pc) <= 0.0 {
-                    continue;
-                }
-                let inside = idx
-                    .iter()
-                    .any(|&k| k != a && k != b && k != c && in_triangle(ring[k], pa, pb, pc));
-                if inside {
-                    continue;
-                }
-                self.tri(verts[a], verts[b], verts[c], down);
-                idx.remove(i);
-                clipped = true;
-                break;
-            }
-            if !clipped {
-                break;
-            }
-        }
-        if idx.len() == 3 {
-            self.tri(verts[idx[0]], verts[idx[1]], verts[idx[2]], down);
-        }
-    }
-    fn tri(&mut self, a: u32, b: u32, c: u32, down: bool) {
-        if down {
-            self.triangles.extend([a, c, b]);
-        } else {
-            self.triangles.extend([a, b, c]);
-        }
-    }
-    /// Vertical walls of a ring from `z0` up to `z1`.
-    fn walls(&mut self, ring: &[(f64, f64)], z0: f64, z1: f64) {
-        let ccw = signed_area(ring) > 0.0;
-        for k in 0..ring.len() {
-            let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
-            let a = self.vertex(p.0, p.1, z0);
-            let b = self.vertex(q.0, q.1, z0);
-            let c = self.vertex(q.0, q.1, z1);
-            let d = self.vertex(p.0, p.1, z1);
-            if ccw {
-                self.triangles.extend([a, b, c, a, c, d]);
-            } else {
-                self.triangles.extend([a, c, b, a, d, c]);
-            }
-        }
-    }
-    /// A convex prism: ring from `z0` to `z1` with both caps.
-    fn prism(&mut self, ring: &[(f64, f64)], z0: f64, z1: f64) {
-        self.cap(ring, z1, false);
-        self.cap(ring, z0, true);
-        self.walls(ring, z0, z1);
-    }
-}
-
-fn signed_area(r: &[(f64, f64)]) -> f64 {
-    let mut a = 0.0;
-    for k in 0..r.len() {
-        let (p, q) = (r[k], r[(k + 1) % r.len()]);
-        a += p.0 * q.1 - q.0 * p.1;
-    }
-    a / 2.0
-}
-
-fn cross(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
-    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
-}
-
-fn in_triangle(p: (f64, f64), a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> bool {
-    cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
-}
 
 fn mm2(p: Point) -> (f64, f64) {
     (to_mm(p.x), to_mm(p.y))
@@ -240,6 +135,46 @@ impl Model {
     }
 }
 
+impl Model {
+    /// Each material as a body, a face per owner.
+    fn bodies(self) -> Vec<Body3d> {
+        self.meshes
+            .into_iter()
+            .enumerate()
+            .map(|(index, (name, (meshes, color)))| {
+                let triangle_count = meshes.values().map(|mesh| mesh.triangles.len() / 3).sum();
+                Body3d {
+                    index,
+                    reference: name.to_owned(),
+                    color,
+                    faces: meshes
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (owner, mesh))| Face3d {
+                            index: i,
+                            reference: Some(if owner.is_empty() {
+                                name.to_owned()
+                            } else {
+                                owner
+                            }),
+                            features: Vec::new(),
+                            positions: mesh
+                                .positions
+                                .iter()
+                                .map(|v| (v * 1e4).round() / 1e4)
+                                .collect(),
+                            triangles: mesh.triangles,
+                        })
+                        .collect(),
+                    edges: Vec::new(),
+                    vertices: Vec::new(),
+                    triangle_count,
+                }
+            })
+            .collect()
+    }
+}
+
 /// Body colour and body name by the reference designator's prefix.
 fn body_material(f: &Footprint) -> (&'static str, [f64; 4]) {
     let prefix: String = f
@@ -258,14 +193,32 @@ fn body_material(f: &Footprint) -> (&'static str, [f64; 4]) {
     }
 }
 
-/// The board model.
+/// The board model, flat.
 pub fn board_model(board: &Board) -> BoardModel {
+    posed_model(board, &PoseRequest::Flat).expect("a board always lies flat")
+}
+
+/// The board model in a pose. A board with regions or flex statements is drawn at its local
+/// thickness with its films and stiffeners; every face keeps the reference it has flat, so a
+/// selection holds from one pose to the next. An error says why the board can't fold into it.
+pub fn posed_model(board: &Board, pose: &PoseRequest) -> Result<BoardModel, String> {
+    if board.has_flex() {
+        return flex::model(board, pose);
+    }
+    if let PoseRequest::State { name } = pose {
+        return Err(format!("the layout has no fold state `{name}`"));
+    }
+    Ok(rigid_model(board))
+}
+
+fn rigid_model(board: &Board) -> BoardModel {
     let top = thickness_mm(board);
     let n = board.copper_count();
     let mut m = Model {
         meshes: BTreeMap::new(),
         owner: String::new(),
     };
+    let seat = Seat::over_mask(top);
     // Substrate: the outline extruded, mask on both faces.
     let outline = ring_mm(&board.outline.outer);
     m.mesh("Board edge", colors::SUBSTRATE)
@@ -365,7 +318,7 @@ pub fn board_model(board: &Board) -> BoardModel {
             }
         }
         m.owner = ItemRef::Component(f.reference.clone()).to_string();
-        component(&mut m, f, n, top);
+        component(&mut m, f, n, &seat);
         m.owner.clear();
     }
     for t in board.texts.values() {
@@ -391,41 +344,7 @@ pub fn board_model(board: &Board) -> BoardModel {
         .values()
         .filter_map(|f| f.package.body.as_ref().map(|b| to_mm(b.height)))
         .fold(0.0f64, f64::max);
-    let bodies = m
-        .meshes
-        .into_iter()
-        .enumerate()
-        .map(|(index, (name, (meshes, color)))| {
-            let triangle_count = meshes.values().map(|mesh| mesh.triangles.len() / 3).sum();
-            Body3d {
-                index,
-                reference: name.to_owned(),
-                color,
-                faces: meshes
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (owner, mesh))| Face3d {
-                        index: i,
-                        reference: Some(if owner.is_empty() {
-                            name.to_owned()
-                        } else {
-                            owner
-                        }),
-                        features: Vec::new(),
-                        positions: mesh
-                            .positions
-                            .iter()
-                            .map(|v| (v * 1e4).round() / 1e4)
-                            .collect(),
-                        triangles: mesh.triangles,
-                    })
-                    .collect(),
-                edges: Vec::new(),
-                vertices: Vec::new(),
-                triangle_count,
-            }
-        })
-        .collect();
+    let bodies = m.bodies();
     BoardModel {
         bodies,
         bounds: Bounds3d {
@@ -486,17 +405,13 @@ fn chip(pads: &[crate::layout::PlacedPad], bw: f64, bl: f64) -> Option<Chip> {
 pub type BodyExtent = (Vec<(f64, f64)>, f64, f64);
 
 /// The component outline and lower/upper heights, in millimetres; `None` for a package with no body.
-pub fn body_extent(f: &Footprint, n: CopperIndex, thickness: f64) -> Option<BodyExtent> {
+pub fn body_extent(f: &Footprint, n: CopperIndex, seat: &Seat) -> Option<BodyExtent> {
     let body = f.package.body.as_ref()?;
     let (bw, bl, h) = (to_mm(body.width), to_mm(body.length), to_mm(body.height));
     if h <= 0.0 {
         return None;
     }
-    let (z0, z1) = if f.side == Side::Top {
-        (thickness + MASK_T, thickness + MASK_T + h)
-    } else {
-        (-MASK_T - h, -MASK_T)
-    };
+    let (z0, z1) = seat.span(f.side, h);
     let ring = match chip(&f.pads(n), bw, bl) {
         Some(c) => rect(c.mid, c.along, c.across, c.deg),
         None => rect(mm2(f.at), bw, bl, f.rotation),
@@ -504,24 +419,47 @@ pub fn body_extent(f: &Footprint, n: CopperIndex, thickness: f64) -> Option<Body
     Some((ring, z0, z1))
 }
 
-/// The board's thickness as the 3D view draws it (mm).
+/// The heights bodies stand on, on the top and the bottom of the board (mm).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seat {
+    pub top: f64,
+    pub bottom: f64,
+}
+
+impl Seat {
+    /// On the solder mask of a board `thickness` thick.
+    pub fn over_mask(thickness: f64) -> Seat {
+        Seat {
+            top: thickness + MASK_T,
+            bottom: -MASK_T,
+        }
+    }
+    /// The heights a body `h` tall spans on `side`.
+    fn span(&self, side: Side, h: f64) -> (f64, f64) {
+        match side {
+            Side::Top => (self.top, self.top + h),
+            Side::Bottom => (self.bottom - h, self.bottom),
+        }
+    }
+}
+
+/// The primary stackup's thickness (mm). A stackup with no thickness is drawn 0.2 mm thick.
 pub fn thickness_mm(board: &Board) -> f64 {
-    to_mm(board.stackup.thickness()).max(0.2)
+    match board.stackup.thickness() {
+        t if t > 0 => to_mm(t),
+        _ => 0.2,
+    }
 }
 
 /// A component's body, with metal terminals for chip parts and leads for leaded ICs.
-fn component(m: &mut Model, f: &Footprint, n: CopperIndex, top: f64) {
+fn component(m: &mut Model, f: &Footprint, n: CopperIndex, seat: &Seat) {
     let Some(body) = &f.package.body else { return };
     let up = f.side == Side::Top;
     let (bw, bl, h) = (to_mm(body.width), to_mm(body.length), to_mm(body.height));
     if h <= 0.0 {
         return;
     }
-    let (z0, z1) = if up {
-        (top + MASK_T, top + MASK_T + h)
-    } else {
-        (-MASK_T - h, -MASK_T)
-    };
+    let (z0, z1) = seat.span(f.side, h);
     let c = mm2(f.at);
     let (name, color) = body_material(f);
     let pads = f.pads(n);

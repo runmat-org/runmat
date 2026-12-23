@@ -186,6 +186,11 @@ impl Covering {
         self.pick(area, |side| here.difference(&self.film(side)).is_empty())
     }
 
+    /// The layers of `area` with its coverlay present or open on each side.
+    pub fn section_with(&self, area: &Area, top: bool, bottom: bool) -> Section {
+        self.pick(area, |side| if side == Side::Top { top } else { bottom })
+    }
+
     fn pick(&self, area: &Area, covered: impl Fn(Side) -> bool) -> Section {
         let top = area.stackup.cover(Side::Top);
         let bottom = area.stackup.cover(Side::Bottom);

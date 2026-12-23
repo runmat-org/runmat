@@ -7,6 +7,7 @@
 //!   stacks line up in height. Checks, pours and thickness all read it.
 //! - [`fold`]: each bend's strip on the flat pattern, the islands between strips, and the
 //!   rigid motion of every island at any fold state.
+//! - [`pose`]: where every point of the flat pattern goes in a pose.
 //! - [`cover`]: coverlay film and windows, stiffener footprints and finished local thickness.
 //! - [`limits`]: the process limits and bend ratios flex checks measure against.
 //! - [`places`]: the parts of the board a rule selects with `:in-region` and `:in-bend`.
@@ -18,6 +19,7 @@ pub mod fold;
 pub mod limits;
 pub mod names;
 pub mod places;
+pub mod pose;
 
 pub use limits::FlexLimits;
 

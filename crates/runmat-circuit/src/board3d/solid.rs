@@ -4,7 +4,7 @@
 //! extent and the outer copper the 3D tab draws. Assemblies read [`board_solid`] for interference
 //! and clearance; the board's STEP export (runmat-cad-wasm `exchange::board`) writes all of it.
 
-use super::{body_extent, ring_mm, signed_area, thickness_mm, MASK_T, TOL};
+use super::{body_extent, ring_mm, signed_area, thickness_mm, Seat, MASK_T, TOL};
 use crate::geom::shape::Prim;
 use crate::geom::to_mm;
 use crate::item_ref::ItemRef;
@@ -59,7 +59,7 @@ pub struct BoardSolid {
 
 /// The rings of `board`'s drilled footprint holes that lie wholly inside its outline, apart from
 /// its cut-outs and from each other.
-fn drilled_holes(board: &Board) -> Vec<Vec<(f64, f64)>> {
+pub(super) fn drilled_holes(board: &Board) -> Vec<Vec<(f64, f64)>> {
     let mut kept: Vec<Prim> = Vec::new();
     let mut rings = Vec::new();
     for (_, h) in crate::fab::drill::footprint_holes(board) {
@@ -119,8 +119,8 @@ fn turn(axis: usize, deg: f64) -> Matrix {
     m
 }
 
-/// Where `f`'s package model goes on a board `top` thick (mm), or `None` without one.
-pub fn placed_model(f: &Footprint, top: f64) -> Option<PlacedModel> {
+/// Where `f`'s package model goes on a board with its bodies on `seat`, or `None` without one.
+pub fn placed_model(f: &Footprint, seat: &Seat) -> Option<PlacedModel> {
     let model = f.package.model.as_ref()?;
     let (rx, ry, rz) = model.rotation;
     let own = mul(&turn(2, rz), &mul(&turn(1, ry), &turn(0, rx)));
@@ -131,8 +131,8 @@ pub fn placed_model(f: &Footprint, top: f64) -> Option<PlacedModel> {
     };
     let at = (to_mm(f.at.x), to_mm(f.at.y));
     let base = match f.side {
-        Side::Top => [at.0, at.1, top + MASK_T],
-        Side::Bottom => [at.0, at.1, -MASK_T],
+        Side::Top => [at.0, at.1, seat.top],
+        Side::Bottom => [at.0, at.1, seat.bottom],
     };
     let (ox, oy, oz) = model.offset;
     let offset = apply(&side, [ox, oy, oz]);
@@ -145,28 +145,35 @@ pub fn placed_model(f: &Footprint, top: f64) -> Option<PlacedModel> {
     })
 }
 
+/// A component's body standing on `seat`, or `None` for a package with no body.
+pub(super) fn solid_body(
+    f: &Footprint,
+    n: crate::layer_set::CopperIndex,
+    seat: &Seat,
+) -> Option<SolidBody> {
+    let (ring, z0, z1) = body_extent(f, n, seat)?;
+    Some(SolidBody {
+        reference: ItemRef::Component(f.reference.clone()).to_string(),
+        designator: f.reference.clone(),
+        ring,
+        z0,
+        z1,
+        color: super::body_material(f).1,
+        model: placed_model(f, seat),
+    })
+}
+
 pub fn board_solid(board: &Board) -> BoardSolid {
     let thickness = thickness_mm(board);
     let n = board.copper_count();
     let mut outline = vec![ring_mm(&board.outline.outer)];
     outline.extend(board.outline.holes.iter().map(|r| ring_mm(r)));
+    let seat = Seat::over_mask(thickness);
     let bodies = board
         .footprints
         .values()
         .filter(|f| f.fitted)
-        .filter_map(|f| {
-            let model = placed_model(f, thickness);
-            let (ring, z0, z1) = body_extent(f, n, thickness)?;
-            Some(SolidBody {
-                reference: ItemRef::Component(f.reference.clone()).to_string(),
-                designator: f.reference.clone(),
-                ring,
-                z0,
-                z1,
-                color: super::body_material(f).1,
-                model,
-            })
-        })
+        .filter_map(|f| solid_body(f, n, &seat))
         .collect();
     BoardSolid {
         outline,

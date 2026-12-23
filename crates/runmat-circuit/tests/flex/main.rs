@@ -22,6 +22,7 @@ mod copper;
 mod rules;
 mod bends;
 mod incremental;
+mod pose;
 
 /// Reads `text` as the file its layout is named for.
 fn read(text: &str) -> ParsedBoard {

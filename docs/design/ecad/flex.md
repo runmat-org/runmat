@@ -124,6 +124,8 @@ fold_state open = { kind = service, angles = { hinge = 0 deg } }
 
 `fixed` names the footprint, or the point, whose part of the board stays still. Each step folds its bends together, and the steps run in order. With no `steps`, the bends fold one at a time in the order they are written. A `fold_state` is a pose of kind `flat`, `assembly` or `service`; a bend it doesn't list is at its full angle.
 
+The 3D view draws the board at its local thickness, films, adhesive and stiffeners included, flat or in a fold state. The neutral surface keeps its length: a point on it is as far along the folded board as it is along the flat one. Every bend runs as a circular arc of one radius, which is a prescribed shape. RunMat doesn't solve for springback or for how the material settles.
+
 ## Coverlay
 
 Coverlay covers every region whose stackup has a `coverlay` layer. `overlap` carries the film into the rigid material beside it. Each entry of `windows` opens the film over an area, and `pad_windows = 0.1 mm` opens a window around each land that much larger than the land.
