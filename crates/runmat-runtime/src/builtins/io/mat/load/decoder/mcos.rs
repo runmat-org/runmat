@@ -301,7 +301,12 @@ fn lookup(m: &[u8], e: Endian, object: u32, class: u32, name: &str) -> BuiltinRe
         class,
         name,
         expected,
-        matches!(name, "timetable" | "dictionary"),
+        // Function workspaces are nested under the handle. Their serialization
+        // order can be zero even when the object reference is one-based.
+        matches!(
+            name,
+            "timetable" | "dictionary" | "function_handle_workspace"
+        ),
     )
 }
 
@@ -1024,7 +1029,21 @@ fn directory_accepts_only_bounded_empty_extension_records() {
         directory.marker(&project).unwrap(),
         [0xdd000000, 2, 1, 3, 3, 4, 3, 3]
     );
+    let workspace = "function_handle_workspace";
+    let (frame, frame_class) = directory
+        .add(&MatData::McosProperties {
+            name: workspace,
+            fields: vec![project],
+        })
+        .unwrap();
     let mut m = directory.metadata().unwrap();
+    let start = Endian::Little.read_u32(&m[16..20]) as usize + 24 * frame as usize;
+    m[start + 20..start + 24].fill(0);
+    assert_eq!(
+        lookup(&m, Endian::Little, frame, frame_class, workspace).unwrap(),
+        vec![4]
+    );
+    assert!(lookup(&m, Endian::Little, frame, map_class, workspace).is_err());
     assert_eq!(
         property_entries(&m, Endian::Little, 4, 3, "pkg.Item", true).unwrap(),
         vec![("Amount", 3)]
