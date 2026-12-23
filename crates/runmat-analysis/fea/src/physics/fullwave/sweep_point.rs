@@ -1,5 +1,6 @@
 //! Port-level results of a sweep and their flat encoding for rank transport.
 use super::response::{FullWaveSolution, PowerBalance, SolveDiagnostics};
+use super::FactorCounts;
 use super::{c64, invalid, problem_port_ids, FullWaveError, FullWaveProblem, WaveModeReport};
 
 /// Port-level summary of one frequency: what a sweep transports between ranks.
@@ -30,7 +31,7 @@ impl FullWaveSolution {
 }
 
 const POWER_FIELDS: usize = 13;
-const DIAGNOSTIC_FIELDS: usize = 10;
+const DIAGNOSTIC_FIELDS: usize = 13;
 const MODE_FIELDS: usize = 7;
 
 impl FullWaveSweepPoint {
@@ -75,6 +76,9 @@ impl FullWaveSweepPoint {
             d.worst_relative_residual,
             d.iterations as f64,
             d.lanes as f64,
+            d.factors.single as f64,
+            d.factors.double as f64,
+            d.factors.rejected as f64,
         ]);
         for m in &self.wave_modes {
             let z = m.impedance_ohm.unwrap_or(c64::new(0.0, 0.0));
@@ -166,6 +170,11 @@ impl FullWaveSweepPoint {
                 worst_relative_residual: d[7],
                 iterations: d[8] as usize,
                 lanes: d[9] as usize,
+                factors: FactorCounts {
+                    single: d[10] as usize,
+                    double: d[11] as usize,
+                    rejected: d[12] as usize,
+                },
             },
         })
     }

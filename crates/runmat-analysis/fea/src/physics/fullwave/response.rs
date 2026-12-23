@@ -9,6 +9,7 @@ use super::assemble::{
 use super::linear::LinearSolution;
 use super::space::{dot, lift_to_tet, WaveSpace, NOT_FREE};
 use super::wave_port::{modal_power, PortModes};
+use super::FactorCounts;
 use super::{
     c64, invalid, port_drives, problem_port_ids, FullWaveError, FullWaveProblem, PortSupport,
     WaveBoundary, WaveModeReport, EPS0_F_PER_M, MU0_H_PER_M,
@@ -102,6 +103,8 @@ pub struct SolveDiagnostics {
     pub worst_relative_residual: f64,
     /// Iterations of the slowest port; zero when the direct solver ran.
     pub iterations: usize,
+    /// Factorizations by precision. A `rejected` one was computed twice.
+    pub factors: FactorCounts,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -357,6 +360,7 @@ pub(super) fn recover(
             tetrahedra: problem.mesh.tets.len(),
             worst_relative_residual: solved.worst_relative_residual,
             iterations: solved.iterations,
+            factors: solved.factors,
             ..SolveDiagnostics::default()
         },
     })

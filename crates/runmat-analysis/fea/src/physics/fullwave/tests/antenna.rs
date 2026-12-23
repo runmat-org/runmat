@@ -217,7 +217,7 @@ pub(super) fn report(label: &str, solution: &FullWaveSolution) {
     let p = &solution.excitations[0].power;
     let d = &solution.diagnostics;
     eprintln!(
-        "RFQ {label}: f={:.4e} Hz Zin={:.3}{:+.3}j S11={:.2} dB | accepted {:.4e} W, PML {:.4e}, flux {:.4e}, balance {:.2e}, identity {:.2e} | {} unknowns, {} tets, {} threads, assembly {:.1}s solve {:.1}s recovery {:.1}s",
+        "RFQ {label}: f={:.4e} Hz Zin={:.3}{:+.3}j S11={:.2} dB | accepted {:.4e} W, PML {:.4e}, flux {:.4e}, balance {:.2e}, identity {:.2e} | {} unknowns, {} tets, {} threads, assembly {:.1}s solve {:.1}s recovery {:.1}s, {:?}",
         solution.frequency_hz,
         z.re,
         z.im,
@@ -232,7 +232,8 @@ pub(super) fn report(label: &str, solution: &FullWaveSolution) {
         d.threads,
         d.assembly_s,
         d.solve_s,
-        d.recovery_s
+        d.recovery_s,
+        d.factors
     );
 }
 

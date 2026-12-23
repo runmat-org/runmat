@@ -5,7 +5,7 @@ use runmat_sparse_solvers::direct::FactorScalar;
 use runmat_sparse_solvers::error::{SolverError, SolverResult};
 use runmat_sparse_solvers::ordering::Ordering;
 use runmat_sparse_solvers::{c32, c64, CsrRef};
-use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, OnceLock};
 
 /// Elimination order and front structure kept for later matrices with the same pattern, such
@@ -14,8 +14,8 @@ use std::sync::{Arc, OnceLock};
 #[derive(Default)]
 pub struct KeptAnalysis {
     slot: OnceLock<Arc<SymmetricAnalysis>>,
-    /// Whether the first matrix needed double precision; the later ones then start with it.
-    double: OnceLock<bool>,
+    /// Set when a matrix needed double precision; the later ones then start with it.
+    double: AtomicBool,
     runs: AtomicUsize,
 }
 
@@ -136,44 +136,107 @@ const SINGLE_PRECISION_ERROR: f64 = 0.05;
 /// them. Each factorization solves one known system to find out.
 pub(super) enum MixedFactor {
     Single(ScaledFactor<c32>),
-    Double(ScaledFactor<c64>),
+    Double {
+        factor: ScaledFactor<c64>,
+        /// The matrix was factored in single precision first, and that factor was discarded.
+        after_trial: bool,
+    },
+}
+
+/// Numeric factorizations of one solve, over every factored matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FactorCounts {
+    /// Factors used in single precision.
+    pub single: usize,
+    /// Factors used in double precision.
+    pub double: usize,
+    /// Single-precision factors found inaccurate, discarded and computed again in double
+    /// precision.
+    pub rejected: usize,
+}
+
+impl std::iter::Sum for FactorCounts {
+    fn sum<I: Iterator<Item = Self>>(counts: I) -> Self {
+        counts.fold(Self::default(), |a, b| Self {
+            single: a.single + b.single,
+            double: a.double + b.double,
+            rejected: a.rejected + b.rejected,
+        })
+    }
 }
 
 impl MixedFactor {
     pub fn new(matrix: CsrRef<'_, c64>, kept: &KeptAnalysis) -> SolverResult<Self> {
-        if kept.double.get() != Some(&true) {
+        let trial = !kept.double.load(AtomicOrdering::Relaxed);
+        if trial {
             let single = ScaledFactor::<c32>::new(matrix, kept)?;
             if single.replaced_pivots() == 0
                 && known_solution_error(matrix, &single)? < SINGLE_PRECISION_ERROR
             {
-                let _ = kept.double.set(false);
                 return Ok(Self::Single(single));
             }
         }
-        let _ = kept.double.set(true);
-        Self::double(matrix, kept)
+        kept.double.store(true, AtomicOrdering::Relaxed);
+        Self::in_double(matrix, kept, trial)
     }
 
     /// Double precision without a trial in single precision.
     pub fn double(matrix: CsrRef<'_, c64>, kept: &KeptAnalysis) -> SolverResult<Self> {
-        ScaledFactor::new(matrix, kept).map(Self::Double)
+        Self::in_double(matrix, kept, false)
+    }
+
+    /// Replaces a factor that refinement could not work from.
+    pub fn again_in_double(
+        self,
+        matrix: CsrRef<'_, c64>,
+        kept: &KeptAnalysis,
+    ) -> SolverResult<Self> {
+        let trial = !self.is_double();
+        drop(self);
+        kept.double.store(true, AtomicOrdering::Relaxed);
+        Self::in_double(matrix, kept, trial)
+    }
+
+    fn in_double(
+        matrix: CsrRef<'_, c64>,
+        kept: &KeptAnalysis,
+        after_trial: bool,
+    ) -> SolverResult<Self> {
+        ScaledFactor::new(matrix, kept).map(|factor| Self::Double {
+            factor,
+            after_trial,
+        })
     }
 
     pub fn is_double(&self) -> bool {
-        matches!(self, Self::Double(_))
+        matches!(self, Self::Double { .. })
+    }
+
+    pub fn counts(&self) -> FactorCounts {
+        match self {
+            Self::Single(_) => FactorCounts {
+                single: 1,
+                ..FactorCounts::default()
+            },
+            Self::Double { after_trial, .. } => FactorCounts {
+                double: 1,
+                rejected: usize::from(*after_trial),
+                ..FactorCounts::default()
+            },
+        }
     }
 
     pub fn bytes(&self) -> u64 {
         match self {
             Self::Single(factor) => factor.bytes(),
-            Self::Double(factor) => factor.bytes(),
+            Self::Double { factor, .. } => factor.bytes(),
         }
     }
 
     pub fn working_bytes(&self) -> u64 {
         match self {
             Self::Single(factor) => factor.working_bytes(),
-            Self::Double(factor) => factor.working_bytes(),
+            Self::Double { factor, .. } => factor.working_bytes(),
         }
     }
 
@@ -181,7 +244,7 @@ impl MixedFactor {
     pub fn solve(&self, b: &[c64]) -> SolverResult<Vec<c64>> {
         match self {
             Self::Single(factor) => factor.solve(b),
-            Self::Double(factor) => factor.solve(b),
+            Self::Double { factor, .. } => factor.solve(b),
         }
     }
 }
@@ -248,10 +311,21 @@ mod tests {
             let kept = KeptAnalysis::default();
             let factor = MixedFactor::new(matrix(shift).as_ref(), &kept).unwrap();
             // A later matrix starts with the precision the first one needed.
-            assert_eq!(kept.double.get(), Some(&factor.is_double()));
+            assert_eq!(
+                kept.double.load(AtomicOrdering::Relaxed),
+                factor.is_double()
+            );
             factor
         };
-        assert!(matches!(factor(0.7), MixedFactor::Single(_)));
-        assert!(matches!(factor(1e-7), MixedFactor::Double(_)));
+        let counts = |shift| {
+            let FactorCounts {
+                single,
+                double,
+                rejected,
+            } = factor(shift).counts();
+            (single, double, rejected)
+        };
+        assert_eq!(counts(0.7), (1, 0, 0));
+        assert_eq!(counts(1e-7), (0, 1, 1));
     }
 }

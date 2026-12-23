@@ -17,7 +17,7 @@
 //! the factors are most of the memory, and in double precision otherwise. GMRES runs in double precision and
 //! stops on the true residual of A.
 use super::complex_symmetric::SystemSolution;
-use super::scaled_factor::{KeptAnalysis, MixedFactor};
+use super::scaled_factor::{FactorCounts, KeptAnalysis, MixedFactor};
 use super::shared_sparse::{ambient_plan, control, with_plan};
 use super::sparse_direct::{
     certified_residual, complex_rhs, ComplexDirectSolution, SparseDirectError,
@@ -134,6 +134,13 @@ impl<'a> Schwarz<'a> {
         let working = large.iter().flatten().map(|b| b.working_bytes()).max();
         let blocks = large.into_iter().flatten().chain(&self.subdomains);
         blocks.map(MixedFactor::bytes).sum::<u64>() + working.unwrap_or(0)
+    }
+}
+
+impl Schwarz<'_> {
+    fn counts(&self) -> FactorCounts {
+        let large = std::iter::once(&self.coarse).chain(&self.shell);
+        large.chain(&self.subdomains).map(MixedFactor::counts).sum()
     }
 }
 
@@ -275,6 +282,7 @@ pub fn solve_complex_schwarz_columns(
         Ok(SystemSolution {
             columns,
             iterations,
+            factors: preconditioner.counts(),
             working_bytes: preconditioner.bytes() + krylov,
         })
     })

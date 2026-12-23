@@ -4,7 +4,7 @@
 //! The matrix is scaled to a unit diagonal and factored as L D Lᵀ
 //! (`runmat_sparse_solvers::direct::multifrontal`). Pivoting stays inside the fronts, so
 //! every solution is refined and certified on the original operator.
-use super::scaled_factor::{KeptAnalysis, MixedFactor};
+use super::scaled_factor::{FactorCounts, KeptAnalysis, MixedFactor};
 use super::sparse_direct::{
     certified_residual, complex_rhs, ComplexDirectSolution, SparseDirectError,
 };
@@ -12,6 +12,9 @@ use runmat_sparse_solvers::error::SolverError;
 use runmat_sparse_solvers::{c64, CsrRef};
 
 const REFINEMENT_STEPS: usize = 8;
+/// Refinement from a single-precision factor gains fewer digits per step. It goes on while
+/// each step halves the residual; a step costs a few percent of another factorization.
+const SINGLE_PRECISION_REFINEMENT_STEPS: usize = 40;
 const REFINEMENT_TARGET: f64 = 1e-13;
 /// Residual that refinement from a single-precision factor must reach; the matrix is factored
 /// in double precision otherwise.
@@ -25,6 +28,7 @@ pub struct SystemSolution {
     pub columns: Vec<ComplexDirectSolution>,
     /// Largest iteration count over the columns; zero for a direct solve.
     pub iterations: usize,
+    pub factors: FactorCounts,
     /// Upper bound of the bytes the solve held besides the matrix and the right-hand sides.
     pub working_bytes: u64,
 }
@@ -75,13 +79,13 @@ pub fn solve_complex_symmetric_columns(
             residuals.all(|r| r <= SINGLE_PRECISION_RESIDUAL)
         });
         if !accurate && !factor.is_double() {
-            drop(factor);
-            factor = MixedFactor::double(matrix, kept).map_err(failed)?;
+            factor = factor.again_in_double(matrix, kept).map_err(failed)?;
             columns = refined(&factor);
         }
         Ok(SystemSolution {
             columns: columns?,
             iterations: 0,
+            factors: factor.counts(),
             // The scaled values are a second copy of the matrix values.
             working_bytes: factor.bytes()
                 + factor.working_bytes()
@@ -100,6 +104,11 @@ fn refine(
     let mut correction = b.to_vec();
     let mut best = f64::INFINITY;
     let mut steps = 0;
+    let most = if factor.is_double() {
+        REFINEMENT_STEPS
+    } else {
+        SINGLE_PRECISION_REFINEMENT_STEPS
+    };
     loop {
         let step = factor
             .solve(&correction)
@@ -115,7 +124,7 @@ fn refine(
         let stalled = residual > 0.5 * best;
         best = residual;
         x = next;
-        if best <= REFINEMENT_TARGET || stalled || steps == REFINEMENT_STEPS {
+        if best <= REFINEMENT_TARGET || stalled || steps == most {
             break;
         }
         steps += 1;

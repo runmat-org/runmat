@@ -9,7 +9,7 @@ mod loss;
 mod patch;
 mod phone;
 mod sweeps;
-mod transmission_line;
+pub(super) mod transmission_line;
 mod wave_ports;
 
 /// Every point of a local sweep, none of which may fail.

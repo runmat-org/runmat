@@ -3,12 +3,13 @@
 //! the reference; the iterative one (`solve::complex_schwarz` on the blocks of `decompose`)
 //! takes over when the factors of the whole matrix become too large.
 use super::operator::{Operator, Pattern};
+use super::precision::single_precision_fits;
 use super::{c64, decompose, FullWaveError, FullWaveProblem, LinearMethod};
 use crate::solve::complex_schwarz::{
     solve_complex_schwarz_columns, SchwarzAnalyses, SchwarzLayout,
 };
 use crate::solve::complex_symmetric::{solve_complex_symmetric_columns, FactorPrecision};
-use crate::solve::scaled_factor::KeptAnalysis;
+use crate::solve::scaled_factor::{FactorCounts, KeptAnalysis};
 use std::sync::{Arc, OnceLock};
 
 /// Accepted relative residual ‖Ax − b‖/‖b‖ of each port solve.
@@ -44,6 +45,7 @@ pub(super) struct LinearSolution {
     pub worst_relative_residual: f64,
     /// Iterations of the slowest column; zero for the direct solver.
     pub iterations: usize,
+    pub factors: FactorCounts,
     /// Upper bound of the bytes held by the matrix values and their solve.
     pub working_bytes: u64,
 }
@@ -82,7 +84,9 @@ pub(super) fn solve_columns(
         solve_complex_schwarz_columns(matrix, columns, layout, analyses, RESIDUAL_TARGET)
     } else {
         let precision = match method {
-            LinearMethod::Auto => FactorPrecision::Mixed,
+            LinearMethod::Auto if single_precision_fits(problem, space, matrix) => {
+                FactorPrecision::Mixed
+            }
             _ => FactorPrecision::Double,
         };
         solve_complex_symmetric_columns(matrix, columns, precision, &reuse.direct)
@@ -101,6 +105,7 @@ pub(super) fn solve_columns(
     Ok(LinearSolution {
         worst_relative_residual: worst,
         iterations: solved.iterations,
+        factors: solved.factors,
         working_bytes: solved.working_bytes + operator.value_bytes(),
         columns: solved
             .columns

@@ -47,6 +47,7 @@ pub mod far_field;
 pub mod grid;
 mod linear;
 mod operator;
+mod precision;
 pub mod reference;
 mod response;
 mod space;
@@ -57,6 +58,7 @@ pub mod touchstone;
 mod tests;
 mod wave_port;
 
+pub use crate::solve::scaled_factor::FactorCounts;
 pub use response::{
     FieldEvaluator, FullWaveExcitation, FullWaveSolution, PortResponse, PowerBalance,
     SolveDiagnostics, SurfaceFacet,

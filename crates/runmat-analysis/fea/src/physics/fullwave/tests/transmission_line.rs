@@ -10,14 +10,14 @@ pub(super) const A: f64 = 0.1;
 pub(super) const B: f64 = 0.1;
 
 #[derive(Clone, Copy)]
-pub(super) enum End {
+pub(in super::super) enum End {
     Absorbing,
     Short,
     /// PML of this many cells, backed by PEC.
     Pml(usize),
 }
 
-pub(super) fn line(
+pub(in super::super) fn line(
     order: usize,
     cells_per_wavelength: f64,
     length: f64,
@@ -85,7 +85,7 @@ pub(super) fn line(
     }
 }
 
-pub(super) fn frequency() -> f64 {
+pub(in super::super) fn frequency() -> f64 {
     SPEED_OF_LIGHT_M_PER_S // wavelength 1 m
 }
 
