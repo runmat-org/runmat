@@ -186,9 +186,24 @@ impl ClosureIssuanceAbi {
                     .collect(),
             );
         }
-        // A change to an existing capture or any callable signature is not
-        // an assignment shadow. Only newly seeded, already-assigned outer
-        // bindings may extend the capture vector of this exact anonymous AST.
+        // Re-lowering seeds already assigned top-level locals at the workspace
+        // boundary. Their declaration span becomes zero, including when the
+        // original closure already captured the local. Keep its original
+        // capture index and require every other declaration field to match.
+        let same_declaration = |original: &HirBinding, candidate: &HirBinding| {
+            original == candidate
+                || (assigned_slots.contains_key(&original.name.0)
+                    && Some(original.owner) == self.parent.map(runmat_hir::BindingOwner::Function)
+                    && original.role == runmat_hir::BindingRole::Local
+                    && original.storage == runmat_hir::BindingStorage::Lexical
+                    && original.workspace_visibility == runmat_hir::WorkspaceVisibility::TopLevel
+                    && candidate.owner == original.owner
+                    && candidate.name == original.name
+                    && candidate.role == original.role
+                    && candidate.storage == original.storage
+                    && candidate.workspace_visibility == original.workspace_visibility
+                    && candidate.declared_span == Span { start: 0, end: 0 })
+        };
         if self.kind != FunctionKind::Anonymous
             || !self.argument_validations.is_empty()
             || !selected.argument_validations.is_empty()
@@ -209,20 +224,7 @@ impl ClosureIssuanceAbi {
             || selected.outputs_shape != self.outputs_shape
             || selected.auxiliary_bindings_shape != self.auxiliary_bindings_shape
             || !self.parent_bindings_shape.iter().all(|binding| {
-                selected.parent_bindings_shape.contains(binding)
-                    || (assigned_slots.contains_key(&binding.name.0)
-                        && binding.role == runmat_hir::BindingRole::Local
-                        && binding.storage == runmat_hir::BindingStorage::Lexical
-                        && binding.workspace_visibility
-                            == runmat_hir::WorkspaceVisibility::TopLevel
-                        && selected.parent_bindings_shape.iter().any(|candidate| {
-                            candidate.owner == binding.owner
-                                && candidate.name == binding.name
-                                && candidate.role == binding.role
-                                && candidate.storage == binding.storage
-                                && candidate.workspace_visibility == binding.workspace_visibility
-                                && candidate.declared_span == Span { start: 0, end: 0 }
-                        }))
+                selected.parent_bindings_shape.iter().any(|candidate| same_declaration(binding, candidate))
             })
             || selected.params.len() != self.params.len()
             || selected.outputs.len() != self.outputs.len()
@@ -269,7 +271,7 @@ impl ClosureIssuanceAbi {
                 if let Some(index) = self
                     .captures_shape
                     .iter()
-                    .position(|original| original == &shape)
+                    .position(|original| same_declaration(original, &shape))
                 {
                     return seen_original
                         .insert(index)

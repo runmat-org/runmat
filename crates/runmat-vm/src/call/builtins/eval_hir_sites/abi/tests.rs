@@ -85,4 +85,39 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
             .capture_plan(&selected, selected_body, &HashMap::new())
             .is_none());
     }
+
+    // Replanning can both retain a script local and add an eval assignment.
+    let source = "v = [10 21]; eval('w=11;'); h = @(i) v(i) + w;";
+    let (original, original_code) = lower(source, &HashMap::new());
+    let assigned = HashMap::from([("v".to_owned(), 0), ("w".to_owned(), 1)]);
+    let (selected, selected_code) = lower(source, &assigned);
+    let id = original
+        .functions
+        .iter()
+        .find(|f| f.kind == FunctionKind::Anonymous)
+        .unwrap()
+        .id;
+    let abi = ClosureIssuanceAbi::capture(
+        &original,
+        original_code.function_registry.get_current(id).unwrap(),
+        id,
+    )
+    .unwrap();
+    let body = selected_code.function_registry.get_current(id).unwrap();
+    let plan = abi.capture_plan(&selected, body, &assigned).unwrap();
+    assert_eq!(plan.len(), 2);
+    assert!(plan
+        .iter()
+        .any(|c| matches!(c, SelectedClosureCapture::Original(0))));
+    assert!(plan.iter().any(
+        |c| matches!(c, SelectedClosureCapture::AssignedWorkspace { name, slot: 1 } if name == "w")
+    ));
+    let mut changed = selected;
+    changed
+        .bindings
+        .iter_mut()
+        .find(|b| b.name.0 == "v")
+        .unwrap()
+        .declared_span = Span { start: 50, end: 51 };
+    assert!(abi.capture_plan(&changed, body, &assigned).is_none());
 }
