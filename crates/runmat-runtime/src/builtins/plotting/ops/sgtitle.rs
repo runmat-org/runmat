@@ -45,8 +45,32 @@ pub(super) fn sgtitle_impl(
             plotting_error(builtin, format!("{builtin}: expected text input")),
         ));
     }
-    let (target, rest) = split_figure_target(builtin, args.view())
-        .map_err(|error| annotation_error(builtin, invalid, error))?;
+    let args = args.view();
+    let selected = match args.first() {
+        Some(value @ Value::HandleObject(_)) => Some(
+            super::properties::select_graphics_property(value, builtin)?
+                .filter(|s| {
+                    matches!(
+                        s.receiver().kind(),
+                        runmat_value::GraphicsReceiverKind::Figure { .. }
+                    )
+                })
+                .ok_or_else(|| {
+                    annotation_error(
+                        builtin,
+                        invalid,
+                        plotting_error(builtin, "expected a live Figure"),
+                    )
+                })?,
+        ),
+        _ => None,
+    };
+    let (target, rest) = if let Some(selection) = &selected {
+        (Some(selection.figure_handle()), args.range(1..)?)
+    } else {
+        split_figure_target(builtin, args)
+            .map_err(|error| annotation_error(builtin, invalid, error))?
+    };
     if rest.is_empty() {
         return Err(annotation_error(
             builtin,
@@ -65,8 +89,20 @@ pub(super) fn sgtitle_impl(
     let style = parse_text_style_pairs(builtin, rest.range(1..)?)
         .map_err(|error| annotation_error(builtin, invalid, error))?;
     let target = target.unwrap_or_else(current_figure_handle);
-    set_sg_title_for_figure(target, &text, style)
-        .map_err(|err| annotation_error(builtin, internal, map_figure_error(builtin, err)))
+    if let Some(selection) = selected {
+        let runtime = crate::context::legacy::active();
+        let authority = super::state::PropertyMutationTarget::selected(selection)
+            .with_runtime(runtime.as_ref());
+        super::state::set_sg_title_properties_for_figure_for_property(
+            &authority,
+            target,
+            Some(text),
+            Some(style),
+        )
+    } else {
+        set_sg_title_for_figure(target, &text, style)
+    }
+    .map_err(|err| annotation_error(builtin, internal, map_figure_error(builtin, err)))
 }
 
 fn split_figure_target<'a>(
@@ -298,6 +334,30 @@ mod tests {
         .unwrap();
         let fig = clone_figure(FigureHandle::from(7)).unwrap();
         assert_eq!(fig.sg_title.as_deref(), Some("Seven"));
+        use crate::builtins::common::test_support::builtin_arguments;
+        let target =
+            futures::executor::block_on(crate::builtins::plotting::figure::figure_object_builtin(
+                None,
+                builtin_arguments(vec![Value::Num(7.0)]),
+            ))
+            .unwrap();
+        figure_builtin(None, builtin_arguments(vec![Value::Num(8.0)])).unwrap();
+        sgtitle_builtin(builtin_arguments(vec![
+            target,
+            Value::String("Selected".into()),
+        ]))
+        .unwrap();
+        assert_eq!(
+            clone_figure(FigureHandle::from(7))
+                .unwrap()
+                .sg_title
+                .as_deref(),
+            Some("Selected")
+        );
+        assert!(clone_figure(FigureHandle::from(8))
+            .unwrap()
+            .sg_title
+            .is_none());
     }
 
     #[test]
