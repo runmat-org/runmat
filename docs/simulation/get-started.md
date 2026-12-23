@@ -50,7 +50,7 @@ The RunMat agent reads and writes `.fea` files. Give it the question and the cri
 
 ## Read results in `.m` code
 
-After a run, `.m` code loads the result by its run id (printed by `runmat run --json`) and selects fields for plotting or post-processing:
+After a run, `.m` code loads the result by its results id (printed by `runmat run --json` under `step_run_ids`, and shown in Desktop under **Run details…**) and selects fields for plotting or post-processing:
 
 ```matlab
 results = fea.results(runId);

@@ -193,7 +193,7 @@ The mesh has 52,000 elements and 92,000 nodes. The run takes 149,000 steps, and 
 
 ## Results
 
-The run prints the peaks, and Desktop plots the histories behind them.
+In Desktop, the run opens on the displacement at the last stored time. Pick another field, such as `von_mises` or `equivalent_plastic_strain`, and another of the 51 stored times above the field list. From the command line, `runmat run phone-drop.fea --json` prints the peaks below.
 
 | Result | Value |
 | --- | --- |
@@ -206,6 +206,34 @@ The run prints the peaks, and Desktop plots the histories behind them.
 | Peak force in the display's adhesive | 1,380 N |
 | Energy spent on yielding the frame | 1.13 J of 2.04 J |
 | Energy residual | 0.4 % of the energy put in |
+
+The run also stores the history behind each peak. This script draws the floor force, the acceleration of each part and the energy terms against time. Replace `runId` with the results id of your run: in Desktop, open **Run details…** from the menu beside the field picker; `runmat run --json` prints it under `step_run_ids`.
+
+```matlab
+runId = "run_remote_...";
+results = fea.results(runId, "IncludeFieldValues", true, "TransientSnapshotIndices", 1);
+impact = results.transient_results.impact;
+t = 1000 * impact.times_s;
+
+figure;
+plot(t, vecnorm(impact.floor_force_n, 2, 2));
+xlabel("Time (ms)"); ylabel("Floor force (N)"); grid on;
+
+figure; hold on;
+for k = 1:numel(impact.bodies)
+    part = impact.bodies{k};
+    plot(t, vecnorm(part.acceleration_m_per_s2, 2, 2) / 9.80665, "DisplayName", part.name);
+end
+xlabel("Time (ms)"); ylabel("Acceleration (g)"); legend; grid on;
+
+figure; hold on;
+for term = ["kinetic", "elastic", "plastic", "friction", "residual"]
+    plot(t, impact.energy.(term + "_j"), "DisplayName", term);
+end
+xlabel("Time (ms)"); ylabel("Energy (J)"); legend; grid on;
+```
+
+`impact.interfaces` holds the force through each adhesive and contact interface in the same form. The histories cover every stored time; `TransientSnapshotIndices` only keeps the script from loading all 51 sets of fields.
 
 **Force.** The peak lies inside the range of the hand estimate. It still depends on the mesh: the [discussion](#discussion) repeats the drop on finer ones. The mean over the contact is 1,850 N: the floor's impulse along the fall is 0.78 N·s, somewhat less than $mv$, because the phone leaves the floor turning.
 
