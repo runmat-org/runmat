@@ -4935,10 +4935,26 @@ fn get_heatmap_property(
     let meta = figure
         .axes_metadata(heatmap_handle.axes_index)
         .ok_or_else(|| plotting_error(builtin, format!("{builtin}: invalid heatmap axes")))?;
+    let chart_type = if heatmap_handle.confusion.is_some() {
+        "confusionmatrixchart"
+    } else {
+        "heatmap"
+    };
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
-            st.insert("Type", Value::String("heatmap".into()));
+            st.insert("Type", Value::String(chart_type.into()));
+            if let Some(data) = &heatmap_handle.confusion {
+                st.insert("Normalization", Value::from(data.normalization));
+                st.insert(
+                    "NormalizedValues",
+                    Value::Tensor(heatmap_handle.color_data.clone()),
+                );
+                st.insert(
+                    "ClassLabels",
+                    string_array_from_vec(heatmap_handle.x_labels.clone())?,
+                );
+            }
             st.insert(
                 "Parent",
                 Value::Num(super::state::encode_axes_handle(
@@ -4993,7 +5009,16 @@ fn get_heatmap_property(
             );
             Ok(Value::Struct(st.finish()))
         }
-        Some("type") => Ok(Value::String("heatmap".into())),
+        Some("type") => Ok(Value::String(chart_type.into())),
+        Some("normalizedvalues") if heatmap_handle.confusion.is_some() => {
+            Ok(Value::Tensor(heatmap_handle.color_data.clone()))
+        }
+        Some("normalization") if heatmap_handle.confusion.is_some() => Ok(Value::from(
+            heatmap_handle.confusion.as_ref().unwrap().normalization,
+        )),
+        Some("classlabels") if heatmap_handle.confusion.is_some() => {
+            string_array_from_vec(heatmap_handle.x_labels.clone())
+        }
         Some("parent") => Ok(Value::Num(super::state::encode_axes_handle(
             heatmap_handle.figure,
             heatmap_handle.axes_index,
@@ -5808,6 +5833,25 @@ fn apply_heatmap_property(
     value: &Value,
     builtin: &'static str,
 ) -> BuiltinResult<()> {
+    if let Some(data) = &heatmap_handle.confusion {
+        match key {
+            "normalization" => {
+                let mode = super::heatmap::normalization_name(value)?;
+                let normalized = super::heatmap::normalize_counts(&data.counts, mode)?;
+                return super::state::set_confusion_normalization(
+                    authority, handle, mode, normalized,
+                )
+                .map_err(|err| map_figure_error(builtin, err));
+            }
+            "title" | "xlabel" | "ylabel" | "fontsize" => {}
+            _ => {
+                return Err(plotting_error(
+                    builtin,
+                    format!("unsupported or read-only confusion chart property {key}"),
+                ))
+            }
+        }
+    }
     match key {
         "title" => apply_axes_property(
             authority,

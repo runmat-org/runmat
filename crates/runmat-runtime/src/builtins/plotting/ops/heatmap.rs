@@ -59,15 +59,48 @@ fn heatmap_invalid(detail: impl AsRef<str>) -> RuntimeError {
 )]
 pub async fn heatmap_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<f64> {
     gate_gpu_cdata_extension(args.view())?;
+    let parsed = parse_heatmap_args(args)
+        .await
+        .map_err(map_heatmap_invalid)?;
+    render_chart(parsed, None).await
+}
+
+#[runtime_builtin(
+    name = "confusionchart",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::plotting::heatmap"
+)]
+pub async fn confusionchart_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let _roots = args.fork();
+    let id = confusion::chart(args).await?;
+    super::state::chart_objects(
+        runmat_types::standard::GRAPHICS_CONFUSION_MATRIX,
+        "confusionchart",
+        &[id],
+        runtime.as_ref(),
+        true,
+    )?
+    .ok_or_else(|| super::plotting_error("confusionchart", "expected a live chart"))
+}
+
+#[path = "heatmap/confusion.rs"]
+mod confusion;
+pub(crate) use confusion::{normalization_name, normalize_counts};
+
+async fn render_chart(
+    parsed: ParsedHeatmap,
+    confusion: Option<super::state::ConfusionData>,
+) -> crate::BuiltinResult<f64> {
     let ParsedHeatmap {
         x_labels,
         y_labels,
         color_data,
         rest,
-    } = parse_heatmap_args(args)
-        .await
-        .map_err(map_heatmap_invalid)?;
-
+    } = parsed;
     crate::builtins::plotting::properties::validate_heatmap_property_pairs(
         &rest,
         x_labels.len(),
@@ -157,6 +190,7 @@ pub async fn heatmap_builtin(args: crate::call::BuiltinArguments) -> crate::Buil
         y_labels,
         color_data,
         public_color_limit_value,
+        confusion,
     );
     if let Some(public_limits) = public_color_limits {
         crate::builtins::plotting::state::set_color_limits_for_axes(
@@ -567,7 +601,7 @@ fn exact_integer_renderer_limits(color_data: &Tensor, limits: &Tensor) -> Option
 
 /// The text printed in each cell, indexed `[column][row]` like the image surface, formatted
 /// as MATLAB's default `CellLabelFormat` (`%0.4g`); integer data prints exactly.
-fn heatmap_cell_labels(tensor: &Tensor) -> Vec<Vec<String>> {
+pub(crate) fn heatmap_cell_labels(tensor: &Tensor) -> Vec<Vec<String>> {
     let rows = tensor.rows();
     let cols = tensor.cols();
     let text = |index: usize| -> String {
@@ -796,6 +830,49 @@ mod tests {
             Some(&[vec![2.0, 1.0], vec![4.0, 3.0], vec![6.0, 5.0]][..])
         );
         assert!(fig.axes_metadata(0).unwrap().colorbar_enabled);
+    }
+
+    #[test]
+    fn confusion_chart_recomputes_from_raw_counts_and_preserves_orientation() {
+        let _guard = setup();
+        let draw = |values: &[Value]| {
+            let args = crate::call::BuiltinArguments::from_borrowed(values, None).unwrap();
+            futures::executor::block_on(super::confusion::chart(args))
+        };
+        let id = draw(&[
+            Value::Tensor(tensor(vec![1., 1., 1., 2.], 1, 4)),
+            Value::Tensor(tensor(vec![1., 1., 2., 2.], 1, 4)),
+        ])
+        .unwrap();
+        let read = || get_builtin(vec![Value::Num(id), Value::from("NormalizedValues")]).unwrap();
+        let update = |s: &'static str| {
+            set_builtin(vec![
+                Value::Num(id),
+                Value::from("Normalization"),
+                Value::from(s),
+            ])
+        };
+        for (name, values) in [
+            ("absolute", vec![2., 0., 1., 1.]),
+            ("row-normalized", vec![2. / 3., 0., 1. / 3., 1.]),
+            ("column-normalized", vec![1., 0., 0.5, 0.5]),
+            ("total-normalized", vec![0.5, 0., 0.25, 0.25]),
+        ] {
+            update(name).unwrap();
+            assert_eq!(read(), Value::Tensor(tensor(values, 2, 2)));
+        }
+        let before = read();
+        assert!(update("other").is_err());
+        assert!(draw(&[Value::Tensor(tensor(vec![0., -1., 1., 1.], 2, 2))]).is_err());
+        assert_eq!(read(), before);
+        let figure = clone_figure(current_figure_handle()).unwrap();
+        let PlotElement::Surface(surface) = figure.plots().next().unwrap() else {
+            panic!("expected matrix")
+        };
+        assert_eq!(
+            surface.z_data.as_deref().unwrap(),
+            &[vec![0., 0.5], vec![0.25, 0.25]]
+        );
     }
 
     #[test]

@@ -275,3 +275,66 @@ pub(crate) fn set_animated_line_maximum_num_points_for_property(
     property.notify(handle.figure, &figure_clone, FigureEventKind::Updated)?;
     Ok(())
 }
+
+pub(crate) fn set_confusion_normalization(
+    property: &PropertyMutationTarget,
+    handle: f64,
+    mode: &'static str,
+    normalized: Tensor,
+) -> Result<(), FigureError> {
+    let key = property.child_key(handle)?;
+    let mut reg = property.registry(PropertyLocation::Child(key))?;
+    let Some(PlotChildHandleState::Heatmap(chart)) = reg.plot_children.get(&key) else {
+        return Err(FigureError::InvalidPlotObjectHandle);
+    };
+    if chart.confusion.is_none() {
+        return Err(FigureError::InvalidPlotObjectHandle);
+    }
+    let (figure, index) = (chart.figure, chart.plot_index);
+    let n = normalized.rows();
+    let grid = normalized
+        .as_f64_slice()
+        .ok_or(FigureError::InvalidPlotObjectHandle)?
+        .chunks_exact(n)
+        .map(|column| column.iter().rev().copied().collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    let mut labels = crate::builtins::plotting::heatmap::heatmap_cell_labels(&normalized);
+    for col in &mut labels {
+        col.reverse();
+    }
+    let state = get_state_mut(&mut reg, figure);
+    state
+        .figure
+        .edit_plot(index, |plot| {
+            let runmat_plot::plots::PlotElement::Surface(surface) = plot else {
+                return Err(FigureError::InvalidPlotObjectHandle);
+            };
+            let mut next = surface.clone();
+            next.update_axis_data(surface.x_data.clone(), surface.y_data.clone(), grid)
+                .map_err(|_| FigureError::InvalidPlotObjectHandle)?;
+            if surface.color_source().is_some() {
+                let source = next
+                    .source_data()
+                    .2
+                    .cloned()
+                    .ok_or(FigureError::InvalidPlotObjectHandle)?;
+                next.set_color_source(source)
+                    .map_err(|_| FigureError::InvalidPlotObjectHandle)?;
+            }
+            next.cell_labels = Some(labels);
+            *surface = next;
+            Ok(())
+        })
+        .ok_or(FigureError::InvalidPlotObjectHandle)??;
+    state.revision = state.revision.wrapping_add(1);
+    let Some(PlotChildHandleState::Heatmap(chart)) = reg.plot_children.get_mut(&key) else {
+        return Err(FigureError::InvalidPlotObjectHandle);
+    };
+    chart.color_data = normalized;
+    chart
+        .confusion
+        .as_mut()
+        .expect("validated under the same registry guard")
+        .normalization = mode;
+    Ok(())
+}

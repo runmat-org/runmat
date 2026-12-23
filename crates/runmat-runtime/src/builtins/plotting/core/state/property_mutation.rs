@@ -84,10 +84,10 @@ pub(crate) use selection::{
 #[path = "property_mutation/chart_metadata.rs"]
 mod chart_metadata;
 pub(crate) use chart_metadata::{
-    set_animated_line_maximum_num_points_for_property, set_heatmap_color_limits_for_property,
-    set_heatmap_display_labels_for_property, set_histogram_handle_display_name_for_property,
-    update_binscatter_handle_for_plot_for_property, update_histogram2_handle_for_plot_for_property,
-    update_histogram_handle_for_plot_for_property,
+    set_animated_line_maximum_num_points_for_property, set_confusion_normalization,
+    set_heatmap_color_limits_for_property, set_heatmap_display_labels_for_property,
+    set_histogram_handle_display_name_for_property, update_binscatter_handle_for_plot_for_property,
+    update_histogram2_handle_for_plot_for_property, update_histogram_handle_for_plot_for_property,
     update_histogram_handle_metadata_for_plot_for_property,
     update_image_handle_for_plot_for_property,
 };

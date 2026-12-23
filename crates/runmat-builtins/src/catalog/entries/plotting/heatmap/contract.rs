@@ -355,3 +355,61 @@ pub const HEATMAP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &HEATMAP_ERRORS,
 };
+
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "options",
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Normalization, Title, XLabel, YLabel and FontSize.",
+};
+const COUNTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "m",
+    description: "Square matrix of nonnegative integer counts.",
+    ..HEATMAP_INPUTS_CDATA[0]
+};
+const LABELS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "classLabels",
+    ty: BuiltinParamType::Any,
+    description: "One label for each class.",
+    ..COUNTS
+};
+const CHART: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "cm",
+    ty: BuiltinParamType::Any,
+    description: "Confusion matrix chart.",
+    ..HEATMAP_OUTPUT_HANDLE[0]
+}];
+pub const CONFUSIONCHART_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "cm = confusionchart(m,Name,Value,...)",
+            inputs: &[COUNTS, OPTIONS],
+            outputs: CHART,
+        },
+        BuiltinSignatureDescriptor {
+            label: "cm = confusionchart(m,classLabels,Name,Value,...)",
+            inputs: &[COUNTS, LABELS, OPTIONS],
+            outputs: CHART,
+        },
+        BuiltinSignatureDescriptor {
+            label: "cm = confusionchart(trueLabels,predictedLabels,Name,Value,...)",
+            inputs: &[
+                BuiltinParamDescriptor {
+                    name: "trueLabels",
+                    description: "Observed classes.",
+                    ..LABELS
+                },
+                BuiltinParamDescriptor {
+                    name: "predictedLabels",
+                    description: "Predicted classes.",
+                    ..LABELS
+                },
+                OPTIONS,
+            ],
+            outputs: CHART,
+        },
+    ],
+    errors: &[],
+    ..HEATMAP_DESCRIPTOR
+};

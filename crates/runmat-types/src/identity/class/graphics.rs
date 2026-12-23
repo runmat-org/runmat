@@ -98,6 +98,8 @@ pub const GRAPHICS_QUIVER: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.primitive.Quiver");
 pub const GRAPHICS_IMAGE: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.primitive.Image");
+pub const GRAPHICS_CONFUSION_MATRIX: StaticClassIdentity =
+    StaticClassIdentity::new("mlearnlib.graphics.chart.ConfusionMatrixChart");
 pub const GRAPHICS_HEATMAP: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.HeatmapChart");
 pub const GRAPHICS_FUNCTION_SURFACE: StaticClassIdentity =

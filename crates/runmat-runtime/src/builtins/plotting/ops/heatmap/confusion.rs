@@ -1,0 +1,139 @@
+use super::{default_labels, render_chart, ParsedHeatmap};
+use crate::builtins::{
+    plotting::{plotting_error, state::ConfusionData, style::value_as_string},
+    stats::ml::confusionmat::{chart_counts, chart_labels},
+};
+use crate::{BuiltinResult, RuntimeError};
+use runmat_value::{Tensor, Value};
+
+fn invalid(message: impl Into<String>) -> RuntimeError {
+    plotting_error("confusionchart", message)
+}
+fn text(value: &Value) -> BuiltinResult<String> {
+    value_as_string(value)
+        .map_err(|e| invalid(e.to_string()))?
+        .ok_or_else(|| invalid("expected scalar text"))
+}
+
+pub(crate) fn normalization_name(value: &Value) -> BuiltinResult<&'static str> {
+    match text(value)?.to_ascii_lowercase().as_str() {
+        "absolute" => Ok("absolute"),
+        "row-normalized" => Ok("row-normalized"),
+        "column-normalized" => Ok("column-normalized"),
+        "total-normalized" => Ok("total-normalized"),
+        _ => Err(invalid("unknown confusion matrix normalization")),
+    }
+}
+
+pub(crate) fn normalize_counts(counts: &Tensor, mode: &str) -> BuiltinResult<Tensor> {
+    if mode == "absolute" {
+        return Ok(counts.clone());
+    }
+    let n = counts.rows();
+    let mut cells = counts.materialize_f64();
+    let group = |i: usize| match mode {
+        "row-normalized" => i % n,
+        "column-normalized" => i / n,
+        _ => 0,
+    };
+    let mut totals = vec![0.; n];
+    for (i, x) in cells.iter().enumerate() {
+        totals[group(i)] += x;
+    }
+    for (i, x) in cells.iter_mut().enumerate() {
+        let total = totals[group(i)];
+        if total != 0.0 {
+            *x /= total;
+        }
+    }
+    Tensor::new(cells, vec![n, n]).map_err(invalid)
+}
+
+pub(super) async fn chart(args: crate::call::BuiltinArguments) -> BuiltinResult<f64> {
+    if crate::output_count::current_output_count().is_some_and(|n| n > 1) {
+        return Err(invalid("confusionchart returns one chart"));
+    }
+    let total = args.len();
+    let prefix = if total.is_multiple_of(2) { 2 } else { 1 };
+    if runmat_builtins::CONFUSIONCHART_DESCRIPTOR
+        .option_names(prefix, total)
+        .is_none()
+    {
+        return Err(invalid(
+            "provide counts or two label vectors followed by property pairs",
+        ));
+    }
+    let mut args = args.into_iter();
+    let first = args.next().expect("checked prefix");
+    let second = if prefix == 2 { args.next() } else { None };
+    let mut mode = "absolute";
+    let mut rest = Vec::new();
+    while let Some(name) = args.next() {
+        let value = args.next().expect("checked pair");
+        match text(&name)?.to_ascii_lowercase().as_str() {
+            "normalization" => mode = normalization_name(&value)?,
+            "title" | "xlabel" | "ylabel" | "fontsize" => rest.extend([name, value]),
+            _ => return Err(invalid("unsupported confusion chart property")),
+        }
+    }
+    let matrix = matches!(&first,Value::Tensor(t) if t.rows()>1 && t.cols()>1);
+    let (counts, labels) = match second {
+        Some(predicted) if !matrix => chart_counts(first, predicted).await?,
+        labels => {
+            if !matches!(first, Value::Tensor(_) | Value::Num(_) | Value::Int(_)) {
+                return Err(invalid("expected a real square matrix of counts"));
+            }
+            let raw = Tensor::try_from(&first).map_err(invalid)?;
+            let n = raw.rows();
+            if n == 0 || n != raw.cols() || raw.shape().iter().skip(2).any(|&d| d != 1) {
+                return Err(invalid("expected a nonempty square matrix of counts"));
+            }
+            let data = raw.materialize_f64();
+            if data
+                .iter()
+                .any(|&x| x < 0. || x.fract() != 0. || x > 9007199254740991.)
+            {
+                return Err(invalid(
+                    "counts must be nonnegative integers representable exactly as doubles",
+                ));
+            }
+            let labels = match labels {
+                Some(value) => chart_labels(value)?,
+                None => default_labels(n),
+            };
+            (Tensor::new(data, vec![n, n]).map_err(invalid)?, labels)
+        }
+    };
+    if labels.is_empty()
+        || labels.len() != counts.rows()
+        || labels
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            != labels.len()
+    {
+        return Err(invalid("provide one distinct label per class"));
+    }
+    let color_data = normalize_counts(&counts, mode)?;
+    for (key, label) in [("XLabel", "Predicted Class"), ("YLabel", "True Class")] {
+        if !rest
+            .chunks_exact(2)
+            .any(|pair| text(&pair[0]).is_ok_and(|s| s.eq_ignore_ascii_case(key)))
+        {
+            rest.extend([Value::from(key), Value::from(label)]);
+        }
+    }
+    render_chart(
+        ParsedHeatmap {
+            x_labels: labels.clone(),
+            y_labels: labels,
+            color_data,
+            rest,
+        },
+        Some(ConfusionData {
+            counts,
+            normalization: mode,
+        }),
+    )
+    .await
+}

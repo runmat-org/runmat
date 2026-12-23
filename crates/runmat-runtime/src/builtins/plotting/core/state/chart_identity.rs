@@ -30,6 +30,9 @@ impl PlotChildHandleState {
             Self::Stairs(_) => (class::GRAPHICS_STAIR, "stairs"),
             Self::Quiver(_) => (class::GRAPHICS_QUIVER, "quiver"),
             Self::Image(_) => (class::GRAPHICS_IMAGE, "image"),
+            Self::Heatmap(state) if state.confusion.is_some() => {
+                (class::GRAPHICS_CONFUSION_MATRIX, "confusionmatrixchart")
+            }
             Self::Heatmap(_) => (class::GRAPHICS_HEATMAP, "heatmap"),
             Self::Binscatter(_) => (class::GRAPHICS_BINSCATTER, "binscatter"),
             Self::FunctionSurface(state) => match &state.function {

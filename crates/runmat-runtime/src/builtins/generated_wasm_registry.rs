@@ -8650,6 +8650,9 @@ __runmat_wasm_register_builtin_gobjects_builtin();
     // @runmat-wasm-registration-v2	builtin	groot	some	default	crate::builtins::plotting::groot
     crate :: builtins :: plotting :: groot ::
 __runmat_wasm_register_builtin_groot_builtin();
+    // @runmat-wasm-registration-v2	builtin	confusionchart	some	default	crate::builtins::plotting::heatmap
+    crate :: builtins :: plotting :: heatmap ::
+__runmat_wasm_register_builtin_confusionchart_builtin();
     // @runmat-wasm-registration-v2	builtin	heatmap	some	default	crate::builtins::plotting::heatmap
     crate :: builtins :: plotting :: heatmap ::
 __runmat_wasm_register_builtin_heatmap_builtin();

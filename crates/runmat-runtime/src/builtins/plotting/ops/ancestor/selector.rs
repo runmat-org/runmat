@@ -39,6 +39,9 @@ impl TypeName {
             "stairs" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_STAIR)),
             "quiver" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_QUIVER)),
             "image" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_IMAGE)),
+            "confusionmatrixchart" => {
+                Self::Kind(AncestorKind::Chart(class::GRAPHICS_CONFUSION_MATRIX))
+            }
             "heatmap" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_HEATMAP)),
             "binscatter" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_BINSCATTER)),
             "functioncontour" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_FUNCTION_CONTOUR)),

@@ -54,4 +54,36 @@ pub const HEATMAP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&HEATMAP_CATALOG_ENTRY];
+pub const CONFUSIONCHART_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "confusionchart",
+    },
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("confusionchart"),
+        keywords: &["classification", "confusion matrix", "normalization"],
+        summary: "Display counts by true class and predicted class.",
+        description: concat!(
+    "Pass two label vectors or a square matrix of counts with optional class labels. ",
+    "Rows represent true classes. Columns represent predictions. ",
+    "Set Normalization to absolute, row-normalized, column-normalized or total-normalized. ",
+    "Read NormalizedValues to inspect the displayed matrix. ",
+    "Parent selection and summary panels are unavailable.",
+ ),
+        examples: &[BuiltinExample::checked(
+            "Compare counts with row fractions",
+            "cm = confusionchart([2 1;0 4]); cm.Normalization = 'row-normalized';",
+            "assert(isequal(cm.NormalizedValues,[2/3 1/3;0 1]));",
+            BuiltinExampleHarness::BrowserGraphics,
+        )],
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &CONFUSIONCHART_DESCRIPTOR,
+    extensions: &[],
+    integer_capabilities: &[],
+    ..HEATMAP_CATALOG_ENTRY
+};
+
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
+    &[&HEATMAP_CATALOG_ENTRY, &CONFUSIONCHART_CATALOG_ENTRY];

@@ -65,3 +65,36 @@ async fn confusionmat_builtin(
         None => Ok(outputs[0].clone()),
     }
 }
+
+pub(crate) async fn chart_counts(
+    actual: Value,
+    predicted: Value,
+) -> BuiltinResult<(Tensor, Vec<String>)> {
+    let empty = crate::call::FunctionArgumentView::from_slice(&[]);
+    ensure_confusionmat_extensions(&actual, &predicted, empty)?;
+    let outputs = confusionmat_compute(gather(actual).await?, gather(predicted).await?, empty, 2)?;
+    let mut outputs = outputs.into_iter();
+    let Some(Value::Tensor(counts)) = outputs.next() else {
+        return Err(internal("missing confusion matrix"));
+    };
+    let classes = chart_labels(
+        outputs
+            .next()
+            .ok_or_else(|| internal("missing class order"))?,
+    )?;
+    Ok((counts, classes))
+}
+
+pub(crate) fn chart_labels(value: Value) -> BuiltinResult<Vec<String>> {
+    labels_from_value(value, "classLabels")?
+        .labels
+        .into_iter()
+        .map(|label| match label {
+            Label::Text(text) => Ok(text),
+            Label::Numeric(x) if x.is_finite() => Ok(x.to_string()),
+            Label::Logical(x) => Ok(x.to_string()),
+            Label::Integer(x) => Ok(x.to_i128().to_string()),
+            _ => Err(invalid("class labels must be defined")),
+        })
+        .collect()
+}

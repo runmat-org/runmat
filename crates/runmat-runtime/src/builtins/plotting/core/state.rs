@@ -87,15 +87,16 @@ pub(crate) use property_mutation::{
     set_axis_tick_angles_for_axes_for_property, set_axis_tick_formats_for_axes_for_property,
     set_axis_tick_labels_for_axes_for_property, set_axis_ticks_for_axes_for_property,
     set_axis_z_limits_preserving_selection_for_property, set_box_enabled_for_axes_for_property,
-    set_color_limits_for_axes_for_property, set_data_aspect_ratio_for_axes_for_property,
-    set_figure_background_color_for_property, set_figure_name_for_property,
-    set_figure_number_title_for_property, set_figure_position_for_property,
-    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_units_for_property,
-    set_figure_user_data_for_property, set_figure_visible_for_property,
-    set_grid_enabled_for_axes_for_property, set_heatmap_color_limits_for_property,
-    set_heatmap_display_labels_for_property, set_histogram_handle_display_name_for_property,
-    set_legend_for_axes_for_property, set_log_modes_for_axes_for_property,
-    set_minor_grid_enabled_for_axes_for_property, set_sg_title_properties_for_figure_for_property,
+    set_color_limits_for_axes_for_property, set_confusion_normalization,
+    set_data_aspect_ratio_for_axes_for_property, set_figure_background_color_for_property,
+    set_figure_name_for_property, set_figure_number_title_for_property,
+    set_figure_position_for_property, set_figure_tag_for_property, set_figure_theme_for_property,
+    set_figure_units_for_property, set_figure_user_data_for_property,
+    set_figure_visible_for_property, set_grid_enabled_for_axes_for_property,
+    set_heatmap_color_limits_for_property, set_heatmap_display_labels_for_property,
+    set_histogram_handle_display_name_for_property, set_legend_for_axes_for_property,
+    set_log_modes_for_axes_for_property, set_minor_grid_enabled_for_axes_for_property,
+    set_sg_title_properties_for_figure_for_property,
     set_text_annotation_properties_for_axes_for_property,
     set_text_properties_for_axes_for_property, set_tick_label_interpreter_for_axes_for_property,
     set_view_for_axes_for_property, set_y_axis_location_for_axes_for_property,
@@ -1070,7 +1071,14 @@ pub struct ImageHandleState {
 }
 
 #[derive(Clone, Debug)]
+pub struct ConfusionData {
+    pub counts: Tensor,
+    pub normalization: &'static str,
+}
+
+#[derive(Clone, Debug)]
 pub struct HeatmapHandleState {
+    pub confusion: Option<ConfusionData>,
     pub figure: FigureHandle,
     pub axes_index: usize,
     pub plot_index: usize,
@@ -1544,6 +1552,7 @@ impl PlotChildHandleState {
                 c_data_mapping: state.c_data_mapping.clone(),
             }),
             Self::Heatmap(state) => Self::Heatmap(HeatmapHandleState {
+                confusion: state.confusion.clone(),
                 figure,
                 axes_index,
                 plot_index,
@@ -3792,12 +3801,14 @@ pub fn register_heatmap_handle(
     y_labels: Vec<String>,
     color_data: Tensor,
     color_limits: Option<Tensor>,
+    confusion: Option<ConfusionData>,
 ) -> f64 {
     let mut reg = registry();
     let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::Heatmap(HeatmapHandleState {
+            confusion,
             figure,
             axes_index,
             plot_index,
