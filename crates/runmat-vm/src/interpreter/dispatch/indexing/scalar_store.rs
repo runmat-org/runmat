@@ -68,7 +68,10 @@ pub(super) async fn dispatch(
                     Value::ComplexTensor(index_value::complex_scalar_tensor(re, im)?)
                 }
                 Value::Tensor(empty)
-                    if !delete && empty.shape() == [0, 0] && matches!(rhs, Value::Cell(_)) =>
+                    if !delete
+                        && empty.shape() == [0, 0]
+                        && empty.numeric_dtype() == runmat_value::NumericDType::F64
+                        && matches!(rhs, Value::Cell(_)) =>
                 {
                     Value::Cell(runmat_value::CellArray::new(Vec::new(), 0, 0).map_err(
                         |error| crate::interpreter::errors::mex("ShapeMismatch", &error),
@@ -307,6 +310,14 @@ pub(super) async fn dispatch(
                                 ));
                             }
                         }
+                    } else if let Value::LogicalArray(value) = base {
+                        idx_write_slice::assign_logical_with_plan_in_context(
+                            Some(runtime),
+                            value,
+                            &plan,
+                            &rhs,
+                        )
+                        .await?
                     } else {
                         index_value::assign_with_plan_in_context(Some(runtime), base, &plan, rhs)
                             .await?

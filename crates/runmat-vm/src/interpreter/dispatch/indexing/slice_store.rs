@@ -44,7 +44,10 @@ pub(super) async fn dispatch(
             ))?;
             let base = match base {
                 Value::Tensor(empty)
-                    if !delete && empty.shape() == [0, 0] && matches!(rhs, Value::Cell(_)) =>
+                    if !delete
+                        && empty.shape() == [0, 0]
+                        && empty.numeric_dtype() == runmat_value::NumericDType::F64
+                        && matches!(rhs, Value::Cell(_)) =>
                 {
                     Value::Cell(runmat_value::CellArray::new(Vec::new(), 0, 0).map_err(
                         |error| crate::interpreter::errors::mex("ShapeMismatch", &error),

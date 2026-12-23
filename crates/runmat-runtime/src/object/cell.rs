@@ -272,7 +272,10 @@ fn resolve_cell_subscript_components_in_context(
         }
         lists.push(list);
     }
-    let count = lists.iter().map(Vec::len).product::<usize>();
+    let count = lists
+        .iter()
+        .try_fold(1usize, |count, list| count.checked_mul(list.len()))
+        .ok_or_else(|| mex("ShapeOverflow", "Cell index selection size overflows usize"))?;
     crate::context::host_allocation::initialize_host_array(context, count, |ordinal| {
         let mut rest = ordinal;
         let mut linear = 0usize;
@@ -1464,12 +1467,13 @@ mod tests {
             )
             .unwrap();
             assert_eq!(all.as_slice(), &[1, 2, 3, 4]);
-            assert!(super::resolve_cell_assignment_components_in_context(
+            let subscripts = super::resolve_cell_assignment_components_in_context(
                 Some(&runtime),
                 &original,
-                &[ObjectIndexComponent::Colon, ObjectIndexComponent::Colon]
+                &[ObjectIndexComponent::Colon, ObjectIndexComponent::Colon],
             )
-            .is_err());
+            .unwrap();
+            assert_eq!(subscripts.as_slice(), &[1, 2, 3, 4]);
             let denied = ManagedHostEffectLedger::new(1);
             assert!(super::expand_cell_indices_in_context(
                 &context(&denied),
