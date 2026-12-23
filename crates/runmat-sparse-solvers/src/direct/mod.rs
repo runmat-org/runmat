@@ -26,6 +26,7 @@
 
 mod cholesky;
 mod lu;
+pub mod multifrontal;
 mod qr;
 
 pub use qr::LeastSquaresQr;

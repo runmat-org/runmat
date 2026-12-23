@@ -1,26 +1,101 @@
 //! Direct solve of large sparse complex-symmetric systems (A = Aᵀ, not Hermitian), such as
 //! driven Maxwell operators.
 //!
-//! A x = b with A = P + iQ is the real symmetric indefinite system
-//!
-//! [ P  −Q ] [Re x]   [ Re b ]
-//! [ −Q −P ] [Im x] = [−Im b ],
-//!
-//! which the shared Bunch–Kaufman factorization takes under a nested-dissection ordering.
-//! The general LU orders columns for arbitrary pivoting, and on 3D meshes that costs an
-//! order of magnitude more fill. Pivoting here stays inside supernodes, so every solution
-//! is refined and certified on the original complex operator.
+//! The matrix is scaled to a unit diagonal and factored as L D Lᵀ
+//! (`runmat_sparse_solvers::direct::multifrontal`). Pivoting stays inside the fronts, so
+//! every solution is refined and certified on the original operator.
 use super::sparse_direct::{
     certified_residual, complex_operator, complex_rhs, ComplexDirectSolution, ComplexEntry,
     SparseDirectError,
 };
-use runmat_sparse_solvers::direct::{DirectOptions, DirectSolver, FactorKind};
+use runmat_sparse_solvers::direct::multifrontal::{SymmetricAnalysis, SymmetricFactor};
+use runmat_sparse_solvers::direct::FactorScalar;
+use runmat_sparse_solvers::error::{SolverError, SolverResult};
+use runmat_sparse_solvers::ordering::Ordering;
 use runmat_sparse_solvers::{c64, CsrMatrix};
+use std::sync::Arc;
 
 const REFINEMENT_STEPS: usize = 8;
 const REFINEMENT_TARGET: f64 = 1e-13;
 /// Largest accepted |a_ij − a_ji| relative to the largest entry.
 const SYMMETRY_TOLERANCE: f64 = 1e-12;
+
+/// Factor of a complex-symmetric matrix scaled to a unit diagonal, in single or double
+/// precision.
+pub(super) struct ScaledFactor<T> {
+    factor: SymmetricFactor<T>,
+    scale: Vec<f64>,
+}
+
+impl<T: FactorScalar> ScaledFactor<T> {
+    pub fn new(matrix: &CsrMatrix<c64>) -> SolverResult<Self> {
+        let view = matrix.as_ref();
+        let scale: Vec<f64> = (0..matrix.nrows())
+            .map(|row| {
+                let diagonal = view.get(row, row).norm();
+                let largest = || view.row(row).1.iter().map(|v| v.norm()).fold(0.0, f64::max);
+                match if diagonal > 0.0 { diagonal } else { largest() } {
+                    size if size > 0.0 => size.sqrt().recip(),
+                    _ => 1.0,
+                }
+            })
+            .collect();
+        let mut values = Vec::with_capacity(matrix.nnz());
+        for (row, s) in scale.iter().enumerate() {
+            let (columns, entries) = view.row(row);
+            values.extend(columns.iter().zip(entries).map(|(&column, a)| {
+                let a = a * (s * scale[column]);
+                T::from_parts(a.re, a.im)
+            }));
+        }
+        let scaled = CsrMatrix::try_new(
+            matrix.nrows(),
+            matrix.ncols(),
+            matrix.row_ptr().to_vec(),
+            matrix.col_idx().to_vec(),
+            values,
+        )?;
+        let control = super::shared_sparse::control();
+        let analysis = SymmetricAnalysis::new(scaled.as_ref(), &Ordering::Auto, control)?;
+        let factor = SymmetricFactor::new(Arc::new(analysis), scaled.as_ref(), control)?;
+        Ok(Self { factor, scale })
+    }
+
+    /// x with A x ≈ b. The right-hand side is normalized first, so that a small residual
+    /// stays in the range of single precision.
+    pub fn solve(&self, b: &[c64]) -> SolverResult<Vec<c64>> {
+        let size = b
+            .iter()
+            .zip(&self.scale)
+            .map(|(b, s)| (b * s).norm())
+            .fold(0.0, f64::max);
+        if size == 0.0 {
+            return Ok(vec![c64::new(0.0, 0.0); b.len()]);
+        }
+        let mut packed: Vec<T> = b
+            .iter()
+            .zip(&self.scale)
+            .map(|(b, s)| {
+                let b = b * (s / size);
+                T::from_parts(b.re, b.im)
+            })
+            .collect();
+        self.factor.solve_in_place(&mut packed, 1)?;
+        Ok(packed
+            .iter()
+            .zip(&self.scale)
+            .map(|(x, s)| c64::new(x.re(), x.im()) * (s * size))
+            .collect())
+    }
+
+    pub fn scale(&self) -> &[f64] {
+        &self.scale
+    }
+
+    pub fn replaced_pivots(&self) -> usize {
+        self.factor.replaced_pivots()
+    }
+}
 
 /// Factor one complex-symmetric system and solve it for every column. The caller decides
 /// from `relative_residual` whether a solution is acceptable.
@@ -40,19 +115,10 @@ pub fn solve_complex_symmetric_columns(
         .iter()
         .map(|column| complex_rhs(dimension, column))
         .collect::<Result<Vec<_>, _>>()?;
-    let failed = |error: runmat_sparse_solvers::error::SolverError| {
-        SparseDirectError::Factorization(error.to_string())
-    };
+    let failed = |error: SolverError| SparseDirectError::Factorization(error.to_string());
     let plan = super::shared_sparse::ambient_plan();
     super::shared_sparse::with_plan(plan, || {
-        let real = real_equivalent(&matrix);
-        let solver = DirectSolver::<f64>::new(
-            real.as_ref().into(),
-            DirectOptions::new(FactorKind::BunchKaufman),
-            super::shared_sparse::control(),
-        )
-        .map_err(failed)?;
-        drop(real);
+        let factor = ScaledFactor::<c64>::new(&matrix).map_err(failed)?;
         rhs.iter()
             .map(|b| {
                 let mut x = vec![c64::new(0.0, 0.0); dimension];
@@ -60,14 +126,8 @@ pub fn solve_complex_symmetric_columns(
                 let mut best = f64::INFINITY;
                 let mut steps = 0;
                 loop {
-                    let mut packed: Vec<f64> =
-                        correction.iter().flat_map(|v| [v.re, -v.im]).collect();
-                    solver.solve_in_place(&mut packed, 1).map_err(failed)?;
-                    let next: Vec<c64> = x
-                        .iter()
-                        .zip(packed.chunks_exact(2))
-                        .map(|(x, d)| x + c64::new(d[0], d[1]))
-                        .collect();
+                    let step = factor.solve(&correction).map_err(failed)?;
+                    let next: Vec<c64> = x.iter().zip(step).map(|(x, d)| x + d).collect();
                     let residual = certified_residual(&matrix, b, &next);
                     if !residual.is_finite() && best.is_infinite() {
                         return Err(SparseDirectError::Breakdown);
@@ -127,31 +187,6 @@ fn check_symmetry(matrix: &CsrMatrix<c64>) -> Result<(), SparseDirectError> {
             "the complex-symmetric solve was given an unsymmetric matrix".into(),
         ))
     }
-}
-
-/// Interleaved real form: unknowns (Re x_i, Im x_i), equations (Re, −Im).
-fn real_equivalent(matrix: &CsrMatrix<c64>) -> CsrMatrix<f64> {
-    let n = matrix.nrows();
-    let mut row_ptr = Vec::with_capacity(2 * n + 1);
-    let mut col_idx = Vec::with_capacity(4 * matrix.nnz());
-    let mut values = Vec::with_capacity(4 * matrix.nnz());
-    row_ptr.push(0);
-    for row in 0..n {
-        let (columns, entries) = matrix.as_ref().row(row);
-        for imaginary_row in [false, true] {
-            for (&j, a) in columns.iter().zip(entries) {
-                col_idx.extend([2 * j, 2 * j + 1]);
-                values.extend(if imaginary_row {
-                    [-a.im, -a.re]
-                } else {
-                    [a.re, -a.im]
-                });
-            }
-            row_ptr.push(col_idx.len());
-        }
-    }
-    CsrMatrix::try_new(2 * n, 2 * n, row_ptr, col_idx, values)
-        .expect("expanding a canonical matrix keeps it canonical")
 }
 
 #[cfg(test)]
