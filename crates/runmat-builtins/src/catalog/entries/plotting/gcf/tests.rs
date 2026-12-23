@@ -12,12 +12,9 @@ fn gcf_inference_is_host_scalar_with_conditional_creation_effects() {
         let result = inference::infer(&request, &GCF_CATALOG_ENTRY);
         assert_eq!(!result.diagnostics.is_empty(), count > 1);
         if count == 1 {
-            assert_eq!(
-                result.outputs[0],
-                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-                    class: NumericClass::Double,
-                    domain: NumericDomain::Real,
-                }))
+            assert!(result.outputs[0].is_scalar());
+            assert!(
+                matches!(&result.outputs[0].kind,ValueKindFact::Object(obj) if obj.runtime_class==Some(standard::FIGURE.owned()) && obj.handle_semantics==Some(true))
             );
         }
         assert!(result.effects.0.contains(&EffectKind::UserInterface));

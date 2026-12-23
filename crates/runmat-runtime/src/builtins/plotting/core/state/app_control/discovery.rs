@@ -73,7 +73,11 @@ fn require_app_figure(
     runtime: &RuntimeContext,
     name: &'static str,
 ) -> BuiltinResult<()> {
-    if state.figure.kind() != FigureKind::Ui
+    if !state
+        .figure_value
+        .as_ref()
+        .is_some_and(|v| v.is_visible_to(Some(runtime)))
+        && state.figure.kind() != FigureKind::Ui
         && (state.control_owner != Some(runtime.local_identity())
             || state.figure.app_control_frames().is_empty())
     {
@@ -123,7 +127,9 @@ fn direct_figure_children<'a>(
             .get(&index)
             .and_then(|entry| entry.value.as_ref());
         match (metadata.presentation, metadata.overlay_parent, value) {
-            (AxesPresentation::Ui, None, Some(value)) if value.is_visible_to(Some(runtime)) => {
+            (AxesPresentation::Ui | AxesPresentation::Plot, None, Some(value))
+                if value.is_visible_to(Some(runtime)) =>
+            {
                 axes.push((index, DiscoveryHandle::Retained(value.clone())));
             }
             (AxesPresentation::Ui, None, Some(_)) => {

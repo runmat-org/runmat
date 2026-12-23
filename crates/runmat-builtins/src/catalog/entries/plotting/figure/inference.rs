@@ -6,14 +6,19 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let first = request.arguments.first();
-    let start = if first.is_some_and(|input| matches!(input.kind, ValueKindFact::Numeric(_)))
-        || request.literals.literal_string_at(0).is_some_and(|s| {
+    let start =
+        if first.is_some_and(|input| {
+            matches!(
+                input.kind,
+                ValueKindFact::Numeric(_) | ValueKindFact::Object(_)
+            )
+        }) || request.literals.literal_string_at(0).is_some_and(|s| {
             s.trim().eq_ignore_ascii_case("next") || s.trim().parse::<u32>().is_ok()
         }) {
-        1
-    } else {
-        0
-    };
+            1
+        } else {
+            0
+        };
     // Unknown first values may be either target handles or property names.
     let ambiguous_prefix = first.is_some_and(|input| {
         input.kind == ValueKindFact::Unknown
@@ -50,10 +55,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed(
         entry,
         request,
-        ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        })),
+        ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(standard::FIGURE.owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(true),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        ),
         diagnostics,
     )
 }

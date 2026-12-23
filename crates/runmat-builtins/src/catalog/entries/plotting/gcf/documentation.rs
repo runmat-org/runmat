@@ -2,7 +2,7 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
 BuiltinDocumentationSection { heading: "Behavior",
  paragraphs: &[
-"`gcf()` returns a scalar numeric figure handle.",
+"`gcf()` returns a scalar `matlab.ui.Figure` handle.",
 
 "The value changes after commands like `figure(n)` or `figure('next')` select a different figure.",
 
@@ -14,9 +14,8 @@ BuiltinDocumentationSection { heading: "Placement and rendering",
  paragraphs: &[
 "No numeric provider dispatch is required. Missing figure state is created and its normal host event is emitted.",
 
-"`gcf` returns a host-side numeric handle and does not interact with GPU residency.",
+"`gcf` returns a host-side Figure object and does not interact with GPU residency.",
 
-"`gcf` performs no numeric provider dispatch. The returned scalar double handle is host-side graphics identity, not transferable figure state.",
 
 ] },
 
@@ -24,7 +23,7 @@ BuiltinDocumentationSection { heading: "Execution and effects",
  paragraphs: &[
 "This stateful operation returns existing figure state or creates it and notifies host observers. It does not suspend or run a numeric accelerator kernel.",
 
-"Interpreter and compiled execution use the same typed runtime binding. Zero requested outputs still performs the operation; more than one output rejects before graphics mutation. Numeric handles identify local graphics state, not portable figure values: workers and foreign adapters must not interpret a copied number as transferred graphics ownership.",
+"Calling `gcf` without an output still selects a figure. Requesting more than one output raises an error before selection. Handles belong to the session that created them.",
 
 "Figure selection and creation reuse the shared registry and host notification path. Repeated calls preserve current axes, figure content, and existing figure identity without a new creation notification.",
 
@@ -41,7 +40,7 @@ const EXAMPLES: &[BuiltinExample] = &[
 
         program: "figure(2);\nf = gcf()",
 
-        display_output: Some("f = 2"),
+        display_output: None,
 
         compatibility: BuiltinExampleCompatibility::Matlab,
 
@@ -54,7 +53,7 @@ const EXAMPLES: &[BuiltinExample] = &[
         verification: BuiltinExampleVerification::Figure {
             minimum_figures: 1,
 
-            assertions: "assert(f == 2); assert(strcmp(get(f,'Type'),'figure'));",
+            assertions: "assert(get(f,'Number') == 2); assert(strcmp(get(f,'Type'),'figure'));",
         },
     },
     BuiltinExample {
@@ -64,7 +63,7 @@ const EXAMPLES: &[BuiltinExample] = &[
 
         program: "figure(1);\nf1 = gcf();\nfigure(4);\nf2 = gcf();",
 
-        display_output: Some("f1 = 1\nf2 = 4"),
+        display_output: None,
 
         compatibility: BuiltinExampleCompatibility::Matlab,
 
@@ -77,7 +76,7 @@ const EXAMPLES: &[BuiltinExample] = &[
         verification: BuiltinExampleVerification::Figure {
             minimum_figures: 1,
 
-            assertions: "assert(f1 == 1); assert(f2 == 4); assert(gcf() == f2);",
+            assertions: "assert(get(f1,'Number') == 1); assert(get(f2,'Number') == 4); assert(gcf() == f2);",
         },
     },
 ];
@@ -86,7 +85,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  title: Some("gcf"),
  slug: Some("gcf"),
  summary: "Return the current figure handle in MATLAB and RunMat.",
- description: "`gcf` returns the current figure handle, creating missing figure state through the shared figure lifecycle. RunMat represents graphics handles as scalar doubles. Existing figure contents and axes are preserved; figure creation notifies the host but does not itself force pixel presentation.",
+ description: "`gcf` returns the current figure handle, creating missing figure state through the shared figure lifecycle. Existing figures retain their contents and axes.",
 
 keywords: &["gcf",
 "current figure",
@@ -102,7 +101,7 @@ sections: SECTIONS,
 
 faqs: &[
 BuiltinDocumentationFaq { question: "What type of value does `gcf` return?",
- answer: "It returns a scalar double representing the current figure handle." },
+ answer: "It returns a scalar `matlab.ui.Figure` object." },
 
 BuiltinDocumentationFaq { question: "Does `gcf` create a plot?",
  answer: "It creates a figure when there is no current figure, but does not add a plotted data object. Existing figures are preserved. Pixel presentation belongs to the shared host rendering lifecycle." },

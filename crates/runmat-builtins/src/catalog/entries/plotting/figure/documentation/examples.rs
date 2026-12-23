@@ -9,7 +9,7 @@ pub(super) const EXAMPLES: &[BuiltinExample] = &[
         harness: BuiltinExampleHarness::BrowserGraphics,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Figure { minimum_figures: 1, assertions: "assert(isscalar(f)); assert(f>0); assert(strcmp(get(f,'Type'),'figure'));" },
+        verification: BuiltinExampleVerification::Figure { minimum_figures: 1, assertions: "assert(isscalar(f)); assert(isa(f,'matlab.ui.Figure')); assert(strcmp(get(f,'Type'),'figure'));" },
     },
     BuiltinExample {
         id: "example-2",
@@ -31,7 +31,7 @@ pub(super) const EXAMPLES: &[BuiltinExample] = &[
         harness: BuiltinExampleHarness::BrowserGraphics,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Figure { minimum_figures: 1, assertions: "assert(gcf()==3); assert(~isempty(get(gca,'Children')));" },
+        verification: BuiltinExampleVerification::Figure { minimum_figures: 1, assertions: "assert(get(gcf(),'Number')==3); assert(~isempty(get(gca,'Children')));" },
     },
     BuiltinExample {
         id: "example-4",

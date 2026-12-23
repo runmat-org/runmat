@@ -10,8 +10,10 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{NumericDType, Value};
 
 use super::op_common::handles::parse_optional_figure_handle;
-use super::properties::{set_properties_with_runtime, validate_figure_property_value, PlotHandle};
-use super::state::{new_figure_handle, select_figure};
+use super::properties::{
+    set_properties_with_authority, validate_figure_property_value, PlotHandle,
+};
+use super::state;
 use crate::builtins::plotting::plotting_error;
 
 #[path = "figure/theme.rs"]
@@ -23,10 +25,10 @@ pub(crate) mod theme;
     context = true,
     builtin_path = "crate::builtins::plotting::figure"
 )]
-pub fn figure_builtin(
+pub fn figure_object_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Value> {
     let _scope = runtime.as_ref().map(|runtime| runtime.enter());
     crate::output_count::validate_fixed_outputs(
         &FIGURE_DESCRIPTOR,
@@ -42,9 +44,27 @@ fn figure_impl(
     rest: crate::call::FunctionArgumentView<'_>,
     runtime: Option<&crate::context::RuntimeContext>,
     work: &super::coordinate_admission::CoordinateWork<'_>,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Value> {
     ensure_figure_target_extensions(rest)?;
-    let (target_info, property_args) = if rest.is_empty() {
+    let selected = match rest.first() {
+        Some(value @ Value::HandleObject(_)) => Some(
+            super::properties::select_graphics_property(value, "figure")?
+                .filter(|selection| {
+                    matches!(
+                        selection.receiver().kind(),
+                        runmat_value::GraphicsReceiverKind::Figure { .. }
+                    )
+                })
+                .ok_or_else(|| plotting_error("figure", "expected a live Figure"))?,
+        ),
+        _ => None,
+    };
+    let (target_info, property_args) = if let Some(ref target) = selected {
+        (
+            Some(FigureTarget::Existing(target.figure_handle())),
+            rest.range(1..)?,
+        )
+    } else if rest.is_empty() {
         (None, rest)
     } else {
         match parse_optional_figure_target(&rest[0], rest.len())? {
@@ -65,20 +85,47 @@ fn figure_impl(
     }
 
     work.check()?;
-    // Now that validation passed, create/select the figure
-    let handle = match target_info {
-        Some(FigureTarget::Existing(h)) => {
-            select_figure(h);
-            h
-        }
-        Some(FigureTarget::New) | None => new_figure_handle(),
+    let (handle, receiver) = match target_info {
+        Some(FigureTarget::Existing(h)) => (
+            h,
+            match &selected {
+                Some(target) => Some(target.receiver().clone()),
+                None => state::select_figure_identity(h),
+            },
+        ),
+        Some(FigureTarget::New) | None => state::new_figure_identity(),
     };
-
-    // Apply properties after figure creation/selection
-    if !property_args.is_empty() {
-        set_properties_with_runtime(runtime, PlotHandle::Figure(handle), property_args, "figure")?;
+    let receiver = receiver.ok_or_else(|| plotting_error("figure", "missing figure identity"))?;
+    let exact = state::GraphicsPropertySelection::capture(receiver.clone())
+        .map_err(|e| super::properties::map_figure_error("figure", e))?;
+    let property = state::PropertyMutationTarget::selected(exact).with_runtime(runtime);
+    if selected.is_some() {
+        state::select_current_figure_if_exists_for_property(&property, handle)
+            .map_err(|e| super::properties::map_figure_error("figure", e))?;
     }
-    Ok(handle.as_u32() as f64)
+    let value = state::retain_figure_object(receiver, runtime, "figure")?;
+    if !property_args.is_empty() {
+        set_properties_with_authority(
+            &property,
+            PlotHandle::Figure(handle),
+            property_args,
+            "figure",
+            runtime,
+        )?;
+    }
+    Ok(value)
+}
+
+// Numeric registry tests use the actual returned receiver to address the scene.
+#[cfg(test)]
+pub(crate) fn figure_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<f64> {
+    let value = figure_object_builtin(runtime, args)?;
+    let selected = super::properties::select_graphics_property(&value, "figure")?
+        .ok_or_else(|| plotting_error("figure", "missing figure receiver"))?;
+    Ok(selected.figure_handle().as_u32() as f64)
 }
 
 fn ensure_figure_target_extensions(

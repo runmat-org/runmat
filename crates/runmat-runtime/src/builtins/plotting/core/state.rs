@@ -247,7 +247,7 @@ pub(crate) use graphics_receiver::{
 pub(crate) use graphics_receiver::{
     claim_native_window_placement, observe_presented_figure_size, record_native_window_position,
 };
-pub(crate) use graphics_receiver::{graphics_receiver_class, line_objects};
+pub(crate) use graphics_receiver::{graphics_receiver_class, line_objects, retain_figure_object};
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 #[path = "state/axes_modes.rs"]
 mod axes_modes;
@@ -575,7 +575,6 @@ struct FigureState {
     scene_lease: GraphicsSceneLease,
     figure_receiver: Option<GraphicsReceiverRef>,
     figure_receiver_owner: Option<runmat_value::GraphicsReceiverOwner>,
-    #[cfg(any(test, feature = "app-ui"))]
     figure_value: Option<callbacks::GraphicsValueToken>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     observed_native_position: Option<[f64; 4]>,
@@ -724,7 +723,6 @@ impl FigureState {
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
             figure_receiver,
             figure_receiver_owner,
-            #[cfg(any(test, feature = "app-ui"))]
             figure_value: None,
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
             observed_native_position: None,
@@ -4718,6 +4716,10 @@ pub fn take_recent_figures() -> Vec<FigureHandle> {
 }
 
 pub fn select_figure(handle: FigureHandle) {
+    let _ = select_figure_identity(handle);
+}
+
+pub(crate) fn select_figure_identity(handle: FigureHandle) -> Option<GraphicsReceiverRef> {
     let mut reg = registry();
     reg.current = handle;
     let maybe_new = match reg.figures.entry(handle) {
@@ -4730,13 +4732,18 @@ pub fn select_figure(handle: FigureHandle) {
             Some(state.figure.clone())
         }
     };
+    let receiver = reg.figures.get(&handle)?.figure_receiver.clone();
     drop(reg);
     if let Some(figure_clone) = maybe_new {
         notify_with_figure(handle, &figure_clone, FigureEventKind::Created);
     }
+    receiver
 }
 
 pub fn new_figure_handle() -> FigureHandle {
+    new_figure_identity().0
+}
+pub(crate) fn new_figure_identity() -> (FigureHandle, Option<GraphicsReceiverRef>) {
     let mut reg = registry();
     let handle = reg.next_handle;
     reg.next_handle = reg.next_handle.next();
@@ -4745,9 +4752,13 @@ pub fn new_figure_handle() -> FigureHandle {
         let state = get_state_for_query(&mut reg, handle);
         state.figure.clone()
     };
+    let receiver = reg
+        .figures
+        .get(&handle)
+        .and_then(|f| f.figure_receiver.clone());
     drop(reg);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Created);
-    handle
+    (handle, receiver)
 }
 
 /// Publish a prepared app figure once, retaining its exact receiver across
@@ -5314,10 +5325,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         blank.background_color = state.figure.background_color;
         let mut successor = FigureState::new_unowned(handle, state.take_figure_receiver(), blank);
         successor.tag = std::mem::take(&mut state.tag);
-        #[cfg(any(test, feature = "app-ui"))]
-        {
-            successor.figure_value = state.figure_value.take();
-        }
+        successor.figure_value = state.figure_value.take();
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
         {
             successor.observed_native_position = state.observed_native_position;

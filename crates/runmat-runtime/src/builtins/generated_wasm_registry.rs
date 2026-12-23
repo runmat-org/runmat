@@ -8532,7 +8532,7 @@ __runmat_wasm_register_builtin_fcontour_builtin();
 __runmat_wasm_register_builtin_theme_builtin();
     // @runmat-wasm-registration-v2	builtin	figure	some	default	crate::builtins::plotting::figure
     crate :: builtins :: plotting :: figure ::
-__runmat_wasm_register_builtin_figure_builtin();
+__runmat_wasm_register_builtin_figure_object_builtin();
     // @runmat-wasm-registration-v2	builtin	uifigure	some	default	crate::builtins::plotting::uifigure
     crate :: builtins :: plotting :: uifigure ::
 __runmat_wasm_register_builtin_uifigure_builtin();

@@ -1,7 +1,7 @@
 use crate::*;
 const GCF_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "fig",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
     description: "Current figure handle.",

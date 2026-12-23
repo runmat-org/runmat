@@ -463,6 +463,50 @@ pub(crate) fn observe_presented_figure_size(
     )
 }
 
+/// Keep the same language object for repeated selections. Host observers may
+/// close or replace the figure between allocation and publication.
+pub(crate) fn retain_figure_object(
+    receiver: GraphicsReceiverRef,
+    runtime: Option<&crate::context::RuntimeContext>,
+    builtin: &'static str,
+) -> BuiltinResult<runmat_value::Value> {
+    let stale = || {
+        crate::runtime_error::semantic_error(
+            "graphics:ReceiverRetired",
+            "Figure is no longer available in this session",
+        )
+    };
+    let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+        return Err(stale());
+    };
+    let handle = FigureHandle::from(figure);
+    let token = {
+        let reg = registry();
+        graphics_receiver_class_in_registry(&reg, &receiver).ok_or_else(stale)?;
+        reg.figures
+            .get(&handle)
+            .ok_or_else(stale)?
+            .figure_value
+            .clone()
+    };
+    if let Some(token) = token {
+        return token.resolve_in_context(runtime).ok_or_else(stale);
+    }
+    let value = materialize_receiver_object(runmat_types::standard::FIGURE, receiver.clone())
+        .map_err(|e| plotting_error_with_source(builtin, e.to_string(), e))?;
+    let root = crate::execution::RootedValue::in_optional_context(value, runtime)?;
+    let token = callbacks::retain_value_in_context(runtime, root.value().clone(), builtin)?;
+    let mut reg = registry();
+    graphics_receiver_class_in_registry(&reg, &receiver).ok_or_else(stale)?;
+    let state = reg
+        .figures
+        .get_mut(&handle)
+        .filter(|f| f.figure_value.is_none())
+        .ok_or_else(stale)?;
+    state.figure_value = Some(token);
+    Ok(root.value().clone())
+}
+
 /// Return the retained language object for an exact live entry, or
 /// materialize a handle from the lease for objects without a retained value.
 /// Future operations revalidate the lease.
@@ -482,7 +526,6 @@ pub(super) fn graphics_receiver_object_in_context(
             return Ok(None);
         };
         let value = match receiver.kind() {
-            #[cfg(any(test, feature = "app-ui"))]
             GraphicsReceiverKind::Figure { figure } => registry
                 .figures
                 .get(&FigureHandle::from(figure))

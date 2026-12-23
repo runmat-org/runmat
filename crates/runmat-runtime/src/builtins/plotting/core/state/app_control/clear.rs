@@ -512,10 +512,7 @@ pub(crate) async fn clear_selected_figure(
         let before = receiver_wait::FigurePropertyWaitSnapshot::capture(handle, state);
         let mut successor =
             FigureState::new_with_prepared_scene(handle, state.take_figure_receiver(), candidate);
-        #[cfg(any(test, feature = "app-ui"))]
-        {
-            successor.figure_value = state.figure_value.take();
-        }
+        successor.figure_value = state.figure_value.take();
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
         {
             successor.observed_native_position = state.observed_native_position;

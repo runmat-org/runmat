@@ -1,20 +1,20 @@
 use crate::*;
 const FIGURE_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "fig",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "RunMat f64 graphics-handle encoding (not a MATLAB Figure object).",
+    description: "Live matlab.ui.Figure handle.",
 }];
 
 const FIGURE_INPUTS_NONE: [BuiltinParamDescriptor; 0] = [];
 
 const FIGURE_INPUTS_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "h",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "RunMat numeric figure identifier.",
+    description: "Figure handle or numeric figure number.",
 }];
 
 const FIGURE_INPUTS_PAIRS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -29,10 +29,10 @@ const FIGURE_INPUTS_PAIRS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor
 const FIGURE_INPUTS_HANDLE_PAIRS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
         name: "h",
-        ty: BuiltinParamType::NumericScalar,
+        ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "RunMat numeric figure identifier.",
+        description: "Figure handle or numeric figure number.",
     },
     BuiltinParamDescriptor {
         name: "properties",
@@ -174,7 +174,7 @@ pub const FIGURE_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 6] =
         overflow: BuiltinIntegerOverflowRule::Error,
         backend: BuiltinIntegerBackendRule::HostOnly,
         overload: BuiltinIntegerOverloadKind::ScalarOnly,
-        notes: "RunMat reads the authoritative host integer directly and requires the identifier to be positive and representable as u32. The returned f64 is RunMat's current opaque numeric graphics-handle encoding; MATLAB returns a Figure object, so this is a general graphics representation gap rather than numeric MATLAB equivalence.",
+        notes: "RunMat reads the authoritative host integer directly and requires the identifier to be positive and representable as u32. The number selects a Figure object.",
     },
     BuiltinIntegerCapabilityDescriptor {
         form: "fig = figure(..., 'Position', integer_position, ...)",

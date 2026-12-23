@@ -19,7 +19,9 @@ fn gcf_creates_once_preserves_selection_and_recreates_after_close() {
     assert!(state::current_figure_handle_if_exists().is_none());
     let first = gcf_builtin().unwrap();
     let handle = state::current_figure_handle_if_exists().unwrap();
-    assert_eq!(first, handle.as_u32() as f64);
+    assert!(
+        matches!(&first,runmat_value::Value::HandleObject(h) if h.class_name.is(runmat_types::standard::FIGURE))
+    );
     let (_, extra_axes) = state::create_axes_for_figure(Some(handle)).unwrap();
     assert!(extra_axes > 0);
     let axes = state::current_axes_state();
@@ -45,7 +47,7 @@ fn gcf_creates_once_preserves_selection_and_recreates_after_close() {
 
     let other = state::new_figure_handle();
     let before = events.lock().unwrap().len();
-    assert_eq!(gcf_builtin().unwrap(), other.as_u32() as f64);
+    assert_ne!(gcf_builtin().unwrap(), first);
     assert_eq!(events.lock().unwrap().len(), before);
     state::close_figure(Some(other)).unwrap();
     state::close_figure(Some(handle)).unwrap();

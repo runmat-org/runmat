@@ -3,7 +3,7 @@ pub(super) const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Behavior",
         paragraphs: &[
-            "`figure()` creates a new figure and returns RunMat's current host `f64` graphics-handle encoding.",
+            "`figure()` creates a new figure and returns a `matlab.ui.Figure` handle.",
             "`figure(n)` selects figure `n`. If that handle does not exist yet, RunMat creates it.",
             "In RunMat extension mode, `figure('next')` creates a new figure instead of selecting an existing one.",
             "In RunMat extension mode, a positive scalar from any of the eight integer classes is read exactly as a figure identifier and must fit in `u32`.",
@@ -31,7 +31,7 @@ pub(super) const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Placement and residency",
         paragraphs: &[
             "`figure` manages plotting state and handles. It does not execute numeric GPU kernels.",
-            "`figure` only updates plotting state and returns RunMat's host-side `f64` handle encoding. Resident numeric values are not admitted as figure targets and are not gathered.",
+            "`figure` only updates plotting state and returns the selected Figure object. Resident numeric values are not admitted as figure targets and are not gathered.",
             "`figure` performs no provider dispatch. GPU-resident arrays passed to later plotting calls may still remain on device when the renderer supports that path.",
         ],
     },

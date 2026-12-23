@@ -5,7 +5,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("figure"),
     summary: "Create or select RunMat plotting figures.",
-    description: "`figure` creates a new plotting figure or selects an existing one as current. RunMat currently encodes graphics handles as host `f64` identifiers instead of MATLAB Figure objects; this is a general graphics-representation gap, not numeric MATLAB equivalence. Double numeric selection is the compatibility form, while typed-integer targets, single-precision targets, the `'next'` selector, and typed-integer property values are independently gated RunMat-only extensions.",
+    description: "`figure` creates a new plotting figure or selects an existing one as current. It returns a `matlab.ui.Figure` object. Double numeric selection is the compatibility form, while typed-integer targets, single-precision targets, the `'next'` selector, and typed-integer property values are independently gated RunMat-only extensions.",
     slug: Some("figure"),
     keywords: &[
         "figure",
@@ -41,8 +41,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             answer: "No. It only manages the active figure selection. Plotting happens when you call builtins like `plot`, `scatter`, or `surf`.",
         },
         BuiltinDocumentationFaq {
-            question: "Why is the returned handle a double scalar?",
-            answer: "RunMat's current graphics registry uses a host `f64` identifier. MATLAB uses Figure objects, so this representation is tracked as a general graphics-model gap rather than claimed as numeric compatibility.",
+            question: "Can I reuse a figure handle after I close the window?",
+            answer: "Closing the figure invalidates its handle. Selecting the same figure number again creates a new object.",
         },
         BuiltinDocumentationFaq {
             question: "Can integer, single, logical, or GPU-resident values select a figure?",
