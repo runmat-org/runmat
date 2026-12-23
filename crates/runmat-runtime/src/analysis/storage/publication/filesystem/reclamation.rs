@@ -61,7 +61,8 @@ pub(in crate::analysis::storage) fn sweep(
     )?;
     // Committed descriptors/reservations/digests remain strict even when legacy
     // collection is deferred. They define supported authority, not optional discovery.
-    store.visit_publication_records(visit)?;
+    // Study records from another version have an unknown closure, so they defer deletion too.
+    unresolved_legacy |= !store.visit_publication_records(visit)?.is_empty();
     if unresolved_legacy || legacy_attachment.get() {
         return Ok(SweepOutcome::DeferredLegacyInventory);
     }

@@ -18,5 +18,21 @@ pub(in crate::analysis) fn stored_by_another_version(schema_version: &str) -> St
     )
 }
 
+/// The format of a stored record that names one this runtime does not read, or `None` for a
+/// current record and for bytes that name no format.
+pub(in crate::analysis::storage) fn other_version(bytes: &[u8]) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Format {
+        schema_version: String,
+    }
+    let Format { schema_version } = serde_json::from_slice(bytes).ok()?;
+    let current = [
+        super::ARTIFACT_SCHEMA_VERSION,
+        super::frequency::FREQUENCY_ARTIFACT_SCHEMA_VERSION,
+        super::frequency_sample::ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION,
+    ];
+    (!current.contains(&schema_version.as_str())).then_some(schema_version)
+}
+
 #[cfg(test)]
 pub(in crate::analysis) mod shape;
