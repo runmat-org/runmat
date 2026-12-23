@@ -24,7 +24,7 @@ pub(super) async fn delete_handles(
 }
 
 #[cfg(feature = "plot-core")]
-fn try_delete_line(
+fn try_delete_plot_child(
     context: Option<&crate::context::RuntimeContext>,
     value: &Value,
 ) -> BuiltinResult<bool> {
@@ -32,15 +32,13 @@ fn try_delete_line(
         properties::{map_figure_error, select_graphics_property},
         state::{delete_numeric_object_for_property, NumericDeleteTarget, PropertyMutationTarget},
     };
-    if !matches!(value,Value::HandleObject(h) if h.class_name.is(runmat_types::standard::GRAPHICS_LINE))
-    {
-        return Ok(false);
-    }
+    // The receiver owns the scene entry, including every primitive of a
+    // compound chart. Invalidating the handle alone leaves a stale child.
     let Some(selection) = select_graphics_property(value, "delete")? else {
         return Ok(false);
     };
     let runmat_value::GraphicsReceiverKind::PlotChild { id } = selection.receiver().kind() else {
-        return Err(invalid_graphics_handle());
+        return Ok(false);
     };
     let target = PropertyMutationTarget::selected(selection).with_runtime(context);
     delete_numeric_object_for_property(&target, NumericDeleteTarget::Child(id))
@@ -70,7 +68,7 @@ async fn process_handle_value(
                 let deleted = deleted
                     || crate::builtins::plotting::state::app_menu::try_delete(context, value)
                         .await?;
-                if deleted || try_delete_line(context, value)? {
+                if deleted || try_delete_plot_child(context, value)? {
                     let mut invalid = handle.clone();
                     invalid.valid = false;
                     *mutated_last = Some(Value::HandleObject(invalid));

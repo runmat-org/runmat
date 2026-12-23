@@ -28,6 +28,31 @@ fn delete_descriptor_signatures_cover_core_forms() {
     assert!(labels.contains(&"delete(___, ResolveSymbolicLinks=tf)"));
 }
 
+#[cfg(feature = "plot-core")]
+#[test]
+fn delete_box_chart_removes_the_receiver_and_every_group_from_the_axes() {
+    use crate::builtins::common::test_support::builtin_arguments;
+    use crate::builtins::plotting::{self, state::plot_child_handles_for_axes};
+    use crate::builtins::stats::summary::boxplot::boxchart_builtin_registered;
+
+    let _guard = plotting::tests::lock_plot_registry();
+    plotting::tests::ensure_plot_test_env();
+    plotting::reset_plot_state();
+    let matrix = Tensor::new(vec![1., 2., 3., 4., 5., 6.], vec![3, 2]).unwrap();
+    let chart = futures::executor::block_on(boxchart_builtin_registered(
+        None,
+        builtin_arguments(vec![Value::Tensor(matrix)]),
+    ))
+    .unwrap();
+    let figure = plotting::current_figure_handle();
+    let primitives = || plotting::clone_figure(figure).unwrap().plots().count();
+    assert_eq!(plot_child_handles_for_axes(figure, 0).len(), 1);
+    assert!(primitives() >= 2);
+    delete_builtin(vec![chart]).unwrap();
+    assert!(plot_child_handles_for_axes(figure, 0).is_empty());
+    assert_eq!(primitives(), 0);
+}
+
 #[test]
 fn resolve_symbolic_links_accepts_every_integer_class_only_at_zero_or_one() {
     let storages = [
