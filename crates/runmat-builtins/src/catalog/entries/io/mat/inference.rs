@@ -230,7 +230,10 @@ pub(super) fn save(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallIn
 
 pub(super) fn matfile(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() || request.arguments.len().is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-MATFILE-ARITY",
             "matfile requires a filename and zero or more complete Writable name-value pairs",

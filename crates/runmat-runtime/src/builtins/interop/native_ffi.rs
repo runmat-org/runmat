@@ -92,7 +92,7 @@ async fn clibgen_build_interface_builtin(
         "clibgen.buildInterface",
         requested_outputs,
     )?;
-    if arguments.len() < 3 || arguments.len().is_multiple_of(2) {
+    if !CLIBGEN_BUILD_INTERFACE_DESCRIPTOR.accepts_input_count(arguments.len()) {
         return Err(invalid_builtin_call(
             "clibgen.buildInterface requires a header and name-value pairs including Libraries",
         ));
@@ -135,7 +135,8 @@ async fn loadlibrary_builtin(
     if arguments.is_empty() {
         return Err(invalid_builtin_call("loadlibrary expects a library path"));
     }
-    if arguments.len() > 2 && !(arguments.len() - 2).is_multiple_of(2) {
+    let options = LOADLIBRARY_DESCRIPTOR.option_names(2, arguments.len());
+    if arguments.len() > 2 && options.is_none() {
         return Err(invalid_builtin_call(
             "loadlibrary options must be supplied as name-value pairs",
         ));
@@ -146,24 +147,23 @@ async fn loadlibrary_builtin(
     }
     let mut alias_index = None;
     let mut preparation_count = 0usize;
-    for (offset, pair) in arguments
-        .view()
-        .range(2.min(arguments.len())..)?
-        .chunks_exact(2)
-        .enumerate()
-    {
-        let name = text_argument(&pair[0], "loadlibrary option names", context.as_ref())?;
+    for index in options.into_iter().flatten() {
+        let name = text_argument(
+            &arguments[index],
+            "loadlibrary option names",
+            context.as_ref(),
+        )?;
         match NativeLoadOption::parse(&name) {
             Some(NativeLoadOption::Alias) => {
-                validate_text_argument(&pair[1], "loadlibrary alias")?;
-                alias_index = Some(2 + offset * 2 + 1);
+                validate_text_argument(&arguments[index + 1], "loadlibrary alias")?;
+                alias_index = Some(index + 1);
             }
             Some(NativeLoadOption::IncludePath) => {
-                validate_text_argument(&pair[1], "loadlibrary include path")?;
+                validate_text_argument(&arguments[index + 1], "loadlibrary include path")?;
                 preparation_count += 2;
             }
             Some(NativeLoadOption::AddHeader) => {
-                validate_text_argument(&pair[1], "loadlibrary additional header")?;
+                validate_text_argument(&arguments[index + 1], "loadlibrary additional header")?;
                 preparation_count += 2;
             }
             None => {

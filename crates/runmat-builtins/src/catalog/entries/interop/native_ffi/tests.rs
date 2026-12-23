@@ -157,6 +157,38 @@ fn load_options_use_one_typed_case_insensitive_vocabulary() {
         assert!(NativeLoadOption::parse(spelling).is_some());
     }
     assert_eq!(NativeLoadOption::parse("compilerflags"), None);
+    let prototype = ValueFact::scalar(ValueKindFact::Callable(CallableFact {
+        identity: None,
+        capabilities: CapabilitySet::default(),
+        parameters: Vec::new(),
+        parameters_complete: true,
+        outputs: Vec::new(),
+        outputs_complete: false,
+        variadic_inputs: false,
+        variadic_outputs: false,
+        captures: Vec::new(),
+        captures_complete: true,
+    }));
+    for (name, valid) in [
+        ("Alias", true),
+        ("IncludePath", false),
+        ("AddHeader", false),
+    ] {
+        let mut call = request(vec![text(), prototype.clone(), text(), text()], 1);
+        call.literals = LiteralContext::new(vec![
+            LiteralValue::String("fixture".into()),
+            LiteralValue::Unknown,
+            LiteralValue::String(name.into()),
+            LiteralValue::String("fixture_alias".into()),
+        ]);
+        let result = infer_catalog_call(&LOADLIBRARY_CATALOG_ENTRY, &call);
+        assert_eq!(
+            result.diagnostics.is_empty(),
+            valid,
+            "{name}: {:?}",
+            result.diagnostics
+        );
+    }
     let mut invalid = request(vec![text(), text(), text(), text()], 1);
     invalid.literals = LiteralContext::new(vec![
         LiteralValue::String("fixture".into()),

@@ -49,7 +49,7 @@ pub(super) struct PreparedWritableOptions(pub(super) Vec<PreparedWritablePair>);
 pub(super) fn prepare_writable_options(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<PreparedWritableOptions> {
-    if !rest.len().is_multiple_of(2) {
+    if !runmat_builtins::MATFILE_DESCRIPTOR.accepts_input_count(1 + rest.len()) {
         return Err(matfile_error_with(
             &MATFILE_ERROR_INVALID_OPTION,
             "matfile: name-value arguments must come in pairs",

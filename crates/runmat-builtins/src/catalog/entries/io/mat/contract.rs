@@ -162,7 +162,7 @@ const MATFILE_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
             ),
             param(
                 "repeatedNameValue",
-                BuiltinParamType::Any,
+                BuiltinParamType::NameValuePairs,
                 BuiltinParamArity::Variadic,
                 None,
                 "Further complete Writable name-value pairs; the last value wins.",

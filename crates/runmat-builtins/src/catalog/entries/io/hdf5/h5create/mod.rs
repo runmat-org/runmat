@@ -16,7 +16,7 @@ const INPUTS: [BuiltinParamDescriptor; 4] = [
     },
     BuiltinParamDescriptor {
         name: "options",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Dataset creation name-value pairs.",

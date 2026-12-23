@@ -14,13 +14,14 @@ const LIBRARY: BuiltinParamDescriptor = scalar_text(
 const HEADER: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "header",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Optional,
-    default: Some("library path with .h extension"),
-    description: "Optional scalar text, number, or logical header path.",
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Header path or prototype function. Omitting this input selects the single-argument form.",
 };
 const OPTION_NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "optionName",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Alias, IncludePath, or AddHeader followed by a scalar text-coercible value.",
@@ -40,11 +41,18 @@ const WARNINGS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Preparation warning string.",
 };
 pub const LOADLIBRARY_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "[notfound, warnings] = loadlibrary(library, [header], [name, value]...)",
-        inputs: &[LIBRARY, HEADER, OPTION_NAME],
-        outputs: &[NOTFOUND, WARNINGS],
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "[notfound, warnings] = loadlibrary(library)",
+            inputs: &[LIBRARY],
+            outputs: &[NOTFOUND, WARNINGS],
+        },
+        BuiltinSignatureDescriptor {
+            label: "[notfound, warnings] = loadlibrary(library, header, [name, value]...)",
+            inputs: &[LIBRARY, HEADER, OPTION_NAME],
+            outputs: &[NOTFOUND, WARNINGS],
+        },
+    ],
     output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: ERRORS,
@@ -96,19 +104,34 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     arity(request, 1, None, &mut diagnostics);
     text_at(request, 0, &mut diagnostics);
-    text_at(request, 1, &mut diagnostics);
-    if request.arguments.len() > 2 && !(request.arguments.len() - 2).is_multiple_of(2) {
+    let prototype = matches!(
+        request.arguments.get(1).map(|v| &v.kind),
+        Some(ValueKindFact::Callable(_))
+    );
+    if !prototype {
+        text_at(request, 1, &mut diagnostics);
+    }
+    let options = entry.descriptor.option_names(2, request.arguments.len());
+    if request.arguments.len() > 2 && options.is_none() {
         diagnostics.push(catalog::inference::argument_error(
             "RM-NATIVE-FFI-OPTIONS",
             "loadlibrary options must be name-value pairs",
             2,
         ));
     }
-    for index in (2..request.arguments.len()).step_by(2) {
+    for index in options.into_iter().flatten() {
         text_at(request, index, &mut diagnostics);
         text_at(request, index + 1, &mut diagnostics);
         if let Some(name) = request.literals.literal_string_at(index) {
-            if NativeLoadOption::parse(&name).is_none() {
+            if let Some(option) = NativeLoadOption::parse(&name) {
+                if prototype && option != NativeLoadOption::Alias {
+                    diagnostics.push(catalog::inference::argument_error(
+                        "RM-NATIVE-FFI-OPTION",
+                        "prototype functions do not accept header options",
+                        index,
+                    ));
+                }
+            } else {
                 diagnostics.push(catalog::inference::argument_error(
                     "RM-NATIVE-FFI-OPTION",
                     "loadlibrary supports Alias, IncludePath, and AddHeader",

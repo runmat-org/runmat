@@ -49,9 +49,9 @@ pub fn create_dataset(
     options: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<()> {
     let dims = dimensions(size, "size")?;
-    if options.len() % 2 != 0 {
-        return Err(invalid("expected name-value pairs"));
-    }
+    let names = runmat_builtins::H5CREATE_DESCRIPTOR
+        .option_names(3, 3 + options.len())
+        .ok_or_else(|| invalid("expected name-value pairs"))?;
     let mut datatype = "double".to_owned();
     let mut chunk = None;
     let mut deflate = None;
@@ -59,7 +59,7 @@ pub fn create_dataset(
     let mut checksum = false;
     let mut fill = NumericScalar::F64(0.0);
     let mut seen = std::collections::BTreeSet::new();
-    for i in (0..options.len()).step_by(2) {
+    for i in names.map(|index| index - 3) {
         let key = string_scalar(&options[i], CREATE, "option")?.to_ascii_lowercase();
         if !seen.insert(key.clone()) {
             return Err(invalid("duplicate option"));

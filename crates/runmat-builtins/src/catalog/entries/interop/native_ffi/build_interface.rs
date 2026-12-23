@@ -19,7 +19,7 @@ pub const CLIBGEN_BUILD_INTERFACE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescrip
             scalar_text("optionValue", "One scalar text-coercible option value."),
             BuiltinParamDescriptor {
                 name: "options",
-                ty: BuiltinParamType::Any,
+                ty: BuiltinParamType::NameValuePairs,
                 arity: BuiltinParamArity::Variadic,
                 default: None,
                 description: "Additional name-value pairs; include paths may repeat.",
@@ -88,7 +88,10 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     arity(request, 3, None, &mut diagnostics);
     text_at(request, 0, &mut diagnostics);
-    if request.arguments.len().is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(catalog::inference::argument_error(
             "RM-NATIVE-FFI-OPTIONS",
             "buildInterface requires a header and name-value pairs",

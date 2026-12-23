@@ -1224,6 +1224,10 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
     for (name, prefix) in [
         ("lasso", 2),
         ("lassoglm", 3),
+        ("loadlibrary", 2),
+        ("clibgen.buildInterface", 3),
+        ("matfile", 3),
+        ("h5create", 3),
         ("arrayDatastore", 1),
         ("datastore", 1),
         ("tabularTextDatastore", 1),
@@ -1240,6 +1244,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for tail in 0..=4 {
             let count = prefix + tail;
             let paired = tail % 2 == 0;
+            let requested = usize::from(name != "h5create");
             assert_eq!(
                 entry.descriptor.option_names(prefix, count).is_some(),
                 paired,
@@ -1255,7 +1260,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                 &CallRequest {
                     arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); count],
                     literals: LiteralContext::default(),
-                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(requested)),
                 },
             );
             assert_eq!(

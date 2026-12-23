@@ -23,7 +23,7 @@ pub(super) fn infer(
 ) -> CallInference {
     let count = request.arguments.len();
     let valid_arity = match form {
-        Hdf5Form::Create => count >= 3 && count % 2 == 1,
+        Hdf5Form::Create => entry.descriptor.accepts_input_count(count),
         Hdf5Form::Display => (1..=5).contains(&count),
         Hdf5Form::Info => matches!(count, 1 | 2),
         Hdf5Form::Read => matches!(count, 2 | 4 | 5),
@@ -122,7 +122,14 @@ pub(super) fn infer(
 
 fn text_positions(form: Hdf5Form, count: usize) -> Vec<usize> {
     match form {
-        Hdf5Form::Create => (0..count.min(2)).chain((3..count).step_by(2)).collect(),
+        Hdf5Form::Create => (0..count.min(2))
+            .chain(
+                crate::H5CREATE_DESCRIPTOR
+                    .option_names(3, count)
+                    .into_iter()
+                    .flatten(),
+            )
+            .collect(),
         Hdf5Form::Display => (0..count).collect(),
         Hdf5Form::Info => (0..count.min(2)).collect(),
         Hdf5Form::Read | Hdf5Form::Write => (0..count.min(2)).collect(),
