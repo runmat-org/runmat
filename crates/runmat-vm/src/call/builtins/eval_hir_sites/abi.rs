@@ -216,12 +216,16 @@ impl ClosureIssuanceAbi {
             original == candidate
                 || (assigned_slots.contains_key(&original.name.0)
                     && Some(original.owner) == self.parent.map(runmat_hir::BindingOwner::Function)
-                    && original.role == runmat_hir::BindingRole::Local
+                    // A parent read after nested eval is initially external.
+                    // Only a live, explicitly seeded input can resolve it.
+                    && (original.role == runmat_hir::BindingRole::Local
+                        || (original.role == runmat_hir::BindingRole::ExternalWorkspace
+                            && selected.incoming_parent_names.contains(&original.name.0)))
                     && original.storage == runmat_hir::BindingStorage::Lexical
                     && original.workspace_visibility == runmat_hir::WorkspaceVisibility::TopLevel
                     && candidate.owner == original.owner
                     && candidate.name == original.name
-                    && candidate.role == original.role
+                    && candidate.role == runmat_hir::BindingRole::Local
                     && candidate.storage == original.storage
                     && candidate.workspace_visibility == original.workspace_visibility
                     && candidate.declared_span == Span { start: 0, end: 0 })

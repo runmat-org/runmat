@@ -134,7 +134,8 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
         .is_err());
     // An earlier statement can publish ans and a global before eval
     // creates a new capture. Neither should turn into a lexical input.
-    let with_results = "global shared; shared=8; abs(12); eval('w=11;'); h=@()w+1;";
+    let with_results =
+        "global shared; shared=8; abs(12); eval('late=7;'); z=late; eval('w=11;'); h=@()w+1;";
     let (before, code) = lower(with_results, &HashMap::new());
     let closure = before
         .functions
@@ -152,9 +153,13 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
         ("shared".to_owned(), 0),
         ("ans".to_owned(), 1),
         ("w".to_owned(), 2),
+        ("late".to_owned(), 3),
     ]);
     previous.preserve_parent_declarations(&mut seeds);
-    assert_eq!(seeds, HashMap::from([("w".to_owned(), 2)]));
+    assert_eq!(
+        seeds,
+        HashMap::from([("w".to_owned(), 2), ("late".to_owned(), 3)])
+    );
     let (after, code) = lower(with_results, &seeds);
     let captures = previous
         .capture_plan(
