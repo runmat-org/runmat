@@ -65,7 +65,7 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 
 #### Changed
 
-* Math, CAD and simulation now have their own product names, descriptions and pages: [RunMat](https://runmat.com) for math and code, [CompileCAD](https://compilecad.com) for mechanical and electrical CAD, and [RunPhysics](https://runphysics.com) for simulation. The three share one runtime: the same matrix and GPU math layer, the same parallel and distributed execution, and the same sign-in, so a model, a script and a study work together in one project. The documentation is organized by product to match.
+* Math and design now have their own product names, descriptions and pages: [RunMat](https://runmat.com) for math and code, and [CompileCAD](https://compilecad.com) for mechanical and electrical CAD and simulation. Both share one runtime: the same matrix and GPU math layer, the same parallel and distributed execution, and the same sign-in, so a model, a script and a study work together in one project. The documentation is organized by product to match.
 * RunMat Model Language (RML) is now called Engineering Model Language (EML) in the documentation and the product. The files, the syntax and the diagnostic codes are unchanged. `.m` files stay MATLAB syntax and are not EML files.
 * Every published crate now has a README and crates.io metadata, and crates.io publication resumes with this release.
 
@@ -100,7 +100,7 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 
 ### Documentation
 
-* A new guide, [Run a study on a STEP file](https://runphysics.com/docs/simulation/guides/run-a-study-on-a-step-file), takes a STEP file from import to results: import it into a part (**Edit as part** in the STEP viewer, the agent's `design_import`, or an `import` feature), name the faces the study loads and supports, write the materials into your own `.module` with their source cited, then mesh, pick the physics, run and read the results. Its worked example builds the fluid volume for an internal flow study (**Preview:** steady flow studies on large assemblies land in a following 0.7.x release). Temperature-dependent property tables are planned.
+* A new guide, [Run a study on a STEP file](https://compilecad.com/docs/simulation/guides/run-a-study-on-a-step-file), takes a STEP file from import to results: import it into a part (**Edit as part** in the STEP viewer, the agent's `design_import`, or an `import` feature), name the faces the study loads and supports, write the materials into your own `.module` with their source cited, then mesh, pick the physics, run and read the results. Its worked example builds the fluid volume for an internal flow study (**Preview:** steady flow studies on large assemblies land in a following 0.7.x release). Temperature-dependent property tables are planned.
 * A face that a STEP file leaves unnamed is named in a RunMat part that imports the file; the geometry pages no longer send you to another CAD program to name it.
 * The language docs moved from `/docs/rml` to [`/docs/eml`](https://runmat.com/docs/eml), and "Using interop from RML" moved from `/docs/interop/from-rml` to `/docs/interop/from-eml`. The old addresses redirect to the new pages.
 
