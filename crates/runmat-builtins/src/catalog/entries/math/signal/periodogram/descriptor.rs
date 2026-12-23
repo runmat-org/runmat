@@ -25,7 +25,7 @@ const PERIODOGRAM_OUTPUT_PXX_F: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const PERIODOGRAM_INPUTS: [BuiltinParamDescriptor; 5] = [
+const PERIODOGRAM_INPUTS: [BuiltinParamDescriptor; 7] = [
     BuiltinParamDescriptor {
         name: "x",
         ty: BuiltinParamType::NumericArray,
@@ -61,16 +61,30 @@ const PERIODOGRAM_INPUTS: [BuiltinParamDescriptor; 5] = [
         default: None,
         description: "Frequency range selector (`onesided`, `twosided`, or `centered`) and spectrum type (`psd` or `power`).",
     },
+    BuiltinParamDescriptor {
+        name: "scale",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Additional range or scaling selector. The last selector for each setting takes precedence.",
+    },
+    BuiltinParamDescriptor {
+        name: "selector",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Additional range or scaling selector. The last selector for each setting takes precedence.",
+    },
 ];
 
 const PERIODOGRAM_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
-        label: "pxx = periodogram(x, window, nfft, fs, freqrange)",
+        label: "pxx = periodogram(x, window, nfft, fs, freqrange, scale, selector)",
         inputs: &PERIODOGRAM_INPUTS,
         outputs: &PERIODOGRAM_OUTPUT_PXX,
     },
     BuiltinSignatureDescriptor {
-        label: "[pxx, f] = periodogram(x, window, nfft, fs, freqrange)",
+        label: "[pxx, f] = periodogram(x, window, nfft, fs, freqrange, scale, selector)",
         inputs: &PERIODOGRAM_INPUTS,
         outputs: &PERIODOGRAM_OUTPUT_PXX_F,
     },

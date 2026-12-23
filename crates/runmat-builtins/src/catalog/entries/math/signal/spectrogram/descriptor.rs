@@ -245,6 +245,25 @@ impl SpectrogramFlags {
         explicit_grid: bool,
         complex_signal: bool,
     ) -> Result<(), &'static str> {
+        self.select_spectral(flag, explicit_grid, complex_signal, true)
+    }
+
+    pub fn select_periodogram(
+        &mut self,
+        flag: &str,
+        explicit_grid: bool,
+        complex_signal: bool,
+    ) -> Result<(), &'static str> {
+        self.select_spectral(flag, explicit_grid, complex_signal, false)
+    }
+
+    fn select_spectral(
+        &mut self,
+        flag: &str,
+        explicit_grid: bool,
+        complex_signal: bool,
+        spectrogram: bool,
+    ) -> Result<(), &'static str> {
         use SpectrogramRange::*;
         match flag.trim().to_ascii_lowercase().as_str() {
             "onesided" | "twosided" | "centered" if explicit_grid => {
@@ -258,6 +277,7 @@ impl SpectrogramFlags {
             "centered" => self.range = Some(Centered),
             "psd" => self.scale = SpectrogramScale::Psd,
             "power" => self.scale = SpectrogramScale::Power,
+            _ if !spectrogram => return Err("unknown periodogram option"),
             "reassigned" if !self.reassigned => self.reassigned = true,
             "yaxis" => self.y_axis = true,
             "xaxis" => self.y_axis = false,

@@ -58,18 +58,9 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     notes: "periodogram materialises PSD and frequency vectors and is not fused.",
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FrequencyRange {
-    Onesided,
-    Twosided,
-    Centered,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SpectrumScale {
-    Psd,
-    Power,
-}
+use runmat_builtins::{
+    SpectrogramFlags, SpectrogramRange as FrequencyRange, SpectrogramScale as SpectrumScale,
+};
 
 #[derive(Clone, Debug)]
 enum FrequencyGrid {
@@ -160,7 +151,7 @@ async fn evaluate_view(
     x: Value,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    if rest.len() > 6 {
+    if !runmat_builtins::PERIODOGRAM_DESCRIPTOR.accepts_input_count(1 + rest.len()) {
         return Err(periodogram_error(&PERIODOGRAM_ERROR_ARG_COUNT));
     }
     crate::builtins::common::validation::reject_typed_complex_integer(&x, BUILTIN_NAME)?;
@@ -631,43 +622,29 @@ async fn parse_options(
     } else {
         FrequencyRange::Onesided
     };
-    let mut range = default_range;
-    let mut scale = SpectrumScale::Psd;
+    let mut flags = SpectrogramFlags::default();
     while let Some(value) = rest.get(idx) {
         let Some(keyword) = keyword(value)? else {
             return Err(periodogram_error(&PERIODOGRAM_ERROR_INVALID_RANGE));
         };
         idx += 1;
-        match keyword.as_str() {
-            "onesided" | "twosided" | "centered"
-                if matches!(grid, FrequencyGrid::Explicit { .. }) =>
-            {
-                return Err(periodogram_error_with_detail(
-                    &PERIODOGRAM_ERROR_INVALID_RANGE,
-                    "range selectors cannot be combined with an explicit frequency vector",
-                ));
-            }
-            "onesided" if complex_input => {
-                return Err(periodogram_error_with_detail(
-                    &PERIODOGRAM_ERROR_INVALID_RANGE,
-                    "onesided spectra are only supported for real-valued signals",
-                ));
-            }
-            "onesided" => range = FrequencyRange::Onesided,
-            "twosided" => range = FrequencyRange::Twosided,
-            "centered" => range = FrequencyRange::Centered,
-            "psd" => scale = SpectrumScale::Psd,
-            "power" => scale = SpectrumScale::Power,
-            _ => return Err(periodogram_error(&PERIODOGRAM_ERROR_INVALID_RANGE)),
-        }
+        flags
+            .select_periodogram(
+                &keyword,
+                matches!(grid, FrequencyGrid::Explicit { .. }),
+                complex_input,
+            )
+            .map_err(|reason| {
+                periodogram_error_with_detail(&PERIODOGRAM_ERROR_INVALID_RANGE, reason)
+            })?;
     }
 
     Ok(PeriodogramOptions {
         window,
         grid,
         frequency_units,
-        range,
-        scale,
+        range: flags.range.unwrap_or(default_range),
+        scale: flags.scale,
     })
 }
 
@@ -1164,6 +1141,7 @@ mod tests {
                 Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).unwrap()),
                 Value::Num(32.0),
                 Value::Num(32.0),
+                Value::from("onesided"),
                 Value::from("power"),
             ],
             Some(2),

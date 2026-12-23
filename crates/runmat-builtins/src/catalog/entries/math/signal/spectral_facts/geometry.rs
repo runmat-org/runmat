@@ -181,11 +181,9 @@ pub(super) fn invalid_options(
             Spectrum::Spectrogram => flags
                 .select(&option, explicit_grid, complex_signal)
                 .is_err(),
-            Spectrum::Periodogram => {
-                (option == "onesided" && complex_signal)
-                    || (explicit_grid
-                        && matches!(option.as_str(), "onesided" | "twosided" | "centered"))
-            }
+            Spectrum::Periodogram => flags
+                .select_periodogram(&option, explicit_grid, complex_signal)
+                .is_err(),
         };
         if invalid {
             return Some(argument_error(

@@ -362,6 +362,11 @@ fn source_proven_invalid_shapes_and_options_have_no_named_success_fact() {
         class: NumericClass::Single,
         domain: NumericDomain::Complex,
     });
+    invalid.push((
+        request([8, 1], vec![LiteralValue::String("reassigned".into())]),
+        Spectrum::Periodogram,
+        "RM-CATALOG-SPECTRAL-OPTION",
+    ));
     invalid.push((complex, Spectrum::Periodogram, "RM-CATALOG-SPECTRAL-OPTION"));
     for (request, spectrum, code) in invalid {
         let entry = match spectrum {

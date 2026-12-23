@@ -18,19 +18,18 @@ pub(super) fn infer(
     entry: &BuiltinCatalogEntry,
     spectrum: Spectrum,
 ) -> CallInference {
-    let (named, max_args) = match spectrum {
-        Spectrum::Periodogram => (2, 7),
+    let named = match spectrum {
+        Spectrum::Periodogram => 2,
         Spectrum::Spectrogram => {
             let centers = request.literals.literal_args.iter().skip(1).any(|arg| {
                 crate::catalog::inference::literal_text(arg)
                     .is_some_and(|s| s.trim().eq_ignore_ascii_case("reassigned"))
             });
-            (
-                if centers { 6 } else { 4 },
-                super::spectrogram::SPECTROGRAM_DESCRIPTOR.signatures[0]
-                    .inputs
-                    .len(),
-            )
+            if centers {
+                6
+            } else {
+                4
+            }
         }
     };
     let mut diagnostics = Vec::new();
@@ -46,14 +45,16 @@ pub(super) fn infer(
     if let Some(diagnostic) = invalid_controls.as_ref() {
         diagnostics.push(diagnostic.clone());
     }
-    let invalid_arity = request.arguments.is_empty() || request.arguments.len() > max_args;
+    let invalid_arity = !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len());
     if invalid_arity {
         diagnostics.push(argument_error(
             "RM-CATALOG-SPECTRAL-ARITY",
             format!(
                 "{} expects a signal and at most {} controls",
                 entry.identity.name,
-                max_args - 1
+                entry.descriptor.signatures[0].inputs.len() - 1
             ),
             request.arguments.len().saturating_sub(1),
         ));
