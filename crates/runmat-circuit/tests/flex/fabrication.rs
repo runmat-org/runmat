@@ -26,6 +26,16 @@ impl Set {
                 std::fs::create_dir_all(f.parent().unwrap()).unwrap();
                 std::fs::write(f, t).unwrap();
             }
+            use runmat_circuit::fab::{drawing, preview::drawing_svg};
+            let sheet = drawing::SheetText::default();
+            let fold = drawing::fold_drawing(&board, &sheet).unwrap();
+            for (which, d) in [
+                ("fab", drawing::fabrication_drawing(&board, &sheet)),
+                ("fold", fold),
+            ] {
+                let f = std::path::PathBuf::from(&dir).join(format!("{}-{which}.svg", board.name));
+                std::fs::write(f, drawing_svg(&d)).unwrap();
+            }
         }
         let ipc = readback::ipc2581(&files[&format!("ipc2581/{}.xml", board.name)]);
         Set {

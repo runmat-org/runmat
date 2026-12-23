@@ -9,12 +9,22 @@
 //!   (symbol, diameter, count, plating, span).
 //! - [`fabrication_drawing`]: the drill map plus the overall size, the layer and stackup table
 //!   (order, layer, type, material, thickness, copper weight, total thickness, finish) and the
-//!   fabrication notes from the board's limits.
+//!   fabrication notes from the board's limits. A flex board's drawing also dimensions the flat
+//!   blank, cuts it in sections and has a stackup table for each construction ([`blank`],
+//!   [`section`]).
+//! - [`fold_drawing`]: the sheet that says how a flex board folds and where its parts end up.
+
+mod blank;
+mod fold;
+mod section;
+mod sheet;
+
+pub use fold::fold_drawing;
+pub use sheet::SheetText;
 
 use super::drill::{drill_table, holes, DrillRow};
 use crate::geom::{mm, to_mm, Coord, Point, Rect};
 use crate::layout::{copper_name, Board, StackKind};
-use std::fmt::Write as _;
 
 /// One mark of a drawing.
 #[derive(Clone, Debug, PartialEq)]
@@ -439,121 +449,111 @@ fn arrowhead(d: &mut Drawing, tip: Point, dx: Coord, dy: Coord) {
 }
 
 /// The fabrication drawing: the drill map, the overall size, the layer and stackup table and
-/// the fabrication notes. The title names the board's `revision` when it has one.
-pub fn fabrication_drawing(board: &Board, revision: Option<&str>) -> Drawing {
-    let rev = revision.map(str::trim).filter(|r| !r.is_empty());
+/// the fabrication notes. The title names the board's revision when it has one.
+pub fn fabrication_drawing(board: &Board, sheet: &SheetText) -> Drawing {
     let mut d = Drawing {
-        title: match rev {
-            Some(r) => format!("{} fabrication drawing, revision {r}", board.name),
-            None => format!("{} fabrication drawing", board.name),
-        },
+        title: sheet.title(&board.name, "fabrication drawing"),
         marks: Vec::new(),
     };
     let rows = drill_table(board);
     outline(&mut d, board);
     symbols(&mut d, board, &rows);
     let bb = board.outline.bbox();
-    // Overall size: a dimension line under the board and one to its left.
-    let y = bb.min.y - mm(5.0);
-    d.line(vec![Point::new(bb.min.x, y), Point::new(bb.max.x, y)], THIN);
-    arrowhead(&mut d, Point::new(bb.min.x, y), -1, 0);
-    arrowhead(&mut d, Point::new(bb.max.x, y), 1, 0);
-    for x in [bb.min.x, bb.max.x] {
-        d.line(
-            vec![
-                Point::new(x, bb.min.y - mm(1.0)),
-                Point::new(x, y - mm(1.0)),
-            ],
-            THIN,
-        );
-    }
-    let wtxt = format!("{:.2}", to_mm(bb.width()));
-    d.text(
-        Point::new(bb.center().x - text_width(&wtxt, TEXT) / 2, y - mm(2.8)),
-        TEXT,
-        wtxt,
+    let flex = super::flex::flex_model(board);
+    let crossed = flex.as_ref().map(|f| blank::callouts(board, f));
+    let crossed: Vec<Coord> = crossed.into_iter().flatten().map(|(p, _)| p.x).collect();
+    sheet::size_dimensions(
+        &mut d,
+        bb,
+        &format!("{:.2}", to_mm(bb.width())),
+        &format!("{:.2}", to_mm(bb.height())),
+        &crossed,
     );
-    let x = bb.min.x - mm(5.0);
-    d.line(vec![Point::new(x, bb.min.y), Point::new(x, bb.max.y)], THIN);
-    arrowhead(&mut d, Point::new(x, bb.min.y), 0, -1);
-    arrowhead(&mut d, Point::new(x, bb.max.y), 0, 1);
-    for yy in [bb.min.y, bb.max.y] {
-        d.line(
-            vec![
-                Point::new(bb.min.x - mm(1.0), yy),
-                Point::new(x - mm(1.0), yy),
-            ],
-            THIN,
-        );
+    let mut left = margin_x(board);
+    if let Some(flex) = &flex {
+        blank::plan(&mut d, board, flex);
+        section::sections(&mut d, board, flex);
+        left = d.extent().max.x + mm(10.0);
     }
-    let htxt = format!("{:.2}", to_mm(bb.height()));
-    d.text(
-        Point::new(
-            x - text_width(&htxt, TEXT) - mm(1.5),
-            bb.center().y - TEXT / 2,
-        ),
-        TEXT,
-        htxt,
-    );
-
-    let left = margin_x(board);
     let mut top = bb.max.y;
     d.text(
         Point::new(left, top + mm(6.0)),
         mm(2.0),
-        match rev {
-            Some(r) => format!(
-                "{} FABRICATION DRAWING  REV {}",
-                board.name.to_uppercase(),
-                r.to_uppercase()
-            ),
-            None => format!("{} FABRICATION DRAWING", board.name.to_uppercase()),
-        },
+        sheet.heading(&board.name, "FABRICATION DRAWING"),
     );
     top = drill_rows(&mut d, board, &rows, Point::new(left, top)) - mm(6.0);
-    let stack = stackup_rows(board);
-    let total: Coord = board.stackup.layers.iter().map(|l| l.thickness).sum();
-    top = table(
+    let Some(flex) = &flex else {
+        rigid_tables(&mut d, board, sheet, Point::new(left, top));
+        return d;
+    };
+    top = blank::stackup_tables(&mut d, flex, Point::new(left, top));
+    let general = limit_notes(board);
+    blank::flex_notes(
         &mut d,
-        Point::new(left, top),
+        board,
+        flex,
+        general,
+        sheet,
+        Point::new(left, top + mm(1.0)),
+    );
+    let next = d.extent().max.x + mm(10.0);
+    let gap = mm(6.0);
+    let mut y = blank::feature_table(&mut d, board, flex, Point::new(next, bb.max.y)) - gap;
+    y = blank::region_table(&mut d, flex, Point::new(next, y)) - gap;
+    if !board.flex.stiffeners.is_empty() {
+        y = blank::stiffener_table(&mut d, board, flex, Point::new(next, y)) - gap;
+    }
+    if !board.flex.bends.is_empty() {
+        blank::bend_table(&mut d, board, flex, Point::new(next, y));
+    }
+    d
+}
+
+/// The stackup table and notes of a board with one rigid stackup.
+fn rigid_tables(d: &mut Drawing, board: &Board, sheet: &SheetText, at: Point) {
+    let top = table(
+        d,
+        at,
         "LAYERS AND STACKUP (top to bottom)",
         &["#", "Layer", "Type", "Material", "Thickness mm", "Copper"],
-        &stack,
+        &stackup_rows(board),
         0,
     );
-    let mut notes = vec![format!(
+    let total: Coord = board.stackup.layers.iter().map(|l| l.thickness).sum();
+    let mut lines = vec![format!(
         "Finished thickness {:.3} mm over {} copper layers",
         to_mm(total),
         board.copper_count()
     )];
     if !board.stackup.finish.is_empty() {
-        notes.push(format!("Surface finish {}", board.stackup.finish));
+        lines.push(format!("Surface finish {}", board.stackup.finish));
     }
+    lines.extend(limit_notes(board));
+    lines.extend(sheet.notes.iter().cloned());
+    sheet::notes(d, Point::new(at.x, top - mm(4.0)), "NOTES", &lines);
+}
+
+/// The notes from the board's limits and its back-drills.
+fn limit_notes(board: &Board) -> Vec<String> {
     let l = &board.limits;
-    notes.push(format!(
-        "Minimum track {:.3} mm, minimum clearance {:.3} mm",
-        to_mm(l.min_track),
-        to_mm(l.min_clearance)
-    ));
-    notes.push(format!(
-        "Minimum drill {:.3} mm, minimum annular ring {:.3} mm, hole to hole {:.3} mm",
-        to_mm(l.min_drill),
-        to_mm(l.min_annular),
-        to_mm(l.min_hole_to_hole)
-    ));
-    notes.push(format!(
-        "Copper to board edge at least {:.3} mm",
-        to_mm(l.min_copper_to_edge)
-    ));
+    let mut notes = vec![
+        format!(
+            "Minimum track {:.3} mm, minimum clearance {:.3} mm",
+            to_mm(l.min_track),
+            to_mm(l.min_clearance)
+        ),
+        format!(
+            "Minimum drill {:.3} mm, minimum annular ring {:.3} mm, hole to hole {:.3} mm",
+            to_mm(l.min_drill),
+            to_mm(l.min_annular),
+            to_mm(l.min_hole_to_hole)
+        ),
+        format!(
+            "Copper to board edge at least {:.3} mm",
+            to_mm(l.min_copper_to_edge)
+        ),
+    ];
     notes.extend(backdrill_notes(board));
     notes.push("Dimensions in millimeters; drill diameters are finished hole sizes".into());
-    let mut y = top - mm(4.0);
-    d.text(Point::new(left, y), TEXT, "NOTES");
-    for (i, n) in notes.iter().enumerate() {
-        y -= ROW;
-        let mut s = String::new();
-        let _ = write!(s, "{}. {n}", i + 1);
-        d.text(Point::new(left, y), TEXT, s);
-    }
-    d
+    notes
 }

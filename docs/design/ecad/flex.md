@@ -272,6 +272,29 @@ A Gerber set describes one stackup, so the set also has `<board>-regions.json`. 
 
 IPC-2581 and ODB++ carry the regions themselves. IPC-2581 has a stackup and a zone for each construction, and a bend area for each bend. ODB++ has a zone for each region, and coverlay, stiffener, adhesive, bend, flex and rigid layers of the matching types. Its coverlay layer draws the windows, as the format asks. Neither has a field for foil grain and temper, the pressing order or a stiffener's finished thickness, so the ODB++ job also holds the region list in its `user` folder. The export's notes name what each format leaves out.
 
+### Fabrication and fold drawings
+
+The `drawing` output of a flex board makes two sheets, as Gerber and PDF, and each names the other.
+
+`<board>-fab-drawing` describes the flat blank:
+
+- **Plan.** Every transition, bend line and stiffener edge has its distance from the datum, the lower left corner of the board's extent. A table repeats those positions, adds the coverlay and its windows, and names the Gerber file that holds each outline.
+- **Stackups.** Each construction has a table titled with the regions that use it. Copper rows give the weight, foil, grain and plating. A dash means the layout states no value.
+- **Finished thickness.** For each region: the nominal thickness, the least and most that the stated layer tolerances allow, and the thickness where the coverlay is open.
+- **Stiffeners and connector gauge.** The plate, the adhesive and how it bonds, the thickness built up under the connector's contacts, and the thickness the connector needs.
+- **Sections.** Each section is cut through the bends, with more cuts for any region or stiffener the first ones miss. Heights are stretched so thin films show, and the scale is written above the section.
+
+`<board>-fold-drawing` describes the folding:
+
+- **Operations.** For each fold, in order: the bend's axis, the face it folds toward, the angle, the inside radius, the depth of the neutral surface and the developed length.
+- **Duty.** How often each bend moves in service, over what range and at what temperature, and any radius the fabricator agreed to.
+- **Views.** The board after each step, then installed. Installed is the first `service` fold state, or every bend at its full angle when the layout has no service state.
+- **Installed positions.** X, Y and Z of each part and stiffener, with the direction its face points. A board with more than 12 parts lists the fixed part and the largest part on each piece between bends. The views and positions come from the same pose as the 3D view and STEP.
+
+The developed length of a bend is its angle in radians times the sum of the inside radius and the neutral depth. A 90° bend with a 1.2 mm inside radius in a 0.116 mm tail has its neutral surface 0.058 mm deep, so it takes 1.976 mm of the flat blank.
+
+A layout has no field for the performance class, coupon design or acceptance tests. Write them as `notes` in the [fabrication settings](/docs/ecad/fabrication#settings-saved-with-the-board), and both sheets print them. Each sheet also lists the assumptions RunMat makes where no note says otherwise, such as one microsection coupon for each stackup on a panel. Agree those with the fabricator.
+
 ## Checks
 
 | Code | Finds |

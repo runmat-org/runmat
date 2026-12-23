@@ -360,6 +360,7 @@ fn the_layout_keeps_its_fabrication_settings() {
     settings.include_through_hole = true;
     settings.revision = Some("B".into());
     settings.part_number = Some("FC-210".into());
+    settings.notes = vec!["Class 3, with \"A\" coupons".into(), "Bake first".into()];
     settings.gerber = runmat_circuit::fab::GerberFormat {
         units: runmat_circuit::fab::LengthUnit::Inch,
         decimals: 5,
@@ -495,10 +496,14 @@ fn the_default_folder_names_the_revision() {
 
 #[test]
 fn the_fab_drawing_names_the_revision_and_its_dimensions_have_arrowheads() {
-    use runmat_circuit::fab::drawing::{fabrication_drawing, Mark};
+    use runmat_circuit::fab::drawing::{fabrication_drawing, Mark, SheetText};
     let board = flight_controller().filled;
     let texts = |rev: Option<&str>| -> Vec<String> {
-        fabrication_drawing(&board, rev)
+        let sheet = SheetText {
+            revision: rev,
+            notes: &[],
+        };
+        fabrication_drawing(&board, &sheet)
             .marks
             .iter()
             .filter_map(|m| match m {
@@ -516,7 +521,7 @@ fn the_fab_drawing_names_the_revision_and_its_dimensions_have_arrowheads() {
     // Each end of the two overall-size dimension lines: a V of two strokes whose tip is the
     // line's end on the board's extent.
     let bb = board.outline.bbox();
-    let tips: Vec<_> = fabrication_drawing(&board, None)
+    let tips: Vec<_> = fabrication_drawing(&board, &SheetText::default())
         .marks
         .iter()
         .filter_map(|m| match m {

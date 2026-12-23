@@ -93,7 +93,8 @@ pub struct FabricationOptions {
     pub drill: Option<bool>,
     /// The drill map (Gerber and PDF).
     pub drill_map: Option<bool>,
-    /// The fabrication drawing with the layer and stackup table (Gerber and PDF).
+    /// The fabrication drawing with the layer and stackup tables, and the fold drawing of a
+    /// board with bends (Gerber and PDF).
     pub drawing: Option<bool>,
     /// Pick-and-place (centroid) CSV per variant.
     pub pick_place: Option<bool>,
@@ -120,6 +121,9 @@ pub struct FabricationOptions {
     /// The board revision: named in the Gerber and job files and the default folder
     /// (`fab/<board>-<revision>`); an empty text clears it.
     pub revision: Option<String>,
+    /// Notes for the fabricator, printed on the fabrication and fold drawings; an empty list
+    /// clears them.
+    pub notes: Option<Vec<String>>,
     /// The Gerber files' unit: `mm` or `inch`.
     pub gerber_units: Option<String>,
     /// The Gerber coordinates' decimals: 5 or 6.
@@ -133,7 +137,8 @@ pub struct FabricationOptions {
     /// Parts with the same part number, value and package share a BOM line (else a line per designator).
     pub bom_group_by_value: Option<bool>,
     /// Also answer this layer of the table (`F.Mask`, `B.Paste`) drawn as SVG, as its Gerber
-    /// makes it, for a preview; `Fabrication drawing` draws the fabrication drawing.
+    /// makes it, for a preview; `Fabrication drawing` draws the fabrication drawing
+    /// and `Fold drawing` the fold drawing of a board with bends.
     pub preview_layer: Option<String>,
     /// Report the pre-flight checks (DRC, ERC, unrouted connections, pending schematic changes).
     #[serde(default)]
@@ -226,6 +231,10 @@ impl FabricationOptions {
         }
         if let Some(r) = &self.revision {
             s.revision = Some(r.trim().to_string()).filter(|r| !r.is_empty());
+        }
+        if let Some(n) = &self.notes {
+            let given = n.iter().map(|n| n.trim().to_owned());
+            s.notes = given.filter(|n| !n.is_empty()).collect();
         }
         let unit = |u: &str| {
             runmat_circuit::fab::LengthUnit::from_word(u).ok_or_else(|| {

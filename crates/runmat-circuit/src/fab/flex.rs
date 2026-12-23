@@ -285,12 +285,6 @@ pub fn left_out(board: &Board, req: &super::set::FabRequest) -> Vec<String> {
             "The Gerber job file holds the board's own stackup alone. {list} gives every region's layers, files and drill spans."
         ));
     }
-    if req.drawing {
-        out.push(
-            "The fabrication drawing's stackup table lists the board's own stackup, without the regions'."
-                .into(),
-        );
-    }
     let trees = [(req.odb, "ODB++"), (req.ipc2581, "IPC-2581")];
     let named: Vec<&str> = trees.iter().filter(|t| t.0).map(|t| t.1).collect();
     if !named.is_empty() {

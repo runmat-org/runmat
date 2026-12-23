@@ -13,7 +13,7 @@ A board's fabrication set is written in one step from its `.circuit.layout`: cop
 | Gerber | `gerber` | Gerber X2, one file per layer, and the `.gbrjob` job file with the stackup; for a flex board, also `<board>-regions.json` with each region's layers |
 | Drill | `drill` | Excellon drill files, plated per drill span and non-plated |
 | Drill map | `drill_map` | the drill symbols and table, as Gerber and PDF |
-| Fabrication drawing | `drawing` | drill table, board size, the layer and stackup table and notes, as Gerber and PDF |
+| Fabrication drawing | `drawing` | drill table, board size, the layer and stackup table and notes, as Gerber and PDF. A flex board's drawing has a stackup table for each construction, and a board with bends also gets a [fold drawing](/docs/ecad/flex#fabrication-and-fold-drawings) |
 | Test netlist | `ipc356` | IPC-D-356A, for bare-board electrical test |
 | Pick and place | `pick_place` | the centroid file of each variant |
 | BOM | `bom` | the bill of materials of each variant |
@@ -38,7 +38,7 @@ The layer table lists the board top to bottom: paste, legend, mask, the stackup'
 
 A [flex board](/docs/ecad/flex#fabrication-outputs) adds rows for its coverlay, stiffeners, adhesives, regions and bends. They are on by default. A saved `layers` list writes only the rows it names, so add them to it.
 
-`design.export` with `previewLayer` draws one layer as its Gerber makes it (flashes, strokes and regions, the mask as its openings) and writes nothing; the panel shows it when a layer row is selected.
+`design.export` with `previewLayer` draws one layer as its Gerber makes it (flashes, strokes and regions, the mask as its openings) and writes nothing. `Fabrication drawing` and `Fold drawing` draw those sheets; the panel shows it when a layer row is selected.
 
 ## Settings saved with the board
 
@@ -59,7 +59,8 @@ fabrication = { preset = custom, outputs = [gerber, drill, drill_map, drawing, i
 | `gerber = { units, decimals }` | `mm` with 5 or 6 decimals (4.5 or 4.6 coordinates), or `inch` with 5 or 6 (2.5 or 2.6), for the layers, the drill map and the drawings |
 | `pick_place = { sides, units }` | `both` sides in one file, `separate` files, or `top` or `bottom` only; `mm` or `inch` |
 | `bom = { columns, group_by_value }` | the columns (`designators`, `quantity`, `value`, `package`, `mpn`, `manufacturer`), and one line per value or, with `group_by_value = false`, one line per designator |
-| `revision` | the board revision, written into the Gerber and job files' project attribute and the fabrication drawing |
+| `revision` | the board revision, written into the Gerber and job files' project attribute and the drawings |
+| `notes` | notes for the fabricator, such as the performance class or the coupons, printed on the fabrication and fold drawings: `notes = ["Performance class 3"]` |
 
 ## Pre-flight
 
