@@ -3,7 +3,7 @@
   "cohort": "cad-airliner-drawing-memory",
   "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
   "measured": {
-    "source_revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
+    "source_revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -28,7 +28,7 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "5812dce70002d2712091cb33c642e5366c3b4a479f1888378418d36bd495195f",
+    "log_sha256": "e197ae77e67ee2d6efb8890f5f3af8237b2373ae8c22d07028f1dd7134ffcd9f",
     "log_location": "cad-airliner-drawing-memory.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 1,
     "failed": 0,
@@ -40,43 +40,43 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "dd2a74fdb05171bdde470f427c68465b8cf72ec1a8006f41a75503a7a862b268",
-      "files": 29088,
+      "sha256": "9e3871cedf405aa5fdfbe287d0d12e09f2f797145de53f54886c42885bc8b07f",
+      "files": 29089,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "25c5b631ee627ffd64e9f9d849e4f1eaa0daac6b778e7cc87155345041494aa4",
+        "sha256": "e0b5d219087d481314dd4547bd285365490bc4be5ba879f22cea09b25bf849cc",
         "location": "release/deps/cad_airliner_drawing-6a969e1a4f34b404"
       }
     ],
-    "test_seconds": 171.66,
+    "test_seconds": 167.71,
     "source_verification": {
       "status": "verified",
-      "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
-      "files": 30474,
+      "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
+      "files": 30475,
       "before_and_after": true,
       "checks": [
         {
-          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
+          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
           "host": "the measuring host",
-          "tracked_files": 30474,
+          "tracked_files": 30475,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T07:32:54Z",
-          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
+          "checked_at": "2026-12-23T13:02:18Z",
+          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
         },
         {
-          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
+          "revision": "c925a33e077f518c4b70e3d385e5ff0395791990",
           "host": "the measuring host",
-          "tracked_files": 30474,
+          "tracked_files": 30475,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-23T07:59:44Z",
-          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
+          "checked_at": "2026-12-23T18:44:01Z",
+          "method": "git ls-tree blob ids and modes of the revision vs git hash-object and the executable bit of each file in the receipt source tree (tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.8 qualification run on the frozen candidate dc042c42bf (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
+  "scope": "Fresh 0.7.8 qualification run on the frozen candidate c925a33e07 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }
