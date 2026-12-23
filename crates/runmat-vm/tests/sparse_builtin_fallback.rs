@@ -28,3 +28,78 @@ g = full(sum(sum(S .^ 2)));"#;
         .collect();
     assert_eq!(got, vec![5.5, 1.0, 6.5, 3.0, 5.5, 1.0, 16.0 + 25.0 + 42.25]);
 }
+
+fn run(source: &str) -> Result<Vec<Value>, runmat_runtime::RuntimeError> {
+    interpret(&compile_source(source).expect("source compiles")).map(|vars| vars.to_vec())
+}
+
+fn assert_all_true(source: &str) {
+    let bytecode = compile_source(source).expect("source compiles");
+    let vars = interpret(&bytecode).expect("source executes");
+    let slot = bytecode
+        .var_names
+        .iter()
+        .find_map(|(&slot, name)| (name == "ok").then_some(slot))
+        .expect("ok slot");
+    let Some(Value::LogicalArray(ok)) = vars.get(slot) else {
+        panic!("ok must be a logical row, got {:?}", vars.get(slot))
+    };
+    assert!(ok.data.iter().all(|&flag| flag != 0), "{:?}", ok.data);
+}
+
+#[test]
+fn flips_and_rotations_of_sparse_matrices_stay_sparse() {
+    assert_all_true(
+        "A = [1 0; 2 3]; S = sparse(A);
+ok = [issparse(flip(S)), issparse(flipud(S)), issparse(fliplr(S)), issparse(rot90(S)), ...
+isequal(full(flip(S)), flip(A)), isequal(full(flipud(S)), flipud(A)), ...
+isequal(full(fliplr(S)), fliplr(A)), isequal(full(rot90(S)), rot90(A))];",
+    );
+}
+
+#[test]
+fn expanding_builtins_do_not_densify_past_the_element_limit() {
+    for call in [
+        "diag(sparse(1,1,1,10000,1))",
+        "diag(sparse(1,1,1,2,1), 10000)",
+        "repmat(sparse(1,1,1,1000,1), 1, 100000)",
+        "repmat(sparse(1,1,1,100,1), 1000)",
+        "sparse(1,1,1,10000,1) + sparse(1,1,1,1,10000)",
+    ] {
+        assert!(run(&format!("x = {call};")).is_err(), "{call}");
+    }
+    assert_all_true(
+        "S = sparse([1;0;2]); ok = [issparse(diag(S)), isequal(full(diag(S)), diag([1;0;2])), ...
+isequal(full(repmat(S, 1, 2)), [1 1; 0 0; 2 2]), isequal(full(kron(S, S)), kron([1;0;2], [1;0;2]))];",
+    );
+}
+
+#[test]
+fn sparse_transforms_to_more_than_two_dimensions_are_errors() {
+    for call in [
+        "reshape(sparse(eye(2)), 1, 2, 2)",
+        "repmat(sparse(eye(2)), 1, 1, 2)",
+    ] {
+        assert!(run(&format!("x = {call};")).is_err(), "{call}");
+    }
+    assert_all_true(
+        "ok = [issparse(reshape(sparse(eye(2)), 1, 4)), size(repmat(eye(2), 1, 1, 2), 3) == 2];",
+    );
+}
+
+#[test]
+fn forwarding_builtins_keep_the_compatibility_error_of_the_callee() {
+    let _guard = runmat_runtime::compatibility::push_runmat_extensions_enabled(false);
+    for call in [
+        "builtin('int8', sparse([1 0]))",
+        "feval('int8', sparse([1 0]))",
+    ] {
+        let error = run(&format!("x = {call};")).expect_err(call);
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:compatibility:SparseIntegerExtension"),
+            "{call}"
+        );
+    }
+    assert_all_true("ok = [issparse(builtin('floor', sparse([1.5 0]))), true];");
+}

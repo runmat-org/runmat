@@ -168,7 +168,7 @@ pub(super) fn execute_retained<'a>(
                 })
                     as std::pin::Pin<Box<dyn std::future::Future<Output = _> + 'a>>)
             }
-            Err(_) if should_retry_with_sparse_densify(implementation, execution.iter()) => {
+            Err(error) if should_retry_with_sparse_densify(implementation, &error, &execution) => {
                 if let Some(observation) = observation {
                     observation.invalidate_retry();
                 }
@@ -197,6 +197,9 @@ const SPARSE_RESULT_BUILTINS: &[&str] = &[
     "cumsum",
     "diag",
     "fix",
+    "flip",
+    "fliplr",
+    "flipud",
     "floor",
     "imag",
     "isfinite",
@@ -218,6 +221,7 @@ const SPARSE_RESULT_BUILTINS: &[&str] = &[
     "rem",
     "repmat",
     "reshape",
+    "rot90",
     "round",
     "sign",
     "sqrt",
@@ -231,27 +235,51 @@ const SPARSE_RESULT_BUILTINS: &[&str] = &[
     "xor",
 ];
 
-/// Largest sparse operand, in elements, that the fallback converts to full storage.
+/// Largest full operand or result, in elements, that the fallback creates.
 const SPARSE_DENSIFY_MAX_ELEMENTS: usize = 1 << 26;
 
-/// Builtins that must see sparse operands as they are, or that reject sparse input in MATLAB too.
+/// Builtins that must see sparse operands as they are, that reject sparse input in MATLAB too, or that
+/// forward to a callee with its own fallback.
 const SPARSE_NATIVE_BUILTINS: &[&str] = &[
-    "sparse", "issparse", "full", "nnz", "class", "isa", "cast", "single", "int8", "int16",
-    "int32", "int64", "uint8", "uint16", "uint32", "uint64",
+    "sparse",
+    "issparse",
+    "full",
+    "nnz",
+    "class",
+    "isa",
+    "cast",
+    "single",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "builtin",
+    "feval",
+    "mustBeNonsparse",
 ];
 
-fn should_retry_with_sparse_densify<'a>(
+fn should_retry_with_sparse_densify(
     implementation: SelectedImplementation,
-    args: impl Iterator<Item = &'a Value>,
+    error: &RuntimeError,
+    args: &BuiltinArguments,
 ) -> bool {
     let SelectedImplementation::Canonical(binding) = implementation else {
         return false;
     };
-    if SPARSE_NATIVE_BUILTINS.contains(&binding.identity.builtin.name) {
+    let name = binding.identity.builtin.name;
+    if SPARSE_NATIVE_BUILTINS.contains(&name)
+        || error
+            .identifier()
+            .is_some_and(|identifier| identifier.starts_with("RunMat:compatibility:"))
+    {
         return false;
     }
     let mut any_sparse = false;
-    for value in args {
+    for value in args.iter() {
         if let Value::SparseTensor(sparse) = value {
             any_sparse = true;
             if sparse.rows.saturating_mul(sparse.cols) > SPARSE_DENSIFY_MAX_ELEMENTS {
@@ -259,7 +287,92 @@ fn should_retry_with_sparse_densify<'a>(
             }
         }
     }
-    any_sparse
+    any_sparse && full_result_elements(name, args) <= SPARSE_DENSIFY_MAX_ELEMENTS
+}
+
+fn numeric_shape(value: &Value) -> Vec<usize> {
+    match value {
+        Value::SparseTensor(sparse) => vec![sparse.rows, sparse.cols],
+        Value::Tensor(tensor) => tensor.shape().to_vec(),
+        Value::ComplexTensor(tensor) => tensor.shape().to_vec(),
+        Value::LogicalArray(array) => array.shape.to_vec(),
+        _ => vec![1, 1],
+    }
+}
+
+fn element_count(shape: &[usize]) -> usize {
+    shape
+        .iter()
+        .fold(1usize, |count, extent| count.saturating_mul(*extent))
+}
+
+/// Magnitudes of a short numeric control argument such as an offset or replication factors.
+fn control_magnitudes(value: &Value) -> Vec<usize> {
+    let values = match value {
+        Value::Num(value) => vec![*value],
+        Value::Int(value) => vec![value.to_f64()],
+        Value::Tensor(tensor) => tensor.materialize_f64(),
+        Value::SparseTensor(sparse) => sparse
+            .to_dense()
+            .map(|tensor| tensor.materialize_f64())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    values
+        .into_iter()
+        .map(|value| value.abs() as usize)
+        .collect()
+}
+
+/// Elements of the full result for builtins that can expand their operands; zero when no expansion is known.
+fn full_result_elements(name: &str, args: &BuiltinArguments) -> usize {
+    let shapes = args.iter().map(numeric_shape).collect::<Vec<_>>();
+    let counts = shapes.iter().map(|shape| element_count(shape));
+    let square = |extent: usize| extent.saturating_mul(extent);
+    match name {
+        "diag" if shapes[0].contains(&1) => {
+            let offset = args
+                .iter()
+                .nth(1)
+                .and_then(|value| control_magnitudes(value).first().copied())
+                .unwrap_or(0);
+            square(element_count(&shapes[0]).saturating_add(offset))
+        }
+        "vander" | "compan" => square(element_count(&shapes[0])),
+        "kron" | "toeplitz" | "hankel" | "meshgrid" | "ndgrid" => {
+            if shapes.len() == 1 {
+                square(element_count(&shapes[0]))
+            } else {
+                counts.fold(1, usize::saturating_mul)
+            }
+        }
+        "repmat" => {
+            let factors = args
+                .iter()
+                .skip(1)
+                .flat_map(control_magnitudes)
+                .collect::<Vec<_>>();
+            let copies = match factors.as_slice() {
+                [factor] => square(*factor),
+                factors => element_count(factors),
+            };
+            element_count(&shapes[0]).saturating_mul(copies)
+        }
+        _ => {
+            let rank = shapes.iter().map(Vec::len).max().unwrap_or(0);
+            let mut result = vec![1usize; rank];
+            for shape in &shapes {
+                for (extent, &operand) in result.iter_mut().zip(shape) {
+                    if *extent == 1 {
+                        *extent = operand;
+                    } else if operand != 1 && operand != *extent {
+                        return 0;
+                    }
+                }
+            }
+            element_count(&result)
+        }
+    }
 }
 
 fn densify_sparse_value(value: &Value) -> Result<Value, RuntimeError> {
@@ -294,6 +407,10 @@ async fn sparse_retry(
             let value = &execution[index];
             async move { densify_sparse_value(value) }
         });
+    let matrix_operation = matches!(execution.iter().next(), Some(Value::SparseTensor(_)))
+        && execution
+            .iter()
+            .all(|value| numeric_shape(value).len() <= 2);
     let dense = match &context {
         Some(context) => context.scope(preparation).await?,
         None => preparation.await?,
@@ -309,14 +426,18 @@ async fn sparse_retry(
             let mut first = true;
             sequence.try_map(
                 |value| {
-                    let convert = std::mem::take(&mut first)
-                        && match &value {
-                            Value::Tensor(t) => t.shape().len() <= 2,
-                            Value::ComplexTensor(t) => t.shape().len() <= 2,
-                            Value::LogicalArray(t) => t.shape.len() <= 2,
-                            _ => false,
-                        };
-                    if convert {
+                    let numeric = matches!(
+                        value,
+                        Value::Tensor(_) | Value::ComplexTensor(_) | Value::LogicalArray(_)
+                    );
+                    let convert = std::mem::take(&mut first) && numeric;
+                    let matrix = numeric_shape(&value).len() <= 2;
+                    if convert && !matrix && matrix_operation {
+                        Err(crate::runtime_error::semantic_error(
+                            "SparseFallback",
+                            format!("{name}: sparse arrays must have two dimensions"),
+                        ))
+                    } else if convert && matrix {
                         crate::builtins::array::creation::sparse::sparse_from_value(value)
                             .map(Value::SparseTensor)
                     } else {
