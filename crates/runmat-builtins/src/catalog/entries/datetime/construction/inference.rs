@@ -42,7 +42,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         let Some(option) = request.literals.literal_string_at(positional_end - 2) else {
             if matches!(
                 &request.arguments[positional_end - 2].kind,
-                ValueKindFact::String | ValueKindFact::Character
+                ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
             ) {
                 unresolved_options = true;
             }

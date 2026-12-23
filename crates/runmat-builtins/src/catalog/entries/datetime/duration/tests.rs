@@ -226,6 +226,20 @@ fn constructor_and_units_prove_shapes_without_guessing_unknown_class() {
     ));
 
     let unknown = ValueFact::unknown(DynamicReason::RuntimeValue);
+    for n in [5, 6] {
+        let inferred =
+            crate::infer_catalog_call(&DURATION_CATALOG_ENTRY, &call(vec![unknown.clone(); n], 1));
+        assert!(inferred.diagnostics.is_empty());
+        assert_eq!(inferred.outputs[0].shape, ShapeFact::Unknown);
+        let numeric = crate::infer_catalog_call(
+            &DURATION_CATALOG_ENTRY,
+            &call(vec![number(ShapeFact::Scalar); n], 1),
+        );
+        assert!(numeric
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "RM-DURATION-ARITY"));
+    }
     let dynamic = crate::infer_catalog_call(&DAYS_CATALOG_ENTRY, &call(vec![unknown], 1));
     assert!(matches!(dynamic.outputs[0].kind, ValueKindFact::Unknown));
     assert!(!dynamic.dynamic_outputs);

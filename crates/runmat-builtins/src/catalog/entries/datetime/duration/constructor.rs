@@ -72,13 +72,22 @@ const TIME_TEXT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description:
         "Character vector, cell array of character vectors or string array of elapsed times.",
 };
-const VARARGS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Numeric components or elapsed time text followed by format options.",
-}];
+const VARARGS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "input",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Time text, a component matrix or the first numeric component.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Numeric components or elapsed time text followed by format options.",
+    },
+];
 pub const DURATION_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
@@ -196,16 +205,21 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let mut positional_end = request.arguments.len();
-    let mut unresolved_options = false;
     while positional_end >= 3 {
         let option_index = positional_end - 2;
         let Some(option) = request.literals.literal_string_at(option_index) else {
             if matches!(
                 request.arguments[option_index].kind,
-                ValueKindFact::String | ValueKindFact::Character
+                ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
             ) {
-                unresolved_options = true;
-                positional_end -= 2;
+                // The last two arguments may be formatting controls. Do not
+                // broadcast them as components until the key is known.
+                return finish_fixed(
+                    entry,
+                    request,
+                    facts::duration(ShapeFact::Unknown),
+                    diagnostics,
+                );
             }
             break;
         };
@@ -239,7 +253,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         positional_end -= 2;
     }
     let count = positional_end;
-    if !(1..=4).contains(&count) && !unresolved_options {
+    if !(1..=4).contains(&count) {
         diagnostics.push(argument_error(
             "RM-DURATION-ARITY",
             "duration expects a three-column matrix or numeric components",

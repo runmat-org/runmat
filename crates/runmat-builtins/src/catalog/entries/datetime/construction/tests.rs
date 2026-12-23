@@ -379,6 +379,15 @@ fn datetime_option_forms_and_errors_are_explicit() {
     .iter()
     .any(|diagnostic| diagnostic.code == "RM-DATETIME-ARITY"));
 
+    for n in [2, 8, 9] {
+        let unknown = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+        let inferred = inference::infer(
+            &request(vec![unknown; n], vec![], 1),
+            &DATETIME_CATALOG_ENTRY,
+        );
+        assert!(inferred.diagnostics.is_empty());
+        assert_eq!(inferred.outputs[0].shape, ShapeFact::Unknown);
+    }
     let unknown_columns = inference::infer(
         &request(
             vec![number(ShapeFact::Shaped {
