@@ -4333,6 +4333,31 @@ fn while_loop_with_prefix_splits_clean_header() {
 }
 
 #[test]
+fn for_loop_continue_targets_the_loop_header() {
+    let mir = lower_mir("function y = f(n); y = 0; for i = 1:n; continue; end; end");
+    let body = mir.bodies.values().next().unwrap();
+
+    let header = body
+        .blocks
+        .iter()
+        .find(|block| matches!(block.terminator.kind, MirTerminatorKind::For { .. }))
+        .expect("for header");
+    let MirTerminatorKind::For { body_block, .. } = &header.terminator.kind else {
+        unreachable!();
+    };
+    let loop_body = body
+        .blocks
+        .iter()
+        .find(|block| block.id == *body_block)
+        .expect("loop body");
+    assert_ne!(header.id, body.blocks[0].id);
+    assert!(matches!(
+        loop_body.terminator.kind,
+        MirTerminatorKind::Goto(target) if target == header.id
+    ));
+}
+
+#[test]
 fn for_loop_lowers_to_iteration_terminator_body_backedge_and_exit() {
     let mir = lower_mir("function y = sum_to(n); y = 0; for i = 1:n; y = y + i; end; end");
     let body = mir.bodies.values().next().unwrap();
