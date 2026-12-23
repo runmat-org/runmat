@@ -170,7 +170,16 @@ fn lab2rgb_descriptor_signatures_cover_surface() {
         .iter()
         .map(|signature| signature.label)
         .collect();
-    assert_eq!(labels, vec!["RGB = lab2rgb(LAB, OutputType=type)"]);
+    assert_eq!(
+        labels,
+        vec!["RGB = lab2rgb(LAB)", "RGB = lab2rgb(LAB, OutputType=type)"]
+    );
+    for inputs in 0..=7 {
+        assert_eq!(
+            LAB2RGB_DESCRIPTOR.accepts_input_count(inputs),
+            [1, 3].contains(&inputs)
+        );
+    }
 }
 
 #[test]

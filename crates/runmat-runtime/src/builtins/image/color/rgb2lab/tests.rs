@@ -244,7 +244,20 @@ fn rgb2lab_descriptor_signatures_cover_surface() {
         .iter()
         .map(|signature| signature.label)
         .collect();
-    assert_eq!(labels, vec!["LAB = rgb2lab(RGB, Name=Value)"]);
+    assert_eq!(
+        labels,
+        vec![
+            "LAB = rgb2lab(RGB)",
+            "LAB = rgb2lab(RGB, Name=Value)",
+            "LAB = rgb2lab(RGB, ColorSpace=space, WhitePoint=white)"
+        ]
+    );
+    for inputs in 0..=7 {
+        assert_eq!(
+            RGB2LAB_DESCRIPTOR.accepts_input_count(inputs),
+            [1, 3, 5].contains(&inputs)
+        );
+    }
 }
 
 #[test]

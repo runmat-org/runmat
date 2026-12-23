@@ -4054,14 +4054,19 @@ fn selected_control_read_delete_and_slot_reuse_scenario() {
         let foreign =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_service_ports(runtime.service_ports().clone());
+        let before_foreign = current_figure_revision(ordinary_handle);
         let foreign_error = futures::executor::block_on(create_check_box(
             &foreign,
             FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
         ))
         .expect_err("an ordinary Figure alias never grants another Runtime authority");
-        assert!(foreign_error
-            .to_string()
-            .contains("admitted live app container"));
+        assert!(
+            foreign_error
+                .message()
+                .contains("uicheckbox: Parent must be a live app figure"),
+            "{foreign_error}"
+        );
+        assert_eq!(current_figure_revision(ordinary_handle), before_foreign);
         assert!(futures::executor::block_on(create_label(
             &foreign,
             FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
