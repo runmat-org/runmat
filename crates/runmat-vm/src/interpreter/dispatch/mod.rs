@@ -94,6 +94,9 @@ pub struct SequenceRegister {
 }
 
 pub struct SequenceState {
+    // A direct index store computes its selectors and RHS after the load.
+    // Retain the exact placeholder so an empty user array cannot match it.
+    absent_index_seed: Option<runmat_value::Tensor>,
     pub assignment: Option<SequenceRegister>,
     automatic_statement: Option<Option<runmat_runtime::execution::RootedValue>>,
     call_outputs: Option<SequenceRegister>,
@@ -142,6 +145,24 @@ pub(super) enum PreparedOutputTarget {
 }
 
 impl SequenceState {
+    fn resolve_index_seed(
+        &mut self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        base: Value,
+        rhs: &Value,
+    ) -> Result<Value, runmat_runtime::RuntimeError> {
+        if let (Some(seed), Value::Tensor(current)) = (&self.absent_index_seed, &base) {
+            if seed
+                .host_buffer()
+                .shares_allocation_with(current.host_buffer())
+            {
+                self.absent_index_seed = None;
+                return runmat_runtime::indexing::value::initial_indexed_base(runtime, base, rhs);
+            }
+        }
+        Ok(base)
+    }
+
     pub(crate) fn automatic_statement_has_value(&self) -> bool {
         matches!(self.automatic_statement, Some(Some(_)))
     }
@@ -692,6 +713,7 @@ impl SequenceState {
         self.captures.clear();
         self.fixed_assignment_owner = None;
         self.output_targets.clear();
+        self.absent_index_seed = None;
         self.fixed_target = None;
         self.expected_output_targets = None;
         self.destination_builder = None;
@@ -1085,6 +1107,7 @@ fn dispatch_immediate(
                         )
                     })?;
                 debug::trace_load_var(*pc, *index, &Value::Tensor(empty.clone()));
+                sequence_register.absent_index_seed = Some(empty.clone());
                 stack.try_push(Value::Tensor(empty))?;
                 return Ok(Some(DispatchHandled::Generic(
                     DispatchDecision::FallThrough,

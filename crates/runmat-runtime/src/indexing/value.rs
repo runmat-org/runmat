@@ -7,7 +7,22 @@ use crate::runtime_error::semantic_error;
 use crate::RuntimeError;
 
 mod character;
-pub(crate) use character::empty_character_seed;
+
+/// Call only for a placeholder created for an absent binding. An actual
+/// empty double array keeps its declared class during indexed assignment.
+pub fn initial_indexed_base(
+    context: &crate::context::RuntimeContext,
+    base: Value,
+    rhs: &Value,
+) -> Result<Value, RuntimeError> {
+    match (&base, rhs) {
+        (Value::Tensor(seed), Value::CharArray(_)) if seed.shape() == [0, 0] => {
+            character::empty_character_seed(Some(context), seed)
+        }
+        _ => Ok(base),
+    }
+}
+
 mod logical;
 pub(in crate::indexing) mod primitive_output;
 mod scalar;

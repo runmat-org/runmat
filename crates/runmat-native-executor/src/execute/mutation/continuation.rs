@@ -297,7 +297,21 @@ impl PendingAssign {
         // absent root carrier, after that outer policy has been admitted.
         let current = match explicit_root {
             Some(root_value) => root_value,
-            None => assignment_root_for_segments(state, root, creation, &segments)?,
+            None => {
+                let base = assignment_root_for_segments(state, root, creation, &segments)?;
+                if matches!(segments.as_slice(), [PlaceSegment::Index(index)] if index.kind == IndexKind::Paren)
+                    && creation == AssignmentCreationPolicy::CreateArrayByIndex
+                    && state.locals.get(root.0).is_some_and(|r| r.is_null())
+                {
+                    runmat_runtime::indexing::value::initial_indexed_base(
+                        &state.runtime,
+                        base,
+                        &rhs,
+                    )?
+                } else {
+                    base
+                }
+            }
         };
         let current = state.arena.insert(current, Some(&state.runtime))?;
         let rhs = state.arena.insert(rhs, Some(&state.runtime))?;

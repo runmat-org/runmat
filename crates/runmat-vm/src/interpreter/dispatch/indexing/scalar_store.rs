@@ -14,7 +14,7 @@ pub(super) async fn dispatch(
     _function_registry: &crate::bytecode::FunctionRegistry,
     pc: usize,
     runtime: &runmat_runtime::context::RuntimeContext,
-    _sequence_register: &mut super::super::SequenceState,
+    sequence_register: &mut super::super::SequenceState,
 ) -> Result<bool, RuntimeError> {
     match instr {
         crate::bytecode::Instr::StoreIndex(num_indices)
@@ -63,6 +63,7 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
+            let base = sequence_register.resolve_index_seed(runtime, base, &rhs)?;
             let base = index_value::normalize_complex_base(Some(runtime), base)?;
             let base = if delete {
                 base

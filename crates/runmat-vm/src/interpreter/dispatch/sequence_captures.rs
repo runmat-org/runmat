@@ -177,6 +177,7 @@ impl SequenceState {
             ),
             capture_context: context,
             output_targets: Vec::new(),
+            absent_index_seed: None,
             fixed_target: None,
             expected_output_targets: None,
             fixed_assignment_owner: None,
