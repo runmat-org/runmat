@@ -743,4 +743,32 @@ mod tests {
         .is_err());
         assert_eq!(denied.snapshot().live_reserved_bytes, 0);
     }
+
+    #[test]
+    fn sparse_cat_output_is_charged_and_denied_past_the_budget() {
+        let column = runmat_value::SparseTensor::new(
+            256,
+            1,
+            vec![0, 256],
+            (0..256).collect::<Vec<_>>(),
+            vec![1.0; 256],
+        )
+        .unwrap();
+        let operands = [
+            Value::SparseTensor(column.clone()),
+            Value::SparseTensor(column),
+        ];
+        let join = |ledger: &ManagedHostEffectLedger| {
+            let context = runtime(ledger);
+            futures::executor::block_on(crate::call_builtin_async_in_context(
+                &context, "vertcat", &operands,
+            ))
+        };
+        let ledger = ManagedHostEffectLedger::new(1 << 20);
+        let joined = join(&ledger).unwrap();
+        assert!(ledger.snapshot().live_claimed_bytes >= 512 * 16);
+        drop(joined);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        assert!(join(&ManagedHostEffectLedger::new(4096)).is_err());
+    }
 }

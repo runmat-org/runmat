@@ -58,3 +58,12 @@ G = zeros(2, 2); G(2,2) = sparse(7); g = G(2,2);"#;
     let got = run_scalars(source, &["a", "b", "c", "d", "e", "g"]);
     assert_eq!(got, vec![3.0, 1.0, 1.0, 5.0, 0.0, 7.0]);
 }
+
+#[test]
+fn concatenation_keeps_logical_and_single_sparse_classes() {
+    let source = r#"L = sparse([true; false]); R = [L L]; a = double(islogical(R)); b = double(issparse(R));
+M = cat(2, sparse([1; 2]), true(2, 1)); c = double(issparse(M)); d = full(M(2, 2));
+e = double(islogical(M)); V = [L; true(2, 1)]; f = double(islogical(V)); g = nnz(V);"#;
+    let got = run_scalars(source, &["a", "b", "c", "d", "e", "f", "g"]);
+    assert_eq!(got, vec![1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 3.0]);
+}

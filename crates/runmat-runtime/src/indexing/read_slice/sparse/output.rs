@@ -16,14 +16,14 @@ use runmat_value::{
 use std::num::NonZeroUsize;
 
 #[derive(Clone, Copy)]
-pub(in crate::indexing) enum Element {
+pub(crate) enum Element {
     Logical(bool),
     Numeric(NumericScalar),
     Complex32(ComplexElement<f32>),
     Complex64(ComplexElement<f64>),
 }
 impl Element {
-    pub(in crate::indexing) fn is_zero(self) -> bool {
+    pub(crate) fn is_zero(self) -> bool {
         match self {
             Self::Logical(value) => !value,
             Self::Numeric(value) => value.is_zero(),
@@ -32,7 +32,7 @@ impl Element {
         }
     }
 }
-pub(in crate::indexing) fn element(source: &SparseTensor, entry: usize) -> Element {
+pub(crate) fn element(source: &SparseTensor, entry: usize) -> Element {
     if source.is_logical() {
         Element::Logical(true)
     } else if let Some(values) = source.as_complex_f32_slice() {
@@ -74,7 +74,7 @@ pub(in crate::indexing) fn invalid(detail: impl std::fmt::Display) -> RuntimeErr
 /// Same 4096-work quantum used by the dense/primitive indexing loops. This
 /// batches only pure numeric/metadata work; effect and publication boundaries
 /// still perform mandatory checks on the original Owner.
-pub(in crate::indexing) fn step(owner: &Owner<'_>, work: &mut usize) -> Result<(), RuntimeError> {
+pub(crate) fn step(owner: &Owner<'_>, work: &mut usize) -> Result<(), RuntimeError> {
     *work += 1;
     if *work == 4096 {
         *work = 0;
@@ -92,21 +92,17 @@ enum OrdinaryValues {
     Complex32(Vec<(f32, f32)>),
     Complex64(Vec<(f64, f64)>),
 }
-pub(in crate::indexing) struct Ordinary {
+pub(crate) struct Ordinary {
     pointers: Vec<usize>,
     indices: Vec<usize>,
     values: OrdinaryValues,
 }
-pub(in crate::indexing) enum Destination<'a> {
+pub(crate) enum Destination<'a> {
     Exact(&'a mut ExactHostSparseTensorAllocation),
     Ordinary(&'a mut Ordinary),
 }
 impl Destination<'_> {
-    pub(in crate::indexing) fn pointer(
-        &mut self,
-        column: usize,
-        count: usize,
-    ) -> Result<(), RuntimeError> {
+    pub(crate) fn pointer(&mut self, column: usize, count: usize) -> Result<(), RuntimeError> {
         match self {
             Self::Exact(output) => output.set_col_ptr(column, count).map_err(invalid),
             Self::Ordinary(output) => {
@@ -115,7 +111,7 @@ impl Destination<'_> {
             }
         }
     }
-    pub(in crate::indexing) fn set(
+    pub(crate) fn set(
         &mut self,
         index: usize,
         row: usize,
@@ -166,7 +162,7 @@ impl Destination<'_> {
     }
 }
 
-pub(in crate::indexing) fn build(
+pub(crate) fn build(
     context: Option<&RuntimeContext>,
     prototype: &SparseTensor,
     rows: usize,
