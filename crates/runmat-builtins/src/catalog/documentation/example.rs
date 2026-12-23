@@ -63,6 +63,28 @@ pub struct BuiltinExample {
     pub verification: BuiltinExampleVerification,
 }
 
+impl BuiltinExample {
+    /// A self-contained example that checks its result in the same session.
+    pub(crate) const fn checked(
+        title: &'static str,
+        program: &'static str,
+        source: &'static str,
+        harness: BuiltinExampleHarness,
+    ) -> Self {
+        Self {
+            id: "basic",
+            title,
+            program,
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::Matlab,
+            harness,
+            fixture: BuiltinExampleFixture::None,
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Assertions { source },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -61,7 +61,7 @@ const fn param(
 use BuiltinParamArity::{Optional, Required};
 const MATRIX: BuiltinParamDescriptor = param("A", "Input matrix.", Required);
 macro_rules! sparse {
-    ($id:ident,$name:literal,$summary:literal,$description:literal,$mode:ident,$label:literal,[$($arg:expr),*],[$($out:expr),*])=>{
+    ($id:ident,$name:literal,$examples:expr,$summary:literal,$description:literal,$mode:ident,$label:literal,[$($arg:expr),*],[$($out:expr),*])=>{
         pub const $id:BuiltinCatalogEntry=BuiltinCatalogEntry{
             identity:BuiltinCatalogIdentity{name:$name},
             provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
@@ -71,10 +71,12 @@ macro_rules! sparse {
             ],output_mode:BuiltinOutputMode::$mode,completion_policy:BuiltinCompletionPolicy::Public},
             contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..SVD_CATALOG_ENTRY.contract},
             extensions:&[],integer_capabilities:&[],
-            documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),summary:$summary,description:$description,status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
+            documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),keywords: &["sparse","matrix"],examples: $examples,summary:$summary,description:$description,status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
             ..SVD_CATALOG_ENTRY
         };
     }
 }
-sparse!(SPRANK_CATALOG_ENTRY,"sprank","Compute structural rank.","Match columns to distinct rows at nonzero entries. The resulting count is an upper bound on numerical rank. Sparse inputs use their stored pattern without forming a dense matrix.",Fixed,"r = sprank(A)",[MATRIX],[param("r","Structural rank.",Required)]);
-sparse!(SVDS_CATALOG_ENTRY,"svds","Select singular values and vectors.","Choose the largest or smallest k singular values in descending order. The default selects up to six largest values. RunMat uses double precision. For sparse matrices above 4,194,304 elements, block iteration supports the largest singular values of real matrices and checks both residuals. Smaller inputs use a thin host factorization. Operator inputs and iterative controls are unavailable.",ByRequestedOutputCount,"[U,S,V,flag] = svds(A,k,sigma)",[MATRIX,param("k","Number of values.",Optional),param("sigma","largest or smallest.",Optional)],[param("U","Singular values for one output, otherwise left vectors.",Required),param("S","Diagonal matrix.",Optional),param("V","Right vectors.",Optional),param("flag","Zero on success.",Optional)]);
+sparse!(SPRANK_CATALOG_ENTRY,"sprank",
+    &[crate::BuiltinExample::checked("Compute structural rank","r = sprank(sparse([1 1;1 1]));","assert(r==2);",crate::BuiltinExampleHarness::Native)],"Compute structural rank.","Match columns to distinct rows at nonzero entries. The resulting count is an upper bound on numerical rank. Sparse inputs use their stored pattern without forming a dense matrix.",Fixed,"r = sprank(A)",[MATRIX],[param("r","Structural rank.",Required)]);
+sparse!(SVDS_CATALOG_ENTRY,"svds",
+    &[crate::BuiltinExample::checked("Find the largest singular value","v = svds(sparse([3 0;0 1]),1);","assert(abs(v-3)<1e-10);",crate::BuiltinExampleHarness::Native)],"Select singular values and vectors.","Choose the largest or smallest k singular values in descending order. The default selects up to six largest values. RunMat uses double precision. For sparse matrices above 4,194,304 elements, block iteration supports the largest singular values of real matrices and checks both residuals. Smaller inputs use a thin host factorization. Operator inputs and iterative controls are unavailable.",ByRequestedOutputCount,"[U,S,V,flag] = svds(A,k,sigma)",[MATRIX,param("k","Number of values.",Optional),param("sigma","largest or smallest.",Optional)],[param("U","Singular values for one output, otherwise left vectors.",Required),param("S","Diagonal matrix.",Optional),param("V","Right vectors.",Optional),param("flag","Zero on success.",Optional)]);

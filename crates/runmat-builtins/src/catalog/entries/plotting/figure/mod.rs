@@ -32,6 +32,7 @@ pub const FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             runmat_types::EffectKind::EnvironmentRead,
             runmat_types::EffectKind::UserInterface,
             runmat_types::EffectKind::HostCallback,
+            runmat_types::EffectKind::MaySuspend,
             runmat_types::EffectKind::MayThrow,
         ],
         capabilities: &[runmat_types::CapabilityRequirement::UserInterface],

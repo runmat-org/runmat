@@ -97,7 +97,9 @@ pub const FPLOT_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
         errors:&[BuiltinErrorDescriptor{code:"RM-FPLOT-INPUT",identifier:Some("RunMat:fplot:InvalidInput"),when:"A function, interval, sampling density or output request is invalid.",message:"Invalid function plot arguments"}],
         output_mode:BuiltinOutputMode::ByRequestedOutputCount,completion_policy:BuiltinCompletionPolicy::Public},
     contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..PLOT_CATALOG_ENTRY.contract},
-    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("fplot"),summary:"Plot a function or a parametric curve.",description:"RunMat samples real vectorized functions on a uniform grid. Set MeshDensity to choose the number of samples. The default is 23. Request two outputs to obtain coordinates without rendering. The plotted line keeps its original samples when the axes change.",status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
+    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("fplot"),
+        keywords: &["function","curve","plot"],examples: &[crate::BuiltinExample::checked("Plot a sine wave","h = fplot(@sin,[0 2*pi]);","assert(isgraphics(h));",crate::BuiltinExampleHarness::BrowserGraphics)],
+        summary:"Plot a function or a parametric curve.",description:"RunMat samples real vectorized functions on a uniform grid. Set MeshDensity to choose the number of samples. The default is 23. Request two outputs to obtain coordinates without rendering. The plotted line keeps its original samples when the axes change.",status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
     integer_capabilities:&[],
     ..PLOT_CATALOG_ENTRY
 };

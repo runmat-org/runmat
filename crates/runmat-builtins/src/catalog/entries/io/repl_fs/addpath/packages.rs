@@ -66,18 +66,18 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
 ];
 use BuiltinParamArity::{Optional, Required};
 macro_rules! package {
-    ($id:ident,$name:literal,$summary:literal,$writes:expr,$list:expr,$label:literal,[$($arg:expr),*])=>{
+    ($id:ident,$name:literal,$examples:expr,$summary:literal,$writes:expr,$list:expr,$label:literal,[$($arg:expr),*])=>{
         pub const $id:BuiltinCatalogEntry=BuiltinCatalogEntry{
             identity:BuiltinCatalogIdentity{name:$name},
             provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
             descriptor:&BuiltinDescriptor{signatures:&[BuiltinSignatureDescriptor{label:$label,inputs:&[$($arg),*],outputs:&[param("result","A matlab.mpm.Package object or array.",Required)]}],errors:ERRORS,output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public},
             contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),compatibility:BuiltinCompatibility::Matlab,environment_effect:if $list{None}else{Some(BuiltinEnvironmentEffect::PathMutation)},
-effects:if $list{&[EffectKind::EnvironmentRead,EffectKind::FilesystemRead,EffectKind::MayThrow,EffectKind::MaySuspend,EffectKind::UserInterface]}else if $writes{&[EffectKind::EnvironmentRead,EffectKind::EnvironmentWrite,EffectKind::FilesystemRead,EffectKind::FilesystemWrite,EffectKind::MayThrow,EffectKind::MaySuspend]}else{&super::contract::EFFECTS},
+effects:if $list{&[EffectKind::EnvironmentRead,EffectKind::FilesystemRead,EffectKind::UserInterface,EffectKind::MaySuspend,EffectKind::MayThrow]}else if $writes{&[EffectKind::EnvironmentRead,EffectKind::EnvironmentWrite,EffectKind::FilesystemRead,EffectKind::FilesystemWrite,EffectKind::MaySuspend,EffectKind::MayThrow]}else{&super::contract::EFFECTS},
 capabilities:&[CapabilityRequirement::Filesystem],..ADDPATH_CATALOG_ENTRY.contract},
             integer_audit:Some(&BuiltinIntegerAuditDescriptor{kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"Package commands accept text arguments."}),
             extensions:&[],integer_capabilities:&[],
             documentation:BuiltinDocumentation{
-                authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),summary:$summary,
+                authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),keywords: &["packages","local"],examples: $examples,summary:$summary,
                 description:"Create a local package with mpmcreate or activate a local folder with mpminstall. RunMat uses source folders in place for the current session. Use runmat package install for a persistent project. Registry downloads and archive installation are unavailable.",
                 status:Some(BuiltinDocumentationStatus::Partial),
                 ..BuiltinDocumentation::EMPTY},
@@ -89,6 +89,7 @@ capabilities:&[CapabilityRequirement::Filesystem],..ADDPATH_CATALOG_ENTRY.contra
 package!(
     MPMCREATE_CATALOG_ENTRY,
     "mpmcreate",
+    &[crate::BuiltinExample::checked("Create a versioned package","p = mpmcreate('example','work','Version','2.1.0');","assert(strcmp(p.Version,'2.1.0'));",crate::BuiltinExampleHarness::NativeFilesystem)],
     "Create a package definition and activate local source folders.",
     true,
     false,
@@ -106,6 +107,7 @@ package!(
 package!(
     MPMLIST_CATALOG_ENTRY,
     "mpmlist",
+    &[crate::BuiltinExample::checked("Look up a package by name","mpmcreate('example','work'); p = mpmlist('Name','example');","assert(numel(p)==1);",crate::BuiltinExampleHarness::NativeFilesystem)],
     "List local packages by keyword or exact name.",
     false,
     true,
@@ -118,6 +120,7 @@ package!(
 package!(
     MPMINSTALL_CATALOG_ENTRY,
     "mpminstall",
+    &[crate::BuiltinExample::checked("Check for a missing package folder","missing = tempname; rejected = false; try; mpminstall(missing); catch; rejected = true; end","assert(rejected);",crate::BuiltinExampleHarness::NativeFilesystem)],
     "Activate a local package and its dependencies.",
     false,
     false,

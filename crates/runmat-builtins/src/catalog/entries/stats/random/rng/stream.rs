@@ -46,6 +46,8 @@ pub const RANDSTREAM_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
 ],output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public},
     contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..RNG_CATALOG_ENTRY.contract},
     extensions:&[],integer_capabilities:&[],
-    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("RandStream"),summary:"Create an independent random number stream.",description:"Pass the handle as the first argument to rand or randn to draw host arrays without advancing the session generator. For example, s = RandStream('mt19937ar','Seed',42) creates a Twister stream. Assigning s to another variable shares the stream position. Substreams and custom normal transforms are unavailable.",status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
+    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("RandStream"),
+        keywords: &["random","seed","generator"],examples: &[crate::BuiltinExample::checked("Repeat a seeded draw","s = RandStream('mt19937ar','Seed',1); x = rand(s,1,2);","assert(max(abs(x-[0.417022004702574 0.720324493442158])) < 1e-14);",crate::BuiltinExampleHarness::Native)],
+        summary:"Create an independent random number stream.",description:"Pass the handle as the first argument to rand or randn to draw host arrays without advancing the session generator. For example, s = RandStream('mt19937ar','Seed',42) creates a Twister stream. Assigning s to another variable shares the stream position. Substreams and custom normal transforms are unavailable.",status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
     ..RNG_CATALOG_ENTRY
 };

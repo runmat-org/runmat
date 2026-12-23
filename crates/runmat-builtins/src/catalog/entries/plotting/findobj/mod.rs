@@ -61,6 +61,8 @@ pub const FINDALL_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     descriptor:&FINDALL_DESCRIPTOR,
     documentation:BuiltinDocumentation{
         authority:BuiltinDocumentationAuthority::Catalog,title:Some("findall"),
+        keywords: &["graphics","handles","hidden"],examples: &[crate::BuiltinExample::checked("Find axes in a figure","f = figure; ax = axes; a = findall(f,'Type','axes');","assert(numel(a)==1);",crate::BuiltinExampleHarness::BrowserGraphics)],
+
         summary:"Search graphics objects including lines with hidden handles.",
         description:"Use the same roots, depth controls and property filters as findobj. The search includes line handles whose HandleVisibility is off or callback. App control searches use the same discovery rules as findobj.",
         status:Some(BuiltinDocumentationStatus::Partial),
@@ -103,9 +105,11 @@ pub const ALLCHILD_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     identity:BuiltinCatalogIdentity{name:"allchild"},
     provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
     descriptor:&ALLCHILD_DESCRIPTOR,
-    contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_children)),async_behavior:BuiltinAsyncBehavior::NeverSuspends,..FINDOBJ_CATALOG_ENTRY.contract},
+    contract:BuiltinContractDeclaration{inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_children)),async_behavior:BuiltinAsyncBehavior::NeverSuspends,effects:&[runmat_types::EffectKind::UserInterface,runmat_types::EffectKind::HostCallback,runmat_types::EffectKind::MayThrow],..FINDOBJ_CATALOG_ENTRY.contract},
     documentation:BuiltinDocumentation{
         authority:BuiltinDocumentationAuthority::Catalog,title:Some("allchild"),
+        keywords: &["graphics","children","handles"],examples: &[crate::BuiltinExample::checked("List figure children","f = figure; ax = axes; c = allchild(f);","assert(~isempty(c));",crate::BuiltinExampleHarness::BrowserGraphics)],
+
         summary:"List immediate graphics children including hidden handles.",
         description:"Pass a numeric graphics handle for a column of children or a handle vector for a cell array of child lists.",
         status:Some(BuiltinDocumentationStatus::Partial),

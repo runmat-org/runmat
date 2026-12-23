@@ -33,6 +33,7 @@ const fn entry(
             } else {
                 &[]
             },
+            async_behavior: if open { BuiltinAsyncBehavior::MaySuspend } else { BuiltinAsyncBehavior::NeverSuspends },
             effects: if open {
                 &[
                     EffectKind::FilesystemRead,
@@ -47,6 +48,7 @@ const fn entry(
         documentation: BuiltinDocumentation {
             authority: BuiltinDocumentationAuthority::Catalog,
             title: Some(name),
+            keywords: &["TIFF","image","pixels"],examples: &[crate::BuiltinExample::checked("Read a grayscale image","x = uint8([1 3;2 4]); imwrite(x,'example.tif'); t = Tiff('example.tif','r'); y = read(t); close(t);","assert(isequal(y,x));",crate::BuiltinExampleHarness::NativeFilesystem)],
             summary,
             description: concat!(
 "Tiff(filename,'r') loads the first grayscale or RGB image from a local TIFF file. ",

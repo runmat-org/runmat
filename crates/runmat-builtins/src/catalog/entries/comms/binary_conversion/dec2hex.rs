@@ -197,7 +197,7 @@ pub const DEC2BASE_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
         BuiltinIntegerCapabilityDescriptor{form:"s = dec2base(D,integer_n,integer_minDigits)",inputs:&[BuiltinIntegerInputCapability{name:"n",notes:"Integer base from 2 to 36.",..INTEGER_WIDTH},INTEGER_WIDTH],..DEC2HEX_INTEGER_CAPABILITIES[1]},
     ],
     documentation:BuiltinDocumentation{
-        authority:BuiltinDocumentationAuthority::Catalog,title:Some("dec2base"),slug:Some("dec2base"),
+        authority:BuiltinDocumentationAuthority::Catalog,title:Some("dec2base"),keywords:&["radix","digits","conversion"],slug:Some("dec2base"),
         summary:"Convert nonnegative integers to character rows in bases 2 through 36.",
         description:"Supply whole numbers from zero through flintmax. Each input element produces a row in column-major order. Digits above 9 use uppercase letters. Set minDigits to pad short rows with leading zeros.",
         related:&["dec2bin","dec2hex"],

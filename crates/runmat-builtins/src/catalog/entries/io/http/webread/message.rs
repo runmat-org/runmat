@@ -70,7 +70,7 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
 use BuiltinParamArity::{Optional, Required};
 const HTTP_DESCRIPTION:&str="Use a text HTTP method, an optional scalar HeaderField and a text or byte-vector MessageBody. Pass an absolute HTTP or HTTPS URL to send. RunMat returns a numeric StatusCode and converts JSON, text and binary response bodies into Body.Data. Multiple headers, streaming providers and additional send outputs are unavailable.";
 macro_rules! message {
-    ($id:ident,$name:literal,$summary:literal,$description:expr,$base:ident,$label:literal,[$($arg:expr),*])=>{
+    ($id:ident,$name:literal,$examples:expr,$summary:literal,$description:expr,$base:ident,$label:literal,[$($arg:expr),*])=>{
         pub const $id:BuiltinCatalogEntry=BuiltinCatalogEntry{
             identity:BuiltinCatalogIdentity{name:$name},
             provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
@@ -79,7 +79,7 @@ macro_rules! message {
             integer_audit:Some(&BuiltinIntegerAuditDescriptor{kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"HTTP objects exchange text and byte payloads."}),
             extensions:&[],integer_capabilities:&[],
             documentation:BuiltinDocumentation{
-                authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),summary:$summary,
+                authority:BuiltinDocumentationAuthority::Catalog,title:Some($name),keywords: &["HTTP","request"],examples: $examples,summary:$summary,
                 description:$description,
                 status:Some(BuiltinDocumentationStatus::Partial),
                 ..BuiltinDocumentation::EMPTY},
@@ -90,6 +90,7 @@ macro_rules! message {
 message!(
     HTTP_REQUEST_CATALOG_ENTRY,
     "matlab.net.http.RequestMessage",
+    &[crate::BuiltinExample::checked("Create a GET request","r = matlab.net.http.RequestMessage('GET');","assert(isa(r,'matlab.net.http.RequestMessage'));",crate::BuiltinExampleHarness::Native)],
     "Construct an HTTP request without sending it.",
     HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
@@ -107,6 +108,7 @@ message!(
 message!(
     HTTP_FIELD_CATALOG_ENTRY,
     "matlab.net.http.HeaderField",
+    &[crate::BuiltinExample::checked("Set the accepted media type","h = matlab.net.http.HeaderField('Accept','application/json');","assert(isa(h,'matlab.net.http.HeaderField'));",crate::BuiltinExampleHarness::Native)],
     "Create a single HTTP header.",
     HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
@@ -119,6 +121,7 @@ message!(
 message!(
     HTTP_BODY_CATALOG_ENTRY,
     "matlab.net.http.MessageBody",
+    &[crate::BuiltinExample::checked("Wrap text in a message body","b = matlab.net.http.MessageBody('hello');","assert(isa(b,'matlab.net.http.MessageBody'));",crate::BuiltinExampleHarness::Native)],
     "Wrap the payload of an HTTP message.",
     HTTP_DESCRIPTION,
     URLENCODE_CATALOG_ENTRY,
@@ -128,6 +131,7 @@ message!(
 message!(
     HTTP_SEND_CATALOG_ENTRY,
     "matlab.net.http.RequestMessage.send",
+    &[crate::BuiltinExample::checked("Reject an invalid destination","r = matlab.net.http.RequestMessage('GET'); rejected = false; try; send(r,'://'); catch; rejected = true; end","assert(rejected);",crate::BuiltinExampleHarness::Native)],
     "Send a request and return a response message.",
     HTTP_DESCRIPTION,
     WEBWRITE_CATALOG_ENTRY,
@@ -141,6 +145,7 @@ message!(
 message!(
     HTTP_URI_CATALOG_ENTRY,
     "matlab.net.URI",
+    &[crate::BuiltinExample::checked("Read an encoded URI","u = matlab.net.URI('https://example.org/items');","assert(strcmp(u.EncodedURI,'https://example.org/items'));",crate::BuiltinExampleHarness::Native)],
     "Build a URI and encode query values for an HTTP request.",
     "Construct a URI from a destination, optional scalar name and value pairs, and an optional trailing literal flag for pre-encoded text. Read EncodedURI or pass the object to send. Property assignment and QueryParameter objects are unavailable.",
     URLENCODE_CATALOG_ENTRY,

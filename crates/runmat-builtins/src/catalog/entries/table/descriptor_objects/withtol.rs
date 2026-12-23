@@ -46,6 +46,8 @@ provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
 name:"withtol",category:"table",
 documentation:BuiltinDocumentation{
 authority:BuiltinDocumentationAuthority::Catalog,title:Some("withtol"),
+        keywords: &["timetable","time","tolerance"],examples: &[crate::BuiltinExample::checked("Select rows within an hour","t = timetable(hours([1;2;5]),[10;20;50],'VariableNames',{'x'}); r = t(withtol(hours(2),hours(1)),:);","assert(isequal(r.x,[10;20]));",crate::BuiltinExampleHarness::Native)],
+
 summary:"Select timetable rows within a time tolerance.",
 description:concat!("Pass datetime values, durations or date text and a nonnegative scalar duration. ",
 "TT(withtol(hours(1),minutes(5)),:) includes both endpoints of the five-minute window around one hour. ",

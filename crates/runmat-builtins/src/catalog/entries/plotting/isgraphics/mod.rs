@@ -56,6 +56,8 @@ pub const ISHGHANDLE_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
 
     documentation:BuiltinDocumentation{
         authority:BuiltinDocumentationAuthority::Catalog,title:Some("ishghandle"),
+        keywords: &["graphics","handle","validity"],examples: &[crate::BuiltinExample::checked("Check a figure handle","f = figure; ok = ishghandle(f);","assert(ok);",crate::BuiltinExampleHarness::BrowserGraphics)],
+
         summary:"Test whether graphics handles are valid.",
         description:"Return a logical mask with one result for each numeric handle. Deleted graphics handles return false.",
         status:Some(BuiltinDocumentationStatus::Partial),

@@ -23,7 +23,7 @@ const fn entry(
             semantic_kind: BuiltinSemanticKind::General,
             workspace_effect: None,
             environment_effect: None,
-            effects: &[EffectKind::MayThrow],
+            effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
             capabilities: &[],
         },
         placement: BuiltinPlacementContract {
@@ -429,7 +429,7 @@ pub const VORONOI_CATALOG_ENTRY: BuiltinCatalogEntry = {
         &VORONOI_DESCRIPTOR,
 );
     result.contract.purity = BuiltinPurity::Impure;
-    result.contract.effects = &[EffectKind::UserInterface, EffectKind::MayThrow];
+    result.contract.effects = &[EffectKind::UserInterface, EffectKind::MaySuspend, EffectKind::MayThrow];
     result.suppress_auto_output = true;
     result
 };

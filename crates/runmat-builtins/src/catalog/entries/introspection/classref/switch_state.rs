@@ -48,6 +48,8 @@ pub const ON_OFF_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     BuiltinErrorDescriptor{code:"RM-SWITCH-OUTPUT",identifier:Some("RunMat:OnOffSwitchState:TooManyOutputs"),when:"Multiple outputs requested.",message:"Expected at most one switch state"}],output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::Public},
     contract:BuiltinContractDeclaration{compatibility:BuiltinCompatibility::Matlab,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..CLASSREF_CATALOG_ENTRY.contract},
     integer_capabilities:&[],
-    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("matlab.lang.OnOffSwitchState"),summary:"Represent a scalar switch as an enumeration member.",description:"Use on or off text, a logical scalar or numeric 1 or 0 to select a state. Negating a state returns the opposite member.",status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
+    documentation:BuiltinDocumentation{authority:BuiltinDocumentationAuthority::Catalog,title:Some("matlab.lang.OnOffSwitchState"),
+        keywords: &["logical","switch","state"],examples: &[crate::BuiltinExample::checked("Convert an enabled state","s = matlab.lang.OnOffSwitchState('on');","assert(logical(s));",crate::BuiltinExampleHarness::Native)],
+        summary:"Represent a scalar switch as an enumeration member.",description:"Use on or off text, a logical scalar or numeric 1 or 0 to select a state. Negating a state returns the opposite member.",status:Some(BuiltinDocumentationStatus::Partial),..BuiltinDocumentation::EMPTY},
     ..CLASSREF_CATALOG_ENTRY
 };

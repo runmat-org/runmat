@@ -17,6 +17,14 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[BuiltinErrorDescriptor {
 const DOC: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("polyshape"),
+    keywords: &["polygon", "vertices", "area"],
+    examples: &[crate::BuiltinExample::checked(
+        "Measure a right triangle",
+        "p = polyshape([0 3 0],[0 0 4]);",
+        "assert(area(p)==6);",
+        crate::BuiltinExampleHarness::Native,
+    )],
+
     summary: "Create a planar polygon from coordinate vectors or an N-by-2 matrix.",
     description: concat!(
         "Separate boundaries with NaN pairs. ",
