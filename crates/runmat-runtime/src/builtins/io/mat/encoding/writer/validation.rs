@@ -114,7 +114,8 @@ pub(super) async fn validate_matrix(
             if !(array.class == MatClass::Cell
                 || (array.class == MatClass::Function
                     && array.dims == [1, 1]
-                    && super::super::super::function::decode(elements).is_some()))
+                    && (super::super::super::function::decode(elements).is_some()
+                        || super::super::super::function::anonymous_parts(elements).is_some())))
                 || elements.len() != count
             {
                 return Err(invalid(owner, "cell MAT payload does not match its shape"));

@@ -280,6 +280,7 @@ impl SelectedExternalSourceTarget {
 /// retired bodies can create local handles without becoming name/transfer
 /// authority again.
 pub struct ExecutionSourceFacts {
+    anonymous_frame: Option<Rc<AnonymousFrameResolver>>,
     by_function: Rc<dyn Fn(usize) -> Option<SourceFunctionInfo>>,
     by_source: Rc<dyn Fn(SourceId) -> Vec<SourceFunctionInfo>>,
     by_owners: Rc<dyn Fn(usize) -> Option<DefinitionOwnerGraph>>,
@@ -287,6 +288,18 @@ pub struct ExecutionSourceFacts {
     by_origin: Rc<dyn Fn(runmat_execution::FunctionBindingOrigin) -> Option<SourceFunctionInfo>>,
     selected_class: Option<Rc<SelectedClassResolver>>,
     external_source: Option<Rc<ExternalSourceResolver>>,
+}
+
+pub type AnonymousFrameResolver =
+    dyn Fn(&runmat_value::BoundFunctionBinding) -> Option<(String, Vec<String>)>;
+
+/// Capture slots belong to the issuing definition. A later function with the
+/// same display name may have a different ordering or different variables.
+pub(crate) fn anonymous_frame(
+    binding: &runmat_value::BoundFunctionBinding,
+) -> Option<(String, Vec<String>)> {
+    let facts = selected_execution_facts()?;
+    facts.anonymous_frame.as_ref()?(binding)
 }
 
 pub type DefinitionOwnerGraph = Arc<Vec<(usize, Arc<runmat_value::FunctionDefinitionOwner>)>>;
@@ -301,6 +314,7 @@ impl ExecutionSourceFacts {
         >,
     ) -> Self {
         Self {
+            anonymous_frame: None,
             by_function,
             by_source,
             by_owners,
@@ -309,6 +323,11 @@ impl ExecutionSourceFacts {
             selected_class: None,
             external_source: None,
         }
+    }
+
+    pub fn with_anonymous_frame(mut self, resolve: Rc<AnonymousFrameResolver>) -> Self {
+        self.anonymous_frame = Some(resolve);
+        self
     }
 
     /// Read an exact selected constructor's cached class projection through

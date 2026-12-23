@@ -74,8 +74,16 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
             mcos::reference(&mut bytes, owner, &var.name, class, &words)?;
             continue;
         }
+        let workspace = super::super::function::workspace(&var.array)
+            .map(|frame| {
+                directory.marker(frame).ok_or_else(|| {
+                    owner.error(MatEncodingFailure::Io, "invalid function workspace")
+                })
+            })
+            .transpose()?;
         append_matrix(
             &mut bytes,
+            workspace.as_deref(),
             &var.array,
             Some(&var.name),
             matrix_plan,
@@ -156,6 +164,7 @@ use plan::MatrixPlan;
 
 fn append_matrix<'a, 'b>(
     bytes: &'a mut Vec<u8>,
+    workspace: Option<&'a [u32]>,
     array: &'a MatArray,
     name: Option<&'a str>,
     plan: &'a MatrixPlan,
@@ -164,6 +173,15 @@ fn append_matrix<'a, 'b>(
 ) -> LocalBoxFuture<'a, BuiltinResult<()>> {
     Box::pin(async move {
         completed(cooperation, 0).await?;
+        if let MatData::McosProperties {
+            name: "function_handle_workspace",
+            ..
+        } = &array.data
+        {
+            let words = workspace
+                .ok_or_else(|| owner.error(MatEncodingFailure::Io, "missing function workspace"))?;
+            return mcos::reference(bytes, owner, "", "function_handle_workspace", words);
+        }
         let matrix = begin_tag(bytes, MI_MATRIX, owner)?;
         let (flags0, flags1) = match &array.data {
             MatData::Numeric { imag, .. } => (
@@ -260,7 +278,16 @@ fn append_matrix<'a, 'b>(
                     ));
                 }
                 for (element, child_plan) in elements.iter().zip(&plan.children) {
-                    append_matrix(bytes, element, None, child_plan, owner, cooperation).await?;
+                    append_matrix(
+                        bytes,
+                        workspace,
+                        element,
+                        None,
+                        child_plan,
+                        owner,
+                        cooperation,
+                    )
+                    .await?;
                 }
             }
             MatData::Struct {
@@ -310,6 +337,7 @@ fn append_matrix<'a, 'b>(
                         let index = field * element_count + element;
                         append_matrix(
                             bytes,
+                            workspace,
                             &field_values[index],
                             None,
                             &plan.children[index],

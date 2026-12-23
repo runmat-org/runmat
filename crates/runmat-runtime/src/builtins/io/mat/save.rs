@@ -545,6 +545,44 @@ async fn encode_selected_entries(
                 )
                 .await?
             }
+            ref callable @ (Value::Closure(_) | Value::BoundFunctionHandle(_)) => {
+                let unsupported = || {
+                    save_error_with(&SAVE_ERROR_IO, "save: expected an anonymous function with a single by-value workspace and available source")
+                };
+                let (binding, captures): (_, &[Value]) = match callable {
+                    Value::Closure(c) if c.lexical_environment.is_none() => {
+                        (c.binding.clone().ok_or_else(unsupported)?, &c.captures)
+                    }
+                    Value::BoundFunctionHandle(h) => (
+                        runmat_value::BoundFunctionBinding {
+                            function: h.function,
+                            authority: h.authority.clone(),
+                        },
+                        &[],
+                    ),
+                    _ => return Err(unsupported()),
+                };
+                let (source, names) =
+                    crate::user_functions::anonymous_frame(&binding).ok_or_else(unsupported)?;
+                if names.len() != captures.len() {
+                    return Err(unsupported());
+                }
+                let mut values = Vec::with_capacity(names.len());
+                for capture in captures {
+                    values.push(
+                        convert_preflighted_value(
+                            capture.clone(),
+                            MatEncodingOwner::Save,
+                            Some(&mut *cooperation),
+                            preflight,
+                            &roots,
+                        )
+                        .await?,
+                    );
+                }
+                super::function::encode_anonymous(&source, &names, values)
+                    .ok_or_else(unsupported)?
+            }
             Value::FunctionHandle(name) => super::function::encode(&name).ok_or_else(|| {
                 save_error_with(
                     &SAVE_ERROR_IO,

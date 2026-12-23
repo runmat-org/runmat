@@ -122,11 +122,14 @@ pub(super) async fn subsystem(
     w.metadata(directory)?;
     w.words(&[MI_MATRIX, 0])?;
     for var in vars {
-        if let Some(fields) = strings::fields(&var.array.data) {
+        let object =
+            crate::builtins::io::mat::function::workspace(&var.array).unwrap_or(&var.array);
+        if let Some(fields) = strings::fields(&object.data) {
             for field in fields {
                 let layout = super::plan::plan_matrix(field, None, owner, cooperation).await?;
                 reserve(w.bytes, layout.total_bytes, owner)?;
-                super::append_matrix(w.bytes, field, None, &layout, owner, cooperation).await?;
+                super::append_matrix(w.bytes, None, field, None, &layout, owner, cooperation)
+                    .await?;
             }
             continue;
         }

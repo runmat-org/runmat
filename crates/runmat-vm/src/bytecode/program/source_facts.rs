@@ -16,6 +16,7 @@ impl FunctionRegistry {
         let by_owners = Rc::clone(self);
         let by_origin = Rc::clone(self);
         let by_static_sites = Rc::clone(self);
+        let frames = Rc::clone(self);
         let by_selected_class = Rc::clone(self);
         let function_runtime = runtime.clone();
         let static_runtime = runtime.clone();
@@ -38,6 +39,19 @@ impl FunctionRegistry {
             )
             .with_static_sites(Rc::new(move |function, info, owner| {
                 by_static_sites.execution_static_site_leases(&static_runtime, function, info, owner)
+            }))
+            .with_anonymous_frame(Rc::new(move |binding| {
+                let lease = binding.authority.local_lease(binding.function)?;
+                let body = frames.get_owned(FunctionId(binding.function), lease)?;
+                if body.source_role != runmat_types::FunctionSourceRole::Anonymous {
+                    return None;
+                }
+                let names = body
+                    .capture_slots
+                    .iter()
+                    .map(|slot| body.var_names.get(slot).cloned())
+                    .collect::<Option<Vec<_>>>()?;
+                Some((body.source_text.clone()?, names))
             }))
             .with_selected_class(Rc::new(move |binding| {
                 by_selected_class.selected_class_projection_for_binding(binding)

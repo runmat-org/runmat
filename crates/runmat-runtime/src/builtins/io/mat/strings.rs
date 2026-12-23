@@ -4,7 +4,7 @@ use runmat_value::StringElement;
 
 pub(crate) fn schema(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "string" | "timetable" => &["any"],
+        "string" | "timetable" | "function_handle_workspace" => &["any"],
         "dictionary" => &["data"],
         "containers.Map" => &["serialization"],
         "table" => &[
@@ -27,7 +27,7 @@ pub(crate) fn class(data: &MatData) -> Option<&str> {
 
 // Both writers traverse objects in workspace order. Resolve nested
 // references only after the directory has assigned global class IDs.
-fn reference(id: u32, cid: u32) -> MatArray {
+pub(super) fn reference(id: u32, cid: u32) -> MatArray {
     MatArray {
         class: MatClass::UInt32,
         dims: vec![6, 1],
@@ -46,6 +46,10 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
     }
     let mut directory = Directory::default();
     for var in vars {
+        if let Some(frame) = super::function::workspace(&var.array) {
+            directory.marker(frame)?;
+            continue;
+        }
         let data = &mut var.array.data;
         if class(data).is_none() {
             continue;
@@ -252,7 +256,10 @@ impl Directory {
     ) -> Option<(u32, u32)> {
         let cid = Self::intern(&mut self.classes, name);
         let id = u32::try_from(self.objects.len() / 6).ok()?.checked_add(1)?;
-        let regular = usize::from(!matches!(name, "string" | "timetable"));
+        let regular = usize::from(!matches!(
+            name,
+            "string" | "timetable" | "function_handle_workspace"
+        ));
         let record = if regular == 1 {
             &mut self.regular
         } else {
