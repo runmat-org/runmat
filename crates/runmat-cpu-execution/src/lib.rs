@@ -16,7 +16,7 @@ mod native;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{
     current_threads, for_each_mut, for_each_mut_indexed, ordered_map, overlap, with_cpu_pool,
-    with_cpu_pool_cancellable,
+    with_cpu_pool_cancellable, with_lanes,
 };
 
 /// Reserved stack per persistent worker; numerical scratch is additional.
@@ -69,6 +69,16 @@ pub fn with_cpu_pool_cancellable<T: Send>(
         return Err(CpuExecutionError::Cancelled);
     }
     Ok(work())
+}
+#[cfg(target_arch = "wasm32")]
+pub fn with_lanes<T: Send>(
+    threads: &[usize],
+    work: impl Fn(usize) -> T + Sync,
+) -> Result<Vec<T>, CpuExecutionError> {
+    if threads != [1] {
+        return Err(CpuExecutionError::InvalidThreadCount);
+    }
+    Ok(vec![work(0)])
 }
 #[cfg(target_arch = "wasm32")]
 pub fn ordered_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {

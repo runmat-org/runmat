@@ -192,3 +192,26 @@ fn incompatible_capacity_wait_observes_cancellation_before_the_owner_finishes() 
     });
     assert_eq!(with_cpu_pool(2, current_threads).unwrap(), 2);
 }
+
+#[test]
+fn lanes_split_the_grant_and_keep_their_order() {
+    let _owner = TEST_OWNER.lock().unwrap();
+    let input: Vec<u64> = (0..512).collect();
+    let run = |lanes: &[usize]| {
+        with_cpu_pool(4, || {
+            with_lanes(lanes, |lane| {
+                let sum: u64 = ordered_map(&input, |v| v * lane as u64).iter().sum();
+                (lane, current_threads(), sum)
+            })
+        })
+        .unwrap()
+    };
+    let total: u64 = input.iter().sum();
+    assert_eq!(
+        run(&[2, 1, 1]).unwrap(),
+        vec![(0, 2, 0), (1, 1, total), (2, 1, 2 * total)]
+    );
+    for refused in [&[4, 1][..], &[2, 0]] {
+        assert_eq!(run(refused), Err(CpuExecutionError::InvalidThreadCount));
+    }
+}

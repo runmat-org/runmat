@@ -141,6 +141,54 @@ pub fn with_cpu_pool_cancellable<T: Send>(
     }
 }
 
+/// Divides the caller's grant into side-by-side lanes, runs `work(lane)` in each and returns
+/// the results in lane order. Lane `i` gets a pool of its own with `threads[i]` workers, so
+/// parallel kernels inside one lane never pick up the work of another. The lanes together may
+/// not exceed the caller's grant, whose own workers sleep until every lane has finished.
+///
+/// Thread-bound context (cancellation, progress, metering) does not cross into a lane; `work`
+/// installs what it needs.
+pub fn with_lanes<T: Send>(
+    threads: &[usize],
+    work: impl Fn(usize) -> T + Sync,
+) -> Result<Vec<T>, CpuExecutionError> {
+    let requested = threads.iter().try_fold(0_usize, |sum, &n| {
+        (n > 0).then(|| sum.checked_add(n)).flatten()
+    });
+    if requested.is_none_or(|sum| sum > current_threads()) {
+        return Err(CpuExecutionError::InvalidThreadCount);
+    }
+    let pools = threads
+        .iter()
+        .enumerate()
+        .map(|(lane, &count)| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(count)
+                .stack_size(WORKER_STACK_BYTES as usize)
+                .thread_name(move |index| format!("runmat-cpu-lane-{lane}-{index}"))
+                .start_handler(|_| ADMITTED_WORKER.with(|worker| worker.set(true)))
+                .exit_handler(|_| ADMITTED_WORKER.with(|worker| worker.set(false)))
+                .build()
+                .map_err(|error| CpuExecutionError::PoolCreation(error.to_string()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let work = &work;
+    std::thread::scope(|scope| {
+        let running: Vec<_> = pools
+            .iter()
+            .enumerate()
+            .map(|(lane, pool)| scope.spawn(move || pool.install(|| work(lane))))
+            .collect();
+        Ok(running
+            .into_iter()
+            .map(|lane| {
+                lane.join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect())
+    })
+}
+
 pub fn current_threads() -> usize {
     if ADMITTED_WORKER.with(Cell::get) && rayon::current_thread_index().is_some() {
         rayon::current_num_threads()
