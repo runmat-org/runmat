@@ -10,9 +10,7 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{NumericDType, Value};
 
 use super::op_common::handles::parse_optional_figure_handle;
-use super::properties::{
-    set_properties_with_authority, validate_figure_property_value, PlotHandle,
-};
+use super::properties::validate_figure_property_value;
 use super::state;
 use crate::builtins::plotting::plotting_error;
 
@@ -25,22 +23,28 @@ pub(crate) mod theme;
     context = true,
     builtin_path = "crate::builtins::plotting::figure"
 )]
-pub fn figure_object_builtin(
+pub async fn figure_object_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    let _scope = runtime.as_ref().map(|runtime| runtime.enter());
-    crate::output_count::validate_fixed_outputs(
-        &FIGURE_DESCRIPTOR,
-        &FIGURE_ERROR_TOO_MANY_OUTPUTS,
-        "figure",
-    )
-    .map_err(super::coordinate_admission::terminal)?;
-    let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "figure")?;
-    work.finish(figure_impl(arguments.view(), runtime.as_ref(), &work))
+    let invoke = async {
+        let runtime = runtime.as_ref();
+        crate::output_count::validate_fixed_outputs(
+            &FIGURE_DESCRIPTOR,
+            &FIGURE_ERROR_TOO_MANY_OUTPUTS,
+            "figure",
+        )
+        .map_err(super::coordinate_admission::terminal)?;
+        let work = super::coordinate_admission::CoordinateWork::admit(runtime, "figure")?;
+        work.finish(figure_impl(arguments.view(), runtime, &work).await)
+    };
+    match &runtime {
+        Some(runtime) => runtime.scope(invoke).await,
+        None => invoke.await,
+    }
 }
 
-fn figure_impl(
+async fn figure_impl(
     rest: crate::call::FunctionArgumentView<'_>,
     runtime: Option<&crate::context::RuntimeContext>,
     work: &super::coordinate_admission::CoordinateWork<'_>,
@@ -98,22 +102,38 @@ fn figure_impl(
     let receiver = receiver.ok_or_else(|| plotting_error("figure", "missing figure identity"))?;
     let exact = state::GraphicsPropertySelection::capture(receiver.clone())
         .map_err(|e| super::properties::map_figure_error("figure", e))?;
-    let property = state::PropertyMutationTarget::selected(exact).with_runtime(runtime);
+    let property = state::PropertyMutationTarget::selected(exact.clone()).with_runtime(runtime);
     if selected.is_some() {
         state::select_current_figure_if_exists_for_property(&property, handle)
             .map_err(|e| super::properties::map_figure_error("figure", e))?;
     }
     let value = state::retain_figure_object(receiver, runtime, "figure")?;
     if !property_args.is_empty() {
-        set_properties_with_authority(
-            &property,
-            PlotHandle::Figure(handle),
-            property_args,
-            "figure",
-            runtime,
-        )?;
+        if let Some(runtime) = runtime {
+            super::properties::set_receiver_properties_with_runtime(
+                Some(runtime),
+                &value,
+                property_args,
+                "figure",
+            )
+            .await?
+            .ok_or_else(|| plotting_error("figure", "missing figure receiver"))?;
+        } else {
+            super::properties::set_standalone_figure_properties(exact, property_args, "figure")?;
+        }
     }
     Ok(value)
+}
+
+#[cfg(test)]
+fn figure_for_test(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    use futures::FutureExt;
+    figure_object_builtin(runtime, args)
+        .now_or_never()
+        .expect("standalone figure should not suspend")
 }
 
 // Numeric registry tests use the actual returned receiver to address the scene.
@@ -122,7 +142,7 @@ pub(crate) fn figure_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<f64> {
-    let value = figure_object_builtin(runtime, args)?;
+    let value = figure_for_test(runtime, args)?;
     let selected = super::properties::select_graphics_property(&value, "figure")?
         .ok_or_else(|| plotting_error("figure", "missing figure receiver"))?;
     Ok(selected.figure_handle().as_u32() as f64)
@@ -337,7 +357,7 @@ mod tests {
     #[test]
     fn figure_creates_and_selects_handles() {
         let _guard = setup();
-        let first = figure_object_builtin(
+        let first = figure_for_test(
             None,
             crate::builtins::common::test_support::builtin_arguments(Vec::new()),
         )
@@ -345,14 +365,14 @@ mod tests {
         assert!(
             matches!(&first,Value::HandleObject(h) if h.class_name.is(runmat_types::standard::FIGURE))
         );
-        let selected = figure_object_builtin(
+        let selected = figure_for_test(
             None,
             crate::builtins::common::test_support::builtin_arguments(vec![first.clone()]),
         )
         .unwrap();
         assert_eq!(selected, first);
         let number = current_figure_handle().as_u32() as f64;
-        let by_number = figure_object_builtin(
+        let by_number = figure_for_test(
             None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(number)]),
         )

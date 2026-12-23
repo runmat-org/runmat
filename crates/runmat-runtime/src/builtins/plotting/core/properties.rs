@@ -229,6 +229,28 @@ pub(crate) fn set_properties_with_runtime(
     )
 }
 
+/// Direct callers have no session presenter. Keep the original selection
+/// through mutation, then present the snapshot to the standalone backend.
+pub(crate) fn set_standalone_figure_properties(
+    selection: super::state::GraphicsPropertySelection,
+    args: crate::call::FunctionArgumentView<'_>,
+    builtin: &'static str,
+) -> BuiltinResult<()> {
+    let handle = selection.figure_handle();
+    let authority = super::state::PropertyMutationTarget::selected(selection);
+    match figure_plan::PreparedFigureProperties::new(handle, args, builtin)?
+        .apply(&authority, handle, builtin)?
+    {
+        PropertySetOutcome::Complete => Ok(()),
+        PropertySetOutcome::Presentation(set_target::PropertyPresentation::Selected {
+            selection,
+            figure,
+        }) => present_figure_update(builtin, selection.figure_handle(), figure.as_ref().clone())
+            .map(|_| ()),
+        _ => Err(receiver::property_unavailable(builtin)),
+    }
+}
+
 pub(crate) fn set_properties_with_authority(
     authority: &super::state::PropertyMutationTarget,
     handle: PlotHandle,
