@@ -331,6 +331,13 @@ pub(crate) fn select_rows_in_context(
             select_categorical_rows(runtime, obj, rows)
         }
         _ if rows.len() == 1 && rows[0] == 0 => Ok(value.clone()),
+        Value::Complex(..) if rows.is_empty() => ComplexTensor::new(Vec::new(), vec![0, 1])
+            .map(Value::ComplexTensor)
+            .map_err(invalid_variable),
+        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) if rows.is_empty() => {
+            let plan = plan::build_row_selection_plan(runtime, &[1, 1], rows)?;
+            indexing::read_with_plan_in_context(runtime, value.clone(), &plan)
+        }
         other => Err(invalid_variable(format!(
             "table: row selection unsupported for variable {__vt_other}",
             __vt_other = crate::value_text!(other)

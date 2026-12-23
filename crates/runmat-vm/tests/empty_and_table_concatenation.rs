@@ -48,3 +48,53 @@ U = [T; T]; c = height(U); d = sum(U.x); W = [[]; T]; e = height(W);"#;
     let got = run_scalars(source, &["a", "b", "c", "d", "e"]);
     assert_eq!(got, vec![1.0, 20.0, 2.0, 4.0, 1.0]);
 }
+
+#[test]
+fn cell_rows_join_a_table_in_vertical_concatenation() {
+    let source = r#"T = table([1; 2], {'p'; 'q'}, 'VariableNames', {'x', 'y'});
+U = [T; {3, 'r'}]; a = double(istable(U)); b = height(U); c = U.x(3); d = double(strcmp(U.y{3}, 'r'));
+V = vertcat({0}, table(1)); e = double(istable(V)); f = height(V); g = V.Var1(1);"#;
+    let got = run_scalars(source, &["a", "b", "c", "d", "e", "f", "g"]);
+    assert_eq!(got, vec![1.0, 3.0, 3.0, 1.0, 1.0, 2.0, 0.0]);
+    let narrow = "T = table([1; 2], [3; 4]); U = [T; {3}];";
+    assert!(interpret(&compile_source(narrow).expect("source compiles")).is_err());
+}
+
+#[test]
+fn stacked_tables_and_row_deletion_keep_metadata() {
+    let source = r#"T = table([1; 2], [3; 4], 'VariableNames', {'x', 'y'}, 'RowNames', {'a', 'b'});
+T.Properties.Description = 'first'; T.Properties.UserData = 5; T.Properties.VariableUnits = {'m', 's'};
+U = [T; table(6, 5, 'VariableNames', {'y', 'x'})]; n = U.Properties.RowNames;
+a = double(strcmp(n{2}, 'b')); b = double(strcmp(n{3}, 'Row3')); c = U.Properties.UserData;
+d = double(strcmp(U.Properties.Description, 'first')); u = U.Properties.VariableUnits;
+e = double(strcmp(u{2}, 's')); f = U.x(3); T(1, :) = []; g = T.Properties.UserData;
+m = T.Properties.RowNames; h = double(strcmp(m{1}, 'b')); w = T.Properties.VariableUnits;
+k = double(strcmp(w{1}, 'm'));"#;
+    let got = run_scalars(source, &["a", "b", "c", "d", "e", "f", "g", "h", "k"]);
+    assert_eq!(got, vec![1.0, 1.0, 5.0, 1.0, 1.0, 5.0, 5.0, 1.0, 1.0]);
+    let duplicate = "T = table(1, 'RowNames', {'a'}); U = [T; T];";
+    assert!(interpret(&compile_source(duplicate).expect("source compiles")).is_err());
+}
+
+#[test]
+fn deleting_the_only_row_leaves_typed_empty_variables() {
+    let source = r#"T = table(1, true, "s", 2i, int8(4)); T(1, :) = []; a = height(T); b = width(T);
+c = double(islogical(T.Var2)); d = double(isstring(T.Var3)); e = double(isa(T.Var5, 'int8'));
+f = size(T.Var1, 1); g = size(T.Var1, 2);"#;
+    let got = run_scalars(source, &["a", "b", "c", "d", "e", "f", "g"]);
+    assert_eq!(got, vec![0.0, 5.0, 1.0, 1.0, 1.0, 0.0, 1.0]);
+}
+
+#[test]
+fn tables_without_variables_add_their_heights() {
+    let source = r#"T = table([1; 2]); Z = T(:, []); U = [Z; Z]; a = height(U); b = width(U);"#;
+    assert_eq!(run_scalars(source, &["a", "b"]), vec![4.0, 0.0]);
+}
+
+#[test]
+fn row_deletion_requires_every_variable() {
+    let partial = "T = table([1; 2], [3; 4]); T(1, [1 1]) = [];";
+    assert!(interpret(&compile_source(partial).expect("source compiles")).is_err());
+    let source = "T = table([1; 2], [3; 4]); T(1, [1 2 1]) = []; a = height(T);";
+    assert_eq!(run_scalars(source, &["a"]), vec![1.0]);
+}

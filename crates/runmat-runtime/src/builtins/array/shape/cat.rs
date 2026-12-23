@@ -1067,21 +1067,20 @@ fn cat_string_arrays(dim_zero: usize, values: BuiltinArguments) -> BuiltinResult
     Ok(Value::StringArray(array))
 }
 
-/// `[T1; T2]` stacks tables with the same variables, matched by name; `[]` operands are dropped.
+/// `[T1; T2]` stacks tables matched by variable name; cell operands supply rows and `[]` is dropped.
 async fn vertcat_tables(
     context: Option<&crate::context::RuntimeContext>,
     inputs: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let mut tables = Vec::new();
+    use crate::builtins::common::concatenation::is_ignorable_empty_shape;
+    use crate::builtins::table;
+    let mut operands = Vec::new();
     for value in inputs.iter() {
         match value {
-            Value::Object(object) if crate::builtins::table::is_table_value(value) => {
-                tables.push(object.clone())
-            }
-            Value::Tensor(empty)
-                if crate::builtins::common::concatenation::is_ignorable_empty_shape(
-                    empty.shape(),
-                ) => {}
+            Value::Tensor(empty) if is_ignorable_empty_shape(empty.shape()) => {}
+            Value::Cell(cell) if is_ignorable_empty_shape(cell.shape()) => {}
+            Value::Cell(cell) if cell.shape().len() == 2 => operands.push(value),
+            value if table::is_table_value(value) => operands.push(value),
             other => {
                 return Err(cat_err(format!(
                     "vertcat: cannot concatenate a table with {}",
@@ -1090,45 +1089,76 @@ async fn vertcat_tables(
             }
         }
     }
-    let first = tables.first().expect("at least one table operand").clone();
-    if tables.len() == 1 {
-        return Ok(Value::Object(first));
+    let first = operands
+        .iter()
+        .find_map(|value| match value {
+            Value::Object(object) => Some(object),
+            _ => None,
+        })
+        .expect("at least one table operand");
+    if operands.len() == 1 {
+        return Ok(operands[0].clone());
     }
-    let names = crate::builtins::table::table_variable_names_from_object(&first)?;
-    let mut sources = Vec::with_capacity(tables.len());
-    for table in &tables {
-        let mut table_names = crate::builtins::table::table_variable_names_from_object(table)?;
-        let mut expected = names.clone();
-        table_names.sort();
-        expected.sort();
-        if table_names != expected {
-            return Err(cat_err(
-                "vertcat: tables must have the same variable names to be concatenated",
-            ));
+    let names = table::table_variable_names_from_object(first)?;
+    let first_variables = table::table_variables(first)?;
+    let mut expected = names.clone();
+    expected.sort();
+    let mut parts = vec![Vec::with_capacity(operands.len()); names.len()];
+    let mut rows = Vec::with_capacity(operands.len());
+    for operand in &operands {
+        match operand {
+            Value::Object(object) => {
+                let mut table_names = table::table_variable_names_from_object(object)?;
+                table_names.sort();
+                if table_names != expected {
+                    return Err(cat_err(
+                        "vertcat: tables must have the same variable names to be concatenated",
+                    ));
+                }
+                let variables = table::table_variables(object)?;
+                for (name, column) in names.iter().zip(&mut parts) {
+                    column.push(variables.fields.get(name).cloned().ok_or_else(|| {
+                        cat_err(format!("vertcat: missing table variable '{name}'"))
+                    })?);
+                }
+                rows.push((Some(object), table::table_height(object)?));
+            }
+            Value::Cell(cell) => {
+                if cell.cols != names.len() {
+                    return Err(cat_err(
+                        "vertcat: a cell array must have one column for each table variable",
+                    ));
+                }
+                for (index, (name, column)) in names.iter().zip(&mut parts).enumerate() {
+                    let values = (0..cell.rows)
+                        .map(|row| cell.get(row, index).map_err(cat_err))
+                        .collect::<BuiltinResult<Vec<_>>>()?;
+                    if matches!(first_variables.fields.get(name), Some(Value::Cell(_))) {
+                        column.push(
+                            CellArray::new(values, cell.rows, 1)
+                                .map(Value::Cell)
+                                .map_err(cat_err)?,
+                        );
+                    } else {
+                        column.extend(values);
+                    }
+                }
+                rows.push((None, cell.rows));
+            }
+            _ => unreachable!("operands hold only tables and cell arrays"),
         }
-        sources.push(crate::builtins::table::table_variables(table)?);
     }
     let mut columns = Vec::with_capacity(names.len());
-    for name in &names {
-        let parts = sources
-            .iter()
-            .map(|variables| {
-                variables
-                    .fields
-                    .get(name)
-                    .cloned()
-                    .ok_or_else(|| cat_err(format!("vertcat: missing table variable '{name}'")))
-            })
-            .collect::<BuiltinResult<Vec<Value>>>()?;
+    for parts in &parts {
         let stacked = match context {
             Some(context) => {
-                crate::call_builtin_async_in_context(context, "vertcat", &parts).await?
+                crate::call_builtin_async_in_context(context, "vertcat", parts).await?
             }
-            None => crate::call_builtin_async("vertcat", &parts).await?,
+            None => crate::call_builtin_async("vertcat", parts).await?,
         };
         columns.push(stacked.value().clone());
     }
-    crate::builtins::table::table_from_columns_like(context, &first, names, columns, None, None)
+    table::stacked_table(context, first, names, columns, &rows)
 }
 
 fn cat_cell_arrays(dim_zero: usize, values: BuiltinArguments) -> BuiltinResult<Value> {

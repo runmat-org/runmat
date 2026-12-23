@@ -219,7 +219,10 @@ fn table_paren_delete_rows(
     let variable_names = table_variable_names_from_object(object)?;
     let selected_names =
         parse_variable_selector_for_object(selectors.get(1), object, &variable_names)?;
-    if selected_names.len() != variable_names.len() {
+    if variable_names
+        .iter()
+        .any(|name| !selected_names.contains(name))
+    {
         return Err(invalid_variable(
             "table: deletion requires all variables to be selected, as in T(rows,:) = []",
         ));
@@ -241,7 +244,9 @@ fn table_paren_delete_rows(
             .ok_or_else(|| invalid_variable(format!("table: missing variable '{name}'")))?;
         columns.push(select_rows(value, &kept)?);
     }
-    subset_tabular_object_in_context(runtime, object, variable_names, columns, &kept)
+    let names = variable_names.clone();
+    let output = subset_tabular_object_in_context(runtime, object, variable_names, columns, &kept)?;
+    inherit_table_metadata(runtime, &[object], &names, output)
 }
 
 pub(in crate::builtins::table) fn table_brace_assign(
