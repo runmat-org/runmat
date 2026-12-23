@@ -2,8 +2,8 @@
 //! one right-hand side per port; recovery receives the solutions. An iterative or device
 //! solver replaces this function without touching assembly or recovery.
 use super::{c64, FullWaveError};
-use crate::solve::sparse_direct::{self, ComplexEntry};
-use runmat_sparse_solvers::direct::DirectWorkspacePolicy;
+use crate::solve::complex_symmetric::solve_complex_symmetric_columns;
+use crate::solve::sparse_direct::ComplexEntry;
 
 /// Accepted relative residual ‖Ax − b‖/‖b‖ of each port solve.
 pub(super) const RESIDUAL_TARGET: f64 = 1e-8;
@@ -23,13 +23,8 @@ pub(super) fn solve_columns(
             "every degree of freedom is eliminated".into(),
         ));
     }
-    let solved = sparse_direct::solve_complex_columns(
-        dimension,
-        entries,
-        columns,
-        DirectWorkspacePolicy::BackendManaged,
-    )
-    .map_err(|error| FullWaveError::Solve(error.to_string()))?;
+    let solved = solve_complex_symmetric_columns(dimension, entries, columns)
+        .map_err(|error| FullWaveError::Solve(error.to_string()))?;
     let worst = solved
         .iter()
         .map(|s| s.relative_residual)
