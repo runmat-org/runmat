@@ -65,7 +65,10 @@ impl Default for TextScatterOptions {
             color_data: None,
             colors: default_colors(),
             visible: true,
-            base_style: TextStyle::default(),
+            base_style: TextStyle {
+                font_size: Some(10.0),
+                ..TextStyle::default()
+            },
             text_data_override: None,
         }
     }
@@ -678,6 +681,20 @@ fn render_textscatter_chart(
     Ok(handle)
 }
 
+fn style_property(style: &TextStyle, key: &str) -> Option<Value> {
+    let text = |value: &Option<String>, default: &str| {
+        Value::string(value.as_deref().unwrap_or(default).to_owned())
+    };
+    Some(match key {
+        "color" => color_matrix_value(&[style.color.unwrap_or(DEFAULT_TEXT_COLOR)]),
+        "fontsize" => Value::Num(f64::from(style.font_size.unwrap_or(10.0))),
+        "fontweight" => text(&style.font_weight, "normal"),
+        "fontangle" => text(&style.font_angle, "normal"),
+        "interpreter" => text(&style.interpreter, "tex"),
+        _ => return None,
+    })
+}
+
 pub(crate) fn get_textscatter_property(
     state: &TextScatterHandleState,
     property: Option<&str>,
@@ -695,6 +712,17 @@ pub(crate) fn get_textscatter_property(
                 )),
             );
             st.insert("Children", handles_value(Vec::new()));
+            for key in [
+                "Color",
+                "FontSize",
+                "FontWeight",
+                "FontAngle",
+                "Interpreter",
+            ] {
+                if let Some(value) = style_property(&state.base_style, &canonical_key(key)) {
+                    st.insert(key, value);
+                }
+            }
             st.insert("TextData", string_array_value(state.text_data.clone())?);
             st.insert("XData", numeric_data_value(&state.x_data, builtin)?);
             st.insert("YData", numeric_data_value(&state.y_data, builtin)?);
@@ -733,10 +761,12 @@ pub(crate) fn get_textscatter_property(
             if state.visible { "on" } else { "off" }.into(),
         )),
         Some("displayname") | Some("tag") => Ok(Value::string(String::new())),
-        Some(other) => Err(textscatter_error(
-            builtin,
-            format!("unsupported TextScatter property `{other}`"),
-        )),
+        Some(other) => style_property(&state.base_style, other).ok_or_else(|| {
+            textscatter_error(
+                builtin,
+                format!("unsupported TextScatter property `{other}`"),
+            )
+        }),
     }
 }
 
@@ -1759,6 +1789,10 @@ mod tests {
             ])
             .unwrap(),
             Value::Num(5.0)
+        );
+        assert_eq!(
+            get_builtin(vec![Value::Num(handle), Value::String("FontSize".into())]).unwrap(),
+            Value::Num(14.0)
         );
         let fig = clone_figure(current_figure_handle()).unwrap();
         assert_eq!(fig.axes_text_annotations(0)[0].text, "al...");
