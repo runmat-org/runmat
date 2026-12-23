@@ -27,11 +27,12 @@ fn text() -> ValueFact {
 
 #[test]
 fn exact_identity_inventory_and_user_documentation_are_present() {
-    assert_eq!(ENTRIES.len(), 5);
     let names: Vec<_> = ENTRIES.iter().map(|entry| entry.identity.name).collect();
     assert_eq!(
         names,
         [
+            "getByteStreamFromArray",
+            "getArrayFromByteStream",
             "load",
             "matfile",
             "matlab.io.MatFile.subsasgn",

@@ -28,7 +28,19 @@ const OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     description: "Tabular text datastore.",
 }];
 
-const fn entry(name: &'static str, descriptor: &'static BuiltinDescriptor) -> BuiltinCatalogEntry {
+const TEXT_ROWS: &[BuiltinExample] = &[BuiltinExample::checked(
+    "Read three rows in two batches",
+    "file = [tempname '.csv']; t = table([1;2;3], 'VariableNames', {'Sample'}); writetable(t,file); ds = tabularTextDatastore(file,'ReadSize',2); first = read(ds); rest = read(ds); delete(file);",
+    "assert(isequal(first.Sample,[1;2])); assert(isequal(rest.Sample,3));",
+    BuiltinExampleHarness::NativeFilesystem,
+)];
+const AUTO_ROWS: &[BuiltinExample] = &[BuiltinExample::checked(
+    "Read three rows in two batches",
+    "file = [tempname '.csv']; t = table([1;2;3], 'VariableNames', {'Sample'}); writetable(t,file); ds = datastore(file,'ReadSize',2); first = read(ds); rest = read(ds); delete(file);",
+    "assert(isequal(first.Sample,[1;2])); assert(isequal(rest.Sample,3));",
+    BuiltinExampleHarness::NativeFilesystem,
+)];
+const fn entry(name: &'static str, descriptor: &'static BuiltinDescriptor, examples: &'static [BuiltinExample]) -> BuiltinCatalogEntry {
     let mut entry=super::contract::entry(super::contract::Definition{
         provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),
         name,category:"io/tabular",
@@ -38,7 +50,7 @@ const fn entry(name: &'static str, descriptor: &'static BuiltinDescriptor) -> Bu
             description:"Pass file names or folders to select text files. Set ReadSize to a positive integer for a row limit or to 'file' for a whole file. The default limit is 20000 rows. Set IncludeSubfolders to true to search nested folders.",
             keywords:&["datastore","text","CSV"],related:&["readtable","readall","tall"],
             sections:&[BuiltinDocumentationSection{heading:"Reading rows",paragraphs:&["Use read(ds) to advance, preview(ds) to inspect the first rows and reset(ds) to start over. readall(ds) reads the full selection independently of the current position.","The reader decodes one file at a time using readtable. Each file must fit in memory. The generic datastore constructor currently selects delimited text files. Use parquetDatastore for Parquet inputs."]}],
-            examples:&[],example_exemption:Some("The input must name readable delimited files in the selected workspace."),faqs:&[],links:&[BuiltinDocumentationLink{label:"MATLAB tabular text datastore",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.io.datastore.tabulartextdatastore.html")}],media:&[],evidence:BuiltinDocumentationEvidence::EMPTY,introduced:None,status:Some(BuiltinDocumentationStatus::Partial)
+            examples,example_exemption:None,faqs:&[],links:&[BuiltinDocumentationLink{label:"MATLAB tabular text datastore",target:BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.io.datastore.tabulartextdatastore.html")}],media:&[],evidence:BuiltinDocumentationEvidence::EMPTY,introduced:None,status:Some(BuiltinDocumentationStatus::Partial)
         },
         descriptor,inference:infer,extensions:&[],integer_capabilities:&[],
         integer_audit:Some(&BuiltinIntegerAuditDescriptor{kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"Locations are text. The row limit uses the double scalar control contract."})
@@ -158,7 +170,7 @@ pub const TEXT_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &[],
 };
 pub const TEXT_DATASTORE_ENTRY: BuiltinCatalogEntry =
-    entry("tabularTextDatastore", &TEXT_DATASTORE_DESCRIPTOR);
+    entry("tabularTextDatastore", &TEXT_DATASTORE_DESCRIPTOR, TEXT_ROWS);
 pub const DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "ds = datastore(location, Name, Value, ...)",
@@ -169,4 +181,4 @@ pub const DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[],
 };
-pub const DATASTORE_ENTRY: BuiltinCatalogEntry = entry("datastore", &DATASTORE_DESCRIPTOR);
+pub const DATASTORE_ENTRY: BuiltinCatalogEntry = entry("datastore", &DATASTORE_DESCRIPTOR, AUTO_ROWS);

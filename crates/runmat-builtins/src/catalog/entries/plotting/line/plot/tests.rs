@@ -30,13 +30,24 @@ fn plot_contract_preserves_unknown_series_and_checks_output_arity() {
         .map(|entry| entry.identity.name)
         .collect::<Vec<_>>();
     names.sort_unstable();
-    assert_eq!(names, ["fplot", "plot"]);
+    assert_eq!(names, ["fplot", "geoplot", "plot"]);
     for count in [0, 1, 2, 3] {
         let request = CallRequest {
             arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
             literals: LiteralContext::default(),
             outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
         };
+        let mut geographic = request.clone();
+        assert!(
+            !crate::infer_catalog_call(&GEOPLOT_CATALOG_ENTRY, &geographic)
+                .diagnostics
+                .is_empty()
+        );
+        geographic
+            .arguments
+            .push(ValueFact::unknown(DynamicReason::RuntimeValue));
+        let projected = crate::infer_catalog_call(&GEOPLOT_CATALOG_ENTRY, &geographic);
+        assert_eq!(!projected.diagnostics.is_empty(), count > 1);
         let sampled = crate::infer_catalog_call(&FPLOT_CATALOG_ENTRY, &request);
         assert_eq!(!sampled.diagnostics.is_empty(), count > 2);
         let inferred = crate::infer_catalog_call(&PLOT_CATALOG_ENTRY, &request);
