@@ -21,6 +21,9 @@ pub(crate) const JOB_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.job.CJSIndependentJob");
 const TASK_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.task.CJSTask");
+static TASK_REGISTERED: ClassRegistration = ClassRegistration::new(TASK_CLASS);
+const OWNER: &str = "__runmat_task_owner";
+const ERROR_GETTER: &str = "__runmat_task_get_error";
 static REGISTERED: ClassRegistration = ClassRegistration::new(JOB_CLASS);
 static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -34,6 +37,44 @@ pub(crate) const STATE_GETTER: &str = "__runmat_job_get_state";
 const READ_ONLY: &[&str] = &["ID", "Type", "Tasks"];
 
 fn ensure_class() {
+    TASK_REGISTERED.ensure(|| {
+        let mut properties = HashMap::new();
+        for name in [
+            "ID",
+            "Function",
+            "NumOutputArguments",
+            "InputArguments",
+            "Error",
+        ] {
+            properties.insert(
+                MemberName::from(name),
+                property(
+                    name,
+                    MemberAccess::Public,
+                    MemberAccess::Private,
+                    name == "Error",
+                ),
+            );
+        }
+        properties.insert(
+            OWNER.into(),
+            property(OWNER, MemberAccess::Private, MemberAccess::Private, false),
+        );
+        let getter = MethodName::property_getter(&MemberName::from("Error"));
+        let mut methods = HashMap::new();
+        methods.insert(getter.clone(), method(getter, ERROR_GETTER));
+        crate::class_registry::register_builtin_class(
+            TASK_CLASS,
+            RuntimeClass {
+                display: None,
+                name: TASK_CLASS.into(),
+                parent: None,
+                methods,
+                properties,
+                events: Default::default(),
+            },
+        );
+    });
     REGISTERED.ensure(|| {
         let mut properties = HashMap::new();
         for name in READ_ONLY {
@@ -282,6 +323,9 @@ pub(crate) fn create_task(
         }
         let mut task = UnboundedObjectBuilder::new(TASK_CLASS.to_string());
         task.insert("ID".into(), Value::Num((tasks.len() + 1) as f64));
+        // The job handle remains valid when a caller keeps a task returned
+        // before submission. Read its current durable jobs at property access.
+        task.insert(OWNER.into(), job.clone());
         task.insert("Function".into(), function.clone());
         task.insert("NumOutputArguments".into(), Value::Num(count));
         task.insert("InputArguments".into(), input);
@@ -389,6 +433,62 @@ fn task_jobs(
 ) -> BuiltinResult<Option<Vec<Value>>> {
     let (_, object) = session_job(runtime, builtin, job)?;
     Ok(submitted(&object).then(|| cell_values(object.property(TASK_JOBS))))
+}
+
+/// Read only the selected task. Pending and successful tasks have no error,
+/// even when another task in the same job has failed.
+pub(crate) async fn task_error(runtime: &RuntimeContext, task: &Value) -> BuiltinResult<Value> {
+    let invalid = || {
+        error(
+            "RunMat:parallel:InvalidTask",
+            "expected a task created in this session",
+        )
+    };
+    let Value::Object(object) = task else {
+        return Err(invalid());
+    };
+    if !object.is_class(TASK_CLASS) {
+        return Err(invalid());
+    }
+    let owner = object.property(OWNER).ok_or_else(invalid)?;
+    let Some(Value::Num(id)) = object.property("ID") else {
+        return Err(invalid());
+    };
+    let index = (*id as usize).checked_sub(1).ok_or_else(invalid)?;
+    let empty = || {
+        runmat_value::Tensor::new(Vec::new(), vec![0, 0])
+            .map(Value::Tensor)
+            .map_err(|message| error("RunMat:parallel:Allocation", message))
+    };
+    let Some(jobs) = task_jobs(runtime, "createTask", owner)? else {
+        return empty();
+    };
+    // Cancelling an unsubmitted group seals it without creating workers.
+    if jobs.is_empty() {
+        return empty();
+    }
+    let selected = jobs.get(index).ok_or_else(invalid)?;
+    let Value::Job(handle) = selected else {
+        return Err(invalid());
+    };
+    let state = runtime
+        .execution()
+        .inspect_job_in_context(handle, runtime)
+        .map_err(|failure| failure.into_runtime_error())?
+        .await
+        .map_err(|failure| failure.into_runtime_error())?
+        .state;
+    if matches!(
+        state,
+        ExecutionHandleState::Failed | ExecutionHandleState::Cancelled
+    ) {
+        if let Err(failure) = super::completed(runtime, selected.clone()).await {
+            return Ok(Value::MException(
+                crate::runtime_error::exception_from_error(failure),
+            ));
+        }
+    }
+    empty()
 }
 
 /// Cancel every unfinished task even if another task rejects cancellation.

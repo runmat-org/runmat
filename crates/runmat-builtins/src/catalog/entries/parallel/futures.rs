@@ -370,6 +370,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &independent_jobs::CREATE_TASK_CATALOG_ENTRY,
     &independent_jobs::SUBMIT_CATALOG_ENTRY,
     &independent_jobs::JOB_GET_STATE_CATALOG_ENTRY,
+    &independent_jobs::TASK_GET_ERROR_CATALOG_ENTRY,
     &jobs::WAIT_CATALOG_ENTRY,
     &FETCH_NEXT_CATALOG_ENTRY,
     &FETCH_OUTPUTS_CATALOG_ENTRY,

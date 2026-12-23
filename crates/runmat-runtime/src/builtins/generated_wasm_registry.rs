@@ -8152,6 +8152,9 @@ __runmat_wasm_register_builtin_submit_builtin();
     // @runmat-wasm-registration-v2	builtin	__runmat_job_get_state	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_job_state_builtin();
+    // @runmat-wasm-registration-v2	builtin	__runmat_task_get_error	some	default	crate::builtins::parallel::pool
+    crate :: builtins :: parallel :: pool ::
+__runmat_wasm_register_builtin_task_error_builtin();
     // @runmat-wasm-registration-v2	builtin	Composite	some	default	crate::builtins::parallel::pool
     crate :: builtins :: parallel :: pool ::
 __runmat_wasm_register_builtin_composite_builtin();

@@ -110,6 +110,11 @@ const STATE_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescri
     inputs: &[JOB_INPUT],
     outputs: &[param("state", "pending, queued, running or finished.")],
 }];
+const TASK_ERROR_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
+    label: "exception = member(task)",
+    inputs: &[param("task", "An independent task returned by createTask.")],
+    outputs: &[param("exception", "The task exception or an empty array.")],
+}];
 macro_rules! job_descriptor {
     ($name:ident, $signatures:ident, $policy:expr) => {
         const $name: BuiltinDescriptor = BuiltinDescriptor {
@@ -134,6 +139,11 @@ job_descriptor!(
     SUBMIT_DESCRIPTOR,
     SUBMIT_SIGNATURES,
     BuiltinCompletionPolicy::Public
+);
+job_descriptor!(
+    TASK_ERROR_DESCRIPTOR,
+    TASK_ERROR_SIGNATURES,
+    BuiltinCompletionPolicy::MethodOnly
 );
 job_descriptor!(
     STATE_DESCRIPTOR,
@@ -300,6 +310,21 @@ parallel_entry!(
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
     member_documentation("__runmat_job_get_state"),
     STATE_DESCRIPTOR,
+    BuiltinContractMaturity::Complete,
+    BuiltinAsyncBehavior::MaySuspend,
+    BuiltinPurity::Impure,
+    &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow
+    ]
+);
+parallel_entry!(
+    TASK_GET_ERROR_CATALOG_ENTRY,
+    "__runmat_task_get_error",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
+    member_documentation("__runmat_task_get_error"),
+    TASK_ERROR_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,

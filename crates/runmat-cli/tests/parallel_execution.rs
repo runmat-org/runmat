@@ -2345,6 +2345,7 @@ batchTasks = createTask(job, @abs, 1, {{-2}, {-4}});
 assert(isequal(size(batchTasks), [1 2]) && batchTasks(1).ID == 4);
 assert(numel(job.Tasks) == 5 && job.Tasks(5).ID == 5);
 assert(isequal(job.Tasks(4).InputArguments, {-2}));
+assert(isempty(batchTasks(1).Error));
 caught = '';
 try
   wait(job);
@@ -2378,10 +2379,16 @@ assert(out{1,1} == 3 && isempty(out{1,2}));
 assert(out{2,1} == 5 && out{2,2} == 10);
 assert(out{3,1} == 9 && isempty(out{3,2}));
 bad = createJob(c);
-createTask(bad, @error, 0, {'demo:fail', 'task failed'});
+assert(isempty(job.Tasks(1).Error) && isempty(batchTasks(2).Error));
+createTask(bad, @abs, 1, {-7});
+failedTask = createTask(bad, @error, 0, {'demo:fail', 'task failed'});
 submit(bad);
 wait(bad);
 assert(strcmp(bad.State, 'finished'));
+assert(isempty(bad.Tasks(1).Error));
+ex = bad.Tasks(2).Error;
+assert(isa(ex, 'MException') && strcmp(ex.identifier, 'demo:fail'));
+assert(strcmp(failedTask.Error.identifier, 'demo:fail'));
 caught = '';
 try
   fetchOutputs(bad);

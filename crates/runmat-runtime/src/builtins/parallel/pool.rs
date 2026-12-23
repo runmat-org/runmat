@@ -357,6 +357,16 @@ async fn job_state_builtin(job: Value) -> crate::BuiltinResult<Value> {
 }
 
 #[runtime_builtin(
+    name = "__runmat_task_get_error",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn task_error_builtin(task: Value) -> crate::BuiltinResult<Value> {
+    let context = active_context("createTask")?;
+    crate::parallel::cluster::job_group::task_error(&context, &task).await
+}
+
+#[runtime_builtin(
     name = "Composite",
     binding_variant = "default",
     builtin_path = "crate::builtins::parallel::pool"
