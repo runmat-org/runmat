@@ -198,7 +198,7 @@ pub(super) fn serial_tensor_from_value(value: Value, context: &str) -> BuiltinRe
     Tensor::new(values, shape).map_err(|err| datetime_error(format!("datetime: {err}")))
 }
 
-pub(super) fn format_for_object(obj: &ObjectInstance) -> BuiltinResult<String> {
+pub(crate) fn format_for_object(obj: &ObjectInstance) -> BuiltinResult<String> {
     Ok(match obj.properties().get(FORMAT_FIELD) {
         Some(Value::String(text)) => nonmissing_text(text, "Format")?.to_owned(),
         Some(Value::StringArray(array)) if array.data().len() == 1 => {

@@ -313,7 +313,7 @@ pub(super) async fn plot_handles_with_runtime(
         {
             let rows = shape.first().copied().unwrap_or(1);
             let cols = shape.get(1).copied().unwrap_or(1);
-            line.datetime_x = Some(if rows > 1 && cols > 1 {
+            let dates = if rows > 1 && cols > 1 {
                 use crate::object::indexing::{
                     ObjectIndexComponent, ObjectIndexSelector, ObjectSubscript,
                 };
@@ -338,7 +338,8 @@ pub(super) async fn plot_handles_with_runtime(
                 dates.clone()
             } else {
                 source.clone()
-            });
+            };
+            line.datetime_x = Some(std::sync::Arc::new(date_coordinates(&dates)?));
             *series += 1;
         }
         line.prepare_host_bounds(&check_geometry)?;
@@ -462,6 +463,32 @@ pub(super) fn build_line_plot_from_numeric_data_for_builtin(
 
 type DateSources =
     std::collections::HashMap<usize, (runmat_value::ObjectInstance, Vec<usize>, usize)>;
+fn date_coordinates(
+    dates: &runmat_value::ObjectInstance,
+) -> BuiltinResult<runmat_plot::plots::line::DateCoordinates> {
+    use crate::builtins::{common::tensor, datetime};
+    use runmat_plot::plots::line::DateCoordinates;
+    let format = datetime::format_for_object(dates)?;
+    if let Some(array) =
+        runmat_value::zoned_datetime::ZonedArray::from_object(dates).map_err(plot_err)?
+    {
+        Ok(DateCoordinates::Zoned {
+            shape: array.shape().to_vec(),
+            format,
+            zone: array.zone().to_owned(),
+            instants: (0..array.len())
+                .map(|i| array.at(i).map_err(plot_err))
+                .collect::<BuiltinResult<_>>()?,
+        })
+    } else {
+        let data = datetime::serial_tensor_for_object(dates)?;
+        Ok(DateCoordinates::Civil {
+            shape: data.shape().to_vec(),
+            format,
+            serials: tensor::tensor_values_f64(&data),
+        })
+    }
+}
 type TimeTicks = (Vec<f64>, Vec<String>);
 
 // Relative seconds retain sub-day spacing when line geometry is converted

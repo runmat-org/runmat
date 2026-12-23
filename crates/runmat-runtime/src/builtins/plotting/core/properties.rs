@@ -3252,6 +3252,56 @@ fn get_line_property(
     line_property_with_data(line_handle, property, builtin, line, x_data, y_data)
 }
 
+fn line_x_value(
+    line: &runmat_plot::plots::LinePlot,
+    data: &NumericPlotData,
+    builtin: &'static str,
+) -> BuiltinResult<Value> {
+    use runmat_plot::plots::line::DateCoordinates;
+    match line.datetime_x.as_deref() {
+        None => Ok(numeric_plot_data_value(data)),
+        Some(DateCoordinates::Civil {
+            shape,
+            format,
+            serials,
+        }) => {
+            let tensor = runmat_value::Tensor::new(serials.clone(), shape.clone())
+                .map_err(|e| plotting_error(builtin, e))?;
+            crate::builtins::datetime::datetime_object_from_serial_tensor(
+                None,
+                tensor,
+                format.clone(),
+            )
+        }
+        Some(DateCoordinates::Zoned {
+            shape,
+            format,
+            zone,
+            instants,
+        }) => {
+            let mut output =
+                runmat_value::zoned_datetime::ZonedArrayAllocation::new(instants.len());
+            for (i, instant) in instants.iter().enumerate() {
+                output.set(i, *instant);
+            }
+            let fields = output
+                .finish(shape)
+                .map_err(|e| plotting_error(builtin, e))?;
+            let format = Value::string(format.clone());
+            let zone = Value::string(zone.clone());
+            let properties = fields.iter().map(|(name, v)| (*name, v)).chain([
+                ("Format", &format),
+                (runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY, &zone),
+            ]);
+            let object = crate::execution::object::construct_object_from_borrowed_fields(
+                None,
+                runmat_types::standard::DATETIME.display_name(),
+                properties,
+            )?;
+            Ok(object.into_value_and_lease().0)
+        }
+    }
+}
 fn line_property_with_data(
     line_handle: &super::state::SimplePlotHandleState,
     property: Option<&str>,
@@ -3268,13 +3318,7 @@ fn line_property_with_data(
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = child_base_struct("line", line_handle.figure, line_handle.axes_index);
-            st.insert(
-                "XData",
-                line.datetime_x
-                    .clone()
-                    .map(Value::Object)
-                    .unwrap_or_else(|| numeric_plot_data_value(&x_data)),
-            );
+            st.insert("XData", line_x_value(line, &x_data, builtin)?);
             st.insert("YData", numeric_plot_data_value(&y_data));
             st.insert("Color", rgb_triplet_value(line.color));
             st.insert("LineWidth", Value::Num(line.line_width as f64));
@@ -3297,11 +3341,7 @@ fn line_property_with_data(
             insert_line_marker_struct_props(&mut st, line.marker.as_ref());
             Ok(Value::Struct(st.finish()))
         }
-        Some("xdata") => Ok(line
-            .datetime_x
-            .clone()
-            .map(Value::Object)
-            .unwrap_or_else(|| numeric_plot_data_value(&x_data))),
+        Some("xdata") => Ok(line_x_value(line, &x_data, builtin)?),
         Some("ydata") => Ok(numeric_plot_data_value(&y_data)),
         Some(name) => Err(plotting_error(
             builtin,

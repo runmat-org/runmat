@@ -149,7 +149,7 @@ use self::metadata::*;
 use self::model::*;
 pub(crate) use self::model::{
     datenum_from_naive, datetime_from_observed_epoch_millis, datetime_object_from_captured_scalar,
-    datetime_object_from_serial_tensor, is_zoned_datetime, naive_from_datenum,
+    datetime_object_from_serial_tensor, format_for_object, is_zoned_datetime, naive_from_datenum,
     serial_tensor_for_object,
 };
 #[cfg(target_arch = "wasm32")]

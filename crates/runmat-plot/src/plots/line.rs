@@ -17,6 +17,23 @@ use runmat_value::NumericStorage;
 
 pub type HostLineData = (Vec<f64>, Vec<f64>);
 
+/// Calendar data shared by frame snapshots. Only the runtime constructs
+/// datetime objects, so the renderer never retains session-owned values.
+#[derive(Debug, Clone)]
+pub enum DateCoordinates {
+    Civil {
+        shape: Vec<usize>,
+        format: String,
+        serials: Vec<f64>,
+    },
+    Zoned {
+        shape: Vec<usize>,
+        format: String,
+        zone: String,
+        instants: Vec<Option<runmat_value::zoned_datetime::PosixInstant>>,
+    },
+}
+
 /// High-performance GPU-accelerated line plot
 #[derive(Debug, Clone)]
 pub struct LinePlot {
@@ -24,7 +41,7 @@ pub struct LinePlot {
     /// retain their source buffers in `gpu_line_inputs` instead.
     source_x: Option<NumericPlotData>,
     /// Original dates for XData. The renderer uses elapsed seconds in source_x.
-    pub datetime_x: Option<runmat_value::ObjectInstance>,
+    pub datetime_x: Option<std::sync::Arc<DateCoordinates>>,
     source_y: Option<NumericPlotData>,
 
     /// Visual styling
