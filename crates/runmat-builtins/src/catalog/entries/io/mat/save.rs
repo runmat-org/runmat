@@ -42,5 +42,6 @@ pub const SAVE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         canonical_builtin: None,
         notes: "Inputs select workspace names and modes. Persisted integer values retain exact signed/unsigned storage in the MAT encoder, including nested containers; no arithmetic is performed.",
     }),
-    suppress_auto_output: false,
+    // Only an explicit assignment can request the optional status extension.
+    suppress_auto_output: true,
 };

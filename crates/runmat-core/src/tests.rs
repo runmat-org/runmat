@@ -9627,7 +9627,7 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon()
     let source_path = tmp.path().join("main.m");
     let mat_path_literal = mat_path.to_string_lossy().replace('\\', "\\\\");
     let source = format!(
-        "x = 42; save('{mat_path_literal}', 'x'); clear x; load('{mat_path_literal}')\ny = x;"
+        "x = 42; d = dictionary([1 2],[41 42]); ans = 17; save('{mat_path_literal}', 'x', 'd')\nassert(ans==17); clear x; load('{mat_path_literal}')\ny = x;"
     );
     std::fs::write(&source_path, &source).expect("write source file");
 
@@ -9641,6 +9641,11 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon()
         "y",
         &runmat_value::Value::Num(42.0)
     ));
+    drop(session);
+    let mut fresh = RunMatSession::with_options(false, false).expect("reader init");
+    let read = format!("s=load('{mat_path_literal}','d'); d=s.d; assert(numEntries(d)==2); assert(d(2)==42);");
+    execute_text_request_named_source(&mut fresh, &source_name, &read)
+        .expect("a dictionary loaded before its first constructor call supports methods and indexing");
 }
 
 #[test]

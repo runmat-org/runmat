@@ -558,6 +558,19 @@ fn restore_mat_array<'a>(
                 .map_err(|error| error.into_runtime_error());
         }
         let MatArray { class, dims, data } = array;
+        // MCOS restoration builds values directly. Install the same method
+        // family as the constructors, even in a fresh session where no
+        // tabular constructor has run. Never resolve a user class from MCOS.
+        if matches!(
+            &data,
+            MatData::McosProperties {
+                name: "dictionary" | "table" | "timetable" | "categorical" | "graph" | "digraph",
+                ..
+            }
+        ) {
+            let _scope = runtime.map(crate::context::RuntimeContext::enter);
+            crate::builtins::table::ensure_table_class_registered();
+        }
         match data {
             MatData::McosProperties {
                 name: "containers.Map",
