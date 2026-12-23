@@ -137,7 +137,7 @@ pub async fn swarmchart_builtin_registered(
     )?;
     let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "swarmchart")?;
     let _arguments = args.fork();
-    let id = work.finish(scatter_impl(args, &work, true).await)?;
+    let id = work.finish(scatter_impl(args, &work, PointChart::Swarm).await)?;
     super::state::chart_objects(
         runmat_types::standard::GRAPHICS_SCATTER,
         "swarmchart",
@@ -146,6 +146,34 @@ pub async fn swarmchart_builtin_registered(
         true,
     )?
     .ok_or_else(|| scatter_err("Expected a live scatter handle"))
+}
+
+#[runtime_builtin(
+    name = "bubblechart",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::scatter"
+)]
+pub async fn bubblechart_builtin_registered(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    crate::output_count::validate_fixed_outputs(
+        &runmat_builtins::BUBBLECHART_DESCRIPTOR,
+        &runmat_builtins::COORDINATE_ERROR_TOO_MANY_OUTPUTS,
+        "bubblechart",
+    )?;
+    let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "bubblechart")?;
+    let _arguments = args.fork();
+    let id = work.finish(scatter_impl(args, &work, PointChart::Bubble).await)?;
+    super::state::chart_objects(
+        runmat_types::standard::GRAPHICS_BUBBLE_CHART,
+        "bubblechart",
+        &[id],
+        runtime.as_ref(),
+        true,
+    )?
+    .ok_or_else(|| scatter_err("Expected a live bubble chart handle"))
 }
 
 pub async fn scatter_builtin(
@@ -160,13 +188,20 @@ pub async fn scatter_builtin(
     let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "scatter")?;
     // Keep the original rooted owner alive even when helpers extract native data.
     let _arguments = args.fork();
-    work.finish(scatter_impl(args, &work, false).await)
+    work.finish(scatter_impl(args, &work, PointChart::Scatter).await)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PointChart {
+    Scatter,
+    Swarm,
+    Bubble,
 }
 
 async fn scatter_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
-    swarm: bool,
+    chart: PointChart,
 ) -> crate::BuiltinResult<f64> {
     let (axes_target, mut args) =
         split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_scatter_invalid_argument)?;
@@ -179,17 +214,32 @@ async fn scatter_impl(
     let x = args.pop_front().expect("checked coordinate count");
     let y = args.pop_front().expect("checked coordinate count");
     let rest = args;
-    let style_args = PointArgs::parse_arguments(rest.view(), LineStyleParseOptions::scatter())
+    let mut style_args = PointArgs::parse_arguments(rest.view(), LineStyleParseOptions::scatter())
         .map_err(map_scatter_invalid_argument)?;
     let x_input =
         ScatterInput::from_value(x, BUILTIN_NAME).map_err(map_scatter_invalid_argument)?;
     let y_input =
         ScatterInput::from_value(y, BUILTIN_NAME).map_err(map_scatter_invalid_argument)?;
     let point_count = x_input.len();
+    let bubbles = if chart == PointChart::Bubble {
+        if matches!(style_args.size, PointSizeArg::Default) {
+            return Err(scatter_err("bubblechart requires X, Y and bubble sizes"));
+        }
+        let view = rest.view();
+        let sizes = super::point::tensor_from_value_async(&view[0], "bubblechart").await?;
+        style_args.size = PointSizeArg::Default;
+        Some(super::point::bubble_sizes(
+            &sizes,
+            point_count,
+            "bubblechart",
+        )?)
+    } else {
+        None
+    };
     let mut resolved_style = resolve_scatter_style_async(point_count, &style_args, "scatter")
         .await
         .map_err(map_scatter_invalid_argument)?;
-    let plot = if !swarm && !resolved_style.requires_cpu {
+    let plot = if chart == PointChart::Scatter && !resolved_style.requires_cpu {
         if let (Some(x_gpu), Some(y_gpu)) = (x_input.gpu_handle(), y_input.gpu_handle()) {
             build_scatter_gpu_plot(x_gpu, y_gpu, &resolved_style)?
         } else {
@@ -209,13 +259,13 @@ async fn scatter_impl(
                 .into_tensor_async("scatter")
                 .await
                 .map_err(map_scatter_invalid_argument)?;
-            if swarm
+            if chart != PointChart::Scatter
                 && [&x_tensor, &y_tensor]
                     .iter()
                     .any(|values| values.shape().iter().filter(|&&extent| extent > 1).count() > 1)
             {
                 return Err(scatter_err(
-                    "swarmchart requires vector coordinates for a single series",
+                    "This chart requires vector coordinates for a single series",
                 ));
             }
             ensure_host_marker_metadata_async(&mut resolved_style, point_count)
@@ -227,7 +277,10 @@ async fn scatter_impl(
                 .map_err(map_scatter_invalid_argument)?
         }
     };
-    if swarm {
+    if let Some(values) = bubbles {
+        plot.set_bubble_data(values);
+        plot.set_filled(true);
+    } else if chart == PointChart::Swarm {
         plot.enable_swarm();
     }
     if let Some(visible) = style_args.style.appearance.visible {
@@ -252,8 +305,11 @@ async fn scatter_impl(
     let Some((axes, plot_index)) = *plot_index_out.borrow() else {
         return render_result.map(|_| f64::NAN);
     };
-    let handle =
-        crate::builtins::plotting::state::register_scatter_handle(figure_handle, axes, plot_index);
+    let handle = if chart == PointChart::Bubble {
+        super::state::register_bubble_handle(figure_handle, axes, plot_index)
+    } else {
+        super::state::register_scatter_handle(figure_handle, axes, plot_index)
+    };
     if let Err(err) = render_result {
         if crate::builtins::plotting::state::presentation_unavailable(&err) {
             return Ok(handle);

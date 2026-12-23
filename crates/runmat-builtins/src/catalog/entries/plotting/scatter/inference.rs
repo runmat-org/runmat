@@ -10,7 +10,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         for fact in &mut result.outputs {
             fact.kind = ValueKindFact::Object(ObjectFact {
                 class: None,
-                runtime_class: Some(standard::GRAPHICS_SCATTER.owned()),
+                runtime_class: Some(
+                    if entry.identity.name == "bubblechart" {
+                        standard::GRAPHICS_BUBBLE_CHART
+                    } else {
+                        standard::GRAPHICS_SCATTER
+                    }
+                    .owned(),
+                ),
                 properties: Default::default(),
                 properties_complete: false,
                 handle_semantics: Some(true),

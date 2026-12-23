@@ -47,6 +47,7 @@ pub async fn get_properties_async(
         state.as_ref(),
         PlotChildHandleState::Line(_)
             | PlotChildHandleState::Scatter(_)
+            | PlotChildHandleState::Bubble(_)
             | PlotChildHandleState::Scatter3(_)
             | PlotChildHandleState::Line3(_)
     ) {
@@ -132,7 +133,10 @@ async fn get_child_properties_from_source(
             let (x, y) = line_xy(line, builtin).await?;
             line_property_with_data(state, property, builtin, line, x, y)
         }
-        (PlotChildHandleState::Scatter(state), Some(PlotElement::Scatter(scatter))) => {
+        (
+            PlotChildHandleState::Scatter(state) | PlotChildHandleState::Bubble(state),
+            Some(PlotElement::Scatter(scatter)),
+        ) => {
             if let SourcePropertyRead::Ready(value) =
                 scatter_property_without_data(state, property, builtin, scatter)?
             {
@@ -156,6 +160,7 @@ async fn get_child_properties_from_source(
         (
             PlotChildHandleState::Line(_)
             | PlotChildHandleState::Scatter(_)
+            | PlotChildHandleState::Bubble(_)
             | PlotChildHandleState::Scatter3(_)
             | PlotChildHandleState::Line3(_),
             _,
@@ -205,6 +210,7 @@ pub(crate) async fn set_properties_async_with_runtime(
         state.as_ref(),
         PlotChildHandleState::Line(_)
             | PlotChildHandleState::Scatter(_)
+            | PlotChildHandleState::Bubble(_)
             | PlotChildHandleState::Scatter3(_)
             | PlotChildHandleState::Line3(_)
     ) {
@@ -308,9 +314,12 @@ async fn set_child_properties_from_source(
                 authority, state, &pairs, builtin, data, prepared, guard,
             )
         }
-        (PlotChildHandleState::Scatter(state), Some(PlotElement::Scatter(scatter))) => {
+        (
+            PlotChildHandleState::Scatter(state) | PlotChildHandleState::Bubble(state),
+            Some(PlotElement::Scatter(scatter)),
+        ) => {
             let prepared = prepare_scatter_data_updates(&pairs, builtin)?;
-            if prepared.is_empty() {
+            if prepared.is_empty() && scatter.bubble_data().is_none() {
                 return apply_scatter_style_only(authority, state, &pairs, builtin, guard);
             }
             let data = scatter_xy(scatter, builtin).await?;
@@ -334,6 +343,7 @@ async fn set_child_properties_from_source(
         (
             PlotChildHandleState::Line(_)
             | PlotChildHandleState::Scatter(_)
+            | PlotChildHandleState::Bubble(_)
             | PlotChildHandleState::Scatter3(_)
             | PlotChildHandleState::Line3(_),
             _,

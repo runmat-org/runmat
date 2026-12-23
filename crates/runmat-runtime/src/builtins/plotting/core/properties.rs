@@ -2569,7 +2569,8 @@ fn get_plot_child_property(
         super::state::PlotChildHandleState::AnimatedLine(plot) => {
             get_animated_line_property(plot, property, builtin, source)
         }
-        super::state::PlotChildHandleState::Scatter(plot) => {
+        super::state::PlotChildHandleState::Scatter(plot)
+        | super::state::PlotChildHandleState::Bubble(plot) => {
             get_scatter_property(plot, property, builtin, source)
         }
         super::state::PlotChildHandleState::Bar(plot) => {
@@ -2697,7 +2698,8 @@ fn apply_plot_child_property(
         super::state::PlotChildHandleState::AnimatedLine(plot) => {
             apply_animated_line_property(authority, plot, key, value, builtin)
         }
-        super::state::PlotChildHandleState::Scatter(plot) => {
+        super::state::PlotChildHandleState::Scatter(plot)
+        | super::state::PlotChildHandleState::Bubble(plot) => {
             apply_scatter_property(authority, plot, key, value, builtin)
         }
         super::state::PlotChildHandleState::Bar(plot) => {
@@ -2839,7 +2841,8 @@ fn apply_plot_child_properties(
         super::state::PlotChildHandleState::Histogram2(hist) => {
             apply_histogram2_properties(authority, hist, &pairs, builtin)
         }
-        super::state::PlotChildHandleState::Scatter(plot) => {
+        super::state::PlotChildHandleState::Scatter(plot)
+        | super::state::PlotChildHandleState::Bubble(plot) => {
             apply_scatter_properties(authority, plot, &pairs, builtin)
         }
         super::state::PlotChildHandleState::Scatter3(plot) => {
@@ -3687,8 +3690,11 @@ fn scatter_property_with_data(
     }
     match property.map(canonical_property_name).as_deref() {
         None => {
-            let mut st =
-                child_base_struct("scatter", scatter_handle.figure, scatter_handle.axes_index);
+            let mut st = child_base_struct(
+                scatter.chart_type(),
+                scatter_handle.figure,
+                scatter_handle.axes_index,
+            );
             st.insert("XData", numeric_plot_data_value(&x_data));
             st.insert("YData", numeric_plot_data_value(&y_data));
             if let Some(theta) = scatter.theta_data.clone() {
@@ -3757,7 +3763,7 @@ fn scatter_property_without_data(
         Some("rdata") if scatter.r_data.is_none() => {
             return Ok(SourcePropertyRead::RequiresCoordinates)
         }
-        Some("type") => Value::String("scatter".into()),
+        Some("type") => Value::String(scatter.chart_type().into()),
         Some("parent") => child_parent_handle(scatter_handle.figure, scatter_handle.axes_index),
         Some("children") => handles_value(Vec::new()),
         Some("thetadata") => tensor_from_vec(scatter.theta_data.clone().unwrap_or_default()),
@@ -6474,6 +6480,31 @@ fn apply_scatter_properties_with_data(
         ));
     }
 
+    let mut bubble_update = None;
+    if let Some(values) = current_scatter.bubble_data() {
+        let count = cartesian_update
+            .as_ref()
+            .map_or(current_scatter.len(), |(x, _)| x.len());
+        if polar_update.is_some() {
+            return Err(plotting_error(
+                builtin,
+                "Bubble charts require Cartesian coordinates",
+            ));
+        }
+        for (key, input) in &style_pairs {
+            if *key == "sizedata" {
+                let sizes = super::point::tensor_from_value(input.value(), builtin)?;
+                bubble_update = Some(super::point::bubble_sizes(&sizes, count, builtin)?);
+            }
+        }
+        if bubble_update.is_none() && values.len() != 1 && values.len() != count {
+            return Err(plotting_error(
+                builtin,
+                "SizeData must match the number of bubbles",
+            ));
+        }
+    }
+
     update_property_plot(
         authority,
         scatter_handle.figure,
@@ -6489,6 +6520,9 @@ fn apply_scatter_properties_with_data(
                     replace_polar_scatter_data_unchecked(scatter, theta, r);
                 }
                 apply_scatter_style_pairs(scatter, &style_pairs, builtin);
+                if let Some(values) = bubble_update {
+                    scatter.set_bubble_data(values);
+                }
             }
         },
     )?;
@@ -6649,6 +6683,13 @@ fn replace_polar_scatter_data_unchecked(
 }
 
 fn scatter_size_data_value(scatter: &runmat_plot::plots::ScatterPlot) -> Value {
+    if let Some(values) = scatter.bubble_data() {
+        return if let [v] = values {
+            Value::Num(*v)
+        } else {
+            tensor_from_vec(values.to_vec())
+        };
+    }
     match scatter.per_point_sizes.as_ref() {
         Some(sizes) => tensor_from_vec(
             sizes

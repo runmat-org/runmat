@@ -82,6 +82,8 @@ pub const GRAPHICS_LINE: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.primitive.Line");
 pub const GRAPHICS_ANIMATED_LINE: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.animation.AnimatedLine");
+pub const GRAPHICS_BUBBLE_CHART: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.chart.primitive.BubbleChart");
 pub const GRAPHICS_SCATTER: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.primitive.Scatter");
 pub const GRAPHICS_BAR: StaticClassIdentity =

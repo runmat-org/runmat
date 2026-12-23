@@ -13,3 +13,8 @@ pub const SWARMCHART_DESCRIPTOR: crate::BuiltinDescriptor = crate::BuiltinDescri
     signatures: &signatures::SWARM_SIGNATURES,
     ..SCATTER_DESCRIPTOR
 };
+
+pub const BUBBLECHART_DESCRIPTOR: crate::BuiltinDescriptor = crate::BuiltinDescriptor {
+    signatures: &signatures::BUBBLE_SIGNATURES,
+    ..SCATTER_DESCRIPTOR
+};

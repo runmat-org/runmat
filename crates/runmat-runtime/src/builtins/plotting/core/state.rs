@@ -1252,6 +1252,7 @@ pub enum PlotChildHandleState {
     Line(SimplePlotHandleState),
     AnimatedLine(AnimatedLineHandleState),
     Scatter(SimplePlotHandleState),
+    Bubble(SimplePlotHandleState),
     Bar(SimplePlotHandleState),
     Stem(StemHandleState),
     ErrorBar(ErrorBarHandleState),
@@ -1337,6 +1338,7 @@ impl PlotChildHandleState {
             Self::Histogram2(state) => (state.figure, state.axes_index),
             Self::Line(state)
             | Self::Scatter(state)
+            | Self::Bubble(state)
             | Self::Bar(state)
             | Self::Stairs(state)
             | Self::Surface(state)
@@ -1378,6 +1380,7 @@ impl PlotChildHandleState {
             Self::Histogram2(state) => state.plot_index,
             Self::Line(state)
             | Self::Scatter(state)
+            | Self::Bubble(state)
             | Self::Bar(state)
             | Self::Stairs(state)
             | Self::Surface(state)
@@ -1446,6 +1449,11 @@ impl PlotChildHandleState {
                 plot_index,
             }),
             Self::Scatter(_) => Self::Scatter(SimplePlotHandleState {
+                figure,
+                axes_index,
+                plot_index,
+            }),
+            Self::Bubble(_) => Self::Bubble(SimplePlotHandleState {
                 figure,
                 axes_index,
                 plot_index,
@@ -3710,6 +3718,10 @@ pub fn register_scatter_handle(figure: FigureHandle, axes_index: usize, plot_ind
     )
 }
 
+pub fn register_bubble_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
+    register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Bubble)
+}
+
 pub fn register_bar_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
     register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Bar)
 }
@@ -4479,6 +4491,7 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
         PlotChildHandleState::Histogram2(hist) => hist.figure != handle,
         PlotChildHandleState::Line(plot)
         | PlotChildHandleState::Scatter(plot)
+        | PlotChildHandleState::Bubble(plot)
         | PlotChildHandleState::Bar(plot)
         | PlotChildHandleState::Stairs(plot)
         | PlotChildHandleState::Surface(plot)

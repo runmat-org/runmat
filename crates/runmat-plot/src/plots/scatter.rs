@@ -29,6 +29,7 @@ pub struct ScatterPlot {
     source_x: Option<NumericPlotData>,
     source_y: Option<NumericPlotData>,
     swarm: bool,
+    bubbles: Option<Vec<f64>>,
     pub theta_data: Option<Vec<f64>>,
     pub r_data: Option<Vec<f64>>,
 
@@ -210,6 +211,7 @@ impl ScatterPlot {
             source_x: Some(x_data),
             source_y: Some(y_data),
             swarm: false,
+            bubbles: None,
             theta_data: None,
             r_data: None,
             color: Vec4::new(1.0, 0.2, 0.2, 1.0), // Brighter red
@@ -248,6 +250,7 @@ impl ScatterPlot {
             source_x: None,
             source_y: None,
             swarm: false,
+            bubbles: None,
             theta_data: None,
             r_data: None,
             color: style.color,
@@ -468,6 +471,44 @@ impl ScatterPlot {
                 y.as_ref().map_or(0, NumericPlotData::len)
             )),
         }
+    }
+
+    pub fn chart_type(&self) -> &'static str {
+        if self.bubbles.is_some() {
+            "bubblechart"
+        } else {
+            "scatter"
+        }
+    }
+
+    pub fn bubble_data(&self) -> Option<&[f64]> {
+        self.bubbles.as_deref()
+    }
+
+    /// Interpolate area, keeping raw sizes separate from display diameters.
+    pub fn set_bubble_data(&mut self, values: Vec<f64>) {
+        let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let sizes = values
+            .iter()
+            .map(|&v| {
+                let ratio = if lo == hi {
+                    0.5
+                } else if (hi - lo).is_finite() {
+                    (v - lo) / (hi - lo)
+                } else {
+                    (v * 0.5 - lo * 0.5) / (hi * 0.5 - lo * 0.5)
+                };
+                marker_area_points2_to_diameter_px(9. + ratio * (2500. - 9.))
+            })
+            .collect::<Vec<_>>();
+        if let [size] = sizes.as_slice() {
+            self.per_point_sizes = None;
+            self.set_marker_size(*size);
+        } else {
+            self.set_sizes(sizes);
+        }
+        self.bubbles = Some(values);
     }
 
     /// Apply density jitter only to display coordinates. XData and YData
@@ -910,6 +951,18 @@ mod tests {
         assert_eq!(plot.display_xy_f64().unwrap().unwrap().0, display);
         plot.update_data(vec![1., 2.], vec![5., 5.]).unwrap();
         assert_eq!(plot.display_xy_f64().unwrap().unwrap().0, vec![1., 2.]);
+    }
+
+    #[test]
+    fn bubble_sizes_preserve_input_and_scale_area() {
+        let mut plot = ScatterPlot::new(vec![1., 2., 3.], vec![1., 2., 3.]).unwrap();
+        plot.set_bubble_data(vec![10., 15., 20.]);
+        assert_eq!(plot.bubble_data().unwrap(), &[10., 15., 20.]);
+        let d = plot.per_point_sizes.as_ref().unwrap();
+        assert!((d[0] - 4.).abs() < 1e-5 && (d[2] - 50. * 96. / 72.).abs() < 1e-5);
+        assert!((d[1] * d[1] - (d[0] * d[0] + d[2] * d[2]) * 0.5).abs() < 0.001);
+        plot.set_bubble_data(vec![42.]);
+        assert!(plot.per_point_sizes.is_none() && plot.marker_size.is_finite());
     }
 
     #[test]

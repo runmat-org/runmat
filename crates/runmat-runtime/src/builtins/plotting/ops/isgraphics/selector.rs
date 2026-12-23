@@ -41,6 +41,7 @@ impl GraphicsType {
             "histogram2" => Self::Chart(class::GRAPHICS_HISTOGRAM2),
             "line" => Self::Chart(class::GRAPHICS_LINE),
             "animatedline" => Self::Chart(class::GRAPHICS_ANIMATED_LINE),
+            "bubblechart" => Self::Chart(class::GRAPHICS_BUBBLE_CHART),
             "scatter" => Self::Chart(class::GRAPHICS_SCATTER),
             "bar" => Self::Chart(class::GRAPHICS_BAR),
             "stem" => Self::Chart(class::GRAPHICS_STEM),

@@ -303,6 +303,7 @@ fn remap_indices(child: &mut PlotChildHandleState, mapping: &[Option<usize>]) ->
     match child {
         PlotChildHandleState::Line(state)
         | PlotChildHandleState::Scatter(state)
+        | PlotChildHandleState::Bubble(state)
         | PlotChildHandleState::Bar(state)
         | PlotChildHandleState::Stairs(state)
         | PlotChildHandleState::Surface(state)

@@ -67,5 +67,26 @@ pub const SWARMCHART_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     }],
     ..SCATTER_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&SCATTER_CATALOG_ENTRY, &SWARMCHART_CATALOG_ENTRY];
+pub const BUBBLECHART_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {name: "bubblechart"},
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("bubblechart"),
+        summary: "Plot a numeric series with bubble areas scaled by a third variable.",
+        description: "Supply X and Y vectors and a finite scalar or vector of sizes. Areas vary linearly between diameters of 3 and 50 points within the series. Read or replace SizeData on the BubbleChart handle to inspect or change the original sizes. Table inputs, multiple series and axis-wide size limits are not supported.",
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &BUBBLECHART_DESCRIPTOR,
+    integer_capabilities: &[BuiltinIntegerCapabilityDescriptor{
+        form:"h = bubblechart(integer_X, integer_Y, integer_S, ...)",
+        notes:"Coordinates keep their native storage. Bubble areas use floating-point values on the host.",
+        ..SCATTER_INTEGER_CAPABILITIES[0]
+    }],
+    ..SCATTER_CATALOG_ENTRY
+};
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &SCATTER_CATALOG_ENTRY,
+    &SWARMCHART_CATALOG_ENTRY,
+    &BUBBLECHART_CATALOG_ENTRY,
+];

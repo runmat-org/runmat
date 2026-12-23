@@ -66,3 +66,41 @@ macro_rules! signatures {
 }
 pub(super) const SCATTER_SIGNATURES: [BuiltinSignatureDescriptor; 10] = signatures!("scatter");
 pub(super) const SWARM_SIGNATURES: [BuiltinSignatureDescriptor; 10] = signatures!("swarmchart");
+
+const BUBBLE_SIZE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "Scalar or vector of values determining relative bubble areas.",
+    ..SCATTER_INPUTS_X_Y_S[2]
+};
+const BUBBLE_TAIL: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "style",
+    ty: BuiltinParamType::Any,
+    description: "Optional color data and marker properties.",
+    ..SCATTER_INPUTS_X_Y_PROPS[2]
+};
+const BUBBLE_OUTPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "BubbleChart object.",
+    ..SCATTER_OUTPUT_HANDLE[0]
+};
+pub(super) const BUBBLE_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "h = bubblechart(X, Y, S, ...)",
+        inputs: &[
+            SCATTER_INPUTS_X_Y[0],
+            SCATTER_INPUTS_X_Y[1],
+            BUBBLE_SIZE,
+            BUBBLE_TAIL,
+        ],
+        outputs: &[BUBBLE_OUTPUT],
+    },
+    BuiltinSignatureDescriptor {
+        label: "h = bubblechart(ax, X, Y, S, ...)",
+        inputs: &[
+            SCATTER_INPUTS_AX_X_Y[0],
+            SCATTER_INPUTS_X_Y[0],
+            SCATTER_INPUTS_X_Y[1],
+            BUBBLE_SIZE,
+            BUBBLE_TAIL,
+        ],
+        outputs: &[BUBBLE_OUTPUT],
+    },
+];

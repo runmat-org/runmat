@@ -31,6 +31,7 @@ impl TypeName {
             "histogram2" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_HISTOGRAM2)),
             "line" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_LINE)),
             "animatedline" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_ANIMATED_LINE)),
+            "bubblechart" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_BUBBLE_CHART)),
             "scatter" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_SCATTER)),
             "bar" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_BAR)),
             "stem" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_STEM)),

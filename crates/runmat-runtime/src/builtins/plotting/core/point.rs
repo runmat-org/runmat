@@ -352,6 +352,25 @@ pub(crate) async fn convert_size_vector_async(
     )
 }
 
+pub(crate) fn bubble_sizes(
+    tensor: &Tensor,
+    count: usize,
+    builtin: &'static str,
+) -> BuiltinResult<Vec<f64>> {
+    let values = tensor::tensor_values_f64(tensor);
+    if tensor.shape().iter().filter(|&&n| n > 1).count() > 1
+        || values.is_empty()
+        || (values.len() != 1 && values.len() != count)
+        || values.iter().any(|v| !v.is_finite())
+    {
+        return Err(plotting_error(
+            builtin,
+            "SizeData must be a finite scalar or a vector matching the number of bubbles",
+        ));
+    }
+    Ok(values)
+}
+
 fn convert_size_tensor(
     tensor: Tensor,
     point_count: usize,
