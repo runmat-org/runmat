@@ -10,6 +10,12 @@ $$
 Pressure uses $\bar{\mathbf t}=-p\mathbf n$. A resultant force/moment is projected so its integrated
 resultant is conserved; traction, pressure, and body-force density preserve intensity.
 
+On a solid, $\mathbf n$ is the outward normal of the loaded face, so a positive pressure pushes into
+the body. On a shell, $\mathbf n$ is the oriented face normal, the same normal that places
+`positive_normal_surface` and orders laminate plies: a positive pressure pushes the shell against
+that normal. A face meshed with `triangles` takes its normal from the CAD face orientation. Check the
+sign in the run's load balance, where `net_force_n` reports the direction of the applied force.
+
 These declarations are accepted by the typed `.fea` checker and structural procedure graphs are the
 family currently admitted by the native whole-study executor. The direct form
 `<kind> on <region> = <value>` creates a constant signal and excitation. The block form

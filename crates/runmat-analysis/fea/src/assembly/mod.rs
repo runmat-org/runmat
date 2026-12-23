@@ -3877,7 +3877,7 @@ mod tests {
     #[test]
     fn explicit_shell_pressure_and_traction_integrate_physical_area() {
         for (kind, expected) in [
-            (FixtureExcitationKind::Pressure(12.0), [0.0, 0.0, 6.0]),
+            (FixtureExcitationKind::Pressure(12.0), [0.0, 0.0, -6.0]),
             (
                 FixtureExcitationKind::Traction([2.0, 4.0, 6.0]),
                 [1.0, 2.0, 3.0],
