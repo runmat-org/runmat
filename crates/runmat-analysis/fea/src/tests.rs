@@ -84,6 +84,7 @@ mod solid_static_curved_pressure;
 mod solid_static_patch;
 mod solid_static_pressure_patch;
 mod structural_static_surface;
+mod thick_cylinder_pressure;
 mod transient_physical;
 
 fn baseline_linear_static_options() -> LinearStaticSolveOptions {

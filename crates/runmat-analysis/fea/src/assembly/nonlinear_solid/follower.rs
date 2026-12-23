@@ -12,8 +12,9 @@ use runmat_meshing_core::BoundaryTriangleOrder;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 enum FollowerIntensity {
-    /// Pressure in Pa on the deformed area, positive along the face's oriented area vector
-    /// (the same sign convention as a fixed-frame pressure).
+    /// Pressure in Pa on the deformed area. The face's oriented area vector points out of the
+    /// solid and a positive pressure pushes into the face, `t = -p n`, the same sign convention
+    /// as a fixed-frame pressure.
     Pressure(f64),
     /// Nominal traction in Pa per reference area, expressed in the reference frame.
     NominalTraction([f64; 3]),
@@ -308,7 +309,7 @@ fn face_force(
         let [t1, t2] = tangents(current, &point.derivatives);
         let normal = cross(t1, t2).map(|v| v * face.orientation);
         let integrated = match face.intensity {
-            FollowerIntensity::Pressure(pressure) => normal.map(|v| v * pressure * point.weight),
+            FollowerIntensity::Pressure(pressure) => normal.map(|v| -v * pressure * point.weight),
             FollowerIntensity::NominalTraction(traction) => {
                 let [r1, r2] = tangents(reference, &point.derivatives);
                 let reference_normal = cross(r1, r2).map(|v| v * face.orientation);
@@ -338,7 +339,8 @@ fn face_force(
     Ok(force)
 }
 
-/// `∂f_a/∂x_b = p w N_a s (N_b,η [t1]× − N_b,ξ [t2]×)` for a follower pressure.
+/// `∂f_a/∂x_b = −p w N_a s (N_b,η [t1]× − N_b,ξ [t2]×)` for a follower pressure, the derivative
+/// of the push-in force `−p (t1 × t2) s w N_a`.
 fn pressure_stiffness(face: &FollowerFace, current: &[[f64; 3]], pressure: f64) -> Vec<f64> {
     let count = face.nodes.len();
     let width = 3 * count;
@@ -347,7 +349,7 @@ fn pressure_stiffness(face: &FollowerFace, current: &[[f64; 3]], pressure: f64) 
     for point in surface_points(face.quadratic) {
         let [t1, t2] = tangents(current, &point.derivatives);
         let (s1, s2) = (skew(t1), skew(t2));
-        let scale = pressure * point.weight * face.orientation;
+        let scale = -pressure * point.weight * face.orientation;
         for a in 0..count {
             for b in 0..count {
                 let [dxi, deta] = point.derivatives[b];
@@ -443,7 +445,8 @@ mod tests {
             if !quadratic {
                 let e1 = std::array::from_fn(|k| current[1][k] - current[0][k]);
                 let e2 = std::array::from_fn(|k| current[2][k] - current[0][k]);
-                let area = cross(e1, e2).map(|v| 0.5 * v * 3.0);
+                // A positive pressure pushes against the oriented area vector.
+                let area = cross(e1, e2).map(|v| -0.5 * v * 3.0);
                 for k in 0..3 {
                     assert!((total[k] - area[k]).abs() < 1e-12, "{total:?} {area:?}");
                 }

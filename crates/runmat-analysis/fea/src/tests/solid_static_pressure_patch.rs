@@ -1,4 +1,4 @@
-//! Hydrostatic pressure patch on connected linear and quadratic tetrahedra.
+//! Hydrostatic compression patch on connected linear and quadratic tetrahedra.
 
 use runmat_meshing_core::fixtures::{
     connected_quadratic_tetrahedron_solver_mesh, connected_tetrahedron_solver_mesh,
@@ -15,10 +15,11 @@ use super::{
 
 #[test]
 fn connected_tet4_and_tet10_pressure_patch_recovers_hydrostatic_affine_solution() {
-    // E=100 Pa, nu=0.25 => 3K=200 Pa. u=0.06*x therefore has
-    // epsilon=0.06*I, sigma=12*I and strain energy 0.18 J over V=1/6 m^3.
-    // Uniform outward pressure +12 Pa on all four outer faces realizes
-    // t=sigma*n. The existing six zero DOFs only remove rigid motion.
+    // E=100 Pa, nu=0.25 => 3K=200 Pa. u=-0.06*x therefore has
+    // epsilon=-0.06*I, sigma=-12*I and strain energy 0.18 J over V=1/6 m^3.
+    // A uniform pressure of +12 Pa on all four outer faces pushes into the
+    // solid, t=-p*n, and realizes t=sigma*n: hydrostatic compression. The
+    // existing six zero DOFs only remove rigid motion.
     for mesh in [
         connected_tetrahedron_solver_mesh(),
         connected_quadratic_tetrahedron_solver_mesh(),
@@ -41,7 +42,7 @@ fn connected_tet4_and_tet10_pressure_patch_recovers_hydrostatic_affine_solution(
             .flat_map(|node| {
                 node.coordinates_m
                     .canonical_value()
-                    .map(|coordinate| 0.06 * coordinate)
+                    .map(|coordinate| -0.06 * coordinate)
             })
             .collect::<Vec<_>>();
         let summary = crate::assembly::assemble_structural_system(
@@ -101,7 +102,7 @@ fn connected_tet4_and_tet10_pressure_patch_recovers_hydrostatic_affine_solution(
                     .position(|node| node.node_id == *node_id)
                     .unwrap();
                 for axis in 0..3 {
-                    expected_load[node_index * 3 + axis] += 12.0 * area_vector[axis] / 3.0;
+                    expected_load[node_index * 3 + axis] -= 12.0 * area_vector[axis] / 3.0;
                 }
             }
         }
@@ -143,7 +144,7 @@ fn connected_tet4_and_tet10_pressure_patch_recovers_hydrostatic_affine_solution(
         for strain in host_field(&result, FEA_FIELD_STRUCTURAL_STRAIN).chunks_exact(6) {
             assert_vectors_within_tolerance(
                 strain,
-                &[0.06, 0.06, 0.06, 0.0, 0.0, 0.0],
+                &[-0.06, -0.06, -0.06, 0.0, 0.0, 0.0],
                 ParityTolerance {
                     abs: 1.0e-8,
                     rel: 1.0e-8,
@@ -153,7 +154,7 @@ fn connected_tet4_and_tet10_pressure_patch_recovers_hydrostatic_affine_solution(
         for stress in host_field(&result, FEA_FIELD_STRUCTURAL_STRESS).chunks_exact(6) {
             assert_vectors_within_tolerance(
                 stress,
-                &[12.0, 12.0, 12.0, 0.0, 0.0, 0.0],
+                &[-12.0, -12.0, -12.0, 0.0, 0.0, 0.0],
                 ParityTolerance {
                     abs: 1.0e-7,
                     rel: 1.0e-8,

@@ -477,11 +477,16 @@ clean convergence study.
 
 ## How do I load a pressure vessel correctly?
 
-Apply `structural.pressure` to every wetted face, with the sign checked against the outward CAD
-normal. A cut model also needs the axial resultant that the omitted end cap would have carried. For
-a closed circular vessel with internal pressure $p$ and internal radius $r_i$, that resultant is
-$F_z=p\pi r_i^2$. Apply it through a physically justified end-face traction, coupling, or modeled end
-cap; pressure on the cylindrical wall alone produces hoop loading but omits the closed-end load path.
+Apply `structural.pressure` to every wetted face. A positive pressure pushes into the face it loads,
+so internal pressure is a positive value on the wetted faces. A cut model also needs the axial
+resultant that the omitted end cap would have carried. For a closed circular vessel with internal
+pressure $p$ and internal radius $r_i$, that resultant is $F_z=p\pi r_i^2$, directed out of the
+vessel along its axis at the cut end. Apply it through a physically justified end-face traction,
+coupling, or modeled end cap; pressure on the cylindrical wall alone produces hoop loading but omits
+the closed-end load path.
+
+The example below is a vessel with $r_i = 0.2$ m and $p = 2.5$ MPa whose cut end faces $+z$, so the
+end-cap force is $+p\pi r_i^2 = 314159$ N along $z$:
 
 ```fea
 load internal_pressure {

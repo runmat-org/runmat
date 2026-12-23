@@ -3254,9 +3254,9 @@ mod tests {
         )
         .expect("valid pressure boundary should assemble");
 
-        assert_close(summary.operator.load()[1], -2.0);
-        assert_close(summary.operator.load()[4], -2.0);
-        assert_close(summary.operator.load()[10], -2.0);
+        assert_close(summary.operator.load()[1], 2.0); // +y: the pressure pushes into the solid
+        assert_close(summary.operator.load()[4], 2.0);
+        assert_close(summary.operator.load()[10], 2.0);
         assert_eq!(
             summary.structural_sources,
             vec![SourceImplementation::CanonicalBoundaryPressureIntegration]
@@ -3321,7 +3321,7 @@ mod tests {
                 moment[axis] += nodal_moment[axis];
             }
         }
-        let expected_force = face.oriented_area_vector_m2.map(|value| 12.0 * value);
+        let expected_force = face.oriented_area_vector_m2.map(|value| -12.0 * value);
         for axis in 0..3 {
             assert_close(force[axis], expected_force[axis]);
             assert_close(moment[axis], 0.0);
