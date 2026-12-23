@@ -1,7 +1,7 @@
 //! Hidden MemoizedFunction indexing and invocation binding.
 
 use crate::*;
-use runmat_types::{CallContract, CallInference, CallRequest, DynamicReason};
+use runmat_types::{CallInference, CallRequest, DynamicReason, ValueFact};
 
 const INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {
@@ -65,10 +65,11 @@ pub const MEMOIZED_SUBSREF_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut contract = CallContract::dynamic(DynamicReason::DynamicDispatch);
-    contract.effects = entry.contract.effect_set();
-    contract.capabilities = entry.contract.capability_set();
-    runmat_types::infer_call(&contract, request)
+    crate::catalog::inference::finish_positional(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::DynamicDispatch),
+    )
 }
 
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {

@@ -69,6 +69,8 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     )
 }
 
+pub const CODE_ISSUES_FIX_DESCRIPTOR: &BuiltinDescriptor = fix::ENTRY.descriptor;
+
 pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
     identity: BuiltinCatalogIdentity { name: "codeIssues" },

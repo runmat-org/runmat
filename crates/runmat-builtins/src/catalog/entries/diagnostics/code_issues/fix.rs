@@ -1,8 +1,8 @@
-use crate::catalog::inference::finish_fixed_outputs;
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{
-    CallInference, CallRequest, CapabilityRequirement, DynamicReason, EffectKind, ObjectFact,
-    ValueFact, ValueKindFact,
+    CallInference, CallRequest, CapabilityRequirement, EffectKind, ObjectFact, ValueFact,
+    ValueKindFact,
 };
 
 const INPUTS: &[BuiltinParamDescriptor] = &[
@@ -56,15 +56,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             handle_semantics: Some(false),
         }))
     };
-    finish_fixed_outputs(
-        entry,
-        request,
-        vec![
-            object("codeIssues"),
-            ValueFact::unknown(DynamicReason::RuntimeValue),
-        ],
-        vec![],
-    )
+    finish_positional(entry, request, object("codeIssues"))
 }
 
 pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {

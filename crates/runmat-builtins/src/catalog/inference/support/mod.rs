@@ -56,6 +56,15 @@ pub(crate) fn finish_positional(
 ) -> CallInference {
     let n = request.arguments.len();
     let Some(limit) = entry.descriptor.output_limit(Some(n)) else {
+        // A matching varargout form has no finite bound. Keep its first
+        // result fact and defer the remaining outputs to runtime dispatch.
+        if entry.descriptor.accepts_input_count(n) {
+            let mut contract = CallContract::dynamic(runmat_types::DynamicReason::DynamicDispatch);
+            contract.outputs.push(first);
+            contract.effects = entry.contract.effect_set();
+            contract.capabilities = entry.contract.capability_set();
+            return infer_call(&contract, request);
+        }
         return finish_fixed(
             entry,
             request,

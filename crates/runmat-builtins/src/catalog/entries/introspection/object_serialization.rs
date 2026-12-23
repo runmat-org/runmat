@@ -1,7 +1,7 @@
 //! Canonical contracts for public object save and load hooks.
 
 use crate::*;
-use runmat_types::{CallContract, CallInference, CallRequest, DynamicReason};
+use runmat_types::{CallInference, CallRequest, DynamicReason, ValueFact};
 
 const SAVE_INPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "a",
@@ -94,10 +94,11 @@ pub const LOADOBJ_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 2] 
 ];
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut contract = CallContract::dynamic(DynamicReason::DynamicDispatch);
-    contract.effects = entry.contract.effect_set();
-    contract.capabilities = entry.contract.capability_set();
-    runmat_types::infer_call(&contract, request)
+    crate::catalog::inference::finish_positional(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::DynamicDispatch),
+    )
 }
 
 const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink { label: "Object serialization runtime", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/introspection/object_serialization.rs") };

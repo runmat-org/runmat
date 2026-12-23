@@ -1080,6 +1080,20 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for (name, min, max, outputs) in [
+        ("OverIdx.subsref", 2, 2, 1),
+        ("OverIdx.subsasgn", 3, 3, 1),
+        ("optim.problemdef.OptimizationProblem.subsref", 2, 2, 1),
+        ("optim.problemdef.OptimizationProblem.subsasgn", 3, 3, 1),
+        ("optim.problemdef.EquationProblem.subsref", 2, 2, 1),
+        ("optim.problemdef.EquationProblem.subsasgn", 3, 3, 1),
+        ("QuadprogWarmStart.subsref", 2, 2, 1),
+        ("QuadprogWarmStart.subsasgn", 3, 3, 1),
+        ("LsqlinWarmStart.subsref", 2, 2, 1),
+        ("LsqlinWarmStart.subsasgn", 3, 3, 1),
+        ("codeIssues.fix", 2, 3, 2),
+        ("saveobj", 1, 1, 1),
+        ("loadobj", 1, 1, 1),
+        ("MemoizedFunction.subsref", 2, 2, 3),
         ("matlab.buildtool.Plan.subsref", 2, 2, 1),
         ("matlab.buildtool.Plan.subsasgn", 3, 3, 1),
         ("matlab.buildtool.Plan.load", 0, 1, 1),
@@ -1147,7 +1161,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                     rejected,
                     inputs < min
                         || inputs > max
-                        || requested > outputs
+                        || (requested > outputs && name != "MemoizedFunction.subsref")
                         || (name == "matlab.buildtool.Plan.plot" && inputs == 2)
                         || (matches!(name, "uistyle" | "addStyle") && inputs % 2 == 1),
                     "{name}({inputs}) -> {requested}"

@@ -1,10 +1,7 @@
-use crate::{
-    catalog::inference::{argument_error, finish_fixed},
-    BuiltinCatalogEntry, EquationProblemProperty,
-};
+use crate::{catalog::inference::argument_error, BuiltinCatalogEntry, EquationProblemProperty};
 use runmat_types::*;
 pub(super) fn problem(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::proven(
@@ -18,15 +15,13 @@ pub(super) fn problem(request: &CallRequest, entry: &BuiltinCatalogEntry) -> Cal
             ShapeFact::Scalar,
             StorageFact::Opaque,
         ),
-        Vec::new(),
     )
 }
 pub(super) fn read(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }
 

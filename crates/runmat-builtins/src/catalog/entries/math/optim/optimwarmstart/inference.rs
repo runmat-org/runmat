@@ -63,18 +63,16 @@ pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
     finish_fixed(entry, request, object(x, options), diagnostics)
 }
 pub(super) fn read(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }
 pub(super) fn write(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }

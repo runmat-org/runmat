@@ -121,7 +121,12 @@ pub async fn fix_report_builtin(
     args: BuiltinArguments,
 ) -> BuiltinResult<RootedValueSequence> {
     let count = requested_outputs.unwrap_or(1);
-    if !(2..=3).contains(&args.len()) || count > 2 {
+    let form = runmat_builtins::CODE_ISSUES_FIX_DESCRIPTOR;
+    if !form.accepts_input_count(args.len())
+        || form
+            .output_limit(Some(args.len()))
+            .is_some_and(|max| count > max)
+    {
         return Err(invalid(
             "expected a report, issue selection, optional files, and at most two outputs",
         ));
