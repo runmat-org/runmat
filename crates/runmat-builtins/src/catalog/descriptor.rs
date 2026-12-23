@@ -4,6 +4,10 @@ use serde::Serialize;
 pub enum BuiltinOutputMode {
     Fixed,
     ByRequestedOutputCount,
+    /// One output per input, with a statement form that discards all outputs.
+    MatchInputsOrDiscard,
+    /// One output per input, or replicate one input to any output count.
+    MatchInputsOrReplicate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -132,6 +136,28 @@ impl BuiltinSignatureDescriptor {
 }
 
 impl BuiltinDescriptor {
+    /// Check counts before value dispatch. A matching form can still require
+    /// specific argument types, literal options or dimensions.
+    pub fn accepts_counts(&self, inputs: usize, outputs: usize) -> bool {
+        match self.output_mode {
+            BuiltinOutputMode::MatchInputsOrDiscard if outputs != 0 && outputs != inputs => {
+                return false
+            }
+            BuiltinOutputMode::MatchInputsOrReplicate if inputs != 1 && outputs != inputs => {
+                return false
+            }
+            _ => {}
+        }
+        self.signatures.iter().any(|form| {
+            form.accepts_input_count(inputs)
+                && (outputs <= form.outputs.len()
+                    || form
+                        .outputs
+                        .iter()
+                        .any(|v| v.arity == BuiltinParamArity::Variadic))
+        })
+    }
+
     /// Select the option tail after positional dispatch and return the
     /// indices of names. A successful bind also guarantees index+1 exists.
     pub fn option_names(

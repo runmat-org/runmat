@@ -32,10 +32,11 @@ pub(super) fn infer_gather(request: &CallRequest, entry: &BuiltinCatalogEntry) -
         })
         .collect::<Vec<_>>();
     if let Some(requested) = request.outputs.requested.known_count() {
-        let valid = requested == 0
-            || (request.arguments.len() == 1 && requested == 1)
-            || (request.arguments.len() > 1 && requested == request.arguments.len());
-        if !valid {
+        if !request.arguments.is_empty()
+            && !entry
+                .descriptor
+                .accepts_counts(request.arguments.len(), requested)
+        {
             diagnostics.push(InferenceDiagnostic::error(
                 "RM-CATALOG-GATHER-OUTPUTS",
                 "gather output count must match its input count",

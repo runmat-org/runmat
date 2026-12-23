@@ -121,7 +121,7 @@ const ERRORS: [BuiltinErrorDescriptor; 4] = [
 ];
 pub const GATHER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::MatchInputsOrDiscard,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ERRORS,
 };

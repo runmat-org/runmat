@@ -40,7 +40,7 @@ const DEAL_ERRORS: [BuiltinErrorDescriptor; 1] = [BuiltinErrorDescriptor {
 
 pub const DEAL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &DEAL_SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::MatchInputsOrReplicate,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &DEAL_ERRORS,
 };

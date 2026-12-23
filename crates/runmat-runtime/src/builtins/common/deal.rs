@@ -14,7 +14,7 @@ pub async fn deal_builtin_registered(
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     let out_count = crate::output_count::current_output_count().unwrap_or(1);
-    let valid_count = rest.len() == 1 || rest.len() == out_count;
+    let valid_count = DEAL_DESCRIPTOR.accepts_counts(rest.len(), out_count);
     if !valid_count {
         return Err(build_runtime_error(
             "deal: the number of outputs must match the number of inputs unless there is exactly one input",

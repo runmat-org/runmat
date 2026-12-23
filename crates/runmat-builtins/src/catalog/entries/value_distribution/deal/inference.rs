@@ -19,12 +19,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
-    if request.arguments.len() != 1
-        && request
-            .outputs
-            .requested
-            .known_count()
-            .is_some_and(|n| n != request.arguments.len())
+    if request
+        .outputs
+        .requested
+        .known_count()
+        .is_some_and(|n| !entry.descriptor.accepts_counts(request.arguments.len(), n))
     {
         result.diagnostics.push(argument_error(
             "RM-DEAL-COUNT",

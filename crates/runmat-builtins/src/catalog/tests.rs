@@ -1079,6 +1079,32 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         CallRequest, DynamicReason, InferenceSeverity, LiteralContext, OutputSelection,
         RequestedOutputCount, ValueFact,
     };
+    for name in ["deal", "gather"] {
+        let entry = builtin_catalog_entry_by_name(name).unwrap();
+        for inputs in 0..=4 {
+            for outputs in 0..=5 {
+                let expected = match name {
+                    "deal" => inputs == 1 || inputs == outputs,
+                    _ => inputs > 0 && (outputs == 0 || inputs == outputs),
+                };
+                let request = CallRequest {
+                    arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue); inputs],
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
+                };
+                let result = infer_catalog_call(entry, &request);
+                assert_eq!(entry.descriptor.accepts_counts(inputs, outputs), expected);
+                assert_eq!(
+                    !result
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.severity == InferenceSeverity::Error),
+                    expected,
+                    "{name}({inputs}) -> {outputs}"
+                );
+            }
+        }
+    }
     for (name, min, max, outputs) in [
         ("slice", 4, 9, 1),
         ("OverIdx.subsref", 2, 2, 1),

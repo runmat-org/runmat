@@ -68,28 +68,35 @@ async fn gather_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<RootedValue> {
+    let requested = crate::output_count::current_output_count_in(runtime.as_ref());
+    // Reject invalid requests before triggering a tall datastore read.
+    if let Some(count) = requested {
+        if !args.is_empty() && !runmat_builtins::GATHER_DESCRIPTOR.accepts_counts(args.len(), count)
+        {
+            return Err(gather_error(if args.len() == 1 {
+                &GATHER_ERROR_TOO_MANY_OUTPUTS
+            } else {
+                &GATHER_ERROR_OUTPUT_COUNT_MISMATCH
+            }));
+        }
+    }
     let eval = evaluate_arguments(args.view(), runtime.as_ref()).await?;
     let GatherResult {
         mut outputs,
         tall_roots,
     } = eval;
     let len = outputs.len();
-    let value =
-        if let Some(out_count) = crate::output_count::current_output_count_in(runtime.as_ref()) {
-            if out_count == 0 {
-                Value::output_list(Vec::new())
-            } else if len == 1 && out_count > 1 {
-                return Err(gather_error(&GATHER_ERROR_TOO_MANY_OUTPUTS));
-            } else if out_count != len {
-                return Err(gather_error(&GATHER_ERROR_OUTPUT_COUNT_MISMATCH));
-            } else {
-                Value::output_list(outputs)
-            }
-        } else if len == 1 {
-            outputs.pop().expect("one gathered output")
+    let value = if let Some(out_count) = requested {
+        if out_count == 0 {
+            Value::output_list(Vec::new())
         } else {
             Value::output_list(outputs)
-        };
+        }
+    } else if len == 1 {
+        outputs.pop().expect("one gathered output")
+    } else {
+        Value::output_list(outputs)
+    };
     let published = RootedValue::in_optional_context(value, runtime.as_ref());
     drop(tall_roots);
     published

@@ -121,6 +121,8 @@ fn compute_builtin_catalog_fingerprint() -> [u8; 32] {
                     &mut hash,
                     match descriptor.output_mode {
                         BuiltinOutputMode::Fixed => b"fixed",
+                        BuiltinOutputMode::MatchInputsOrDiscard => b"match-inputs-or-discard",
+                        BuiltinOutputMode::MatchInputsOrReplicate => b"match-inputs-or-replicate",
                         BuiltinOutputMode::ByRequestedOutputCount => b"requested-output-count",
                     },
                 );
