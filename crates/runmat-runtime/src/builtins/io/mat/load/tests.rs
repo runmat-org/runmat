@@ -742,16 +742,19 @@ fn load_string_array_roundtrip() {
     let save_arg = Value::from(path.to_string_lossy().to_string());
     block_on(crate::call_builtin_async(
         "save",
-        std::slice::from_ref(&save_arg),
+        &[save_arg, Value::from("-v7")],
     ))
     .unwrap();
 
     let bytes = crate::builtins::common::test_support::fs::read(&path).unwrap();
-    assert!(bytes
-        .windows(b"dictionary".len())
-        .any(|w| w == b"dictionary"));
     let subsystem = u64::from_le_bytes(bytes[116..124].try_into().unwrap()) as usize;
     assert!((128..bytes.len()).contains(&subsystem));
+    // The offset must point to the compressed subsystem tag. Class names
+    // reside inside the compressed payload and are checked after decoding.
+    assert_eq!(
+        &bytes[subsystem..subsystem + 4],
+        &crate::builtins::io::mat::format::MI_COMPRESSED.to_le_bytes()
+    );
     let eval = block_on(evaluate(&[Value::from(path.to_string_lossy().to_string())]))
         .expect("load strings");
     let struct_value = eval.first_output().unwrap();
@@ -761,6 +764,7 @@ fn load_string_array_roundtrip() {
             let Some(Value::Object(entries)) = sv.fields.get("entries") else {
                 panic!("missing dictionary")
             };
+            assert_eq!(entries.class_name().display_name(), "dictionary");
             for field in ["Keys", "Values"] {
                 let Some(Value::Cell(cells)) = entries.properties().get(field) else {
                     panic!("expected dictionary cells")
