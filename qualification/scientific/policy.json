@@ -5,7 +5,7 @@
     {
       "id": "authored-cli-physics",
       "required_target": "linux-x86_64",
-      "expected_passed": 12,
+      "expected_passed": 18,
       "group": "tooling-distributed",
       "required": true,
       "command": ["cargo", "test", "--locked", "--offline", "--release", "--all-features", "-p", "runmat", "--test", "typed_fea_geometry_cli", "--", "--test-threads=1"],
@@ -24,7 +24,13 @@
         "electrical::authored_charged_poisson_tet10_signed_gauge_and_cold_publication",
         "electrical::authored_electrical_prism_both_equations_orders_sign_and_gauge_reopen_cold",
         "generated_and_derived_geometry_complete_the_typed_study_pipeline",
-        "harmonic::authored_harmonic_generated_and_explicit_sources_preserve_rod_response_and_phase"
+        "harmonic::authored_harmonic_generated_and_explicit_sources_preserve_rod_response_and_phase",
+        "part_study_check_emits_only_json",
+        "part_study_run_emits_only_json",
+        "structural_load_balance::static_study_that_applies_no_load_fails_instead_of_passing_at_zero",
+        "structural_load_balance::structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it",
+        "thermal_domain::thermal_only_part_study_solves_prescribed_temperature_and_heat_flux",
+        "thermal_domain::thermal_only_part_study_without_domain_block_fails_the_check_naming_it"
       ]
     },
     {
