@@ -549,7 +549,12 @@ fn restore_map(fields: Vec<MatArray>) -> BuiltinResult<RootedValue> {
     .map_err(|e| e.into_runtime_error())
 }
 
+// Keep one GC root for each scalar project object in a workspace. A child
+// can be reached through a property, a cell and a separate variable.
+type ProjectRoots = std::collections::HashMap<u32, RootedValue>;
+
 fn restore_mat_array<'a>(
+    identities: &'a mut ProjectRoots,
     array: MatArray,
     runtime: Option<&'a crate::context::RuntimeContext>,
     datetime_authority: &'a MatDatetimeReadAuthority,
@@ -578,15 +583,31 @@ fn restore_mat_array<'a>(
                 Err(load_error("load: unresolved project object"))
             }
             MatData::McosProject {
+                objects,
                 payload: Some(value),
                 ..
             } => {
-                restore_mat_array(
+                if let [id] = objects.as_slice() {
+                    if let Some(existing) = identities.get(id) {
+                        return RootedValue::new(existing.value().clone())
+                            .map_err(|e| e.into_runtime_error());
+                    }
+                }
+                let result = restore_mat_array(
+                    identities,
                     std::sync::Arc::unwrap_or_clone(value),
                     runtime,
                     datetime_authority,
                 )
-                .await
+                .await?;
+                if let [id] = objects.as_slice() {
+                    identities.insert(
+                        *id,
+                        RootedValue::new(result.value().clone())
+                            .map_err(|e| e.into_runtime_error())?,
+                    );
+                }
+                Ok(result)
             }
             MatData::McosProperties {
                 name: "containers.Map",
@@ -714,7 +735,7 @@ fn restore_mat_array<'a>(
                                 .map_err(|error| error.into_runtime_error())
                         })?
                     } else {
-                        restore_mat_array(payload, runtime, datetime_authority).await?
+                        restore_mat_array(identities, payload, runtime, datetime_authority).await?
                     };
                     crate::builtins::introspection::object_serialization::validate_mat_object_product_current(
                         &product, runtime,
@@ -784,7 +805,9 @@ fn restore_mat_array<'a>(
             MatData::Cell { elements } => {
                 let mut restored = Vec::with_capacity(elements.len());
                 for element in elements {
-                    restored.push(restore_mat_array(element, runtime, datetime_authority).await?);
+                    restored.push(
+                        restore_mat_array(identities, element, runtime, datetime_authority).await?,
+                    );
                 }
                 let values = restored
                     .into_iter()
@@ -800,7 +823,9 @@ fn restore_mat_array<'a>(
             } => {
                 let mut restored = Vec::with_capacity(field_values.len());
                 for field in field_values {
-                    restored.push(restore_mat_array(field, runtime, datetime_authority).await?);
+                    restored.push(
+                        restore_mat_array(identities, field, runtime, datetime_authority).await?,
+                    );
                 }
                 let values = restored
                     .into_iter()
@@ -822,7 +847,15 @@ pub(crate) fn restore_typed_mat_array_for_test<'a>(
     runtime: &'a crate::context::RuntimeContext,
 ) -> LocalBoxFuture<'a, BuiltinResult<RootedValue>> {
     let datetime_authority = MatDatetimeReadAuthority::capture(Some(runtime));
-    Box::pin(async move { restore_mat_array(array, Some(runtime), &datetime_authority).await })
+    Box::pin(async move {
+        restore_mat_array(
+            &mut ProjectRoots::new(),
+            array,
+            Some(runtime),
+            &datetime_authority,
+        )
+        .await
+    })
 }
 
 #[cfg(test)]
@@ -832,7 +865,13 @@ pub(crate) fn restore_typed_mat_entry_for_test<'a>(
 ) -> LocalBoxFuture<'a, BuiltinResult<RootedValue>> {
     let datetime_authority = MatDatetimeReadAuthority::capture(Some(runtime));
     Box::pin(async move {
-        let decoded = restore_mat_array(array, Some(runtime), &datetime_authority).await?;
+        let decoded = restore_mat_array(
+            &mut ProjectRoots::new(),
+            array,
+            Some(runtime),
+            &datetime_authority,
+        )
+        .await?;
         decoded
             .with_owned_async(|value| restore_value_from_mat_load_in_context(value, Some(runtime)))
             .await
@@ -845,24 +884,11 @@ async fn restore_mat_arrays(
     datetime_authority: &MatDatetimeReadAuthority,
 ) -> BuiltinResult<Vec<(String, Value)>> {
     let mut restored: Vec<(String, RootedValue)> = Vec::with_capacity(arrays.len());
-    // The subsystem uses one object ID for all aliases of a handle.
-    // Keep the original GC root live until all selected variables are restored.
-    let mut identities = std::collections::HashMap::<u32, usize>::new();
+    let mut identities = ProjectRoots::new();
     for (name, array) in arrays {
-        if let MatData::McosProject { objects, .. } = &array.data {
-            if let [id] = objects.as_slice() {
-                if let Some(&index) = identities.get(id) {
-                    let copy = RootedValue::new(restored[index].1.value().clone())
-                        .map_err(|e| e.into_runtime_error())?;
-                    restored.push((name, copy));
-                    continue;
-                }
-                identities.insert(*id, restored.len());
-            }
-        }
         restored.push((
             name,
-            restore_mat_array(array, runtime, datetime_authority).await?,
+            restore_mat_array(&mut identities, array, runtime, datetime_authority).await?,
         ));
     }
     Ok(restored

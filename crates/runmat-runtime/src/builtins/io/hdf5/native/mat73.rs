@@ -582,6 +582,9 @@ fn read_objects(file: &File, vars: &mut [(String, MatArray)]) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     let mut reader = Reader { file, depth: 0 };
     crate::builtins::io::mat::load::resolve_hdf_project(vars, &meta, |index, text| {
+        let Some(index) = index else {
+            return reader.dereference(refs.last().ok_or("missing MAT class default table")?);
+        };
         if index >= refs.len().saturating_sub(5) || !seen.insert(index) {
             return Err("invalid MAT object payload index".into());
         }

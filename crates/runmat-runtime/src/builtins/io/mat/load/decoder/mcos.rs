@@ -229,6 +229,7 @@ fn decode_strings(data: &[u8], e: Endian) -> BuiltinResult<MatArray> {
 struct Directory<'a> {
     metadata: &'a [u8],
     payloads: Vec<&'a [u8]>,
+    defaults: &'a [u8],
     e: Endian,
 }
 impl<'a> Directory<'a> {
@@ -248,9 +249,9 @@ impl<'a> Directory<'a> {
             cells.field(MI_MATRIX)?;
             payloads.push(&framed[..framed.len() - cells.bytes.len()]);
         }
-        for _ in 0..3 {
-            cells.field(MI_MATRIX)?;
-        }
+        cells.field(MI_MATRIX)?;
+        cells.field(MI_MATRIX)?;
+        let defaults = cells.field(MI_MATRIX)?;
         // A writer may terminate the stream with a second unnamed
         // subsystem whose only field is an empty MCOS matrix.
         if !file.bytes.is_empty() {
@@ -272,6 +273,7 @@ impl<'a> Directory<'a> {
         Ok(Self {
             metadata,
             payloads,
+            defaults,
             e,
         })
     }
@@ -430,7 +432,7 @@ fn resolve_project(
     metadata: &[u8],
     e: Endian,
     cache: &mut ProjectCache,
-    read: &mut dyn FnMut(usize, bool) -> BuiltinResult<MatArray>,
+    read: &mut dyn FnMut(Option<usize>, bool) -> BuiltinResult<MatArray>,
     depth: usize,
     in_property: bool,
 ) -> BuiltinResult<()> {
@@ -454,7 +456,7 @@ fn resolve_project(
                         return Err(invalid());
                     };
                     let indices = properties(metadata, e, *id, class, "string", &["any"], true)?;
-                    *array = read(indices[0], true)?;
+                    *array = read(Some(indices[0]), true)?;
                     return Ok(());
                 }
                 let name = if package.is_empty() {
@@ -484,13 +486,9 @@ fn resolve_project(
         } => {
             if let [id] = objects.as_slice() {
                 if let Some((cached_name, cached_class, value)) = cache.get(id) {
-                    // Nested aliases require a graph-aware restore. Do not
-                    // duplicate a shared child or expand an encoded DAG.
+                    // Alias only an already decoded, type-checked payload.
                     require(
-                        depth == 0
-                            && cached_name == name
-                            && *cached_class == *class
-                            && value.dims == array.dims,
+                        cached_name == name && *cached_class == *class && value.dims == array.dims,
                     )?;
                     *payload = Some(value.clone());
                     return Ok(());
@@ -500,23 +498,51 @@ fn resolve_project(
             let mut names = Vec::new();
             for &id in objects.iter() {
                 let entries = property_entries(metadata, e, id, *class, name, true)?;
-                require(!entries.is_empty())?;
+                // An empty property list refers to the class defaults in the
+                // last FileWrapper cell. Never evaluate a default expression.
+                let record = if entries.is_empty() {
+                    let table = read(None, false)?;
+                    let MatData::Cell { elements } = table.data else {
+                        return Err(invalid());
+                    };
+                    let item = elements
+                        .into_iter()
+                        .nth(*class as usize)
+                        .ok_or_else(invalid)?;
+                    require(item.dims == [1, 1])?;
+                    let MatData::Struct {
+                        field_names,
+                        field_values,
+                    } = item.data
+                    else {
+                        return Err(invalid());
+                    };
+                    require(!field_names.is_empty() && field_names.len() == field_values.len())?;
+                    field_names
+                        .into_iter()
+                        .zip(field_values)
+                        .collect::<Vec<_>>()
+                } else {
+                    entries
+                        .into_iter()
+                        .map(|(key, index)| Ok((key.to_owned(), read(Some(index), false)?)))
+                        .collect::<BuiltinResult<Vec<_>>>()?
+                };
                 if names.is_empty() {
                     let mut unique = std::collections::HashSet::new();
-                    for (key, _) in &entries {
+                    for (key, _) in &record {
                         require(
-                            !key.is_empty() && !key.starts_with("__runmat_") && unique.insert(*key),
+                            !key.is_empty() && !key.starts_with("__runmat_") && unique.insert(key),
                         )?;
-                        names.push((*key).to_owned());
+                        names.push(key.clone());
                         columns.push(Vec::new());
                     }
                 }
-                require(names.len() == entries.len())?;
-                for ((key, index), (field, column)) in
-                    entries.into_iter().zip(names.iter().zip(&mut columns))
+                require(names.len() == record.len())?;
+                for ((key, mut value), (field, column)) in
+                    record.into_iter().zip(names.iter().zip(&mut columns))
                 {
                     require(key == field.as_str())?;
-                    let mut value = read(index, false)?;
                     resolve_project(&mut value, metadata, e, cache, read, depth + 1, true)?;
                     column.push(value);
                 }
@@ -530,7 +556,7 @@ fn resolve_project(
                     field_values: columns.into_iter().flatten().collect(),
                 },
             });
-            if depth == 0 && objects.len() == 1 {
+            if objects.len() == 1 {
                 let id = &objects[0];
                 cache.insert(*id, (name.clone(), *class, value.clone()));
             }
@@ -545,7 +571,7 @@ fn resolve_project(
 pub(crate) fn resolve_hdf_project(
     arrays: &mut [(String, MatArray)],
     metadata: &[u8],
-    mut read: impl FnMut(usize, bool) -> Result<MatArray, String>,
+    mut read: impl FnMut(Option<usize>, bool) -> Result<MatArray, String>,
 ) -> Result<(), String> {
     let mut cache = ProjectCache::new();
     for (_, array) in arrays {
@@ -591,7 +617,11 @@ pub(super) fn resolve(
             dir.metadata,
             e,
             &mut cache,
-            &mut |i, text| dir.field(&mut seen, i, text),
+            &mut |i, text| match i {
+                Some(index) => dir.field(&mut seen, index, text),
+                None => super::arrays::parse_matrix(dir.defaults, e, super::TextEncoding::External)
+                    .map(|v| v.array),
+            },
             0,
             false,
         )?;
