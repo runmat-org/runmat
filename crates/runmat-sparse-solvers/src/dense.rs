@@ -5,7 +5,7 @@ use faer::{MatMut, MatRef};
 
 use crate::error::{SolverError, SolverResult};
 use crate::par;
-use crate::scalar::Scalar;
+use crate::scalar::{c64, Scalar};
 use runmat_simulation_usage::{LedgerError, OperationCount, UsageCategory, UsageContext};
 
 fn measured_dense<R>(
@@ -86,6 +86,156 @@ pub fn symmetric_eigen(a: &[f64], n: usize) -> SolverResult<(Vec<f64>, Vec<f64>)
     )
     .map_err(|error| SolverError::Breakdown(format!("dense symmetric eigensolver: {error:?}")))?;
     Ok((values, vectors))
+}
+
+/// Eigenvalues and right eigenvectors of a general complex `n × n` matrix (column-major), in the
+/// order the QR iteration deflates them. Eigenvectors are column-major with unit 2-norm. Meant for
+/// the small projected matrices of Krylov eigensolvers and rational fits, so it runs serially.
+/// The eigenvectors of a defective or tightly clustered eigenvalue can be parallel.
+pub fn general_eigen(a: &[c64], n: usize) -> SolverResult<(Vec<c64>, Vec<c64>)> {
+    assert_eq!(a.len(), n * n);
+    let mut values = vec![c64::new(0.0, 0.0); n];
+    let mut vectors = vec![c64::new(0.0, 0.0); n * n];
+    if n == 0 {
+        return Ok((values, vectors));
+    }
+    let req = faer::linalg::evd::evd_scratch::<c64>(
+        n,
+        faer::linalg::evd::ComputeEigenvectors::No,
+        faer::linalg::evd::ComputeEigenvectors::Yes,
+        faer::Par::Seq,
+        Default::default(),
+    );
+    let mut buffer =
+        faer::dyn_stack::MemBuffer::try_new(req).map_err(|_| SolverError::OutOfMemory {
+            bytes: req.size_bytes() as u64,
+        })?;
+    faer::linalg::evd::evd_cplx::<f64>(
+        MatRef::from_column_major_slice(a, n, n),
+        faer::diag::DiagMut::from_slice_mut(&mut values),
+        None,
+        Some(MatMut::from_column_major_slice_mut(&mut vectors, n, n)),
+        faer::Par::Seq,
+        faer::dyn_stack::MemStack::new(&mut buffer),
+        Default::default(),
+    )
+    .map_err(|error| SolverError::Breakdown(format!("dense general eigensolver: {error:?}")))?;
+    for (value, column) in values.iter().zip(vectors.chunks_exact_mut(n)) {
+        // The back substitution does not rescale, so a large cluster of equal eigenvalues
+        // overflows it.
+        if normalize(column).is_none() {
+            inverse_iteration(a, n, *value, column)?;
+        }
+    }
+    Ok((values, vectors))
+}
+
+/// Scale to unit 2-norm and return the previous norm, or `None` if it is zero or not finite.
+fn normalize(x: &mut [c64]) -> Option<f64> {
+    let largest = x.iter().fold(0.0_f64, |m, v| {
+        // `max` would drop a NaN.
+        if m.is_nan() || v.re.is_nan() || v.im.is_nan() {
+            f64::NAN
+        } else {
+            m.max(v.re.abs()).max(v.im.abs())
+        }
+    });
+    if !(largest.is_finite() && largest > 0.0) {
+        return None;
+    }
+    x.iter_mut().for_each(|v| *v /= largest);
+    let norm = x.iter().map(|v| v.norm_sqr()).sum::<f64>().sqrt();
+    x.iter_mut().for_each(|v| *v /= norm);
+    Some(largest * norm)
+}
+
+/// Eigenvector of `a` for the computed eigenvalue `value`. The residual of a normalized iterate
+/// is the inverse of its growth in that step, and on a defective matrix a later step can grow
+/// less, so the iterate with the largest growth is kept.
+fn inverse_iteration(a: &[c64], n: usize, value: c64, out: &mut [c64]) -> SolverResult<()> {
+    let zero = c64::new(0.0, 0.0);
+    let size = a.iter().map(|v| v.norm_sqr()).sum::<f64>().sqrt();
+    let floor = f64::EPSILON * size.max(f64::MIN_POSITIVE);
+    // LU of A − value·I with partial pivoting, L unit lower, pivots kept above the floor.
+    let mut lu = a.to_vec();
+    for i in 0..n {
+        lu[i * n + i] -= value;
+    }
+    let mut pivots = vec![0; n];
+    for k in 0..n {
+        let p = (k..n)
+            .max_by(|&i, &j| lu[k * n + i].norm().total_cmp(&lu[k * n + j].norm()))
+            .expect("a nonempty column");
+        pivots[k] = p;
+        if p != k {
+            for column in 0..n {
+                lu.swap(column * n + k, column * n + p);
+            }
+        }
+        if lu[k * n + k].norm() < floor {
+            lu[k * n + k] = c64::new(floor, 0.0);
+        }
+        let pivot = lu[k * n + k];
+        for i in k + 1..n {
+            lu[k * n + i] /= pivot;
+        }
+        for column in k + 1..n {
+            let factor = lu[column * n + k];
+            if factor != zero {
+                for i in k + 1..n {
+                    let update = lu[k * n + i] * factor;
+                    lu[column * n + i] -= update;
+                }
+            }
+        }
+    }
+    let mut x: Vec<c64> = (0..n)
+        .map(|i| c64::new(1.0, (i * 7 % 11) as f64 / 11.0))
+        .collect();
+    normalize(&mut x);
+    let mut best = f64::NEG_INFINITY;
+    for _ in 0..3 {
+        // The stored L has every row exchange applied, so the exchanges come first.
+        for (k, &p) in pivots.iter().enumerate() {
+            x.swap(k, p);
+        }
+        for k in 0..n {
+            let value = x[k];
+            for i in k + 1..n {
+                let update = lu[k * n + i] * value;
+                x[i] -= update;
+            }
+        }
+        // Column-oriented back substitution; the vector is rescaled before it can overflow.
+        let mut log_scale = 0.0;
+        for k in (0..n).rev() {
+            x[k] /= lu[k * n + k];
+            let magnitude = x[k].norm();
+            if magnitude > 1e100 {
+                x.iter_mut().for_each(|v| *v /= magnitude);
+                log_scale += magnitude.ln();
+            }
+            let value = x[k];
+            for i in 0..k {
+                let update = lu[k * n + i] * value;
+                x[i] -= update;
+            }
+        }
+        let Some(norm) = normalize(&mut x) else {
+            break;
+        };
+        let growth = log_scale + norm.ln();
+        if growth > best {
+            best = growth;
+            out.copy_from_slice(&x);
+        }
+    }
+    if best == f64::NEG_INFINITY {
+        return Err(SolverError::Breakdown(
+            "dense general eigensolver: an eigenvector overflowed".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// In-place dense Cholesky `A = L Lᵀ` (lower triangle of the column-major input overwritten;
@@ -289,6 +439,53 @@ impl<T: Scalar> DenseLu<T> {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn general_eigenpairs_satisfy_the_matrix_equation() {
+        let mut state = 7u64;
+        let mut random = || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+        };
+        for n in [1, 2, 3, 7, 30, 36, 60, 80, 150] {
+            for case in 0..4 {
+                // Dense, upper Hessenberg, clustered at zero, and real companion-like input.
+                let mut a = vec![c64::new(0.0, 0.0); n * n];
+                for column in 0..n {
+                    for row in 0..n {
+                        let value = c64::new(random(), random());
+                        a[column * n + row] = match case {
+                            0 => value,
+                            1 if row <= column + 1 => value,
+                            2 if row == column => {
+                                c64::new(if row < 3 { 1.0 + row as f64 } else { 0.0 }, 0.0)
+                            }
+                            2 if row < column => value * 1e-3,
+                            3 => c64::new(value.re, 0.0),
+                            _ => c64::new(0.0, 0.0),
+                        };
+                    }
+                }
+                let size = a.iter().map(|v| v.norm_sqr()).sum::<f64>().sqrt();
+                let (values, vectors) = general_eigen(&a, n).unwrap();
+                for (value, x) in values.iter().zip(vectors.chunks_exact(n)) {
+                    let defect = (0..n)
+                        .map(|row| {
+                            let ax: c64 = (0..n).map(|k| a[k * n + row] * x[k]).sum();
+                            (ax - value * x[row]).norm_sqr()
+                        })
+                        .sum::<f64>()
+                        .sqrt();
+                    assert!(
+                        defect <= 1e-11 * size,
+                        "n {n} case {case}: defect {defect:e} for {value}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn dense_kernels_match_known_values() {
