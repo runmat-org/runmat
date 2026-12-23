@@ -534,3 +534,41 @@ fn v09_plane_detuning_matches_the_screen_in_sign_and_scale() {
         );
     }
 }
+
+/// The Poynting flux through the air box is computed from curl E, which first-order elements
+/// only give to first order in the cell size. It must close on the PML power as the mesh is
+/// refined, and closely with second-order elements on the original mesh.
+#[test]
+#[ignore = "qualification: Poynting flux of the V09 wire under mesh and order refinement"]
+fn v09_flux_closes_on_the_radiated_power() {
+    let error = |label: &str, wire: RodDipole| {
+        let solution = solve(&sized(label, wire.problem()), 5.5e9).unwrap();
+        report(label, &solution);
+        let power = &solution.excitations[0].power;
+        let error = power.poynting_flux_w.unwrap() / power.pml_absorbed_w - 1.0;
+        eprintln!("RFQ V09 flux {label}: {:+.2} %", 100.0 * error);
+        error.abs()
+    };
+    let base = v09_wire(1);
+    let coarse = error("order 1", base);
+    // Only the cells along the wire: the flux surface keeps its mesh.
+    error(
+        "order 1, wire cells halved",
+        RodDipole {
+            h_rod: 0.5 * base.h_rod,
+            ..base
+        },
+    );
+    let medium = error("order 1, all cells x 0.7", RodDipole { scale: 0.7, ..base });
+    let fine = error("order 1, all cells x 0.5", RodDipole { scale: 0.5, ..base });
+    let second = error("order 2", v09_wire(2));
+    let second_fine = error(
+        "order 2, all cells x 0.7",
+        RodDipole {
+            scale: 0.7,
+            ..v09_wire(2)
+        },
+    );
+    assert!(medium < 0.8 * coarse && fine < 0.6 * coarse);
+    assert!(second < 0.05 && second_fine < 0.6 * second);
+}

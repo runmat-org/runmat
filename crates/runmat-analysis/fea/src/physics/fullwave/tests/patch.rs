@@ -4,18 +4,36 @@ use super::super::grid::{faces_on_plane, graded_axis, tets_in_box, StructuredGri
 use super::super::*;
 use super::antenna::{check_energy, report, sized};
 
-pub(super) const LENGTH: f64 = 9.06e-3;
-pub(super) const WIDTH: f64 = 11.86e-3;
-pub(super) const HEIGHT: f64 = 1.588e-3;
-/// Probe axis, 3.126 mm in from the radiating edge at x = −L/2.
-pub(super) const FEED_X: f64 = -0.5 * LENGTH + 3.126e-3;
-/// Half side of the square probe block.
-pub(super) const FEED_HALF: f64 = 0.25e-3;
+/// Patch of size L × W on a slab of height h, in metres.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Patch {
+    pub length: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Distance of the probe axis from the radiating edge at x = −L/2.
+    pub feed: f64,
+    /// Half side of the square probe block.
+    pub feed_half: f64,
+    pub eps_r: f64,
+    pub tan_delta: f64,
+}
+
+impl Patch {
+    pub const X_BAND: Self = Self {
+        length: 9.06e-3,
+        width: 11.86e-3,
+        height: 1.588e-3,
+        feed: 3.126e-3,
+        feed_half: 0.25e-3,
+        eps_r: 2.2,
+        tan_delta: 0.0,
+    };
+}
 
 /// Mesh and open-boundary controls, in metres.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PatchMesh {
-    pub eps_r: f64,
+    pub patch: Patch,
     pub order: usize,
     /// Cell size at the patch edges, on both sides of each edge and above the patch.
     pub edge: f64,
@@ -33,7 +51,7 @@ pub(super) struct PatchMesh {
 
 impl PatchMesh {
     pub const BASE: Self = Self {
-        eps_r: 2.2,
+        patch: Patch::X_BAND,
         order: 2,
         edge: 0.6e-3,
         inner: 0.6e-3,
@@ -46,12 +64,22 @@ impl PatchMesh {
     };
 
     pub fn problem(&self) -> FullWaveProblem {
-        let feed_cell = 2.0 * FEED_HALF / self.feed_cells as f64;
-        let sub = HEIGHT / self.substrate_layers as f64;
+        let Patch {
+            length,
+            width,
+            height,
+            feed,
+            feed_half,
+            eps_r,
+            tan_delta,
+        } = self.patch;
+        let feed_x = -0.5 * length + feed;
+        let feed_cell = 2.0 * feed_half / self.feed_cells as f64;
+        let sub = height / self.substrate_layers as f64;
         let above = sub.min(self.edge);
-        let x_air = 0.5 * LENGTH + self.margin;
-        let y_air = 0.5 * WIDTH + self.margin;
-        let z_air = HEIGHT + self.margin;
+        let x_air = 0.5 * length + self.margin;
+        let y_air = 0.5 * width + self.margin;
+        let z_air = height + self.margin;
         let layer = |axis: &mut Vec<f64>, from: f64, sign: f64| {
             for k in 1..=self.pml_cells {
                 axis.push(from + sign * self.pml * k as f64 / self.pml_cells as f64);
@@ -62,27 +90,27 @@ impl PatchMesh {
         x.reverse();
         x.extend(graded_axis(&[
             (-x_air, self.far),
-            (-0.5 * LENGTH, self.edge),
-            (0.5 * (-0.5 * LENGTH + FEED_X - FEED_HALF), self.inner),
-            (FEED_X - FEED_HALF, feed_cell),
-            (FEED_X + FEED_HALF, feed_cell),
-            (0.5 * (0.5 * LENGTH + FEED_X + FEED_HALF), self.inner),
-            (0.5 * LENGTH, self.edge),
+            (-0.5 * length, self.edge),
+            (0.5 * (-0.5 * length + feed_x - feed_half), self.inner),
+            (feed_x - feed_half, feed_cell),
+            (feed_x + feed_half, feed_cell),
+            (0.5 * (0.5 * length + feed_x + feed_half), self.inner),
+            (0.5 * length, self.edge),
             (x_air, self.far),
         ]));
         layer(&mut x, x_air, 1.0);
         let mut y = graded_axis(&[
             (0.0, feed_cell),
-            (FEED_HALF, feed_cell),
-            (0.25 * WIDTH, self.inner),
-            (0.5 * WIDTH, self.edge),
+            (feed_half, feed_cell),
+            (0.25 * width, self.inner),
+            (0.5 * width, self.edge),
             (y_air, self.far),
         ]);
         layer(&mut y, y_air, 1.0);
-        let mut z = graded_axis(&[(0.0, sub), (HEIGHT, above), (z_air, self.far)]);
+        let mut z = graded_axis(&[(0.0, sub), (height, above), (z_air, self.far)]);
         layer(&mut z, z_air, 1.0);
         let outer = [x_air + self.pml, y_air + self.pml, z_air + self.pml];
-        let mesh = StructuredGrid::new(x, y, z).mesh(|c| usize::from(c[2] < HEIGHT));
+        let mesh = StructuredGrid::new(x, y, z).mesh(|c| usize::from(c[2] < height));
         let (lo, hi) = ([-1.0; 3], [1.0; 3]);
         let wall = |axis: usize, value: f64| {
             let mut faces = faces_on_plane(&mesh, axis, value, lo, hi);
@@ -102,9 +130,9 @@ impl PatchMesh {
         pec.extend(faces_on_plane(
             &mesh,
             2,
-            HEIGHT,
-            [-0.5 * LENGTH, -1.0, -1.0],
-            [0.5 * LENGTH, 0.5 * WIDTH, 1.0],
+            height,
+            [-0.5 * length, -1.0, -1.0],
+            [0.5 * length, 0.5 * width, 1.0],
         ));
         pec.extend(wall(2, outer[2]));
         pec.extend(wall(1, outer[1]));
@@ -112,8 +140,8 @@ impl PatchMesh {
         pec.extend(wall(0, outer[0]));
         let port = tets_in_box(
             &mesh,
-            [FEED_X - FEED_HALF, -1.0, 0.0],
-            [FEED_X + FEED_HALF, FEED_HALF, HEIGHT],
+            [feed_x - feed_half, -1.0, 0.0],
+            [feed_x + feed_half, feed_half, height],
         );
         let flux_region = tets_in_box(&mesh, [-x_air, -1.0, -1.0], [x_air, y_air, z_air]);
         FullWaveProblem {
@@ -121,14 +149,14 @@ impl PatchMesh {
                 id: "probe".into(),
                 support: PortSupport::Volume(port),
                 direction: [0.0, 0.0, 1.0],
-                length_m: HEIGHT,
+                length_m: height,
                 reference_impedance_ohm: 50.0,
                 symmetry_impedance_factor: 2.0,
             }],
             mesh,
             materials: vec![
                 WaveMaterial::VACUUM,
-                WaveMaterial::dielectric(self.eps_r, 0.0),
+                WaveMaterial::dielectric(eps_r, tan_delta),
             ],
             element_order: self.order,
             pml: Some(CartesianPml {
@@ -185,7 +213,7 @@ const REFERENCE_PEAK_OHM: f64 = 33.13;
 /// The patch edges carry a singular current, so the resonance follows the cell size there.
 /// The transmission-line model is no reference here: at h/λ₀ = 0.05 it puts the resonance
 /// at 10.0 GHz, and it reads 4 to 11 % high against measured patches of this thickness
-/// (Chang, Long and Richards, IEEE T-AP 34(8), 1986).
+/// (Chang, Long and Richards, IEEE T-AP 34(6), 1986).
 #[test]
 #[ignore = "qualification: patch resonance against a spectral-domain moment method"]
 fn patch_resonance_converges_to_the_moment_method() {
@@ -273,7 +301,10 @@ fn patch_resonance_is_insensitive_to_the_open_boundary() {
 #[ignore = "qualification: air patch pattern against a spectral-domain moment method"]
 fn air_patch_pattern_matches_the_moment_method() {
     let mesh = PatchMesh {
-        eps_r: 1.0,
+        patch: Patch {
+            eps_r: 1.0,
+            ..Patch::X_BAND
+        },
         edge: 0.15e-3,
         ..PatchMesh::BASE
     };
@@ -306,4 +337,56 @@ fn air_patch_pattern_matches_the_moment_method() {
     let resistance = solution.input_impedance_ohm[0].re;
     assert!((resistance / 33.855 - 1.0).abs() < 0.01, "{resistance}");
     assert!((powers.radiated_w / powers.absorbed_by_open_boundary_w - 1.0).abs() < 0.005);
+}
+
+/// Measured resonance (largest port resistance) of patches on a substrate of ε_r = 2.33:
+/// Chang, Long and Richards, IEEE T-AP 34(6), 1986, as tabulated by Abboud, Damiano and
+/// Papiernik, IEE Proc. H 135(5), 1988, Table 2. W, L and h in metres, then hertz.
+///
+/// The tables give neither the probe position nor the measurement uncertainty. The probe is
+/// taken at 0.2 L; the moment method moves the peak by less than 0.5 % when it goes from
+/// 0.1 L to 0.3 L on these three. An estimate of the uncertainty from ±0.02 in ε_r (0.4 %),
+/// ±0.05 mm in the etched length (0.4 %) and the 10 MHz resolution (0.1 %) is 0.6 %, but the
+/// table's own scatter is larger: against the moment method, neighboring sizes differ by
+/// up to 3 %.
+const MEASURED: [(f64, f64, f64, f64); 3] = [
+    (17.0e-3, 11.0e-3, 1.524e-3, 7.87e9),
+    (19.5e-3, 13.0e-3, 3.175e-3, 5.84e9),
+    (17.0e-3, 11.0e-3, 3.175e-3, 6.80e9),
+];
+
+#[test]
+#[ignore = "qualification: thick patches against measured resonances"]
+fn thick_patches_match_the_measured_resonance() {
+    for (width, length, height, measured) in MEASURED {
+        let scale = 9.4e9 / measured;
+        let mesh = PatchMesh {
+            patch: Patch {
+                length,
+                width,
+                height,
+                feed: 0.2 * length,
+                feed_half: 0.25e-3,
+                eps_r: 2.33,
+                tan_delta: 0.0,
+            },
+            edge: 0.2e-3,
+            inner: 1.2e-3,
+            far: 3.0e-3 * scale,
+            margin: 7.5e-3 * scale,
+            pml: 4.5e-3 * scale,
+            ..PatchMesh::BASE
+        };
+        let label = format!("measured patch h {:.3} mm", height * 1e3);
+        let sweep: Vec<f64> = (-2..=3)
+            .map(|k| measured * (1.0 + 0.02 * f64::from(k)))
+            .collect();
+        let (f, r) = resistance_peak(&sized(&label, mesh.problem()), &sweep);
+        eprintln!(
+            "RFQ measured patch W {:.1} L {:.1} h {:.3} mm: peak {:.3} GHz ({r:.1} ohm), measured {:.2} GHz ({:+.1} %)",
+            width * 1e3, length * 1e3, height * 1e3, f / 1e9, measured / 1e9,
+            100.0 * (f / measured - 1.0)
+        );
+        assert!((f / measured - 1.0).abs() < 0.05);
+    }
 }
