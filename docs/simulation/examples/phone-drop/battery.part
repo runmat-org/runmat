@@ -1,0 +1,12 @@
+// The battery as one solid block, 90 x 58 x 4 mm. Its origin is the center of its underside.
+part battery {
+    sketch outline on origin.xy {
+        a = line(start = [-45 mm, -29 mm], end = [45 mm, -29 mm])
+        b = line(start = [45 mm, -29 mm], end = [45 mm, 29 mm])
+        c = line(start = [45 mm, 29 mm], end = [-45 mm, 29 mm])
+        d = line(start = [-45 mm, 29 mm], end = [-45 mm, -29 mm])
+    }
+    feature body = extrude(profile = sketch.outline, distance = 4 mm)
+    region battery_underside : face = { select = [feature.body.face.start], expect = exactly_one }
+    output battery = { body = feature.body.body, part_number = "PD-02", color = "#3C4043" }
+}

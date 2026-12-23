@@ -653,6 +653,33 @@
       "snapshot": false
     },
     {
+      "id": "phone-drop",
+      "title": "Drop a phone on its corner",
+      "description": "Drop an aluminum frame, a battery and a display module 1 m onto a rigid floor, corner first, with contact, adhesive bonds and rate-dependent plasticity.",
+      "entry": "phone-drop/phone-drop.fea",
+      "files": [
+        "phone-drop/phone-drop.fea",
+        "phone-drop/materials.module",
+        "phone-drop/phone.assembly",
+        "phone-drop/frame.part",
+        "phone-drop/battery.part",
+        "phone-drop/cover.part",
+        "phone-drop/runmat.toml"
+      ],
+      "expected_outputs": [
+        "Node displacement, in meters",
+        "Element von Mises stress, in pascals",
+        "Acceleration of and net force on each part, floor force and energy balance over time"
+      ],
+      "host_note": "Open the complete project in RunMat Desktop to edit the study and run it.",
+      "actions": [
+        "open_source",
+        "download"
+      ],
+      "requirements": [],
+      "snapshot": false
+    },
+    {
       "id": "steady-conduction",
       "title": "Conduct heat through a steel bar",
       "description": "Hold the ends of a steel bar at 300 K and 350 K and inspect temperature and heat flux.",

@@ -148,7 +148,7 @@ A material is a name and a record of property groups. Each group is optional; a 
 | `mass_density` | density | Mass per unit volume. |
 | `elastic` | `youngs_modulus` (pressure), `poisson_ratio` (number) | Isotropic linear elasticity. |
 | `orthotropic_lamina` | `longitudinal_modulus`, `transverse_modulus`, `in_plane_shear_modulus`, `transverse_shear_modulus_13`, `transverse_shear_modulus_23` (pressure); `major_poisson_ratio` (number) | A unidirectional ply for composite layups. |
-| `plastic` | `law = j2_isotropic_linear_hardening`, `yield_stress` (pressure), `isotropic_hardening_modulus` (pressure) | Von Mises (J2) plasticity with linear isotropic hardening, for `structural nonlinear` steps. |
+| `plastic` | `law = j2_isotropic_linear_hardening`, `yield_stress` (pressure), `isotropic_hardening_modulus` (pressure) | Von Mises (J2) plasticity with linear isotropic hardening, for `structural nonlinear` and `structural impact` steps. Two more laws, `cowper_symonds` and `johnson_cook`, follow the strain rate and are for `structural impact` steps ([below](#rate-dependent-plasticity)). |
 | `rayleigh_damping` | `mass_coefficient` (1/time, written in Hz), `stiffness_coefficient` (time) | $\mathbf C_d = \alpha \mathbf M + \beta \mathbf K$. |
 | `thermal` | `conductivity` (W/m/K), `specific_heat` (J/kg/K), `expansion_coefficient` (1/temperature), `reference_temperature` (temperature), `modulus_temperature_coefficient` (1/temperature) | Heat conduction and storage, thermal strain from the reference temperature, and a linear temperature dependence of the elastic modulus. |
 | `electrical` | `conductivity` (electrical conductivity, written `A/V/m`), `relative_permittivity` (number), `relative_permeability` (number), `resistive_heating_coefficient` (1/temperature), `reference_temperature` (temperature) | Conduction, permittivity and permeability for electromagnetic families; a linear temperature dependence of resistivity for electrothermal coupling. |
@@ -157,6 +157,31 @@ A material is a name and a record of property groups. Each group is optional; a 
 | `porous` | `law = darcy` or `darcy_forchheimer`, `permeability` (area), `porosity` (number), `inertial_coefficient` (1/length, Darcy–Forchheimer) | Flow through a porous region. |
 
 The members of each fluid law are listed in [fluid materials](./fluid-materials.md). A material can also come from the CAD file: `material <name> from geometry.<g>.cad_material("<name>") { use …; require operating_temperature; on_conflict = reject }` reads a material authored in an AP242 file, and the study states which properties it uses. This form names the study's geometry, so it is declared in the study. See [geometry features and AP242](./geometry-features-and-ap242.md).
+
+### Rate-dependent plasticity
+
+Metals resist fast deformation more than slow deformation. A `structural impact` step takes two laws that describe this, with $\varepsilon$ the equivalent plastic strain and $\dot\varepsilon$ its rate:
+
+| `law` | Flow stress | Members |
+| --- | --- | --- |
+| `cowper_symonds` | $(\sigma_y + H\varepsilon)\,\bigl(1 + (\dot\varepsilon/\dot\varepsilon_0)^{1/p}\bigr)$ | `yield_stress` $\sigma_y$, `isotropic_hardening_modulus` $H$ (pressure); `reference_strain_rate` $\dot\varepsilon_0$ (1/time, written in Hz); `rate_exponent` $p$ (number) |
+| `johnson_cook` | $(A + B\varepsilon^n)\,\bigl(1 + C\ln(\dot\varepsilon/\dot\varepsilon_0)\bigr)\,\bigl(1 - T_*^m\bigr)$ | `yield_stress` $A$, `hardening_coefficient` $B$ (pressure); `hardening_exponent` $n$, `rate_coefficient` $C$ (number); `reference_strain_rate` $\dot\varepsilon_0$ (1/time, written in Hz) |
+
+The logarithm is zero below the reference rate. The last factor of `johnson_cook` is thermal softening, with $T_* = (T - T_r)/(T_m - T_r)$. It applies when the law also states `thermal_exponent` $m$, `reference_temperature` $T_r$ and `melting_temperature` $T_m$, and it needs the material's `thermal.specific_heat`: plastic work heats each point without conduction. `heat_fraction` is the share of plastic work that becomes heat, 0.9 when it is not written.
+
+```module
+material aluminum = {
+    mass_density = 2700 kg/m^3
+    elastic = { youngs_modulus = 69 GPa, poisson_ratio = 0.33 }
+    plastic = {
+        law = cowper_symonds
+        yield_stress = 276 MPa
+        isotropic_hardening_modulus = 640 MPa
+        reference_strain_rate = 6500 Hz
+        rate_exponent = 4
+    }
+}
+```
 
 ## `model`
 

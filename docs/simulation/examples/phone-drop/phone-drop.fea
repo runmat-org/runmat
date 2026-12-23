@@ -1,0 +1,64 @@
+// A phone falls 1 m onto a rigid floor and lands on one corner.
+import { aluminum, cell, glass } from "./materials.module"
+import { phone } from "./phone.assembly"
+
+geometry phone {
+    design = phone
+    region frame : solid { select name "frame"; expect exactly_one }
+    region battery : solid { select name "battery"; expect exactly_one }
+    region cover : solid { select name "cover"; expect exactly_one }
+    region pocket_floor : face { select name "pocket_floor"; expect exactly_one }
+    region battery_underside : face { select name "battery_underside"; expect exactly_one }
+    region rim : face { select name "rim"; expect exactly_one }
+    region cover_underside : face { select name "cover_underside"; expect exactly_one }
+}
+
+mesh phone on geometry.phone {
+    tetrahedra {
+        order = quadratic
+        target_size = 4 mm
+        cells_across_gap = 1
+        maximum_deviation = 0.2 mm
+    }
+}
+
+model phone {
+    assign material.aluminum to geometry.phone.region.frame
+    assign material.cell to geometry.phone.region.battery
+    assign material.glass to geometry.phone.region.cover
+    // Adhesive under the battery and round the display, taken as rigid bonds.
+    constraint battery_adhesive {
+        structural.tie {
+            primary = geometry.phone.region.pocket_floor
+            secondary = geometry.phone.region.battery_underside
+            tolerance = 10 um
+        }
+    }
+    constraint cover_adhesive {
+        structural.tie {
+            primary = geometry.phone.region.rim
+            secondary = geometry.phone.region.cover_underside
+            tolerance = 10 um
+        }
+    }
+}
+
+study phone_drop {
+    geometry = geometry.phone
+    mesh = mesh.phone
+    model = model.phone
+    analysis drop {
+        structural impact {
+            end_time = 1 ms
+            output_interval = 0.02 ms
+            drop {
+                height = 1 m
+                down = [-0.70, -0.55, -0.45]
+                friction = 0.3
+            }
+            part_contact { friction = 0.2 }
+        }
+    }
+    output displacement = analysis.drop.field.node.displacement
+    output stress = analysis.drop.field.element.von_mises_stress
+}

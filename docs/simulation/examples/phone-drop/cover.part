@@ -1,0 +1,13 @@
+// The display module, 150 x 72 x 3 mm: the cover glass with the panel bonded behind it, as one
+// layer of glass. Its origin is the center of its underside.
+part cover {
+    sketch outline on origin.xy {
+        a = line(start = [-75 mm, -36 mm], end = [75 mm, -36 mm])
+        b = line(start = [75 mm, -36 mm], end = [75 mm, 36 mm])
+        c = line(start = [75 mm, 36 mm], end = [-75 mm, 36 mm])
+        d = line(start = [-75 mm, 36 mm], end = [-75 mm, -36 mm])
+    }
+    feature body = extrude(profile = sketch.outline, distance = 3 mm)
+    region cover_underside : face = { select = [feature.body.face.start], expect = exactly_one }
+    output cover = { body = feature.body.body, part_number = "PD-03", color = "#9CC3D5" }
+}

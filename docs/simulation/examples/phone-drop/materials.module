@@ -1,0 +1,24 @@
+/// 6061-T6 aluminum, with the rate dependence of aluminum alloys
+material aluminum = {
+    mass_density = 2700 kg/m^3
+    elastic = { youngs_modulus = 69 GPa, poisson_ratio = 0.33 }
+    plastic = {
+        law = cowper_symonds
+        yield_stress = 276 MPa
+        isotropic_hardening_modulus = 640 MPa
+        reference_strain_rate = 6500 Hz
+        rate_exponent = 4
+    }
+}
+
+/// Battery, as one block of equal mass and stiffness
+material cell = {
+    mass_density = 2600 kg/m^3
+    elastic = { youngs_modulus = 1.5 GPa, poisson_ratio = 0.3 }
+}
+
+/// Aluminosilicate glass, elastic
+material glass = {
+    mass_density = 2440 kg/m^3
+    elastic = { youngs_modulus = 71 GPa, poisson_ratio = 0.22 }
+}

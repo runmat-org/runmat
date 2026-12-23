@@ -231,6 +231,92 @@ Tests: `physical_newton_matches_independent_uniaxial_plastic_bar_and_cold_restar
 
 Tests: `fresh_tet10_integration_trajectories_meet_original_eight_step_exactness`, `manufactured_fully_yielded_cube_refines_and_checks_load_step_sensitivity`, `manufactured_fully_yielded_tet10_cube_is_exact_on_both_load_schedules`.
 
+## Impact
+
+### Elastic bar on a rigid wall
+
+**Problem.** A free elastic bar, 100 mm long with a 4 mm square section, strikes a rigid wall end-on at 5 m/s. Poisson's ratio is zero, so the motion is one-dimensional.
+
+**Reference.** One-dimensional wave theory: wall force $\rho c v A$ = 3,160 N until the wave returns at $2L/c$ = 39.5 µs, and a rebound at the impact speed. (W. Johnson, *Impact Strength of Materials*, Edward Arnold, 1972; K. F. Graff, *Wave Motion in Elastic Solids*, Oxford, 1975.)
+
+**Compared.** Mean wall force, contact time and rebound speed.
+
+**Tolerance.** 1 % on force; 2 % on time and speed; energy residual below 1 %.
+
+**Result.** Passed (1 test) in the evidence run of 2026-12-23. Force 3,161 N (+0.05 %), contact time 39.50 µs (+0.00 %), rebound 4.94 m/s (−1.15 %).
+
+Tests: `elastic_bar_on_a_rigid_wall_follows_wave_theory`.
+
+### Two equal bars exchange their speeds
+
+**Problem.** A moving bar strikes an equal bar at rest, with contact between two deformable bodies.
+
+**Reference.** Wave theory: contact force $\rho c v A/2$ = 1,580 N; the struck bar leaves at the striking speed of 5 m/s; total momentum does not change. (K. F. Graff, *Wave Motion in Elastic Solids*, Oxford, 1975.)
+
+**Compared.** Contact force, speed of the struck bar, total momentum.
+
+**Tolerance.** 1 % on force; 2 % on speed; $10^{-9}$ on momentum.
+
+**Result.** Passed (1 test) in the evidence run of 2026-12-23. Force 1,579 N (−0.03 %), speed 4.97 m/s (−0.59 %).
+
+Tests: `equal_elastic_bars_exchange_velocities`.
+
+### Steel sphere on a rigid plane against Hertz
+
+**Problem.** A 20 mm steel ball strikes a rigid, frictionless plane at 1 m/s, solved as a quarter ball of 24,576 Tet10 elements.
+
+**Reference.** Hertz's quasi-static impact: peak force 2,256 N and contact time 53.3 µs. The theory takes the ball for a half-space, so the contact radius must be small beside the ball's; here it is 4 %. (K. L. Johnson, *Contact Mechanics*, Cambridge, 1985, section 11.4.)
+
+**Compared.** Peak force and contact time.
+
+**Tolerance.** 3 % on each.
+
+**Result.** Passed (1 test) in the evidence run of 2026-12-23. Peak force 2,287 N (+1.34 %), contact time 52.2 µs (−2.00 %). At 8.5 m/s the contact radius grows to 10 % of the ball's, and the force is 4.3 to 4.4 % above Hertz on two meshes; that case lies outside the theory.
+
+Tests: `sphere_impact_follows_hertz`.
+
+### Copper Taylor bar
+
+**Problem.** A copper bar, 32.4 mm long and 3.2 mm in radius, strikes a rigid wall at 227 m/s (E = 117 GPa, ν = 0.35, density 8,930 kg/m³, yield stress 400 MPa, hardening modulus 100 MPa). The struck face stays on the wall, as in the published solutions. Solved with 3,888 Tet10 and with 31,104 Tet4 elements to 80 µs.
+
+**Reference.** Published solutions of the same bar: length 21.5 mm; mushroom radii from 6.98 to 7.24 mm, with 7.13 mm taken as the reference. (*AIP Advances* 11, 125024, 2021; *Proc. R. Soc. A* 476, 20200045, 2020.)
+
+**Compared.** Final length and largest radius.
+
+**Tolerance.** 1.5 % on length and 3 % on radius.
+
+**Result.** Passed (2 tests) in the evidence run of 2026-12-23. Tet10: 21.51 mm (+0.07 %) and 7.30 mm (+2.36 %). Tet4: 21.46 mm (−0.19 %) and 7.25 mm (+1.72 %). On a wall that only pushes, the rim lifts off and the radius grows to 7.37 mm, 3.4 % above the same reference; an independent axisymmetric calculation on such a wall gives 21.48 mm and 7.34 mm.
+
+Tests: `copper_taylor_bar_matches_published_shape`, `linear_elements_do_not_lock_in_the_taylor_bar`.
+
+### Corner drop: energy and momentum
+
+**Problem.** An aluminum block falls on one corner at 20 m/s with floor friction, rate-dependent plastic flow and gravity.
+
+**Reference.** Conservation: the floor's impulse plus the weight's equals the change of momentum, and the energy terms, each computed on its own, balance.
+
+**Compared.** Impulse against momentum along each axis; energy residual over the energy put in.
+
+**Tolerance.** $10^{-9}$ on impulse; 1 % on energy.
+
+**Result.** Passed (1 test) in the evidence run of 2026-12-23. Impulse agrees within $10^{-9}$; energy residual 0.40 %.
+
+Tests: `corner_drop_balances_energy_and_momentum`.
+
+### Block sliding on the floor
+
+**Problem.** A block slides on the floor under gravity with a friction coefficient of 0.3.
+
+**Reference.** Coulomb's law: the speed lost is $\mu$ times the floor's impulse over the mass, and friction takes up the kinetic energy lost.
+
+**Compared.** Speed lost and friction work.
+
+**Tolerance.** 1 % on speed; 2 % on work.
+
+**Result.** Passed (1 test) in the evidence run of 2026-12-23. Speed −0.02 %, work −0.48 %.
+
+Tests: `friction_slows_a_sliding_block`.
+
 ## Read next
 
 - [Heat transfer validation](./thermal.md)

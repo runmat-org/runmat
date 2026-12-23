@@ -1,0 +1,21 @@
+// A phone's aluminum mid-frame: 150 x 72 x 7.6 mm, with a pocket for the battery and board.
+part frame {
+    sketch outline on origin.xy {
+        a = line(start = [-75 mm, -36 mm], end = [75 mm, -36 mm])
+        b = line(start = [75 mm, -36 mm], end = [75 mm, 36 mm])
+        c = line(start = [75 mm, 36 mm], end = [-75 mm, 36 mm])
+        d = line(start = [-75 mm, 36 mm], end = [-75 mm, -36 mm])
+    }
+    feature body = extrude(profile = sketch.outline, distance = 7.6 mm)
+    feature floor = plane.offset(base = origin.xy, distance = 1.6 mm)
+    sketch pocket_s on plane.floor {
+        a = line(start = [-71 mm, -32 mm], end = [71 mm, -32 mm])
+        b = line(start = [71 mm, -32 mm], end = [71 mm, 32 mm])
+        c = line(start = [71 mm, 32 mm], end = [-71 mm, 32 mm])
+        d = line(start = [-71 mm, 32 mm], end = [-71 mm, -32 mm])
+    }
+    feature pocket = extrude(profile = sketch.pocket_s, distance = 6 mm, mode = cut)
+    region pocket_floor : face = { select = [feature.pocket.face.start], expect = exactly_one }
+    region rim : face = { select = [feature.body.face.end], expect = exactly_one }
+    output frame = { body = feature.body.body, part_number = "PD-01", color = "#AEB4BA" }
+}
