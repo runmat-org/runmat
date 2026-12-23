@@ -17,8 +17,9 @@ use super::tensor::{add_scaled, scaled, sub};
 
 /// Energy residual, as a fraction of the energy put in, above which a run fails.
 const ENERGY_LIMIT: f64 = 0.05;
-/// Steps between progress reports.
-const PROGRESS_STEPS: u64 = 200;
+/// Steps between progress reports. A host limits how often it shows them; on a large mesh a longer
+/// interval leaves whole seconds without one.
+const PROGRESS_STEPS: u64 = 50;
 
 /// Receives results while the solver runs.
 pub trait ImpactObserver {

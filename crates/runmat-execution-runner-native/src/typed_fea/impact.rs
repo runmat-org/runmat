@@ -218,11 +218,11 @@ async fn mesh_study(
 
 fn describe(progress: &ImpactProgress) -> String {
     format!(
-        "Impact: {:.4} of {:.4} ms, step {} of {:.3e} s",
+        "Impact: {:.4} of {:.4} ms, step {} ({:.3} ns each)",
         progress.time_s * 1e3,
         progress.end_time_s * 1e3,
         progress.steps,
-        progress.step_s
+        progress.step_s * 1e9
     )
 }
 
