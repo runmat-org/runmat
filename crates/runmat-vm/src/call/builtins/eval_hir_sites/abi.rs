@@ -50,6 +50,7 @@ pub(crate) struct ClosureIssuanceAbi {
     locals_shape: Vec<HirBinding>,
     captures_shape: Vec<HirBinding>,
     parent_bindings_shape: Vec<HirBinding>,
+    incoming_parent_names: HashSet<String>,
     auxiliary_bindings_shape: [Option<HirBinding>; 4],
     canonical_output_forwarding: bool,
 }
@@ -142,6 +143,15 @@ impl ClosureIssuanceAbi {
                 .iter()
                 .map(|capture| binding_shape(hir, capture.binding))
                 .collect::<Option<Vec<_>>>()?,
+            incoming_parent_names: hir
+                .bindings
+                .iter()
+                .filter(|binding| {
+                    Some(binding.owner) == selected.parent.map(runmat_hir::BindingOwner::Function)
+                        && binding.role == runmat_hir::BindingRole::IncomingWorkspace
+                })
+                .map(|binding| binding.name.0.clone())
+                .collect(),
             parent_bindings_shape: hir
                 .bindings
                 .iter()
@@ -229,6 +239,14 @@ impl ClosureIssuanceAbi {
                 .parent_bindings_shape
                 .iter()
                 .any(|candidate| same_declaration(binding, candidate))
+                // A script may clear unrelated workspace inputs before issuing
+                // the closure. Never discard a capture or a redeclared name.
+                || (self.incoming_parent_names.contains(&binding.name.0)
+                    && binding.storage == runmat_hir::BindingStorage::Lexical
+                    && binding.workspace_visibility == runmat_hir::WorkspaceVisibility::TopLevel
+                    && !assigned_slots.contains_key(&binding.name.0)
+                    && !self.captures_shape.contains(binding)
+                    && !selected.parent_bindings_shape.iter().any(|other| other.name == binding.name))
         }) {
             return Err("parent declaration changed");
         }

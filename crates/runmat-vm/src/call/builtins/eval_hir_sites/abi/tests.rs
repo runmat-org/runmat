@@ -112,6 +112,26 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
     assert!(plan.iter().any(
         |c| matches!(c, SelectedClosureCapture::AssignedWorkspace { name, slot: 1 } if name == "w")
     ));
+    let (seeded, seeded_code) = lower(source, &HashMap::from([("old".to_owned(), 0)]));
+    let seeded_abi = ClosureIssuanceAbi::capture(
+        &seeded,
+        seeded_code.function_registry.get_current(id).unwrap(),
+        id,
+    )
+    .unwrap();
+    assert!(seeded_abi.incoming_parent_names.contains("old"));
+    assert_eq!(
+        seeded_abi
+            .capture_plan(&selected, body, &assigned)
+            .unwrap()
+            .len(),
+        2
+    );
+    let mut still_live = assigned.clone();
+    still_live.insert("old".to_owned(), 2);
+    assert!(seeded_abi
+        .capture_plan(&selected, body, &still_live)
+        .is_err());
     let mut changed = selected;
     changed
         .bindings
