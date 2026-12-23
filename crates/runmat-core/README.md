@@ -6,7 +6,7 @@ This crate is part of RunMat's execution layer; most users want the [`runmat`](h
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs and GPUs, and the same session engine runs RunPhysics simulation studies.
+RunMat runs MATLAB-syntax code on CPUs and GPUs, and the same session engine runs CompileCAD simulation studies.
 
 - Product: https://runmat.com
 - Docs: https://runmat.com/docs/runtime/session

@@ -20,7 +20,7 @@ The descriptor is part of the bundle identity and the canonical manifest archive
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs, GPUs and clusters. RunMat, CompileCAD and RunPhysics share this execution layer, along with one runtime, matrix and GPU math substrate, and sign-in.
+RunMat runs MATLAB-syntax code on CPUs, GPUs and clusters. RunMat and CompileCAD share this execution layer, along with one runtime, matrix and GPU math substrate, and sign-in.
 
 - Product page: https://runmat.com/runtime/parallel
 - Docs: https://runmat.com/docs/runtime/execution/remote

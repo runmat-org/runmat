@@ -4,14 +4,14 @@
 
 The `Communicator` trait connects ranks. `ThreadCommunicator` runs them as threads in one process, and `TcpCommunicator` runs them as processes on one machine or on several nodes. `solve_in_threads` partitions, solves and gathers in one call for the in-process case. The RunMat native worker (`runmat-execution-runner-native`) uses this crate for cooperative solves of small-strain linear elasticity and steady conduction.
 
-This crate is part of RunPhysics, RunMat's simulation product. Most users want RunPhysics itself, or the `runmat` command-line tool, which places cooperative solves from a study's execution policy. The API is internal to RunMat: it changes between releases without notice and is not stable for outside use.
+This crate is part of CompileCAD's simulation tools. Most users want CompileCAD itself, or the `runmat` command-line tool, which places cooperative solves from a study's execution policy. The API is internal to RunMat: it changes between releases without notice and is not stable for outside use.
 
-## Part of RunPhysics
+## Part of CompileCAD
 
-RunPhysics runs finite element and multiphysics studies on exact CAD geometry. It shares one runtime, matrix and GPU math layer, parallel and distributed execution layer, and sign-in with RunMat and CompileCAD.
+CompileCAD runs finite element and multiphysics studies on exact CAD geometry. It shares one runtime, matrix and GPU math layer, parallel and distributed execution layer, and sign-in with RunMat.
 
-- Product: https://runphysics.com
-- Docs: https://runphysics.com/docs/simulation/studies/execution-parallel-and-distributed
+- Product: https://compilecad.com
+- Docs: https://compilecad.com/docs/simulation/studies/execution-parallel-and-distributed
 - Repository: https://github.com/runmat-org/runmat
 
 ## License

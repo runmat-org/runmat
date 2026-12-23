@@ -4,14 +4,14 @@
 
 The device works in `f32`. The outer Krylov iteration stays in `f64` on the host and checks convergence against its own `f64` true residual, so the accuracy of the solution does not depend on device precision. WebAssembly builds have no device path; callers solve on the host there.
 
-This crate is part of RunPhysics, RunMat's simulation product. Most users want RunPhysics itself, which uses this path for multigrid-preconditioned conjugate gradient solves when a study runs on the accelerator backend and a GPU provider is available. The API is internal to RunMat: it changes between releases without notice and is not stable for outside use.
+This crate is part of CompileCAD's simulation tools. Most users want CompileCAD itself, which uses this path for multigrid-preconditioned conjugate gradient solves when a study runs on the accelerator backend and a GPU provider is available. The API is internal to RunMat: it changes between releases without notice and is not stable for outside use.
 
-## Part of RunPhysics
+## Part of CompileCAD
 
-RunPhysics runs finite element and multiphysics studies on exact CAD geometry. It shares one runtime, matrix and GPU math layer, parallel and distributed execution layer, and sign-in with RunMat and CompileCAD.
+CompileCAD runs finite element and multiphysics studies on exact CAD geometry. It shares one runtime, matrix and GPU math layer, parallel and distributed execution layer, and sign-in with RunMat.
 
-- Product: https://runphysics.com
-- Docs: https://runphysics.com/docs/simulation/solves
+- Product: https://compilecad.com
+- Docs: https://compilecad.com/docs/simulation/solves
 - Repository: https://github.com/runmat-org/runmat
 
 ## License

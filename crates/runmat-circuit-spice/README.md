@@ -2,7 +2,7 @@
 
 `runmat-circuit-spice` simulates CompileCAD circuit designs. It writes a SPICE deck from an elaborated design and its part pool: each component becomes its part's subcircuit or a primitive from its parameters, stimuli become sources between nets, and optional zero-volt sense sources make every pin current, and so device power, exact for any model. `study` runs a design's `simulation` section (operating point, DC sweep, AC, transient, noise, temperature sweeps and Monte Carlo over component tolerances) and `report` returns one JSON report for both the agent's `design.simulate` tool and the desktop app's simulation pane.
 
-Engines plug in through the `SpiceEngine` trait. The native engine runs `runmat-circuit-sim`. The `ngspice` module loads the ngspice shared library at run time when it is installed; nothing links to it. `fake::FakeEngine` solves resistive DC circuits exactly for tests. `power_map` turns an operating point into per-component dissipation, the power input of a board study in RunPhysics.
+Engines plug in through the `SpiceEngine` trait. The native engine runs `runmat-circuit-sim`. The `ngspice` module loads the ngspice shared library at run time when it is installed; nothing links to it. `fake::FakeEngine` solves resistive DC circuits exactly for tests. `power_map` turns an operating point into per-component dissipation, the power input of a board study in CompileCAD.
 
 This crate is part of RunMat's electrical CAD layer; most users want CompileCAD instead. Its API changes between releases and is not stable for outside use.
 

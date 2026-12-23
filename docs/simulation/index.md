@@ -1,5 +1,5 @@
 ---
-description: RunPhysics docs: structural, thermal, electromagnetic, acoustic, fluid and coupled studies on CAD, as .fea files run from Desktop, the CLI, an agent or .m code.
+description: CompileCAD docs: structural, thermal, electromagnetic, acoustic, fluid and coupled studies on CAD, as .fea files run from Desktop, the CLI, an agent or .m code.
 keywords: [finite element analysis, FEA software, structural analysis, heat transfer, modal analysis, electromagnetic simulation, acoustics, CFD, STEP import, Tet10, .fea]
 doc_type: landing
 examples: [cantilever-static]

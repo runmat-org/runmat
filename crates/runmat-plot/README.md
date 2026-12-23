@@ -12,7 +12,7 @@ cargo run -p runmat-plot --example render_scene -- scene.json out.png --size 160
 
 ## Part of RunMat
 
-RunMat plots are interactive and GPU-rendered in 2D and 3D. The same renderer draws CompileCAD models and RunPhysics results.
+RunMat plots are interactive and GPU-rendered in 2D and 3D. The same renderer draws CompileCAD models and simulation results.
 
 - Product: https://runmat.com/math/plotting
 - Docs: https://runmat.com/docs/runtime/plotting

@@ -1,12 +1,12 @@
 [package]
 name = "runmat-sparse-solvers"
-version = "0.7.7"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
-description = "Sparse linear algebra for RunMat and RunPhysics: storage, direct factorizations, Krylov methods, multigrid, eigensolvers"
+description = "Sparse linear algebra for RunMat and CompileCAD: storage, direct factorizations, Krylov methods, multigrid, eigensolvers"
 readme = "README.md"
-homepage = "https://runphysics.com"
+homepage = "https://compilecad.com"
 repository = "https://github.com/runmat-org/runmat"
 documentation = "https://docs.rs/runmat-sparse-solvers"
 keywords = ["sparse", "linear-algebra", "cholesky", "krylov", "multigrid"]

@@ -1,6 +1,6 @@
 [package]
 name = "runmat-cad-wasm"
-version = "0.7.7"
+version = "0.7.8"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../../LICENSE.md"
@@ -19,9 +19,9 @@ categories = ["wasm", "science", "graphics"]
 crate-type = ["rlib"]
 
 [dependencies]
-runmat-cad = { path = "..", version = "=0.7.7" }
+runmat-cad = { path = "..", version = "=0.7.8" }
 # Circuit boards placed in assemblies draw their 3D board model (`board_display`).
-runmat-circuit = { path = "../../runmat-circuit", version = "=0.7.7" }
+runmat-circuit = { path = "../../runmat-circuit", version = "=0.7.8" }
 runmat-language = { workspace = true }
 runmat-types = { workspace = true }
 serde = { workspace = true }

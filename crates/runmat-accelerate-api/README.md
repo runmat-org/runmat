@@ -8,7 +8,7 @@ This crate is part of RunMat's GPU math layer; most users want the `runmat` CLI 
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs and GPUs. RunMat, CompileCAD and RunPhysics share this GPU math layer.
+RunMat runs MATLAB-syntax code on CPUs and GPUs. RunMat and CompileCAD share this GPU math layer.
 
 - Product page: https://runmat.com/runtime/gpu
 - Docs: https://runmat.com/docs/runtime/gpu/wgpu

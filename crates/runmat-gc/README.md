@@ -18,7 +18,7 @@ Types shared with crates that hold handles without depending on the collector (`
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs and GPUs. RunMat, CompileCAD and RunPhysics share this runtime.
+RunMat runs MATLAB-syntax code on CPUs and GPUs. RunMat and CompileCAD share this runtime.
 
 - Product page: https://runmat.com
 - Docs: https://runmat.com/docs/runtime/gc

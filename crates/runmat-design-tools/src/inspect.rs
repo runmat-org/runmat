@@ -735,7 +735,7 @@ fn circuit(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<()
         s.out
             .totals
             .insert("eco differences".into(), index.eco.total as usize);
-        // One row per change, by its id (`eco:<id>` selects it for `schematic.update-board`).
+        // The preview and the command use the same row ids.
         let eco = serde_json::to_value(&index.eco).unwrap_or(Value::Null);
         let eco_rows: Vec<Value> = eco["groups"]
             .as_array()
@@ -754,7 +754,7 @@ fn circuit(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<()
             .collect();
         s.value(
             "eco",
-            json!({ "total": eco["total"], "errors": eco["errors"], "warnings": eco["warnings"], "rows": eco_rows }),
+            json!({ "total": eco["total"], "errors": eco["errors"], "warnings": eco["warnings"], "rows": eco_rows, "applyInput": crate::edit::eco_apply_input(path, &index.eco) }),
         );
         let placed: std::collections::BTreeSet<&str> = board
             .footprints

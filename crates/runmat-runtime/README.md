@@ -8,7 +8,7 @@ This crate is part of RunMat's runtime; most users want the [`runmat`](https://c
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs and GPUs. The same runtime runs the MATLAB-syntax functions that CompileCAD models and RunPhysics studies call.
+RunMat runs MATLAB-syntax code on CPUs and GPUs. The same runtime runs the MATLAB-syntax functions that CompileCAD models and simulation studies call.
 
 - Product: https://runmat.com/math
 - Docs: https://runmat.com/docs/reference/builtins

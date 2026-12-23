@@ -8,7 +8,7 @@ generated: node scripts/docs/generate-pages.mjs
 
 <!-- Generated from docs/simulation/ledger.json by scripts/docs/generate-pages.mjs; do not edit by hand. -->
 
-Validation for release 0.7.5, by physics family. Each family page lists its reference checks with the problem, reference, tolerance and result.
+Validation for release 0.7.8, by physics family. Each family page lists its reference checks with the problem, reference, tolerance and result.
 
 Reference checks are published benchmark problems compared against a known answer within a stated tolerance. Automated tests are the unit, regression and qualification tests in the source code for that family. Another <!-- tests -->2,802<!-- /tests --> tests cover meshing, the sparse solvers and study planning, which every family uses. Last run is the latest evidence-report run or receipt date among the family's reference checks.
 

@@ -1,6 +1,6 @@
 # runmat-geometry-wasm-host
 
-`runmat-geometry-wasm-host` builds the OCCT geometry host that CompileCAD and RunPhysics run in the browser and in the desktop app's worker. Built for Emscripten, it produces a WebAssembly module with a C ABI that takes and returns JSON:
+`runmat-geometry-wasm-host` builds the OCCT geometry host that CompileCAD runs in the browser and in the desktop app's worker. Built for Emscripten, it produces a WebAssembly module with a C ABI that takes and returns JSON:
 
 | Export | Does |
 |---|---|
@@ -11,14 +11,14 @@
 
 The native build of the binary reads one JSON request on standard input (`--cad` for a CAD call, `--execute` for an execution request) and prints the response, so tests can check that native and WebAssembly builds answer the same.
 
-This crate is part of RunMat's geometry layer; most users want CompileCAD or RunPhysics instead. Its ABI changes between releases and is not stable for outside use.
+This crate is part of RunMat's geometry layer; most users want CompileCAD instead. Its ABI changes between releases and is not stable for outside use.
 
-## Part of CompileCAD and RunPhysics
+## Part of CompileCAD
 
-CompileCAD regenerates, displays and exports designs in this host, and RunPhysics imports and meshes study geometry in it. CompileCAD, RunPhysics and RunMat share one runtime, math substrate and sign-in.
+CompileCAD regenerates, displays and exports designs in this host, and imports and meshes study geometry in it. CompileCAD and RunMat share one runtime, math substrate and sign-in.
 
-- Products: https://compilecad.com and https://runphysics.com
-- Docs: https://compilecad.com/docs/mcad/import-export and https://runphysics.com/docs/simulation/geometry
+- Product: https://compilecad.com
+- Docs: https://compilecad.com/docs/mcad/import-export and https://compilecad.com/docs/simulation/geometry
 - Repository: https://github.com/runmat-org/runmat
 
 ## License

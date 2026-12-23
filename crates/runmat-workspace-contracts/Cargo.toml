@@ -1,6 +1,6 @@
 [package]
 name = "runmat-workspace-contracts"
-version = "0.7.7"
+version = "0.7.8"
 edition = "2021"
 license-file = "../../LICENSE.md"
 description = "Typed contracts for coherent RunMat project capture and atomic multi-file publication"

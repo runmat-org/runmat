@@ -16,7 +16,7 @@ console.log(result.stdout);
 
 ## Part of RunMat
 
-The same WebAssembly runtime runs the [RunMat sandbox](https://runmat.com/sandbox) and the browser versions of CompileCAD and RunPhysics.
+The same WebAssembly runtime runs the [RunMat sandbox](https://runmat.com/sandbox) and the browser version of CompileCAD.
 
 - Product: https://runmat.com
 - Docs: https://runmat.com/docs/runtime/wasm

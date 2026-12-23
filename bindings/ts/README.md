@@ -8,7 +8,7 @@ npm install runmat
 
 The package loads RunMat's WebAssembly runtime, creates a session, and gives the host a typed API for execution, workspace inspection, plotting, filesystem integration, and diagnostics.
 
-The same runtime runs [RunMat](https://runmat.com) for math and code, [CompileCAD](https://compilecad.com) for CAD and PCB design, and [RunPhysics](https://runphysics.com) for simulation, in the browser and in the desktop app. Documentation: [runmat.com/docs](https://runmat.com/docs). Source: [github.com/runmat-org/runmat](https://github.com/runmat-org/runmat).
+The same runtime runs [RunMat](https://runmat.com) for math and code and [CompileCAD](https://compilecad.com) for CAD, PCB design and simulation, in the browser and in the desktop app. Documentation: [runmat.com/docs](https://runmat.com/docs). Source: [github.com/runmat-org/runmat](https://github.com/runmat-org/runmat).
 
 ## Quick Start
 

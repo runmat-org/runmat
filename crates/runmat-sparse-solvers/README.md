@@ -1,6 +1,6 @@
 # runmat-sparse-solvers
 
-`runmat-sparse-solvers` is the sparse linear algebra layer behind RunPhysics finite element solves and RunMat's sparse builtins, such as `pcg` and `gmres`. It works on plain slices and its own matrix types, with no dependency on RunMat runtime values. It provides:
+`runmat-sparse-solvers` is the sparse linear algebra layer behind CompileCAD finite element solves and RunMat's sparse builtins, such as `pcg` and `gmres`. It works on plain slices and its own matrix types, with no dependency on RunMat runtime values. It provides:
 
 - storage: `CsrMatrix` / `CsrRef` (compressed sparse rows, real or complex), `BsrMatrix` for vector degrees of freedom, and `TripletBuilder` for assembly;
 - threaded kernels with fixed reduction orders (`par`), so results are bitwise identical for every thread count;
@@ -12,7 +12,7 @@
 
 Work runs on the caller's installed Rayon pool (see `runmat-cpu-execution`). The crate never creates a global pool; outside an admitted pool everything runs serially.
 
-This crate is part of RunPhysics, RunMat's simulation product, and also serves the RunMat runtime. Most users want RunPhysics, or RunMat's sparse functions, instead. The API is internal to RunMat: it changes between releases without notice and is not stable for outside use.
+This crate is part of CompileCAD's simulation tools and also serves the RunMat runtime. Most users want CompileCAD, or RunMat's sparse functions, instead. The API is internal to RunMat: it changes between releases without notice and is not stable for outside use.
 
 ## Example
 
@@ -43,12 +43,12 @@ fn solve() -> SolverResult<Vec<f64>> {
 }
 ```
 
-## Part of RunPhysics
+## Part of CompileCAD
 
-RunPhysics runs finite element and multiphysics studies on exact CAD geometry. It shares one runtime, matrix and GPU math layer, parallel and distributed execution layer, and sign-in with RunMat and CompileCAD.
+CompileCAD runs finite element and multiphysics studies on exact CAD geometry. It shares one runtime, matrix and GPU math layer, parallel and distributed execution layer, and sign-in with RunMat.
 
-- Product: https://runphysics.com
-- Docs: https://runphysics.com/docs/simulation/solves
+- Product: https://compilecad.com
+- Docs: https://compilecad.com/docs/simulation/solves
 - Repository: https://github.com/runmat-org/runmat
 
 ## License

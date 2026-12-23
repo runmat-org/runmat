@@ -1,6 +1,6 @@
 [package]
 name = "runmat-thread-local"
-version = "0.7.7"
+version = "0.7.8"
 edition = "2021"
 description = "thread_local! replacement macro that also builds for single-threaded WebAssembly, used across RunMat"
 license-file = "../../LICENSE.md"

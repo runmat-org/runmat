@@ -20,7 +20,7 @@ The provider trait and GPU tensor handle types that other crates program against
 
 ## Part of RunMat
 
-RunMat runs MATLAB-syntax code on CPUs and GPUs. RunMat, CompileCAD and RunPhysics share this GPU math layer.
+RunMat runs MATLAB-syntax code on CPUs and GPUs. RunMat and CompileCAD share this GPU math layer.
 
 - Product page: https://runmat.com/runtime/gpu
 - Docs: https://runmat.com/docs/runtime/gpu

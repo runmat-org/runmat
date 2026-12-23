@@ -32,7 +32,7 @@ Function argument sizes, defaults, and validator declarations are part of the de
 
 ## Part of RunMat
 
-RunMat compiles and runs MATLAB-syntax code on CPUs and GPUs. The same types describe units and materials in CompileCAD models and RunPhysics studies.
+RunMat compiles and runs MATLAB-syntax code on CPUs and GPUs. The same types describe units and materials in CompileCAD models and simulation studies.
 
 - Product: https://runmat.com
 - Docs: https://runmat.com/docs/runtime/values
