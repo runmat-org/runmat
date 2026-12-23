@@ -25,14 +25,21 @@ fn plot_contract_preserves_unknown_series_and_checks_output_arity() {
     }
     let mut entries = Vec::new();
     extend_entries(&mut entries);
-    assert_eq!(entries.len(), 1);
-    for count in [0, 1, 2] {
+    let mut names = entries
+        .iter()
+        .map(|entry| entry.identity.name)
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(names, ["fplot", "plot"]);
+    for count in [0, 1, 2, 3] {
         let request = CallRequest {
             arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
             literals: LiteralContext::default(),
             outputs: OutputSelection::new(RequestedOutputCount::Exactly(count)),
         };
-        let inferred = inference::infer(&request, &PLOT_CATALOG_ENTRY);
+        let sampled = crate::infer_catalog_call(&FPLOT_CATALOG_ENTRY, &request);
+        assert_eq!(!sampled.diagnostics.is_empty(), count > 2);
+        let inferred = crate::infer_catalog_call(&PLOT_CATALOG_ENTRY, &request);
         assert_eq!(!inferred.diagnostics.is_empty(), count > 1);
         if count == 1 {
             let out = &inferred.outputs[0];
