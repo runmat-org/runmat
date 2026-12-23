@@ -22,11 +22,15 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * Maximum and minimum principal strain now treat the published shear strain as engineering shear. Earlier versions counted it twice, which overstated principal strain wherever a part carries shear. Strain components themselves were correct.
 * Reading a strain or plastic strain value at a point now returns the standard equivalent strain by default. Earlier versions returned a value 1.5 times too large, and more where shear is present.
 * Figures for an acoustic frequency run no longer report that the run was not found.
-* A `load` block that sets `structural.pressure` now applies the pressure. In earlier versions the solver ignored it, so a study with no other load reported zero displacement and could pass its checks. Rerun any static study that sets pressure this way. The `pressure on <region> = <value>` form was not affected.
+* A `load` block that sets `structural.pressure` now applies the pressure. In earlier versions the solver ignored it, so a study with no other load reported zero displacement and could pass its checks. Before you rerun a static study that sets pressure this way, check the sign of its value: see the pressure direction issue under Known issues, which also applies to the `pressure on <region> = <value>` form.
 * An iterative solve that stops making progress now ends early and switches to the direct solver, where it could previously run to its 100,000-iteration limit.
 * The first local run of a frequency study in a cloud project opens its results. It could previously report that the run was not found.
 * A study can import parts from other folders of a project that has no `runmat.toml`.
 * When a run stops, the message gives the reason, such as a time limit or a memory limit. It previously always said the user had cancelled it.
+
+#### Known issues
+
+* A structural pressure on a solid acts along the outward normal of the loaded face, so a positive value pulls on the face. A positive internal pressure on a bore makes the bore smaller. To push into a surface, enter a negative value. On a shell, the direction follows the winding of the shell elements, so check the sign of `net_force_n` in the load balance. Both `pressure on <region> = <value>` and the `structural.pressure` block are affected, as is follower pressure in a nonlinear analysis. Fluid-structure coupling applies fluid pressure in the correct direction and is not affected. The solid pressure code is the same in releases 0.7.1 through 0.7.7. In a study where pressure is the only load, displacement has the right size but the opposite direction, von Mises stress is unchanged, and signed stresses such as hoop stress have the opposite sign. Where pressure is combined with other loads, the results are wrong in size as well as direction. The simulation docs and the built-in reference for `pressure` describe the opposite sign.
 
 ### MCAD
 
