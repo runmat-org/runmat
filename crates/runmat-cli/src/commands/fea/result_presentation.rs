@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::presentation;
 
+mod impact;
 mod local;
 use local::completed_summary;
 pub(super) use local::print_completed_fea_result;
@@ -17,6 +18,9 @@ pub(super) struct LocalRunSummary {
     /// Signed global heat balance of the final thermal solve, in watts.
     #[serde(skip_serializing_if = "Option::is_none")]
     thermal_energy_balance: Option<ThermalEnergyBalanceSummary>,
+    /// Peak loads, energy balance and time steps of a drop or impact.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    impact: Option<impact::ImpactRunSummary>,
     root_id: String,
     procedure: &'static str,
     study_definition_digest: String,
@@ -211,6 +215,7 @@ pub(super) fn local_summary(
         assessment_summary: publication.into(),
         solve_placement: SolvePlacementSummary::of(completed.numerical()),
         thermal_energy_balance: None,
+        impact: None,
         root_id: root_id.into(),
         procedure: numerical_kind(completed.numerical()),
         study_definition_digest: completed
@@ -301,6 +306,9 @@ fn print_summary(
         summary.elements,
         summary.boundary_faces
     );
+    if let Some(impact) = &summary.impact {
+        impact.print(&styles);
+    }
     if let Some(balance) = &summary.thermal_energy_balance {
         println!(
             "  {} applied {:.6} W, boundary loss {:.6} W, storage {:.6} W, prescribed-temperature reaction {:.6} W, residual {:.3e} W (relative {:.3e})",

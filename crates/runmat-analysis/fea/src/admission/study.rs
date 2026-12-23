@@ -148,7 +148,6 @@ pub const FLUID_STRUCTURE_INTERFACE: StaticRule = StaticRule {
     pending: None,
     message: "fluid–structure interaction needs a declared fluid–structure interface on the wetted face (`fluid_structure.no_slip`), and admits no other interface kind",
 };
-pub const STRUCTURAL_INTERFACE_CODE: &str = "fea.admission.structural_interface";
 pub const MATERIAL_MASS_DENSITY_CODE: &str = "fea.admission.material_mass_density";
 pub const OBSERVATION_CODE: &str = "fea.admission.observation";
 pub const ACCELERATOR_REQUIRED_CODE: &str = "fea.admission.accelerator_required";
@@ -159,6 +158,8 @@ pub enum AdmittedFamily {
     AcousticResponse,
     Electrical,
     Fluid,
+    /// Explicit dynamics of a drop or impact, solved in one process.
+    Impact,
     /// Per-length line parameters of a cross-section: solved in place on the section's
     /// triangle mesh, with no exact geometry or volume mesh.
     LineParameters,
@@ -180,6 +181,9 @@ pub fn admit_study(
         .map_err(|issue| vec![issue])?;
     let mut issues = Vec::new();
     admit_materials(realized, materials, &mut issues);
+    if family == AdmittedFamily::Impact {
+        super::impact::admit_impact(realized, materials, &mut issues);
+    }
     admit_constraints(realized, family, &mut issues);
     admit_initial_conditions(realized, family, &mut issues);
     admit_interfaces(realized, family, &mut issues);
@@ -375,45 +379,6 @@ fn conjugate_heat_initial_rule(
     (temperatures == 0).then_some(CONJUGATE_HEAT_INITIAL_TEMPERATURE)
 }
 
-/// The linear structural operators hold no interface terms, so an authored interface would
-/// change nothing in the solution. A thermal step that heats the structure does solve the
-/// conjugate heat transfer kinds.
-fn admit_linear_structural_interfaces(realized: &RealizedStudy, issues: &mut Vec<AdmissionIssue>) {
-    use runmat_analysis_core::AuthoredInterfaceKind as Kind;
-    let heated = realized
-        .sequence
-        .steps
-        .iter()
-        .any(|step| step.family == PhysicsFamily::Thermal);
-    for interface in std::iter::once(&realized.model)
-        .chain(&realized.included_models)
-        .flat_map(|model| &model.interfaces)
-    {
-        let message = match interface.kind {
-            Kind::ContactFrictionless | Kind::ContactCoulomb { .. } => format!(
-                "interface `{}` declares contact, but this study's structural analyses are linear and cannot open, close or slide a contact. Use `structural nonlinear` for contact, bond the faces with `structural.tie`, or remove the interface",
-                interface.interface_id
-            ),
-            Kind::ConjugateHeatTransferPerfect
-            | Kind::ConjugateHeatTransferConductance { .. }
-            | Kind::ConjugateHeatTransferResistance { .. }
-                if heated =>
-            {
-                continue
-            }
-            _ => format!(
-                "interface `{}` couples heat or fluid transfer, which this structural study does not solve",
-                interface.interface_id
-            ),
-        };
-        issues.push(AdmissionIssue {
-            code: STRUCTURAL_INTERFACE_CODE,
-            pending: None,
-            message,
-        });
-    }
-}
-
 /// A fluid–structure interaction couples the flow to the structure through its declared
 /// interfaces only; with none, nothing couples. Run preparation reports the same rule.
 fn admit_interfaces(
@@ -423,7 +388,7 @@ fn admit_interfaces(
 ) {
     use runmat_analysis_core::AuthoredInterfaceKind;
     if family == AdmittedFamily::Structural {
-        admit_linear_structural_interfaces(realized, issues);
+        super::static_structure::admit_linear_interfaces(realized, issues);
         return;
     }
     if family != AdmittedFamily::Fluid
@@ -478,7 +443,22 @@ fn needs_mass(step: &runmat_analysis_core::ProcedureStep) -> bool {
                 | AnalysisProcedure::PrestressedHarmonicResponse
                 | AnalysisProcedure::ModalResponseSpectrum
                 | AnalysisProcedure::RandomResponse
+                | AnalysisProcedure::Impact
         )
+}
+
+/// Materials the study's models assign by declaration.
+pub(super) fn assigned_materials(
+    realized: &RealizedStudy,
+) -> std::collections::BTreeSet<&AuthoredMaterialRef> {
+    std::iter::once(&realized.model)
+        .chain(&realized.included_models)
+        .flat_map(|model| &model.material_assignments)
+        .filter_map(|assignment| match &assignment.material {
+            AuthoredMaterialSource::Declaration(reference) => Some(reference),
+            AuthoredMaterialSource::ModelInput(_) => None,
+        })
+        .collect()
 }
 
 fn admit_materials(
@@ -486,18 +466,11 @@ fn admit_materials(
     materials: &BTreeMap<AuthoredMaterialRef, MaterialModel>,
     issues: &mut Vec<AdmissionIssue>,
 ) {
+    super::static_structure::admit_static_rates(realized, materials, issues);
     let Some(step) = realized.sequence.steps.iter().find(|step| needs_mass(step)) else {
         return;
     };
-    let assigned = std::iter::once(&realized.model)
-        .chain(&realized.included_models)
-        .flat_map(|model| &model.material_assignments)
-        .filter_map(|assignment| match &assignment.material {
-            AuthoredMaterialSource::Declaration(reference) => Some(reference),
-            AuthoredMaterialSource::ModelInput(_) => None,
-        })
-        .collect::<std::collections::BTreeSet<_>>();
-    for reference in assigned {
+    for reference in assigned_materials(realized) {
         let Some(material) = materials.get(reference) else {
             continue;
         };
@@ -621,6 +594,12 @@ pub fn select_family(
         {
             return Ok(AdmittedFamily::Nonlinear);
         }
+        if step.family == PhysicsFamily::Structural
+            && step.procedure == AnalysisProcedure::Impact
+            && step.restart == RestartPolicy::Fresh
+        {
+            return Ok(AdmittedFamily::Impact);
+        }
     }
     if sequence.steps.iter().any(|step| {
         step.family == PhysicsFamily::Structural && step.procedure == AnalysisProcedure::Nonlinear
@@ -629,6 +608,17 @@ pub fn select_family(
             code: PROCEDURE_GRAPH_CODE,
             pending: Some("structural.nonlinear.sequence"),
             message: "a structural nonlinear analysis runs as one fresh direct analysis; nonlinear steps inside procedure graphs are not supported".into(),
+        });
+    }
+    if sequence
+        .steps
+        .iter()
+        .any(|step| step.procedure == AnalysisProcedure::Impact)
+    {
+        return Err(AdmissionIssue {
+            code: PROCEDURE_GRAPH_CODE,
+            pending: None,
+            message: "a `structural impact` analysis is the only analysis of its study".into(),
         });
     }
     if structural_root_sequence(sequence) {

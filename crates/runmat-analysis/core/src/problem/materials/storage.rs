@@ -56,11 +56,15 @@ impl MaterialModel {
             damping_ratio: _,
         }) = acoustic
         {}
-        if let Some(MaterialPlasticModel::J2IsotropicLinearHardening {
-            yield_stress_pa: _,
-            isotropic_hardening_modulus_pa: _,
-        }) = plastic
-        {}
+        // Every plastic law is a set of plain numbers.
+        match plastic {
+            None
+            | Some(
+                MaterialPlasticModel::J2IsotropicLinearHardening { .. }
+                | MaterialPlasticModel::CowperSymonds { .. }
+                | MaterialPlasticModel::JohnsonCook { .. },
+            ) => {}
+        }
         let mut total = 0;
         add(&mut total, material_id.capacity())?;
         add(&mut total, name.capacity())?;

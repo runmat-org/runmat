@@ -8,7 +8,7 @@ Evidence kind: PublicRun. Criterion: Every file in docs/simulation/examples and 
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | canonical_mixed_topology | public_study | PARTIAL | `runmat[test:check_cli]::structural_static_step_documentation_example_runs_and_publishes_fields` (crates/runmat-cli/tests/check_cli.rs:435) - The structural static STEP documentation example runs from the CLI and publishes fields; the other examples are separate cases.<br>`runmat[test:check_cli]::response_spectrum_documentation_example_runs_its_two_step_study` (crates/runmat-cli/tests/check_cli.rs:603) - The response-spectrum documentation example runs its two-step study.<br>`runmat[test:check_cli]::random_response_documentation_example_exposes_paged_statistical_fields` (crates/runmat-cli/tests/check_cli.rs:712) - The random-response documentation example runs and exposes paged statistical fields.<br>`runmat[test:check_cli]::acoustic_cavity_example_runs_its_certified_frequency_sweep` (crates/runmat-cli/tests/check_cli.rs:820) - The acoustic cavity harmonic example runs its frequency sweep to a completed, numerically acceptable run. |
+| shared_infrastructure | canonical_mixed_topology | public_study | PARTIAL | `runmat[test:check_cli]::structural_static_step_documentation_example_runs_and_publishes_fields` (crates/runmat-cli/tests/check_cli.rs:401) - The structural static STEP documentation example runs from the CLI and publishes fields; the other examples are separate cases.<br>`runmat[test:check_cli]::response_spectrum_documentation_example_runs_its_two_step_study` (crates/runmat-cli/tests/check_cli.rs:571) - The response-spectrum documentation example runs its two-step study.<br>`runmat[test:check_cli]::random_response_documentation_example_exposes_paged_statistical_fields` (crates/runmat-cli/tests/check_cli.rs:680) - The random-response documentation example runs and exposes paged statistical fields.<br>`runmat[test:check_cli]::acoustic_cavity_example_runs_its_certified_frequency_sweep` (crates/runmat-cli/tests/check_cli.rs:788) - The acoustic cavity harmonic example runs its frequency sweep to a completed, numerically acceptable run. |
 
 ## each_family_runs_local_and_remote
 
@@ -77,13 +77,13 @@ Evidence kind: PublicRun. Criterion: Thermal into preload into buckling or prest
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| thermoelastic | canonical_tetrahedra | public_study | PARTIAL | `runmat[test:check_cli]::thermal_prestress_example_runs_its_three_step_chain` (crates/runmat-cli/tests/check_cli.rs:1731) - Local public chained run only; remote execution is a separate case. |
+| thermoelastic | canonical_tetrahedra | public_study | PARTIAL | `runmat[test:check_cli]::thermal_prestress_example_runs_its_three_step_chain` (crates/runmat-cli/tests/check_cli.rs:1676) - Local public chained run only; remote execution is a separate case. |
 | thermoelastic | canonical_tetrahedra | remote_execution | OPEN |  |
 | electrothermal | canonical_tetrahedra | public_study | OPEN |  |
 | electrothermal | canonical_tetrahedra | remote_execution | OPEN |  |
-| conjugate_heat_transfer | canonical_tetrahedra | public_study | FAIL | `runmat[test:check_cli]::cht_plate_channel_example_runs_as_a_coupled_study` (crates/runmat-cli/tests/check_cli.rs:1459) - Local public CHT run only; remote execution is a separate case. |
+| conjugate_heat_transfer | canonical_tetrahedra | public_study | FAIL | `runmat[test:check_cli]::cht_plate_channel_example_runs_as_a_coupled_study` (crates/runmat-cli/tests/check_cli.rs:1381) - Local public CHT run only; remote execution is a separate case. |
 | conjugate_heat_transfer | canonical_tetrahedra | remote_execution | OPEN |  |
-| fluid_structure_interaction | canonical_tetrahedra | public_study | FAIL | `runmat[test:check_cli]::fsi_compliant_tube_example_runs_as_a_coupled_study` (crates/runmat-cli/tests/check_cli.rs:1479) - Local public FSI run only; remote execution is a separate case. |
+| fluid_structure_interaction | canonical_tetrahedra | public_study | FAIL | `runmat[test:check_cli]::fsi_compliant_tube_example_runs_as_a_coupled_study` (crates/runmat-cli/tests/check_cli.rs:1401) - Local public FSI run only; remote execution is a separate case. |
 | fluid_structure_interaction | canonical_tetrahedra | remote_execution | OPEN |  |
 
 ## transient_structural_runs

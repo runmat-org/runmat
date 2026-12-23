@@ -2339,6 +2339,9 @@ fn persist_synthetic_indexed_results() -> String {
                     })
                     .collect(),
                 residual_norms: vec![0.5, 0.25],
+                contact_pressure_snapshots: Vec::new(),
+                equivalent_plastic_strain_snapshots: Vec::new(),
+                impact: None,
                 integration_method:
                     crate::analysis::TransientIntegrationMethod::NewmarkAverageAcceleration,
             }),

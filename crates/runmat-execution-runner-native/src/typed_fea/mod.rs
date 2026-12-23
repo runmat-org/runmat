@@ -14,7 +14,9 @@ mod execution;
 mod family_execution;
 mod geometry;
 mod input;
+mod impact;
 mod line_parameters;
+pub use impact::CompletedImpactStudy;
 pub use line_parameters::CompletedLineParametersStudy;
 mod preparation;
 mod prepared_validation;
@@ -172,6 +174,7 @@ pub enum CompletedFeaStudyResult {
     Structural(Box<StructuralStudyResult>),
     Thermal(Box<CompletedAuthoredThermalStudy>),
     LineParameters(Box<CompletedLineParametersStudy>),
+    Impact(Box<CompletedImpactStudy>),
 }
 
 impl CompletedFeaStudyResult {
@@ -189,6 +192,7 @@ impl CompletedFeaStudyResult {
             Self::Maxwell(result) => Some(&result.completion.compiled),
             Self::Thermal(result) => Some(&result.completion.compiled),
             Self::LineParameters(result) => Some(&result.completion.compiled),
+            Self::Impact(result) => Some(&result.completion.compiled),
             Self::Structural(_) => None,
         }
     }
@@ -217,6 +221,7 @@ impl CompletedFeaStudyResult {
                 &result.completion.parameters,
                 &result.completion.observation_results,
             )),
+            Self::Impact(result) => serde_json::to_vec(&result.completion.result),
         }
         .map_err(|error| error.to_string())?;
         Ok(runmat_execution::Digest::sha256(bytes))
@@ -234,6 +239,7 @@ impl CompletedFeaStudyResult {
             Self::Structural(result) => result.mesh(),
             Self::Thermal(result) => &result.mesh,
             Self::LineParameters(result) => &result.mesh,
+            Self::Impact(result) => &result.mesh,
         }
     }
 }
@@ -703,6 +709,10 @@ async fn execute_case(
     // A cross-section is meshed and solved in place: no exact geometry or prepared root.
     if line_parameters::is_cross_section(&study) {
         return line_parameters::execute_case(source, study, inputs, options).await;
+    }
+    // An explicit impact solves in this process, on the threads the run was admitted with.
+    if impact::is_impact(&study) {
+        return impact::execute_case(source, study, inputs, options).await;
     }
     let authority = format!("typed-fea-local:{}", uuid::Uuid::new_v4());
     let prepared = prepare_checked_fea_study(source, study, &inputs, &authority, options).await?;

@@ -43,6 +43,9 @@ mod line_parameters;
 pub use line_parameters::{
     prepare_line_parameters_study_publication, LineParametersStudyCompletion,
 };
+#[path = "impact_study_publication.rs"]
+mod impact;
+pub use impact::{prepare_impact_study_publication, ImpactStudyCompletion};
 #[path = "magnetic_study_publication.rs"]
 mod magnetic;
 pub use magnetic::{prepare_magnetic_study_publication, publish_magnetic_study_result};

@@ -6,14 +6,17 @@
 
 use crate::{FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase};
 use runmat_analysis_core::{
-    MaterialAcousticModel, MaterialElasticityModel, MaterialElectricalModel, MaterialFluidModel,
-    MaterialMechanicalModel, MaterialModel, MaterialOrthotropicLaminaModel, MaterialPlasticModel,
-    MaterialThermalModel, MechanicalDampingModel, RayleighMassCoefficient,
+    JohnsonCookSoftening, MaterialAcousticModel, MaterialElasticityModel, MaterialElectricalModel,
+    MaterialFluidModel, MaterialMechanicalModel, MaterialModel, MaterialOrthotropicLaminaModel,
+    MaterialPlasticModel, MaterialThermalModel, MechanicalDampingModel, RayleighMassCoefficient,
     RayleighStiffnessCoefficient,
 };
 use runmat_language::shared::material::Material;
 use runmat_language::shared::SharedValue;
 use runmat_types::physical as phys;
+
+/// Share of plastic work that becomes heat when a material does not say (Taylor and Quinney 1934).
+const DEFAULT_PLASTIC_HEAT_FRACTION: f64 = 0.9;
 
 /// Reads one material's properties, reporting each problem at `location`.
 struct Reader<'a> {
@@ -210,19 +213,7 @@ pub(super) fn lower(
         .flatten();
     let plastic = r
         .has_group("plastic")
-        .then(|| {
-            let p = Some("plastic");
-            if r.word("plastic", "law").is_none() {
-                r.error("material capability requires `law`");
-                return None;
-            }
-            Some(MaterialPlasticModel::J2IsotropicLinearHardening {
-                yield_stress_pa: phys::YieldStress::new(r.required(p, "yield_stress")?),
-                isotropic_hardening_modulus_pa: phys::HardeningModulus::new(
-                    r.required(p, "isotropic_hardening_modulus")?,
-                ),
-            })
-        })
+        .then(|| plastic_law(&mut r))
         .flatten();
     if r.diagnostics.len() != initial {
         return None;
@@ -239,6 +230,91 @@ pub(super) fn lower(
         fluid,
         electrical,
         plastic,
+    })
+}
+
+/// The plastic law: J2 flow with linear hardening, alone or with a Cowper-Symonds rate factor, or
+/// the Johnson-Cook law.
+fn plastic_law(r: &mut Reader<'_>) -> Option<MaterialPlasticModel> {
+    let p = Some("plastic");
+    let Some(law) = r.word("plastic", "law") else {
+        r.error("material capability requires `law`");
+        return None;
+    };
+    let members: &[&str] = match law.as_str() {
+        "cowper_symonds" => &[
+            "yield_stress",
+            "isotropic_hardening_modulus",
+            "reference_strain_rate",
+            "rate_exponent",
+        ],
+        "johnson_cook" => &[
+            "yield_stress",
+            "hardening_coefficient",
+            "hardening_exponent",
+            "rate_coefficient",
+            "reference_strain_rate",
+            "thermal_exponent",
+            "reference_temperature",
+            "melting_temperature",
+            "heat_fraction",
+        ],
+        _ => &["yield_stress", "isotropic_hardening_modulus"],
+    };
+    let unused = runmat_types::physical::materials::properties::MATERIAL_PROPERTIES
+        .iter()
+        .filter(|property| property.group == p && property.name != "law")
+        .find(|property| !members.contains(&property.name) && r.written(p, property.name));
+    if let Some(property) = unused {
+        r.error(format!(
+            "`{}` is not a property of `law = {law}`",
+            property.name
+        ));
+        return None;
+    }
+    let yield_stress_pa = phys::YieldStress::new(r.required(p, "yield_stress")?);
+    if law == "johnson_cook" {
+        let softening = r.written(p, "thermal_exponent")
+            || r.written(p, "melting_temperature")
+            || r.written(p, "reference_temperature")
+            || r.written(p, "heat_fraction");
+        return Some(MaterialPlasticModel::JohnsonCook {
+            yield_stress_pa,
+            hardening_coefficient_pa: phys::HardeningModulus::new(
+                r.required(p, "hardening_coefficient")?,
+            ),
+            hardening_exponent: r.required(p, "hardening_exponent")?,
+            rate_coefficient: r.required(p, "rate_coefficient")?,
+            reference_strain_rate_per_s: r.required(p, "reference_strain_rate")?,
+            softening: if softening {
+                Some(JohnsonCookSoftening {
+                    exponent: r.required(p, "thermal_exponent")?,
+                    reference_temperature_k: r.required(p, "reference_temperature")?,
+                    melting_temperature_k: r.required(p, "melting_temperature")?,
+                    specific_heat_j_per_kgk: r.required(Some("thermal"), "specific_heat")?,
+                    heat_fraction: r
+                        .optional(p, "heat_fraction")
+                        .unwrap_or(DEFAULT_PLASTIC_HEAT_FRACTION),
+                })
+            } else {
+                None
+            },
+        });
+    }
+    let isotropic_hardening_modulus_pa =
+        phys::HardeningModulus::new(r.required(p, "isotropic_hardening_modulus")?);
+    Some(if law == "cowper_symonds" {
+        MaterialPlasticModel::CowperSymonds {
+            yield_stress_pa,
+            isotropic_hardening_modulus_pa,
+            reference_strain_rate_per_s: r.required(p, "reference_strain_rate")?,
+            rate_exponent: r.required(p, "rate_exponent")?,
+        }
+    } else {
+        MaterialPlasticModel::J2IsotropicLinearHardening {
+            yield_stress_pa,
+            isotropic_hardening_modulus_pa,
+        }
     })
 }
 

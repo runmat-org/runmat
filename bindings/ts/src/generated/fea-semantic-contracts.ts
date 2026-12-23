@@ -118,7 +118,8 @@ export type AnalysisProcedure = "static"
   | "random_response"
   | "nonlinear"
   | "adaptive"
-  | "line_parameters";
+  | "line_parameters"
+  | "impact";
 
 export interface AnalysisSequence {
   sequence_id: string;
@@ -2241,6 +2242,13 @@ export interface HomogeneousShellSection {
   shear_correction: number;
 }
 
+export interface ImpactDrop {
+  speed_m_per_s: number;
+  down: [number, number, number];
+  friction: number;
+  gravity_m_per_s2: number;
+}
+
 export interface ImportedCadEnvironmentCondition {
   name: string;
   value: SourceQuantity;
@@ -2396,6 +2404,14 @@ export interface InverseTemperature {
   per_kelvin: number;
 }
 
+export interface JohnsonCookSoftening {
+  exponent: number;
+  reference_temperature_k: number;
+  melting_temperature_k: number;
+  specific_heat_j_per_kgk: number;
+  heat_fraction: number;
+}
+
 export interface Length {
   meters: number;
 }
@@ -2528,7 +2544,21 @@ export interface MaterialOrthotropicLaminaModel {
 export type MaterialPlasticModel = {
   yield_stress_pa: number;
   isotropic_hardening_modulus_pa: number;
-law: "j2_isotropic_linear_hardening" };
+law: "j2_isotropic_linear_hardening" }
+  | {
+  yield_stress_pa: number;
+  isotropic_hardening_modulus_pa: number;
+  reference_strain_rate_per_s: number;
+  rate_exponent: number;
+law: "cowper_symonds" }
+  | {
+  yield_stress_pa: number;
+  hardening_coefficient_pa: number;
+  hardening_exponent: number;
+  rate_coefficient: number;
+  reference_strain_rate_per_s: number;
+  softening: JohnsonCookSoftening | null;
+law: "johnson_cook" };
 
 export type MaterialProvenance = { kind: "authored" }
   | ImportedCadMaterialProvenance & { kind: "imported_cad" };
@@ -3021,7 +3051,8 @@ export type ProcedureSettings = "none"
   | { structural_nonlinear: StructuralNonlinearSettings }
   | { structural_modal_basis: StructuralModalBasisSettings }
   | { structural_modal_frequency: StructuralModalFrequencySettings }
-  | { fluid: FluidSettings };
+  | { fluid: FluidSettings }
+  | { structural_impact: StructuralImpactSettings };
 
 export interface ProcedureStep {
   step_id: ProcedureStepId;
@@ -3800,6 +3831,12 @@ export type StepObjectRef = { constraint: string }
 
 export interface Stiffness {
   newtons_per_meter: number;
+}
+
+export interface StructuralImpactSettings {
+  drop: ImpactDrop | null;
+  part_contact_friction: number | null;
+  added_mass_limit: number;
 }
 
 export type StructuralKinematicHistory = { acceleration_driven: {

@@ -109,6 +109,7 @@ pub const fn procedure_label(procedure: AnalysisProcedure) -> &'static str {
         P::Nonlinear => "nonlinear",
         P::Adaptive => "adaptive",
         P::LineParameters => "line_parameters",
+        P::Impact => "impact",
     }
 }
 

@@ -23,7 +23,7 @@ Evidence kind: SemanticRealization. Criterion: Replace the conflated profile/run
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | canonical_mixed_topology | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::admission::structural::tests::modal_response_spectrum_has_a_distinct_admitted_temporal_realization` (crates/runmat-analysis/fea/src/admission/structural.rs:451) - Modal response spectrum has a distinct admitted temporal realization. |
+| shared_infrastructure | canonical_mixed_topology | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::admission::structural::tests::modal_response_spectrum_has_a_distinct_admitted_temporal_realization` (crates/runmat-analysis/fea/src/admission/structural.rs:452) - Modal response spectrum has a distinct admitted temporal realization. |
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | native_process | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |

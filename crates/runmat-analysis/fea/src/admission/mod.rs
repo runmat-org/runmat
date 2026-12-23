@@ -2,12 +2,14 @@ mod electrical;
 mod fluid;
 mod fluid_solid;
 mod identity;
+mod impact;
 mod magnetic;
 mod maxwell;
 mod nonstructural;
 mod observation;
 mod realizations;
 mod registry;
+mod static_structure;
 mod structural;
 mod study;
 
@@ -32,12 +34,14 @@ pub use fluid_solid::{
     FLUID_SOLID_FACE_CODE,
 };
 pub use identity::AnalysisRunIdentity;
+pub use impact::{admit_structural_impact, IMPACT_MODEL_CODE};
 pub use magnetic::admit_canonical_magnetostatic;
 pub(crate) use magnetic::realization as canonical_magnetic_realization;
 pub use maxwell::{admit_canonical_maxwell, canonical_maxwell_realization};
 pub use nonstructural::admit_nonstructural;
 pub(crate) use nonstructural::admit_nonstructural_with_temporal;
 pub use realizations::{registered_formulations, RegisteredFormulation};
+pub use static_structure::{MATERIAL_RATE_LAW_CODE, STRUCTURAL_INTERFACE_CODE};
 pub use structural::{
     structural_exact_realization, thermomechanical_exact_realization, StructuralRealizationInput,
     ThermomechanicalRealizationInput,
@@ -53,7 +57,6 @@ pub use study::{
     FLUID_PERIODIC, FLUID_STRUCTURE_INITIAL_CONDITION, FLUID_STRUCTURE_INTERFACE,
     MAGNETIC_STATIC_CONSTRAINT, MAGNETIC_STATIC_GAUGE, MAXWELL_CONSTRAINT, MAXWELL_FAR_FIELD,
     MAXWELL_NONELECTROMAGNETIC_CONSTRAINT, OBSERVATION_CODE, PROCEDURE_GRAPH_CODE,
-    STRUCTURAL_INTERFACE_CODE,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

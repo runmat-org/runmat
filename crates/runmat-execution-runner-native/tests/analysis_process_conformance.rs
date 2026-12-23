@@ -83,6 +83,9 @@ mod result_transaction;
 #[path = "analysis_process_conformance/electrothermal.rs"]
 mod electrothermal;
 #[cfg(feature = "occt-native")]
+#[path = "analysis_process_conformance/impact_authored.rs"]
+mod impact_authored;
+#[cfg(feature = "occt-native")]
 #[path = "analysis_process_conformance/fluid_authored.rs"]
 mod fluid_authored;
 #[path = "analysis_process_conformance/fluid_transient.rs"]
@@ -261,6 +264,11 @@ async fn parent() {
         electrothermal::run().await;
         return;
     }
+    #[cfg(feature = "occt-native")]
+    if std::env::args_os().any(|argument| argument == "--impact-authored-only") {
+        impact_authored::run().await;
+        return;
+    }
     if std::env::args_os().any(|argument| argument == "--result-transaction-only") {
         #[cfg(feature = "occt-native")]
         result_transaction::run().await;
@@ -299,6 +307,8 @@ async fn parent() {
     }
     #[cfg(feature = "occt-native")]
     result_transaction::run().await;
+    #[cfg(feature = "occt-native")]
+    impact_authored::run().await;
     #[cfg(feature = "occt-native")]
     magnetic_authored::run().await;
     #[cfg(feature = "occt-native")]

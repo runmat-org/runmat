@@ -216,6 +216,36 @@
       ]
     },
     {
+      "id": "structural.impact",
+      "title": "Drop and impact (explicit dynamics with contact)",
+      "kind": "procedure",
+      "area": "structural",
+      "identity": {
+        "family": "structural",
+        "procedure": "impact",
+        "solution_space": "direct"
+      },
+      "status": "release",
+      "acceptance": "`runmat check` and `runmat run` admit `structural impact {}` on solid parts; the solver (central differences with lumped mass, finite strain, rate-dependent plasticity, contact with a rigid floor and between parts) runs on the admitted CPU threads with progress and cancellation, fails when its energy balance is off by more than 5 percent, and publishes fields, part accelerations and loads, and energy histories.",
+      "owner": "q-impact",
+      "gaps": [],
+      "witness": [
+        "cargo test --release -p runmat-analysis-fea --test impact_verification",
+        "cargo test -p runmat-analysis-fea --lib physics::structural::impact",
+        "cargo test -p runmat --test typed_fea_geometry_cli structural_impact"
+      ],
+      "requirements": [
+        "FEA-IMPACT-DYNAMICS-001",
+        "FEA-PUBLIC-STUDIES-001"
+      ],
+      "docs": [
+        "guides/drop-test.md",
+        "language/reference/procedures.md",
+        "physics/structural.md",
+        "validation/structural.md"
+      ]
+    },
+    {
       "id": "structural.transient.modal-reduced",
       "title": "Structural transient (modal superposition)",
       "kind": "procedure",
@@ -3257,6 +3287,82 @@
       "tolerance": "Tet10 in one increment: displacement, stress, hardening variable and energy errors below 1e-7 under the Keast15, Duffy5 and Duffy8 rules. In eight increments the yield front crosses elements mid-step; that path error falls at order 1.5 or better with refinement. Tet4: every quantity refines."
     },
     {
+      "id": "impact-elastic-bar",
+      "area": "structural",
+      "analysis": "Impact",
+      "capability": "structural.impact",
+      "title": "Elastic bar on a rigid wall",
+      "problem": "A free elastic bar, 100 mm long with a 4 mm square section, strikes a rigid wall end-on at 5 m/s. Poisson's ratio is zero, so the motion is one-dimensional.",
+      "reference": "One-dimensional wave theory: wall force $\\rho c v A$ = 3,160 N until the wave returns at $2L/c$ = 39.5 µs, and a rebound at the impact speed.",
+      "quantity": "Mean wall force, contact time and rebound speed.",
+      "tolerance": "1 % on force; 2 % on time and speed; energy residual below 1 %.",
+      "result": "Force 3,161 N (+0.05 %), contact time 39.50 µs (+0.00 %), rebound 4.94 m/s (−1.15 %).",
+      "citation": "(W. Johnson, *Impact Strength of Materials*, Edward Arnold, 1972; K. F. Graff, *Wave Motion in Elastic Solids*, Oxford, 1975.)"
+    },
+    {
+      "id": "impact-two-bars",
+      "area": "structural",
+      "analysis": "Impact",
+      "capability": "structural.impact",
+      "title": "Two equal bars exchange their speeds",
+      "problem": "A moving bar strikes an equal bar at rest, with contact between two deformable bodies.",
+      "reference": "Wave theory: contact force $\\rho c v A/2$ = 1,580 N; the struck bar leaves at the striking speed of 5 m/s; total momentum does not change.",
+      "quantity": "Contact force, speed of the struck bar, total momentum.",
+      "tolerance": "1 % on force; 2 % on speed; $10^{-9}$ on momentum.",
+      "result": "Force 1,579 N (−0.03 %), speed 4.97 m/s (−0.59 %).",
+      "citation": "(K. F. Graff, *Wave Motion in Elastic Solids*, Oxford, 1975.)"
+    },
+    {
+      "id": "impact-hertz-sphere",
+      "area": "structural",
+      "analysis": "Impact",
+      "capability": "structural.impact",
+      "title": "Steel sphere on a rigid plane against Hertz",
+      "problem": "A 20 mm steel ball strikes a rigid, frictionless plane at 1 m/s, solved as a quarter ball of 24,576 Tet10 elements.",
+      "reference": "Hertz's quasi-static impact: peak force 2,256 N and contact time 53.3 µs. The theory takes the ball for a half-space, so the contact radius must be small beside the ball's; here it is 4 %.",
+      "quantity": "Peak force and contact time.",
+      "tolerance": "3 % on each.",
+      "result": "Peak force 2,287 N (+1.34 %), contact time 52.2 µs (−2.00 %). At 8.5 m/s the contact radius grows to 10 % of the ball's, and the force is 4.3 to 4.4 % above Hertz on two meshes; that case lies outside the theory.",
+      "citation": "(K. L. Johnson, *Contact Mechanics*, Cambridge, 1985, section 11.4.)"
+    },
+    {
+      "id": "impact-taylor-bar",
+      "area": "structural",
+      "analysis": "Impact",
+      "capability": "structural.impact",
+      "title": "Copper Taylor bar",
+      "problem": "A copper bar, 32.4 mm long and 3.2 mm in radius, strikes a rigid wall at 227 m/s (E = 117 GPa, ν = 0.35, density 8,930 kg/m³, yield stress 400 MPa, hardening modulus 100 MPa). The struck face stays on the wall, as in the published solutions. Solved with 3,888 Tet10 and with 31,104 Tet4 elements to 80 µs.",
+      "reference": "Published solutions of the same bar: length 21.5 mm; mushroom radii from 6.98 to 7.24 mm, with 7.13 mm taken as the reference.",
+      "quantity": "Final length and largest radius.",
+      "tolerance": "1.5 % on length and 3 % on radius.",
+      "result": "Tet10: 21.51 mm (+0.07 %) and 7.30 mm (+2.36 %). Tet4: 21.46 mm (−0.19 %) and 7.25 mm (+1.72 %). On a wall that only pushes, the rim lifts off and the radius grows to 7.37 mm, 3.4 % above the same reference; an independent axisymmetric calculation on such a wall gives 21.48 mm and 7.34 mm.",
+      "citation": "(*AIP Advances* 11, 125024, 2021; *Proc. R. Soc. A* 476, 20200045, 2020.)"
+    },
+    {
+      "id": "impact-balance",
+      "area": "structural",
+      "analysis": "Impact",
+      "capability": "structural.impact",
+      "title": "Corner drop: energy and momentum",
+      "problem": "An aluminum block falls on one corner at 20 m/s with floor friction, rate-dependent plastic flow and gravity.",
+      "reference": "Conservation: the floor's impulse plus the weight's equals the change of momentum, and the energy terms, each computed on its own, balance.",
+      "quantity": "Impulse against momentum along each axis; energy residual over the energy put in.",
+      "tolerance": "$10^{-9}$ on impulse; 1 % on energy.",
+      "result": "Impulse agrees within $10^{-9}$; energy residual 0.40 %."
+    },
+    {
+      "id": "impact-friction",
+      "area": "structural",
+      "analysis": "Impact",
+      "capability": "structural.impact",
+      "title": "Block sliding on the floor",
+      "problem": "A block slides on the floor under gravity with a friction coefficient of 0.3.",
+      "reference": "Coulomb's law: the speed lost is $\\mu$ times the floor's impulse over the mass, and friction takes up the kinetic energy lost.",
+      "quantity": "Speed lost and friction work.",
+      "tolerance": "1 % on speed; 2 % on work.",
+      "result": "Speed −0.02 %, work −0.48 %."
+    },
+    {
       "id": "series-slab",
       "area": "thermal",
       "analysis": "Steady",
@@ -5869,6 +5975,12 @@
       "source": "internal:distilled/14-claim-dependencies/cad-and-pcb#102",
       "capability": "Trace impedance field-solved on the board cross-section, with solder mask and etch shape",
       "maps": "FEA-EM-LINE-001/line_parameters|FEA-EM-LINE-001/pair_parameters|FEA-EM-LINE-001/mesh_convergence|FEA-EM-LINE-001/cross_section_inputs|FEA-EM-LINE-001/public_study"
+    },
+    {
+      "id": "IMPACT-DROP",
+      "source": "docs/simulation/physics/structural.md#how-do-i-simulate-a-drop-or-an-impact",
+      "capability": "Drop and impact: explicit dynamics with floor and part-to-part contact, friction, rate-dependent plasticity, part loads and an energy balance",
+      "maps": "FEA-IMPACT-DYNAMICS-001/*"
     }
   ],
   "requirements": [
@@ -13935,6 +14047,113 @@
       "dependencies": [
         "Shared typed authoring, canonical topology/material/constraint/excitation authorities; governed resources and execution; independently qualified accuracy and semantic publication."
       ]
+    },
+    {
+      "id": "FEA-IMPACT-DYNAMICS-001",
+      "title": "Drop and impact by explicit dynamics with contact",
+      "stages": [
+        "dynamics"
+      ],
+      "acceptance": "A structural impact study follows a drop or collision at finite strain with contact against a rigid floor and between parts, matches independent references for elastic waves, contact and plastic flow, balances energy and momentum, and publishes part loads through the public study path. Fracture is outside the model.",
+      "owners": [
+        "crates/runmat-analysis/fea/src/physics/structural/impact/mod.rs",
+        "crates/runmat-analysis/fea/src/pipeline/impact/mod.rs"
+      ],
+      "obligations": [
+        {
+          "id": "references",
+          "criterion": "Match wave theory for bars on a wall and against each other, Hertz's force and contact time for a sphere, Coulomb sliding, and the published shape of a copper Taylor bar.",
+          "evidence_kind": "independent_reference",
+          "envelopes": [
+            {
+              "formulations": [
+                "structural_impact"
+              ],
+              "meshes": [
+                "tet4",
+                "tet10"
+              ],
+              "executions": [
+                "numerical_kernel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "balance",
+          "criterion": "The floor's impulse and the weight equal the change of momentum, and separately computed kinetic, elastic, plastic, viscous, contact and friction energies balance the energy put in. A run whose residual exceeds 5 percent fails.",
+          "evidence_kind": "physical_balance",
+          "envelopes": [
+            {
+              "formulations": [
+                "structural_impact"
+              ],
+              "meshes": [
+                "tet4",
+                "tet10"
+              ],
+              "executions": [
+                "numerical_kernel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "material_laws",
+          "criterion": "Rate and temperature hardening laws follow their definitions, plastic flow carries the flow stress of its rate, and a rigid rotation only turns the stress.",
+          "evidence_kind": "independent_reference",
+          "envelopes": [
+            {
+              "formulations": [
+                "structural_impact"
+              ],
+              "meshes": [
+                "mesh_independent"
+              ],
+              "executions": [
+                "numerical_kernel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "thread_invariance",
+          "criterion": "Results do not depend on the number of threads.",
+          "evidence_kind": "execution_equivalence",
+          "envelopes": [
+            {
+              "formulations": [
+                "structural_impact"
+              ],
+              "meshes": [
+                "tet10"
+              ],
+              "executions": [
+                "parallel_cpu"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "public_study",
+          "criterion": "A dropped assembly authored in .fea checks, runs and publishes fields, part accelerations and forces, floor force and energy histories; a load the solver would not apply is a check error.",
+          "evidence_kind": "public_run",
+          "envelopes": [
+            {
+              "formulations": [
+                "structural_impact"
+              ],
+              "meshes": [
+                "tet10"
+              ],
+              "executions": [
+                "public_study"
+              ]
+            }
+          ]
+        }
+      ],
+      "dependencies": []
     },
     {
       "id": "FEA-DYNAMICS-GOVERNANCE-001",

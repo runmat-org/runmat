@@ -88,6 +88,34 @@ pub fn time(
         })
 }
 
+/// End time and number of equal output intervals of an analysis that starts at time zero and
+/// chooses its own time step.
+pub fn output_times(
+    declaration: &CheckedFeaDeclaration,
+    header: &ProcedureHeader,
+    statements: &[CheckedFeaStatement],
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) -> Option<(f64, usize)> {
+    let end = time_scalar(declaration, header, statements, "end_time", diagnostics)?;
+    let interval = time_scalar(
+        declaration,
+        header,
+        statements,
+        "output_interval",
+        diagnostics,
+    )?;
+    exact_interval_count(0.0, end, interval)
+        .map(|count| (end, count))
+        .or_else(|| {
+            invalid(
+                declaration,
+                header,
+                "`end_time` must be a whole number of positive `output_interval`s",
+                diagnostics,
+            )
+        })
+}
+
 fn exact_interval_count(start: f64, end: f64, time_step: f64) -> Option<usize> {
     if !start.is_finite() || !end.is_finite() || !time_step.is_finite() || time_step <= 0.0 {
         return None;

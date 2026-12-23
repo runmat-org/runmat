@@ -494,6 +494,9 @@ fn lower_procedure(
                 requirements::load_factor(declaration, procedure, statements, diagnostics)?;
             step
         }
+        ("structural", "impact") => {
+            super::impact::lower(id, declaration, procedure, statements, diagnostics)?
+        }
         ("thermal", "steady") => {
             let mut step = ProcedureStep::thermal_steady(id);
             heat_source(declaration, procedure, statements, &mut step, diagnostics)?;

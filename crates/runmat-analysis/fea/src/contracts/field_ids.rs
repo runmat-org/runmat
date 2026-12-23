@@ -424,6 +424,14 @@ pub fn fea_transient_von_mises_field_id(snapshot_index: usize) -> String {
     format!("transient.von_mises.{snapshot_index}")
 }
 
+pub fn fea_transient_equivalent_plastic_strain_field_id(snapshot_index: usize) -> String {
+    format!("transient.equivalent_plastic_strain.{snapshot_index}")
+}
+
+pub fn fea_transient_contact_pressure_field_id(snapshot_index: usize) -> String {
+    format!("transient.contact_pressure.{snapshot_index}")
+}
+
 pub fn fea_transient_strain_field_id(snapshot_index: usize) -> String {
     format!("transient.strain.{snapshot_index}")
 }

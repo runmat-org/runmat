@@ -18,6 +18,9 @@ pub enum StructuralOperatorImplementation {
 #[serde(rename_all = "snake_case")]
 pub enum SpatialOperatorImplementation {
     Structural(StructuralOperatorImplementation),
+    /// Explicit finite-strain solids with lumped mass: four-point quadratic tetrahedra, or
+    /// linear tetrahedra with nodally averaged volume change.
+    ExplicitFiniteStrainSolid,
     ReducedThermalDiffusion,
     ThermalGalerkinConduction,
     PrescribedThermalCouplingProfile,
@@ -48,6 +51,8 @@ pub enum TemporalImplementation {
     StructuralRandomResponseIntegration,
     StructuralNewmarkAverageAcceleration,
     StructuralQuasistaticNewtonEquilibrium,
+    /// Central differences with a stability-limited step.
+    StructuralExplicitCentralDifference,
     ThermalSteadyLinearSolve,
     ThermalBackwardEuler,
     ThermalSteadyDampedNewton,
@@ -82,6 +87,8 @@ pub enum ConstitutiveImplementation {
     IsotropicLinearElasticity,
     SmallStrainJ2IsotropicHardening,
     GreenLagrangeJ2IsotropicHardening,
+    /// Neo-Hookean elasticity with multiplicative J2 plasticity, optionally rate dependent.
+    MultiplicativeElasticityJ2RateDependent,
     ReducedThermalCoefficientProfile,
     ElementOwnedIsotropicThermalExpansion,
     IsotropicThermalConduction,
@@ -121,6 +128,8 @@ pub enum StructuralRecoveryImplementation {
 pub enum RecoveryImplementation {
     Unavailable,
     Structural(StructuralRecoveryImplementation),
+    /// Volume-averaged Cauchy stress, Green-Lagrange strain and plastic strain of each element.
+    ExplicitFiniteStrainElementMean,
     ThermalSolverMeshGradient,
     ThermalInferredAxisGradient,
     PrescribedThermomechanicalProfileDerivedFields,
@@ -196,6 +205,8 @@ pub enum BoundaryTransferImplementation {
     FullExteriorTangentialPotentialGroundWithWeakCoulombGauge,
     FullExteriorElectricPerfectConductor,
     HeuristicInterfaceTransfer,
+    /// Node-to-facet and node-to-floor penalty contact with Coulomb friction.
+    PenaltySurfaceContact,
     /// Declared conformal interface: shared nodes or an exact conductance jump.
     DeclaredConformalInterfaceLaw,
     UnmappedFallback,

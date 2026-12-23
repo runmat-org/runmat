@@ -31,6 +31,8 @@ pub enum SolverMethod {
     StructuralModalResponseSpectrumCombination,
     StructuralRandomResponseIntegration,
     IncrementalNewtonRaphson,
+    /// Explicit central differences with lumped mass; no equation system is solved.
+    ExplicitCentralDifference,
     AcousticDomainGraphHelmholtzHarmonic,
     AcousticCanonicalHelmholtzCertifiedLu,
     AcousticCanonicalShiftInvertBlockKrylov,
@@ -64,6 +66,7 @@ impl SolverMethod {
             }
             Self::StructuralRandomResponseIntegration => "structural_random_response_integration",
             Self::IncrementalNewtonRaphson => "incremental_newton_raphson",
+            Self::ExplicitCentralDifference => "explicit_central_difference",
             Self::AcousticDomainGraphHelmholtzHarmonic => {
                 "acoustic_domain_graph_helmholtz_harmonic"
             }

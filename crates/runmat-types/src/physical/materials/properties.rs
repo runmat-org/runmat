@@ -92,7 +92,11 @@ const FLUID_LAWS: &[&str] = &[
     "casson",
 ];
 const POROUS_LAWS: &[&str] = &["darcy", "darcy_forchheimer"];
-const PLASTIC_LAWS: &[&str] = &["j2_isotropic_linear_hardening"];
+const PLASTIC_LAWS: &[&str] = &[
+    "j2_isotropic_linear_hardening",
+    "cowper_symonds",
+    "johnson_cook",
+];
 
 const fn p(
     group: Option<&'static str>,
@@ -328,6 +332,55 @@ pub const MATERIAL_PROPERTIES: &[MaterialProperty] = &[
         "isotropic_hardening_modulus",
         Quantity(PhysicalDimension::PRESSURE),
         "linear isotropic hardening modulus",
+    ),
+    p(
+        PL,
+        "reference_strain_rate",
+        Quantity(PhysicalDimension::FREQUENCY),
+        "plastic strain rate a rate law is scaled by",
+    ),
+    p(PL, "rate_exponent", Number, "Cowper-Symonds rate exponent"),
+    p(
+        PL,
+        "hardening_coefficient",
+        Quantity(PhysicalDimension::PRESSURE),
+        "Johnson-Cook hardening coefficient B",
+    ),
+    p(
+        PL,
+        "hardening_exponent",
+        Number,
+        "Johnson-Cook hardening exponent n",
+    ),
+    p(
+        PL,
+        "rate_coefficient",
+        Number,
+        "Johnson-Cook rate coefficient C",
+    ),
+    p(
+        PL,
+        "thermal_exponent",
+        Number,
+        "Johnson-Cook thermal softening exponent m",
+    ),
+    p(
+        PL,
+        "reference_temperature",
+        Quantity(PhysicalDimension::TEMPERATURE),
+        "the temperature the yield stress is given at",
+    ),
+    p(
+        PL,
+        "melting_temperature",
+        Quantity(PhysicalDimension::TEMPERATURE),
+        "the temperature at which the flow stress reaches zero",
+    ),
+    p(
+        PL,
+        "heat_fraction",
+        Number,
+        "share of plastic work that heats the material",
     ),
 ];
 

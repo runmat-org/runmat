@@ -934,7 +934,19 @@ fn convergence_figures(run: &AnalysisRunResult) -> Vec<AnalysisGeneratedFigure> 
         }
     }
 
-    if let Some(transient) = run.transient_results.as_ref() {
+    if let Some(impact) = run
+        .transient_results
+        .as_ref()
+        .and_then(|transient| transient.impact.as_ref())
+    {
+        figures.extend(impact::figures(impact));
+    }
+
+    if let Some(transient) = run.transient_results.as_ref().filter(|transient| {
+        // An explicit step has no equation residual to plot.
+        transient.integration_method
+            != crate::analysis::TransientIntegrationMethod::CentralDifference
+    }) {
         if !transient.residual_norms.is_empty() {
             figures.push(line_figure(
                 AnalysisGeneratedFigureKind::Convergence,
@@ -2330,9 +2342,12 @@ fn run_identity_label(identity: &AnalysisRunIdentity) -> String {
         AnalysisProcedure::Nonlinear => "nonlinear",
         AnalysisProcedure::Adaptive => "adaptive",
         AnalysisProcedure::LineParameters => "line parameters",
+        AnalysisProcedure::Impact => "impact",
     };
     format!("{family} {procedure}")
 }
+
+mod impact;
 
 #[cfg(test)]
 mod tests;

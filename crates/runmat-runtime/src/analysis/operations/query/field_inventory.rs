@@ -71,6 +71,8 @@ macro_rules! visit_analysis_result_fields {
                 $($borrow)* transient.damping_dissipation_snapshots,
                 $($borrow)* transient.energy_balance_residual_snapshots,
                 $($borrow)* transient.relative_energy_balance_error_snapshots,
+                $($borrow)* transient.equivalent_plastic_strain_snapshots,
+                $($borrow)* transient.contact_pressure_snapshots,
             ] {
                 for field in fields {
                     $visit(field);

@@ -218,6 +218,99 @@
       ]
     },
     {
+      "id": "impact-elastic-bar",
+      "tests": [
+        {
+          "line": 128,
+          "name": "elastic_bar_on_a_rigid_wall_follows_wave_theory",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-23",
+          "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+          "target": "Integration(\"impact_verification\")"
+        }
+      ]
+    },
+    {
+      "id": "impact-two-bars",
+      "tests": [
+        {
+          "line": 174,
+          "name": "equal_elastic_bars_exchange_velocities",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-23",
+          "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+          "target": "Integration(\"impact_verification\")"
+        }
+      ]
+    },
+    {
+      "id": "impact-hertz-sphere",
+      "tests": [
+        {
+          "line": 254,
+          "name": "sphere_impact_follows_hertz",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-23",
+          "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+          "target": "Integration(\"impact_verification\")"
+        }
+      ]
+    },
+    {
+      "id": "impact-taylor-bar",
+      "tests": [
+        {
+          "line": 423,
+          "name": "copper_taylor_bar_matches_published_shape",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-23",
+          "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+          "target": "Integration(\"impact_verification\")"
+        },
+        {
+          "line": 434,
+          "name": "linear_elements_do_not_lock_in_the_taylor_bar",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-23",
+          "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+          "target": "Integration(\"impact_verification\")"
+        }
+      ]
+    },
+    {
+      "id": "impact-balance",
+      "tests": [
+        {
+          "line": 489,
+          "name": "corner_drop_balances_energy_and_momentum",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-23",
+          "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+          "target": "Integration(\"impact_verification\")"
+        }
+      ]
+    },
+    {
+      "id": "impact-friction",
+      "tests": [
+        {
+          "line": 456,
+          "name": "friction_slows_a_sliding_block",
+          "package": "runmat-analysis-fea",
+          "result": "passed",
+          "run_date": "2026-12-23",
+          "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+          "target": "Integration(\"impact_verification\")"
+        }
+      ]
+    },
+    {
       "id": "series-slab",
       "tests": [
         {
@@ -570,7 +663,7 @@
           "target": "Library"
         },
         {
-          "line": 1434,
+          "line": 1356,
           "name": "two_fluid_interface_example_publishes_the_plane_wave_transmission_loss",
           "package": "runmat",
           "result": "passed",
@@ -705,7 +798,7 @@
           "target": "Library"
         },
         {
-          "line": 1418,
+          "line": 1340,
           "name": "plane_poiseuille_example_publishes_the_analytic_pressure_drop",
           "package": "runmat",
           "result": "passed",
@@ -4074,7 +4167,7 @@
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 }
@@ -4129,7 +4222,7 @@
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-analysis/qualification/tests/release_checks.rs",
                   "target": "Integration(\"release_checks\")"
                 }
@@ -4905,7 +4998,7 @@
               "tests": [
                 {
                   "boundary": "Solver-mesh material regions select the assigned solid materials; beam, shell and cell roles are not covered by this test.",
-                  "line": 2599,
+                  "line": 2472,
                   "name": "assembly::tests::solver_mesh_material_regions_select_assigned_solid_materials",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -8884,7 +8977,7 @@
               "tests": [
                 {
                   "boundary": "Two executions of one random-response study from a script keep one definition run id, publish distinct attempts, and the definition id resolves to the latest attempt. Remote placement and retry attempts inside one execution are not exercised.",
-                  "line": 1251,
+                  "line": 1173,
                   "name": "a_script_running_the_same_study_twice_publishes_two_attempts",
                   "package": "runmat",
                   "result": "passed",
@@ -14602,7 +14695,7 @@
               "tests": [
                 {
                   "boundary": "Modal response spectrum has a distinct admitted temporal realization.",
-                  "line": 451,
+                  "line": 452,
                   "name": "admission::structural::tests::modal_response_spectrum_has_a_distinct_admitted_temporal_realization",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15146,7 +15239,7 @@
               "tests": [
                 {
                   "boundary": "Tet10 body-force quadrature preserves the integrated volume resultant.",
-                  "line": 3579,
+                  "line": 3452,
                   "name": "assembly::tests::tet10_body_force_quadrature_preserves_integrated_volume_resultant",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15164,7 +15257,7 @@
               "tests": [
                 {
                   "boundary": "An explicit body-force density integrates over beam and shell volumes.",
-                  "line": 4058,
+                  "line": 3931,
                   "name": "assembly::tests::explicit_body_force_density_integrates_beam_and_shell_volume",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15182,7 +15275,7 @@
               "tests": [
                 {
                   "boundary": "A shell assembles authored Rayleigh damping; solid damping is not asserted here.",
-                  "line": 3026,
+                  "line": 2899,
                   "name": "assembly::tests::shell_assembles_authored_rayleigh_damping",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15192,7 +15285,7 @@
                 },
                 {
                   "boundary": "An explicit body-force density integrates over beam and shell volumes.",
-                  "line": 4058,
+                  "line": 3931,
                   "name": "assembly::tests::explicit_body_force_density_integrates_beam_and_shell_volume",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15554,7 +15647,7 @@
                 },
                 {
                   "boundary": "Mixed beam and shell connectivity assembles one shared DOF system.",
-                  "line": 3862,
+                  "line": 3735,
                   "name": "assembly::tests::mixed_beam_shell_connectivity_assembles_one_shared_dof_system",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15592,7 +15685,7 @@
               "tests": [
                 {
                   "boundary": "Mixed beam and shell connectivity assembles one shared DOF system.",
-                  "line": 3862,
+                  "line": 3735,
                   "name": "assembly::tests::mixed_beam_shell_connectivity_assembles_one_shared_dof_system",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -15854,7 +15947,7 @@
                 },
                 {
                   "boundary": "An unconstrained shell retains its physical rigid-body null space.",
-                  "line": 4661,
+                  "line": 4561,
                   "name": "assembly::tests::unconstrained_shell_retains_its_physical_rigid_body_nullspace",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16882,7 +16975,7 @@
               "tests": [
                 {
                   "boundary": "Explicit connectors assemble physical stiffness and damping operators on a beam fixture; only the connector kinds in that fixture are exercised.",
-                  "line": 2852,
+                  "line": 2725,
                   "name": "assembly::tests::explicit_connectors_assemble_physical_stiffness_and_damping_operators",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -16892,7 +16985,7 @@
                 },
                 {
                   "boundary": "Connector targets and foundation semantics fail closed.",
-                  "line": 2952,
+                  "line": 2825,
                   "name": "assembly::tests::explicit_connector_targets_and_foundation_semantics_fail_closed",
                   "package": "runmat-analysis-fea",
                   "result": "passed",
@@ -19914,6 +20007,257 @@
       "pass": 0,
       "tagged": 0,
       "title": "Distinct second-order direct and modal dynamic procedures"
+    },
+    {
+      "fail": 0,
+      "id": "FEA-IMPACT-DYNAMICS-001",
+      "obligations": [
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "structural_impact",
+              "mesh": "tet4",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "The same bar with linear elements.",
+                  "line": 434,
+                  "name": "linear_elements_do_not_lock_in_the_taylor_bar",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                }
+              ]
+            },
+            {
+              "execution": "numerical_kernel",
+              "formulation": "structural_impact",
+              "mesh": "tet10",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "One-dimensional elastic waves in one bar; no plastic flow.",
+                  "line": 128,
+                  "name": "elastic_bar_on_a_rigid_wall_follows_wave_theory",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                },
+                {
+                  "boundary": "Contact between two deformable bodies with matching end faces.",
+                  "line": 174,
+                  "name": "equal_elastic_bars_exchange_velocities",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                },
+                {
+                  "boundary": "Frictionless elastic contact at 1 m/s, where the contact radius is 4 % of the ball radius.",
+                  "line": 254,
+                  "name": "sphere_impact_follows_hertz",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                },
+                {
+                  "boundary": "Linear hardening with the struck face held on the wall, as in the published solutions.",
+                  "line": 423,
+                  "name": "copper_taylor_bar_matches_published_shape",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                },
+                {
+                  "boundary": "Steady sliding on the floor; stick is not covered.",
+                  "line": 456,
+                  "name": "friction_slows_a_sliding_block",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                }
+              ]
+            }
+          ],
+          "criterion": "Match wave theory for bars on a wall and against each other, Hertz's force and contact time for a sphere, Coulomb sliding, and the published shape of a copper Taylor bar.",
+          "evidence_kind": "IndependentReference",
+          "id": "references"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "structural_impact",
+              "mesh": "tet4",
+              "status": "OPEN",
+              "tests": []
+            },
+            {
+              "execution": "numerical_kernel",
+              "formulation": "structural_impact",
+              "mesh": "tet10",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "One corner drop with friction, plastic flow and gravity.",
+                  "line": 489,
+                  "name": "corner_drop_balances_energy_and_momentum",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                },
+                {
+                  "boundary": "Two elastic blocks that touch, one smaller than the other, with aligned and with shifted meshes, at rest relative to each other. Contact adds no energy and no force.",
+                  "line": 564,
+                  "name": "parts_that_rest_on_each_other_stay_at_rest",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                },
+                {
+                  "boundary": "A block thrown at another block: contact between all bodies stops it, unless the two are listed as joined. Being joined to a third body changes nothing.",
+                  "line": 591,
+                  "name": "only_directly_joined_parts_pass_through_each_other",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                }
+              ]
+            }
+          ],
+          "criterion": "The floor's impulse and the weight equal the change of momentum, and separately computed kinetic, elastic, plastic, viscous, contact and friction energies balance the energy put in. A run whose residual exceeds 5 percent fails.",
+          "evidence_kind": "PhysicalBalance",
+          "id": "balance"
+        },
+        {
+          "cells": [
+            {
+              "execution": "numerical_kernel",
+              "formulation": "structural_impact",
+              "mesh": "mesh_independent",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "One material point; see the test name for the property.",
+                  "line": 77,
+                  "name": "physics::structural::impact::tests::rate_and_temperature_laws_follow_their_definitions",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/src/physics/structural/impact/tests/mod.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "One material point; see the test name for the property.",
+                  "line": 98,
+                  "name": "physics::structural::impact::tests::steady_stretching_carries_the_flow_stress_of_its_rate",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/src/physics/structural/impact/tests/mod.rs",
+                  "target": "Library"
+                },
+                {
+                  "boundary": "One material point; see the test name for the property.",
+                  "line": 127,
+                  "name": "physics::structural::impact::tests::turning_the_part_while_it_deforms_only_turns_the_stress",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/src/physics/structural/impact/tests/mod.rs",
+                  "target": "Library"
+                }
+              ]
+            }
+          ],
+          "criterion": "Rate and temperature hardening laws follow their definitions, plastic flow carries the flow stress of its rate, and a rigid rotation only turns the stress.",
+          "evidence_kind": "IndependentReference",
+          "id": "material_laws"
+        },
+        {
+          "cells": [
+            {
+              "execution": "parallel_cpu",
+              "formulation": "structural_impact",
+              "mesh": "tet10",
+              "status": "PASS",
+              "tests": [
+                {
+                  "boundary": "One and seven threads give identical numbers.",
+                  "line": 535,
+                  "name": "thread_count_does_not_change_results",
+                  "package": "runmat-analysis-fea",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-analysis/fea/tests/impact_verification.rs",
+                  "target": "Integration(\"impact_verification\")"
+                }
+              ]
+            }
+          ],
+          "criterion": "Results do not depend on the number of threads.",
+          "evidence_kind": "ExecutionEquivalence",
+          "id": "thread_invariance"
+        },
+        {
+          "cells": [
+            {
+              "execution": "public_study",
+              "formulation": "structural_impact",
+              "mesh": "tet10",
+              "status": "PARTIAL",
+              "tests": [
+                {
+                  "boundary": "A two-part drop from authored parts to published histories.",
+                  "line": 138,
+                  "name": "structural_impact::dropped_assembly_publishes_part_loads_and_a_closed_energy_balance",
+                  "package": "runmat",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-cli/tests/typed_fea_geometry_cli/structural_impact.rs",
+                  "target": "Integration(\"typed_fea_geometry_cli\")"
+                },
+                {
+                  "boundary": "A traction in an impact study is a check error.",
+                  "line": 205,
+                  "name": "structural_impact::an_impact_reports_loads_it_would_not_apply",
+                  "package": "runmat",
+                  "result": "passed",
+                  "run_date": "2026-12-23",
+                  "source": "crates/runmat-cli/tests/typed_fea_geometry_cli/structural_impact.rs",
+                  "target": "Integration(\"typed_fea_geometry_cli\")"
+                }
+              ]
+            }
+          ],
+          "criterion": "A dropped assembly authored in .fea checks, runs and publishes fields, part accelerations and forces, floor force and energy histories; a load the solver would not apply is a check error.",
+          "evidence_kind": "PublicRun",
+          "id": "public_study"
+        }
+      ],
+      "open": 1,
+      "partial": 5,
+      "pass": 1,
+      "tagged": 0,
+      "title": "Drop and impact by explicit dynamics with contact"
     },
     {
       "fail": 0,
@@ -29910,13 +30254,13 @@
               "tests": [
                 {
                   "boundary": "The CHT plate-channel example runs two-way from `runmat run` to a completed, numerically acceptable run; interface closure is the runtime gate, not asserted here.",
-                  "line": 1459,
+                  "line": 1381,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -29976,13 +30320,13 @@
               "tests": [
                 {
                   "boundary": "The compliant-tube example runs steady two-way FSI from `runmat run` to a completed, numerically acceptable run.",
-                  "line": 1479,
+                  "line": 1401,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -31647,7 +31991,7 @@
               "tests": [
                 {
                   "boundary": "transmission_loss on the public two-fluid interface example (m = 4) lies within 0.1 dB of 1.938 dB at 500, 1000 and 2000 Hz; no muffler or one-third-octave sweep.",
-                  "line": 1434,
+                  "line": 1356,
                   "name": "two_fluid_interface_example_publishes_the_plane_wave_transmission_loss",
                   "package": "runmat",
                   "result": "passed",
@@ -32119,7 +32463,7 @@
               "tests": [
                 {
                   "boundary": "The thermal-prestress example runs thermal steady, then thermomechanical preload, then prestressed modal from `runmat run`; no reference values.",
-                  "line": 1731,
+                  "line": 1676,
                   "name": "thermal_prestress_example_runs_its_three_step_chain",
                   "package": "runmat",
                   "result": "passed",
@@ -32710,13 +33054,13 @@
               "tests": [
                 {
                   "boundary": "The induction-gear example runs three authored frequencies with a current-driven coil terminal from `runmat run`, one case per frequency, to a completed, numerically acceptable run; no skin-depth reference is asserted here.",
-                  "line": 1746,
+                  "line": 1691,
                   "name": "induction_gear_example_runs_its_three_frequency_harmonic_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -33156,7 +33500,7 @@
               "tests": [
                 {
                   "boundary": "The page's trace-impedance example runs both studies through `runmat run`: the single-ended microstrip publishes Z0 within [49.7, 50.7] Ω and the edge-coupled pair Zdiff within [98.7, 100.7] Ω on the default graded mesh, inline stackup; the layout-file stackup is covered at check time only.",
-                  "line": 259,
+                  "line": 225,
                   "name": "trace_impedance_example_publishes_the_microstrip_and_pair_impedances",
                   "package": "runmat",
                   "result": "passed",
@@ -34252,13 +34596,13 @@
               "tests": [
                 {
                   "boundary": "One public two-way CHT example on a linear mesh converges.",
-                  "line": 1459,
+                  "line": 1381,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -35010,7 +35354,7 @@
               "tests": [
                 {
                   "boundary": "pressure_drop on the public plane Poiseuille example (L/h = 30, Re = 1) lies within 5% of the fully developed 12 mu U L / h^2 = 36 Pa; the uniform inlet's entrance loss (about 0.9 h of equivalent length, +3%) is inside the band.",
-                  "line": 1418,
+                  "line": 1340,
                   "name": "plane_poiseuille_example_publishes_the_analytic_pressure_drop",
                   "package": "runmat",
                   "result": "passed",
@@ -35393,13 +35737,13 @@
               "tests": [
                 {
                   "boundary": "Steady compliant tube only; no transient ALE run.",
-                  "line": 1479,
+                  "line": 1401,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -36884,7 +37228,7 @@
               "tests": [
                 {
                   "boundary": "The structural static STEP documentation example runs from the CLI and publishes fields; the other examples are separate cases.",
-                  "line": 435,
+                  "line": 401,
                   "name": "structural_static_step_documentation_example_runs_and_publishes_fields",
                   "package": "runmat",
                   "result": "passed",
@@ -36894,7 +37238,7 @@
                 },
                 {
                   "boundary": "The response-spectrum documentation example runs its two-step study.",
-                  "line": 603,
+                  "line": 571,
                   "name": "response_spectrum_documentation_example_runs_its_two_step_study",
                   "package": "runmat",
                   "result": "passed",
@@ -36904,7 +37248,7 @@
                 },
                 {
                   "boundary": "The random-response documentation example runs and exposes paged statistical fields.",
-                  "line": 712,
+                  "line": 680,
                   "name": "random_response_documentation_example_exposes_paged_statistical_fields",
                   "package": "runmat",
                   "result": "passed",
@@ -36914,7 +37258,7 @@
                 },
                 {
                   "boundary": "The acoustic cavity harmonic example runs its frequency sweep to a completed, numerically acceptable run.",
-                  "line": 820,
+                  "line": 788,
                   "name": "acoustic_cavity_example_runs_its_certified_frequency_sweep",
                   "package": "runmat",
                   "result": "passed",
@@ -37282,7 +37626,7 @@
               "tests": [
                 {
                   "boundary": "Local public chained run only; remote execution is a separate case.",
-                  "line": 1731,
+                  "line": 1676,
                   "name": "thermal_prestress_example_runs_its_three_step_chain",
                   "package": "runmat",
                   "result": "passed",
@@ -37321,13 +37665,13 @@
               "tests": [
                 {
                   "boundary": "Local public CHT run only; remote execution is a separate case.",
-                  "line": 1459,
+                  "line": 1381,
                   "name": "cht_plate_channel_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -37348,13 +37692,13 @@
               "tests": [
                 {
                   "boundary": "Local public FSI run only; remote execution is a separate case.",
-                  "line": 1479,
+                  "line": 1401,
                   "name": "fsi_compliant_tube_example_runs_as_a_coupled_study",
                   "package": "runmat",
                   "result": {
                     "failed": "test failed"
                   },
-                  "run_date": "2026-12-20",
+                  "run_date": "2026-12-23",
                   "source": "crates/runmat-cli/tests/check_cli.rs",
                   "target": "Integration(\"check_cli\")"
                 }
@@ -37519,7 +37863,7 @@
               "tests": [
                 {
                   "boundary": "Checking a study with a force given as a traction prints error[fea.semantic.model], the file:line:col arrow, the source line, a caret underline labeled with the expected unit (Pa) and the checked summary, with no cascade error; leading-indent trimming and the JSON form are not asserted here.",
-                  "line": 1171,
+                  "line": 1093,
                   "name": "fea_check_prints_located_diagnostics_like_m_files",
                   "package": "runmat",
                   "result": "passed",
@@ -37551,7 +37895,7 @@
               "tests": [
                 {
                   "boundary": "The same file with the unit corrected and no load_case checks cleanly, so the load joins the default case; multiple loads with an explicit case set are not compared.",
-                  "line": 1171,
+                  "line": 1093,
                   "name": "fea_check_prints_located_diagnostics_like_m_files",
                   "package": "runmat",
                   "result": "passed",
@@ -41801,15 +42145,15 @@
       "title": "Thermal studies the pages run"
     }
   ],
-  "run_date": "2026-12-20",
+  "run_date": "2026-12-23",
   "schema_version": 1,
   "tests_run": true,
   "totals": {
-    "cells": 3719,
+    "cells": 3726,
     "fail": 9,
-    "open": 3318,
-    "partial": 392,
-    "pass": 0,
+    "open": 3319,
+    "partial": 397,
+    "pass": 1,
     "tagged": 0
   }
 }

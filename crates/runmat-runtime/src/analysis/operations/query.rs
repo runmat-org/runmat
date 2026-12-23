@@ -725,6 +725,14 @@ fn analysis_results_op_with_field_inventory(
                     &transient.relative_energy_balance_error_snapshots,
                     &query.transient_snapshot_indices,
                 );
+                let equivalent_plastic_strain_snapshots = filter_analysis_fields_by_indices(
+                    &transient.equivalent_plastic_strain_snapshots,
+                    &query.transient_snapshot_indices,
+                );
+                let contact_pressure_snapshots = filter_analysis_fields_by_indices(
+                    &transient.contact_pressure_snapshots,
+                    &query.transient_snapshot_indices,
+                );
                 let dynamic_balance_snapshots = query
                     .transient_snapshot_indices
                     .iter()
@@ -984,6 +992,10 @@ fn analysis_results_op_with_field_inventory(
                     dynamic_balance_snapshots,
                     residual_norms,
                     integration_method: transient.integration_method,
+                    equivalent_plastic_strain_snapshots,
+                    contact_pressure_snapshots,
+                    // Histories are small and keep every output time.
+                    impact: transient.impact.clone(),
                 })
             }
         } else {

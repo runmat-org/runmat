@@ -90,7 +90,7 @@ export type FeaAcceleratorAdmissionPolicy = "fallback_to_cpu" | "required";
 
 export type FeaElementOrder = "tet4" | "tet10";
 
-export type FeaAnalysisProcedure = "static" | "modal_extraction" | "prestressed_modal_extraction" | "eigenvalue_buckling" | "transient_response" | "harmonic_response" | "prestressed_harmonic_response" | "modal_response_spectrum" | "random_response" | "nonlinear" | "adaptive" | "line_parameters";
+export type FeaAnalysisProcedure = "static" | "modal_extraction" | "prestressed_modal_extraction" | "eigenvalue_buckling" | "transient_response" | "harmonic_response" | "prestressed_harmonic_response" | "modal_response_spectrum" | "random_response" | "nonlinear" | "adaptive" | "line_parameters" | "impact";
 
 export type FeaStructuralTimeStepPolicy = { fixed: { interval_count: number } };
 export interface FeaModalTruncationPolicy { requested_mode_count: number; eigenspace_relative_tolerance: number; }

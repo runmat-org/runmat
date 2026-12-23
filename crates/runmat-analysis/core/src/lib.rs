@@ -173,11 +173,11 @@ pub use problem::materials::{
     ConductivityFrequencyPoint, FluidMaterialError, ImportedCadEnvironmentCondition,
     ImportedCadMaterialAssociation, ImportedCadMaterialAssociationTarget,
     ImportedCadMaterialProperty, ImportedCadMaterialPropertyKind, ImportedCadMaterialProvenance,
-    IncompressibleNewtonianMaterial, MaterialAcousticModel, MaterialCapability,
-    MaterialElasticityModel, MaterialElectricalModel, MaterialFluidModel, MaterialMechanicalModel,
-    MaterialModel, MaterialOrthotropicLaminaModel, MaterialPlasticModel, MaterialProvenance,
-    MaterialThermalModel, MechanicalDampingModel, MissingMaterialCapability, PorousMediumLaw,
-    SolverMaterialModel,
+    IncompressibleNewtonianMaterial, JohnsonCookSoftening, MaterialAcousticModel,
+    MaterialCapability, MaterialElasticityModel, MaterialElectricalModel, MaterialFluidModel,
+    MaterialMechanicalModel, MaterialModel, MaterialOrthotropicLaminaModel, MaterialPlasticModel,
+    MaterialProvenance, MaterialThermalModel, MechanicalDampingModel, MissingMaterialCapability,
+    PorousMediumLaw, SolverMaterialModel,
 };
 pub use problem::model::{
     AnalysisModel, AnalysisModelId, SolverAnalysisModel, SolverAnalysisSequence,
@@ -261,15 +261,15 @@ pub use study::output::{
     SOURCE_QUANTITIES,
 };
 pub use study::sequence::{
-    ActivationLifecycle, AnalysisSequence, ExcitationCaseSelection, FluidSettings,
+    ActivationLifecycle, AnalysisSequence, ExcitationCaseSelection, FluidSettings, ImpactDrop,
     IndependentDomain, InitialStateConflictPolicy, ModalStaticCorrection, ProcedureSettings,
     ProcedureStep, ProcedureStepId, ReferenceStatePolicy, RestartPolicy, SequenceBranch,
     SequenceBranchId, SequenceDependency, SequenceDependencyReason, StateCompleteness, StateId,
     StateInput, StateKind, StateOutput, StatePersistence, StateSource, StateTransition,
-    StateTransitionMethod, StateUse, StepObjectActivation, StepObjectRef, StructuralKinematics,
-    StructuralModalBasisSettings, StructuralModalFrequencySettings, StructuralNonlinearSettings,
-    StructuralRandomResponseSettings, TopologyTransitionPolicy, TransitionId,
-    ValidatedAnalysisSequence,
+    StateTransitionMethod, StateUse, StepObjectActivation, StepObjectRef, StructuralImpactSettings,
+    StructuralKinematics, StructuralModalBasisSettings, StructuralModalFrequencySettings,
+    StructuralNonlinearSettings, StructuralRandomResponseSettings, TopologyTransitionPolicy,
+    TransitionId, ValidatedAnalysisSequence, STANDARD_GRAVITY_M_PER_S2,
 };
 pub use study::{
     analysis_identity_status, family_label, is_exposed_analysis_identity, procedure_label,

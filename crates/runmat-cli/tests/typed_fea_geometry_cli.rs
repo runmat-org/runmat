@@ -28,6 +28,8 @@ mod electrical;
 mod harmonic;
 #[path = "typed_fea_geometry_cli/thermal_domain.rs"]
 mod thermal_domain;
+#[path = "typed_fea_geometry_cli/structural_impact.rs"]
+mod structural_impact;
 #[path = "typed_fea_geometry_cli/structural_load_balance.rs"]
 mod structural_load_balance;
 

@@ -28,6 +28,7 @@ impl AnalysisSolverOptions {
                 | Self::StructuralBuckling(_)
                 | Self::StructuralTransient(_)
                 | Self::StructuralNonlinear(_)
+                | Self::StructuralImpact(_)
         )
     }
     pub(in crate::analysis) fn clear_solver_mesh_artifact_path(&mut self) {
@@ -48,7 +49,7 @@ impl AnalysisSolverOptions {
             Self::StructuralTransient(options) => options.solver_mesh_artifact_path = None,
             Self::IncompressibleFlow(_) => {}
             Self::StructuralNonlinear(options) => options.solver_mesh_artifact_path = None,
-            Self::LineParameters(_) => {}
+            Self::LineParameters(_) | Self::StructuralImpact(_) => {}
         }
     }
 
@@ -150,6 +151,9 @@ impl AnalysisSolverOptions {
             ),
             (Electromagnetic, AnalysisProcedure::LineParameters, SolutionSpace::Direct) => Ok(
                 Self::LineParameters(AnalysisLineParametersRunOptions::default()),
+            ),
+            (Structural, AnalysisProcedure::Impact, SolutionSpace::Direct) => Ok(
+                Self::StructuralImpact(AnalysisImpactRunOptions::default()),
             ),
             (family, procedure, solution_space) => Err(format!(
                 "procedure step `{}` selects unsupported execution combination {family:?}/{procedure:?}/{solution_space:?}",
