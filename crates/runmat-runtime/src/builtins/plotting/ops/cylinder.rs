@@ -182,6 +182,7 @@ impl RadiusProfile {
 async fn parse_arguments(
     mut args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<(RadiusProfile, usize, crate::call::BuiltinArguments)> {
+    let count = args.len();
     let mut radius = RadiusProfile::Constant(1.0);
     if args
         .first()
@@ -196,7 +197,10 @@ async fn parse_arguments(
     {
         n = parse_resolution(&args.pop_front().expect("resolution argument")).await?;
     }
-    if !args.is_empty() && !args.len().is_multiple_of(2) {
+    if runmat_builtins::CYLINDER_DESCRIPTOR
+        .option_names(count - args.len(), count)
+        .is_none()
+    {
         return Err(error(1, "plot property names and values must be paired"));
     }
     grid_size(radius.len(), n)?;

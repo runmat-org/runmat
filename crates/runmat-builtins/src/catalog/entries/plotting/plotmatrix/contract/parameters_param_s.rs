@@ -40,12 +40,6 @@ pub(super) const PARAM_H_AX: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Vector of diagonal histogram axes handles for the one-input form.",
 };
 
-pub(super) const OUTPUT_S: [BuiltinParamDescriptor; 1] = [PARAM_S];
-
-pub(super) const OUTPUT_S_AX: [BuiltinParamDescriptor; 2] = [PARAM_S, PARAM_AX];
-
-pub(super) const OUTPUT_S_AX_BIGAX: [BuiltinParamDescriptor; 3] = [PARAM_S, PARAM_AX, PARAM_BIG_AX];
-
 pub(super) const OUTPUT_MULTI: [BuiltinParamDescriptor; 5] =
     [PARAM_S, PARAM_AX, PARAM_BIG_AX, PARAM_H, PARAM_H_AX];
 
@@ -73,10 +67,10 @@ pub(super) const PARAM_LINE_SPEC: BuiltinParamDescriptor = BuiltinParamDescripto
     description: "Optional marker/color style applied to scatter plots.",
 };
 
-pub(super) const INPUT_X: [BuiltinParamDescriptor; 1] = [PARAM_X];
-
-pub(super) const INPUT_X_LINE_SPEC: [BuiltinParamDescriptor; 2] = [PARAM_X, PARAM_LINE_SPEC];
-
-pub(super) const INPUT_X_Y: [BuiltinParamDescriptor; 2] = [PARAM_X, PARAM_Y];
-
-pub(super) const INPUT_LINE_SPEC: [BuiltinParamDescriptor; 3] = [PARAM_X, PARAM_Y, PARAM_LINE_SPEC];
+pub(super) const TARGET: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Existing target axes.",
+};

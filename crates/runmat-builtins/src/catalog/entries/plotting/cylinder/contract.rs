@@ -69,53 +69,21 @@ const OUTPUT_XY: [BuiltinParamDescriptor; 2] = [
         description: "Cylinder y coordinates.",
     },
 ];
-const INPUT_OPTIONS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Supported surface property name/value pairs for statement-form plotting.",
-}];
-const INPUT_R_N_OPTIONS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "r",
-        ty: BuiltinParamType::NumericArray,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Real radius profile.",
-    },
-    BuiltinParamDescriptor {
-        name: "n",
-        ty: BuiltinParamType::IntegerScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Positive circumference division count.",
-    },
-    BuiltinParamDescriptor {
-        name: "Name,Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Supported surface property name/value pairs.",
-    },
-];
-const INPUT_AX_OPTIONS: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "ax",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Existing target axes handle.",
-    },
-    BuiltinParamDescriptor {
-        name: "arguments",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Radius, resolution, and supported surface properties.",
-    },
-];
-const SIGNATURES: [BuiltinSignatureDescriptor; 15] = [
+    description: "Surface properties for statement-form plotting.",
+};
+const TARGET: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Existing target axes handle.",
+};
+const SIGNATURES: [BuiltinSignatureDescriptor; 18] = [
     BuiltinSignatureDescriptor {
         label: "X = cylinder",
         inputs: &[],
@@ -177,18 +145,33 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 15] = [
         outputs: &[],
     },
     BuiltinSignatureDescriptor {
-        label: "cylinder(r,n,Name,Value,...)",
-        inputs: &INPUT_R_N_OPTIONS,
-        outputs: &[],
-    },
-    BuiltinSignatureDescriptor {
         label: "cylinder(Name,Value,...)",
-        inputs: &INPUT_OPTIONS,
+        inputs: &[OPTIONS],
         outputs: &[],
     },
     BuiltinSignatureDescriptor {
-        label: "cylinder(ax,...)",
-        inputs: &INPUT_AX_OPTIONS,
+        label: "cylinder(r,Name,Value,...)",
+        inputs: &[INPUT_R[0], OPTIONS],
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "cylinder(r,n,Name,Value,...)",
+        inputs: &[INPUT_R[0], INPUT_R_N[1], OPTIONS],
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "cylinder(ax,Name,Value,...)",
+        inputs: &[TARGET, OPTIONS],
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "cylinder(ax,r,Name,Value,...)",
+        inputs: &[TARGET, INPUT_R[0], OPTIONS],
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "cylinder(ax,r,n,Name,Value,...)",
+        inputs: &[TARGET, INPUT_R[0], INPUT_R_N[1], OPTIONS],
         outputs: &[],
     },
 ];

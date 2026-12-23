@@ -13,6 +13,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         .requested
         .known_count()
         .is_some_and(|count| count > 0);
+    let inputs = request.arguments.len();
+    if coordinate_form && entry.descriptor.output_limit(Some(inputs)) == Some(0) {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-CYLINDER-ARITY",
+            "Coordinate outputs accept only radius and resolution.",
+            inputs - 1,
+        ));
+    }
     if (!coordinate_form && !request.arguments.is_empty()) || request.arguments.len() > 2 {
         // A leading numeric axes handle and trailing surface properties are
         // classified by the runtime graphics owner, not by tensor shape.

@@ -1156,6 +1156,7 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         ("__trainingProgressMonitor_set_Progress", 2, 2, 1),
         ("__trainingProgressMonitor_set_Status", 2, 2, 1),
         ("__trainingProgressMonitor_set_XLabel", 2, 2, 1),
+        ("plotmatrix", 1, 4, 5),
         ("removeStyle", 1, 2, 0),
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();

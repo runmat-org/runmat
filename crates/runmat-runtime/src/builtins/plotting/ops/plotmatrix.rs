@@ -47,7 +47,11 @@ pub async fn plotmatrix_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    if matches!(crate::output_count::current_output_count(),Some(n) if n>5) {
+    if runmat_builtins::PLOTMATRIX_DESCRIPTOR
+        .output_limit(Some(args.len()))
+        .zip(crate::output_count::current_output_count())
+        .is_some_and(|(limit, n)| n > limit)
+    {
         return Err(crate::runtime_error::semantic_error(
             "RunMat:plotting:TooManyOutputs",
             "plotmatrix: expected at most five outputs",
@@ -89,7 +93,7 @@ struct ParsedPlotMatrix {
 }
 
 async fn parse_args(args: crate::call::BuiltinArguments) -> BuiltinResult<ParsedPlotMatrix> {
-    if args.is_empty() || args.len() > 4 {
+    if !runmat_builtins::PLOTMATRIX_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(invalid(
             "expected plotmatrix(X), plotmatrix(X,lineSpec), plotmatrix(X,Y), plotmatrix(X,Y,lineSpec), or plotmatrix(ax,...)",
         ));

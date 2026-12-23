@@ -15,7 +15,10 @@ fn output(shape: ShapeFact) -> ValueFact {
 }
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !(1..=4).contains(&request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-PLOTMATRIX-ARITY",
             "plotmatrix accepts matrix operands and optional axes/style controls",
