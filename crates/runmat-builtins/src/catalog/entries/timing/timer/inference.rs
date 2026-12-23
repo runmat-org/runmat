@@ -24,16 +24,21 @@ fn timer_fact() -> ValueFact {
     fact
 }
 
-fn validate_pairs(request: &CallRequest, filter: bool) -> Vec<InferenceDiagnostic> {
+fn validate_pairs(
+    entry: &BuiltinCatalogEntry,
+    request: &CallRequest,
+    filter: bool,
+) -> Vec<InferenceDiagnostic> {
     let mut diagnostics = Vec::new();
-    if !request.arguments.len().is_multiple_of(2) {
+    let Some(names) = entry.descriptor.option_names(0, request.arguments.len()) else {
         diagnostics.push(argument_error(
             "RM-CATALOG-TIMER-PAIRS",
             "timer properties require name/value pairs",
             request.arguments.len().saturating_sub(1),
         ));
-    }
-    for index in (0..request.arguments.len()).step_by(2) {
+        return diagnostics;
+    };
+    for index in names {
         let name = &request.arguments[index];
         if !matches!(
             name.kind,
@@ -89,7 +94,12 @@ pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             }
         }
     }
-    finish_fixed(entry, request, output, validate_pairs(request, false))
+    finish_fixed(
+        entry,
+        request,
+        output,
+        validate_pairs(entry, request, false),
+    )
 }
 
 pub(super) fn find(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -98,7 +108,7 @@ pub(super) fn find(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallIn
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        validate_pairs(request, true),
+        validate_pairs(entry, request, true),
     )
 }
 

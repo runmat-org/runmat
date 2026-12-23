@@ -74,13 +74,8 @@ pub(super) fn download_inference(
 ) -> runmat_types::CallInference {
     use crate::catalog::inference::{argument_error, finish_fixed_outputs};
     use runmat_types::{ShapeFact, StorageFact, ValueFact, ValueKindFact};
-    let min = if entry.identity.name == "urlread" {
-        1
-    } else {
-        2
-    };
     let mut errors = vec![];
-    if req.arguments.len() < min || (req.arguments.len() - min) % 2 != 0 {
+    if !entry.descriptor.accepts_input_count(req.arguments.len()) {
         errors.push(argument_error(
             "RM-CATALOG-URL-ARITY",
             "missing input or unpaired download option",
@@ -109,6 +104,7 @@ pub(super) const URL_ARG: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 pub(super) const OPTIONS_ARG: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "options",
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     description: "Form data and request options.",
     ..URL_ARG

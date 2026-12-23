@@ -19,11 +19,18 @@ pub(super) async fn run(
     let count = crate::output_count::current_output_count().unwrap_or(1);
     let start = if name == "urlread" { 1 } else { 2 };
     let bad = |s: &str| compat_error(name, format!("{name}: {s}"));
-    if count > 2 || args.len() < start || (args.len() - start) % 2 != 0 {
+    let descriptor = runmat_builtins::builtin_catalog_entry_by_name(name)
+        .ok_or_else(|| bad("missing download contract"))?
+        .descriptor;
+    let Some(names) = descriptor.option_names(start, args.len()).filter(|_| {
+        descriptor
+            .output_limit(Some(args.len()))
+            .is_some_and(|limit| count <= limit)
+    }) else {
         return Err(bad(
             "expected URL, required file argument for urlwrite and optional name-value pairs",
         ));
-    }
+    };
     let mut url = runmat_builtins::parse_http_url(&scalar_text(&args[0], name, "URL")?)
         .map_err(|_| bad("expected an HTTP or HTTPS URL"))?;
     let file = if start == 2 {
@@ -55,7 +62,7 @@ pub(super) async fn run(
     let mut password = None;
     let mut basic = false;
     let mut form = false;
-    for i in (start..args.len()).step_by(2) {
+    for i in names {
         let key = scalar_text(&args[i], name, "option")?.to_ascii_lowercase();
         let v = &args[i + 1];
         let text = || scalar_text(v, name, &key);

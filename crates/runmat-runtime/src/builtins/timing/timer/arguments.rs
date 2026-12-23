@@ -99,19 +99,22 @@ pub(super) async fn prepare_timer_property_pairs(
     args: crate::call::FunctionArgumentView<'_>,
     finding: bool,
 ) -> BuiltinResult<Vec<PreparedTimerPair>> {
-    if !args.len().is_multiple_of(2) {
-        let name = if finding { "timerfind" } else { "timer" };
-        return Err(timer_error(
-            &TIMER_ERROR_INVALID_INPUT,
-            format!("{name}: property filters must appear in name-value pairs"),
-        ));
-    }
+    let name = if finding { "timerfind" } else { "timer" };
+    let names = runmat_builtins::builtin_catalog_entry_by_name(name)
+        .and_then(|entry| entry.descriptor.option_names(0, args.len()))
+        .ok_or_else(|| {
+            timer_error(
+                &TIMER_ERROR_INVALID_INPUT,
+                format!("{name}: property filters must appear in name-value pairs"),
+            )
+        })?;
     // Admit every property and every resident value before initiating the
     // first provider operation. A late typo or read-only assignment must not
     // download an earlier numeric argument.
-    let mut admitted = Vec::with_capacity(args.len() / 2);
-    for pair in args.chunks_exact(2) {
-        let property = canonical_property_name(&value_to_string(&pair[0])?)?;
+    let mut admitted = Vec::with_capacity(names.len());
+    for index in names {
+        let input = args.get(index + 1).expect("paired timer property value");
+        let property = canonical_property_name(&value_to_string(&args[index])?)?;
         if !finding && property.is_readonly() {
             return Err(timer_error(
                 &TIMER_ERROR_INVALID_PROPERTY,
@@ -119,8 +122,8 @@ pub(super) async fn prepare_timer_property_pairs(
             ));
         }
         if property.is_numeric() {
-            let has_gpu = crate::dispatcher::value_contains_gpu(&pair[1]);
-            if crate::builtins::common::validation::value_contains_explicit_gpu(&pair[1]) {
+            let has_gpu = crate::dispatcher::value_contains_gpu(input);
+            if crate::builtins::common::validation::value_contains_explicit_gpu(input) {
                 let extension = if finding {
                     &TIMERFIND_EXPLICIT_GPU_NUMERIC_FILTER_EXTENSION
                 } else {
@@ -133,12 +136,12 @@ pub(super) async fn prepare_timer_property_pairs(
                 )?;
             }
             if !has_gpu && !finding {
-                normalize_property_value(property, pair[1].clone())?;
+                normalize_property_value(property, input.clone())?;
             }
         } else if !finding {
-            normalize_property_value(property, pair[1].clone())?;
+            normalize_property_value(property, input.clone())?;
         }
-        admitted.push((property, pair.get(1).expect("paired timer property value")));
+        admitted.push((property, input));
     }
     let mut prepared = Vec::with_capacity(admitted.len());
     checkpoint_timer(runtime).await?;
