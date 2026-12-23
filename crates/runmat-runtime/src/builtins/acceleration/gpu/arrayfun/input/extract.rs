@@ -13,6 +13,16 @@ impl ArrayData {
     ) -> BuiltinResult<Value> {
         match self {
             Self::Tensor(value) => numeric(value, index),
+            Self::Cells(value) => {
+                // Parenthesis indexing preserves the cell around its contents.
+                let item = value
+                    .get_column_major(index)
+                    .cloned()
+                    .ok_or_else(|| arrayfun_flow("arrayfun: index out of bounds"))?;
+                runmat_value::CellArray::from_column_major(vec![item], vec![1, 1])
+                    .map(Value::Cell)
+                    .map_err(|e| arrayfun_flow(format!("arrayfun: {e}")))
+            }
             Self::Logical(value) => Ok(Value::Bool(
                 *value
                     .data

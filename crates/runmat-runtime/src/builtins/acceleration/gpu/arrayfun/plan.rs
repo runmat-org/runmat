@@ -1,7 +1,6 @@
 use crate::builtins::common::broadcast;
 use crate::{gather_if_needed_async, BuiltinResult};
 use runmat_builtins::ARRAYFUN_HOST_SCALAR_EXPANSION_EXTENSION;
-use runmat_value::Value;
 
 use super::error::arrayfun_flow;
 use super::input::{ArrayData, ArrayInput};
@@ -20,7 +19,6 @@ impl InputPlan {
     ) -> BuiltinResult<Self> {
         let mut prepared = Vec::with_capacity(inputs.len());
         for value in inputs {
-            validate_input(value)?;
             let gather = gather_if_needed_async(value);
             let host = match context {
                 Some(context) => context.scope(gather).await?,
@@ -44,15 +42,6 @@ impl InputPlan {
             inputs: prepared,
             output_shape,
         })
-    }
-}
-
-fn validate_input(value: &Value) -> BuiltinResult<()> {
-    match value {
-        Value::Cell(_) => Err(arrayfun_flow(
-            "arrayfun: cell inputs are not supported (use cellfun instead)",
-        )),
-        _ => Ok(()),
     }
 }
 

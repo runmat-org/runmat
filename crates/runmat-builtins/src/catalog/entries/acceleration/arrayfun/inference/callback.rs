@@ -1,10 +1,10 @@
 use runmat_types::{
     CallRequest, CallableFact, CapabilitySet, DynamicReason, EffectSet, InferenceDiagnostic,
-    LiteralContext, OutputSelection, RequestedOutputCount, ValueFact, ValueKindFact,
+    LiteralContext, ValueFact, ValueKindFact,
 };
 
 pub(super) struct Result {
-    pub output: Option<ValueFact>,
+    pub outputs: Vec<ValueFact>,
     pub effects: EffectSet,
     pub capabilities: CapabilitySet,
     pub diagnostics: Vec<InferenceDiagnostic>,
@@ -13,7 +13,7 @@ pub(super) struct Result {
 pub(super) fn infer(request: &CallRequest, array_indices: &[usize]) -> Result {
     let Some(callable) = request.arguments.first().and_then(callable) else {
         return Result {
-            output: None,
+            outputs: Vec::new(),
             effects: EffectSet::default(),
             capabilities: CapabilitySet::default(),
             diagnostics: Vec::new(),
@@ -27,14 +27,14 @@ pub(super) fn infer(request: &CallRequest, array_indices: &[usize]) -> Result {
     let callback_request = CallRequest {
         arguments,
         literals: LiteralContext::default(),
-        outputs: OutputSelection::new(RequestedOutputCount::One),
+        outputs: request.outputs.clone(),
     };
     let mut inferred = crate::infer_callable_call(callable, &callback_request);
     for diagnostic in &mut inferred.diagnostics {
         diagnostic.argument = diagnostic.argument.map(|argument| argument + 1);
     }
     Result {
-        output: inferred.outputs.into_iter().next(),
+        outputs: inferred.outputs,
         effects: inferred.effects,
         capabilities: inferred.capabilities,
         diagnostics: inferred.diagnostics,

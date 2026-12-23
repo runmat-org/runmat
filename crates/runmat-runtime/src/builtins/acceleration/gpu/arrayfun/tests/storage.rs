@@ -14,6 +14,27 @@ fn typed_integer_input_elements_are_extracted_from_exact_storage() {
         input.value_at(0, &[1, 1]).expect("value"),
         Value::Int(runmat_value::IntValue::U64(9_007_199_254_740_993))
     );
+    let cells = runmat_value::CellArray::from_column_major(
+        vec![
+            Value::Num(1.),
+            input.value_at(0, &[1, 1]).unwrap(),
+            Value::Num(3.),
+            Value::Num(4.),
+        ],
+        vec![2, 2],
+    )
+    .unwrap();
+    let data = ArrayData::from_value(Value::Cell(cells)).unwrap();
+    let Value::Cell(item) = data.value_at(1).unwrap() else {
+        panic!("expected a scalar cell")
+    };
+    assert_eq!(item.shape(), &[1, 1]);
+    assert_eq!(
+        item.get_column_major(0),
+        Some(&Value::Int(runmat_value::IntValue::U64(
+            9_007_199_254_740_993
+        )))
+    );
 }
 
 #[test]

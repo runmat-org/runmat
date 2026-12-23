@@ -127,6 +127,24 @@ fn callback_capabilities_are_propagated() {
         unreachable!();
     };
     fact.capabilities = capability;
+    fact.outputs
+        .push(ValueFact::scalar(ValueKindFact::Character));
+    let mapped = infer_catalog_call(
+        builtin_catalog_entry_by_name("arrayfun").unwrap(),
+        &CallRequest {
+            arguments: vec![
+                callback.clone(),
+                numeric(NumericClass::Double, vec![Some(1), Some(3)]),
+            ],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(2)),
+        },
+    );
+    assert!(mapped.diagnostics.is_empty(), "{:?}", mapped.diagnostics);
+    assert_eq!(mapped.outputs.len(), 2);
+    assert_eq!(mapped.outputs[0].kind, ValueKindFact::Logical);
+    assert_eq!(mapped.outputs[1].kind, ValueKindFact::Character);
+    assert_eq!(mapped.outputs[1].shape.element_count(), Some(3));
     let result = infer(
         vec![
             callback,
