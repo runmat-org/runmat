@@ -478,9 +478,14 @@ pub(crate) async fn task_error(runtime: &RuntimeContext, task: &Value) -> Builti
         .await
         .map_err(|failure| failure.into_runtime_error())?
         .state;
+    // Native and remote jobs that delivered a language exception have
+    // finished normally at the transport layer. The durable response
+    // distinguishes their exception from a successful task result.
     if matches!(
         state,
-        ExecutionHandleState::Failed | ExecutionHandleState::Cancelled
+        ExecutionHandleState::Finished
+            | ExecutionHandleState::Failed
+            | ExecutionHandleState::Cancelled
     ) {
         if let Err(failure) = super::completed(runtime, selected.clone()).await {
             return Ok(Value::MException(
