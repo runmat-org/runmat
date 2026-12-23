@@ -183,13 +183,26 @@ pub(crate) fn tile_axes_object(
     alias: u64,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<runmat_value::Value> {
-    let stale = || {
+    let receiver = axes_receiver_for_alias(alias).ok_or_else(|| {
         crate::runtime_error::semantic_error(
             "graphics:ReceiverRetired",
             "Tile axes are no longer available in this session",
         )
+    })?;
+    retain_axes_object(receiver, runtime, "nexttile")
+}
+
+pub(super) fn retain_axes_object(
+    receiver: GraphicsReceiverRef,
+    runtime: Option<&crate::context::RuntimeContext>,
+    builtin: &'static str,
+) -> BuiltinResult<runmat_value::Value> {
+    let stale = || {
+        crate::runtime_error::semantic_error(
+            "graphics:ReceiverRetired",
+            "Axes are no longer available in this session",
+        )
     };
-    let receiver = axes_receiver_for_alias(alias).ok_or_else(stale)?;
     let GraphicsReceiverKind::Axes { figure, index } = receiver.kind() else {
         return Err(stale());
     };
@@ -209,11 +222,11 @@ pub(crate) fn tile_axes_object(
     }
     let value = graphics_receiver::graphics_receiver_object_in_context(receiver.clone(), runtime)
         .map_err(|e| {
-            crate::builtins::plotting::plotting_error_with_source("nexttile", e.to_string(), e)
+            crate::builtins::plotting::plotting_error_with_source(builtin, e.to_string(), e)
         })?
         .ok_or_else(stale)?;
     let root = crate::execution::RootedValue::in_optional_context(value, runtime)?;
-    let token = callbacks::retain_value_in_context(runtime, root.value().clone(), "nexttile")?;
+    let token = callbacks::retain_value_in_context(runtime, root.value().clone(), builtin)?;
     let mut reg = registry();
     let entry = reg
         .figures

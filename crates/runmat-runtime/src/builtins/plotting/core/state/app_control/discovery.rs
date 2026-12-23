@@ -138,7 +138,13 @@ fn direct_figure_children<'a>(
                     "ui axes belong to another or retired Runtime",
                 ));
             }
-            (AxesPresentation::Plot, None, _) if state.has_menu_discovery() => {
+            (AxesPresentation::Plot, None, None)
+                if state.has_menu_discovery()
+                    || state
+                        .figure_value
+                        .as_ref()
+                        .is_some_and(|v| v.is_visible_to(Some(runtime))) =>
+            {
                 let receiver = state
                     .axes_receivers
                     .get(&index)
@@ -206,12 +212,18 @@ fn direct_axes_children(
         .axes_metadata(index)
         .filter(|metadata| {
             metadata.presentation == AxesPresentation::Ui
-                || state.has_menu_discovery()
-                || state
-                    .axes_receivers
-                    .get(&index)
-                    .and_then(|e| e.value.as_ref())
-                    .is_some_and(|v| v.is_visible_to(runtime))
+                || state.axes_receivers.get(&index).is_some_and(|entry| {
+                    match entry.value.as_ref() {
+                        Some(value) => value.is_visible_to(runtime),
+                        None => {
+                            state.has_menu_discovery()
+                                || state
+                                    .figure_value
+                                    .as_ref()
+                                    .is_some_and(|v| v.is_visible_to(runtime))
+                        }
+                    }
+                })
         })
         .ok_or_else(|| failure(name, "axes retired during discovery"))?;
     // Rulers and title/label text are dedicated axes properties, not chart
@@ -398,11 +410,20 @@ fn prepare_figure_discovery(
         .validate(guard)
         .map_err(|err| map_figure_error(name, err))?;
     if !state.has_menu_discovery() {
-        return require_app_figure(state, runtime, name);
+        require_app_figure(state, runtime, name)?;
+        if !state
+            .figure_value
+            .as_ref()
+            .is_some_and(|v| v.is_visible_to(Some(runtime)))
+        {
+            return Ok(());
+        }
     }
     #[cfg(any(test, feature = "app-ui"))]
-    {
+    if state.has_menu_discovery() {
         super::super::app_menu::owned_figure(guard, runtime, selection, name)?;
+    }
+    {
         // Issue through the same ordinary Axes owner that already binds
         // callbacks, never from an alias after the registry has been released.
         let count = axes_count(state);
@@ -423,7 +444,6 @@ fn prepare_figure_discovery(
             }
         }
     }
-    let _ = work;
     Ok(())
 }
 
@@ -1054,15 +1074,7 @@ fn resolve_handles(
                     .resolve_in_context(runtime)
                     .ok_or_else(|| failure(name, "app handle retired during discovery"))?,
                 DiscoveryHandle::Exact(receiver) => {
-                    super::super::graphics_receiver::graphics_receiver_object(receiver)
-                        .map_err(|source| {
-                            crate::builtins::plotting::plotting_error_with_source(
-                                name,
-                                source.to_string(),
-                                source,
-                            )
-                        })?
-                        .ok_or_else(|| failure(name, "graphics handle retired during discovery"))?
+                    super::super::tiles::retain_axes_object(receiver, runtime, name)?
                 }
             };
             values.push(RootedValue::in_optional_context(value, runtime)?);
