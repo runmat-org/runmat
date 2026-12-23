@@ -5,6 +5,8 @@ use std::path::Path;
 use std::rc::Rc;
 
 pub(super) struct DynamicCompileRequest<'a> {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub evaluator: &'a super::super::super::source_evaluation::SessionSourceEvaluator,
     pub name: &'a str,
     pub path: &'a Path,
     pub path_origin: &'a runmat_runtime::builtins::common::path_search::FileCandidateOrigin,
@@ -107,6 +109,8 @@ pub(super) async fn compile_dynamic_product(
     request: DynamicCompileRequest<'_>,
 ) -> Result<CompiledDynamicProduct, RuntimeError> {
     let DynamicCompileRequest {
+        #[cfg(not(target_arch = "wasm32"))]
+        evaluator,
         name,
         path,
         path_origin,
@@ -139,6 +143,8 @@ pub(super) async fn compile_dynamic_product(
     })
     .await?;
     seal_dynamic_product(
+        #[cfg(not(target_arch = "wasm32"))]
+        evaluator,
         unit,
         primary_source,
         dependencies,
@@ -523,6 +529,8 @@ fn source_identity_error(error: String) -> RuntimeError {
 
 #[allow(clippy::too_many_arguments)]
 fn seal_dynamic_product(
+    #[cfg(not(target_arch = "wasm32"))]
+    evaluator: &super::super::super::source_evaluation::SessionSourceEvaluator,
     unit: crate::ExecutableUnit,
     primary_source: runmat_types::ProgramSourceId,
     dependencies: Arc<[super::super::super::DynamicFunctionDependency]>,
@@ -625,6 +633,11 @@ fn seal_dynamic_product(
             unit.portable_envelope_for(Some(leaf_name))
         }
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let envelope = envelope.and_then(|mut envelope| {
+        evaluator.pin_dynamic_python(&mut envelope.manifest.interop)?;
+        Ok(envelope)
+    });
     let unit_bytes = envelope
         .and_then(|envelope| {
             envelope

@@ -87,6 +87,18 @@ fn python_namespace_keywords_and_persistent_code_execute_from_source() {
     let Some(mut session) = session() else {
         return;
     };
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("pathSqrt.m"),
+        "function y=pathSqrt(x)\ny=py.math.sqrt(x);\nend\n",
+    )
+    .unwrap();
+    let path = directory.path().to_string_lossy().replace('\'', "''");
+    execute_text_request_for_testing(
+        &mut session,
+        &format!("addpath('{path}'); assert(pathSqrt(9)==3); assert(pathSqrt(16)==4);"),
+    )
+    .expect("path-loaded Python call and cache hit");
     let result = execute_text_request_for_testing(
         &mut session,
         r#"

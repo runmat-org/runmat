@@ -118,6 +118,8 @@ pub(super) async fn selected_constructor_dependencies(
             let phase = runmat_runtime::user_functions::DynamicFunctionLoadPhase::RegisteredConstructorSource(parent.clone());
             let product =
                 super::compile::compile_dynamic_product(super::compile::DynamicCompileRequest {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    evaluator: &environment.source_evaluator,
                     name: parent.display_name(),
                     path: &path,
                     path_origin: selected.origin(),

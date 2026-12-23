@@ -9643,9 +9643,12 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon()
     ));
     drop(session);
     let mut fresh = RunMatSession::with_options(false, false).expect("reader init");
-    let read = format!("s=load('{mat_path_literal}','d'); d=s.d; assert(numEntries(d)==2); assert(d(2)==42);");
-    execute_text_request_named_source(&mut fresh, &source_name, &read)
-        .expect("a dictionary loaded before its first constructor call supports methods and indexing");
+    let read = format!(
+        "s=load('{mat_path_literal}','d'); d=s.d; assert(numEntries(d)==2); assert(d(2)==42);"
+    );
+    execute_text_request_named_source(&mut fresh, &source_name, &read).expect(
+        "a dictionary loaded before its first constructor call supports methods and indexing",
+    );
 }
 
 #[test]
@@ -18668,11 +18671,11 @@ fn portable_product_derives_qualified_runtime_and_browser_rejection_contracts() 
         ExecutableSource::new(
             "core-java-interop-test@1",
             "java_interop.m",
-            "answer = java.lang.String('abc');\n",
+            "map = java.util.HashMap;\n",
         ),
         None,
     ))
-    .expect("compile qualified Java call without javaMethod");
+    .expect("compile qualified Java constructor without parentheses");
     let manifest = java.inferred_interop_manifest();
     assert_eq!(manifest.adapters.len(), 1);
     assert_eq!(manifest.adapters[0].adapter.as_str(), "java");

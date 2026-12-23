@@ -20,9 +20,14 @@ impl LoweringCtx {
         // namespace function or class: MATLAB calls it with no arguments,
         // exactly as `matlab.buildtool.Task()` does.
         if matches!(expression, AstExpr::Member(..)) {
-            if let Some(qualified) = self
-                .unbound_qualified_member_base(expression)
-                .filter(|qualified| is_builtin(qualified) || qualified.starts_with("py."))
+            if let Some(qualified) =
+                self.unbound_qualified_member_base(expression)
+                    .filter(|qualified| {
+                        is_builtin(qualified)
+                            || qualified.starts_with("py.")
+                            || ((qualified.starts_with("java.") || qualified.starts_with("javax."))
+                                && qualified.split('.').nth(2).is_some())
+                    })
             {
                 let span = expression.span();
                 let mut call = self.call_for_name(

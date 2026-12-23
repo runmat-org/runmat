@@ -335,6 +335,30 @@ impl SessionSourceEvaluator {
         self.foreign_preparation.borrow().clone()
     }
 
+    /// A path-loaded function can use Python even if its caller never does.
+    /// Pin its environment before admission, while the loader still owns the
+    /// inferred manifest. The receipt projects only identities in those bytes.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn pin_dynamic_python(
+        &self,
+        interop: &mut runmat_types::InteropManifest,
+    ) -> Result<(), String> {
+        if !interop.adapters.iter().any(|adapter| {
+            adapter.adapter.as_str() == runmat_python::PYTHON_ADAPTER_ID
+                && adapter.artifact_identities.is_empty()
+        }) {
+            return Ok(());
+        }
+        let source = self
+            .foreign_issuance_source()
+            .ok_or("dynamic callable requires a captured foreign configuration")?;
+        *interop = source
+            .prepare_for(interop)
+            .and_then(|prepared| prepared.enrich_inferred_child(interop))
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     pub(super) fn bind_dynamic_callable(
         &self,
         admitted: &runmat_vm::AdmittedExecutableUnit,
@@ -355,9 +379,23 @@ impl SessionSourceEvaluator {
                         let source = self
                             .foreign_issuance_source()
                             .ok_or("dynamic callable requires a captured foreign configuration")?;
+                        let sealed = &admitted.envelope().manifest.interop;
+                        // Resolve the runtime's own grant independently of the
+                        // sealed pins, including on a cached function load.
+                        let mut request = sealed.clone();
+                        if matches!(&source, ForeignIssuanceSource::Runtime { .. }) {
+                            for adapter in &mut request.adapters {
+                                if adapter.adapter.as_str() == runmat_python::PYTHON_ADAPTER_ID {
+                                    adapter.artifact_identities.clear();
+                                }
+                            }
+                        }
                         source
-                            .prepare_for(&admitted.envelope().manifest.interop)
-                            .and_then(|prepared| prepared.issue_for_compiled_unit(bytes, owner))
+                            .prepare_for(&request)
+                            .and_then(|prepared| {
+                                anyhow::ensure!(request == *sealed || prepared.enrich_inferred_child(&request)? == *sealed, "dynamic callable no longer matches its captured foreign environment");
+                                prepared.issue_for_compiled_unit(bytes, owner)
+                            })
                             .map_err(|error| error.to_string())
                     }
                     #[cfg(target_arch = "wasm32")]

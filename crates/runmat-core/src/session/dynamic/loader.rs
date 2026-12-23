@@ -354,6 +354,8 @@ pub(in crate::session) async fn load_dynamic_function(
                 let compile::CompiledDynamicProduct {
                     unit, unit_bytes, admitted, source_records, selection, dependencies, has_implicit_constructor,
                 } = compile::compile_dynamic_product(compile::DynamicCompileRequest {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    evaluator: source_evaluator,
                     name: &name,
                     path: &path,
                     path_origin,

@@ -658,7 +658,7 @@ fn lower_parallel_intrinsic(
         }
         _ if !ctx.in_spmd_region() => None,
         ParallelIntrinsic::LabBarrier => {
-            let values = collective_operands()?;
+            collective_operands()?;
             Some(MirRvalue::Collective(Collective::Barrier {
                 id: ctx.collective_identity()?,
             }))
