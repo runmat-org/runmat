@@ -432,11 +432,48 @@ async fn encode_selected_entries(
     let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
     inspect_deferred_values(&entries, cooperation, preflight).await?;
     let mut mat_vars = Vec::with_capacity(entries.len());
+    let mut aliases = std::collections::HashMap::new();
     for (name, value) in entries {
         cooperation.completed(0).await?;
         use super::format::{MatArray, MatClass, MatData};
         use crate::builtins::{datetime, duration};
-        let array = match value {
+        let ordinary = |item: &Value| -> BuiltinResult<bool> {
+            if !matches!(item, Value::Object(_) | Value::HandleObject(_)) {
+                return Ok(false);
+            }
+            use crate::builtins::introspection::object_serialization::SAVEOBJ_METHOD;
+            let facts = crate::object::protocol::selected_graph_receiver_facts(item)?;
+            Ok(facts.is_some_and(|f| f.method(&SAVEOBJ_METHOD.owned()).is_none()))
+        };
+        let items = match &value {
+            Value::ObjectArray(a) => a.data(),
+            _ => std::slice::from_ref(&value),
+        };
+        let mut project = !items.is_empty();
+        for item in items {
+            if !ordinary(item)? {
+                project = false;
+                break;
+            }
+        }
+        let mut ids = Vec::new();
+        let mut fresh = Vec::new();
+        if project {
+            for item in items {
+                if let Value::HandleObject(handle) = item {
+                    let next = u32::try_from(aliases.len() + 1).map_err(|_| {
+                        save_error_with(&SAVE_ERROR_IO, "save: too many object identities")
+                    })?;
+                    let id = *aliases.entry(handle.target).or_insert(next);
+                    ids.push(id);
+                    fresh.push(id == next);
+                } else {
+                    ids.push(0);
+                    fresh.push(true);
+                }
+            }
+        }
+        let mut array = match value {
             ref v if crate::builtins::containers::map::map_length(v).is_some() => {
                 table::encode_map(v, cooperation, preflight, &roots).await?
             }
@@ -537,6 +574,11 @@ async fn encode_selected_entries(
                 .await?
             }
         };
+        if project {
+            super::strings::prepare_project(&mut array, ids, fresh).ok_or_else(|| {
+                save_error_with(&SAVE_ERROR_IO, "save: invalid class property payload")
+            })?;
+        }
         mat_vars.push(MatVar { name, array });
         cooperation.completed(0).await?;
     }

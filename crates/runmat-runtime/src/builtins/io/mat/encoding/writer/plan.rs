@@ -116,9 +116,20 @@ pub(super) fn plan_matrix<'a, 'b>(
                     "nested MCOS object without a workspace",
                 )
             })?;
-            // Outer tag, flags, name, MCOS marker, class and six-word reference matrix.
+            // The marker contains the rank, extents, one ID per element and the class ID.
+            let words = match &array.data {
+                MatData::McosProject { objects, .. } => array
+                    .dims
+                    .len()
+                    .checked_add(3)
+                    .and_then(|n| n.checked_add(objects.len()))
+                    .ok_or_else(|| overflow(owner))?,
+                _ => 6,
+            };
+            let marker =
+                tagged_length(words.checked_mul(4).ok_or_else(|| overflow(owner))?, owner)?;
             let total_bytes = tagged_length(name.len(), owner)?
-                .checked_add(8 + 16 + 16 + tagged_length(class.len(), owner)? + 80)
+                .checked_add(8 + 16 + 16 + tagged_length(class.len(), owner)? + 48 + marker)
                 .ok_or_else(|| overflow(owner))?;
             return Ok(MatrixPlan {
                 total_bytes,

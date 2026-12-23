@@ -69,13 +69,23 @@ pub(super) fn reference(
     owner: MatEncodingOwner,
     name: &str,
     class: &str,
-    id: u32,
-    cid: u32,
+    words: &[u32],
 ) -> BuiltinResult<()> {
     let mut w = Encoder { bytes, owner };
     let object = w.opaque(name, class)?;
-    let payload = w.matrix(13, 6, 1)?;
-    w.words(&[MI_UINT32, 24, 0xdd000000, 2, 1, 1, id, cid])?;
+    let count = u32::try_from(words.len())
+        .ok()
+        .filter(|&n| n <= u32::MAX / 4)
+        .ok_or_else(|| {
+            owner.error(
+                MatEncodingFailure::Io,
+                "MAT object reference exceeds format limits",
+            )
+        })?;
+    let payload = w.matrix(13, count, 1)?;
+    let tag = w.start(MI_UINT32)?;
+    w.words(words)?;
+    w.end(tag)?;
     w.end(payload)?;
     w.end(object)
 }
@@ -112,8 +122,8 @@ pub(super) async fn subsystem(
     w.metadata(directory)?;
     w.words(&[MI_MATRIX, 0])?;
     for var in vars {
-        if let MatData::McosProperties { fields, .. } = &var.array.data {
-            for field in strings::payload_fields(fields) {
+        if let Some(fields) = strings::fields(&var.array.data) {
+            for field in fields {
                 let layout = super::plan::plan_matrix(field, None, owner, cooperation).await?;
                 reserve(w.bytes, layout.total_bytes, owner)?;
                 super::append_matrix(w.bytes, field, None, &layout, owner, cooperation).await?;

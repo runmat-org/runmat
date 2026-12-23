@@ -449,7 +449,7 @@ fn write_objects(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
     for (_, array) in strings {
         ids.push(
             directory
-                .add(&array.data)
+                .marker(array)
                 .ok_or("invalid MAT object directory")?,
         );
     }
@@ -476,13 +476,13 @@ fn write_objects(writer: &mut Writer, root: &Group, strings: &[(&str, &MatArray)
             .reference::<ObjectReference1>("empty")
             .map_err(h5("empty reference"))?,
     );
-    for ((id, cid), (name, array)) in ids.into_iter().zip(strings) {
+    for (words, (name, array)) in ids.into_iter().zip(strings) {
         let class = strings::class(&array.data).ok_or("expected MAT object")?;
-        let marker = typed(root, name, &[6, 1], &[0xdd000000u32, 2, 1, 1, id, cid])?;
+        let marker = typed(root, name, &[words.len(), 1], &words)?;
         write_class(&marker, class)?;
         write_scalar_attr(&marker, "MATLAB_object_decode", 3i32)?;
-        if let MatData::McosProperties { fields, .. } = &array.data {
-            for field in strings::payload_fields(fields) {
+        if let Some(fields) = strings::fields(&array.data) {
+            for field in fields {
                 refs.push(writer.reference(field)?);
             }
             continue;

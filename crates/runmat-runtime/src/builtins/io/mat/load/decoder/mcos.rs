@@ -914,7 +914,43 @@ fn directory_accepts_only_bounded_empty_extension_records() {
             }],
         })
         .unwrap();
+    let property = MatArray {
+        class: MatClass::Struct,
+        dims: vec![1, 1],
+        data: MatData::Struct {
+            field_names: vec!["Amount".into()],
+            field_values: vec![MatArray {
+                class: MatClass::Logical,
+                dims: vec![1, 1],
+                data: MatData::Logical { data: vec![1] },
+            }],
+        },
+    };
+    let project = MatArray {
+        class: MatClass::Object,
+        dims: vec![1, 3],
+        data: MatData::McosProject {
+            name: "pkg.Item".into(),
+            class: 0,
+            objects: vec![1, 0, 1],
+            payload: Some(std::sync::Arc::new(MatArray {
+                class: MatClass::Cell,
+                dims: vec![2, 1],
+                data: MatData::Cell {
+                    elements: vec![property.clone(), property],
+                },
+            })),
+        },
+    };
+    assert_eq!(
+        directory.marker(&project).unwrap(),
+        [0xdd000000, 2, 1, 3, 3, 4, 3, 3]
+    );
     let mut m = directory.metadata().unwrap();
+    assert_eq!(
+        property_entries(&m, Endian::Little, 4, 3, "pkg.Item", true).unwrap(),
+        vec![("Amount", 3)]
+    );
     let verify = |m: &[u8]| properties(m, Endian::Little, id, class, "string", &["any"], true);
     assert_eq!(verify(&m).unwrap(), vec![0]);
     assert_eq!(

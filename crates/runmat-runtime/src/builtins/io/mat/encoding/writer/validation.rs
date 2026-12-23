@@ -56,6 +56,12 @@ pub(super) async fn validate_matrix(
         }
         MatData::McosProperties { .. }
             if array.class == MatClass::Object && array.dims == [1, 1] => {}
+        MatData::McosProject {
+            class: 0,
+            objects,
+            payload: Some(_),
+            ..
+        } if count != 0 && count == objects.len() && array.class == MatClass::Object => {}
         MatData::Strings { .. }
         | MatData::McosProject { .. }
         | MatData::McosReference { .. }

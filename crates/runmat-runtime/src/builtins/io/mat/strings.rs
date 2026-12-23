@@ -16,9 +16,10 @@ pub(crate) fn schema(name: &str) -> Option<&'static [&'static str]> {
         _ => return None,
     })
 }
-pub(crate) fn class(data: &MatData) -> Option<&'static str> {
+pub(crate) fn class(data: &MatData) -> Option<&str> {
     match data {
         MatData::Strings { .. } => Some("string"),
+        MatData::McosProject { name, class: 0, .. } => Some(name.as_str()),
         MatData::McosProperties { name, .. } => Some(name),
         _ => None,
     }
@@ -49,6 +50,10 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
         if class(data).is_none() {
             continue;
         }
+        if matches!(data, MatData::McosProject { .. }) {
+            directory.marker(&var.array)?;
+            continue;
+        }
         let (id, _) = directory.add(data)?;
         if let MatData::McosProperties {
             name: "timetable",
@@ -61,7 +66,8 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
             let cid = directory
                 .classes
                 .iter()
-                .position(|&name| Some(name) == class(&axis.data))? as u32
+                .position(|name| Some(name.as_str()) == class(&axis.data))?
+                as u32
                 + 1;
             let MatData::Struct {
                 field_names,
@@ -81,7 +87,7 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
             if nested.is_empty() {
                 continue;
             }
-            let cid = directory.classes.iter().position(|&n| n == "string")? as u32 + 1;
+            let cid = directory.classes.iter().position(|n| n == "string")? as u32 + 1;
             let mut next = id.checked_sub(u32::try_from(nested.len()).ok()?)?;
             let mut bind = |a: &mut MatArray| -> Option<()> {
                 if matches!(a.data, MatData::McosReference { name: "string", .. }) {
@@ -110,17 +116,86 @@ pub(super) fn bind_references(vars: &mut [super::encoding::MatVar]) -> Option<()
     Some(())
 }
 
-pub(crate) fn payload_fields(fields: &[MatArray]) -> impl Iterator<Item = &MatArray> {
-    fields.iter().flat_map(|field| match &field.data {
+/// Preserve only property snapshots. A custom saveobj payload has its
+/// own restoration protocol and must never be interpreted as properties.
+pub(super) fn prepare_project(
+    array: &mut MatArray,
+    objects: Vec<u32>,
+    fresh: Vec<bool>,
+) -> Option<()> {
+    let MatData::Object {
+        class_name,
+        field_values,
+        ..
+    } = &mut array.data
+    else {
+        return None;
+    };
+    let n = objects.len();
+    if field_values.len() != n.checked_mul(2)? || fresh.len() != n {
+        return None;
+    }
+    // Leave empty classes on the legacy writer until their defaults can
+    // be represented without inventing a property.
+    if field_values[n..]
+        .iter()
+        .any(|item| matches!(&item.data,MatData::Struct{field_names,..} if field_names.is_empty()))
+    {
+        return Some(());
+    }
+    let mut elements = Vec::new();
+    for (item, keep) in field_values.drain(n..).zip(fresh) {
+        if !matches!(item.data, MatData::Struct { .. }) {
+            return None;
+        }
+        if keep {
+            elements.push(item);
+        }
+    }
+    array.data = MatData::McosProject {
+        name: std::mem::take(class_name),
+        class: 0,
+        objects,
+        payload: Some(std::sync::Arc::new(MatArray {
+            class: MatClass::Cell,
+            dims: vec![elements.len(), 1],
+            data: MatData::Cell { elements },
+        })),
+    };
+    Some(())
+}
+
+fn project_fields(data: Option<&MatArray>) -> Option<&[MatArray]> {
+    match &data?.data {
+        MatData::Cell { elements } => Some(elements),
+        _ => None,
+    }
+}
+
+pub(crate) fn fields(data: &MatData) -> Option<impl Iterator<Item = &MatArray>> {
+    let fields = match data {
         MatData::McosProperties { fields, .. } => fields.as_slice(),
-        _ => std::slice::from_ref(field),
-    })
+        MatData::McosProject { payload, .. } => project_fields(payload.as_deref())?,
+        _ => return None,
+    };
+    Some(
+        fields
+            .iter()
+            .flat_map(move |field| match (&field.data, data) {
+                (MatData::Struct { field_values, .. }, MatData::McosProject { .. }) => {
+                    field_values.as_slice()
+                }
+                (MatData::McosProperties { fields, .. }, _) => fields.as_slice(),
+                _ => std::slice::from_ref(field),
+            }),
+    )
 }
 
 #[derive(Default)]
 pub(crate) struct Directory {
-    classes: Vec<&'static str>,
-    names: Vec<&'static str>,
+    classes: Vec<String>,
+    names: Vec<String>,
+    aliases: std::collections::HashMap<u32, (u32, u32)>,
     objects: Vec<u32>,
     saved: Vec<u32>,
     regular: Vec<u32>,
@@ -134,11 +209,11 @@ impl Directory {
     }
 
     // Tokens and IDs start at one. Payload references start at zero.
-    fn intern(names: &mut Vec<&'static str>, key: &'static str) -> u32 {
+    fn intern(names: &mut Vec<String>, key: &str) -> u32 {
         if let Some(pos) = names.iter().position(|s| *s == key) {
             return pos as u32 + 1;
         }
-        names.push(key);
+        names.push(key.to_owned());
         names.len() as u32
     }
 
@@ -167,6 +242,14 @@ impl Directory {
                 return None;
             }
         }
+        self.record(name, keys.iter().copied())
+    }
+
+    fn record<'a>(
+        &mut self,
+        name: &str,
+        keys: impl ExactSizeIterator<Item = &'a str>,
+    ) -> Option<(u32, u32)> {
         let cid = Self::intern(&mut self.classes, name);
         let id = u32::try_from(self.objects.len() / 6).ok()?.checked_add(1)?;
         let regular = usize::from(!matches!(name, "string" | "timetable"));
@@ -177,7 +260,7 @@ impl Directory {
         };
         self.counts[regular] = self.counts[regular].checked_add(1)?;
         record.push(keys.len() as u32);
-        for &key in keys {
+        for key in keys {
             record.extend([Self::intern(&mut self.names, key), 1, self.payloads]);
             self.payloads = self.payloads.checked_add(1)?;
         }
@@ -194,6 +277,68 @@ impl Directory {
         object[3 + regular] = self.counts[regular];
         self.objects.extend(object);
         Some((id, cid))
+    }
+
+    /// Allocate one global ID per object. Local alias numbers are scoped
+    /// to one save and never contain a process address or GC identifier.
+    pub fn marker(&mut self, array: &MatArray) -> Option<Vec<u32>> {
+        let MatData::McosProject {
+            name,
+            class: 0,
+            objects,
+            payload,
+        } = &array.data
+        else {
+            let (id, cid) = self.add(&array.data)?;
+            return Some(vec![0xdd000000, 2, 1, 1, id, cid]);
+        };
+        if objects.is_empty()
+            || !(2..=32).contains(&array.dims.len())
+            || array
+                .dims
+                .iter()
+                .try_fold(1usize, |a, b| a.checked_mul(*b))?
+                != objects.len()
+        {
+            return None;
+        }
+        let mut words = vec![0xdd000000, array.dims.len() as u32];
+        for dim in &array.dims {
+            words.push(u32::try_from(*dim).ok()?);
+        }
+        let mut class = None;
+        let mut entries = project_fields(payload.as_deref())?.iter();
+        for &alias in objects {
+            let (id, cid) = if let Some(&prior) = self.aliases.get(&alias) {
+                prior
+            } else {
+                let MatData::Struct {
+                    field_names,
+                    field_values,
+                } = &entries.next()?.data
+                else {
+                    return None;
+                };
+                if field_names.is_empty() || field_names.len() != field_values.len() {
+                    return None;
+                }
+                let pair = self.record(name, field_names.iter().map(String::as_str))?;
+                if alias != 0 {
+                    self.aliases.insert(alias, pair);
+                }
+                pair
+            };
+            if self.classes.get(cid as usize - 1)? != name || class.is_some_and(|n| n != cid) {
+                return None;
+            }
+            class = Some(cid);
+            words.push(id);
+        }
+        if entries.next().is_some() {
+            return None;
+        }
+        words.push(class?);
+        Some(words)
     }
 
     pub fn metadata(&self) -> Option<Vec<u8>> {
