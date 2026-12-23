@@ -2700,7 +2700,42 @@ fn remap_emit_label(label: &mut crate::bytecode::EmitLabel, slot_remap: &HashMap
 
 fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
     match instr {
-        Instr::LoadVar(slot)
+        // Catch destinations and assignment roots refer to the same frame
+        // as LoadVar. Leaving a compiler slot here can overwrite a caller local.
+        Instr::EnterTry {
+            catch_var: Some(slot),
+            ..
+        }
+        | Instr::PrepareMemberSequenceOutputTarget {
+            root_slot: slot, ..
+        }
+        | Instr::PrepareMemberDynamicSequenceOutputTarget { root_slot: slot }
+        | Instr::PrepareIndexedMemberSequenceOutputTarget {
+            root_slot: slot, ..
+        }
+        | Instr::PrepareIndexedMemberDynamicSequenceOutputTarget {
+            root_slot: slot, ..
+        }
+        | Instr::PrepareCellContentsSequenceOutputTarget {
+            root_slot: slot, ..
+        }
+        | Instr::BeginSequenceOutputTarget {
+            root_slot: slot, ..
+        }
+        | Instr::BeginFixedAssignment {
+            root_slot: slot, ..
+        }
+        | Instr::CommitFixedAssignment {
+            root_slot: slot, ..
+        }
+        | Instr::LoadMemberSequenceUsingOutputSlot {
+            output_count_slot: slot,
+            ..
+        }
+        | Instr::LoadMemberDynamicSequenceUsingOutputSlot {
+            output_count_slot: slot,
+        }
+        | Instr::LoadVar(slot)
         | Instr::LoadVarForIndexAssignment(slot)
         | Instr::LoadVarForCellAssignment(slot)
         | Instr::LoadVarForStructAssignment(slot)
@@ -3124,6 +3159,23 @@ mod tests {
             })
         );
         assert_eq!(literal.var_count, result_slot + 1);
+
+        let mut caught =
+            compile_test_source("try; error('failed'); catch ex; msg = ex.message; end");
+        remap_dynamic_workspace_slots(&mut caught, &empty_bindings, 8).unwrap();
+        let destination = caught
+            .instructions
+            .iter()
+            .find_map(|instr| match instr {
+                Instr::EnterTry { catch_var, .. } => *catch_var,
+                _ => None,
+            })
+            .expect("catch destination");
+        assert!(destination >= 8);
+        assert_eq!(
+            caught.var_names.get(&destination).map(String::as_str),
+            Some("ex")
+        );
 
         let mut named = compile_test_source("x = 1;");
         let named_binding = HashMap::from([("x".to_string(), 0)]);
