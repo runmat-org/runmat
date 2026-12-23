@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "cohort": "driver-recovery-physics",
-  "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
+  "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
   "measured": {
-    "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+    "source_revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
     "target": "linux-x86_64",
     "hardware": "GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,12 +27,12 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "a9b610fb0688d94fadcb759fb8e3ec90e8c1597984dc1dd3c477692288db2fa2",
+    "log_sha256": "07fbaab0fa2171830ba70455b48bc55c92c968da266c8b9cfe90f1d2f650d48c",
     "log_location": "driver-recovery-physics.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 18,
     "failed": 0,
     "ignored": 0,
-    "filtered_out": 501,
+    "filtered_out": 503,
     "exit_code": 0,
     "case_names": [
       "remote::driver_replacement_tests::active_analysis_attempt_retries_after_actual_driver_replacement",
@@ -56,51 +56,43 @@
     ],
     "selected_filter": "remote::driver_replacement_tests::",
     "inputs": {
-      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
-      "files": 29069,
+      "sha256": "dd2a74fdb05171bdde470f427c68465b8cf72ec1a8006f41a75503a7a862b268",
+      "files": 29088,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "f8da60e3b6c58f25844311b7dc0d00d55f1b4441bbcbf5d81f2778e8f922d364",
-        "location": "release/deps/runmat_execution_runner_native-6672a8eda517b185"
+        "sha256": "295fe9b4b7044e93c1ba2dd63337cac4de2cb6b052f46481a23eb4ed305470ee",
+        "location": "release/deps/runmat_execution_runner_native-7fe311c2ea3867d0"
       }
     ],
-    "test_seconds": 1060.9,
+    "test_seconds": 1111.9,
     "source_verification": {
       "status": "verified",
-      "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
-      "files": 30451,
-      "before_and_after": false,
+      "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
+      "files": 30474,
+      "before_and_after": true,
       "checks": [
         {
-          "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
           "host": "the measuring host",
-          "tracked_files": 30451,
+          "tracked_files": 30474,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-20T18:14:51Z",
+          "checked_at": "2026-12-23T07:32:54Z",
+          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
+        },
+        {
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
+          "host": "the measuring host",
+          "tracked_files": 30474,
+          "differing": 0,
+          "diff_lines": [],
+          "checked_at": "2026-12-23T07:59:44Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM).",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
-      "files": 29069,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "8112e3510f89f8aa0297cb5ebb03161368755ae029ea24a27a891381f89eff74",
-      "files": 29069,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.6 measurements on efddd10cb4 across the generated wasm registry refresh, the runmat-filesystem publication-journal fix and the 0.7.7 version update. Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it. The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches.",
-    "review": {
-      "path": "qualification/scientific/reviews/journal-fix-and-version-077.json",
-      "sha256": "79f9e71c1fc36b194b58cf818ad0e21bc802d04a038991229e1fc264d86bff15"
-    }
-  }
+  "scope": "Fresh 0.7.8 qualification run on the frozen candidate dc042c42bf (GCP N2D highmem-32, AMD EPYC, 32 vCPU and 256 GiB RAM)."
 }

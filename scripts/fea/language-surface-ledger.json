@@ -498,6 +498,15 @@
           "positive_coverage": "solve.connector.grounded_spring_observation",
           "negative_coverage": "contracts.fea_run.rejects_missing_tampered_or_unexpected_connector_result"
         },
+        "structural_load_balance": {
+          "cardinality": "required_once_for_structural_static_solve_only",
+          "default": "absent_for_every_other_procedure",
+          "target": "per-load applied force, per-support reaction and their force residual for one static structural step",
+          "identity": "numerical-result evidence",
+          "validation": "computed from the executed load vector and support reactions; a missing reaction reports a full relative residual",
+          "positive_coverage": "typed_fea_geometry_cli.structural_load_balance.structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it",
+          "negative_coverage": "contracts.structural_load_balance.missing_reaction_is_a_full_residual"
+        },
         "observations": {
           "identity": "numerical-result identity"
         },

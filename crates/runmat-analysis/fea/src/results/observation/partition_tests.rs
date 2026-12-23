@@ -1095,10 +1095,11 @@ fn boundary_stress_resultant_uses_cauchy_traction_and_rejects_ambiguous_pressure
     )
     .unwrap();
     let area = face.oriented_area_vector_m2;
+    let [xx, yy, zz, yz, xz, xy] = tensor;
     let expected = [
-        tensor[0] * area[0] + tensor[3] * area[1] + tensor[5] * area[2],
-        tensor[3] * area[0] + tensor[1] * area[1] + tensor[4] * area[2],
-        tensor[5] * area[0] + tensor[4] * area[1] + tensor[2] * area[2],
+        xx * area[0] + xy * area[1] + xz * area[2],
+        xy * area[0] + yy * area[1] + yz * area[2],
+        xz * area[0] + yz * area[1] + zz * area[2],
     ];
     for (actual, expected) in result.field.as_host_f64().unwrap().iter().zip(expected) {
         assert!((actual - expected).abs() <= 1.0e-12);

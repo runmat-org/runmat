@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use runmat_analysis_core::{
-    ComplexRepresentation, FieldLocation, ObservationValueShape, SignConvention, SpatialReduction,
+    ComplexRepresentation, FieldLocation, ObservationQuantity, ObservationValueShape,
+    SignConvention, SpatialReduction,
 };
 
 use crate::{results::field::RecoveredFieldPartitionSet, topology::AnalysisProjection};
@@ -352,6 +353,7 @@ pub(super) fn select_values(
 
 fn project_component(
     value: &[f64],
+    quantity: ObservationQuantity,
     component: ResolvedComponentProjection,
     complex_output: bool,
 ) -> Result<Vec<f64>, ObservationError> {
@@ -388,7 +390,9 @@ fn project_component(
             let tensor = <[f64; 6]>::try_from(value).map_err(|_| {
                 ObservationError::Identity("symmetric stress projection has the wrong shape")
             })?;
-            Ok(vec![symmetric_tensor::symmetric_von_mises(tensor)])
+            Ok(vec![symmetric_tensor::symmetric_von_mises(
+                symmetric_tensor::published_tensor(quantity, tensor),
+            )])
         }
         ResolvedComponentProjection::MaximumPrincipalSymmetricTensor
         | ResolvedComponentProjection::MinimumPrincipalSymmetricTensor
@@ -397,7 +401,9 @@ fn project_component(
             let tensor = <[f64; 6]>::try_from(value).map_err(|_| {
                 ObservationError::Identity("symmetric tensor projection has the wrong shape")
             })?;
-            let [minimum, maximum] = principal_extrema(tensor);
+            let [minimum, maximum] = symmetric_tensor::principal_extrema(
+                symmetric_tensor::published_tensor(quantity, tensor),
+            );
             Ok(vec![match component {
                 ResolvedComponentProjection::MaximumPrincipalSymmetricTensor => maximum,
                 ResolvedComponentProjection::MinimumPrincipalSymmetricTensor => minimum,
@@ -408,35 +414,6 @@ fn project_component(
             "component projection is not implemented for this recovered value shape",
         )),
     }
-}
-
-fn principal_extrema([xx, yy, zz, xy, yz, zx]: [f64; 6]) -> [f64; 2] {
-    let off_diagonal = xy * xy + yz * yz + zx * zx;
-    if off_diagonal == 0.0 {
-        return [xx.min(yy).min(zz), xx.max(yy).max(zz)];
-    }
-    let mean = (xx + yy + zz) / 3.0;
-    let scale =
-        (((xx - mean).powi(2) + (yy - mean).powi(2) + (zz - mean).powi(2) + 2.0 * off_diagonal)
-            / 6.0)
-            .sqrt();
-    if scale == 0.0 {
-        return [mean, mean];
-    }
-    let bxx = (xx - mean) / scale;
-    let byy = (yy - mean) / scale;
-    let bzz = (zz - mean) / scale;
-    let bxy = xy / scale;
-    let byz = yz / scale;
-    let bzx = zx / scale;
-    let determinant = bxx * byy * bzz + 2.0 * bxy * byz * bzx
-        - bxx * byz * byz
-        - byy * bzx * bzx
-        - bzz * bxy * bxy;
-    let angle = (0.5 * determinant).clamp(-1.0, 1.0).acos() / 3.0;
-    let first = mean + 2.0 * scale * angle.cos();
-    let third = mean + 2.0 * scale * (angle + 2.0 * std::f64::consts::PI / 3.0).cos();
-    [third.min(first), third.max(first)]
 }
 
 fn project_observation_value(
@@ -489,6 +466,7 @@ fn project_observation_value(
     };
     project_component(
         &represented,
+        field.definition.quantity(),
         observation.component,
         observation.spec.complex_representation == ComplexRepresentation::Complex,
     )
@@ -872,17 +850,10 @@ fn boundary_force_components(
 ) -> Result<Vec<f64>, ObservationError> {
     match observation.spec.value_shape {
         ObservationValueShape::Vector3 => weighted_vector_components(projected, area_weight_m2),
-        ObservationValueShape::SymmetricTensor3 if projected.len() == 6 => Ok(vec![
-            projected[0] * area_vector_weight_m2[0]
-                + projected[3] * area_vector_weight_m2[1]
-                + projected[5] * area_vector_weight_m2[2],
-            projected[3] * area_vector_weight_m2[0]
-                + projected[1] * area_vector_weight_m2[1]
-                + projected[4] * area_vector_weight_m2[2],
-            projected[5] * area_vector_weight_m2[0]
-                + projected[4] * area_vector_weight_m2[1]
-                + projected[2] * area_vector_weight_m2[2],
-        ]),
+        ObservationValueShape::SymmetricTensor3 if projected.len() == 6 => {
+            let stress = std::array::from_fn(|component| projected[component]);
+            Ok(symmetric_tensor::stress_traction(stress, area_vector_weight_m2).to_vec())
+        }
         ObservationValueShape::SymmetricTensor3 if projected.len() == 12 => {
             let real = [
                 projected[0],
@@ -901,8 +872,8 @@ fn boundary_force_components(
                 projected[11],
             ];
             Ok(interleave_vectors(
-                stress_traction(real, area_vector_weight_m2),
-                stress_traction(imaginary, area_vector_weight_m2),
+                symmetric_tensor::stress_traction(real, area_vector_weight_m2),
+                symmetric_tensor::stress_traction(imaginary, area_vector_weight_m2),
             ))
         }
         ObservationValueShape::Scalar if matches!(projected.len(), 1 | 2) => {
@@ -928,14 +899,6 @@ fn boundary_force_components(
             "resultant source shape differs from its resolved contract".into(),
         )),
     }
-}
-
-fn stress_traction(stress: [f64; 6], area: [f64; 3]) -> [f64; 3] {
-    [
-        stress[0] * area[0] + stress[3] * area[1] + stress[5] * area[2],
-        stress[3] * area[0] + stress[1] * area[1] + stress[4] * area[2],
-        stress[5] * area[0] + stress[4] * area[1] + stress[2] * area[2],
-    ]
 }
 
 fn weighted_vector_components(values: &[f64], weight: f64) -> Result<Vec<f64>, ObservationError> {
@@ -1026,20 +989,4 @@ pub(super) fn reduction_operation(
         .as_ref()
         .map(|reduction| reduction.spatial)
         .ok_or_else(|| ObservationError::Invalid("resolved reduction has no operation".into()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::principal_extrema;
-
-    #[test]
-    fn principal_extrema_match_diagonal_and_rotated_symmetric_tensors() {
-        assert_eq!(
-            principal_extrema([3.0, -2.0, 1.0, 0.0, 0.0, 0.0]),
-            [-2.0, 3.0]
-        );
-        let [minimum, maximum] = principal_extrema([2.0, 2.0, 1.0, 1.0, 0.0, 0.0]);
-        assert!((minimum - 1.0).abs() < 1e-12);
-        assert!((maximum - 3.0).abs() < 1e-12);
-    }
 }

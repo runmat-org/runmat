@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "cohort": "circuit-large-board-performance",
-  "policy_sha256": "eeab2d440d501db5062b1302e786dd0680fa4bf1065d061bfe57f6691b7a233b",
+  "policy_sha256": "b1559637a6826d557c665b35ea35d870187b93d83f2447af6449862e65f03b2f",
   "measured": {
-    "source_revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+    "source_revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
     "target": "macos-aarch64",
     "hardware": "Apple M4 Max, 14 cores, 36 GiB RAM",
     "toolchain": "rustc 1.90.0 (1159e78c4 2025-09-14)",
@@ -27,7 +27,7 @@
       "incremental": false,
       "rust_test_nocapture": true
     },
-    "log_sha256": "327b53f7f7299ff9e251ec9015ee27a5922b872c165bff3c4c94b2238fa1035e",
+    "log_sha256": "266287b43764bcb5161b21cb3a5beade79379084403113b8ae9063a04be4a564",
     "log_location": "circuit-large-board-performance.tests.log (kept with the release qualification evidence; log_sha256 identifies it)",
     "passed": 1,
     "failed": 0,
@@ -39,51 +39,43 @@
     ],
     "selected_filter": null,
     "inputs": {
-      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
-      "files": 29069,
+      "sha256": "dd2a74fdb05171bdde470f427c68465b8cf72ec1a8006f41a75503a7a862b268",
+      "files": 29088,
       "encoding": "git-mode-type-blob-path-tuples-v1"
     },
     "artifacts": [
       {
-        "sha256": "30a996e6912ba977135818795e33062a8d368105998b5e364de0380c0f0dd62d",
-        "location": "release/deps/runtime_scale-50f0f8ad596c42d4"
+        "sha256": "176861034bbadc9952722d79d6739448130e1f9882a1263b09439914e4194e75",
+        "location": "release/deps/runtime_scale-2ef498841865317d"
       }
     ],
-    "test_seconds": 65.97,
+    "test_seconds": 65.32,
     "source_verification": {
       "status": "verified",
-      "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
-      "files": 30451,
-      "before_and_after": false,
+      "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
+      "files": 30474,
+      "before_and_after": true,
       "checks": [
         {
-          "revision": "efddd10cb4a720a71788c93bca0708ec08afebf6",
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
           "host": "the measuring host",
-          "tracked_files": 30451,
+          "tracked_files": 30474,
           "differing": 0,
           "diff_lines": [],
-          "checked_at": "2026-12-20T18:18:31Z",
+          "checked_at": "2026-12-23T07:32:21Z",
+          "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
+        },
+        {
+          "revision": "dc042c42bf9c79c353766e1204fb7c9e021f2f5e",
+          "host": "the measuring host",
+          "tracked_files": 30474,
+          "differing": 0,
+          "diff_lines": [],
+          "checked_at": "2026-12-23T07:36:02Z",
           "method": "git archive of the revision vs the receipt source tree, rsync -rlpcni (checksums, tracked files only)"
         }
       ]
     }
   },
-  "scope": "Fresh 0.7.6 qualification run on the frozen candidate efddd10cb4 (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is kept with the test log.",
-  "conservation": {
-    "measured_inputs": {
-      "sha256": "48bfdb842c100ecd5291017b965afa343452face54260b69369ce031846eb94b",
-      "files": 29069,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "accepted_inputs": {
-      "sha256": "8112e3510f89f8aa0297cb5ebb03161368755ae029ea24a27a891381f89eff74",
-      "files": 29069,
-      "encoding": "git-mode-type-blob-path-tuples-v1"
-    },
-    "reason": "Conserves the fresh 0.7.6 measurements on efddd10cb4 across the generated wasm registry refresh, the runmat-filesystem publication-journal fix and the 0.7.7 version update. Regeneration changes only the REGISTRY_SOURCE_FINGERPRINT literal; the registration table (3460 entries, 2719 builtins) and build configuration are byte-identical. wasm_registry.rs includes this file only for wasm32, so the native Linux and macOS builds the cohorts measured neither compile nor execute it. The journal fix changes runmat-filesystem only where the previous code refused an operation with 'workspace publication journal is reserved': selecting or creating a journal ancestor such as the root or .artifacts, and capturing or publishing a scope that holds the mount's journal. Writes, removals and renames keep the previous check. Every operation that succeeded before takes the same path, and every cohort run passed with no failures, so no measured operation reached the changed branches.",
-    "review": {
-      "path": "qualification/scientific/reviews/journal-fix-and-version-077.json",
-      "sha256": "79f9e71c1fc36b194b58cf818ad0e21bc802d04a038991229e1fc264d86bff15"
-    }
-  }
+  "scope": "Fresh 0.7.8 qualification run on the frozen candidate dc042c42bf (Apple M4 Max, 14 cores, 36 GiB RAM). The timed run waited for a quiet machine (1-minute load below 2, no XProtect or Spotlight process above 5% CPU); its load log is kept with the test log. Cargo found the test binary up to date: the source changes since it was built (a runmat-core test fixture, runmat-analysis-fea, runmat-runtime and the wasm32-only registry) are in crates this cohort does not compile, the FEA language surface ledger and qualification records are not compiled by any crate, and the tree matched this revision before and after the run."
 }
