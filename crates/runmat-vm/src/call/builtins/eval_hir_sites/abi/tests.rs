@@ -51,7 +51,7 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
             .implicit_nargout = None;
         assert!(abi
             .capture_plan(&changed, selected_body, &assigned)
-            .is_none());
+            .is_err());
         let mut changed = selected.clone();
         let changed_function = changed
             .functions
@@ -80,10 +80,10 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
         base.kind = runmat_hir::HirExprKind::Binding(count_binding);
         assert!(abi
             .capture_plan(&changed, selected_body, &assigned)
-            .is_none());
+            .is_err());
         assert!(abi
             .capture_plan(&selected, selected_body, &HashMap::new())
-            .is_none());
+            .is_err());
     }
 
     // Replanning can both retain a script local and add an eval assignment.
@@ -119,5 +119,8 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
         .find(|b| b.name.0 == "v")
         .unwrap()
         .declared_span = Span { start: 50, end: 51 };
-    assert!(abi.capture_plan(&changed, body, &assigned).is_none());
+    assert_eq!(
+        abi.capture_plan(&changed, body, &assigned).unwrap_err(),
+        "parent declaration changed"
+    );
 }

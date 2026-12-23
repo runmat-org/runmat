@@ -168,23 +168,18 @@ impl ClosureIssuanceAbi {
         })
     }
 
-    pub(super) fn matches_selected(&self, hir: &HirAssembly, body: &FunctionBytecode) -> bool {
-        Self::capture(hir, body, self.function).is_some_and(|selected| selected == *self)
-    }
-
     pub(in crate::call::builtins) fn capture_plan(
         &self,
         hir: &HirAssembly,
         body: &FunctionBytecode,
         assigned_slots: &HashMap<String, usize>,
-    ) -> Option<Vec<SelectedClosureCapture>> {
-        let selected = Self::capture(hir, body, self.function)?;
-        if self.matches_selected(hir, body) {
-            return Some(
-                (0..self.captures.len())
-                    .map(SelectedClosureCapture::Original)
-                    .collect(),
-            );
+    ) -> Result<Vec<SelectedClosureCapture>, &'static str> {
+        let selected =
+            Self::capture(hir, body, self.function).ok_or("missing lexical declaration")?;
+        if &selected == self {
+            return Ok((0..self.captures.len())
+                .map(SelectedClosureCapture::Original)
+                .collect());
         }
         // Re-lowering seeds already assigned top-level locals at the workspace
         // boundary. Their declaration span becomes zero, including when the
@@ -220,13 +215,24 @@ impl ClosureIssuanceAbi {
             || selected.source_id != self.source_id
             || selected.class_method_owner != self.class_method_owner
             || selected.private_owner_scope != self.private_owner_scope
-            || selected.params_shape != self.params_shape
+        {
+            return Err("closure identity changed");
+        }
+        if selected.params_shape != self.params_shape
             || selected.outputs_shape != self.outputs_shape
             || selected.auxiliary_bindings_shape != self.auxiliary_bindings_shape
-            || !self.parent_bindings_shape.iter().all(|binding| {
-                selected.parent_bindings_shape.iter().any(|candidate| same_declaration(binding, candidate))
-            })
-            || selected.params.len() != self.params.len()
+        {
+            return Err("parameter or result declaration changed");
+        }
+        if !self.parent_bindings_shape.iter().all(|binding| {
+            selected
+                .parent_bindings_shape
+                .iter()
+                .any(|candidate| same_declaration(binding, candidate))
+        }) {
+            return Err("parent declaration changed");
+        }
+        if selected.params.len() != self.params.len()
             || selected.outputs.len() != self.outputs.len()
             || selected.abi.fixed_inputs.len() != self.abi.fixed_inputs.len()
             || selected.abi.fixed_outputs.len() != self.abi.fixed_outputs.len()
@@ -245,7 +251,10 @@ impl ClosureIssuanceAbi {
             // never admit a different output destination or user variadic ABI.
             || ((self.abi.varargout.is_some() || self.abi.implicit_nargout.is_some())
                 && !(self.canonical_output_forwarding && selected.canonical_output_forwarding))
-            || selected.input_slots.len() != self.input_slots.len()
+        {
+            return Err("input or output forwarding changed");
+        }
+        if selected.input_slots.len() != self.input_slots.len()
             || selected.output_slots.len() != self.output_slots.len()
             || selected.varargin_slot.is_some() != self.varargin_slot.is_some()
             || selected.varargout_slot.is_some() != self.varargout_slot.is_some()
@@ -254,7 +263,7 @@ impl ClosureIssuanceAbi {
             || selected.portable_lexical_parent != self.portable_lexical_parent
             || selected.capture_slots.len() != selected.captures.len()
         {
-            return None;
+            return Err("lexical slot layout changed");
         }
         let mut seen_workspace = HashSet::new();
         let mut seen_original = HashSet::new();
@@ -291,9 +300,10 @@ impl ClosureIssuanceAbi {
                     && seen_workspace.insert((name.clone(), slot)))
                 .then_some(SelectedClosureCapture::AssignedWorkspace { name, slot })
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<Vec<_>>>()
+            .ok_or("capture has no unique source in the issuing workspace")?;
         if seen_original.len() != self.captures.len() {
-            return None;
+            return Err("original capture disappeared");
         }
         // A newly assigned top-level workspace value can turn this exact
         // anonymous body's former ExternalWorkspace read into an issued
@@ -316,7 +326,9 @@ impl ClosureIssuanceAbi {
             })
             .collect::<Vec<_>>();
         let selected_locals = selected.locals_shape.iter().collect::<Vec<_>>();
-        (original_remaining == selected_locals).then_some(plan)
+        (original_remaining == selected_locals)
+            .then_some(plan)
+            .ok_or("closure locals changed")
     }
 }
 

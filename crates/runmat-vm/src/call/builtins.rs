@@ -2503,16 +2503,16 @@ pub(crate) async fn compile_pending_closure(
     let captures = function
         .abi
         .capture_plan(&product.hir, body, &lowering_bindings)
-        .ok_or_else(|| {
+        .map_err(|reason| {
             mex(
                 "DynamicWorkspaceCompile",
-                "pending closure compiler ABI changed before issuance",
+                &format!("pending closure compiler ABI changed before issuance ({reason})"),
             )
         })?;
     if captures.len() != body.capture_slots.len() {
         return Err(mex(
             "DynamicWorkspaceCompile",
-            "pending closure compiler ABI changed before issuance",
+            "pending closure capture count differs from its compiled slot count",
         ));
     }
     Ok(CompiledPendingClosure {
