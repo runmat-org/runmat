@@ -73,6 +73,7 @@ fn line(order: usize, cells_per_wavelength: f64, length: f64, end: End) -> FullW
         element_order: order,
         pml,
         surfaces,
+        wave_ports: vec![],
         pec_edges: vec![],
         pec_tets: vec![],
         flux_region: vec![],

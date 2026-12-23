@@ -14,9 +14,7 @@
 //! mutual impedance of two parallel λ/2 dipoles at d = λ/2, Z12 = −12.52 − j29.91 Ω
 //! (Balanis, *Antenna Theory*, 4th ed., eqs. 8-60, 8-61 and 8-71). By image theory a
 //! horizontal dipole at height H over PEC has Z = Z11 − Z12(2H).
-use super::super::grid::{
-    faces_on_plane, graded_axis, graded_axis_with_growth, tets_in_box, StructuredGrid,
-};
+use super::super::grid::{faces_on_plane, graded_axis_with_growth, tets_in_box, StructuredGrid};
 use super::super::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -189,6 +187,7 @@ impl RodDipole {
                 triangles: pec,
                 boundary: WaveBoundary::Pec,
             }],
+            wave_ports: vec![],
             pec_edges: vec![],
             pec_tets,
             flux_region,
@@ -203,7 +202,7 @@ pub(super) fn sized(label: &str, problem: FullWaveProblem) -> FullWaveProblem {
         "RFQ size {label}: {} tets, {unknowns} unknowns",
         problem.mesh.tets.len(),
     );
-    // A direct factorization above this size exceeds the 256 GB qualification VM.
+    // A direct factorization above this size exceeds a 256 GB machine.
     assert!(
         unknowns < MAX_QUALIFICATION_UNKNOWNS,
         "{label} is too large for a direct solve"
@@ -211,7 +210,7 @@ pub(super) fn sized(label: &str, problem: FullWaveProblem) -> FullWaveProblem {
     problem
 }
 
-const MAX_QUALIFICATION_UNKNOWNS: usize = 450_000;
+const MAX_QUALIFICATION_UNKNOWNS: usize = 1_500_000;
 
 pub(super) fn report(label: &str, solution: &FullWaveSolution) {
     let z = solution.input_impedance_ohm[0];
@@ -237,7 +236,7 @@ pub(super) fn report(label: &str, solution: &FullWaveSolution) {
     );
 }
 
-fn check_energy(solution: &FullWaveSolution) {
+pub(super) fn check_energy(solution: &FullWaveSolution) {
     let p = &solution.excitations[0].power;
     assert!(p.relative_discrete_identity_error < 1e-6, "{p:?}");
     assert!(p.relative_balance_error < 0.01, "balance {p:?}");
@@ -401,123 +400,6 @@ fn dipole_impedance_is_insensitive_to_pml_thickness_and_distance() {
         // Thickness 0.2→0.3λ moves Zin by 0.7 %, margin 0.2→0.3λ by 1.1 %.
         assert!(change < 0.02);
     }
-}
-
-/// Rectangular microstrip patch of Balanis, *Antenna Theory* 4th ed., Example 14.1:
-/// εr = 2.2, h = 1.588 mm, W = 11.86 mm, L = 9.06 mm, designed by the transmission-line
-/// model for 10.0 GHz (ε_eff = 1.972, ΔL = 0.811 mm). The substrate and ground plane fill
-/// the domain into the PML. A resistive block across the substrate feeds the patch at
-/// the 50 Ω inset of Example 14.2 (3.126 mm from the radiating edge). The magnetic wall
-/// y = 0 halves the model.
-pub(super) fn patch_problem(order: usize, h_plane: f64) -> FullWaveProblem {
-    let (eps_r, h, w, l) = (2.2, 1.588e-3, 11.86e-3, 9.06e-3);
-    let feed_x = -0.5 * l + 3.126e-3;
-    let feed = 0.25e-3;
-    let margin = 7.5e-3;
-    let pml = 4.5e-3;
-    let far = 3.0e-3;
-    let sub = h / 3.0;
-    let x_air = 0.5 * l + margin;
-    let x = graded_axis(&[
-        (-x_air - pml, far),
-        (-x_air, far),
-        (-0.5 * l, h_plane),
-        (feed_x - feed, feed),
-        (feed_x + feed, feed),
-        (0.5 * l, h_plane),
-        (x_air, far),
-        (x_air + pml, far),
-    ]);
-    let y_air = 0.5 * w + margin;
-    let y = graded_axis(&[
-        (0.0, feed),
-        (feed, feed),
-        (0.5 * w, h_plane),
-        (y_air, far),
-        (y_air + pml, far),
-    ]);
-    let z_air = h + margin;
-    let z = graded_axis(&[(0.0, sub), (h, sub), (z_air, far), (z_air + pml, far)]);
-    let grid = StructuredGrid::new(x, y, z);
-    let mesh = grid.mesh(|c| usize::from(c[2] < h));
-    let big = [1.0; 3];
-    let outer = [x_air + pml, y_air + pml, z_air + pml];
-    let mut pec = faces_on_plane(&mesh, 2, 0.0, [-1.0; 3], big);
-    pec.extend(faces_on_plane(
-        &mesh,
-        2,
-        h,
-        [-0.5 * l, -1.0, -1.0],
-        [0.5 * l, 0.5 * w, 1.0],
-    ));
-    pec.extend(faces_on_plane(&mesh, 2, outer[2], [-1.0; 3], big));
-    pec.extend(faces_on_plane(&mesh, 1, outer[1], [-1.0; 3], big));
-    for x_wall in [-outer[0], outer[0]] {
-        pec.extend(faces_on_plane(&mesh, 0, x_wall, [-1.0; 3], big));
-    }
-    let port = tets_in_box(&mesh, [feed_x - feed, -1.0, 0.0], [feed_x + feed, feed, h]);
-    let flux_region = tets_in_box(&mesh, [-x_air, -1.0, -1.0], [x_air, y_air, z_air]);
-    FullWaveProblem {
-        ports: vec![LumpedPort {
-            id: "probe".into(),
-            support: PortSupport::Volume(port),
-            direction: [0.0, 0.0, 1.0],
-            length_m: h,
-            reference_impedance_ohm: 50.0,
-            symmetry_impedance_factor: 2.0,
-        }],
-        mesh,
-        materials: vec![WaveMaterial::VACUUM, WaveMaterial::dielectric(eps_r, 0.0)],
-        element_order: order,
-        pml: Some(CartesianPml {
-            inner_min_m: [-x_air, -1.0, -1.0],
-            inner_max_m: [x_air, y_air, z_air],
-            thickness_m: [pml; 3],
-            grading_order: 2.0,
-            target_reflection: 1e-8,
-        }),
-        surfaces: vec![WaveSurface {
-            triangles: pec,
-            boundary: WaveBoundary::Pec,
-        }],
-        pec_edges: vec![],
-        pec_tets: vec![],
-        flux_region,
-    }
-}
-
-#[test]
-#[ignore = "qualification: microstrip patch resonance against the transmission-line model"]
-fn microstrip_patch_resonates_at_the_transmission_line_model_frequency() {
-    let reference_hz = 10.0e9;
-    let frequencies: Vec<f64> = (0..9).map(|i| 9.2e9 + 0.2e9 * i as f64).collect();
-    let solutions =
-        sweep(&sized("patch", patch_problem(2, 0.6e-3)), &frequencies).expect("patch sweep");
-    for s in &solutions {
-        report("patch", s);
-    }
-    let r: Vec<f64> = solutions
-        .iter()
-        .map(|s| s.input_impedance_ohm[0].re)
-        .collect();
-    let peak = (1..r.len() - 1)
-        .max_by(|&a, &b| r[a].total_cmp(&r[b]))
-        .unwrap();
-    // Parabola through the three samples around the peak.
-    let (y0, y1, y2) = (r[peak - 1], r[peak], r[peak + 1]);
-    let offset = 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2);
-    let resonance = frequencies[peak] + offset * 0.2e9;
-    let p = &solutions[peak].excitations[0].power;
-    eprintln!(
-        "RFQ patch resonance {:.4} GHz vs transmission-line model {:.4} GHz ({:+.2}%), peak R {:.1} Ω, radiation efficiency {:.3}",
-        resonance / 1e9,
-        reference_hz / 1e9,
-        100.0 * (resonance / reference_hz - 1.0),
-        y1,
-        p.radiation_efficiency()
-    );
-    check_energy(&solutions[peak]);
-    assert!((resonance / reference_hz - 1.0).abs() < 0.04);
 }
 
 /// Phone project V09 screen (analysis/V09/installed_screen.m): two collinear 26 mm wires,

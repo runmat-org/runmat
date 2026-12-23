@@ -3,4 +3,7 @@
 //! (dipole, dipole over ground, patch, V09 screen), which are `#[ignore]`d for their run
 //! time and run with `--ignored`.
 mod antenna;
+mod far_field;
+mod patch;
 mod transmission_line;
+mod wave_ports;
