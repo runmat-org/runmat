@@ -241,7 +241,7 @@ async fn ldl_builtin(
     )?;
     let mut options = LdlOptions::default();
     for (i, arg) in args.iter().enumerate() {
-        if let Some(s) = tensor::value_to_string(arg) {
+        if let Some(s) = crate::builtins::common::validation::value_text_scalar_string(arg) {
             options.flag(&s).map_err(invalid)?
         } else {
             let t = tensor::scalar_f64_from_value_async(arg)
