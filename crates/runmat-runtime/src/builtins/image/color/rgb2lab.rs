@@ -122,7 +122,7 @@ async fn rgb2lab_builtin(
                 variant: "default",
             },
             form: BuiltinPreparationFormId(0),
-            signature: 0,
+            signature: rest.len() / 2,
             input_count: rest.len() + 1,
             requested_outputs: crate::output_count::current_output_count(),
         },
@@ -279,10 +279,10 @@ impl Default for Rgb2LabOptions {
 fn parse_rgb2lab_options(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Rgb2LabOptions> {
-    if rest.len() > 4 {
+    if rest.len() + 1 > RGB2LAB_DESCRIPTOR.signatures.last().unwrap().inputs.len() {
         return Err(rgb2lab_error(&RGB2LAB_ERROR_TOO_MANY_INPUTS));
     }
-    if !rest.len().is_multiple_of(2) {
+    if !RGB2LAB_DESCRIPTOR.accepts_input_count(rest.len() + 1) {
         return Err(rgb2lab_error_with_message(
             "rgb2lab: name-value arguments must appear in pairs",
             &RGB2LAB_ERROR_INVALID_OPTION,

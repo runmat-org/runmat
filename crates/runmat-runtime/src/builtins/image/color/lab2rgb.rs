@@ -118,7 +118,7 @@ async fn lab2rgb_builtin(
                 variant: "default",
             },
             form: BuiltinPreparationFormId(0),
-            signature: 0,
+            signature: rest.len() / 2,
             input_count: rest.len() + 1,
             requested_outputs: crate::output_count::current_output_count(),
         },
@@ -265,13 +265,13 @@ async fn lab2rgb_execute(
 fn parse_output_type(
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Option<LabOutputType>> {
-    if rest.len() > 2 {
+    if rest.len() + 1 > LAB2RGB_DESCRIPTOR.signatures.last().unwrap().inputs.len() {
         return Err(lab2rgb_error(&LAB2RGB_ERROR_TOO_MANY_INPUTS));
     }
     if rest.is_empty() {
         return Ok(None);
     }
-    if rest.len() != 2
+    if !LAB2RGB_DESCRIPTOR.accepts_input_count(rest.len() + 1)
         || !tensor::value_to_string(&rest[0])
             .is_some_and(|name| name.eq_ignore_ascii_case("OutputType"))
     {

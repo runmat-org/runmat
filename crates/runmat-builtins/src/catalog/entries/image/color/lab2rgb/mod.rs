@@ -13,7 +13,10 @@ use runmat_types::{
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !matches!(request.arguments.len(), 1 | 3) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(crate::catalog::inference::argument_error(
             "RM-CATALOG-LAB2RGB-ARITY",
             "expected LAB and optional OutputType name-value pair",
@@ -145,7 +148,7 @@ pub const LAB2RGB_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         preparation: BuiltinOperandPreparation::Forms(&[BuiltinPreparationForm {
             id: BuiltinPreparationFormId(0),
             binding_variant: "default",
-            signatures: &[0],
+            signatures: &[0, 1],
             data_arguments: &[0],
             operation: BuiltinPreparationOperation::Sink(BuiltinSinkPreparation::Gather),
             provider_requirement: BuiltinPreparationProviderRequirement::InputSupported,

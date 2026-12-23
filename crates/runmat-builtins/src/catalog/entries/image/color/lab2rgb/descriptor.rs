@@ -8,36 +8,39 @@ const LAB2RGB_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description: "sRGB image or colormap converted from CIE L*a*b* input.",
 }];
 
-const LAB2RGB_INPUTS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "LAB",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "CIE L*a*b* image or Nx3 colormap values.",
+const LAB2RGB_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "LAB",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "CIE L*a*b* image or Nx3 colormap values.",
+};
+const KEY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "name",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "OutputType option name.",
+};
+const VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "value",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "double, single, uint8, or uint16 output class.",
+};
+const LAB2RGB_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "RGB = lab2rgb(LAB)",
+        inputs: &[LAB2RGB_INPUT],
+        outputs: &LAB2RGB_OUTPUT,
     },
-    BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "OutputType name.",
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "double, single, uint8, or uint16 output class.",
+    BuiltinSignatureDescriptor {
+        label: "RGB = lab2rgb(LAB, OutputType=type)",
+        inputs: &[LAB2RGB_INPUT, KEY, VALUE],
+        outputs: &LAB2RGB_OUTPUT,
     },
 ];
-
-const LAB2RGB_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "RGB = lab2rgb(LAB, OutputType=type)",
-    inputs: &LAB2RGB_INPUTS,
-    outputs: &LAB2RGB_OUTPUT,
-}];
-
 pub const LAB2RGB_ERROR_TOO_MANY_INPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.LAB2RGB.TOO_MANY_INPUTS",
     identifier: Some("RunMat:lab2rgb:TooManyInputs"),

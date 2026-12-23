@@ -31,9 +31,9 @@ fn valid_shape(shape: &ShapeFact) -> bool {
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty()
-        || request.arguments.len() > 5
-        || !(request.arguments.len() - 1).is_multiple_of(2)
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
     {
         diagnostics.push(crate::catalog::inference::argument_error(
             "RM-CATALOG-RGB2LAB-ARITY",
@@ -176,7 +176,7 @@ pub const RGB2LAB_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         preparation: BuiltinOperandPreparation::Forms(&[BuiltinPreparationForm {
             id: BuiltinPreparationFormId(0),
             binding_variant: "default",
-            signatures: &[0],
+            signatures: &[0, 1, 2],
             data_arguments: &[0],
             operation: BuiltinPreparationOperation::Sink(BuiltinSinkPreparation::Gather),
             provider_requirement: BuiltinPreparationProviderRequirement::InputSupported,
