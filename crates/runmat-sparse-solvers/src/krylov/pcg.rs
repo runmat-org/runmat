@@ -114,6 +114,10 @@ pub trait PcgOperations<T>: Control {
         false
     }
 
+    /// The true relative residual of iteration `iteration` replaced its recursive value, which had
+    /// fallen below it (see `stall::StallMonitor::replace`). The default observes nothing.
+    fn replace_residual(&mut self, _iteration: usize, _true_relative_residual: f64) {}
+
     // Optional native vector kernels (see `gmres::GmresOperations`): `None`/`false` (the
     // default) selects the portable kernels; native answers are identical on every rank.
 

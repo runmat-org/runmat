@@ -217,6 +217,17 @@ impl<T: Scalar> SyncOperations<'_, T> {
         Ok(())
     }
 
+    /// PCG iteration `iteration` replaced its recursive residual with the true one.
+    fn replace_residual(&mut self, iteration: usize, true_relative_residual: f64) {
+        if let Some(monitor) = self
+            .residual_progress
+            .as_mut()
+            .and_then(|progress| progress.monitor.as_mut())
+        {
+            monitor.replace(iteration, true_relative_residual);
+        }
+    }
+
     /// PCG iteration `iteration` reached `relative_residual`: trace and report it, and ask the
     /// stall monitor whether the solve should end.
     fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
@@ -354,6 +365,9 @@ impl<T: Scalar> PcgOperations<T> for SyncOperations<'_, T> {
     }
     fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
         SyncOperations::observe_residual(self, iteration, relative_residual)
+    }
+    fn replace_residual(&mut self, iteration: usize, true_relative_residual: f64) {
+        SyncOperations::replace_residual(self, iteration, true_relative_residual)
     }
     fn native_dot(&mut self, left: &[T], right: &[T]) -> Option<(f64, f64, f64)> {
         let Some(comm) = self.distribution else {
@@ -665,6 +679,10 @@ impl<T: Scalar, E> PcgOperations<T> for OwnedPcgOperations<'_, T, E> {
 
     fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
         self.inner.observe_residual(iteration, relative_residual)
+    }
+    fn replace_residual(&mut self, iteration: usize, true_relative_residual: f64) {
+        self.inner
+            .replace_residual(iteration, true_relative_residual)
     }
     fn native_dot(&mut self, left: &[T], right: &[T]) -> Option<(f64, f64, f64)> {
         <SyncOperations<'_, T> as PcgOperations<T>>::native_dot(&mut self.inner, left, right)

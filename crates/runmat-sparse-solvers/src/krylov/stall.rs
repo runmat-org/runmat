@@ -14,6 +14,13 @@
 //! - **Divergence.** A relative residual that is not finite, or that exceeds
 //!   [`StallWindow::divergence_ratio`] times the best residual reached, ends the solve.
 //!
+//! A solve that checks its recursive residual against the true residual `b − A x` reports a
+//! disagreement with [`StallMonitor::replace`]. The recursive values seen so far may have been
+//! lower than any residual the iterate really had, so the monitor takes the true residual as its
+//! best and starts a new window from that iteration. Without this, a recursive value below the
+//! tolerance that the true residual does not confirm becomes a best the restarted solve can
+//! never beat, and the next window reads as stagnation.
+//!
 //! Stagnation and the projection apply only once the best residual has fallen below the
 //! residual of the first observed iteration. Conjugate gradients minimize the energy norm, so
 //! the residual norm of a bending-dominated system can stay at or above its starting value for
@@ -134,6 +141,8 @@ pub struct StallMonitor {
     best: f64,
     /// Best residual at the end of the previous window.
     best_before_window: f64,
+    /// Iteration at which the current run of windows began: 0, or the last replacement.
+    window_origin: usize,
     windows_completed: usize,
     window_reduction: f64,
     reduction_per_100: f64,
@@ -152,6 +161,7 @@ impl StallMonitor {
             initial: f64::NAN,
             best: f64::INFINITY,
             best_before_window: f64::INFINITY,
+            window_origin: 0,
             windows_completed: 0,
             window_reduction: f64::NAN,
             reduction_per_100: f64::NAN,
@@ -171,6 +181,20 @@ impl StallMonitor {
     /// window; `NaN` before the first one.
     pub fn reduction_per_100(&self) -> f64 {
         self.reduction_per_100
+    }
+
+    /// The solve replaced its recursive residual at iteration `iteration` with the true relative
+    /// residual `true_relative_residual`, because the recursive value had drifted below it. The
+    /// true value becomes the best and the reference of a new window that starts here; the
+    /// windows already judged count toward the projection again only after two new ones.
+    pub fn replace(&mut self, iteration: usize, true_relative_residual: f64) {
+        if !true_relative_residual.is_finite() {
+            return;
+        }
+        self.best = true_relative_residual;
+        self.best_before_window = true_relative_residual;
+        self.window_origin = iteration;
+        self.windows_completed = 0;
     }
 
     /// Records iteration `iteration` (1-based) with `relative_residual`; `Some` ends the solve.
@@ -202,7 +226,8 @@ impl StallMonitor {
             return None;
         }
         self.best = self.best.min(relative_residual);
-        if !iteration.is_multiple_of(self.policy.window) {
+        let since_origin = iteration.saturating_sub(self.window_origin);
+        if since_origin == 0 || !since_origin.is_multiple_of(self.policy.window) {
             return None;
         }
         let before = self.best_before_window;
@@ -389,5 +414,53 @@ mod tests {
             monitor.observe(1, f64::NAN).map(|report| report.kind),
             Some(StallKind::Divergence)
         );
+    }
+
+    /// The rod case: the recursive residual reaches 5e-9, below a 1e-8 target, but the true
+    /// residual is 2.2e-8. The restarted solve falls from 2.2e-8 by 2% per window, which is
+    /// progress, and is not stopped as stagnation against the unconfirmed 5e-9.
+    #[test]
+    fn a_replaced_residual_restarts_the_windows_from_the_true_value() {
+        let run = |replace: bool| {
+            let mut monitor = StallMonitor::new(policy(10), 1e-8, 10_000);
+            monitor.observe(0, 1.0);
+            for k in 1..=99 {
+                assert!(monitor
+                    .observe(k, 0.8f64.powi(k as i32).max(1.1e-8))
+                    .is_none());
+            }
+            assert!(monitor.observe(100, 4.99e-9).is_none());
+            if replace {
+                monitor.replace(100, 2.2e-8);
+            }
+            (101..=400).find_map(|k| {
+                let window = (k - 101) / 10;
+                monitor.observe(k, 2.2e-8 * 0.98f64.powi(window as i32 + 1))
+            })
+        };
+        let unconfirmed = run(false).expect("the unconfirmed best reads as stagnation");
+        assert_eq!(unconfirmed.kind, StallKind::Stagnation);
+        assert_eq!(unconfirmed.best_relative_residual, 4.99e-9);
+        assert_eq!(run(true), None);
+    }
+
+    /// After a replacement, a restarted solve that really stops improving still stagnates,
+    /// one full window after the replacement.
+    #[test]
+    fn a_flat_solve_after_a_replacement_still_stagnates() {
+        let mut monitor = StallMonitor::new(policy(10), 1e-8, 10_000);
+        monitor.observe(0, 1.0);
+        for k in 1..=95 {
+            assert!(monitor
+                .observe(k, 0.8f64.powi(k as i32).max(1e-8))
+                .is_none());
+        }
+        monitor.replace(95, 2.2e-8);
+        let report = (96..=200)
+            .find_map(|k| monitor.observe(k, 2.2e-8))
+            .expect("stagnation");
+        assert_eq!(report.kind, StallKind::Stagnation);
+        assert_eq!(report.iteration, 105);
+        assert_eq!(report.best_relative_residual, 2.2e-8);
     }
 }
