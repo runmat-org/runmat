@@ -178,6 +178,23 @@ impl ClosureIssuanceAbi {
         })
     }
 
+    /// Source selection sees every live value, but seeding a global or
+    /// implicit result as an incoming local would change its storage or
+    /// visibility. Let the same AST declare these bindings again. The
+    /// workspace projection still maps their names to the original slots.
+    pub(in crate::call::builtins) fn preserve_parent_declarations(
+        &self,
+        seeds: &mut HashMap<String, usize>,
+    ) {
+        for binding in &self.parent_bindings_shape {
+            if binding.role == runmat_hir::BindingRole::ImplicitAns
+                || binding.storage != runmat_hir::BindingStorage::Lexical
+            {
+                seeds.remove(&binding.name.0);
+            }
+        }
+    }
+
     pub(in crate::call::builtins) fn capture_plan(
         &self,
         hir: &HirAssembly,

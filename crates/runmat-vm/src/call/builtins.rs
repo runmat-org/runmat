@@ -2449,7 +2449,7 @@ pub(crate) async fn compile_pending_closure(
             "pending eval closure has no live workspace frame",
         )
     })?;
-    let lowering_bindings = workspace_bindings
+    let mut lowering_bindings = workspace_bindings
         .iter()
         .filter(|(name, _)| assigned.contains(*name))
         .map(|(name, slot)| (name.clone(), *slot))
@@ -2463,6 +2463,9 @@ pub(crate) async fn compile_pending_closure(
         admission,
     )
     .await?;
+    function
+        .abi
+        .preserve_parent_declarations(&mut lowering_bindings);
     let compiled = compile_dynamic_workspace_eval_inner(DynamicEvalCompileRequest {
         builtin: "eval",
         ast: plan.ast.as_ref(),
