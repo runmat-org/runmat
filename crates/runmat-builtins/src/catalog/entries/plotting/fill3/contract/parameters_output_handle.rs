@@ -39,28 +39,31 @@ pub(super) const FILL3_INPUTS_X_Y_Z_C: [BuiltinParamDescriptor; 4] = [
     },
 ];
 
-pub(super) const FILL3_INPUTS_MULTI_GROUP: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "groups",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "One or more `(X, Y, Z, C)` polygon groups.",
-}];
-
-pub(super) const FILL3_INPUTS_MULTI_GROUP_PROPS: [BuiltinParamDescriptor; 2] = [
+pub(super) const FILL3_INPUTS_MULTI_GROUP: [BuiltinParamDescriptor; 5] = [
+    FILL3_INPUTS_X_Y_Z_C[0],
+    FILL3_INPUTS_X_Y_Z_C[1],
+    FILL3_INPUTS_X_Y_Z_C[2],
+    FILL3_INPUTS_X_Y_Z_C[3],
     BuiltinParamDescriptor {
         name: "groups",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "One or more `(X, Y, Z, C)` polygon groups.",
+        description: "Additional X, Y, Z, C polygon groups.",
     },
+];
+
+pub(super) const FILL3_INPUTS_MULTI_GROUP_PROPS: [BuiltinParamDescriptor; 5] = [
+    FILL3_INPUTS_X_Y_Z_C[0],
+    FILL3_INPUTS_X_Y_Z_C[1],
+    FILL3_INPUTS_X_Y_Z_C[2],
+    FILL3_INPUTS_X_Y_Z_C[3],
     BuiltinParamDescriptor {
-        name: "props",
+        name: "groups",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Trailing patch name/value property pairs.",
+        description: "Additional polygon groups and name/value properties.",
     },
 ];
 
@@ -102,43 +105,32 @@ pub(super) const FILL3_INPUTS_AX_X_Y_Z_C: [BuiltinParamDescriptor; 5] = [
     },
 ];
 
-pub(super) const FILL3_INPUTS_AX_MULTI_GROUP: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "ax",
-        ty: BuiltinParamType::AxesHandle,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Target axes handle.",
-    },
+pub(super) const FILL3_INPUTS_AX_MULTI_GROUP: [BuiltinParamDescriptor; 6] = [
+    FILL3_INPUTS_AX_X_Y_Z_C[0],
+    FILL3_INPUTS_AX_X_Y_Z_C[1],
+    FILL3_INPUTS_AX_X_Y_Z_C[2],
+    FILL3_INPUTS_AX_X_Y_Z_C[3],
+    FILL3_INPUTS_AX_X_Y_Z_C[4],
     BuiltinParamDescriptor {
         name: "groups",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "One or more `(X, Y, Z, C)` polygon groups.",
+        description: "Additional X, Y, Z, C polygon groups.",
     },
 ];
 
-pub(super) const FILL3_INPUTS_AX_MULTI_GROUP_PROPS: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "ax",
-        ty: BuiltinParamType::AxesHandle,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Target axes handle.",
-    },
+pub(super) const FILL3_INPUTS_AX_MULTI_GROUP_PROPS: [BuiltinParamDescriptor; 6] = [
+    FILL3_INPUTS_AX_X_Y_Z_C[0],
+    FILL3_INPUTS_AX_X_Y_Z_C[1],
+    FILL3_INPUTS_AX_X_Y_Z_C[2],
+    FILL3_INPUTS_AX_X_Y_Z_C[3],
+    FILL3_INPUTS_AX_X_Y_Z_C[4],
     BuiltinParamDescriptor {
         name: "groups",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "One or more `(X, Y, Z, C)` polygon groups.",
-    },
-    BuiltinParamDescriptor {
-        name: "props",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Trailing patch name/value property pairs.",
+        description: "Additional polygon groups and name/value properties.",
     },
 ];

@@ -41,10 +41,19 @@ pub(super) const INPUTS_TABLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescri
     description: "Table or timetable data.",
 }];
 
-pub(super) const INPUTS_PROPS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "props",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Variable selectors, line style, and StackedLineChart name-value options.",
-}];
+pub(super) const INPUTS_PROPS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Data array, table or target parent.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Further data and display options.",
+    },
+];

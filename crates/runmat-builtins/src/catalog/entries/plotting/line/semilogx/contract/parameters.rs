@@ -34,10 +34,19 @@ pub(super) const SEMILOGX_INPUTS_XY: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-pub(super) const SEMILOGX_INPUTS_ARGS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Plot-style inputs: optional axes handle, style tokens, and Name/Value pairs.",
-}];
+pub(super) const SEMILOGX_INPUTS_ARGS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "First coordinate, series or target axes.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Remaining series, line specifications and properties.",
+    },
+];

@@ -15,10 +15,21 @@ pub(super) enum Handles {
 pub(super) fn infer(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
-    minimum_inputs: usize,
     handles: Handles,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
+    let minimum_inputs = entry
+        .descriptor
+        .signatures
+        .iter()
+        .map(|form| {
+            form.inputs
+                .iter()
+                .filter(|p| p.arity == crate::BuiltinParamArity::Required)
+                .count()
+        })
+        .min()
+        .unwrap_or(0);
     if request.arguments.len() < minimum_inputs {
         diagnostics.push(argument_error(
             "RM-CATALOG-COORDINATE-ARITY",

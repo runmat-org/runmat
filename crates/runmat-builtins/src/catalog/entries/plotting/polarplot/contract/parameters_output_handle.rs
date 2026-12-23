@@ -33,10 +33,19 @@ pub(super) const POLARPLOT_INPUTS_RHO: [BuiltinParamDescriptor; 1] = [BuiltinPar
     description: "Radial data with implicit theta, or complex data interpreted as angle/abs.",
 }];
 
-pub(super) const POLARPLOT_INPUTS_ARGS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Polar plot inputs with optional axes handle, LineSpec, and Name/Value pairs.",
-}];
+pub(super) const POLARPLOT_INPUTS_ARGS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Angle, radius, complex series or target polar axes.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Further data and display options.",
+    },
+];

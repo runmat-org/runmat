@@ -38,28 +38,29 @@ pub(super) const PLOT3_INPUTS_AX_X_Y_Z_PROPS: [BuiltinParamDescriptor; 5] = [
     },
 ];
 
-pub(super) const PLOT3_INPUTS_MULTI_SERIES: [BuiltinParamDescriptor; 1] =
-    [BuiltinParamDescriptor {
+pub(super) const PLOT3_INPUTS_MULTI_SERIES: [BuiltinParamDescriptor; 4] = [
+    super::parameters_output_handle::PLOT3_INPUTS_X_Y_Z[0],
+    super::parameters_output_handle::PLOT3_INPUTS_X_Y_Z[1],
+    super::parameters_output_handle::PLOT3_INPUTS_X_Y_Z[2],
+    BuiltinParamDescriptor {
         name: "series",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Interleaved X/Y/Z series triplets with optional per-series style tokens.",
-    }];
-
-pub(super) const PLOT3_INPUTS_AX_MULTI_SERIES: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "ax",
-        ty: BuiltinParamType::AxesHandle,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Target axes handle.",
+        description: "Line specifications and additional X, Y, Z series.",
     },
+];
+
+pub(super) const PLOT3_INPUTS_AX_MULTI_SERIES: [BuiltinParamDescriptor; 5] = [
+    super::parameters_output_handle::PLOT3_INPUTS_AX_X_Y_Z[0],
+    super::parameters_output_handle::PLOT3_INPUTS_AX_X_Y_Z[1],
+    super::parameters_output_handle::PLOT3_INPUTS_AX_X_Y_Z[2],
+    super::parameters_output_handle::PLOT3_INPUTS_AX_X_Y_Z[3],
     BuiltinParamDescriptor {
         name: "series",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Interleaved X/Y/Z series triplets with optional per-series style tokens.",
+        description: "Line specifications and additional X, Y, Z series.",
     },
 ];

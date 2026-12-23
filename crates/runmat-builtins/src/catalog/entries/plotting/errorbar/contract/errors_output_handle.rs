@@ -125,26 +125,33 @@ pub(super) const ERRORBAR_INPUTS_X_Y_YNEG_YPOS_XNEG_XPOS: [BuiltinParamDescripto
     },
 ];
 
-pub(super) const ERRORBAR_INPUTS_AX_DATA_PROPS: [BuiltinParamDescriptor; 3] = [
+pub(super) const ERRORBAR_INPUTS_AX_DATA_PROPS: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "ax",
-        ty: BuiltinParamType::NumericScalar,
+        ty: BuiltinParamType::AxesHandle,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Target axes handle.",
+        description: "Target axes.",
     },
     BuiltinParamDescriptor {
-        name: "data",
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "X or Y data.",
+    },
+    BuiltinParamDescriptor {
+        name: "second",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Y data or error values.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Errorbar positional data arguments.",
-    },
-    BuiltinParamDescriptor {
-        name: "props",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Style and name/value properties.",
+        description: "Additional error values, style and properties.",
     },
 ];

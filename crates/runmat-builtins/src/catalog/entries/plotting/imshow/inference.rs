@@ -4,7 +4,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut inference = super::super::coordinate_inference::infer(
         request,
         entry,
-        1,
         super::super::coordinate_inference::Handles::Scalar,
     );
     if request.arguments.len() > 2 {

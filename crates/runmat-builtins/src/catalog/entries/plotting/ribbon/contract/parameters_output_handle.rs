@@ -74,10 +74,19 @@ pub(super) const INPUT_X_Y_WIDTH: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-pub(super) const INPUT_ARGS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Optional axes target and surface style name/value pairs.",
-}];
+pub(super) const INPUT_ARGS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Ribbon data or target axes.",
+    },
+    BuiltinParamDescriptor {
+        name: "args",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Further data and display options.",
+    },
+];

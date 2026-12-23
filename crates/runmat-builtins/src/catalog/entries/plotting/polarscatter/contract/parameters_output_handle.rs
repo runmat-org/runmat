@@ -57,4 +57,20 @@ pub(super) const INPUT_THETA_RHO_SZ: [BuiltinParamDescriptor; 3] =
 pub(super) const INPUT_THETA_RHO_SZ_C: [BuiltinParamDescriptor; 4] =
     [PARAM_THETA, PARAM_RHO, PARAM_SZ, PARAM_C];
 
-pub(super) const INPUT_ARGS: [BuiltinParamDescriptor; 1] = [PARAM_ARGS];
+pub(super) const INPUT_ARGS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "first",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Polar axes or angles.",
+    },
+    BuiltinParamDescriptor {
+        name: "second",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Angles or radii.",
+    },
+    PARAM_ARGS,
+];
