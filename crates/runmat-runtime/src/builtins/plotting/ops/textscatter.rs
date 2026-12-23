@@ -234,7 +234,7 @@ fn parse_textscatter_args(
 
     let mut text = labels_from_value(text_value, builtin)?;
     validate_lengths(&x, &y, z.as_ref(), &text, builtin)?;
-    let mut options = parse_options(option_args, text.len(), builtin)?;
+    let mut options = parse_options(args, args.len() - option_args.len(), text.len(), builtin)?;
     if let Some(override_labels) = options.text_data_override.take() {
         text = override_labels;
     }
@@ -451,21 +451,24 @@ fn looks_like_text_labels(value: &Value) -> bool {
 
 fn parse_options(
     args: crate::call::FunctionArgumentView<'_>,
+    prefix: usize,
     point_count: usize,
     builtin: &'static str,
 ) -> BuiltinResult<TextScatterOptions> {
-    if !args.len().is_multiple_of(2) {
-        return Err(textscatter_error(
-            builtin,
-            "property/value arguments must come in pairs",
-        ));
-    }
+    let descriptor = if builtin == TEXTSCATTER3_NAME {
+        &TEXTSCATTER3_DESCRIPTOR
+    } else {
+        &TEXTSCATTER_DESCRIPTOR
+    };
+    let names = descriptor
+        .option_names(prefix, args.len())
+        .ok_or_else(|| textscatter_error(builtin, "property/value arguments must come in pairs"))?;
     let mut options = TextScatterOptions::default();
-    for pair in args.chunks_exact(2) {
+    for i in names {
         apply_option(
             &mut options,
-            property_key(&pair[0], builtin)?,
-            &pair[1],
+            property_key(&args[i], builtin)?,
+            &args[i + 1],
             point_count,
             builtin,
         )?;

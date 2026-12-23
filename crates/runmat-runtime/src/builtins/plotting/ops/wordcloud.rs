@@ -237,9 +237,14 @@ fn split_options<'a>(
         start -= 2;
     }
     let mut options = WordCloudOptions::default();
-    for pair in args.range(start..)?.chunks_exact(2) {
+    let names = WORDCLOUD_DESCRIPTOR
+        .option_names(start, args.len())
+        .ok_or_else(|| {
+            wordcloud_error("expected word cloud data followed by property/value pairs")
+        })?;
+    for i in names {
         let key = canonical_key(
-            value_as_string(&pair[0])
+            value_as_string(&args[i])
                 .map_err(|source| {
                     crate::builtins::plotting::plotting_error_with_source(
                         "wordcloud",
@@ -249,7 +254,7 @@ fn split_options<'a>(
                 })?
                 .expect("validated option name"),
         );
-        apply_option(&mut options, &key, &pair[1])?;
+        apply_option(&mut options, &key, &args[i + 1])?;
     }
     Ok((args.range(..start)?, options))
 }

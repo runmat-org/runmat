@@ -59,53 +59,81 @@ const IN_TABLE: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
+const PARENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "parent",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Figure or axes handle.",
+};
+
 const IN_REST: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "NameValue",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "WordCloudChart name-value properties.",
 }];
 
-const SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
     BuiltinSignatureDescriptor {
         label: "wc = wordcloud(str)",
-        inputs: &IN_DATA,
+        inputs: &[IN_DATA[0], IN_REST[0]],
+        outputs: &OUT_HANDLE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "wc = wordcloud(parent, str)",
+        inputs: &[PARENT, IN_DATA[0], IN_REST[0]],
         outputs: &OUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
         label: "wc = wordcloud(documents)",
-        inputs: &IN_DATA,
+        inputs: &[IN_DATA[0], IN_REST[0]],
+        outputs: &OUT_HANDLE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "wc = wordcloud(parent, documents)",
+        inputs: &[PARENT, IN_DATA[0], IN_REST[0]],
         outputs: &OUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
         label: "wc = wordcloud(bag)",
-        inputs: &IN_DATA,
+        inputs: &[IN_DATA[0], IN_REST[0]],
+        outputs: &OUT_HANDLE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "wc = wordcloud(parent, bag)",
+        inputs: &[PARENT, IN_DATA[0], IN_REST[0]],
         outputs: &OUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
         label: "wc = wordcloud(words, sizeData)",
-        inputs: &IN_WORDS_SIZES,
+        inputs: &[IN_WORDS_SIZES[0], IN_WORDS_SIZES[1], IN_REST[0]],
+        outputs: &OUT_HANDLE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "wc = wordcloud(parent, words, sizeData)",
+        inputs: &[PARENT, IN_WORDS_SIZES[0], IN_WORDS_SIZES[1], IN_REST[0]],
         outputs: &OUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
         label: "wc = wordcloud(tbl, wordVar, sizeVar)",
-        inputs: &IN_TABLE,
+        inputs: &[IN_TABLE[0], IN_TABLE[1], IN_TABLE[2], IN_REST[0]],
+        outputs: &OUT_HANDLE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "wc = wordcloud(parent, tbl, wordVar, sizeVar)",
+        inputs: &[PARENT, IN_TABLE[0], IN_TABLE[1], IN_TABLE[2], IN_REST[0]],
         outputs: &OUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
         label: "wc = wordcloud(C)",
-        inputs: &IN_DATA,
+        inputs: &[IN_DATA[0], IN_REST[0]],
         outputs: &OUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
-        label: "wc = wordcloud(parent, ...)",
-        inputs: &IN_REST,
-        outputs: &OUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "wc = wordcloud(..., Name, Value)",
-        inputs: &IN_REST,
+        label: "wc = wordcloud(parent, C)",
+        inputs: &[PARENT, IN_DATA[0], IN_REST[0]],
         outputs: &OUT_HANDLE,
     },
 ];

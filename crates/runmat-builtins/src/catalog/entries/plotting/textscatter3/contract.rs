@@ -81,9 +81,17 @@ const INPUTS_TEXTSCATTER3_MATRIX: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
+const PARENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Target axes.",
+};
+
 const INPUTS_PROPS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "props",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name/value TextScatter properties.",
@@ -92,22 +100,44 @@ const INPUTS_PROPS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
 const TEXTSCATTER3_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "ts = textscatter3(x, y, z, str)",
-        inputs: &INPUTS_TEXTSCATTER3_XYZ,
+        inputs: &[
+            INPUTS_TEXTSCATTER3_XYZ[0],
+            INPUTS_TEXTSCATTER3_XYZ[1],
+            INPUTS_TEXTSCATTER3_XYZ[2],
+            INPUTS_TEXTSCATTER3_XYZ[3],
+            INPUTS_PROPS[0],
+        ],
+        outputs: &OUTPUT_HANDLE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "ts = textscatter3(ax, x, y, z, str)",
+        inputs: &[
+            PARENT,
+            INPUTS_TEXTSCATTER3_XYZ[0],
+            INPUTS_TEXTSCATTER3_XYZ[1],
+            INPUTS_TEXTSCATTER3_XYZ[2],
+            INPUTS_TEXTSCATTER3_XYZ[3],
+            INPUTS_PROPS[0],
+        ],
         outputs: &OUTPUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
         label: "ts = textscatter3(xyz, str)",
-        inputs: &INPUTS_TEXTSCATTER3_MATRIX,
+        inputs: &[
+            INPUTS_TEXTSCATTER3_MATRIX[0],
+            INPUTS_TEXTSCATTER3_MATRIX[1],
+            INPUTS_PROPS[0],
+        ],
         outputs: &OUTPUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
-        label: "ts = textscatter3(ax, ...)",
-        inputs: &INPUTS_PROPS,
-        outputs: &OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "ts = textscatter3(..., Name, Value)",
-        inputs: &INPUTS_PROPS,
+        label: "ts = textscatter3(ax, xyz, str)",
+        inputs: &[
+            PARENT,
+            INPUTS_TEXTSCATTER3_MATRIX[0],
+            INPUTS_TEXTSCATTER3_MATRIX[1],
+            INPUTS_PROPS[0],
+        ],
         outputs: &OUTPUT_HANDLE,
     },
 ];

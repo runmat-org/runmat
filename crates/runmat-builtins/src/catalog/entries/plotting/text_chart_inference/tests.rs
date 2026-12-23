@@ -12,7 +12,7 @@ fn chart_handles_output_selection_and_effects_are_declared() {
             literals: LiteralContext::default(),
             outputs: OutputSelection::default(),
         };
-        let result = infer(&request, entry, minimum);
+        let result = infer(&request, entry);
         assert!(result.diagnostics.is_empty());
         assert_eq!(result.outputs[0].shape, ShapeFact::Scalar);
         assert_eq!(
@@ -24,9 +24,15 @@ fn chart_handles_output_selection_and_effects_are_declared() {
         );
         assert!(entry.contract.effects.contains(&EffectKind::UserInterface));
         request.outputs = OutputSelection::new(RequestedOutputCount::Exactly(2));
-        assert!(!infer(&request, entry, minimum).diagnostics.is_empty());
-        request.arguments.clear();
-        assert!(infer(&request, entry, minimum)
+        assert!(!infer(&request, entry).diagnostics.is_empty());
+        for form in entry.descriptor.signatures {
+            let prefix = form.inputs.len() - 1;
+            assert!(prefix >= minimum);
+            assert!(form.accepts_input_count(prefix + 2));
+            assert!(!form.accepts_input_count(prefix + 1));
+        }
+        request.arguments.truncate(minimum - 1);
+        assert!(infer(&request, entry)
             .diagnostics
             .iter()
             .any(|d| d.code == "RM-CATALOG-TEXT-CHART-ARITY"));

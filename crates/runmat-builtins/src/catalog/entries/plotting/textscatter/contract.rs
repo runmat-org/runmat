@@ -125,9 +125,17 @@ const INPUTS_TEXTSCATTER_MATRIX: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
+const PARENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ax",
+    ty: BuiltinParamType::AxesHandle,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Target axes.",
+};
+
 const INPUTS_PROPS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "props",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Name/value TextScatter properties.",
@@ -136,22 +144,42 @@ const INPUTS_PROPS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
 const TEXTSCATTER_SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "ts = textscatter(x, y, str)",
-        inputs: &INPUTS_TEXTSCATTER_XY,
+        inputs: &[
+            INPUTS_TEXTSCATTER_XY[0],
+            INPUTS_TEXTSCATTER_XY[1],
+            INPUTS_TEXTSCATTER_XY[2],
+            INPUTS_PROPS[0],
+        ],
+        outputs: &OUTPUT_HANDLE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "ts = textscatter(ax, x, y, str)",
+        inputs: &[
+            PARENT,
+            INPUTS_TEXTSCATTER_XY[0],
+            INPUTS_TEXTSCATTER_XY[1],
+            INPUTS_TEXTSCATTER_XY[2],
+            INPUTS_PROPS[0],
+        ],
         outputs: &OUTPUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
         label: "ts = textscatter(xy, str)",
-        inputs: &INPUTS_TEXTSCATTER_MATRIX,
+        inputs: &[
+            INPUTS_TEXTSCATTER_MATRIX[0],
+            INPUTS_TEXTSCATTER_MATRIX[1],
+            INPUTS_PROPS[0],
+        ],
         outputs: &OUTPUT_HANDLE,
     },
     BuiltinSignatureDescriptor {
-        label: "ts = textscatter(ax, ...)",
-        inputs: &INPUTS_PROPS,
-        outputs: &OUTPUT_HANDLE,
-    },
-    BuiltinSignatureDescriptor {
-        label: "ts = textscatter(..., Name, Value)",
-        inputs: &INPUTS_PROPS,
+        label: "ts = textscatter(ax, xy, str)",
+        inputs: &[
+            PARENT,
+            INPUTS_TEXTSCATTER_MATRIX[0],
+            INPUTS_TEXTSCATTER_MATRIX[1],
+            INPUTS_PROPS[0],
+        ],
         outputs: &OUTPUT_HANDLE,
     },
 ];

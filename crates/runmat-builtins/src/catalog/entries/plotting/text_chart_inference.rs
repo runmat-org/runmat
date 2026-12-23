@@ -6,12 +6,11 @@ use runmat_types::*;
 #[cfg(test)]
 mod tests;
 
-pub(super) fn infer(
-    request: &CallRequest,
-    entry: &BuiltinCatalogEntry,
-    minimum_inputs: usize,
-) -> CallInference {
-    let diagnostics = if request.arguments.len() < minimum_inputs {
+pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         vec![argument_error(
             "RM-CATALOG-TEXT-CHART-ARITY",
             "insufficient chart inputs",
