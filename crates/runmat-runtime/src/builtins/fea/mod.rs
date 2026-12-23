@@ -1346,12 +1346,7 @@ fn option_key(value: &Value, builtin: &'static str) -> BuiltinResult<String> {
     )?))
 }
 
-fn normalize_token(text: &str) -> String {
-    text.chars()
-        .filter(|ch| ch.is_ascii_alphanumeric())
-        .flat_map(|ch| ch.to_lowercase())
-        .collect()
-}
+use runmat_builtins::fea_contract::parameters::normalize_token;
 
 fn canonical_field_name(text: &str) -> String {
     let mut out = String::new();

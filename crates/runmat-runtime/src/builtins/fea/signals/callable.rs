@@ -192,6 +192,7 @@ fn callable_signal<Q>(
     wrap: impl FnOnce(Signal<Q>) -> PhysicalSignal,
     args: Vec<Value>,
 ) -> BuiltinResult<Value> {
+    use runmat_builtins::fea_contract::policy_choices::descriptor::FunctionSignalOption;
     if args.len() < 4 {
         return Err(builtin_error(
             builtin,
@@ -220,21 +221,23 @@ fn callable_signal<Q>(
                 format!("duplicate fromFunction option `{}`", pair.key),
             ));
         }
-        match pair.key.as_str() {
-            "arguments" => arguments = generator_arguments(builtin, pair.value)?,
-            "interpolation" => {
+        match FunctionSignalOption::from_key(&pair.key) {
+            Some(FunctionSignalOption::Arguments) => {
+                arguments = generator_arguments(builtin, pair.value)?
+            }
+            Some(FunctionSignalOption::Interpolation) => {
                 interpolation =
                     super::super::signal_policies::interpolation_from_value(builtin, pair.value)?
             }
-            "extrapolation" => {
+            Some(FunctionSignalOption::Extrapolation) => {
                 extrapolation =
                     super::super::signal_policies::extrapolation_from_value(builtin, pair.value)?
             }
-            other => {
+            None => {
                 return Err(builtin_error(
                     builtin,
                     &ERROR_INPUT,
-                    format!("unsupported fromFunction option `{other}`"),
+                    format!("unsupported fromFunction option `{}`", pair.key),
                 ))
             }
         }

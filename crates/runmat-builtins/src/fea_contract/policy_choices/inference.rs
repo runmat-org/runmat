@@ -90,7 +90,8 @@ pub fn infer_function_signal(
 ) -> CallInference {
     let arguments = &request.arguments;
     let mut diagnostics = Vec::new();
-    if arguments.len() < 4 || !(arguments.len() - 4).is_multiple_of(2) {
+    let names = entry.descriptor.option_names(4, arguments.len());
+    if names.is_none() {
         diagnostics.push(argument_error(
             ARITY,
             format!(
@@ -128,7 +129,7 @@ pub fn infer_function_signal(
         }
     }
     let mut seen = Vec::new();
-    for index in (4..arguments.len()).step_by(2) {
+    for index in names.into_iter().flatten() {
         diagnostics.extend(function_option(request, index, &mut seen));
     }
     finish_fixed(entry, request, policy_object(class), diagnostics)
@@ -159,7 +160,8 @@ fn function_option(
     let Some(literal) = request.literals.literal_string_at(index) else {
         return diagnostics;
     };
-    let key = literal.to_ascii_lowercase();
+    use super::descriptor::FunctionSignalOption;
+    let key = crate::fea_contract::parameters::normalize_token(literal);
     if seen.contains(&key) {
         diagnostics.push(argument_error(
             OPTION,
@@ -167,24 +169,26 @@ fn function_option(
             index,
         ));
     }
-    let failure = match (key.as_str(), value) {
+    let failure = match (FunctionSignalOption::from_key(&key), value) {
         (_, None) => None,
-        ("arguments", Some(value)) => {
+        (Some(FunctionSignalOption::Arguments), Some(value)) => {
             (!matches!(value.kind, ValueKindFact::Unknown | ValueKindFact::Cell(_))).then_some((
                 ARGUMENTS,
                 "Arguments must be a cell array of callable arguments",
             ))
         }
-        ("interpolation", Some(value)) => (!possible_object(value, SIGNAL_INTERPOLATION))
-            .then_some((
+        (Some(FunctionSignalOption::Interpolation), Some(value)) => {
+            (!possible_object(value, SIGNAL_INTERPOLATION)).then_some((
                 TYPED,
                 "Interpolation must be a fea.SignalInterpolation policy",
-            )),
-        ("extrapolation", Some(value)) => (!possible_object(value, SIGNAL_EXTRAPOLATION))
-            .then_some((
+            ))
+        }
+        (Some(FunctionSignalOption::Extrapolation), Some(value)) => {
+            (!possible_object(value, SIGNAL_EXTRAPOLATION)).then_some((
                 TYPED,
                 "Extrapolation must be a fea.SignalExtrapolation policy",
-            )),
+            ))
+        }
         _ => {
             diagnostics.push(argument_error(
                 OPTION,

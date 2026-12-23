@@ -1,7 +1,7 @@
 //! Parameter facts shared by every typed physical-signal constructor.
 
 use crate::fea_contract::policy_types::descriptor::{output, required};
-use crate::{BuiltinParamArity, BuiltinParamDescriptor, BuiltinParamType};
+use crate::{BuiltinParamDescriptor, BuiltinParamType};
 
 pub const SIGNAL_OUTPUT: [BuiltinParamDescriptor; 1] = [output(
     "signal",
@@ -32,10 +32,25 @@ pub const FUNCTION_INPUTS: [BuiltinParamDescriptor; 5] = [
     required("domain", BuiltinParamType::Any, "Typed fea.SignalDomain value naming the independent variable."),
     required("sampling", BuiltinParamType::Any, "Typed fea.SignalSampling value naming the abscissae at which the callable is evaluated."),
     BuiltinParamDescriptor {
-        name: "Name, Value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
         description: "Optional 'Arguments' (cell array of extra callable arguments), 'Interpolation' (default linear), and 'Extrapolation' (default reject).",
+        ..crate::fea_contract::parameters::OPTION_PAIRS
     },
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FunctionSignalOption {
+    Arguments,
+    Interpolation,
+    Extrapolation,
+}
+
+impl FunctionSignalOption {
+    pub fn from_key(name: &str) -> Option<Self> {
+        match name {
+            "arguments" => Some(Self::Arguments),
+            "interpolation" => Some(Self::Interpolation),
+            "extrapolation" => Some(Self::Extrapolation),
+            _ => None,
+        }
+    }
+}

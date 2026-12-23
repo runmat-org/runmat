@@ -252,3 +252,11 @@ pub const MATERIAL_ASSIGNMENT_INPUTS: [BuiltinParamDescriptor; 3] = [
         ..OPTION_PAIRS
     },
 ];
+
+/// Canonical key shared by FEA option validation and runtime dispatch.
+pub fn normalize_token(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .flat_map(|ch| ch.to_lowercase())
+        .collect()
+}

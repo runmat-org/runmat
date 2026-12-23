@@ -210,6 +210,12 @@ fn vector_time_samples_accept_either_orientation_of_three_components() {
 #[test]
 fn function_signals_check_callable_policies_and_name_value_options() {
     let entry = &force_function::FIXTURE_CATALOG_ENTRY;
+    for count in 0..=11 {
+        assert_eq!(
+            entry.descriptor.accepts_input_count(count),
+            matches!(count, 4 | 6 | 8 | 10)
+        );
+    }
     let base = vec![
         text(),
         callable(),
@@ -254,7 +260,7 @@ fn function_signals_check_callable_policies_and_name_value_options() {
     );
 
     let mut duplicate = literals;
-    duplicate[6] = LiteralValue::String("ARGUMENTS".into());
+    duplicate[6] = LiteralValue::String("ARGU-MENTS".into());
     assert!(
         codes(&run_with_literals(entry, options, duplicate)).contains(&(OPTION.into(), Some(6)))
     );
