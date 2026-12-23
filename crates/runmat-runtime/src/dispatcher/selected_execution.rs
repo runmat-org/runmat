@@ -238,8 +238,7 @@ const SPARSE_RESULT_BUILTINS: &[&str] = &[
 /// Largest full operand or result, in elements, that the fallback creates.
 const SPARSE_DENSIFY_MAX_ELEMENTS: usize = 1 << 26;
 
-/// Builtins that must see sparse operands as they are, that reject sparse input in MATLAB too, or that
-/// forward to a callee with its own fallback.
+/// Builtins that must see sparse operands, that reject them in MATLAB too, or that forward to a callee.
 const SPARSE_NATIVE_BUILTINS: &[&str] = &[
     "sparse",
     "issparse",
