@@ -75,7 +75,7 @@ pub(super) async fn datetime_assign(
     RootedValue::new(result).map_err(|e| e.into_runtime_error())
 }
 
-pub(super) async fn datetime_indexing(
+pub(crate) async fn datetime_indexing(
     runtime: Option<&crate::context::RuntimeContext>,
     obj: Value,
     step: crate::object::indexing::ObjectSubscript,

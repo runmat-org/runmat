@@ -15,6 +15,9 @@ pub struct NumericPlotData {
 }
 
 impl NumericPlotData {
+    pub(super) fn shares_storage_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.storage, &other.storage) && self.shape == other.shape
+    }
     pub fn new(storage: NumericStorage, shape: Vec<usize>) -> Result<Self, String> {
         storage.validate_shape(&shape)?;
         Ok(Self {

@@ -48,6 +48,7 @@ pub(crate) async fn period_boundary(
 mod dateshift_model;
 mod descriptors;
 mod indexing;
+pub(crate) use indexing::datetime_indexing;
 mod legacy_builtins;
 mod metadata;
 mod model;

@@ -23,6 +23,8 @@ pub struct LinePlot {
     /// Authoritative host source values. GPU-backed plots keep these empty and
     /// retain their source buffers in `gpu_line_inputs` instead.
     source_x: Option<NumericPlotData>,
+    /// Original dates for XData. The renderer uses elapsed seconds in source_x.
+    pub datetime_x: Option<runmat_value::ObjectInstance>,
     source_y: Option<NumericPlotData>,
 
     /// Visual styling
@@ -297,6 +299,7 @@ impl LinePlot {
         }
 
         Ok(Self {
+            datetime_x: None,
             source_x: Some(x_data),
             source_y: Some(y_data),
             color: Vec4::new(0.0, 0.5, 1.0, 1.0), // Default blue
@@ -334,6 +337,7 @@ impl LinePlot {
         marker_buffer: Option<GpuVertexBuffer>,
     ) -> Self {
         Self {
+            datetime_x: None,
             source_x: None,
             source_y: None,
             color: style.color,
@@ -372,6 +376,7 @@ impl LinePlot {
         marker_buffer: Option<GpuVertexBuffer>,
     ) -> Self {
         Self {
+            datetime_x: None,
             source_x: None,
             source_y: None,
             color: style.color,
@@ -465,6 +470,13 @@ impl LinePlot {
             ));
         }
 
+        if !self
+            .source_x
+            .as_ref()
+            .is_some_and(|old| old.shares_storage_with(&x_data))
+        {
+            self.datetime_x = None;
+        }
         self.source_x = Some(x_data);
         self.source_y = Some(y_data);
         self.dirty = true;

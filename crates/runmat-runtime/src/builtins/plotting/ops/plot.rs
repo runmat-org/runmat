@@ -197,7 +197,8 @@ pub(super) async fn plot_handles_with_runtime(
             "expected data after axes handle",
         ));
     }
-    let (args, time_ticks) = datetime_axes(args, runtime)?;
+    let mut date_sources = std::collections::HashMap::new();
+    let (args, time_ticks) = datetime_axes(args, runtime, &mut date_sources)?;
     let (mut series_plans, line_style_order) =
         parse_series_specs(args, runtime).map_err(map_plot_invalid_argument)?;
     let target = PreparedPlotTarget::prepare(prepared.resolve(BUILTIN_NAME)?, explicit)
@@ -303,6 +304,43 @@ pub(super) async fn plot_handles_with_runtime(
             .map_err(map_plot_invalid_argument)?;
         let mut line = build_line_plot_from_numeric_data(x_data, y_data, &label, &appearance)
             .map_err(map_plot_invalid_argument)?;
+        // Use the same row/column choice as split_matrix_series. Selecting
+        // the original dates preserves NaT, the time zone and subsecond precision.
+        if let Some((source, shape, series)) = plan
+            .source_y_arg_index
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| date_sources.get_mut(&i))
+        {
+            let rows = shape.first().copied().unwrap_or(1);
+            let cols = shape.get(1).copied().unwrap_or(1);
+            line.datetime_x = Some(if rows > 1 && cols > 1 {
+                use crate::object::indexing::{
+                    ObjectIndexComponent, ObjectIndexSelector, ObjectSubscript,
+                };
+                let index = ObjectIndexComponent::from(Value::Num((*series + 1) as f64));
+                let pair = if line.len() == rows {
+                    vec![ObjectIndexComponent::Colon, index]
+                } else {
+                    vec![index, ObjectIndexComponent::Colon]
+                };
+                let step = ObjectSubscript::parentheses(ObjectIndexSelector::IndexValues {
+                    components: runmat_value::ExactArrayStorage::shared_unbounded(pair),
+                });
+                let selected = crate::builtins::datetime::datetime_indexing(
+                    runtime,
+                    Value::Object(source.clone()),
+                    step,
+                )
+                .await?;
+                let Value::Object(dates) = selected.value() else {
+                    return Err(plot_err("expected datetime series"));
+                };
+                dates.clone()
+            } else {
+                source.clone()
+            });
+            *series += 1;
+        }
         line.prepare_host_bounds(&check_geometry)?;
         plots.push(line);
     }
@@ -422,6 +460,8 @@ pub(super) fn build_line_plot_from_numeric_data_for_builtin(
     Ok(plot)
 }
 
+type DateSources =
+    std::collections::HashMap<usize, (runmat_value::ObjectInstance, Vec<usize>, usize)>;
 type TimeTicks = (Vec<f64>, Vec<String>);
 
 // Relative seconds retain sub-day spacing when line geometry is converted
@@ -429,6 +469,7 @@ type TimeTicks = (Vec<f64>, Vec<String>);
 fn datetime_axes(
     args: crate::call::BuiltinArguments,
     runtime: Option<&crate::context::RuntimeContext>,
+    date_sources: &mut DateSources,
 ) -> BuiltinResult<(crate::call::BuiltinArguments, Option<TimeTicks>)> {
     use crate::builtins::{common::tensor, datetime};
     use runmat_value::zoned_datetime::{elapsed_civil_days, ZonedArray};
@@ -443,7 +484,7 @@ fn datetime_axes(
     let mut civil_origin = None;
     let mut instant_origin = None;
     let mut axis_is_zoned = None;
-    for input in &mut inputs {
+    for (index, input) in inputs.iter_mut().enumerate() {
         if !datetime::is_datetime_object(input) {
             continue;
         }
@@ -498,6 +539,7 @@ fn datetime_axes(
                 }
             }
         }
+        date_sources.insert(index, (object.clone(), shape.clone(), 0));
         *input = Value::Tensor(Tensor::new(data, shape).map_err(plot_err)?);
     }
     ticks.sort_by(|a, b| a.0.total_cmp(&b.0));

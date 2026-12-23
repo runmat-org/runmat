@@ -3268,7 +3268,13 @@ fn line_property_with_data(
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = child_base_struct("line", line_handle.figure, line_handle.axes_index);
-            st.insert("XData", numeric_plot_data_value(&x_data));
+            st.insert(
+                "XData",
+                line.datetime_x
+                    .clone()
+                    .map(Value::Object)
+                    .unwrap_or_else(|| numeric_plot_data_value(&x_data)),
+            );
             st.insert("YData", numeric_plot_data_value(&y_data));
             st.insert("Color", rgb_triplet_value(line.color));
             st.insert("LineWidth", Value::Num(line.line_width as f64));
@@ -3291,7 +3297,11 @@ fn line_property_with_data(
             insert_line_marker_struct_props(&mut st, line.marker.as_ref());
             Ok(Value::Struct(st.finish()))
         }
-        Some("xdata") => Ok(numeric_plot_data_value(&x_data)),
+        Some("xdata") => Ok(line
+            .datetime_x
+            .clone()
+            .map(Value::Object)
+            .unwrap_or_else(|| numeric_plot_data_value(&x_data))),
         Some("ydata") => Ok(numeric_plot_data_value(&y_data)),
         Some(name) => Err(plotting_error(
             builtin,
@@ -6022,6 +6032,7 @@ fn apply_line_properties_with_data(
         .map(|(key, value)| Ok((key, ValidatedStyleValue::new(value, builtin)?)))
         .collect::<BuiltinResult<Vec<_>>>()?;
 
+    let replace_x = prepared.x.is_some();
     let update_data = prepared.x.as_ref().is_some_and(|x| *x != current_x)
         || prepared.y.as_ref().is_some_and(|y| *y != current_y);
     let next_x = prepared.x.unwrap_or(current_x);
@@ -6040,6 +6051,9 @@ fn apply_line_properties_with_data(
         builtin,
         |plot| {
             if let runmat_plot::plots::figure::PlotElement::Line(line) = plot {
+                if replace_x {
+                    line.datetime_x = None;
+                }
                 if update_data {
                     let _ = line.update_numeric_data(next_x, next_y);
                 }
