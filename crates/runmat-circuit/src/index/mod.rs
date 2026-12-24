@@ -16,12 +16,14 @@ mod board;
 mod eco;
 pub mod flex;
 mod high_speed;
+mod scene;
 pub use high_speed::{
     stub_rows, BackdrillRow, ControlledClassRow, ControlledLayerRow, LengthGroupRow,
     LengthMemberRow, ViaStubRow,
 };
 
 pub use board::*;
+pub use scene::board_scene;
 pub use eco::*;
 
 /// The projection's format version. This release's shape is version 1; a later release that

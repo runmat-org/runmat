@@ -704,6 +704,12 @@ impl Session {
         state.parsed.board.as_ref().map(crate::board3d::board_model)
     }
 
+    /// The last compiled board as a flat drawing ([`crate::index::board_scene`]).
+    pub fn board_scene(&self) -> Option<runmat_types::plane::Scene> {
+        let index = &self.board.as_ref()?.index;
+        index.board.as_ref().map(crate::index::board_scene)
+    }
+
     /// The last compiled board in 3D in a pose, or why it can't fold into it.
     pub fn posed_model(
         &self,
