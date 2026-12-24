@@ -15,7 +15,7 @@ use wasm_bindgen::prelude::*;
 
 enum Painter {
     Gpu(Box<PlaneSurface>),
-    Cpu(CpuPainter),
+    Cpu(Box<CpuPainter>),
 }
 
 /// A drawing on one canvas.
@@ -56,7 +56,7 @@ pub async fn open_plane(canvas: JsValue) -> Result<PlaneCanvas, JsValue> {
 pub fn plane_on_processor() -> Result<PlaneCanvas, JsValue> {
     Ok(PlaneCanvas {
         plane: plane()?,
-        painter: Painter::Cpu(CpuPainter::default()),
+        painter: Painter::Cpu(Box::default()),
     })
 }
 
