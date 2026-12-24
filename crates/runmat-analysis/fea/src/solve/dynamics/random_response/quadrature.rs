@@ -40,6 +40,52 @@ const GAUSS_WEIGHTS: [f64; 4] = [
 /// Hard bound on integrand evaluations per interval, independent of the authored depth.
 const MAXIMUM_EVALUATIONS_PER_INTERVAL: usize = 1 << 21;
 
+/// Frequencies one Gauss-Kronrod segment evaluates.
+const EVALUATIONS_PER_SEGMENT: usize = 15;
+/// Segments an interval starts from, and the segments one bisection adds evaluations for.
+const SEGMENTS_PER_BISECTION: usize = 2;
+const EVALUATIONS_PER_BISECTION: usize = SEGMENTS_PER_BISECTION * EVALUATIONS_PER_SEGMENT;
+/// Modal matrices live beside the retained segments: the running total, its compensation and
+/// the error sum; the segment being split (two); and the density, Kronrod sum and Gauss sum of
+/// the segment being evaluated.
+const WORKING_MODAL_MATRICES: usize = 8;
+
+/// Segments one interval can retain before the depth or evaluation limit stops it. Each
+/// bisection replaces one segment with two.
+fn maximum_segment_count(policy: RandomResponseIntegrationPolicy) -> usize {
+    let by_depth = 1_usize
+        .checked_shl(u32::from(policy.maximum_refinement_levels))
+        .unwrap_or(usize::MAX);
+    let by_evaluations = MAXIMUM_EVALUATIONS_PER_INTERVAL / EVALUATIONS_PER_BISECTION + 1;
+    by_depth.min(by_evaluations).max(SEGMENTS_PER_BISECTION)
+}
+
+/// Bytes one retained segment owns: its record and two modal matrices.
+fn segment_bytes(mode_count: usize) -> Option<usize> {
+    mode_count
+        .checked_mul(mode_count)?
+        .checked_mul(2 * std::mem::size_of::<f64>())?
+        .checked_add(std::mem::size_of::<Segment>())
+}
+
+/// Most memory [`integrate_interval`] holds for one interval. The integrand is a modal
+/// covariance density, so this depends on the mode count and never on the response size.
+pub(super) fn integration_workspace_bytes(
+    policy: RandomResponseIntegrationPolicy,
+    mode_count: usize,
+) -> Option<usize> {
+    let segments = maximum_segment_count(policy);
+    let retained = segments.checked_mul(segment_bytes(mode_count)?)?;
+    // The segment list doubles its capacity, and holds the old and new buffers while it moves.
+    let list_growth = segments
+        .checked_next_power_of_two()?
+        .checked_mul(2 * std::mem::size_of::<Segment>())?;
+    let working = mode_count
+        .checked_mul(mode_count)?
+        .checked_mul(WORKING_MODAL_MATRICES * std::mem::size_of::<f64>())?;
+    retained.checked_add(list_growth)?.checked_add(working)
+}
+
 struct Segment {
     left: f64,
     right: f64,
@@ -152,7 +198,7 @@ where
         kronrod_segment(left, middle, 1, width, &mut evaluate)?,
         kronrod_segment(middle, right, 1, width, &mut evaluate)?,
     ];
-    let mut evaluations = 30_usize;
+    let mut evaluations = EVALUATIONS_PER_BISECTION;
     loop {
         let mut total = vec![0.0; width];
         let mut total_compensation = vec![0.0; width];
@@ -184,7 +230,7 @@ where
             .expect("an interval always has segments");
         let segment = &segments[worst];
         if segment.depth >= policy.maximum_refinement_levels
-            || evaluations + 30 > MAXIMUM_EVALUATIONS_PER_INTERVAL
+            || evaluations + EVALUATIONS_PER_BISECTION > MAXIMUM_EVALUATIONS_PER_INTERVAL
         {
             return Err(FeaRunError::Solve(format!(
                 "random-response variance integration did not converge on [{left}, {right}] Hz: estimated relative error {estimated:.3e} exceeds {:.3e} at bisection depth {} ({evaluations} frequencies)",
@@ -208,7 +254,7 @@ where
             width,
             &mut evaluate,
         )?);
-        evaluations += 30;
+        evaluations += EVALUATIONS_PER_BISECTION;
     }
 }
 
@@ -224,6 +270,56 @@ pub(super) fn compensated_add(total: &mut [f64], compensation: &mut [f64], value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn policy(maximum_refinement_levels: u8, tolerance: f64) -> RandomResponseIntegrationPolicy {
+        RandomResponseIntegrationPolicy {
+            modal_damping_ratio: 0.05,
+            minimum_cumulative_mass_ratio: 0.0,
+            relative_variance_tolerance: tolerance,
+            maximum_refinement_levels,
+        }
+    }
+
+    #[test]
+    fn workspace_covers_what_a_segment_owns() {
+        for mode_count in [1, 3, 20] {
+            let width = mode_count * mode_count;
+            let segment =
+                kronrod_segment(0.0, 1.0, 1, width, &mut |_| Ok(vec![1.0; width])).unwrap();
+            let owned = std::mem::size_of_val(&segment)
+                + (segment.values.capacity() + segment.error.capacity())
+                    * std::mem::size_of::<f64>();
+            assert_eq!(segment_bytes(mode_count), Some(owned));
+            for levels in [1, 5, 14, 40] {
+                let policy = policy(levels, 1.0e-5);
+                assert!(
+                    integration_workspace_bytes(policy, mode_count).unwrap()
+                        >= maximum_segment_count(policy) * owned
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn exhausted_integration_stays_within_its_segment_count() {
+        // A density that changes on every scale never converges, so every interval runs until a
+        // limit stops it.
+        for levels in 1..=10 {
+            let policy = policy(levels, 1.0e-14);
+            let mut evaluations = 0;
+            let outcome = integrate_interval(0.0, 1.0, policy, 1, |frequency| {
+                evaluations += 1;
+                Ok(vec![
+                    1.0 + ((frequency * 1.0e9).sin() * 1.0e6).fract().abs(),
+                ])
+            });
+            assert!(outcome.is_err());
+            let segments = evaluations / EVALUATIONS_PER_BISECTION + 1;
+            assert_eq!(evaluations % EVALUATIONS_PER_BISECTION, 0);
+            assert!(segments <= maximum_segment_count(policy), "{levels} levels");
+            assert!(segments >= usize::from(levels), "{levels} levels");
+        }
+    }
 
     #[test]
     fn adaptive_rule_integrates_quadratic_density() {

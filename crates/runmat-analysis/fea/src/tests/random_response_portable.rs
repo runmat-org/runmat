@@ -6,7 +6,7 @@ use runmat_analysis_core::{
     SequenceDependencyReason, SpectralDensityConvention, SpectrumDirection, StateTransition,
     StateTransitionMethod, StateUse, TopologyTransitionPolicy, TransitionId,
 };
-use runmat_execution::Digest;
+use runmat_execution::{resource::ResourceInventory, Digest};
 
 use crate::{
     execution::{
@@ -28,11 +28,12 @@ use crate::{
         },
     },
     planning::resource::{
-        build_resource_plan, structural_random_response_assembly_payload_bytes_upper_bound,
+        admit_resource_plan, build_resource_plan,
+        structural_random_response_assembly_payload_bytes_upper_bound,
         structural_random_response_interval_payload_bytes_upper_bound,
         structural_random_response_receipt_payload_bytes_upper_bound, ByteCount, FeaResourceDemand,
         FeaResourcePlan, PreparedInputResourceFacts, PreparedOutputResourceFacts,
-        PreparedOutputSetResourceFacts,
+        PreparedOutputSetResourceFacts, ResourceAdmission,
     },
     results::observation::ObservationExecutionPolicy,
     solve::dynamics::RandomResponseIntegrationPolicy,
@@ -163,7 +164,11 @@ fn portable_interval_tasks_are_grouping_invariant_and_bind_receipt() {
         2,
     );
     assert_eq!(one.numerical(), grouped.numerical());
-    assert_eq!(one_task_workspace, grouped_task_workspace);
+    // A task keeps its finished intervals, so the second interval adds one response vector.
+    assert_eq!(
+        grouped_task_workspace - one_task_workspace,
+        grouped.assembly().scope().plan().value_count() as u64 * 8
+    );
 
     let generic_workload = AnalysisWorkloadIdentity::for_test("modal-random").unwrap();
     let receipt =
@@ -319,6 +324,24 @@ fn execute_with_group_size(
                 plan
             );
             if ordinal == 0 {
+                let inventory = |memory_bytes| ResourceInventory {
+                    cpu_millicores: plan.request.cpu_millicores,
+                    memory_bytes,
+                    scratch_bytes: plan.request.scratch_bytes,
+                    accelerators: Vec::new(),
+                    capabilities: Default::default(),
+                };
+                assert!(matches!(
+                    admit_resource_plan(plan.input.clone(), &inventory(plan.request.memory_bytes)),
+                    ResourceAdmission::Admit { .. }
+                ));
+                assert!(matches!(
+                    admit_resource_plan(
+                        plan.input.clone(),
+                        &inventory(plan.request.memory_bytes - 1)
+                    ),
+                    ResourceAdmission::Reject { .. }
+                ));
                 let mut underreported = plan.input.clone();
                 let FeaResourceDemand::StructuralRandomResponseInterval(demand) =
                     &mut underreported.demand

@@ -30,6 +30,15 @@ pub use interval::{
     RandomResponseIntervalEvidence, RandomResponsePlanDescription,
 };
 
+/// Most memory the frequency integration of one interval holds; `None` when it is not
+/// representable.
+pub(crate) fn random_response_integration_workspace_bytes(
+    policy: RandomResponseIntegrationPolicy,
+    mode_count: usize,
+) -> Option<usize> {
+    quadrature::integration_workspace_bytes(policy, mode_count)
+}
+
 const RESULT_PREFIX: &[u8] = b"runmat-modal-random-response-result\0";
 const EXCITATION_PREFIX: &[u8] = b"runmat-random-excitation-spectrum\0";
 const RESULT_LIMITS: CanonicalLimits =

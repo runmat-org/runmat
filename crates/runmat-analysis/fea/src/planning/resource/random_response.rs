@@ -8,7 +8,10 @@ use crate::{
         CanonicalSemanticState, StructuralRandomResponseAssemblyRequest,
         StructuralRandomResponseIntervalRequest, StructuralRandomResponseWorkload,
     },
-    solve::dynamics::RandomResponsePlanDescription,
+    solve::dynamics::{
+        random_response_integration_workspace_bytes, RandomResponseIntegrationPolicy,
+        RandomResponsePlanDescription,
+    },
     ComputeBackend,
 };
 
@@ -33,6 +36,9 @@ const INTERVAL_FIXED_PAYLOAD_BYTES: u64 = 256 * 1024;
 const INTERVAL_METADATA_BYTES: u64 = 64 * 1024;
 const ASSEMBLY_FIXED_PAYLOAD_BYTES: u64 = 256 * 1024;
 const RECEIPT_PAYLOAD_BYTES: u64 = 16 * 1024;
+
+#[cfg(test)]
+mod tests;
 
 /// Reusable exact projection for every independently scheduled interval task in one random step.
 #[derive(Clone)]
@@ -228,61 +234,13 @@ impl StructuralRandomResponseResourceProjection {
             "random-response task frequency evaluations",
         )?;
 
-        // Modal field recovery, complex channel transfers, interpolated PSD, adaptive cache, and
-        // quadrature accumulator vectors coexist in the current physical interval kernel.
-        let recovered_modal_values = multiply(
-            selected_mode_count,
+        let workspace_bytes = interval_workspace_bytes(
+            plan.policy(),
             response_value_count,
-            "random-response recovered modal values",
+            selected_mode_count,
+            channel_count,
+            interval_count,
         )?;
-        let complex_transfer_values = multiply(
-            2,
-            add(
-                add(
-                    multiply(
-                        selected_mode_count,
-                        channel_count,
-                        "random-response modal channel transfers",
-                    )?,
-                    multiply(
-                        response_value_count,
-                        channel_count,
-                        "random-response physical channel transfers",
-                    )?,
-                    "random-response transfer values",
-                )?,
-                multiply(
-                    channel_count,
-                    channel_count,
-                    "random-response interpolated PSD values",
-                )?,
-                "random-response complex workspace values",
-            )?,
-            "random-response complex scalar storage",
-        )?;
-        let quadrature_values = add(
-            multiply(
-                evaluations_per_interval,
-                response_value_count,
-                "random-response cached integrand values",
-            )?,
-            multiply(
-                response_value_count,
-                4,
-                "random-response quadrature vectors",
-            )?,
-            "random-response quadrature workspace values",
-        )?;
-        let workspace_values = add(
-            add(
-                recovered_modal_values,
-                complex_transfer_values,
-                "random-response recovery and transfer values",
-            )?,
-            quadrature_values,
-            "random-response total workspace values",
-        )?;
-        let workspace_bytes = multiply(workspace_values, 8, "random-response workspace bytes")?;
         let result_bytes = structural_random_response_interval_payload_bytes_upper_bound(request)?;
         validate_output(&output, result_bytes, "random-response interval result")?;
         let artifact_overhead = output
@@ -443,6 +401,78 @@ impl StructuralRandomResponseResourceProjection {
             accuracy_ceiling: self.accuracy_ceiling,
         })
     }
+}
+
+/// Memory one interval task holds while it solves its intervals one after the other.
+///
+/// Integration runs in modal coordinates, so only field recovery, projection and finished
+/// intervals scale with the response size.
+fn interval_workspace_bytes(
+    policy: RandomResponseIntegrationPolicy,
+    response_values: u64,
+    modes: u64,
+    channels: u64,
+    intervals: u64,
+) -> Result<u64, ResourcePlanningError> {
+    // Recovered fields of every mode, finished intervals of this task, and the projected
+    // variances beside the copy split into fields.
+    let response_vectors = [modes, intervals, 2]
+        .into_iter()
+        .try_fold(0, |total, vectors| {
+            add(total, vectors, "random-response response vectors")
+        })?;
+    // Deriving an interval's identity encodes that interval.
+    let identity_encoding =
+        runmat_canonical_codec::projected_canonical_encoding_resident_bytes_estimate(
+            add(
+                INTERVAL_METADATA_BYTES,
+                multiply(
+                    response_values,
+                    super::CANONICAL_F64_BYTES_UPPER_BOUND,
+                    "random-response interval identity values",
+                )?,
+                "random-response interval identity encoding",
+            )?,
+            1,
+        )
+        .ok_or(ResourcePlanningError::Overflow(
+            "random-response interval identity encoding",
+        ))?;
+    // Complex modal transfers, their product with the spectral matrix, and that matrix.
+    let transfer_values = multiply(
+        multiply(2, channels, "random-response complex channels")?,
+        add(
+            multiply(2, modes, "random-response modal transfers")?,
+            channels,
+            "random-response spectral matrix rows",
+        )?,
+        "random-response transfer values",
+    )?;
+    let mode_count = usize::try_from(modes)
+        .map_err(|_| ResourcePlanningError::Overflow("random-response mode count"))?;
+    let integration = random_response_integration_workspace_bytes(policy, mode_count)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or(ResourcePlanningError::Overflow(
+            "random-response frequency integration",
+        ))?;
+    [
+        multiply(
+            multiply(
+                response_values,
+                response_vectors,
+                "random-response response workspace values",
+            )?,
+            8,
+            "random-response response workspace bytes",
+        )?,
+        identity_encoding,
+        multiply(transfer_values, 8, "random-response transfer bytes")?,
+        integration,
+    ]
+    .into_iter()
+    .try_fold(0, |total, bytes| {
+        add(total, bytes, "random-response interval workspace")
+    })
 }
 
 /// The variable-length plan metadata that each interval result and the assembled result repeat:

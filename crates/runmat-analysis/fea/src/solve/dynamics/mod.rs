@@ -24,7 +24,6 @@ pub use modal_transient::{
     refresh_modal_transient_state, solve_modal_transient, ModalTransientError,
     ModalTransientHistory, ModalTransientInitialState, ModalTransientSample, ModalTransientStep,
 };
-pub(crate) use random_response::random_excitation_spectrum_digest;
 pub use random_response::{
     assemble_described_random_response_intervals, assemble_modal_random_response_intervals,
     describe_modal_random_response, random_response_interval_breakpoints,
@@ -33,6 +32,9 @@ pub use random_response::{
     ModalRandomResponseResult, ModalRandomResponseResultIdentity, RandomResponseFieldLayout,
     RandomResponseFieldStatistics, RandomResponseFieldVariance, RandomResponseIntegrationEvidence,
     RandomResponseIntegrationPolicy, RandomResponseIntervalEvidence, RandomResponsePlanDescription,
+};
+pub(crate) use random_response::{
+    random_excitation_spectrum_digest, random_response_integration_workspace_bytes,
 };
 pub use response_spectrum::{
     assemble_modal_response_spectrum_direction_results,
