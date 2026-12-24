@@ -59,6 +59,24 @@ pub(super) fn reopen(
         limits,
     )
     .unwrap();
+    // The stored run names the solver that produced its potential.
+    let response = completed.result.result.response();
+    assert_eq!(
+        (retained.run.solver_method, retained.run.preconditioner),
+        (response.solver_method, response.preconditioner)
+    );
+    assert_eq!(
+        (
+            retained.provenance.solver_method,
+            retained.provenance.preconditioner
+        ),
+        (response.solver_method, response.preconditioner)
+    );
+    assert_eq!(retained.run.direct_fallbacks, response.direct_fallbacks);
+    assert_ne!(
+        retained.run.preconditioner,
+        runmat_analysis_fea::SolverPreconditioner::Jacobi
+    );
     assert_eq!(completed.states.len(), 1);
     assert_eq!(completed.states[0].state, state);
     assert_eq!(completed.result.result.mesh_digest(), mesh.canonical_digest);

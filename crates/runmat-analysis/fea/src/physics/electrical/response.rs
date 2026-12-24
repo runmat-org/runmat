@@ -3,6 +3,7 @@ use crate::algebra::{
     spmv, AssembledRealSystem, CanonicalRealOperators, MatrixProperties,
     NullspaceEliminationEvidence, OperatorRole, RealSparseMatrix,
 };
+use crate::contracts::{DirectSolveFallback, SolverMethod, SolverPreconditioner};
 use crate::solve::backend::linear_algebra::LinearAlgebraBackend;
 use crate::solve::preconditioner::SpdPreconditionerKind;
 use runmat_analysis_core::StaticElectricalEquation;
@@ -102,6 +103,12 @@ pub struct CanonicalElectricalResponse {
     pub iterations: u32,
     /// What certified the operator before the solve, retained as evidence of the run.
     pub operator_proof: ElectricalOperatorProof,
+    /// The method and preconditioner of the last linear solve.
+    pub solver_method: SolverMethod,
+    pub preconditioner: SolverPreconditioner,
+    /// The distinct direct fallbacks of every linear solve, not only the last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direct_fallbacks: Vec<DirectSolveFallback>,
 }
 
 pub(super) fn solve(
@@ -195,191 +202,203 @@ pub(super) fn solve(
         runmat_types::physical::DynamicDimension::quantity_type(equation.conjugate_flux_kind())
             .with_semantic_kind(Some(equation.conjugate_flux_kind()))
             .expect("electrical conjugate flux");
-    let (increment, linear_absolute_residual, relative_residual, iterations, operator_proof) =
-        if let Some(operator) = reduced_operator {
-            // Periodic relations: eliminate the secondary nodes and solve the reduced system.
-            // Relations hold absolute potentials; in increments they gain the reference shift.
-            let relations = crate::physics::scalar_constraints::about_reference(
-                &assembly.relations,
-                &reference,
-            );
-            let known: Vec<Option<f64>> = assembly
-                .prescribed
-                .iter()
-                .zip(&reference)
-                .map(|(value, reference)| value.map(|value| value - reference))
-                .collect();
-            let strategy = planned.map_or(
-                crate::solve::preconditioner::SpdPreconditionerKind::Auto,
-                |planned| planned.strategy(),
-            );
-            let reduced_solve = |tolerance| {
-                crate::physics::scalar_constraints::solve(
-                    &operator, &rhs, &known, &relations, tolerance, strategy,
-                )
-                .map_err(|error| match error {
-                    crate::physics::scalar_constraints::ScalarSolveError::Usage(error) => {
-                        ElectricalStaticError::Accounting(error)
-                    }
-                    crate::physics::scalar_constraints::ScalarSolveError::Detail(detail) => {
-                        ElectricalStaticError::Operator(detail)
-                    }
-                })
-            };
-            let mut reduced = reduced_solve(residual_target)?;
-            let mut iterations = reduced.iterations;
-            let (mut tolerance, mut refinements) = (residual_target, 0);
-            while let Some(next) = conservation_tolerance(
-                &assembly,
-                &reduced.solution,
-                physical_flux,
-                residual_target,
-                tolerance,
-                refinements,
-            )? {
-                tolerance = next;
-                refinements += 1;
-                reduced = reduced_solve(tolerance)?;
-                iterations += reduced.iterations;
-            }
-            let (solution, relative_residual) = (reduced.solution, reduced.relative_residual);
-            if !relative_residual.is_finite() || relative_residual > residual_target {
-                return Err(ElectricalStaticError::Operator(
-                    "electrical relative residual target not satisfied".into(),
-                ));
-            }
-            drop(constrained);
-            drop(proof);
-            drop(operators);
-            let rhs_norm = rhs.iter().map(|v| v * v).sum::<f64>().sqrt();
-            (
-                solution,
-                relative_residual * rhs_norm,
-                relative_residual,
-                iterations,
-                ElectricalOperatorProof::ReducedRelations,
+    let mut direct_fallbacks = Vec::new();
+    let (
+        increment,
+        linear_absolute_residual,
+        relative_residual,
+        iterations,
+        operator_proof,
+        (solver_method, preconditioner),
+    ) = if let Some(operator) = reduced_operator {
+        // Periodic relations: eliminate the secondary nodes and solve the reduced system.
+        // Relations hold absolute potentials; in increments they gain the reference shift.
+        let relations =
+            crate::physics::scalar_constraints::about_reference(&assembly.relations, &reference);
+        let known: Vec<Option<f64>> = assembly
+            .prescribed
+            .iter()
+            .zip(&reference)
+            .map(|(value, reference)| value.map(|value| value - reference))
+            .collect();
+        let strategy = planned.map_or(
+            crate::solve::preconditioner::SpdPreconditionerKind::Auto,
+            |planned| planned.strategy(),
+        );
+        let reduced_solve = |tolerance| {
+            crate::physics::scalar_constraints::solve(
+                &operator, &rhs, &known, &relations, tolerance, strategy,
             )
-        } else {
-            let system = AssembledRealSystem::try_new_with_nullspace_evidence(
-                operators,
-                constrained.clone(),
-                rhs,
-                Some(proof),
-            )
-            .map_err(|error| ElectricalStaticError::Operator(error.to_string()))?;
-            let normalized_equation = physical_flux
-                .divide(assembly.coefficients.descriptor())
-                .ok_or_else(|| {
-                    ElectricalStaticError::Operator(
-                        "invalid electrical normalization descriptor".into(),
-                    )
-                })?;
-            let system = crate::algebra::PhysicalScalarSystem::<
-                runmat_types::physical::kind::ElectricPotential,
-            >::try_new(system, normalized_equation)
-            .map_err(|error| ElectricalStaticError::Operator(error.into()))?;
-            system
-                .require_equation(normalized_equation)
-                .map_err(|error| ElectricalStaticError::Operator(error.into()))?;
-            system
-                .physical_operator()
-                .map_err(|error| ElectricalStaticError::Operator(error.to_string()))?;
-            let backend = crate::solve::backend::cpu_reference::CpuReferenceBackend;
-            let lifted_rhs = system.linear_rhs();
-            let rhs_norm = backend.dot(&lifted_rhs, &lifted_rhs).sqrt();
-            drop(lifted_rhs);
-            let mut preparation = crate::algebra::LinearPreparationReuse::with_local_energy(
-                assembly.local_energy.take().ok_or_else(|| {
-                    ElectricalStaticError::Operator("missing original local-energy source".into())
-                })?,
-                constrained,
-                scale.recip(),
-            );
-            let strategy =
-                planned.map_or(SpdPreconditionerKind::Auto, |planned| planned.strategy());
-            let mut linear_solve = |guess: Option<&[f64]>, tolerance: f64| {
-                let solution = system
-                    .with_canonical_system(|numerical| {
-                        crate::solve::linear::solve_operator_system_scoped(
-                            numerical,
-                            strategy,
-                            crate::solve::backend::kind::LinearAlgebraBackendKind::CpuReference,
-                            &backend,
-                            guess,
-                            crate::solve::linear::ScopedLinearSolveSettings {
-                                plan: crate::planning::resource::LocalExecutionPlan::serial(),
-                                admission: planned.map(|planned| planned.admission),
-                                relative_tolerance: tolerance,
-                                preparation: Some(&mut preparation),
-                                multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
-                            },
-                        )
-                    })
-                    .map_err(|error| ElectricalStaticError::Operator(error.to_string()))?;
-                let solution = system
-                    .admit_solution(solution)
-                    .map_err(|error| ElectricalStaticError::Operator(error.into()))?;
-                if !solution.converged
-                    || solution
-                        .solution
-                        .canonical_values()
-                        .iter()
-                        .any(|value| !value.is_finite())
-                {
-                    return Err(ElectricalStaticError::NotConverged {
-                        iterations: solution.iterations,
-                        residual: solution.residual_norm,
-                        diagnostics: solution.diagnostics,
-                    });
+            .map_err(|error| match error {
+                crate::physics::scalar_constraints::ScalarSolveError::Usage(error) => {
+                    ElectricalStaticError::Accounting(error)
                 }
-                Ok(solution)
-            };
-            let mut solution = linear_solve(None, residual_target)?;
-            let mut iterations = solution.iterations;
-            let (mut tolerance, mut refinements) = (residual_target, 0);
-            while let Some(next) = conservation_tolerance(
-                &assembly,
-                solution.solution.canonical_values(),
-                physical_flux,
-                residual_target,
-                tolerance,
-                refinements,
-            )? {
-                tolerance = next;
-                refinements += 1;
-                solution = linear_solve(Some(solution.solution.canonical_values()), tolerance)?;
-                iterations += solution.iterations;
-            }
-            let relative_residual = if rhs_norm > 0.0 {
-                solution.residual_norm / rhs_norm
-            } else if solution.residual_norm == 0.0 {
-                0.0
-            } else {
-                return Err(ElectricalStaticError::Operator(
-                    "nonzero residual for zero electrical RHS".into(),
-                ));
-            };
-            if !relative_residual.is_finite() || relative_residual > residual_target {
-                return Err(ElectricalStaticError::Operator(
-                    "electrical relative residual target not satisfied".into(),
-                ));
-            }
-            let operator_proof = if preparation
-                .certificate()
-                .is_some_and(|certificate| certificate.proved_by_factorization())
-            {
-                ElectricalOperatorProof::SparseCholesky
-            } else {
-                ElectricalOperatorProof::LocalEnergy
-            };
-            (
-                solution.solution.into_canonical_values(),
-                solution.residual_norm,
-                relative_residual,
-                iterations,
-                operator_proof,
-            )
+                crate::physics::scalar_constraints::ScalarSolveError::Detail(detail) => {
+                    ElectricalStaticError::Operator(detail)
+                }
+            })
         };
+        let mut reduced = reduced_solve(residual_target)?;
+        let mut iterations = reduced.iterations;
+        DirectSolveFallback::record(&mut direct_fallbacks, reduced.direct_fallback);
+        let (mut tolerance, mut refinements) = (residual_target, 0);
+        while let Some(next) = conservation_tolerance(
+            &assembly,
+            &reduced.solution,
+            physical_flux,
+            residual_target,
+            tolerance,
+            refinements,
+        )? {
+            tolerance = next;
+            refinements += 1;
+            reduced = reduced_solve(tolerance)?;
+            DirectSolveFallback::record(&mut direct_fallbacks, reduced.direct_fallback);
+            iterations += reduced.iterations;
+        }
+        let solved_by = (reduced.method, reduced.preconditioner);
+        let (solution, relative_residual) = (reduced.solution, reduced.relative_residual);
+        if !relative_residual.is_finite() || relative_residual > residual_target {
+            return Err(ElectricalStaticError::Operator(
+                "electrical relative residual target not satisfied".into(),
+            ));
+        }
+        drop(constrained);
+        drop(proof);
+        drop(operators);
+        let rhs_norm = rhs.iter().map(|v| v * v).sum::<f64>().sqrt();
+        (
+            solution,
+            relative_residual * rhs_norm,
+            relative_residual,
+            iterations,
+            ElectricalOperatorProof::ReducedRelations,
+            solved_by,
+        )
+    } else {
+        let system = AssembledRealSystem::try_new_with_nullspace_evidence(
+            operators,
+            constrained.clone(),
+            rhs,
+            Some(proof),
+        )
+        .map_err(|error| ElectricalStaticError::Operator(error.to_string()))?;
+        let normalized_equation = physical_flux
+            .divide(assembly.coefficients.descriptor())
+            .ok_or_else(|| {
+                ElectricalStaticError::Operator(
+                    "invalid electrical normalization descriptor".into(),
+                )
+            })?;
+        let system = crate::algebra::PhysicalScalarSystem::<
+            runmat_types::physical::kind::ElectricPotential,
+        >::try_new(system, normalized_equation)
+        .map_err(|error| ElectricalStaticError::Operator(error.into()))?;
+        system
+            .require_equation(normalized_equation)
+            .map_err(|error| ElectricalStaticError::Operator(error.into()))?;
+        system
+            .physical_operator()
+            .map_err(|error| ElectricalStaticError::Operator(error.to_string()))?;
+        let backend = crate::solve::backend::cpu_reference::CpuReferenceBackend;
+        let lifted_rhs = system.linear_rhs();
+        let rhs_norm = backend.dot(&lifted_rhs, &lifted_rhs).sqrt();
+        drop(lifted_rhs);
+        let mut preparation = crate::algebra::LinearPreparationReuse::with_local_energy(
+            assembly.local_energy.take().ok_or_else(|| {
+                ElectricalStaticError::Operator("missing original local-energy source".into())
+            })?,
+            constrained,
+            scale.recip(),
+        );
+        let strategy = planned.map_or(SpdPreconditionerKind::Auto, |planned| planned.strategy());
+        let mut linear_solve = |guess: Option<&[f64]>, tolerance: f64| {
+            let solution = system
+                .with_canonical_system(|numerical| {
+                    crate::solve::linear::solve_operator_system_scoped(
+                        numerical,
+                        strategy,
+                        crate::solve::backend::kind::LinearAlgebraBackendKind::CpuReference,
+                        &backend,
+                        guess,
+                        crate::solve::linear::ScopedLinearSolveSettings {
+                            plan: crate::planning::resource::LocalExecutionPlan::serial(),
+                            admission: planned.map(|planned| planned.admission),
+                            relative_tolerance: tolerance,
+                            preparation: Some(&mut preparation),
+                            multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
+                        },
+                    )
+                })
+                .map_err(|error| ElectricalStaticError::Operator(error.to_string()))?;
+            let solution = system
+                .admit_solution(solution)
+                .map_err(|error| ElectricalStaticError::Operator(error.into()))?;
+            if !solution.converged
+                || solution
+                    .solution
+                    .canonical_values()
+                    .iter()
+                    .any(|value| !value.is_finite())
+            {
+                return Err(ElectricalStaticError::NotConverged {
+                    iterations: solution.iterations,
+                    residual: solution.residual_norm,
+                    diagnostics: solution.diagnostics,
+                });
+            }
+            Ok(solution)
+        };
+        let mut solution = linear_solve(None, residual_target)?;
+        let mut iterations = solution.iterations;
+        DirectSolveFallback::record(&mut direct_fallbacks, solution.direct_fallback);
+        let (mut tolerance, mut refinements) = (residual_target, 0);
+        while let Some(next) = conservation_tolerance(
+            &assembly,
+            solution.solution.canonical_values(),
+            physical_flux,
+            residual_target,
+            tolerance,
+            refinements,
+        )? {
+            tolerance = next;
+            refinements += 1;
+            solution = linear_solve(Some(solution.solution.canonical_values()), tolerance)?;
+            DirectSolveFallback::record(&mut direct_fallbacks, solution.direct_fallback);
+            iterations += solution.iterations;
+        }
+        let relative_residual = if rhs_norm > 0.0 {
+            solution.residual_norm / rhs_norm
+        } else if solution.residual_norm == 0.0 {
+            0.0
+        } else {
+            return Err(ElectricalStaticError::Operator(
+                "nonzero residual for zero electrical RHS".into(),
+            ));
+        };
+        if !relative_residual.is_finite() || relative_residual > residual_target {
+            return Err(ElectricalStaticError::Operator(
+                "electrical relative residual target not satisfied".into(),
+            ));
+        }
+        let operator_proof = if preparation
+            .certificate()
+            .is_some_and(|certificate| certificate.proved_by_factorization())
+        {
+            ElectricalOperatorProof::SparseCholesky
+        } else {
+            ElectricalOperatorProof::LocalEnergy
+        };
+        let solved_by = (solution.solver_method, solution.preconditioner);
+        (
+            solution.solution.into_canonical_values(),
+            solution.residual_norm,
+            relative_residual,
+            iterations,
+            operator_proof,
+            solved_by,
+        )
+    };
     let potential = increment
         .iter()
         .zip(&reference)
@@ -491,6 +510,9 @@ pub(super) fn solve(
     }
     Ok(CanonicalElectricalResponse {
         operator_proof,
+        solver_method,
+        preconditioner,
+        direct_fallbacks,
         equation,
         mesh_digest: assembly.projection.mesh_digest,
         ordered_node_ids: assembly

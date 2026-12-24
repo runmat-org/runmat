@@ -11,6 +11,7 @@
 //! potentials, and a final solve with those potentials prescribed is the published result
 //! (its terminal fluxes meet the conditions to solver tolerance).
 use super::{CanonicalElectricalResponse, ElectricalStaticError};
+use crate::contracts::DirectSolveFallback;
 use crate::excitation::{RealizedExcitationKind, RealizedExcitationTarget};
 use runmat_analysis_core::{
     AnalysisConstraint, AnalysisModel, ElectricPotential, ElectricalConstraint,
@@ -186,12 +187,22 @@ pub(super) fn solve(
             .collect()
     };
     let count = terminals.len();
-    let base = flux(&solve_fixed(&fixed(model, &vec![0.0; count], true))?)?;
+    // The terminal potentials rest on every solve, so the result records each one's fallbacks.
+    let mut direct_fallbacks = Vec::new();
+    let mut solve_recorded = |model: &AnalysisModel| {
+        let response = solve_fixed(model)?;
+        DirectSolveFallback::record(
+            &mut direct_fallbacks,
+            response.direct_fallbacks.iter().copied(),
+        );
+        Ok::<_, ElectricalStaticError>(response)
+    };
+    let base = flux(&solve_recorded(&fixed(model, &vec![0.0; count], true))?)?;
     let mut coupling = vec![vec![0.0; count]; count];
     for j in 0..count {
         let mut unit = vec![0.0; count];
         unit[j] = 1.0;
-        let column = flux(&solve_fixed(&fixed(model, &unit, false))?)?;
+        let column = flux(&solve_recorded(&fixed(model, &unit, false))?)?;
         for i in 0..count {
             coupling[i][j] = column[i];
         }
@@ -204,7 +215,9 @@ pub(super) fn solve(
             "a floating conductor is not coupled to any prescribed potential".into(),
         )
     })?;
-    solve_fixed(&fixed(model, &potentials, true))
+    let mut response = solve_recorded(&fixed(model, &potentials, true))?;
+    response.direct_fallbacks = direct_fallbacks;
+    Ok(response)
 }
 
 /// Gaussian elimination with partial pivoting for the small terminal system.

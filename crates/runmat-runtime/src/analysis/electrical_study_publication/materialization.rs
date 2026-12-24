@@ -3,10 +3,8 @@
 use super::*;
 use crate::analysis::*;
 use runmat_analysis_fea::{
-    contracts::{ExecutionBackend, SolverMethod, SolverPreconditioner},
-    planning::resource::FeaResourcePhase,
-    results::field::RecoveredFieldArtifact,
-    solve::backend::kind::LinearAlgebraBackendKind,
+    contracts::ExecutionBackend, planning::resource::FeaResourcePhase,
+    results::field::RecoveredFieldArtifact, solve::backend::kind::LinearAlgebraBackendKind,
     ComputeBackend, FeaRunResult,
 };
 
@@ -36,15 +34,16 @@ pub(super) fn admit(
         .into_iter()
         .map(|field| field.into_storage())
         .collect();
+    let response = completed.result.response();
     let run = FeaRunResult {
         identity: completed.result.formulation().clone(),
         requested_backend: ComputeBackend::Cpu,
         execution_backend: ExecutionBackend::Cpu,
         solver_backend: LinearAlgebraBackendKind::CpuReference,
         solver_device_apply_k_ratio: 0.0,
-        solver_method: SolverMethod::AssembledPcg,
-        preconditioner: SolverPreconditioner::Jacobi,
-        direct_fallbacks: Vec::new(),
+        solver_method: response.solver_method,
+        preconditioner: response.preconditioner,
+        direct_fallbacks: response.direct_fallbacks.clone(),
         solver_host_sync_count: 0,
         accelerator_evidence: Vec::new(),
         diagnostics: Vec::new(),
@@ -70,7 +69,7 @@ pub(super) fn admit(
         solver_method: run.solver_method,
         preconditioner: run.preconditioner,
         quality_policy: contracts::format_quality_policy(options.quality_policy),
-        fallback_events: Vec::new(),
+        fallback_events: contracts::FallbackEvent::stalled_solves(&run).collect(),
         effective_memory_ceiling_bytes: None,
         static_solve_path: None,
     };

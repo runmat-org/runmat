@@ -348,3 +348,21 @@ fn result_ceiling_covers_real_encodings_as_the_mesh_grows() {
         }
     }
 }
+
+#[test]
+fn a_result_whose_solve_fell_back_fits_source_bound_admission() {
+    let workload = workload(StaticElectricalEquation::SteadyConduction);
+    let mesh = mesh(ElementOrder::Tet10, 2);
+    let prepared = facts(&workload, &mesh);
+    let result = {
+        let _forced = crate::solve::shared_sparse::stall::ForcedStagnation::set(true);
+        workload.execute(&mesh).unwrap()
+    };
+    assert_eq!(result.response().direct_fallbacks.len(), 1);
+    let bytes = result.canonical_bytes().unwrap();
+    assert!(bytes.len() as u64 <= prepared.result_output.encoded_payload_bytes_upper_bound.0);
+    assert_eq!(
+        crate::execution::ElectricalStaticSolverResult::from_canonical_bytes(&bytes).unwrap(),
+        result
+    );
+}
