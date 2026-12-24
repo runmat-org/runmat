@@ -7,12 +7,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let cutoff = mode
         .as_ref()
         .is_some_and(|mode| mode.eq_ignore_ascii_case("cutoff"));
-    let possibly_cutoff = request.arguments.first().is_some_and(|value| {
-        matches!(
-            value.kind,
-            ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
-        )
-    });
+    let selected = if cutoff {
+        Some(true)
+    } else {
+        request
+            .arguments
+            .first()
+            .and_then(|value| match value.kind {
+                ValueKindFact::String | ValueKindFact::Character => Some(true),
+                ValueKindFact::Unknown => None,
+                _ => Some(false),
+            })
+    };
     if let Some(mode) = mode {
         if !cutoff {
             diagnostics.push(argument_error(
@@ -22,8 +28,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let max = if cutoff || possibly_cutoff { 5 } else { 4 };
-    if request.arguments.is_empty() || request.arguments.len() > max {
+    let limit = super::gauspuls_output_limit(selected, request.arguments.len());
+    if limit.is_none() {
         diagnostics.push(argument_error("RM-CATALOG-GAUSPULS-ARITY","gauspuls expects sample times and up to three controls, or cutoff mode and up to four controls",request.arguments.len().saturating_sub(1)));
     }
     let primary = if cutoff {
@@ -63,18 +69,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             }
         }
     }
-    let count = request.outputs.requested.known_count().unwrap_or(1);
-    let outputs = (0..count)
-        .map(|slot| {
-            if cutoff && slot >= 1 || !possibly_cutoff && slot >= 3 {
-                double_scalar()
-            } else if possibly_cutoff && !cutoff {
-                ValueFact::unknown(DynamicReason::RuntimeValue)
-            } else {
-                primary.clone()
-            }
-        })
-        .collect();
+    let outputs = vec![primary; limit.unwrap_or(0)];
     let mut contract = CallContract::fixed(outputs);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();

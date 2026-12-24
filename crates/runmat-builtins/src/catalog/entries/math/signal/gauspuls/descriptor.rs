@@ -156,7 +156,28 @@ pub const GAUSPULS_ERROR_INTERNAL: BuiltinErrorDescriptor = BuiltinErrorDescript
     message: "gauspuls: internal error",
 };
 
-const GAUSPULS_ERRORS: [BuiltinErrorDescriptor; 4] = [
+pub const GAUSPULS_ERROR_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.GAUSPULS.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:gauspuls:TooManyOutputs"),
+    when: "The requested output count exceeds the selected form's limit.",
+    message: "gauspuls: too many output arguments",
+};
+
+pub fn gauspuls_output_limit(cutoff: Option<bool>, inputs: usize) -> Option<usize> {
+    GAUSPULS_SIGNATURES
+        .iter()
+        .filter(|form| {
+            form.accepts_input_count(inputs)
+                && cutoff.is_none_or(|mode| {
+                    mode == (form.inputs[0].ty == BuiltinParamType::StringScalar)
+                })
+        })
+        .map(|form| form.outputs.len())
+        .max()
+}
+
+const GAUSPULS_ERRORS: [BuiltinErrorDescriptor; 5] = [
+    GAUSPULS_ERROR_OUTPUTS,
     GAUSPULS_ERROR_INVALID_INPUT,
     GAUSPULS_ERROR_INVALID_PARAMETER,
     GAUSPULS_ERROR_ARG_COUNT,

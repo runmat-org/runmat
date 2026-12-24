@@ -375,13 +375,18 @@ fn gauspuls_cutoff_mode_honors_requested_output_count() {
             Value::Num(-60.0),
         ],
     )
-    .expect("cutoff");
-    let Value::OutputList(outputs) = out else {
-        panic!("expected output list");
-    };
-    assert_eq!(outputs.len(), 2);
-    assert!(matches!(outputs[0], Value::Num(value) if value > 0.0 && value < 0.01));
-    assert!(matches!(outputs[1], Value::Num(value) if value == 0.0));
+    .expect_err("cutoff has one output");
+    assert_eq!(
+        out.identifier(),
+        runmat_builtins::GAUSPULS_ERROR_OUTPUTS.identifier
+    );
+    drop(_guard);
+    let _outputs = crate::output_count::push_output_count(Some(4)).unwrap();
+    let err = call(Value::Num(0.), vec![]).expect_err("samples have three outputs");
+    assert_eq!(
+        err.identifier(),
+        runmat_builtins::GAUSPULS_ERROR_OUTPUTS.identifier
+    );
 }
 
 #[test]

@@ -20,17 +20,13 @@ pub(super) async fn gauspuls_with_output_count(
             .map_err(map_gauspuls_tensor_error)?;
         return Ok(Value::output_list(Vec::new()));
     }
-    if out_count <= 1 {
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![gauspuls_value(t, params).await?],
-        ));
+    if out_count == 1 {
+        return Ok(Value::output_list(vec![gauspuls_value(t, params).await?]));
     }
     let (in_phase, quadrature, envelope) = gauspuls_components_value(t, params).await?;
-    Ok(crate::output_count::output_list_with_padding(
-        out_count,
-        vec![in_phase, quadrature, envelope],
-    ))
+    let mut outputs = vec![in_phase, quadrature, envelope];
+    outputs.truncate(out_count);
+    Ok(Value::output_list(outputs))
 }
 
 pub(super) async fn gauspuls_mode(
@@ -41,12 +37,6 @@ pub(super) async fn gauspuls_mode(
         return Err(gauspuls_error_with_detail(
             &GAUSPULS_ERROR_INVALID_INPUT,
             format!("unsupported mode '{mode}'"),
-        ));
-    }
-    if rest.len() > 4 {
-        return Err(gauspuls_error_with_detail(
-            &GAUSPULS_ERROR_ARG_COUNT,
-            format!("got {}", rest.len() + 1),
         ));
     }
     ensure_gauspuls_control_extensions(rest.view())?;
@@ -66,10 +56,11 @@ pub(super) async fn gauspuls_mode(
     };
     let value = Value::Num(gauspuls_cutoff(params, tpe));
     if let Some(out_count) = crate::output_count::current_output_count() {
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![value],
-        ));
+        return Ok(Value::output_list(if out_count == 0 {
+            vec![]
+        } else {
+            vec![value]
+        }));
     }
     Ok(value)
 }

@@ -35,14 +35,20 @@ const DEFAULT_TPE: f64 = -60.;
     builtin_path = "crate::builtins::math::signal::gauspuls"
 )]
 async fn gauspuls_builtin(t: Value, rest: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
-    if let Some(mode) = parameters::text_scalar(&t)? {
-        return execution::gauspuls_mode(mode, rest).await;
-    }
-    if rest.len() > 3 {
+    let mode = parameters::text_scalar(&t)?;
+    let count = rest.len() + 1;
+    let limit =
+        runmat_builtins::gauspuls_output_limit(Some(mode.is_some()), count).ok_or_else(|| {
+            gauspuls_error_with_detail(&GAUSPULS_ERROR_ARG_COUNT, format!("got {count}"))
+        })?;
+    if crate::output_count::current_output_count().is_some_and(|n| n > limit) {
         return Err(gauspuls_error_with_detail(
-            &GAUSPULS_ERROR_ARG_COUNT,
-            format!("got {}", rest.len() + 1),
+            &runmat_builtins::GAUSPULS_ERROR_OUTPUTS,
+            format!("expected at most {limit}"),
         ));
+    }
+    if let Some(mode) = mode {
+        return execution::gauspuls_mode(mode, rest).await;
     }
     admission::ensure_gauspuls_time_extensions(&t)?;
     admission::ensure_gauspuls_control_extensions(rest.view())?;

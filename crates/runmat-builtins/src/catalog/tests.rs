@@ -1090,11 +1090,19 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "grouptransform",
         "dist",
         "fmincon",
+        "uigetfile",
+        "gauspuls",
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "uigetfile" => outputs <= 3,
+                    "gauspuls" => match inputs {
+                        1..=4 => outputs <= 3,
+                        5 => outputs <= 1,
+                        _ => false,
+                    },
                     "fmincon" => matches!(inputs, 1 | 2 | 4 | 6 | 8 | 9 | 10) && outputs <= 7,
                     "ctc" => inputs >= 4 && inputs.is_multiple_of(2) && outputs <= 1,
                     "mse" => inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 1,

@@ -37,7 +37,7 @@ paragraphs:&[
 "Single sample arrays retain single output. Double, logical, and integer samples produce double. Integer sample times and controls must be exactly representable as double; wide inexact values fail instead of rounding.",
 "Integer/logical times, integer/logical/single controls, and resident inputs are separately gated RunMat extensions. Empty numeric control arrays select defaults.",
 "Resident inputs are downloaded through their owning provider for host evaluation. There is no direct GPU kernel or fusion implementation.",
-"Two outputs return in-phase and quadrature samples; three add the envelope. Additional requested outputs currently receive scalar zero padding, including cutoff outputs after the first."]
+"Two outputs return in-phase and quadrature samples. A third returns the envelope. Cutoff mode returns one time value. Requesting more outputs raises an error."]
 }
 ]
 ,

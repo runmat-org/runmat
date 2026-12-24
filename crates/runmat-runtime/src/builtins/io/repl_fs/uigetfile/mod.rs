@@ -99,7 +99,7 @@ fn parse_options(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<U
         multiselect = parse_multiselect(&args[end - 1])?;
         end -= 2;
     }
-    if end > 3 {
+    if UIGETFILE_DESCRIPTOR.option_names(end, args.len()).is_none() {
         return Err(invalid_argument(
             "expected filter, title, defaultName, and optional 'MultiSelect' name-value pair",
         ));

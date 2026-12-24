@@ -38,11 +38,17 @@ fn single_nd_samples_preserve_class_shape_but_materialize_host() {
     }
 }
 #[test]
-fn cutoff_and_padding_are_double_scalars() {
-    let out = call(
+fn cutoff_returns_one_double_scalar() {
+    let excess = call(
         ValueFact::scalar(ValueKindFact::Character),
         LiteralValue::Character("cutoff".into()),
         2,
+    );
+    assert!(!excess.diagnostics.is_empty());
+    let out = call(
+        ValueFact::scalar(ValueKindFact::Character),
+        LiteralValue::Character("cutoff".into()),
+        1,
     );
     assert!(out.diagnostics.is_empty());
     assert!(out

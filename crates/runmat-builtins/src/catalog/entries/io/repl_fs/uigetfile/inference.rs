@@ -31,7 +31,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     if positional_known {
-        if end > 3 {
+        if entry
+            .descriptor
+            .option_names(end, request.arguments.len())
+            .is_none()
+        {
             diagnostics.push(argument_error(
                 "RM-CATALOG-UIGETFILE-ARITY",
                 "uigetfile accepts filter, title, default name, and MultiSelect pairs",

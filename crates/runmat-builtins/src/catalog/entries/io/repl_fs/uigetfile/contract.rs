@@ -100,7 +100,7 @@ const UIGETFILE_INPUTS_FILTER_TITLE_DEFAULT: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const UIGETFILE_INPUTS_MULTISELECT: [BuiltinParamDescriptor; 5] = [
+const UIGETFILE_INPUTS_MULTISELECT: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "filter",
         ty: BuiltinParamType::Any,
@@ -123,18 +123,11 @@ const UIGETFILE_INPUTS_MULTISELECT: [BuiltinParamDescriptor; 5] = [
         description: "Initial file or directory path for the dialog.",
     },
     BuiltinParamDescriptor {
-        name: "optionName",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Optional,
-        default: Some("\"MultiSelect\""),
-        description: "Name-value option name. `MultiSelect` is supported.",
-    },
-    BuiltinParamDescriptor {
-        name: "optionValue",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
-        default: Some("\"off\""),
-        description: "`\"on\"`, `\"off\"`, or a scalar logical/numeric value.",
+        name: "nameValuePairs",
+        ty: BuiltinParamType::NameValuePairs,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "MultiSelect accepts on or off and defaults to off.",
     },
 ];
 
