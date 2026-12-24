@@ -35,7 +35,9 @@ impl Resolved {
         let place = match &self.from {
             None => "this folder".to_string(),
             Some(f) if workspace_path::is_file_path(f) => format!("file `{f}`"),
-            Some(f) if f.starts_with('.') || f.starts_with('/') => format!("folder `{f}`"),
+            Some(f) if f.starts_with('.') || workspace_path::host_root_len(f) > 0 => {
+                format!("folder `{f}`")
+            }
             Some(f) => format!(
                 "`{f}` (a folder alias or `+{}` package)",
                 f.replace('.', "/+")
@@ -52,7 +54,7 @@ impl Resolved {
 fn named(u: &UseDeclaration) -> Option<(String, String, Option<String>)> {
     match (u.symbol(), u.source()) {
         (Some((k, n)), Some(UseSource::Path(p))) => {
-            let p = if p.starts_with('.') || p.starts_with('/') {
+            let p = if p.starts_with('.') || workspace_path::host_root_len(&p) > 0 {
                 p
             } else {
                 format!("./{p}")
@@ -474,4 +476,26 @@ pub fn use_completions(
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_on_a_drive_is_a_folder_in_the_hover() {
+        let resolved = |from: &str| Resolved {
+            kind: "part".into(),
+            name: "seat".into(),
+            file: "C:/parts/seat.part".into(),
+            from: Some(from.into()),
+            at: None,
+            detail: Vec::new(),
+        };
+        for folder in ["C:/parts", "//server/share/parts", "/parts", "./parts"] {
+            let line = resolved(folder).origin();
+            assert!(line.contains(&format!("folder `{folder}`")), "{line}");
+        }
+        assert!(resolved("hardware").origin().contains("a folder alias"));
+    }
 }

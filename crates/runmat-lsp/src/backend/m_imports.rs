@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use runmat_language::semantic::workspace_path::resolve_path;
+use runmat_language::semantic::workspace_path::{host_root_len, resolve_path};
 use runmat_language::shared::resolve::ModuleFiles;
 use runmat_language::{resolve_logical_path, LogicalSourcePath};
 
@@ -39,7 +39,7 @@ impl ModuleFiles for ProjectFiles<'_> {
         if let Some(root) = &self.root {
             let relative = Path::new(importer).strip_prefix(root).ok()?;
             let source = LogicalSourcePath::new(relative.to_str()?.replace('\\', "/")).ok()?;
-            if !from.starts_with('/') {
+            if host_root_len(from) == 0 {
                 resolve_logical_path(&LogicalSourcePath::root(), &source, from).ok()?;
             }
         }
@@ -213,5 +213,27 @@ mod tests {
         // A clamped path would accidentally find the real board at the root.
         let source = "import * as mainBoard from \"../../mechanical/parts/B01.part\"";
         assert_eq!(server.m_import_diagnostics(&uri, source).await.len(), 1);
+    }
+
+    #[test]
+    fn a_typed_drive_path_is_located_as_written() {
+        let open = BTreeMap::new();
+        // The importer and the root share one form, so the check runs the same on every platform.
+        let files = ProjectFiles {
+            files: ImportFiles { open: &open },
+            root: Some(PathBuf::from("/w")),
+        };
+        for from in [
+            "C:/parts/B01.part",
+            "//server/share/B01.part",
+            "/w/B01.part",
+        ] {
+            assert_eq!(
+                files.locate("/w/scripts/check.m", from).as_deref(),
+                Some(from)
+            );
+        }
+        // A relative path still can't leave the project.
+        assert_eq!(files.locate("/w/scripts/check.m", "../../B01.part"), None);
     }
 }
