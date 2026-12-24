@@ -93,8 +93,10 @@ fn solved_tet4_and_tet10_surface_loads_preserve_global_balance_and_work_scaling(
             });
             let expected_force = match load {
                 FixtureExcitationKind::Force(components) => components,
+                // Face 1's node order gives the outward (-y) area vector; a positive pressure
+                // pushes into the solid, against it.
                 FixtureExcitationKind::Pressure(pascals) => {
-                    oriented_area.map(|area| pascals * area)
+                    oriented_area.map(|area| -pascals * area)
                 }
                 FixtureExcitationKind::Traction(components) => {
                     let area = oriented_area

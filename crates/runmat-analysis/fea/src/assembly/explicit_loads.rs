@@ -277,7 +277,7 @@ fn explicit_target_entity_count(structural: &StructuralModel, region_id: &str) -
 }
 
 enum ExplicitSurfaceLoad {
-    Pressure(f64),
+    Pressure(f64), // pushes against the shell normal (node order, CAD face normal): t = -p n
     Traction([f64; 3]),
 }
 
@@ -332,7 +332,7 @@ fn apply_explicit_shell_surface_load(
         let integrated = match surface_load {
             ExplicitSurfaceLoad::Pressure(value) => triangle
                 .oriented_area_vector_m2
-                .map(|component| component * value),
+                .map(|component| -component * value),
             ExplicitSurfaceLoad::Traction(components) => {
                 resolve_vector(load, components, point, Some(normal))?
                     .map(|component| component * triangle.area_m2.canonical_value())

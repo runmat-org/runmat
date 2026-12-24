@@ -10,6 +10,12 @@ $$
 Pressure uses $\bar{\mathbf t}=-p\mathbf n$. A resultant force/moment is projected so its integrated
 resultant is conserved; traction, pressure, and body-force density preserve intensity.
 
+On a solid, $\mathbf n$ is the outward normal of the loaded face, so a positive pressure pushes into
+the body. On a shell, $\mathbf n$ is the oriented face normal, the same normal that places
+`positive_normal_surface` and orders laminate plies: a positive pressure pushes the shell against
+that normal. A face meshed with `triangles` takes its normal from the CAD face orientation. Check the
+sign in the run's load balance, where `net_force_n` reports the direction of the applied force.
+
 These declarations are accepted by the typed `.fea` checker and structural procedure graphs are the
 family currently admitted by the native whole-study executor. The direct form
 `<kind> on <region> = <value>` creates a constant signal and excitation. The block form
@@ -477,11 +483,16 @@ clean convergence study.
 
 ## How do I load a pressure vessel correctly?
 
-Apply `structural.pressure` to every wetted face, with the sign checked against the outward CAD
-normal. A cut model also needs the axial resultant that the omitted end cap would have carried. For
-a closed circular vessel with internal pressure $p$ and internal radius $r_i$, that resultant is
-$F_z=p\pi r_i^2$. Apply it through a physically justified end-face traction, coupling, or modeled end
-cap; pressure on the cylindrical wall alone produces hoop loading but omits the closed-end load path.
+Apply `structural.pressure` to every wetted face. A positive pressure pushes into the face it loads,
+so internal pressure is a positive value on the wetted faces. A cut model also needs the axial
+resultant that the omitted end cap would have carried. For a closed circular vessel with internal
+pressure $p$ and internal radius $r_i$, that resultant is $F_z=p\pi r_i^2$, directed out of the
+vessel along its axis at the cut end. Apply it through a physically justified end-face traction,
+coupling, or modeled end cap; pressure on the cylindrical wall alone produces hoop loading but omits
+the closed-end load path.
+
+The example below is a vessel with $r_i = 0.2$ m and $p = 2.5$ MPa whose cut end faces $+z$, so the
+end-cap force is $+p\pi r_i^2 = 314159$ N along $z$:
 
 ```fea
 load internal_pressure {

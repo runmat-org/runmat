@@ -1,8 +1,8 @@
 //! A static study on a `.part` plate, checked and run the way Desktop runs it. A pressure written
 //! as a `structural.pressure` block loads the plate like `pressure on`: the run reports the
-//! integrated force `p A`, the loaded area and the face and node counts of every load and
-//! support, and the support reactions balance the load. A static step that applies no load fails
-//! instead of reporting the unloaded state as a passing result.
+//! integrated force `p A`, which pushes into the loaded face, the loaded area and the face and
+//! node counts of every load and support, and the support reactions balance the load. A static
+//! step that applies no load fails instead of reporting the unloaded state as a passing result.
 use super::*;
 
 const PART: &str = r##"part P2 {
@@ -135,14 +135,11 @@ fn structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it()
         ),
         "{load:#}"
     );
-    // The net force of a uniform pressure on the flat top face lies along the extrusion axis
-    // with magnitude p A.
+    // The plate is extruded along +z, so its end face is the top face with outward normal +z.
+    // A positive pressure pushes into that face: the net force is -p A along z.
     let net = &load["net_force_n"];
     let net_z = net[2].as_f64().unwrap();
-    assert!(
-        close(net_z.abs(), pressure_pa * area_m2, 1.0e-9),
-        "{load:#}"
-    );
+    assert!(close(net_z, -pressure_pa * area_m2, 1.0e-9), "{load:#}");
     assert!(net[0].as_f64().unwrap().abs() <= 1.0e-12 && net[1].as_f64().unwrap().abs() <= 1.0e-12);
     assert!(load["face_count"].as_u64().unwrap() > 0);
     assert!(load["node_count"].as_u64().unwrap() > load["face_count"].as_u64().unwrap());
@@ -151,11 +148,11 @@ fn structural_pressure_block_applies_p_times_area_and_the_reactions_balance_it()
     assert_eq!(support["constraint_id"], "mounting");
     assert!(support["face_count"].as_u64().unwrap() > 0, "{support:#}");
     assert!(support["node_count"].as_u64().unwrap() > 0, "{support:#}");
-    // The support reaction is equal and opposite to the applied load.
+    // The support reaction is equal and opposite to the applied load: +p A along z.
     assert!(
         close(
             support["reaction_force_n"][2].as_f64().unwrap(),
-            -net_z,
+            pressure_pa * area_m2,
             1.0e-6
         ),
         "{balance:#}"

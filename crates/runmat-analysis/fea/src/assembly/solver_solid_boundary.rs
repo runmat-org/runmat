@@ -442,7 +442,9 @@ fn apply_projected_pressure(
     for face in faces {
         projection
             .visit_boundary_quadrature(face, |point| {
-                let integrated_traction = scale_vector(point.area_vector_weight_m2, magnitude_pa);
+                // The area vector points out of the solid, so a positive pressure pushes into
+                // the loaded face: t = -p n.
+                let integrated_traction = scale_vector(point.area_vector_weight_m2, -magnitude_pa);
                 evidence.add_requested_force(point.position_m, integrated_traction);
                 for (&node_index, &shape) in face.node_indices.iter().zip(point.shape_values()) {
                     let nodal_force = scale_vector(integrated_traction, shape);

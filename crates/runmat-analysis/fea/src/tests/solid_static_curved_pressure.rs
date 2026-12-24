@@ -67,9 +67,10 @@ fn curved_tet10_pressure_preserves_analytic_resultant_moment_and_nodal_loads() {
                 4.0 * xi * eta,
                 4.0 * eta * l1,
             ];
-            // dr/dxi x dr/deta, already outward for this -y face.
+            // dr/dxi x dr/deta, already outward for this -y face. A positive pressure pushes
+            // into the solid, t = -p n.
             let oriented_jacobian = [-4.0 * delta * eta, -1.0, -4.0 * delta * xi];
-            let weight = u_weight * v_weight * (1.0 - u) * 12.0;
+            let weight = -u_weight * v_weight * (1.0 - u) * 12.0;
             for (&node_id, shape_value) in face_node_ids.iter().zip(shape) {
                 let node_index = mesh
                     .topology
@@ -84,9 +85,9 @@ fn curved_tet10_pressure_preserves_analytic_resultant_moment_and_nodal_loads() {
             }
         }
     }
-    let expected_force = [-8.0 * delta, -6.0, -8.0 * delta];
+    let expected_force = [8.0 * delta, 6.0, 8.0 * delta];
     let moment_component = 12.0 * (1.0 / 6.0 + 4.0 * delta * delta / 15.0);
-    let expected_moment = [moment_component, 0.0, -moment_component];
+    let expected_moment = [-moment_component, 0.0, moment_component];
     let mut nodal_force = [0.0; 3];
     let mut nodal_moment = [0.0; 3];
     for (node, force) in mesh
