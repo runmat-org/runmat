@@ -354,24 +354,52 @@ fn copper_that_reaches_or_leaves_a_via_works_its_stub_out_again() {
     let count = |s: &Session| s.board.as_ref().map(|b| b.drc.via_stubs().count());
     for i in vias.step_by(5).take(6) {
         for layer in &layers {
-            let Some((k, line)) = drawn_to(&lines, i, layer) else { continue };
+            let Some((k, line)) = drawn_to(&lines, i, layer) else {
+                continue;
+            };
             let mut now = lines.clone();
             now.insert(k, line);
-            step(&mut session, &mut files, &layout, now.concat(), "a track drawn to a via");
+            step(
+                &mut session,
+                &mut files,
+                &layout,
+                now.concat(),
+                "a track drawn to a via",
+            );
             stubs.insert(count(&session));
-            step(&mut session, &mut files, &layout, first.clone(), "the track gone");
+            step(
+                &mut session,
+                &mut files,
+                &layout,
+                first.clone(),
+                "the track gone",
+            );
             stubs.insert(count(&session));
         }
     }
     // Each pour cut to the half on one side of its diagonal, then whole again.
     for i in (0..lines.len()).filter(|&i| lines[i].trim_start().starts_with("pour ")) {
-        let Some(outline) = between(&lines[i], "outline = [", "]]") else { continue };
+        let Some(outline) = between(&lines[i], "outline = [", "]]") else {
+            continue;
+        };
         let corners: Vec<&str> = outline.split("], ").collect();
         let mut now = lines.clone();
         now[i] = lines[i].replacen(outline, &corners[..3.min(corners.len())].join("], "), 1);
-        step(&mut session, &mut files, &layout, now.concat(), "half a pour");
+        step(
+            &mut session,
+            &mut files,
+            &layout,
+            now.concat(),
+            "half a pour",
+        );
         stubs.insert(count(&session));
-        step(&mut session, &mut files, &layout, first.clone(), "the pour whole");
+        step(
+            &mut session,
+            &mut files,
+            &layout,
+            first.clone(),
+            "the pour whole",
+        );
     }
     assert!(stubs.len() > 2, "the edits change no stub: {stubs:?}");
 }
