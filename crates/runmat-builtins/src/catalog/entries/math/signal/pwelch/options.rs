@@ -3,6 +3,7 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PwelchKeyword {
     Parent,
+    ConfidenceLevel,
     Onesided,
     Twosided,
     Centered,
@@ -21,6 +22,7 @@ impl PwelchKeyword {
             // The Parent name-value key historically did not trim whitespace;
             // selector spellings do. Keep those distinct public boundaries.
             "parent" if text.eq_ignore_ascii_case("parent") => Self::Parent,
+            "confidencelevel" => Self::ConfidenceLevel,
             "onesided" => Self::Onesided,
             "twosided" => Self::Twosided,
             "centered" => Self::Centered,
@@ -49,6 +51,7 @@ impl PwelchKeyword {
 
     pub fn label(&self) -> &str {
         match self {
+            Self::ConfidenceLevel => "confidencelevel",
             Self::Parent => "parent",
             Self::Onesided => "onesided",
             Self::Twosided => "twosided",

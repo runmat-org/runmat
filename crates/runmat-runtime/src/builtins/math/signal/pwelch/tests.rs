@@ -578,6 +578,41 @@ fn pwelch_accepts_matrix_columns() {
         0.0, 1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0,
     ];
     let x = Tensor::new(data, vec![8, 2]).unwrap();
+    // One segment gives two degrees of freedom. Its chi-square quantile
+    // is -2 ln(1-p), independent of the distribution kernel under test.
+    for level in [0.95_f64, 0.8] {
+        let mut controls = vec![Value::Num(8.0), Value::Num(0.0), Value::Num(8.0)];
+        if level != 0.95 {
+            controls.extend([Value::from("ConfidenceLevel"), Value::Num(level)]);
+        }
+        let Value::OutputList(values) = call(Value::Tensor(x.clone()), &controls, Some(3)).unwrap()
+        else {
+            panic!("expected three outputs")
+        };
+        let (Value::Tensor(psd), Value::Tensor(bounds)) = (&values[0], &values[2]) else {
+            panic!("expected spectral bounds")
+        };
+        assert_eq!(bounds.shape(), [5, 4]);
+        let tail = (1.0 - level) / 2.0;
+        let bounds = bounds.materialize_f64();
+        for (i, power) in psd.materialize_f64().iter().enumerate() {
+            let lower = (i / 5) * 10 + i % 5;
+            for (offset, q) in [(0, tail), (5, 1.0 - tail)] {
+                assert!(
+                    (bounds[lower + offset] + power / q.ln()).abs() <= 1e-9 * power.abs().max(1.0)
+                );
+            }
+        }
+    }
+    for level in [0.0, 1.0, f64::NAN] {
+        assert!(call(
+            Value::Tensor(x.clone()),
+            &[Value::from("ConfidenceLevel"), Value::Num(level)],
+            Some(3)
+        )
+        .is_err());
+    }
+    assert!(call(Value::Tensor(x.clone()), &[], Some(4)).is_err());
     let out = call(
         Value::Tensor(x),
         &[Value::Num(8.0), Value::Num(0.0), Value::Num(8.0)],
@@ -597,11 +632,11 @@ fn pwelch_preserves_single_output_class() {
     let output = call(
         Value::Tensor(signal),
         &[Value::Num(8.0), Value::Num(0.0), Value::Num(8.0)],
-        Some(2),
+        Some(3),
     )
     .expect("pwelch");
     let Value::OutputList(outputs) = output else {
-        panic!("expected two outputs")
+        panic!("expected three outputs")
     };
     for output in outputs.try_into_owned().expect("unique output list") {
         let Value::Tensor(output) = output else {

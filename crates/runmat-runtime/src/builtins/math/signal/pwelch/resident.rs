@@ -251,10 +251,7 @@ pub(super) async fn output_gpu(
             BUILTIN_NAME,
             &protected_frequency,
         )?;
-        return Ok(Some(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![pxx, f],
-        )));
+        return Ok(Some(Value::output_list(vec![pxx, f])));
     }
     Ok(Some(pxx))
 }
@@ -331,6 +328,7 @@ async fn output_host_hold_from_frames(
     let output = output_eval(
         PwelchEvaluation { pxx, f, columns },
         SignalPrecision::of_handle(input),
+        None,
     )?;
     super::super::resident_output::restore(input, output, BUILTIN_NAME, protected)
 }

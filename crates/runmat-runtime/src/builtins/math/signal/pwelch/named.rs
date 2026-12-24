@@ -13,6 +13,7 @@ type AxesTarget = ();
 pub(super) struct NamedControls<'a> {
     pub positional: Vec<&'a Value>,
     pub tokens: Vec<Option<PwelchKeyword>>,
+    pub confidence: Option<f64>,
     pub parent: Option<AxesTarget>,
 }
 
@@ -40,11 +41,25 @@ pub(super) fn split_named_controls(
     tokens
         .try_reserve_exact(rest.len())
         .map_err(|cause| window_allocation_error(BUILTIN_NAME, &PWELCH_ERROR_INTERNAL, cause))?;
+    let mut confidence = None;
     let mut parent = None;
     let mut index = 0;
     while index < rest.len() {
         let token = keyword(&rest[index])?;
-        if token == Some(PwelchKeyword::Parent) {
+        if token == Some(PwelchKeyword::ConfidenceLevel) {
+            let probability = match rest.get(index + 1) {
+                Some(Value::Num(p)) => *p,
+                Some(Value::Tensor(t)) if tensor_utils::is_scalar_tensor(t) => {
+                    tensor_utils::tensor_value_f64(t, 0)
+                }
+                _ => return Err(pwelch_error(&PWELCH_ERROR_CONFIDENCE)),
+            };
+            if confidence.is_some() || !(probability > 0.0 && probability < 1.0) {
+                return Err(pwelch_error(&PWELCH_ERROR_CONFIDENCE));
+            }
+            confidence = Some(probability);
+            index += 2;
+        } else if token == Some(PwelchKeyword::Parent) {
             if parent.is_some() {
                 return Err(pwelch_error(&PWELCH_ERROR_INVALID_PARENT));
             }
@@ -62,6 +77,7 @@ pub(super) fn split_named_controls(
     Ok(NamedControls {
         positional,
         tokens,
+        confidence,
         parent,
     })
 }

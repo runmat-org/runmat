@@ -9,11 +9,13 @@ fn known_keyword(literal: &LiteralValue) -> Option<PwelchKeyword> {
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    let invalid_arity = request.arguments.is_empty() || request.arguments.len() > 10;
+    let invalid_arity = !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len());
     if invalid_arity {
         diagnostics.push(argument_error(
             "RM-CATALOG-PWELCH-ARITY",
-            "pwelch expects a signal, at most seven positional controls, and an optional Parent pair",
+            "pwelch expects a signal, at most seven positional controls, and optional ConfidenceLevel and Parent pairs",
             request.arguments.len().saturating_sub(1),
         ));
     }
@@ -71,7 +73,37 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     let mut parent_seen = false;
+    let mut confidence_seen = false;
     for (index, literal) in request.literals.literal_args.iter().enumerate().skip(1) {
+        if known_keyword(literal) == Some(PwelchKeyword::ConfidenceLevel) {
+            if confidence_seen
+                || request.arguments.get(index + 1).is_none_or(|v| {
+                    !matches!(v.kind, ValueKindFact::Unknown | ValueKindFact::Numeric(_))
+                        || matches!(
+                            v.kind,
+                            ValueKindFact::Numeric(NumericFact {
+                                domain: NumericDomain::Complex,
+                                ..
+                            })
+                        )
+                        || v.shape.element_count().is_some_and(|n| n != 1)
+                })
+                || request
+                    .literals
+                    .literal_args
+                    .get(index + 1)
+                    .and_then(LiteralContext::numeric_from_literal)
+                    .is_some_and(|p| !(p > 0.0 && p < 1.0))
+            {
+                diagnostics.push(argument_error(
+                    "RM-CATALOG-PWELCH-CONFIDENCE",
+                    super::PWELCH_ERROR_CONFIDENCE.message,
+                    index,
+                ));
+            }
+            confidence_seen = true;
+            continue;
+        }
         if known_keyword(literal) != Some(PwelchKeyword::Parent) {
             continue;
         }
@@ -119,7 +151,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             .literal_args
             .get(index)
             .and_then(known_keyword);
-        if literal == Some(PwelchKeyword::Parent) {
+        if matches!(
+            literal,
+            Some(PwelchKeyword::Parent | PwelchKeyword::ConfidenceLevel)
+        ) {
             index += if index + 1 < request.arguments.len() {
                 2
             } else {
@@ -197,7 +232,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let outputs = (0..2)
+    let outputs = (0..3)
         .map(|slot| {
             let Some(class) = class.filter(|_| diagnostics.is_empty()) else {
                 return ValueFact::unknown(DynamicReason::RuntimeValue);
@@ -210,7 +245,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         [_, Some(cols)] => Some(*cols),
                         _ => None,
                     });
-            let shape = ShapeFact::from(vec![None, if slot == 0 { columns } else { Some(1) }]);
+            let shape = ShapeFact::from(vec![
+                None,
+                match slot {
+                    0 => columns,
+                    1 => Some(1),
+                    _ => columns.and_then(|n| n.checked_mul(2)),
+                },
+            ]);
             let mut output = ValueFact::proven(
                 ValueKindFact::Numeric(NumericFact {
                     class,
@@ -230,12 +272,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         })
         .collect();
     let mut contract = CallContract::fixed(outputs);
-    // Surplus runtime padding is not a computed spectral result or a
-    // confidence interval. Do not assign it numerical result facts.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::unknown(
-        DynamicReason::UnsupportedRepresentation,
-    )));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let parent_possible = request

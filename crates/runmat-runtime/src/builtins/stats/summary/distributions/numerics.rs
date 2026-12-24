@@ -127,7 +127,7 @@ pub(super) fn wblinv_scalar(p: f64, a: f64, b: f64) -> f64 {
     a * (-(-p).ln_1p()).powf(1.0 / b)
 }
 
-pub(super) fn chi2inv_scalar(p: f64, nu: f64) -> f64 {
+pub(crate) fn chi2inv_scalar(p: f64, nu: f64) -> f64 {
     if p.is_nan() || nu.is_nan() || nu <= 0.0 || !(0.0..=1.0).contains(&p) {
         return f64::NAN;
     }

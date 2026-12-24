@@ -186,7 +186,11 @@ fn output_class_is_signal_derived_and_residency_is_not_proven() {
             facts.outputs[1].shape.known_dims(),
             Some(vec![None, Some(1)])
         );
-        assert_eq!(facts.outputs[2].kind, ValueKindFact::Unknown);
+        assert_eq!(facts.outputs[2].numeric().unwrap().class, expected);
+        assert_eq!(
+            facts.outputs[2].shape.known_dims(),
+            Some(vec![None, Some(4)])
+        );
         assert!(!facts.outputs[2].is_scalar());
     }
     let input = signal(

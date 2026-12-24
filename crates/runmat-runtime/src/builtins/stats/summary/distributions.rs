@@ -17,6 +17,7 @@ mod preflight;
 
 use admission::*;
 use geometry::*;
+pub(crate) use numerics::chi2inv_scalar;
 use numerics::*;
 use preflight::{numeric_inputs, NumericShapePolicy};
 pub mod normpdf;

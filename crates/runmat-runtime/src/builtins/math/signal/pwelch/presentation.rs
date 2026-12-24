@@ -17,6 +17,7 @@ pub(super) struct PreparedWelchPlot {
 
 pub(super) async fn prepare_pwelch_plot(
     evaluation: &PwelchEvaluation,
+    bounds: Option<&[f64]>,
     options: &PwelchOptions,
     parent: Option<(crate::builtins::plotting::state::FigureHandle, usize)>,
     cooperation: &mut SignalCooperation,
@@ -28,10 +29,26 @@ pub(super) async fn prepare_pwelch_plot(
     let sampled = options.fs.is_some();
     let x_axis = frequency_axis(&evaluation.f, sampled);
     let mut plots = Vec::new();
+    let series = checked_output_elements(evaluation.columns, if bounds.is_some() { 3 } else { 1 })?;
     plots
-        .try_reserve_exact(evaluation.columns)
+        .try_reserve_exact(series)
         .map_err(|cause| window_allocation_error(BUILTIN_NAME, &PWELCH_ERROR_INTERNAL, cause))?;
-    for column in 0..evaluation.columns {
+    for index in 0..series {
+        let (data, start, label) = if index < evaluation.columns {
+            (
+                evaluation.pxx.as_slice(),
+                index * rows,
+                format!("Channel {}", index + 1),
+            )
+        } else {
+            let i = index - evaluation.columns;
+            let side = if i % 2 == 0 { "lower" } else { "upper" };
+            (
+                bounds.ok_or_else(|| pwelch_error(&PWELCH_ERROR_INTERNAL))?,
+                i * rows,
+                format!("Channel {} {side} bound", i / 2 + 1),
+            )
+        };
         let mut frequency = Vec::new();
         frequency.try_reserve_exact(rows).map_err(|cause| {
             window_allocation_error(BUILTIN_NAME, &PWELCH_ERROR_INTERNAL, cause)
@@ -41,14 +58,13 @@ pub(super) async fn prepare_pwelch_plot(
         decibels.try_reserve_exact(rows).map_err(|cause| {
             window_allocation_error(BUILTIN_NAME, &PWELCH_ERROR_INTERNAL, cause)
         })?;
-        let start = column * rows;
-        for power in &evaluation.pxx[start..start + rows] {
+        for power in &data[start..start + rows] {
             decibels.push(10.0 * power.log10());
         }
         cooperation.completed(rows as u64).await?;
         let plot = LinePlot::new(frequency, decibels)
             .map_err(|cause| pwelch_error_with_detail(&PWELCH_ERROR_INTERNAL, cause))?
-            .with_label(format!("Channel {}", column + 1));
+            .with_label(label);
         plots.push(plot);
     }
 

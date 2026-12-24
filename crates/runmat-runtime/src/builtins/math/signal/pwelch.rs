@@ -7,11 +7,11 @@ use runmat_accelerate_api::{
 };
 use runmat_builtins::{
     BuiltinErrorDescriptor, BuiltinExtensionDescriptor, PwelchControlCursor, PwelchControlRole,
-    PwelchKeyword, PWELCH_ERROR_ARG_COUNT, PWELCH_ERROR_INTERNAL, PWELCH_ERROR_INVALID_FS,
-    PWELCH_ERROR_INVALID_NFFT, PWELCH_ERROR_INVALID_OVERLAP, PWELCH_ERROR_INVALID_PARENT,
-    PWELCH_ERROR_INVALID_RANGE, PWELCH_ERROR_INVALID_SIGNAL, PWELCH_ERROR_INVALID_WINDOW,
-    PWELCH_INTEGER_CONTROL_EXTENSION, PWELCH_INTEGER_SIGNAL_EXTENSION,
-    PWELCH_LOGICAL_INPUT_EXTENSION,
+    PwelchKeyword, PWELCH_DESCRIPTOR, PWELCH_ERROR_ARG_COUNT, PWELCH_ERROR_CONFIDENCE,
+    PWELCH_ERROR_INTERNAL, PWELCH_ERROR_INVALID_FS, PWELCH_ERROR_INVALID_NFFT,
+    PWELCH_ERROR_INVALID_OVERLAP, PWELCH_ERROR_INVALID_PARENT, PWELCH_ERROR_INVALID_RANGE,
+    PWELCH_ERROR_INVALID_SIGNAL, PWELCH_ERROR_INVALID_WINDOW, PWELCH_INTEGER_CONTROL_EXTENSION,
+    PWELCH_INTEGER_SIGNAL_EXTENSION, PWELCH_LOGICAL_INPUT_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{Tensor, Value};
@@ -221,6 +221,10 @@ async fn evaluate_with_cooperation(
     cooperation: &mut SignalCooperation,
 ) -> BuiltinResult<Value> {
     cooperation.completed(0).await?;
+    let requested = crate::output_count::current_output_count().unwrap_or(1);
+    if !PWELCH_DESCRIPTOR.accepts_counts(rest.len() + 1, requested) {
+        return Err(pwelch_error(&PWELCH_ERROR_ARG_COUNT));
+    }
     let named = split_named_controls(rest)?;
     let rest = named.positional.as_slice();
     let tokens = named.tokens.as_slice();
@@ -313,7 +317,7 @@ async fn evaluate_with_cooperation(
             cooperation,
         )
         .await?;
-        if !named.wants_plot() {
+        if !named.wants_plot() && requested < 3 {
             if let Some(value) =
                 output_gpu(handle, rows, cols, &options, &protected, cooperation).await?
             {
@@ -345,13 +349,37 @@ async fn evaluate_with_cooperation(
         }
     };
     let eval = compute_pwelch(&input.columns, &options, cooperation).await?;
-    #[cfg(feature = "plot-core")]
-    let prepared_plot = if named.wants_plot() {
-        Some(prepare_pwelch_plot(&eval, &options, named.parent, cooperation).await?)
+    let bounds = if requested == 3 || (named.wants_plot() && named.confidence.is_some()) {
+        let width = options.window.len();
+        let segments = 1 + input.rows.saturating_sub(width) / (width - options.noverlap);
+        Some(
+            confidence_bounds(
+                &eval,
+                segments,
+                named.confidence.unwrap_or(0.95),
+                cooperation,
+            )
+            .await?,
+        )
     } else {
         None
     };
-    let output = output_eval(eval, input.output_precision)?;
+    #[cfg(feature = "plot-core")]
+    let prepared_plot = if named.wants_plot() {
+        Some(
+            prepare_pwelch_plot(
+                &eval,
+                bounds.as_deref(),
+                &options,
+                named.parent,
+                cooperation,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    let output = output_eval(eval, input.output_precision, bounds)?;
     let output = match source_handle.as_ref() {
         Some(source) => super::resident_output::restore(source, output, BUILTIN_NAME, &protected),
         None => Ok(output),
@@ -401,7 +429,39 @@ async fn ensure_pwelch_integer_boundary(
     Ok(prepared.into_resident_payload())
 }
 
-fn output_eval(eval: PwelchEvaluation, precision: SignalPrecision) -> BuiltinResult<Value> {
+async fn confidence_bounds(
+    eval: &PwelchEvaluation,
+    segments: usize,
+    level: f64,
+    cooperation: &mut SignalCooperation,
+) -> BuiltinResult<Vec<f64>> {
+    use crate::builtins::stats::summary::distributions::chi2inv_scalar;
+    let df = 2.0 * segments as f64;
+    let tail = (1.0 - level) / 2.0;
+    let factors = [
+        df / chi2inv_scalar(1.0 - tail, df),
+        df / chi2inv_scalar(tail, df),
+    ];
+    let mut bounds = Vec::new();
+    bounds
+        .try_reserve_exact(checked_output_elements(eval.pxx.len(), 2)?)
+        .map_err(|e| window_allocation_error(BUILTIN_NAME, &PWELCH_ERROR_INTERNAL, e))?;
+    for channel in eval.pxx.chunks(eval.f.len().max(1)) {
+        for factor in factors {
+            for batch in channel.chunks(4096) {
+                bounds.extend(batch.iter().map(|x| x * factor));
+                cooperation.completed(batch.len() as u64).await?;
+            }
+        }
+    }
+    Ok(bounds)
+}
+
+fn output_eval(
+    eval: PwelchEvaluation,
+    precision: SignalPrecision,
+    bounds: Option<Vec<f64>>,
+) -> BuiltinResult<Value> {
     if statement_form_call() {
         return Ok(Value::output_list(Vec::new()));
     }
@@ -418,10 +478,18 @@ fn output_eval(eval: PwelchEvaluation, precision: SignalPrecision) -> BuiltinRes
         if out_count == 1 {
             return Ok(Value::output_list(vec![pxx]));
         }
-        return Ok(crate::output_count::output_list_with_padding(
-            out_count,
-            vec![pxx, f],
-        ));
+        let mut outputs = vec![pxx, f];
+        if out_count == 3 {
+            let values = bounds.ok_or_else(|| pwelch_error(&PWELCH_ERROR_INTERNAL))?;
+            let columns = checked_output_elements(eval.columns, 2)?;
+            outputs.push(
+                precision
+                    .real(values, vec![freq_len, columns])
+                    .map(Value::Tensor)
+                    .map_err(|e| pwelch_error_with_detail(&PWELCH_ERROR_INTERNAL, e))?,
+            );
+        }
+        return Ok(Value::output_list(outputs));
     }
     Ok(pxx)
 }
