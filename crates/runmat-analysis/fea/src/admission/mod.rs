@@ -46,11 +46,10 @@ pub use structural::{
     structural_exact_realization, thermomechanical_exact_realization, StructuralRealizationInput,
     ThermomechanicalRealizationInput,
 };
-pub(crate) use study::fluid_step_initial_selection_supported;
 pub use study::{
     admit_accelerator_policy, admit_study, is_electrothermal, select_family, AdmissionIssue,
     AdmittedFamily, StaticRule, ACCELERATOR_REQUIRED_CODE, ACOUSTIC_ROTATED_PERIODIC,
-    ACOUSTIC_TRANSIENT_CONSTRAINT, ACOUSTIC_TRANSIENT_INITIAL_CONDITION,
+    ACOUSTIC_TRANSIENT_CONSTRAINT, ACOUSTIC_TRANSIENT_INITIAL_CONDITION, BOUNDARY_CODE,
     CONJUGATE_HEAT_INITIAL_KIND, CONJUGATE_HEAT_INITIAL_TEMPERATURE,
     CONJUGATE_HEAT_INITIAL_UNIFORM, CONJUGATE_HEAT_STEADY_INITIAL,
     ELECTROMAGNETIC_INITIAL_CONDITION, FAMILY_PROCEDURE_CODE, FLUID_INITIAL_CONDITION,
@@ -59,6 +58,7 @@ pub use study::{
     MAXWELL_NONELECTROMAGNETIC_CONSTRAINT, MODULUS_TEMPERATURE_CODE, OBSERVATION_CODE,
     PROCEDURE_GRAPH_CODE,
 };
+pub(crate) use study::{fluid_boundary_refusal, fluid_step_initial_selection_supported};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

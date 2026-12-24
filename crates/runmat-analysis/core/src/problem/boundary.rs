@@ -55,3 +55,56 @@ pub enum BoundaryOperator {
         value: PrescribedValue<Pressure>,
     },
 }
+
+/// The kind of a natural boundary, without its values. Authored and compiled boundaries share
+/// it, so a solver states once which kinds it applies and that rule decides before meshing and
+/// again on the compiled model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundaryKind {
+    StructuralPressure,
+    ThermalHeatFlux,
+    ThermalConvection,
+    ThermalRadiation,
+    MagneticInsulation,
+    AcousticRigidWall,
+    AcousticRadiation,
+    AcousticImpedance,
+    FluidOutletPressure,
+}
+
+impl BoundaryKind {
+    /// The name a study declares this boundary with.
+    pub fn authored_name(self) -> &'static str {
+        match self {
+            Self::StructuralPressure => "structural.pressure",
+            Self::ThermalHeatFlux => "thermal.heat_flux",
+            Self::ThermalConvection => "thermal.convection",
+            Self::ThermalRadiation => "thermal.radiation",
+            Self::MagneticInsulation => "magnetic.insulation",
+            Self::AcousticRigidWall => "acoustic.rigid_wall",
+            Self::AcousticRadiation => "acoustic.radiation",
+            Self::AcousticImpedance => "acoustic.impedance",
+            Self::FluidOutletPressure => "fluid.outlet_pressure",
+        }
+    }
+}
+
+impl BoundaryOperator {
+    pub fn kind(&self) -> BoundaryKind {
+        match self {
+            Self::StructuralPressure { .. } => BoundaryKind::StructuralPressure,
+            Self::ThermalHeatFlux { .. } => BoundaryKind::ThermalHeatFlux,
+            Self::ThermalConvection { .. } => BoundaryKind::ThermalConvection,
+            Self::ThermalRadiation { .. } => BoundaryKind::ThermalRadiation,
+            Self::MagneticInsulation => BoundaryKind::MagneticInsulation,
+            Self::AcousticRigidWall => BoundaryKind::AcousticRigidWall,
+            Self::AcousticRadiation | Self::AcousticSphericalRadiation { .. } => {
+                BoundaryKind::AcousticRadiation
+            }
+            Self::AcousticImpedance { .. } | Self::AcousticImpedanceLaw { .. } => {
+                BoundaryKind::AcousticImpedance
+            }
+            Self::FluidOutletPressure { .. } => BoundaryKind::FluidOutletPressure,
+        }
+    }
+}

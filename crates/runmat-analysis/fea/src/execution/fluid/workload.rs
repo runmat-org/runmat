@@ -171,6 +171,15 @@ impl FluidSteadyWorkload {
         if step.step_id != self.step_id {
             return Err(invalid("fluid workload producer differs from its step"));
         }
+        if let Some(issue) = self.model.boundaries.iter().find_map(|boundary| {
+            admission::fluid_boundary_refusal(
+                step.family,
+                &boundary.boundary_id,
+                boundary.operator.kind(),
+            )
+        }) {
+            return Err(invalid(issue.message));
+        }
         if self.coupling() == FluidCoupling::ConjugateHeat {
             return self.validate_conjugate_heat(step);
         }
@@ -279,7 +288,7 @@ impl FluidSteadyWorkload {
         step: &runmat_analysis_core::ProcedureStep,
     ) -> AnalysisExecutionResult<()> {
         use runmat_analysis_core::{
-            AnalysisInterfaceKind, BoundaryOperator, ExcitationAction, ThermalConstraintKind,
+            AnalysisInterfaceKind, ExcitationAction, ThermalConstraintKind,
         };
         let transient = match (step.procedure, &step.independent_domain) {
             (AnalysisProcedure::Static, IndependentDomain::Static) => Some(false),
@@ -325,14 +334,6 @@ impl FluidSteadyWorkload {
                 }
                 _ => true,
             })
-            || self.model.boundaries.iter().any(|b| {
-                !matches!(
-                    b.operator,
-                    BoundaryOperator::FluidOutletPressure { .. }
-                        | BoundaryOperator::ThermalHeatFlux { .. }
-                        | BoundaryOperator::ThermalConvection { .. }
-                )
-            })
             || self.model.excitations.iter().any(|a| {
                 !crate::physics::cfd::canonical::supports_action(a)
                     && !matches!(
@@ -359,9 +360,7 @@ impl FluidSteadyWorkload {
         &self,
         step: &runmat_analysis_core::ProcedureStep,
     ) -> AnalysisExecutionResult<()> {
-        use runmat_analysis_core::{
-            AnalysisInterfaceKind, BoundaryOperator, StructuralConstraintKind,
-        };
+        use runmat_analysis_core::{AnalysisInterfaceKind, StructuralConstraintKind};
         if self.model.interfaces.is_empty()
             || self
                 .model
@@ -421,11 +420,6 @@ impl FluidSteadyWorkload {
                 ),
                 _ => true,
             })
-            || self
-                .model
-                .boundaries
-                .iter()
-                .any(|b| !matches!(b.operator, BoundaryOperator::FluidOutletPressure { .. }))
             || self
                 .model
                 .excitations

@@ -137,7 +137,7 @@ pub use problem::authored_properties::{
     AuthoredSectionSource, AxisOrientation, CartesianOrientation, CircularBeamSection,
     GeneralBeamSection, HomogeneousShellSection, RectangularBeamSection, TubularBeamSection,
 };
-pub use problem::boundary::{AnalysisBoundary, BoundaryOperator};
+pub use problem::boundary::{AnalysisBoundary, BoundaryKind, BoundaryOperator};
 pub use problem::connector::{AnalysisConnector, ConnectorKind};
 pub use problem::constraint::{
     AccelerationSignalId, AcousticConstraint, AcousticConstraintKind, AnalysisConstraint,

@@ -59,6 +59,26 @@ impl<Q: CanonicalQuantity> AuthoredBoundaryCoefficient<Q> {
 }
 
 impl AuthoredBoundaryKind {
+    /// The kind of the boundary this declaration compiles to.
+    pub fn kind(&self) -> super::boundary::BoundaryKind {
+        use super::boundary::BoundaryKind;
+        match self {
+            Self::StructuralPressure { .. } => BoundaryKind::StructuralPressure,
+            Self::ThermalHeatFlux { .. } => BoundaryKind::ThermalHeatFlux,
+            Self::ThermalConvection { .. } => BoundaryKind::ThermalConvection,
+            Self::ThermalRadiation { .. } => BoundaryKind::ThermalRadiation,
+            Self::MagneticInsulation => BoundaryKind::MagneticInsulation,
+            Self::AcousticRigidWall => BoundaryKind::AcousticRigidWall,
+            Self::AcousticRadiation | Self::AcousticSphericalRadiation { .. } => {
+                BoundaryKind::AcousticRadiation
+            }
+            Self::AcousticImpedance { .. } | Self::AcousticImpedanceLaw { .. } => {
+                BoundaryKind::AcousticImpedance
+            }
+            Self::FluidOutletPressure { .. } => BoundaryKind::FluidOutletPressure,
+        }
+    }
+
     /// Check model-input coefficient expressions against the declaring model's inputs.
     pub fn validate_model_inputs(
         &self,

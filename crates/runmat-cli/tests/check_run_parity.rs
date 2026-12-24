@@ -457,3 +457,23 @@ fn a_temperature_dependent_modulus_is_refused_by_nonlinear_thermal_stress() {
         None,
     );
 }
+
+/// A flow solve applies outlet pressure and, when it also solves heat, heat flux and
+/// convection. Radiation is refused by check and run before meshing; the thermal study that
+/// does solve it still checks clean (`radiating-bar.fea`, in the published examples).
+#[test]
+fn radiation_in_a_flow_study_is_refused_by_check_and_run_alike() {
+    let cht = example("cht-plate-channel.fea").replace(
+        "    interface wetted {",
+        "    load surroundings {\n        thermal.radiation { target = geometry.cell.region.heater; ambient_temperature = 293.15 K; emissivity = 0.9 }\n    }\n    interface wetted {",
+    );
+    assert!(cht.contains("thermal.radiation"));
+    let fsi = example("flexible-duct.fea").replace(
+        "    interface coupled_wall {",
+        "    load surroundings {\n        thermal.radiation { target = geometry.duct.region.mount; ambient_temperature = 293.15 K; emissivity = 0.9 }\n    }\n    interface coupled_wall {",
+    );
+    assert!(fsi.contains("thermal.radiation"));
+    for source in [&cht, &fsi] {
+        assert_check_and_run_agree(source, "fea.admission.boundary", None);
+    }
+}

@@ -10,8 +10,8 @@ use runmat_analysis_core::{
     analysis_identity_status, family_label, procedure_label, AnalysisIdentityStatus,
     AnalysisProcedure, AnalysisSequence, AuthoredConstraintKind, AuthoredInitialConditionKind,
     AuthoredMaterialRef, AuthoredMaterialSource, AuthoredPairingPolicy, AuthoredPeriodicTransform,
-    CoupledPhysicsFamily, ElectromagneticDomain, MaterialModel, PhysicsFamily, RealizedStudy,
-    RestartPolicy, SolutionSpace,
+    BoundaryKind, CoupledPhysicsFamily, ElectromagneticDomain, MaterialModel, PhysicsFamily,
+    RealizedStudy, RestartPolicy, SolutionSpace,
 };
 
 /// One static admission rule: a stable diagnostic code, the pending-feature id when the
@@ -151,6 +151,7 @@ pub const FLUID_STRUCTURE_INTERFACE: StaticRule = StaticRule {
 };
 pub const MODULUS_TEMPERATURE_CODE: &str = "fea.admission.modulus_temperature_coefficient";
 pub const MATERIAL_MASS_DENSITY_CODE: &str = "fea.admission.material_mass_density";
+pub const BOUNDARY_CODE: &str = "fea.admission.boundary";
 pub const OBSERVATION_CODE: &str = "fea.admission.observation";
 pub const ACCELERATOR_REQUIRED_CODE: &str = "fea.admission.accelerator_required";
 
@@ -189,6 +190,7 @@ pub fn admit_study(
     admit_constraints(realized, family, &mut issues);
     admit_initial_conditions(realized, family, &mut issues);
     admit_interfaces(realized, family, &mut issues);
+    admit_boundaries(realized, family, &mut issues);
     admit_observations(realized, family, &mut issues);
     if issues.is_empty() {
         Ok(family)
@@ -456,6 +458,59 @@ fn admit_interfaces(
             .any(|interface| !matches!(interface.kind, AuthoredInterfaceKind::FluidStructureNoSlip))
     {
         issues.push(FLUID_STRUCTURE_INTERFACE.issue());
+    }
+}
+
+/// The natural boundaries a flow solve applies, alone or coupled to heat transfer or a
+/// structure. `runmat check` asks this of the authored boundaries and run preparation asks it
+/// of the compiled ones.
+pub(crate) fn fluid_boundary_refusal(
+    family: PhysicsFamily,
+    boundary_id: &str,
+    kind: BoundaryKind,
+) -> Option<AdmissionIssue> {
+    let conjugate_heat =
+        family == PhysicsFamily::Coupled(CoupledPhysicsFamily::ConjugateHeatTransfer);
+    let applied = match kind {
+        BoundaryKind::FluidOutletPressure => true,
+        BoundaryKind::ThermalHeatFlux | BoundaryKind::ThermalConvection => conjugate_heat,
+        _ => false,
+    };
+    (!applied).then(|| AdmissionIssue {
+        code: BOUNDARY_CODE,
+        pending: None,
+        message: format!(
+            "`{boundary_id}` applies {}, which a `{}` analysis does not solve; it takes {}",
+            kind.authored_name(),
+            family_label(family),
+            if conjugate_heat {
+                "fluid.outlet_pressure, thermal.heat_flux and thermal.convection"
+            } else {
+                "fluid.outlet_pressure only"
+            }
+        ),
+    })
+}
+
+fn admit_boundaries(
+    realized: &RealizedStudy,
+    family: AdmittedFamily,
+    issues: &mut Vec<AdmissionIssue>,
+) {
+    if family != AdmittedFamily::Fluid {
+        return;
+    }
+    let boundaries = std::iter::once(&realized.model)
+        .chain(&realized.included_models)
+        .flat_map(|model| &model.boundaries);
+    for boundary in boundaries {
+        for step in &realized.sequence.steps {
+            issues.extend(fluid_boundary_refusal(
+                step.family,
+                &boundary.boundary_id,
+                boundary.kind.kind(),
+            ));
+        }
     }
 }
 
