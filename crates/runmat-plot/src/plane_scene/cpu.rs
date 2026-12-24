@@ -297,8 +297,22 @@ impl Sheet {
             let x_next = x + (next - y) * slope;
             let (left, right) = if x < x_next { (x, x_next) } else { (x_next, x) };
             (x, y) = (x_next, next);
-            let (left, right) = (left.clamp(0.0, wide), right.clamp(0.0, wide));
             let line = row * (self.width + 2);
+            // The stretch left of the picture covers the whole row; the one right of it covers nothing.
+            let mut rise = rise;
+            if right > left {
+                let per = rise / (right - left);
+                let before = per * (right.min(0.0) - left).max(0.0);
+                if before != 0.0 {
+                    self.areas[line] += before;
+                    self.touched[row * (self.width / BLOCK + 1)] = true;
+                }
+                rise = per * (right.min(wide) - left.max(0.0)).max(0.0);
+                if rise == 0.0 {
+                    continue;
+                }
+            }
+            let (left, right) = (left.clamp(0.0, wide), right.clamp(0.0, wide));
             let first = left as usize;
             let last = right as usize;
             let blocks = row * (self.width / BLOCK + 1);

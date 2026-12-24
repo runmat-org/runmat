@@ -83,6 +83,38 @@ fn shapes_of_one_layer_blend_once() {
     assert_ne!(along, pixel(&pixels, 5, 80), "the track shows");
 }
 
+/// A part of the board draws the same alone as in the whole view: what a view leaves out is outside it.
+#[test]
+fn a_part_draws_as_in_the_whole() {
+    let plane = plane(&board());
+    let near = View {
+        zoom: 80.0,
+        size: [1600, 1280],
+        ..VIEW
+    };
+    let whole = painted(&plane, &near);
+    let size = [160_u32, 160];
+    for (across, down) in (0..10).flat_map(|i| (0..8).map(move |k| (i * 160, k * 160))) {
+        let part = View {
+            x: f64::from(across) / 80.0,
+            y: 16.0 - f64::from(down) / 80.0,
+            size,
+            ..near
+        };
+        let alone = painted(&plane, &part);
+        for row in 0..size[1] {
+            let from = ((down + row) * 1600 + across) as usize * 4;
+            let to = (row * size[0]) as usize * 4;
+            let far = whole[from..from + 640].iter().zip(&alone[to..to + 640]);
+            // The hatch is measured from the view's corner to the nearest pixel, the same in both.
+            assert!(
+                far.clone().all(|(a, b)| a.abs_diff(*b) <= 2),
+                "row {row} of the part at {across}, {down}"
+            );
+        }
+    }
+}
+
 /// The graphics card and the processor draw the same picture: they differ only at edges, by the
 /// graphics card's four steps a pixel.
 #[test]

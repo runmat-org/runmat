@@ -132,13 +132,14 @@ impl Tiles {
         .map(|v| v.clamp(0.0, (TILES - 1) as f64) as usize)
     }
 
+    /// The tile a shape's middle is in. A shape larger than a tile is in the one that always draws.
     fn of(&self, [x0, y0, x1, y1]: [f64; 4]) -> u32 {
-        let first = self.cell(x0, y0);
-        if first == self.cell(x1, y1) {
-            (first[1] * TILES + first[0]) as u32
-        } else {
-            WIDE
+        let step = self.step();
+        if x1 - x0 > step[0] || y1 - y0 > step[1] {
+            return WIDE;
         }
+        let at = self.cell((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        (at[1] * TILES + at[0]) as u32
     }
 
     /// A tile's middle, which its shapes are measured from.
@@ -155,14 +156,27 @@ impl Tiles {
         ]
     }
 
-    /// Whether a tile's shapes can show in the window. Shapes past the bounds are in the edge tiles.
+    /// Whether a tile's shapes can show in the window: they reach up to half a tile past it. Shapes
+    /// past the bounds are in the edge tiles.
     pub fn seen(&self, tile: u32, [x0, y0, x1, y1]: [f64; 4]) -> bool {
         if tile >= WIDE {
             return true;
         }
         let at = [tile as usize % TILES, tile as usize / TILES];
-        let (low, high) = (self.cell(x0, y0), self.cell(x1, y1));
+        let [w, h] = self.step().map(|v| v / 2.0);
+        let (low, high) = (self.cell(x0 - w, y0 - h), self.cell(x1 + w, y1 + h));
         (0..2).all(|k| (low[k]..=high[k]).contains(&at[k]))
+    }
+}
+
+/// The box an item's ink stays in. Text can be turned, so its box goes the whole line around its anchor.
+fn reach(item: &Item) -> [f64; 4] {
+    match &item.shape {
+        Shape::Text(t) => {
+            let r = (t.text.chars().count() + 1) as f64 * t.size;
+            [t.x - r, t.y - r, t.x + r, t.y + r]
+        }
+        _ => super::pick::item_box(item),
     }
 }
 
@@ -199,14 +213,18 @@ pub fn batches(
             at.clear();
             last.clone_from(&key);
         }
-        let tile = tiles.of(super::pick::item_box(&item));
+        let tile = tiles.of(reach(&item));
         let origin = tiles.origin(tile);
         let i = *at.entry(key).or_insert_with(|| {
             parts.push((item.clone(), HashMap::new()));
             parts.len() - 1
         });
-        let into = parts[i].1.entry(tile).or_default();
-        let whole = Shaper { tile, origin, into };
+        let whole = Shaper {
+            tile,
+            origin,
+            tiles,
+            parts: &mut parts[i].1,
+        };
         if !whole.add(&item, font, accented) {
             parts[i].1.entry(tile).or_default().hosted.push(item);
         }
@@ -267,12 +285,37 @@ fn key(item: &Item) -> String {
 struct Shaper<'a> {
     tile: u32,
     origin: [f64; 2],
-    into: &'a mut Parts,
+    tiles: &'a Tiles,
+    parts: &'a mut HashMap<u32, Parts>,
 }
 
 impl Shaper<'_> {
     fn local(&self, x: f64, y: f64) -> [f32; 2] {
         [(x - self.origin[0]) as f32, (y - self.origin[1]) as f32]
+    }
+
+    /// The parts of the item's own tile.
+    fn own(&mut self) -> &mut Parts {
+        self.parts.entry(self.tile).or_default()
+    }
+
+    /// Where a piece of the item goes. A pour or a long outline is larger than a tile, so its pieces
+    /// go in the tiles they are in and only the ones in view are drawn. Their points stay measured
+    /// from the item's own tile, so pieces that share an edge keep the same edge.
+    fn piece(&mut self, corners: &[[f32; 2]]) -> &mut Parts {
+        let mut tile = self.tile;
+        if tile >= WIDE {
+            let [mut low, mut high] = [corners[0]; 2];
+            for p in corners {
+                (low, high) = (
+                    [low[0].min(p[0]), low[1].min(p[1])],
+                    [high[0].max(p[0]), high[1].max(p[1])],
+                );
+            }
+            let at = |p: [f32; 2], k: usize| self.origin[k] + f64::from(p[k]);
+            tile = (self.tiles).of([at(low, 0), at(low, 1), at(high, 0), at(high, 1)]);
+        }
+        self.parts.entry(tile).or_default()
     }
 
     /// Adds the item's shapes; false when the font lacks one of its letters.
@@ -298,7 +341,7 @@ impl Shaper<'_> {
                     self.rings(std::slice::from_ref(&ring), true, true, false);
                 }
                 if line {
-                    self.into.rims.push(rim);
+                    self.own().rims.push(rim);
                 }
             }
             Shape::Polyline { points, closed } => {
@@ -330,12 +373,13 @@ impl Shaper<'_> {
                 let [a, b] = [pair[0], pair[1]];
                 let length = (b[0] - a[0]).hypot(b[1] - a[1]);
                 if length > 0.0 || points.len() == 2 {
-                    self.into.lines.push(Capsule {
+                    let tile = self.tile;
+                    self.piece(&[a, b]).lines.push(Capsule {
                         a,
                         b,
                         start,
                         radius: 0.0,
-                        tile: self.tile,
+                        tile,
                     });
                 }
                 start += length;
@@ -353,15 +397,16 @@ impl Shaper<'_> {
             if convex(ring) {
                 for pair in ring[1..].windows(2) {
                     let triangle = [ring[0], pair[0], pair[1]];
-                    self.into
+                    self.piece(&triangle)
                         .corners
                         .extend(triangle.map(|at| Corner { at, tile }));
                 }
                 return;
             }
         }
-        for at in super::fill::triangles(&points) {
-            self.into.corners.push(Corner { at, tile });
+        for triangle in super::fill::triangles(&points).chunks_exact(3) {
+            let corners = triangle.iter().map(|at| Corner { at: *at, tile });
+            self.piece(triangle).corners.extend(corners);
         }
     }
 
@@ -374,19 +419,20 @@ impl Shaper<'_> {
                 at: ring[i],
                 tile: self.tile,
             });
-            self.into.bars.extend(corners);
+            self.own().bars.extend(corners);
         }
         let Some(placed) = layout::place(font, &line) else {
             return false;
         };
         for p in placed {
             let glyph = font.glyph(p.slot);
-            self.into.letters.push(Letter {
+            let tile = self.tile;
+            self.own().letters.push(Letter {
                 axes: p.axes.map(|v| v as f32),
                 at: [at[0] + p.at[0] as f32, at[1] + p.at[1] as f32],
                 curves: [glyph.first_curve, glyph.curve_count],
                 bounds: glyph.bounds,
-                tile: self.tile,
+                tile,
             });
         }
         true

@@ -481,9 +481,12 @@ impl List<'_> {
         color: Color,
         line: (f64, Option<[f32; 4]>),
     ) {
+        // A line reaches half its width past the box it is filed by.
+        let [x0, y0, x1, y1] = self.window;
+        let window = [x0 - line.0, y0 - line.0, x1 + line.0, y1 + line.0];
         let mut seen: Vec<Run> = Vec::new();
         for run in runs {
-            if source == Source::Drawing && !self.tiles.seen(run.tile, self.window) {
+            if source == Source::Drawing && !self.tiles.seen(run.tile, window) {
                 continue;
             }
             match seen.last_mut() {
@@ -744,14 +747,20 @@ impl List<'_> {
         let least = if picked { 10.0 } else { 6.0 } * ratio;
         let r = ((r * self.view.scale()) as f32).max(least);
         let arm = r * 1.45;
+        let past = |k: usize| at[k] < -arm * 2.0 || at[k] > self.view.size[k] as f32 + arm * 2.0;
+        if past(0) || past(1) {
+            return;
+        }
+        // Sides enough that the ring is within a tenth of a pixel of round.
+        let sides = (std::f32::consts::PI / (1.0 - 0.1 / r).acos()).ceil();
         let widths = if picked { [5.0, 2.25] } else { [3.5, 1.5] };
         for (width, color) in widths.into_iter().zip([[0.0, 0.0, 0.0, 0.65], color]) {
             // One draw, so the ring and the cross don't darken where they meet.
             let turn = |k: usize| {
-                let (sin, cos) = (k as f32 / 48.0 * std::f32::consts::TAU).sin_cos();
+                let (sin, cos) = (k as f32 / sides * std::f32::consts::TAU).sin_cos();
                 [at[0] + r * cos, at[1] + r * sin]
             };
-            let mut glyph: Vec<_> = (0..48)
+            let mut glyph: Vec<_> = (0..sides as usize)
                 .map(|k| capsule(turn(k), turn(k + 1), 0.0))
                 .collect();
             glyph.push(capsule([at[0] - arm, at[1]], [at[0] + arm, at[1]], 0.0));
