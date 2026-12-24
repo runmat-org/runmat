@@ -103,15 +103,18 @@ fn selected_cases_intersect_action_step_ids_and_explicit_object_activations() {
         object: support.clone(),
         lifecycle: ActivationLifecycle::Activate,
     }];
-    assert_eq!(count(&model), 0);
+    // Choosing a constraint leaves every load active.
+    assert_eq!(count(&model), 1);
     assert!(model.sequence.steps[0].object_is_active(&support));
+    let load = |id: String| StepObjectActivation {
+        object: StepObjectRef::Excitation(id),
+        lifecycle: ActivationLifecycle::Activate,
+    };
     model.sequence.steps[0]
         .activations
-        .push(StepObjectActivation {
-            object: StepObjectRef::Excitation(
-                model.excitations[0].excitation().excitation_id.0.clone(),
-            ),
-            lifecycle: ActivationLifecycle::Activate,
-        });
+        .push(load("another_load".into()));
+    assert_eq!(count(&model), 0);
+    let listed = load(model.excitations[0].excitation().excitation_id.0.clone());
+    model.sequence.steps[0].activations.push(listed);
     assert_eq!(count(&model), 1);
 }

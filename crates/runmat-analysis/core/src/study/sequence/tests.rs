@@ -172,3 +172,34 @@ fn structural_dynamic_templates_distinguish_direct_and_modal_solution_spaces() {
     );
     assert_eq!(harmonic.state_outputs[0].kind, StateKind::StructuralComplex);
 }
+
+#[test]
+fn a_selection_of_one_kind_never_deactivates_another_kind() {
+    let objects: [fn(String) -> StepObjectRef; 7] = [
+        StepObjectRef::Constraint,
+        StepObjectRef::Boundary,
+        StepObjectRef::Connector,
+        StepObjectRef::Interface,
+        StepObjectRef::Excitation,
+        StepObjectRef::InitialCondition,
+        StepObjectRef::MaterialParameter,
+    ];
+    let mut step = ProcedureStep::thermal_transient("heat");
+    for (selected, select) in objects.iter().enumerate() {
+        step.activations = vec![StepObjectActivation {
+            object: select("listed".into()),
+            lifecycle: ActivationLifecycle::Activate,
+        }];
+        for (other, object) in objects.iter().enumerate() {
+            assert!(step.object_is_active(&object("listed".into())));
+            assert_eq!(
+                step.object_is_active(&object("unlisted".into())),
+                other != selected
+            );
+        }
+        step.activations[0].lifecycle = ActivationLifecycle::Deactivate {
+            from_step: ProcedureStepId("prior".into()),
+        };
+        assert!(!step.object_is_active(&select("listed".into())));
+    }
+}

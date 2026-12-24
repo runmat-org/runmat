@@ -115,12 +115,19 @@ pub struct ProcedureStep {
 impl ProcedureStep {
     /// Resolves whether an authored model object participates in this step.
     ///
-    /// Empty activation inventories retain the concise single-step convention in which authored
-    /// objects are active. Once a step declares activations, the inventory is closed and a
-    /// deactivation explicitly removes its object.
+    /// Objects of a kind the step doesn't mention are active. Once a step declares activations of
+    /// one kind, the inventory of that kind is closed and a deactivation explicitly removes its
+    /// object. A selection of one kind never switches off another: choosing the initial
+    /// conditions a step starts from keeps its loads, constraints and boundaries.
     pub fn object_is_active(&self, object: &StepObjectRef) -> bool {
-        self.activations.is_empty()
-            || self.activations.iter().any(|activation| {
+        let kind = std::mem::discriminant(object);
+        let mut inventory = self
+            .activations
+            .iter()
+            .filter(|activation| std::mem::discriminant(&activation.object) == kind)
+            .peekable();
+        inventory.peek().is_none()
+            || inventory.any(|activation| {
                 &activation.object == object
                     && !matches!(activation.lifecycle, ActivationLifecycle::Deactivate { .. })
             })

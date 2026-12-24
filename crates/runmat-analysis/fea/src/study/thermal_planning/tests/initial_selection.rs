@@ -171,14 +171,20 @@ fn missing_wrong_step_duplicate_and_noninitial_lifecycle_selections_stay_closed(
         wrong.model.sequence.steps[0].activations[0].lifecycle = lifecycle;
         variants.push(wrong);
     }
-    let mut wrong = baseline;
-    wrong.model.sequence.steps[0].activations[0].object =
-        StepObjectRef::MaterialParameter("parameter".into());
-    variants.push(wrong);
     for study in variants {
         assert!(matches!(
             plan_thermal_study(&study, policy()),
             Err(ThermalStudyPlanningError::UnsupportedSequence)
         ));
     }
+    // Choosing a material parameter chooses no initial condition: every one stays active.
+    let mut parameter = baseline;
+    let step = &mut parameter.model.sequence.steps[0];
+    step.activations[0].object = StepObjectRef::MaterialParameter("parameter".into());
+    let step = &parameter.model.sequence.steps[0];
+    assert!(parameter
+        .model
+        .initial_conditions
+        .iter()
+        .all(|condition| condition.applies_to_step(step)));
 }

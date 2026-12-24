@@ -474,6 +474,15 @@ fn event_inventory_ignores_unreferenced_signal_jumps() {
             },
         ));
 
+    model.sequence.steps[0]
+        .activations
+        .push(runmat_analysis_core::StepObjectActivation {
+            object: runmat_analysis_core::StepObjectRef::Constraint("inactive_constraint".into()),
+            lifecycle: runmat_analysis_core::ActivationLifecycle::Deactivate {
+                from_step: runmat_analysis_core::ProcedureStepId("prior".into()),
+            },
+        });
+
     let events = super::time_breakpoints(&model, &model.sequence.steps[0], 0.0, 1.0).unwrap();
     assert_eq!(events, vec![0.5]);
 }

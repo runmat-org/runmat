@@ -127,7 +127,14 @@ impl StructuralTransientWorkload {
                     .into(),
             ));
         }
-        match (&self.solver, step.state_inputs.as_slice()) {
+        // Selected initial conditions are the authored initial state both solvers start from;
+        // only an upstream state decides the solver plan.
+        let upstream_inputs = step
+            .state_inputs
+            .iter()
+            .filter(|input| input.source != StateSource::InitialConditions)
+            .collect::<Vec<_>>();
+        match (&self.solver, upstream_inputs.as_slice()) {
             (StructuralTransientSolverPlan::Direct, []) => {}
             (StructuralTransientSolverPlan::ModalReduced { basis_transition }, [input])
                 if input.use_as == StateUse::ModalBasis

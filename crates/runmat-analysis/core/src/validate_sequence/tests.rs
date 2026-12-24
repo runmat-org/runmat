@@ -11,7 +11,7 @@ use crate::{
     SpectrumConstruction, SpectrumDamping, SpectrumDirection, SpectrumEnvelope, SpectrumEvidence,
     SpectrumExtrapolation, SpectrumInterpolation, SpectrumResponse, StateCompleteness, StateId,
     StateInput, StateKind, StateOutput, StatePersistence, StateSource, StateUse,
-    StepObjectActivation, StepObjectRef, StructuralRandomResponseSettings, Velocity,
+    StepObjectActivation, StepObjectRef, StructuralRandomResponseSettings, Temperature, Velocity,
 };
 
 fn model_with_steps(steps: Vec<ProcedureStep>) -> AnalysisModel {
@@ -361,10 +361,12 @@ fn initial_state_input_requires_a_condition_for_the_consuming_step() {
 fn initial_state_input_requires_the_condition_to_be_active() {
     let mut step = ProcedureStep::structural_transient("transient");
     step.state_inputs.push(initial_kinematics_input());
-    step.activations.push(StepObjectActivation {
-        object: StepObjectRef::Boundary("wall".into()),
+    let activation = |object| StepObjectActivation {
+        object,
         lifecycle: ActivationLifecycle::Activate,
-    });
+    };
+    step.activations
+        .push(activation(StepObjectRef::Boundary("wall".into())));
     let mut model = model_with_steps(vec![step]);
     model.initial_conditions = vec![initial_velocity("transient")];
     model.boundaries.push(AnalysisBoundary {
@@ -372,7 +374,22 @@ fn initial_state_input_requires_the_condition_to_be_active() {
         target: RegionTarget::boundary("wall_region"),
         operator: BoundaryOperator::AcousticRigidWall,
     });
+    // Choosing a boundary leaves the initial condition active.
+    validate_sequence(&model).unwrap();
 
+    // Choosing other initial conditions leaves the step nothing to start from.
+    model
+        .initial_conditions
+        .push(InitialCondition::Temperature(InitialConditionValue {
+            initial_condition_id: "other".into(),
+            target: InitialConditionTarget::WholeModel,
+            frame: CoordinateFrame::Global,
+            value: InitialValue::Uniform(Temperature::new(300.0)),
+            applies_before_step_id: "transient".into(),
+        }));
+    model.sequence.steps[0]
+        .activations
+        .push(activation(StepObjectRef::InitialCondition("other".into())));
     assert!(matches!(
         validate_sequence(&model),
         Err(AnalysisValidationError::InvalidProcedureStep { .. })

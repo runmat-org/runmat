@@ -129,8 +129,8 @@ fn configure_probe(model: &mut AnalysisModel, mesh: &SolverMeshArtifact) {
     };
     probe.target = ExcitationTarget::Region(RegionTarget::boundary(selection));
     probe.distribution = ExcitationDistribution::PreserveResultant;
-    // Explicit activation prevents the harmonic probe from contaminating the thermal/static
-    // producer. Preserve the thermal boundary while selecting only structural constraints for
+    // The thermal and static producers apply no load case, so the harmonic probe never reaches
+    // them. Preserve the thermal boundary while selecting only structural constraints for
     // the perturbation step; global material/reference-temperature declarations stay untouched.
     let structural: Vec<_> = model
         .constraints
@@ -156,6 +156,10 @@ fn configure_probe(model: &mut AnalysisModel, mesh: &SolverMeshArtifact) {
         .collect();
     model.sequence.steps[0].activations = thermal;
     model.sequence.steps[1].activations = structural.clone();
+    for producer in &mut model.sequence.steps[..2] {
+        producer.excitation_case_selection =
+            runmat_analysis_core::ExcitationCaseSelection::Only(Vec::new());
+    }
     model.sequence.steps[2].activations = structural;
     model.sequence.steps[2]
         .activations

@@ -392,6 +392,65 @@ fn warm_up_stores_the_applied_heat_and_settles_on_the_steady_state() {
     }
 }
 
+/// A step that lists its initial temperature still takes the heat flux written as an excitation:
+/// the plate receives the same power as with the flux on the boundary.
+#[test]
+fn a_selected_initial_temperature_keeps_an_excited_heat_flux() {
+    let mut c = case([3, 10, 1], ThermalInterfaceTransfer::Perfect);
+    prescribe(&mut c, "channel_y_max", TOP);
+    c.model.boundaries.clear();
+    let target = boundary(&c.mesh, "plate_y_min");
+    c.model.signals.push(PhysicalSignal::HeatFlux(Signal {
+        signal_id: SignalId("heater".into()),
+        shape: SignalShape::Scalar,
+        frame: None,
+        representation: SignalRepresentation::Constant(SignalValue::Scalar(HeatFlux::new(FLUX))),
+        precision: SignalPrecision::Real64,
+        provenance: SignalProvenance::Authored,
+        evidence: SignalApproximationEvidence {
+            max_absolute_error: Some(0.0),
+            max_relative_error: Some(0.0),
+            derivative_max_absolute_error: None,
+            sample_count: 1,
+        },
+    }));
+    c.model
+        .excitations
+        .push(ExcitationAction::HeatFlux(AnalysisExcitation {
+            excitation_id: ExcitationId("heater".into()),
+            target: ExcitationTarget::Region(target),
+            frame: CoordinateFrame::Global,
+            direction: None,
+            distribution: ExcitationDistribution::PreserveResultant,
+            kinematics: ExcitationKinematics::FixedFrame,
+            signal_id: SignalId("heater".into()),
+            active_step_ids: Vec::new(),
+            combination_group: None,
+            projection: ProjectionRequirement {
+                preserve_resultant: true,
+                preserve_moment: false,
+                relative_tolerance: 1e-12,
+            },
+        }));
+    c.model.excitation_cases.push(ExcitationCase {
+        case_id: ExcitationCaseId("heated".into()),
+        action_ids: vec![ExcitationId("heater".into())],
+        activation: ExcitationCaseActivation::Always,
+    });
+    c.model.sequence.steps[0]
+        .activations
+        .push(StepObjectActivation {
+            object: StepObjectRef::InitialCondition("start".into()),
+            lifecycle: ActivationLifecycle::Activate,
+        });
+    let p = prepare(&c);
+    let flux = vec![0.0; p.topology.faces.len()];
+    let problem = ConjugateHeatProblem::prepare(input(&c, &p, &flux)).unwrap();
+    let applied = problem.solve().unwrap().evidence.energy.applied_heat_w;
+    let expected = FLUX * 2.0 * 0.5;
+    assert!((applied - expected).abs() < 1e-9 * expected, "{applied} W");
+}
+
 // Moved from the retired runtime fixture `cht_coupled_invalid_interface_mapping`: a structural
 // contact interface cannot stand in for the conjugate heat transfer interface on the wetted wall.
 #[test]

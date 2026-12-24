@@ -14,7 +14,7 @@ pub(super) fn model_with_active_constraints<'a>(
             constraint.constraint_id().to_string(),
         ))
     };
-    if step.activations.is_empty() || model.constraints.iter().all(is_active) {
+    if model.constraints.iter().all(is_active) {
         return Cow::Borrowed(model);
     }
     let mut active = model.clone();
@@ -69,13 +69,14 @@ mod tests {
         assert!(view.constraints.is_empty());
         assert_eq!(view.signals, model.signals);
         assert_eq!(model, original);
-        // A closed inventory omitting constraints has the same exclusion semantics.
+        // An inventory of another kind leaves every constraint active.
         step.activations = vec![StepObjectActivation {
             object: StepObjectRef::Excitation("unrelated".into()),
             lifecycle: ActivationLifecycle::Activate,
         }];
-        assert!(model_with_active_constraints(&model, &step)
-            .constraints
-            .is_empty());
+        assert!(matches!(
+            model_with_active_constraints(&model, &step),
+            Cow::Borrowed(_)
+        ));
     }
 }
