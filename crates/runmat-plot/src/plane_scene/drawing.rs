@@ -164,7 +164,8 @@ impl Drawing {
         let mut touched = Touched::default();
         let again = self.drop_unkept(spans, &mut touched);
         let last = std::mem::take(&mut self.order);
-        self.order.reserve(spans.iter().map(|(_, count)| count).sum());
+        self.order
+            .reserve(spans.iter().map(|(_, count)| count).sum());
         let mut fresh = fresh.into_iter();
         for (kept, count) in spans {
             let start = self.order.len();

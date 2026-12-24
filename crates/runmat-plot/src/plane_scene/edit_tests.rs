@@ -57,7 +57,13 @@ fn item(dice: &mut Dice, side: f64) -> Item {
             let r = 0.2 + dice.below(8) as f64 / 10.0;
             ("pad", "Pads.TH", "padth", Shape::Circle { x, y, r }, None)
         }
-        6 => ("pad", "Drills", "drill", Shape::Circle { x, y, r: 0.3 }, None),
+        6 => (
+            "pad",
+            "Drills",
+            "drill",
+            Shape::Circle { x, y, r: 0.3 },
+            None,
+        ),
         7 => {
             let [w, h] = [1.2, 0.6];
             ("pad", layer, "pad", Shape::Rect { x, y, w, h }, None)
@@ -255,9 +261,7 @@ fn an_edited_drawing_is_the_one_sent_whole() {
             notes: Vec::new(),
         };
         let mut edited = (plane(), CpuPainter::default());
-        edited
-            .0
-            .edit(SceneEdit::between(&Scene::default(), &scene));
+        edited.0.edit(SceneEdit::between(&Scene::default(), &scene));
         let mut past: Vec<Scene> = Vec::new();
         let mut done = Vec::new();
         for step in 0..60 {
@@ -271,7 +275,9 @@ fn an_edited_drawing_is_the_one_sent_whole() {
             let step = format!("board {seed}, edit {step} ({what})");
             check(&mut edited, &scene, &shown, side, &step);
         }
-        for what in ["move", "add", "delete", "restyle", "layers", "reorder", "undo", "move far"] {
+        for what in [
+            "move", "add", "delete", "restyle", "layers", "reorder", "undo", "move far",
+        ] {
             assert!(done.contains(&what), "board {seed} had no {what}");
         }
     }
@@ -288,9 +294,7 @@ fn an_item_kept_twice_is_there_twice() {
         ..Scene::default()
     };
     let mut edited = (plane(), CpuPainter::default());
-    edited
-        .0
-        .edit(SceneEdit::between(&Scene::default(), &scene));
+    edited.0.edit(SceneEdit::between(&Scene::default(), &scene));
     let keeps = [(10, 20), (0, 15), (12, 3), (40, 10)];
     let items = keeps.map(|(first, count)| scene.items[first..first + count].to_vec());
     scene.items = items.concat();
@@ -298,7 +302,9 @@ fn an_item_kept_twice_is_there_twice() {
         layers: Vec::new(),
         bounds: scene.bounds,
         notes: Vec::new(),
-        parts: keeps.map(|(first, count)| ScenePart::Keep(first, count)).to_vec(),
+        parts: keeps
+            .map(|(first, count)| ScenePart::Keep(first, count))
+            .to_vec(),
     });
     check(&mut edited, &scene, &State::default(), 20.0, "kept twice");
 }

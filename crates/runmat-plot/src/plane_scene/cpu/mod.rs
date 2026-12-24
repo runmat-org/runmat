@@ -58,7 +58,8 @@ impl CpuPainter {
 
     /// Takes the shapes drawn over the rest after a change of what is shown.
     pub fn take_raised(&mut self, plane: &Plane) {
-        self.raised.follow(&plane.raised_buffers, plane.raised_batches());
+        self.raised
+            .follow(&plane.raised_buffers, plane.raised_batches());
         self.next = None;
     }
 
