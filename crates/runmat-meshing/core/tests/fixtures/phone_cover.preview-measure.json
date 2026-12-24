@@ -1,0 +1,4 @@
+{"volume_m3":8.64e-06,"area_m2":0.021955,"patches":[
+{"area_m2":0.0216,"face_thickness_m":0.0008,"gap_m":null,"radius_m":null,"thickness_m":0.0008,"width_m":0.072},
+{"area_m2":0.00024,"face_thickness_m":0.072,"gap_m":null,"radius_m":null,"thickness_m":0.072,"width_m":0.0008},
+{"area_m2":0.0001152,"face_thickness_m":0.15,"gap_m":null,"radius_m":null,"thickness_m":0.15,"width_m":0.0008}]}

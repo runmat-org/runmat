@@ -75,7 +75,7 @@ pub use contracts::{
     SurfaceMeshTriangle, Tetrahedron4Element, TetrahedronBoundaryFace, TetrahedronMesh,
     TetrahedronMeshNode, TopologyEntityId, MESHING_CONTRACT_SCHEMA_VERSION,
 };
-pub use estimate::{estimate_solid_mesh_size, MeshSizeEstimate, SolidMeshCounts};
+pub use estimate::{estimate_solid_mesh_size, MeshSizeDriver, MeshSizeEstimate, SolidMeshCounts};
 pub use predicate::{
     closest_point_on_triangle, distance, distance_squared, point_in_closed_triangle_surface,
     point_triangle_distance, ray_triangle_intersection, tetrahedron_centroid,

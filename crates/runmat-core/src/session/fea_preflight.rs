@@ -16,7 +16,8 @@ use runmat_analysis_fea::planning::resource::{
 };
 use runmat_geometry_core::GeometryDefinitionSource;
 use runmat_meshing_core::{
-    estimate_solid_mesh_size, MeshDimension, MeshingRequestSettings, SolidMeshCounts,
+    estimate_solid_mesh_size, MeshDimension, MeshSizeDriver, MeshSizeEstimate,
+    MeshingRequestSettings, SolidMeshCounts,
 };
 use runmat_runtime::analysis::{AnalysisResourceLimit, ResolvedFeaRoot};
 
@@ -39,6 +40,8 @@ pub struct FeaExecutionPreflight {
 pub struct FeaCheckEstimate {
     pub element_count: u64,
     pub node_count: u64,
+    /// The mesh setting or geometry that sets the size of most of the elements.
+    pub size_driver: MeshSizeDriver,
     /// Resident bytes of the browser's plan with the prepared mesh (the static multigrid plan
     /// or the modal LOBPCG plan); absent for studies the browser does not run.
     pub memory_bytes: Option<u64>,
@@ -191,14 +194,16 @@ impl CheckedFeaSessionSource {
             GeometryDefinitionSource::Imported(imported) => imported.preview_measure.as_ref(),
             _ => None,
         };
-        let counts = measure.and_then(|measure| {
-            solid_mesh_counts(measure, &coarsened(&resolved.mesh.settings, scale))
+        let mesh = measure.and_then(|measure| {
+            solid_mesh_size(measure, &coarsened(&resolved.mesh.settings, scale))
         });
+        let counts = mesh.map(|mesh| mesh.counts);
         let curved_share = measure.map_or(0, curved_parts_per_million);
         let element_estimate = |memory: Option<(u64, u64)>, authored: u64, operations: bool| {
-            counts.map(|counts| FeaCheckEstimate {
+            mesh.map(|MeshSizeEstimate { counts, driver }| FeaCheckEstimate {
                 element_count: counts.tetrahedra,
                 node_count: counts.nodes(),
+                size_driver: driver,
                 memory_bytes: memory.map(|(memory, _)| memory),
                 scratch_bytes: memory.map(|(_, scratch)| scratch),
                 authored_resident_bytes: authored,
@@ -267,14 +272,13 @@ fn coarsened(settings: &MeshingRequestSettings, scale: f64) -> MeshingRequestSet
     settings
 }
 
-fn solid_mesh_counts(
+fn solid_mesh_size(
     measure: &runmat_geometry_core::PreviewMeasure,
     settings: &MeshingRequestSettings,
-) -> Option<runmat_meshing_core::SolidMeshCounts> {
+) -> Option<MeshSizeEstimate> {
     (settings.dimension == MeshDimension::Solid && settings.cross_section.is_none())
         .then(|| estimate_solid_mesh_size(measure, settings))
         .flatten()
-        .map(|estimate| estimate.counts)
 }
 
 #[cfg(test)]
@@ -285,6 +289,7 @@ mod tests {
         FeaCheckEstimate {
             element_count: 124_318,
             node_count: 182_210,
+            size_driver: MeshSizeDriver::TargetSize,
             memory_bytes: Some(memory),
             scratch_bytes: Some(scratch),
             authored_resident_bytes: authored,

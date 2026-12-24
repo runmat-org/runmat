@@ -1,0 +1,9 @@
+{"volume_m3":9.6e-06,"area_m2":0.005612,"patches":[
+{"area_m2":0.00264,"face_thickness_m":0.006,"gap_m":null,"radius_m":null,"thickness_m":0.006,"width_m":0.008},
+{"area_m2":0.00056,"face_thickness_m":0.006,"gap_m":null,"radius_m":null,"thickness_m":0.006,"width_m":0.0355},
+{"area_m2":0.00078,"face_thickness_m":0.008,"gap_m":0.02,"radius_m":null,"thickness_m":0.008,"width_m":0.006},
+{"area_m2":0.0012,"face_thickness_m":0.008,"gap_m":null,"radius_m":null,"thickness_m":0.008,"width_m":0.006},
+{"area_m2":8.4e-05,"face_thickness_m":0.01,"gap_m":null,"radius_m":null,"thickness_m":0.01,"width_m":0.006},
+{"area_m2":0.000168,"face_thickness_m":0.035,"gap_m":null,"radius_m":null,"thickness_m":0.035,"width_m":0.006},
+{"area_m2":8.4e-05,"face_thickness_m":0.01,"gap_m":null,"radius_m":null,"thickness_m":0.075,"width_m":0.006},
+{"area_m2":9.6e-05,"face_thickness_m":0.075,"gap_m":null,"radius_m":null,"thickness_m":0.075,"width_m":0.006}]}

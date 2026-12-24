@@ -10,7 +10,7 @@ use runmat_meshing_core::{
 use super::{SharedCurveError, SharedCurveErrorKind};
 use blockers::GapBlockers;
 use runmat_meshing_size::metric::{
-    DirectionalMetricEnvelope, LocatedMetricSample, LocatedMetricSource,
+    DirectionalMetricEnvelope, LocatedMetricSample, LocatedMetricSource, WallCells,
 };
 
 mod blockers;
@@ -530,23 +530,10 @@ fn dot3(left: &[f64; 3], right: &[f64; 3]) -> f64 {
     left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
 }
 
-/// The size that resolves a gap `g` with `layers` layers of cells: `sqrt(2) * g / layers`.
-///
-/// The volume refines every cell with an edge longer than its size. A cell of a layer
-/// `t = g / layers` thick spans the layer from a corner on one side to corners on the other,
-/// and those corners lie up to one cell width apart along the faces. For cells about as wide as
-/// the layer is thick, the longest such edge is `sqrt(2) * t`, so that is the size. Sized `t`,
-/// every edge across the layer with any offset along the faces is too long, and the volume
-/// splits the layer again: a 2 mm plate at one layer was meshed with 1.25 mm cells in about
-/// two layers.
-fn layer_edge_length(gap: f64, layers: u32) -> f64 {
-    std::f64::consts::SQRT_2 * gap / f64::from(layers)
-}
-
 /// Gaps between facing surfaces: each pair of faces that share no vertex, with meshed material
 /// between them (see `gap_holds_material`), and whose boundaries face each other across a separation `g` below the
-/// search radius is resolved with `cells_across_gap` layers of cells across `g`, at the size
-/// `layer_edge_length(g, cells_across_gap)`. The separation runs from
+/// search radius is resolved with the wall's layers of cells across `g`, at the sizing
+/// `WallCells::wall_metric`. The separation runs from
 /// each boundary sample of one face to the closest point of the other face's boundary
 /// polylines, so the two faces' edges need not be sampled at matching points: the top and
 /// bottom faces of a thin layer meet its side faces along the same outline, and each sample on
@@ -555,7 +542,7 @@ fn layer_edge_length(gap: f64, layers: u32) -> f64 {
 /// Where the gap is measured decides where it is sized. When every bounding edge of a face
 /// faces another face across a gap (the two sides of a thin wall or layer, the inner and outer
 /// surfaces of a tube, the walls of a meshed slot), the face lies across the gap everywhere, and
-/// it receives that isotropic size over its whole area; the volume grades from there. When only some of its edges do (a beam whose underside passes 0.3 mm above a
+/// it receives that sizing over its whole area; the volume grades from there. When only some of its edges do (a beam whose underside passes 0.3 mm above a
 /// hinge lug along one trim edge), the gap exists only along those edges, and each of them
 /// receives the size of its own gap as an edge-local source: consumers grade it by distance from
 /// the edge, as for any other edge-local sizing. Sizing the whole face there would refine an
@@ -568,7 +555,7 @@ pub(super) fn derive_face_proximity_contributions(
     mut witnesses: Vec<FaceWitness>,
     contact_pairs: &ContactProximityPairs,
     search_radius_m: f64,
-    cells_across_gap: u32,
+    cells: WallCells,
     control: &dyn GeometryEvaluationControl,
 ) -> Result<(Vec<MetricContribution>, Vec<LocatedMetricSource>), SharedCurveError> {
     if !search_radius_m.is_finite() || search_radius_m <= 0.0 {
@@ -722,11 +709,9 @@ pub(super) fn derive_face_proximity_contributions(
     let mut contributions = Vec::new();
     let mut located = Vec::new();
     let size = |gap: f64| {
-        MetricTensor3::isotropic_length_m(layer_edge_length(gap, cells_across_gap)).map_err(
-            |error| {
-                SharedCurveError::invalid_request("surface proximity metric", error.to_string())
-            },
-        )
+        cells.wall_metric(gap).map_err(|error| {
+            SharedCurveError::invalid_request("surface proximity metric", error.to_string())
+        })
     };
     for (witness, gaps) in witnesses.into_iter().zip(gaps) {
         let boundary_gaps = gaps
@@ -915,6 +900,15 @@ mod tests {
     /// The default volume quality target's maximum radius-edge ratio.
     const TEN_RADIUS_EDGE: f64 = 10.0;
 
+    /// Cells with `layers` requested across every gap.
+    fn wall_cells(layers: u32) -> WallCells {
+        WallCells::new(Some(layers))
+    }
+
+    fn layer_edge_length(gap: f64, layers: u32) -> f64 {
+        wall_cells(layers).across_m(gap)
+    }
+
     /// The two long edges of a 0.25 mm chamfer (0.354 mm wide) along a 35 mm fin edge, at a
     /// 10 mm target. They bound the chamfer face, and their other faces (the fin's top and side)
     /// meet at a right angle, so the separation is the width of a narrow face on thick material:
@@ -1089,7 +1083,7 @@ mod tests {
             vec![top, bottom, blended, adjacent],
             &ContactProximityPairs::default(),
             0.3,
-            4,
+            wall_cells(4),
             &Control,
         )
         .unwrap()
@@ -1150,7 +1144,7 @@ mod tests {
             vec![top, bottom, inclined],
             &ContactProximityPairs::default(),
             0.016,
-            1,
+            wall_cells(1),
             &Control,
         )
         .unwrap()
@@ -1208,7 +1202,7 @@ mod tests {
                 vec![upper, lower],
                 &ContactProximityPairs::default(),
                 0.016,
-                1,
+                wall_cells(1),
                 &Control,
             )
             .unwrap();
@@ -1271,7 +1265,7 @@ mod tests {
                 vec![beam, lug],
                 &ContactProximityPairs::default(),
                 0.016,
-                1,
+                wall_cells(1),
                 &Control,
             )
             .unwrap()
@@ -1317,18 +1311,6 @@ mod tests {
             ..request
         };
         assert_eq!(requested.resolved_cells_across_face_gap(), 3);
-    }
-
-    /// One layer across a 2 mm plate: the plate's faces take 2.83 mm, the diagonal of a cell
-    /// 2 mm thick and 2 mm wide, so a single layer of cells about as wide as the plate is thick
-    /// meets the size. Sized 2 mm, the volume split the plate into about two layers of 1.25 mm
-    /// cells.
-    #[test]
-    fn one_layer_across_a_face_gap_admits_cells_as_wide_as_the_gap() {
-        let size = layer_edge_length(0.002, 1);
-        assert!((size - (0.002_f64.powi(2) * 2.0).sqrt()).abs() < 1e-15);
-        // n layers: the same cell on a layer of gap / n.
-        assert!((layer_edge_length(0.003, 3) - 0.001 * std::f64::consts::SQRT_2).abs() < 1e-15);
     }
 
     #[test]
@@ -1656,7 +1638,7 @@ mod tests {
             faces,
             &ContactProximityPairs::default(),
             0.024,
-            2,
+            wall_cells(2),
             &Control,
         )
         .unwrap();
@@ -1783,7 +1765,7 @@ mod tests {
                 faces,
                 &ContactProximityPairs::default(),
                 0.024,
-                cells,
+                wall_cells(cells),
                 &Control,
             )
             .unwrap()
@@ -1804,7 +1786,7 @@ mod tests {
             slot,
             &ContactProximityPairs::default(),
             0.024,
-            3,
+            wall_cells(3),
             &Control,
         )
         .unwrap()

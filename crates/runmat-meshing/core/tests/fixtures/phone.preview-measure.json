@@ -1,0 +1,17 @@
+{"volume_m3":5.7072e-05,"area_m2":0.061026,"patches":[
+{"area_m2":0.0108,"face_thickness_m":0.0008,"gap_m":0.002,"radius_m":null,"thickness_m":0.0008,"width_m":0.072},
+{"area_m2":0.0108,"face_thickness_m":0.0008,"gap_m":null,"radius_m":null,"thickness_m":0.0008,"width_m":0.072},
+{"area_m2":0.009088,"face_thickness_m":0.0016,"gap_m":0.006,"radius_m":null,"thickness_m":0.0016,"width_m":0.072},
+{"area_m2":0.0108,"face_thickness_m":0.0016,"gap_m":null,"radius_m":null,"thickness_m":0.0016,"width_m":0.072},
+{"area_m2":0.00522,"face_thickness_m":0.004,"gap_m":0.002,"radius_m":null,"thickness_m":0.004,"width_m":0.058},
+{"area_m2":0.001704,"face_thickness_m":0.004,"gap_m":0.003,"radius_m":null,"thickness_m":0.004,"width_m":0.0076},
+{"area_m2":0.000384,"face_thickness_m":0.004,"gap_m":0.006,"radius_m":null,"thickness_m":0.004,"width_m":0.0076},
+{"area_m2":0.000384,"face_thickness_m":0.004,"gap_m":0.046,"radius_m":null,"thickness_m":0.004,"width_m":0.0076},
+{"area_m2":0.0033744,"face_thickness_m":0.004,"gap_m":null,"radius_m":null,"thickness_m":0.004,"width_m":0.0076},
+{"area_m2":0.00522,"face_thickness_m":0.004,"gap_m":null,"radius_m":null,"thickness_m":0.004,"width_m":0.058},
+{"area_m2":0.001712,"face_thickness_m":0.0076,"gap_m":null,"radius_m":null,"thickness_m":0.0076,"width_m":0.004},
+{"area_m2":0.00072,"face_thickness_m":0.058,"gap_m":0.003,"radius_m":null,"thickness_m":0.058,"width_m":0.004},
+{"area_m2":0.00024,"face_thickness_m":0.072,"gap_m":null,"radius_m":null,"thickness_m":0.072,"width_m":0.0008},
+{"area_m2":0.000232,"face_thickness_m":0.09,"gap_m":0.006,"radius_m":null,"thickness_m":0.09,"width_m":0.004},
+{"area_m2":0.000232,"face_thickness_m":0.09,"gap_m":0.046,"radius_m":null,"thickness_m":0.09,"width_m":0.004},
+{"area_m2":0.0001152,"face_thickness_m":0.15,"gap_m":null,"radius_m":null,"thickness_m":0.15,"width_m":0.0008}]}

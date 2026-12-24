@@ -20,6 +20,12 @@ mod ray_grid;
 const MAXIMUM_RAYS: usize = 40_000;
 /// Spectrum bins per octave of each length.
 const BINS_PER_OCTAVE: f64 = 4.0;
+/// The two sides of a wall face each other within this angle's cosine (about 25 degrees), the
+/// rule the mesher's proximity sizing applies. Material that tapers to an edge between two
+/// surfaces at a steeper angle has no wall thickness.
+const FACING_COSINE: f64 = 0.9;
+/// The share of a face's area that must face an opposite side for the face to be a wall's.
+const WALL_FACE_SHARE: f64 = 0.9;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,11 +46,20 @@ pub struct PreviewSurfacePatch {
     pub area_m2: f64,
     /// The smaller principal radius of curvature; absent on flat surface.
     pub radius_m: Option<f64>,
-    /// Material thickness behind the surface, along the inward normal; absent when the ray
-    /// leaves the preview (an open or inconsistently oriented surface).
+    /// Wall thickness: the material behind the surface, along the inward normal, up to a surface
+    /// that faces this one. Absent when the surface behind is oblique, and when the ray leaves
+    /// the preview (an open or inconsistently oriented surface).
     pub thickness_m: Option<f64>,
+    /// The narrowest wall thickness on the patch's CAD face, when the whole face is one side of
+    /// a wall; otherwise the patch's own thickness. A mesher that sizes a face as a whole sizes
+    /// it to this.
+    pub face_thickness_m: Option<f64>,
     /// Distance to the nearest surface facing it across empty space, along the outward normal.
     pub gap_m: Option<f64>,
+    /// The narrowest extent of the material just behind the surface, measured along the
+    /// surface between two sides that face each other: the plate's thickness on the rim of a
+    /// plate, the bar's width on the side of a bar.
+    pub width_m: Option<f64>,
 }
 
 impl PreviewMeasure {
@@ -64,20 +79,30 @@ impl PreviewMeasure {
         let radii = surface.curvature_radii();
         let grid = ray_grid::RayGrid::build(&surface.positions, &surface.triangles, outward);
         let stride = surface.triangles.len().div_ceil(MAXIMUM_RAYS).max(1);
-        let mut bins = BTreeMap::<[i32; 3], [f64; 4]>::new();
+        let mut bins = BTreeMap::<[i32; 5], [f64; 6]>::new();
         let mut sampled_area = 0.0;
-        for (index, triangle) in surface.triangles.iter().enumerate().step_by(stride) {
+        let sampled = || surface.triangles.iter().enumerate().step_by(stride);
+        let walls: Vec<Option<f64>> = sampled()
+            .map(|(index, triangle)| {
+                let inward = triangle.unit_normal.map(|x| -x * outward);
+                facing(grid.first_hit(index, triangle.centroid, inward, true))
+            })
+            .collect();
+        let faces = face_walls(sampled().map(|(_, triangle)| triangle).zip(&walls));
+        for ((index, triangle), &thickness) in sampled().zip(&walls) {
             let normal = triangle.unit_normal.map(|x| x * outward);
-            let inward = normal.map(|x| -x);
-            let thickness = grid.first_hit(index, triangle.centroid, inward, true);
-            let gap = grid.first_hit(index, triangle.centroid, normal, false);
+            let face_thickness = faces.get(&triangle.face).copied().or(thickness);
+            let gap = facing(grid.first_hit(index, triangle.centroid, normal, false));
             let radius = radii[index];
-            let key = [bin(radius), bin(thickness), bin(gap)];
-            let entry = bins.entry(key).or_insert([0.0; 4]);
+            let width = surface.width(index, normal, &grid);
+            let key = [radius, thickness, gap, width, face_thickness].map(bin);
+            let entry = bins.entry(key).or_insert([0.0; 6]);
             entry[0] += triangle.area;
             entry[1] += triangle.area * radius.unwrap_or(0.0);
             entry[2] += triangle.area * thickness.unwrap_or(0.0);
             entry[3] += triangle.area * gap.unwrap_or(0.0);
+            entry[4] += triangle.area * width.unwrap_or(0.0);
+            entry[5] += triangle.area * face_thickness.unwrap_or(0.0);
             sampled_area += triangle.area;
         }
         let to_whole = area_m2 / sampled_area;
@@ -91,6 +116,8 @@ impl PreviewMeasure {
                     radius_m: mean(1, key[0]),
                     thickness_m: mean(2, key[1]),
                     gap_m: mean(3, key[2]),
+                    width_m: mean(4, key[3]),
+                    face_thickness_m: mean(5, key[4]),
                 }
             })
             .collect();
@@ -100,6 +127,35 @@ impl PreviewMeasure {
             patches,
         })
     }
+}
+
+/// The distance of a hit on a surface that faces the ray.
+fn facing(hit: Option<(f64, f64)>) -> Option<f64> {
+    hit.and_then(|(distance, cosine)| (cosine >= FACING_COSINE).then_some(distance))
+}
+
+/// The narrowest wall thickness of each CAD face that is one side of a wall over at least
+/// [`WALL_FACE_SHARE`] of its area.
+fn face_walls<'a>(
+    triangles: impl Iterator<Item = (&'a Triangle, &'a Option<f64>)>,
+) -> HashMap<u64, f64> {
+    let mut faces = HashMap::<u64, (f64, f64, f64)>::new();
+    for (triangle, thickness) in triangles {
+        let (area, wall_area, narrowest) =
+            faces
+                .entry(triangle.face)
+                .or_insert((0.0, 0.0, f64::INFINITY));
+        *area += triangle.area;
+        if let Some(thickness) = thickness {
+            *wall_area += triangle.area;
+            *narrowest = narrowest.min(*thickness);
+        }
+    }
+    faces
+        .into_iter()
+        .filter(|(_, (area, wall_area, _))| *wall_area >= WALL_FACE_SHARE * area)
+        .map(|(face, (_, _, narrowest))| (face, narrowest))
+        .collect()
 }
 
 fn bin(length: Option<f64>) -> i32 {
@@ -160,6 +216,27 @@ impl Surface {
             positions,
             triangles,
         })
+    }
+
+    /// The narrowest extent of the material behind a triangle, along the triangle's own edge
+    /// directions and their perpendiculars, between two sides that both face the ray.
+    fn width(&self, index: usize, normal: [f64; 3], grid: &ray_grid::RayGrid) -> Option<f64> {
+        let triangle = &self.triangles[index];
+        let corners = triangle.corners.map(|corner| self.positions[corner]);
+        let origin = grid.inside(triangle.centroid, normal);
+        (0..3)
+            .flat_map(|edge| {
+                let along = sub(corners[(edge + 1) % 3], corners[edge]);
+                let length = norm(along);
+                let along = along.map(|x| x / length);
+                [along, cross(normal, along)]
+            })
+            .filter_map(|direction| {
+                let ahead = facing(grid.first_hit(index, origin, direction, true))?;
+                let behind = facing(grid.first_hit(index, origin, direction.map(|x| -x), true))?;
+                Some(ahead + behind)
+            })
+            .min_by(f64::total_cmp)
     }
 
     /// The smaller principal radius at each triangle: the largest normal turn per unit length

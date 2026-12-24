@@ -17,6 +17,7 @@
 use super::fea_browser_budget::{BrowserMemoryPlatform, BrowserResourceLimit};
 use super::fea_preflight::{FeaCheckEstimate, RESOURCE_LIMIT_CODE};
 use super::CheckedFeaSessionSource;
+use runmat_meshing_core::MeshSizeDriver;
 use runmat_runtime::analysis::AnalysisResourceLimit;
 use runmat_runtime::operations::{
     OperationContext, OperationErrorEnvelope, OperationErrorSeverity, OperationErrorSpec,
@@ -252,7 +253,7 @@ impl FeaMemoryRefusal {
                 term: term.to_owned(),
                 required_bytes: Some(required),
                 maximum_bytes: maximum,
-                next_action: next_action(budget.target, suggestion.as_ref()),
+                next_action: next_action(budget.target, suggestion.as_ref(), estimate.size_driver),
             },
             budget: budget.clone(),
             estimate,
@@ -285,11 +286,12 @@ impl FeaMemoryRefusal {
             String::new()
         };
         format!(
-            "This study's estimated {what} needs {} of memory for about {} elements, {} nodes and {} degrees of freedom. {target} memory budget is {}: {}.{authored} {}",
+            "This study's estimated {what} needs {} of memory for about {} elements, {} nodes and {} degrees of freedom. These counts are estimated before meshing and can be up to about twice the real mesh. {} {target} memory budget is {}: {}.{authored} {}",
             gb(required),
             self.estimate.element_count,
             self.estimate.node_count,
             self.estimate.node_count.saturating_mul(3),
+            size_driver(self.estimate.size_driver),
             gb(self.budget.admitted_bytes),
             self.budget.basis,
             self.limit.next_action
@@ -452,7 +454,24 @@ fn exceeded(
     }
 }
 
-fn next_action(target: FeaMemoryTarget, suggestion: Option<&FeaSuggestedMesh>) -> String {
+/// What sets the size of most of the estimated mesh.
+fn size_driver(driver: MeshSizeDriver) -> &'static str {
+    match driver {
+        MeshSizeDriver::TargetSize => "target_size sets the size of most of these elements.",
+        MeshSizeDriver::MaximumDeviation => {
+            "maximum_deviation sets the size of most of these elements, on curved faces."
+        }
+        MeshSizeDriver::WallThickness => {
+            "The thickness of thin walls sets the size of most of these elements."
+        }
+    }
+}
+
+fn next_action(
+    target: FeaMemoryTarget,
+    suggestion: Option<&FeaSuggestedMesh>,
+    driver: MeshSizeDriver,
+) -> String {
     let coarsen = match suggestion {
         Some(mesh) => format!(
             "Coarsen the mesh: target_size = {} with maximum_deviation = {} is estimated to fit (about {} elements)",
@@ -460,7 +479,14 @@ fn next_action(target: FeaMemoryTarget, suggestion: Option<&FeaSuggestedMesh>) -
             millimetres(mesh.maximum_deviation_m),
             mesh.element_count
         ),
-        None => "Coarsen the mesh (a larger target_size or maximum_deviation)".to_owned(),
+        None => match driver {
+            MeshSizeDriver::TargetSize => "Coarsen the mesh with a larger target_size",
+            MeshSizeDriver::MaximumDeviation => "Coarsen the mesh with a larger maximum_deviation",
+            MeshSizeDriver::WallThickness => {
+                "Remove or thicken the thin walls: a larger target_size does not coarsen them"
+            }
+        }
+        .to_owned(),
     };
     match target {
         FeaMemoryTarget::ThisComputer => {

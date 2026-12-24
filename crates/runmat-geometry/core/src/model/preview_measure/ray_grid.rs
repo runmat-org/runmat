@@ -58,6 +58,11 @@ impl RayGrid {
         grid
     }
 
+    /// A point just behind the surface at `point`, clear of the surface's own hits.
+    pub(super) fn inside(&self, point: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|axis| point[axis] - 4.0 * self.epsilon * normal[axis])
+    }
+
     fn cell_of(&self, point: [f64; 3]) -> [usize; 3] {
         std::array::from_fn(|axis| {
             let index = ((point[axis] - self.origin[axis]) / self.cell[axis]).floor();
@@ -110,15 +115,16 @@ impl RayGrid {
     }
 
     /// Distance along `direction` (unit) from `origin` to the nearest other triangle the ray
-    /// meets from the expected side: a ray inside the material meets the opposite wall from
-    /// behind (`from_inside`), a ray in empty space meets a facing surface from the front.
+    /// meets from the expected side, with the cosine between the ray and that triangle's
+    /// normal, up to sign: a ray inside the material meets the opposite wall from behind
+    /// (`from_inside`), a ray in empty space meets a facing surface from the front.
     pub(super) fn first_hit(
         &self,
         source: usize,
         origin: [f64; 3],
         direction: [f64; 3],
         from_inside: bool,
-    ) -> Option<f64> {
+    ) -> Option<(f64, f64)> {
         let mut cell = self.cell_of(origin);
         let mut step = [0_isize; 3];
         let mut next = [f64::INFINITY; 3];
@@ -137,6 +143,7 @@ impl RayGrid {
             }
         }
         let mut best = f64::INFINITY;
+        let mut cosine = 0.0;
         loop {
             let linear = self.linear(cell);
             let bucket = self.offsets[linear] as usize..self.offsets[linear + 1] as usize;
@@ -152,6 +159,7 @@ impl RayGrid {
                 if let Some(t) = intersect(origin, direction, &self.corners[triangle]) {
                     if t > self.epsilon && t < best {
                         best = t;
+                        cosine = facing.abs();
                     }
                 }
             }
@@ -172,7 +180,7 @@ impl RayGrid {
             cell[axis] = moved as usize;
             next[axis] += delta[axis];
         }
-        best.is_finite().then_some(best)
+        best.is_finite().then_some((best, cosine))
     }
 }
 

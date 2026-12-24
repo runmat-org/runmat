@@ -16,12 +16,14 @@ mod local;
 mod located;
 mod point_field;
 mod source_tree;
+mod wall_cells;
 mod wall_layer;
 pub use local::{LocalMetricSource, MetricEntitySupport};
 pub use located::{
     canonicalize_located, compare_located, LocatedMetricSample, LocatedMetricSource,
 };
 pub use point_field::{integrated_edge_length, intersect_metrics, SurfaceMetricSource};
+pub use wall_cells::WallCells;
 pub use wall_layer::{
     MetricWallLayer, MAXIMUM_WALL_LAYERS, MAXIMUM_WALL_LAYER_GROWTH,
     WALL_CELL_HEIGHT_PER_EDGE_LENGTH,
@@ -262,10 +264,7 @@ impl MetricFieldRequest {
     }
 
     /// Element layers across the gap between two facing faces of a meshed solid when none is
-    /// requested. With one layer, the faces of a layer `t` thick get surface edges no longer
-    /// than `t`. Each boundary segment's diametral ball (radius at most `t / 2`) then stays clear
-    /// of the opposite face, so the two faces' segments and facets never encroach each other,
-    /// and the volume mesher recovers both faces without splitting across the layer.
+    /// requested.
     pub const DEFAULT_CELLS_ACROSS_FACE_GAP: u32 = 1;
 
     /// Element layers face proximity sizing resolves across the gap between facing faces: the

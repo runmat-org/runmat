@@ -7,7 +7,7 @@ use runmat_meshing_core::{
     MetricSourceKind,
 };
 
-use runmat_meshing_size::metric::DirectionalMetricEnvelope;
+use runmat_meshing_size::metric::{DirectionalMetricEnvelope, WallCells};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{SharedCurveError, SharedCurveErrorKind};
@@ -299,11 +299,12 @@ pub fn derive_curve_geometry_metric(
             witness.material_sides = sides.clone();
         }
     }
+    let cells = WallCells::new(request.cells_across_gap);
     let (face_gaps, mut located) = derive_face_proximity_contributions(
         face_witnesses.into_values().collect(),
         &contact_pairs,
         search_radius_m,
-        request.resolved_cells_across_face_gap(),
+        cells,
         control,
     )?;
     contributions.extend(face_gaps);
@@ -312,7 +313,7 @@ pub fn derive_curve_geometry_metric(
         &contact_pairs,
         request.global_metric,
         search_radius_m,
-        request.resolved_cells_across_gap(),
+        cells.between_edges,
         quality.volume.maximum_radius_edge_ratio,
         control,
     )?);

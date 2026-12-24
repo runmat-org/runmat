@@ -1,6 +1,6 @@
 use super::*;
 use runmat_analysis_fea::planning::resource::estimate_static_solid_from_counts;
-use runmat_meshing_core::{ElementOrder, SolidMeshCounts};
+use runmat_meshing_core::{ElementOrder, MeshSizeDriver, SolidMeshCounts};
 
 /// The wall-hook bracket's linear mesh at its authored size: 21,595 nodes and 111,721
 /// tetrahedra, with the boundary facets Euler's relation and the fitted vertex ratio give.
@@ -24,6 +24,7 @@ fn estimate(counts: SolidMeshCounts) -> FeaCheckEstimate {
     FeaCheckEstimate {
         element_count: counts.tetrahedra,
         node_count: counts.nodes(),
+        size_driver: MeshSizeDriver::TargetSize,
         memory_bytes: Some(plan.memory_bytes),
         scratch_bytes: Some(plan.scratch_bytes),
         authored_resident_bytes: u64::MAX,
@@ -199,5 +200,31 @@ fn the_browser_states_its_webassembly_budget_with_the_same_refusal() {
     assert!(
         message.ends_with("or continue in the desktop app."),
         "{message}"
+    );
+}
+
+/// The refusal names the setting that would change the mesh: raising target_size does nothing to
+/// a mesh the deviation of its curved faces sizes, and neither setting thickens a thin wall.
+#[test]
+fn a_refusal_names_what_sizes_the_mesh() {
+    let refused = |driver| {
+        let estimate = FeaCheckEstimate {
+            size_driver: driver,
+            ..scaled(0.2)
+        };
+        FeaMemoryRefusal::check(estimate, &laptop(LAPTOP_FREE), SETTINGS_M, |_| None)
+            .unwrap()
+            .message()
+    };
+    let deviation = refused(MeshSizeDriver::MaximumDeviation);
+    assert!(
+        deviation.contains("maximum_deviation sets the size")
+            && deviation.contains("with a larger maximum_deviation"),
+        "{deviation}"
+    );
+    let wall = refused(MeshSizeDriver::WallThickness);
+    assert!(
+        wall.contains("thin walls") && !wall.contains("with a larger target_size"),
+        "{wall}"
     );
 }
