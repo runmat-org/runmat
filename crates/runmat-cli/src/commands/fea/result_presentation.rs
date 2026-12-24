@@ -129,7 +129,8 @@ pub(super) fn definition_run_ids(step_run_ids: &[String]) -> Vec<String> {
 }
 
 /// Where the static solves ran and how: the effective memory ceiling the placement admitted and
-/// the solve path each static step selected under it. Provenance only, outside every identity.
+/// the solve path each static step selected under it, and the method that solved each step.
+/// Provenance only, outside every identity.
 #[derive(Serialize, Default)]
 pub(super) struct SolvePlacementSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,6 +140,16 @@ pub(super) struct SolvePlacementSummary {
         String,
         runmat_analysis_fea::planning::resource::StaticSolvePath,
     >,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    static_solve_methods: std::collections::BTreeMap<String, StaticSolveMethodSummary>,
+}
+
+/// The method that produced one static step's result, and the methods that stalled before it.
+#[derive(Serialize)]
+struct StaticSolveMethodSummary {
+    solver_method: runmat_analysis_fea::SolverMethod,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    direct_fallbacks: Vec<runmat_analysis_fea::DirectSolveFallback>,
 }
 
 impl SolvePlacementSummary {
@@ -153,6 +164,19 @@ impl SolvePlacementSummary {
                         .filter_map(|step| {
                             step.static_solve_path
                                 .map(|path| (step.step_id.as_str().to_string(), path))
+                        })
+                        .collect(),
+                    static_solve_methods: sequence
+                        .steps
+                        .iter()
+                        .filter(|step| step.static_solve_path.is_some())
+                        .map(|step| {
+                            let run = &step.result.run;
+                            let method = StaticSolveMethodSummary {
+                                solver_method: run.solver_method,
+                                direct_fallbacks: run.direct_fallbacks.clone(),
+                            };
+                            (step.step_id.as_str().to_string(), method)
                         })
                         .collect(),
                 }
@@ -576,5 +600,58 @@ mod tests {
         }
         assert!(super::sweep_outcome("s", 0, 2).is_ok());
         assert!(super::sweep_outcome("s", 1, 2).is_err());
+    }
+
+    #[test]
+    fn static_solve_paths_stay_strings_beside_the_methods_that_solved() {
+        use runmat_analysis_fea::{
+            planning::resource::StaticSolvePath, DirectSolveFallback, IterativeSolveStall,
+            SolverMethod, SolverPreconditioner,
+        };
+        let fallback = DirectSolveFallback {
+            abandoned_method: SolverMethod::AssembledPcg,
+            abandoned_preconditioner: SolverPreconditioner::Amg,
+            stall: IterativeSolveStall::Stagnated,
+        };
+        let step = |id: &str, path, solver_method, direct_fallbacks| {
+            let method = super::StaticSolveMethodSummary {
+                solver_method,
+                direct_fallbacks,
+            };
+            ((id.to_string(), path), (id.to_string(), method))
+        };
+        let multigrid = StaticSolvePath::ElasticRigidityMultigrid;
+        let cholesky = SolverMethod::SparseDirectCholesky;
+        let (static_solve_paths, static_solve_methods) = [
+            step("converged", multigrid, SolverMethod::AssembledPcg, vec![]),
+            step("fell_back", multigrid, cholesky, vec![fallback]),
+        ]
+        .into_iter()
+        .unzip();
+        let summary = super::SolvePlacementSummary {
+            effective_memory_ceiling_bytes: None,
+            static_solve_paths,
+            static_solve_methods,
+        };
+        assert_eq!(
+            serde_json::to_value(&summary).unwrap(),
+            serde_json::json!({
+                "static_solve_paths": {
+                    "converged": "elastic_rigidity_multigrid",
+                    "fell_back": "elastic_rigidity_multigrid",
+                },
+                "static_solve_methods": {
+                    "converged": { "solver_method": "assembled_pcg" },
+                    "fell_back": {
+                        "solver_method": "sparse_direct_cholesky",
+                        "direct_fallbacks": [{
+                            "abandoned_method": "assembled_pcg",
+                            "abandoned_preconditioner": "amg",
+                            "stall": "FEA_SOLVER_STAGNATED",
+                        }],
+                    },
+                },
+            })
+        );
     }
 }

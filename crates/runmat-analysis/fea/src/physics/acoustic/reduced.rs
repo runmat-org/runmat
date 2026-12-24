@@ -193,6 +193,7 @@ pub fn solve_reduced_harmonic(
         solver_device_apply_k_ratio: 0.0,
         solver_method: SolverMethod::AcousticDomainGraphHelmholtzHarmonic,
         preconditioner: SolverPreconditioner::None,
+        direct_fallbacks: Vec::new(),
         solver_host_sync_count: 0,
         accelerator_evidence: Vec::new(),
         spatial_projection_evidence: Vec::new(),

@@ -836,6 +836,7 @@ where
         solver_device_apply_k_ratio,
         solver_method: solve_result.solver_method,
         preconditioner: solve_result.preconditioner,
+        direct_fallbacks: solve_result.direct_fallback.into_iter().collect(),
         solver_host_sync_count: solve_result.host_sync_count,
         accelerator_evidence: solve_result.accelerator_evidence.into_iter().collect(),
         diagnostics,

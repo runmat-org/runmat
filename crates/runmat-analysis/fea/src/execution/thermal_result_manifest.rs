@@ -121,6 +121,7 @@ impl ThermalSolverResultManifest {
                 solver_device_apply_k_ratio: run.solver_device_apply_k_ratio,
                 solver_method: run.solver_method,
                 preconditioner: run.preconditioner,
+                direct_fallbacks: run.direct_fallbacks.clone(),
                 solver_host_sync_count: run.solver_host_sync_count,
                 accelerator_evidence: run.accelerator_evidence.clone(),
                 diagnostics: run.diagnostics.clone(),

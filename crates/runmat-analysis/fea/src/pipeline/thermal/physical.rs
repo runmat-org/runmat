@@ -226,6 +226,7 @@ pub(super) fn run(
         solver_device_apply_k_ratio: device_apply_ratio,
         solver_method: outcome.last_solve.solver_method,
         preconditioner: outcome.last_solve.preconditioner,
+        direct_fallbacks: Vec::new(),
         solver_host_sync_count: outcome.host_sync_count,
         accelerator_evidence: outcome.accelerator_evidence,
         diagnostics,
@@ -708,6 +709,7 @@ fn solve_related(
         solver_method: reduced.method,
         preconditioner: reduced.preconditioner,
         diagnostics: Vec::from_iter(reduced.warning),
+        direct_fallback: reduced.direct_fallback,
     })
 }
 

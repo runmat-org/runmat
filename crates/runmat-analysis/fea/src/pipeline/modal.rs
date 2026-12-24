@@ -398,6 +398,7 @@ fn execute_modal_core(
         },
         solver_method: modal.solver_method,
         preconditioner: modal.preconditioner,
+        direct_fallbacks: Vec::new(),
         solver_host_sync_count: modal.solver_host_sync_count,
         accelerator_evidence: modal.accelerator_evidence,
         diagnostics,

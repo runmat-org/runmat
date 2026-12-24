@@ -336,6 +336,7 @@ fn persisted_run_rejects_solver_or_preconditioner_substitution() {
             solver_device_apply_k_ratio: 0.0,
             solver_method: SolverMethod::AssembledPcg,
             preconditioner: SolverPreconditioner::Jacobi,
+            direct_fallbacks: Vec::new(),
             solver_host_sync_count: 0,
             accelerator_evidence: Vec::new(),
             diagnostics: Vec::new(),

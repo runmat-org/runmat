@@ -191,6 +191,7 @@ pub(super) fn finish_transient_run(
         },
         solver_method: transient.solver_method,
         preconditioner: transient.preconditioner,
+        direct_fallbacks: Vec::new(),
         solver_host_sync_count: transient.solver_host_sync_count,
         accelerator_evidence: transient.accelerator_evidence,
         diagnostics,

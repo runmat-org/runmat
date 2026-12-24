@@ -526,6 +526,15 @@
         "fields": {
           "identity": "numerical-result identity"
         },
+        "direct_fallbacks": {
+          "cardinality": "one entry per distinct direct fallback of the run's linear solves, in the order they first happened",
+          "default": "absent_when_no_solve_fell_back",
+          "target": "the abandoned iterative method, its preconditioner and the stall code of a conjugate-gradient solve the sparse Cholesky factorization finished",
+          "identity": "numerical-result evidence",
+          "validation": "recorded by the solve that fell back; every enum value is closed",
+          "positive_coverage": "adaptation.structural_recovery.qualification_tests.stalled_multigrid_static_solve_records_its_direct_fallback",
+          "negative_coverage": "adaptation.structural_recovery.qualification_tests.converged_static_solve_encodes_no_direct_fallback"
+        },
         "structural_static_convergence": {
           "cardinality": "required_once_for_structural_static_solve_only",
           "default": "absent_for_every_other_procedure",

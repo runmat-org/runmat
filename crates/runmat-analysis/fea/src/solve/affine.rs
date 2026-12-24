@@ -331,6 +331,7 @@ where
     if reduction.reduced_dof_count == 0 {
         return Ok(LinearSolveResult {
             spectral_estimate: None,
+            direct_fallback: None,
             iterations: 0,
             residual_norm: 0.0,
             relative_residual: Some(0.0),
@@ -446,7 +447,7 @@ where
     };
     diagnostics.extend(shared_sparse::stall::outcome_diagnostic(&outcome));
     // Conjugate gradients that stall fall back to the factorization when it fits.
-    let strategy = if outcome.fallback_direct {
+    let strategy = if outcome.direct_fallback.is_some() {
         shared_sparse::SpdStrategy::Cholesky
     } else {
         strategy
@@ -504,6 +505,7 @@ where
     let solution = expand(reduction, &outcome.solution, Some(plan))?;
     Ok(LinearSolveResult {
         spectral_estimate: outcome.spectral_estimate,
+        direct_fallback: outcome.direct_fallback,
         iterations: outcome.iterations,
         residual_norm: outcome.residual_norm,
         relative_residual: crate::solve::convergence::relative_residual(
@@ -578,6 +580,7 @@ fn rejected_affine_system(
     })?;
     Ok(LinearSolveResult {
         spectral_estimate: None,
+        direct_fallback: None,
         iterations: 0,
         residual_norm,
         relative_residual: None,

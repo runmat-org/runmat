@@ -175,6 +175,8 @@ pub(crate) struct ScalarSolve {
     pub preconditioner: crate::contracts::SolverPreconditioner,
     /// The warning of a stalled solve that the factorization completed.
     pub warning: Option<crate::diagnostics::FeaDiagnostic>,
+    /// Conjugate gradients stalled and the factorization solved instead.
+    pub direct_fallback: Option<crate::contracts::DirectSolveFallback>,
 }
 
 #[derive(Debug, Error)]
@@ -401,6 +403,12 @@ pub(crate) fn solve(
             .collect()
     })?;
     let warning = shared_sparse::stall::outcome_diagnostic(&outcome);
+    // Conjugate gradients that stall fall back to the factorization when it fits.
+    let strategy = if outcome.direct_fallback.is_some() {
+        shared_sparse::SpdStrategy::Cholesky
+    } else {
+        strategy
+    };
     let (method, preconditioner) = strategy.provenance();
     Ok(ScalarSolve {
         solution,
@@ -409,5 +417,6 @@ pub(crate) fn solve(
         method,
         preconditioner,
         warning,
+        direct_fallback: outcome.direct_fallback,
     })
 }

@@ -19,6 +19,7 @@ pub(super) fn simple_run_result(
             solver_device_apply_k_ratio: 0.0,
             solver_method: runmat_analysis_fea::SolverMethod::DenseDirect,
             preconditioner: runmat_analysis_fea::SolverPreconditioner::None,
+            direct_fallbacks: Vec::new(),
             solver_host_sync_count: 0,
             diagnostics: Vec::new(),
             spatial_projection_evidence: Vec::new(),

@@ -4049,10 +4049,13 @@ fn push_structural_shell_moment_threshold_assertions(
 fn validate_fallback_event_schema(event: &FallbackEvent) -> bool {
     match (event.stage, event.reason) {
         (FallbackStage::Solver, FallbackReason::RequestedBackendUnavailable) => {
-            event.actual_preconditioner.is_none()
+            event.actual_preconditioner.is_none() && event.direct_fallback.is_none()
         }
         (FallbackStage::Preconditioner, FallbackReason::RequestedPreconditionerUnavailable) => {
-            event.actual_preconditioner.is_some()
+            event.actual_preconditioner.is_some() && event.direct_fallback.is_none()
+        }
+        (FallbackStage::Solver, FallbackReason::IterativeSolveStalled) => {
+            event.actual_preconditioner.is_none() && event.direct_fallback.is_some()
         }
         _ => false,
     }

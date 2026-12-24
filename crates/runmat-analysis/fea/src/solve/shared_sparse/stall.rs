@@ -29,6 +29,8 @@ use runmat_sparse_solvers::{
     CsrRef,
 };
 
+pub(crate) use crate::contracts::IterativeSolveStall;
+
 #[cfg(test)]
 thread_local! {
     /// Makes [`diagnose`] report stagnation on this thread, whatever the solve reached.
@@ -76,37 +78,8 @@ const LISTED: usize = 4;
 /// Why an iterative SPD solve ended without reaching its tolerance.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct StallDiagnosis {
-    pub kind: StallDiagnosisKind,
+    pub kind: IterativeSolveStall,
     pub message: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StallDiagnosisKind {
-    FreeDofs,
-    PreconditionerBreakdown,
-    Diverged,
-    Stagnated,
-    ToleranceOutOfReach,
-    IterationLimit,
-}
-
-impl StallDiagnosisKind {
-    pub(crate) fn code(self) -> &'static str {
-        match self {
-            Self::FreeDofs => "FEA_SOLVER_FREE_DOFS",
-            Self::PreconditionerBreakdown => "FEA_SOLVER_PRECONDITIONER_BREAKDOWN",
-            Self::Diverged => "FEA_SOLVER_DIVERGED",
-            Self::Stagnated => "FEA_SOLVER_STAGNATED",
-            Self::ToleranceOutOfReach => "FEA_SOLVER_TOLERANCE_OUT_OF_REACH",
-            Self::IterationLimit => "FEA_SOLVER_ITERATION_LIMIT",
-        }
-    }
-
-    /// Whether a direct factorization of the same matrix can still solve it. A singular
-    /// matrix (free DOFs) cannot be factored as positive definite.
-    pub(crate) fn admits_direct_fallback(self) -> bool {
-        !matches!(self, Self::FreeDofs)
-    }
 }
 
 /// The code of the warning a direct fallback adds to its solve.
@@ -124,7 +97,7 @@ pub(crate) fn outcome_diagnostic(
 ) -> Option<crate::diagnostics::FeaDiagnostic> {
     use crate::diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity};
     let diagnosis = outcome.diagnosis.as_ref()?;
-    Some(if outcome.fallback_direct {
+    Some(if outcome.direct_fallback.is_some() {
         direct_fallback_warning(diagnosis)
     } else {
         FeaDiagnostic {
@@ -171,7 +144,7 @@ pub(crate) fn diagnose(
     #[cfg(test)]
     if ForcedStagnation::current() {
         return Some(StallDiagnosis {
-            kind: StallDiagnosisKind::Stagnated,
+            kind: IterativeSolveStall::Stagnated,
             message: format!(
                 "stagnation forced by a test after {} iterations",
                 report.iterations
@@ -187,7 +160,7 @@ pub(crate) fn diagnose(
     // A singular system explains every other ending, so it is checked first.
     if let Some(free) = free_dofs(a, near_nullspace, block_size) {
         return Some(StallDiagnosis {
-            kind: StallDiagnosisKind::FreeDofs,
+            kind: IterativeSolveStall::FreeDofs,
             message: format!(
                 "{free}; the system is singular, so no solver can reach the tolerance \
                  (relative residual reached {reached:.3e} after {} iterations)",
@@ -200,7 +173,7 @@ pub(crate) fn diagnose(
         StopFlag::PreconditionerFailure | StopFlag::Breakdown
     ) {
         return Some(StallDiagnosis {
-            kind: StallDiagnosisKind::PreconditionerBreakdown,
+            kind: IterativeSolveStall::PreconditionerBreakdown,
             message: format!(
                 "the preconditioner broke down after {} iterations (pcg flag {}): it is not \
                  positive definite on this system; relative residual reached {reached:.3e}",
@@ -213,7 +186,7 @@ pub(crate) fn diagnose(
     Some(match ended {
         Some(stall) => stall_message(stall, maximum_iterations, report.relative_residual),
         None => StallDiagnosis {
-            kind: StallDiagnosisKind::IterationLimit,
+            kind: IterativeSolveStall::IterationLimit,
             message: format!(
                 "pcg reached its limit of {} iterations at relative residual {reached:.3e}",
                 report.iterations
@@ -233,14 +206,14 @@ fn stall_message(stall: StallReport, maximum_iterations: usize, certified: f64) 
     };
     match stall.kind {
         StallKind::Divergence => StallDiagnosis {
-            kind: StallDiagnosisKind::Diverged,
+            kind: IterativeSolveStall::Diverged,
             message: format!(
                 "pcg diverged at iteration {}: relative residual {:.3e} after a best of {:.3e}",
                 stall.iteration, stall.relative_residual, stall.best_relative_residual
             ),
         },
         StallKind::Stagnation if stall.idle_replacements > 0 => StallDiagnosis {
-            kind: StallDiagnosisKind::Stagnated,
+            kind: IterativeSolveStall::Stagnated,
             message: format!(
                 "pcg stagnated: the updated residual fell below the target {} times in a row \
                  without the true relative residual ‖b − A x‖/‖b‖ improving by {:.0}% \
@@ -255,7 +228,7 @@ fn stall_message(stall: StallReport, maximum_iterations: usize, certified: f64) 
             ),
         },
         StallKind::Stagnation => StallDiagnosis {
-            kind: StallDiagnosisKind::Stagnated,
+            kind: IterativeSolveStall::Stagnated,
             message: format!(
                 "pcg stagnated: less than {:.0}% reduction of the relative residual over the \
                  last {} iterations (iteration {}, best updated relative residual {:.3e}{rate}); \
@@ -275,7 +248,7 @@ fn stall_message(stall: StallReport, maximum_iterations: usize, certified: f64) 
             ),
         },
         StallKind::ToleranceOutOfReach => StallDiagnosis {
-            kind: StallDiagnosisKind::ToleranceOutOfReach,
+            kind: IterativeSolveStall::ToleranceOutOfReach,
             message: format!(
                 "pcg converges too slowly to reach the tolerance: at iteration {} the relative \
                  residual is {:.3e}{rate}, which projects to {} iterations against a limit of {}{}",

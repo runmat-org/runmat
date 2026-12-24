@@ -76,6 +76,7 @@ pub(super) fn rejected_system_result(
 ) -> LinearSolveResult {
     LinearSolveResult {
         spectral_estimate: None,
+        direct_fallback: None,
         iterations: 0,
         residual_norm: operator
             .load()

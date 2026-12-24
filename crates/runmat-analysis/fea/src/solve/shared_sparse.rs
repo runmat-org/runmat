@@ -125,8 +125,8 @@ pub(crate) struct SpdSolveOutcome {
     /// Why conjugate gradients ended without reaching the tolerance, when they did.
     pub diagnosis: Option<stall::StallDiagnosis>,
     /// Conjugate gradients stopped (see `diagnosis`) and the sparse Cholesky factorization
-    /// solved the system instead.
-    pub fallback_direct: bool,
+    /// solved the system instead: the abandoned method and why.
+    pub direct_fallback: Option<crate::contracts::DirectSolveFallback>,
 }
 
 /// The accelerator a solve may use (native only; browser builds always solve on the host).
@@ -242,7 +242,7 @@ where
     if initial_norm <= relative_tolerance * reference {
         return Ok(SpdSolveOutcome {
             diagnosis: None,
-            fallback_direct: false,
+            direct_fallback: None,
             converged: true,
             solution: x,
             iterations: 0,
@@ -315,7 +315,7 @@ where
     let residual_norm = measured_solve(norm_work, || runmat_sparse_solvers::par::norm2(&residual))?;
     Ok(SpdSolveOutcome {
         diagnosis: None,
-        fallback_direct: false,
+        direct_fallback: None,
         converged: residual_norm <= relative_tolerance.max(1e-14) * reference
             || residual_norm == 0.0,
         solution: x,
@@ -473,8 +473,8 @@ where
             )
             .await
             .map_err(|error| error.map_numerical(runmat_sparse_solvers::SolverError::Usage))?;
+            outcome.direct_fallback = Some(SpdStrategy::Pcg(choice).fallback(diagnosis.kind));
             outcome.diagnosis = Some(diagnosis.clone());
-            outcome.fallback_direct = true;
             return Ok(outcome);
         }
     }
@@ -508,7 +508,7 @@ where
     });
     Ok(SpdSolveOutcome {
         diagnosis,
-        fallback_direct: false,
+        direct_fallback: None,
         spectral_estimate,
         converged: report.converged(),
         solution: x,
@@ -524,7 +524,7 @@ where
 fn cholesky_failure(solution: Vec<f64>, reference_norm: f64, message: String) -> SpdSolveOutcome {
     SpdSolveOutcome {
         diagnosis: None,
-        fallback_direct: false,
+        direct_fallback: None,
         solution,
         iterations: 0,
         residual_norm: f64::INFINITY,
@@ -568,7 +568,7 @@ pub(crate) fn solve_spd(
         })?;
         Ok(SpdSolveOutcome {
             diagnosis: None,
-            fallback_direct: false,
+            direct_fallback: None,
             solution: vec![0.0; n],
             iterations: 0,
             residual_norm: f64::INFINITY,
@@ -702,8 +702,9 @@ pub(crate) fn solve_spd(
                             if diagnosis.kind.admits_direct_fallback() && direct_fits(n, a.nnz()) {
                                 drop(_scope);
                                 return cholesky(a).map(|mut outcome| {
+                                    outcome.direct_fallback =
+                                        Some(strategy.fallback(diagnosis.kind));
                                     outcome.diagnosis = Some(diagnosis.clone());
-                                    outcome.fallback_direct = true;
                                     outcome
                                 });
                             }
@@ -739,7 +740,7 @@ pub(crate) fn solve_spd(
                                 ),
                             }),
                             diagnosis,
-                            fallback_direct: false,
+                            direct_fallback: None,
                             device_preconditioner,
                         })
                     }
@@ -1043,6 +1044,20 @@ pub(crate) fn resolve_spd_strategy(
 }
 
 impl SpdStrategy {
+    /// The record of a solve with this strategy that stalled for `stall` and fell back to the
+    /// sparse Cholesky factorization.
+    pub(crate) fn fallback(
+        self,
+        stall: crate::contracts::IterativeSolveStall,
+    ) -> crate::contracts::DirectSolveFallback {
+        let (abandoned_method, abandoned_preconditioner) = self.provenance();
+        crate::contracts::DirectSolveFallback {
+            abandoned_method,
+            abandoned_preconditioner,
+            stall,
+        }
+    }
+
     /// Provenance labels: (method for generic SPD families, preconditioner).
     pub(crate) fn provenance(
         self,

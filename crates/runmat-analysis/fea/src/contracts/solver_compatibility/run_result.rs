@@ -18,6 +18,8 @@ pub(in crate::contracts) struct FeaRunResultWire {
     solver_device_apply_k_ratio: f64,
     solver_method: SolverMethod,
     preconditioner: SolverPreconditioner,
+    #[serde(default)]
+    direct_fallbacks: Vec<crate::contracts::DirectSolveFallback>,
     solver_host_sync_count: u32,
     accelerator_evidence: Vec<crate::solve::accelerator::AcceleratorSolveEvidence>,
     diagnostics: Vec<crate::diagnostics::FeaDiagnostic>,
@@ -53,6 +55,7 @@ impl TryFrom<FeaRunResultWire> for FeaRunResult {
             solver_device_apply_k_ratio: wire.solver_device_apply_k_ratio,
             solver_method: wire.solver_method,
             preconditioner: wire.preconditioner,
+            direct_fallbacks: wire.direct_fallbacks,
             solver_host_sync_count: wire.solver_host_sync_count,
             accelerator_evidence: wire.accelerator_evidence,
             diagnostics: wire.diagnostics,

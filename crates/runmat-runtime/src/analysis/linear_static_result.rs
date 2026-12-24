@@ -42,16 +42,23 @@ pub(super) fn admit_linear_static_result(
     validate_result(&input, &run)?;
 
     let mut fallback_events = Vec::new();
+    // A stalled solve ran the requested preconditioner before it fell back to the factorization.
+    let started_preconditioner = run
+        .direct_fallbacks
+        .first()
+        .map_or(run.preconditioner, |fallback| {
+            fallback.abandoned_preconditioner
+        });
     match input.options.preconditioner_mode {
         PreconditionerMode::Auto | PreconditionerMode::Jacobi => {}
         PreconditionerMode::Ilu => {
-            if run.preconditioner != SolverPreconditioner::Ilu0 {
-                fallback_events.push(FallbackEvent::preconditioner(run.preconditioner));
+            if started_preconditioner != SolverPreconditioner::Ilu0 {
+                fallback_events.push(FallbackEvent::preconditioner(started_preconditioner));
             }
         }
         PreconditionerMode::Amg => {
-            if run.preconditioner != SolverPreconditioner::Amg {
-                fallback_events.push(FallbackEvent::preconditioner(run.preconditioner));
+            if started_preconditioner != SolverPreconditioner::Amg {
+                fallback_events.push(FallbackEvent::preconditioner(started_preconditioner));
             }
         }
     }
@@ -60,6 +67,7 @@ pub(super) fn admit_linear_static_result(
     {
         fallback_events.push(FallbackEvent::solver_backend());
     }
+    fallback_events.extend(FallbackEvent::stalled_solves(&run));
 
     let solver_convergence = if run
         .structural_static_convergence

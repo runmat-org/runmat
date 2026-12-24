@@ -529,6 +529,9 @@ pub enum FallbackStage {
 pub enum FallbackReason {
     RequestedBackendUnavailable,
     RequestedPreconditionerUnavailable,
+    /// Conjugate gradients stopped short of the tolerance and the sparse Cholesky
+    /// factorization solved the system instead.
+    IterativeSolveStalled,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -538,6 +541,10 @@ pub struct FallbackEvent {
     pub reason: FallbackReason,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actual_preconditioner: Option<runmat_analysis_fea::SolverPreconditioner>,
+    /// For [`FallbackReason::IterativeSolveStalled`]: the iterative method the solve abandoned
+    /// and the stall diagnosis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_fallback: Option<runmat_analysis_fea::DirectSolveFallback>,
 }
 
 impl FallbackEvent {
@@ -546,6 +553,7 @@ impl FallbackEvent {
             stage: FallbackStage::Solver,
             reason: FallbackReason::RequestedBackendUnavailable,
             actual_preconditioner: None,
+            direct_fallback: None,
         }
     }
 
@@ -554,7 +562,28 @@ impl FallbackEvent {
             stage: FallbackStage::Preconditioner,
             reason: FallbackReason::RequestedPreconditionerUnavailable,
             actual_preconditioner: Some(actual),
+            direct_fallback: None,
         }
+    }
+
+    /// The solver stage fell back from stalled conjugate gradients to the factorization.
+    pub fn iterative_solve_stalled(fallback: runmat_analysis_fea::DirectSolveFallback) -> Self {
+        Self {
+            stage: FallbackStage::Solver,
+            reason: FallbackReason::IterativeSolveStalled,
+            actual_preconditioner: None,
+            direct_fallback: Some(fallback),
+        }
+    }
+
+    /// One event per distinct direct fallback the run's linear solves recorded.
+    pub(crate) fn stalled_solves(
+        run: &runmat_analysis_fea::FeaRunResult,
+    ) -> impl Iterator<Item = Self> + '_ {
+        run.direct_fallbacks
+            .iter()
+            .copied()
+            .map(Self::iterative_solve_stalled)
     }
 
     pub fn is_solver_backend_fallback(&self) -> bool {

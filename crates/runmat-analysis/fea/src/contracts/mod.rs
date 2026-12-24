@@ -53,6 +53,8 @@ impl ExecutionBackend {
 
 mod solver_method;
 pub use solver_method::SolverMethod;
+mod solver_fallback;
+pub use solver_fallback::{DirectSolveFallback, IterativeSolveStall};
 mod structural_load_balance;
 pub use structural_load_balance::{
     StructuralAppliedLoad, StructuralLoadBalance, StructuralSupportReaction,
@@ -111,6 +113,10 @@ pub struct FeaRunResult {
     pub solver_device_apply_k_ratio: f64,
     pub solver_method: SolverMethod,
     pub preconditioner: SolverPreconditioner,
+    /// The distinct direct fallbacks of the run's linear solves, in the order they first
+    /// happened: each names the iterative method a stalled solve abandoned and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direct_fallbacks: Vec<DirectSolveFallback>,
     pub solver_host_sync_count: u32,
     pub accelerator_evidence: Vec<crate::solve::accelerator::AcceleratorSolveEvidence>,
     pub diagnostics: Vec<crate::diagnostics::FeaDiagnostic>,

@@ -70,8 +70,16 @@ This path is chosen whenever its plan fits the ceiling, because it needs less me
 than the factor. When it doesn't fit, or the model has beams, shells, connectors, couplings,
 constraint equations or a thermal preload, the sparse Cholesky factor proves coercivity and
 solves. Each published run records the effective ceiling (`effective_memory_ceiling_bytes`) and
-the selected path (`static_solve_path`) in its provenance, and `runmat run --json` prints both.
-Neither value enters the study-definition identity.
+the selected path (`static_solve_path`) in its provenance. `runmat run --json` prints the ceiling
+and, under `static_solve_paths`, each static step's selected path. `static_solve_methods` gives the
+method that solved each step (`solver_method`). Neither the ceiling nor the path enters the
+study-definition identity.
+
+Conjugate gradients that stop short of the tolerance can fall back to the sparse Cholesky factor.
+The step's `static_solve_methods` entry then has a `direct_fallbacks` list, and the provenance
+records an `iterative_solve_stalled` event in `fallback_events`. Both name the abandoned method,
+its preconditioner and the code of the stop, such as `FEA_SOLVER_STAGNATED`. Transient, nonlinear
+and thermal runs record the same event when any of their linear solves falls back.
 
 ## Fan-out policy
 

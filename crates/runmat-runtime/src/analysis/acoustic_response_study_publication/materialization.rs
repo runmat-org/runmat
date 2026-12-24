@@ -40,6 +40,7 @@ pub(super) fn admit(
         solver_device_apply_k_ratio: 0.0,
         solver_method: completed.workload.solver.method(),
         preconditioner: SolverPreconditioner::Ilu0,
+        direct_fallbacks: Vec::new(),
         solver_host_sync_count: 0,
         accelerator_evidence: Vec::new(),
         diagnostics: Vec::new(),

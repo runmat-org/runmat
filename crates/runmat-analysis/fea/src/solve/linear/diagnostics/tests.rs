@@ -73,7 +73,7 @@ fn successful_profile_admits_every_direct_fallback_warning() {
     let bound = crate::solve::linear::successful_diagnostics_profile().unwrap();
     let mut diagnoses = stall::tests::longest_fallback_diagnoses();
     diagnoses.push(stall::StallDiagnosis {
-        kind: stall::StallDiagnosisKind::Stagnated,
+        kind: stall::IterativeSolveStall::Stagnated,
         message: "‖".repeat(stall::DIRECT_FALLBACK_MESSAGE_BYTES),
     });
     for diagnosis in diagnoses {

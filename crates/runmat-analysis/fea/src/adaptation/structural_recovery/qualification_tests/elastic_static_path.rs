@@ -84,6 +84,67 @@ pub(super) fn qualify() {
     }
 }
 
+/// A static solve that converges records no fallback, and its encoding has no fallback key, so a
+/// run recorded without the key decodes to the same run.
+pub(super) fn converged_solve_encodes_no_direct_fallback() {
+    let model = fixture_model(FixtureId::CantileverLinearStatic);
+    let mesh = structured_cantilever(3, ElementOrder::Tet4);
+    let converged = solve(&model, &mesh, SpdPreconditionerKind::Amg);
+    assert_eq!(converged.solver_method, crate::SolverMethod::AssembledPcg);
+    assert!(converged.direct_fallbacks.is_empty());
+    let wire = serde_json::to_value(&converged).unwrap();
+    assert!(wire.get("direct_fallbacks").is_none());
+    let decoded: crate::FeaRunResult = serde_json::from_value(wire).unwrap();
+    assert_eq!(decoded, converged);
+}
+
+/// A multigrid static solve that stalls and falls back to the factorization reports the
+/// factorization as its method and records the abandoned multigrid solve and its stall.
+pub(super) fn stalled_multigrid_records_its_direct_fallback() {
+    use crate::contracts::{DirectSolveFallback, IterativeSolveStall};
+    let model = fixture_model(FixtureId::CantileverLinearStatic);
+    let mesh = structured_cantilever(3, ElementOrder::Tet4);
+    let stalled = {
+        let _forced = crate::solve::shared_sparse::stall::ForcedStagnation::set(true);
+        solve(&model, &mesh, SpdPreconditionerKind::Amg)
+    };
+    assert_eq!(
+        stalled.solver_method,
+        crate::SolverMethod::SparseDirectCholesky
+    );
+    assert_eq!(stalled.preconditioner, crate::SolverPreconditioner::None);
+    assert!(
+        stalled
+            .structural_static_convergence
+            .as_ref()
+            .unwrap()
+            .converged
+    );
+    assert_eq!(
+        stalled.direct_fallbacks,
+        [DirectSolveFallback {
+            abandoned_method: crate::SolverMethod::AssembledPcg,
+            abandoned_preconditioner: crate::SolverPreconditioner::Amg,
+            stall: IterativeSolveStall::Stagnated,
+        }]
+    );
+    assert!(stalled
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == "FEA_SOLVER_FALLBACK_DIRECT"));
+    let wire = serde_json::to_value(&stalled).unwrap();
+    assert_eq!(
+        wire["direct_fallbacks"],
+        serde_json::json!([{
+            "abandoned_method": "assembled_pcg",
+            "abandoned_preconditioner": "amg",
+            "stall": "FEA_SOLVER_STAGNATED",
+        }])
+    );
+    let decoded: crate::FeaRunResult = serde_json::from_value(wire).unwrap();
+    assert_eq!(decoded.direct_fallbacks, stalled.direct_fallbacks);
+}
+
 /// For a model the elastic rigidity proof admits, the automatic request plans the elastic
 /// rigidity multigrid whenever its plan fits the effective ceiling, min(authored ceiling,
 /// machine memory), even when the factorization would fit too. Explicit direct requests keep

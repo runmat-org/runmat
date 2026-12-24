@@ -145,13 +145,13 @@ fn an_under_constrained_plate_ends_quickly_with_the_free_motion_named() {
     let outcome = solve(&plate, &rhs, PreconditionerChoice::Jacobi);
     assert!(!outcome.converged);
     assert!(
-        !outcome.fallback_direct,
+        outcome.direct_fallback.is_none(),
         "a singular system has no direct fallback"
     );
     let diagnosis = outcome.diagnosis.expect("a diagnosis");
     assert_eq!(
         diagnosis.kind,
-        StallDiagnosisKind::FreeDofs,
+        IterativeSolveStall::FreeDofs,
         "{diagnosis:?}"
     );
     assert!(
@@ -192,7 +192,7 @@ fn a_held_thin_plate_converges_or_falls_back_with_solver_progress() {
     });
     let outcome = solve(&plate, &rhs, PreconditionerChoice::Jacobi);
     assert!(outcome.converged, "{:?}", outcome.failure);
-    if outcome.fallback_direct {
+    if outcome.direct_fallback.is_some() {
         assert!(outcome.diagnosis.is_some());
     }
     let events = events.lock().unwrap();
@@ -227,11 +227,39 @@ fn a_held_thin_plate_converges_without_a_direct_fallback() {
     let n = plate.matrix.rows();
     let outcome = solve(&plate, &rhs, PreconditionerChoice::Jacobi);
     assert!(outcome.converged, "{:?}", outcome.failure);
-    assert!(!outcome.fallback_direct);
+    assert!(outcome.direct_fallback.is_none());
     assert!(
         (outcome.iterations as usize) < super::super::pcg_iteration_limit(n),
         "{} iterations",
         outcome.iterations
+    );
+}
+
+#[test]
+fn a_stalled_solve_records_the_abandoned_method_of_its_direct_fallback() {
+    let plate = plate(16, 6, 0.1, |i, _, _| i == 0);
+    let rhs = top_load(&plate);
+    let converged = solve(&plate, &rhs, PreconditionerChoice::Jacobi);
+    assert!(converged.converged, "{:?}", converged.failure);
+    let stalled = {
+        let _forced = ForcedStagnation::set(true);
+        solve(&plate, &rhs, PreconditionerChoice::Jacobi)
+    };
+    assert!(stalled.converged, "{:?}", stalled.failure);
+    assert_eq!(
+        stalled.direct_fallback,
+        Some(crate::contracts::DirectSolveFallback {
+            abandoned_method: crate::contracts::SolverMethod::AssembledPcg,
+            abandoned_preconditioner: crate::contracts::SolverPreconditioner::Jacobi,
+            stall: IterativeSolveStall::Stagnated,
+        })
+    );
+    let diagnostic = outcome_diagnostic(&stalled).expect("a fallback diagnostic");
+    assert_eq!(diagnostic.code, "FEA_SOLVER_FALLBACK_DIRECT");
+    assert!(
+        diagnostic.message.starts_with("FEA_SOLVER_STAGNATED"),
+        "{}",
+        diagnostic.message
     );
 }
 
@@ -316,11 +344,11 @@ pub(crate) fn longest_fallback_diagnoses() -> Vec<StallDiagnosis> {
 fn every_direct_fallback_message_fits_its_reserved_room_uncut() {
     let diagnoses = longest_fallback_diagnoses();
     for kind in [
-        StallDiagnosisKind::PreconditionerBreakdown,
-        StallDiagnosisKind::Diverged,
-        StallDiagnosisKind::Stagnated,
-        StallDiagnosisKind::ToleranceOutOfReach,
-        StallDiagnosisKind::IterationLimit,
+        IterativeSolveStall::PreconditionerBreakdown,
+        IterativeSolveStall::Diverged,
+        IterativeSolveStall::Stagnated,
+        IterativeSolveStall::ToleranceOutOfReach,
+        IterativeSolveStall::IterationLimit,
     ] {
         assert!(kind.admits_direct_fallback());
         assert!(diagnoses.iter().any(|diagnosis| diagnosis.kind == kind));
@@ -340,7 +368,7 @@ fn an_overlong_direct_fallback_message_is_cut_between_characters() {
     // Three-byte characters at each alignment, so the limit falls inside one of them.
     for lead in ["", "a", "ab"] {
         let diagnosis = StallDiagnosis {
-            kind: StallDiagnosisKind::Stagnated,
+            kind: IterativeSolveStall::Stagnated,
             message: format!("{lead}{}", "‖".repeat(DIRECT_FALLBACK_MESSAGE_BYTES)),
         };
         let message = direct_fallback_warning(&diagnosis).message;

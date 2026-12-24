@@ -53,6 +53,10 @@ pub struct LinearSolveResult<StateStorage = Vec<f64>> {
     pub diagnostics: Vec<FeaDiagnostic>,
     /// PCG only: Lanczos λ_min estimate and the forward error it implies (never a proof).
     pub spectral_estimate: Option<crate::contracts::SpectralErrorEstimate>,
+    /// Conjugate gradients stalled and the sparse Cholesky factorization solved instead; the
+    /// solve's `solver_method` and `preconditioner` then name the factorization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_fallback: Option<crate::contracts::DirectSolveFallback>,
 }
 
 impl<S> LinearSolveResult<S> {
@@ -81,6 +85,7 @@ impl<S> LinearSolveResult<S> {
             preconditioner,
             diagnostics,
             spectral_estimate,
+            direct_fallback,
         } = self;
         Ok(LinearSolveResult {
             iterations,
@@ -97,6 +102,7 @@ impl<S> LinearSolveResult<S> {
             preconditioner,
             diagnostics,
             spectral_estimate,
+            direct_fallback,
         })
     }
 }
@@ -221,6 +227,7 @@ fn solve_operator_system_with_settings(
     if !has_dofs {
         return Ok(LinearSolveResult {
             spectral_estimate: None,
+            direct_fallback: None,
             iterations: 0,
             residual_norm: 0.0,
             relative_residual: None,
@@ -475,7 +482,7 @@ where
         }
     };
     // Conjugate gradients that stall fall back to the factorization when it fits.
-    let strategy = if outcome.fallback_direct {
+    let strategy = if outcome.direct_fallback.is_some() {
         shared_sparse::SpdStrategy::Cholesky
     } else {
         strategy
@@ -507,6 +514,7 @@ where
     }
     Ok(LinearSolveResult {
         spectral_estimate: outcome.spectral_estimate,
+        direct_fallback: outcome.direct_fallback,
         iterations: outcome.iterations,
         residual_norm: outcome.residual_norm,
         relative_residual: crate::solve::convergence::relative_residual(
@@ -664,7 +672,7 @@ fn solve_prepared_operator_system(
     .map_err(ScopedSpmvError::Usage)?;
     let mut diagnostics = initial_diagnostics;
     // Conjugate gradients that stall fall back to the factorization when it fits.
-    let strategy = if outcome.fallback_direct {
+    let strategy = if outcome.direct_fallback.is_some() {
         shared_sparse::SpdStrategy::Cholesky
     } else {
         strategy
@@ -709,6 +717,7 @@ fn solve_prepared_operator_system(
     let (solver_method, preconditioner) = strategy.provenance();
     Ok(LinearSolveResult {
         spectral_estimate: outcome.spectral_estimate,
+        direct_fallback: outcome.direct_fallback,
         iterations: outcome.iterations,
         residual_norm: outcome.residual_norm,
         relative_residual: crate::solve::convergence::relative_residual(
@@ -747,6 +756,7 @@ pub(crate) fn linear_result_from_accelerator_output(
     }
     LinearSolveResult {
         spectral_estimate: None,
+        direct_fallback: None,
         iterations: output.iterations,
         residual_norm: output
             .evidence
@@ -775,6 +785,7 @@ pub(crate) fn linear_result_from_accelerator_error(
     let terminal = error.phase;
     LinearSolveResult {
         spectral_estimate: None,
+        direct_fallback: None,
         iterations: 0,
         residual_norm: right_hand_side
             .iter()

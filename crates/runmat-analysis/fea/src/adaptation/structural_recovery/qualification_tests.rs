@@ -50,6 +50,16 @@ fn effective_ceiling_selects_the_static_solve_path() {
 }
 
 #[test]
+fn stalled_multigrid_static_solve_records_its_direct_fallback() {
+    elastic_static_path::stalled_multigrid_records_its_direct_fallback();
+}
+
+#[test]
+fn converged_static_solve_encodes_no_direct_fallback() {
+    elastic_static_path::converged_solve_encodes_no_direct_fallback();
+}
+
+#[test]
 fn unadmitted_static_model_keeps_the_factorization() {
     elastic_static_path::unadmitted_model_keeps_the_factorization();
 }
