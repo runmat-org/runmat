@@ -1326,12 +1326,7 @@ where
                         let limit = if spec.dims == 1 {
                             extent
                         } else {
-                            super::selectors::dimensional_mask_extent(
-                                allow_growth,
-                                spec.shape,
-                                extent,
-                                len,
-                            )
+                            super::selectors::dimensional_mask_extent(allow_growth, extent, len)
                         };
                         let values = super::selectors::sparse_mask_indices(context, mask, limit)?;
                         if spec.dims == 1 {
@@ -1362,7 +1357,6 @@ where
                         let extent = if spec.dims > 1 {
                             super::selectors::dimensional_mask_extent(
                                 allow_growth,
-                                spec.shape,
                                 extent,
                                 value.data.len(),
                             )

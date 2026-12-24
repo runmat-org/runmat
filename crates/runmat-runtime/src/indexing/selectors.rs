@@ -175,14 +175,11 @@ pub(crate) async fn build_component_selectors_with_context(
             ObjectIndexComponent::Value(value) => {
                 let extent = match value {
                     Value::LogicalArray(mask) => {
-                        dimensional_mask_extent(assignment, base_shape, extent, mask.data.len())
+                        dimensional_mask_extent(assignment, extent, mask.data.len())
                     }
-                    Value::SparseTensor(mask) if mask.is_logical() => dimensional_mask_extent(
-                        assignment,
-                        base_shape,
-                        extent,
-                        sparse_mask_length(mask)?,
-                    ),
+                    Value::SparseTensor(mask) if mask.is_logical() => {
+                        dimensional_mask_extent(assignment, extent, sparse_mask_length(mask)?)
+                    }
                     _ => extent,
                 };
                 let bounded =
@@ -546,16 +543,10 @@ fn linear_assignment_selector_from_host(
     }
 }
 
-// During the first multidimensional write there is no existing row or
-// column extent. Select the true positions and let the growth plan size
-// each axis to its last selected subscript. Linear masks remain bounded.
-pub(super) fn dimensional_mask_extent(
-    assignment: bool,
-    shape: &[usize],
-    extent: usize,
-    len: usize,
-) -> usize {
-    if assignment && shape.contains(&0) && extent == 0 {
+// A multidimensional write grows to the last selected position, even
+// when a mask ends in false entries. Reads stay within the existing axis.
+pub(super) fn dimensional_mask_extent(assignment: bool, extent: usize, len: usize) -> usize {
+    if assignment {
         len
     } else {
         extent
@@ -974,17 +965,12 @@ fn selectors_from_host<B: Borrow<Value>>(
             };
         }
         if let Value::LogicalArray(mask) = value {
-            let limit = dimensional_mask_extent(assignment, base_shape, extent, mask.data.len());
+            let limit = dimensional_mask_extent(assignment, extent, mask.data.len());
             return selector_from_host_value_dim(context, value, limit, true);
         }
         if let Value::SparseTensor(mask) = value {
             if mask.is_logical() {
-                let limit = dimensional_mask_extent(
-                    assignment,
-                    base_shape,
-                    extent,
-                    sparse_mask_length(mask)?,
-                );
+                let limit = dimensional_mask_extent(assignment, extent, sparse_mask_length(mask)?);
                 return selector_from_host_value_dim(context, value, limit, true);
             }
         }
@@ -1136,11 +1122,6 @@ mod tests {
 
     #[test]
     fn dimensional_logical_indices_bound_selected_positions() {
-        for shape in [&[0, 0][..], &[0, 1], &[0, 3]] {
-            assert_eq!(super::dimensional_mask_extent(true, shape, 0, 4), 4);
-            assert_eq!(super::dimensional_mask_extent(false, shape, 0, 4), 0);
-        }
-        assert_eq!(super::dimensional_mask_extent(true, &[0, 1], 1, 4), 1);
         for (len, selected) in [(2, 1), (5, 1), (5, 3)] {
             let mut bits = vec![0; len];
             bits[selected] = 1;
@@ -1151,6 +1132,19 @@ mod tests {
                         .unwrap(),
                 ),
             ] {
+                let write = super::build_assignment_selectors_host(
+                    2,
+                    0,
+                    0,
+                    &[mask.clone(), Value::Num(1.0)],
+                    &[3, 1],
+                )
+                .unwrap()
+                .expect("host write");
+                assert_eq!(
+                    write[0].iter_indices(3).collect::<Vec<_>>(),
+                    vec![selected + 1]
+                );
                 let result = futures::executor::block_on(selector_from_value_dim(&mask, 3));
                 if selected < 3 {
                     assert_eq!(
