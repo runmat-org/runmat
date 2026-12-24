@@ -154,6 +154,10 @@ pub struct Drc {
     outline: EdgeIndex,
 }
 
+/// Findings that rest on more than the net they name: a matched group's other members, and the
+/// pours in a controlled track's reference planes. Every run makes them all.
+const WHOLE: [&str; 3] = ["skew", "length-match", "return-path"];
+
 /// Grid cell for copper items: near the typical item size plus clearance.
 const ITEM_CELL: Coord = 1_000_000;
 /// Cell for zone-fill and outline edges.
@@ -492,17 +496,19 @@ impl Drc {
         for t in &touched {
             self.unindex_owner(*t);
         }
+        // A changed footprint may come with its pads. Each is indexed once: a second time would leave
+        // the first copy in the index for good, where the pad no longer is after the next move.
+        let mut items: BTreeSet<BItem> = BTreeSet::new();
         for &c in changed {
-            let mut items = BTreeSet::from([c]);
             expand(c, &mut items);
-            for i in items {
-                match i {
-                    BItem::Pad(..) | BItem::Track(_) | BItem::Via(_) => self.index_owner(board, i),
-                    BItem::Zone(z) if board.zones.contains_key(&z) => {
-                        self.owners.insert(i, Vec::new());
-                    }
-                    _ => {}
+        }
+        for i in items {
+            match i {
+                BItem::Pad(..) | BItem::Track(_) | BItem::Via(_) => self.index_owner(board, i),
+                BItem::Zone(z) if board.zones.contains_key(&z) => {
+                    self.owners.insert(i, Vec::new());
                 }
+                _ => {}
             }
         }
         nets_of(self, &mut nets, true);
@@ -512,6 +518,10 @@ impl Drc {
                 .iter()
                 .any(|i| touched.contains(i) || net_items.contains(i) || fps.contains(i))
         });
+        // These name one net but rest on others: check_nets makes them all again.
+        self.findings
+            .0
+            .retain(|(code, _, _), _| !WHOLE.contains(&code.as_str()));
         self.findings
             .0
             .retain(|(code, items, _), _| !(code == "silk-to-pad" && items.contains(&BItem::Edge)));

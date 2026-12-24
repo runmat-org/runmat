@@ -10,6 +10,7 @@ use crate::layout::{Board, NetId};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Drc {
+    /// Checks `nets`, and on every net the findings named in [`WHOLE`].
     pub(super) fn check_nets(
         &mut self,
         board: &Board,
@@ -105,7 +106,7 @@ impl Drc {
             }
         }
         for (gname, members) in &groups {
-            if !members.iter().any(|m| nets.contains(m)) || members.len() < 2 {
+            if members.len() < 2 {
                 continue;
             }
             let ls: Vec<f64> = members
@@ -141,12 +142,11 @@ impl Drc {
         // Groups with a target or tolerance: each member against the target, in length or
         // delay, through series parts where its rules say so.
         for group in crate::high_speed::groups::groups(board, rules, g, &timing) {
-            let checked = group.members.iter().any(|m| nets.contains(&m.net))
-                && group.members.iter().any(|m| {
-                    let it = BItem::Net(m.net.0);
-                    rules.value(g, it, props::MATCH_TARGET).is_some()
-                        || rules.value(g, it, props::MATCH_TOLERANCE).is_some()
-                });
+            let checked = group.members.iter().any(|m| {
+                let it = BItem::Net(m.net.0);
+                rules.value(g, it, props::MATCH_TARGET).is_some()
+                    || rules.value(g, it, props::MATCH_TOLERANCE).is_some()
+            });
             if !checked {
                 continue;
             }
@@ -241,9 +241,6 @@ impl Drc {
         }
         // Controlled tracks over splits and gaps in their reference planes.
         for c in crate::high_speed::return_path::crossings(board, rules, g) {
-            if !nets.contains(&c.net) {
-                continue;
-            }
             use crate::high_speed::return_path::{gap_text, CrossingKind};
             let names = board.stackup.copper_names();
             let name = |l: CopperIndex| names.get(l as usize).cloned().unwrap_or_default();
