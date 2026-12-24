@@ -27,11 +27,11 @@ use crate::{
     ComputeBackend, LinearStaticSolveOptions,
 };
 
-const LENGTH_M: f64 = 1.0;
-const WIDTH_M: f64 = 0.1;
-const THICKNESS_M: f64 = 0.05;
-const YOUNGS_MODULUS_PA: f64 = 200.0e9;
-const POISSON_RATIO: f64 = 0.3;
+pub(super) const LENGTH_M: f64 = 1.0;
+pub(super) const WIDTH_M: f64 = 0.1;
+pub(super) const THICKNESS_M: f64 = 0.05;
+pub(super) const YOUNGS_MODULUS_PA: f64 = 200.0e9;
+pub(super) const POISSON_RATIO: f64 = 0.3;
 const AXIAL_LOAD_N: f64 = 250.0e3;
 
 fn bound_target(mesh: &SolverMeshArtifact, name: &str) -> RegionTarget {
@@ -51,6 +51,14 @@ fn bound_target(mesh: &SolverMeshArtifact, name: &str) -> RegionTarget {
 }
 
 fn column_model(mesh: &SolverMeshArtifact, axial: FixtureExcitationKind) -> AnalysisModel {
+    loaded_column_model(mesh, &[("column_x_max", axial)])
+}
+
+/// The steel column fixed at `x = 0` with one load on each named face.
+pub(super) fn loaded_column_model(
+    mesh: &SolverMeshArtifact,
+    loads: &[(&str, FixtureExcitationKind)],
+) -> AnalysisModel {
     let mut model = fixture_model(FixtureId::CantileverLinearStatic);
     model.thermal = None;
     model.thermo_mechanical = None;
@@ -92,23 +100,27 @@ fn column_model(mesh: &SolverMeshArtifact, axial: FixtureExcitationKind) -> Anal
         }));
     replace_fixture_excitations(
         &mut model,
-        vec![FixtureExcitation {
-            id: "axial".into(),
-            region_id: "column_x_max".into(),
-            kind: axial,
-        }],
+        loads
+            .iter()
+            .map(|(face, kind)| FixtureExcitation {
+                id: format!("load_{face}"),
+                region_id: (*face).into(),
+                kind: *kind,
+            })
+            .collect(),
     );
-    let top = bound_target(mesh, "column_x_max");
-    for excitation in &mut model.excitations {
-        if let ExcitationAction::Traction(action) | ExcitationAction::Pressure(action) = excitation
-        {
-            action.target = ExcitationTarget::Region(top.clone());
-        }
+    assert_eq!(model.excitations.len(), loads.len());
+    for (excitation, (face, _)) in model.excitations.iter_mut().zip(loads) {
+        let (ExcitationAction::Traction(action) | ExcitationAction::Pressure(action)) = excitation
+        else {
+            panic!("the column takes tractions and pressures only");
+        };
+        action.target = ExcitationTarget::Region(bound_target(mesh, face));
     }
     model
 }
 
-fn column_mesh() -> SolverMeshArtifact {
+pub(super) fn column_mesh() -> SolverMeshArtifact {
     elevate_planar_tet4_fixture(layered_box_mesh(
         [40, 4, 2],
         [LENGTH_M, WIDTH_M, THICKNESS_M],

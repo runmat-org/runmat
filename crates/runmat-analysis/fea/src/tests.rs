@@ -75,6 +75,7 @@ use runmat_meshing_core::{
 
 mod column_buckling;
 mod connector_qualification;
+mod pressure_combined_load;
 mod prestressed_frequency;
 mod random_response_portable;
 mod random_response_qualification;
