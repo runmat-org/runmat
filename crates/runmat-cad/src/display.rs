@@ -772,6 +772,12 @@ pub struct Prototype {
         skip_serializing_if = "crate::model::materials::SectionSymbol::is_general"
     )]
     pub section: crate::model::materials::SectionSymbol,
+    /// The shape is `file`'s own, as the file is now: the one the part has when it is opened by
+    /// itself, in the assembly's triangles. A shape the assembly cut or drilled, a configuration's, a released revision's and
+    /// a box that stands in for a part aren't, nor is a folded part whose file has a flat pattern
+    /// beside it. The material and color may still be the occurrence's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
     #[serde(flatten)]
     pub shape: PrototypeShape,
 }
@@ -924,6 +930,7 @@ pub fn assembly_display_operated(
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
                     section: look.map(|l| l.section).unwrap_or_default(),
+                    own: false,
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;
@@ -931,11 +938,14 @@ pub fn assembly_display_operated(
                 p
             }
             None => {
-                let shape = match operated
+                let changed = operated
                     .get(&(id as u32))
-                    .or_else(|| configured.get(&configuration_key(node)))
-                    .or_else(|| parts.get(&node.source_key()))
-                {
+                    .or_else(|| configured.get(&configuration_key(node)));
+                let part = changed.or_else(|| parts.get(&node.source_key()));
+                let own = changed.is_none()
+                    && node.revision.is_none()
+                    && part.is_some_and(|p| p.bodies.iter().all(|b| !b.flat_pattern));
+                let shape = match part {
                     // An occurrence is the folded part: a sheet metal flat pattern stays out.
                     Some(part) => PrototypeShape::Mesh {
                         part: Box::new(PartDisplay {
@@ -968,7 +978,7 @@ pub fn assembly_display_operated(
                 };
                 // The part's own appearance (its color, else its material's) unless the
                 // occurrence overrides the material.
-                let own = match &shape {
+                let part_appearance = match &shape {
                     PrototypeShape::Mesh { part } => part.appearance,
                     _ => None,
                 };
@@ -982,7 +992,7 @@ pub fn assembly_display_operated(
                         )
                     });
                 let look = resolved.material_look(node);
-                let appearance = match own {
+                let appearance = match part_appearance {
                     Some(c) if node.material_declaration == part_declaration => c,
                     _ => crate::appearance::declared_appearance(look),
                 };
@@ -992,6 +1002,7 @@ pub fn assembly_display_operated(
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
                     section: look.map(|l| l.section).unwrap_or_default(),
+                    own,
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;

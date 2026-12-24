@@ -5,6 +5,7 @@ pub mod memory_capacity;
 pub mod part_cache;
 mod offered;
 mod prototype_reuse;
+pub mod reads;
 mod releases;
 pub use releases::store as release_store;
 mod unbuilt;
@@ -466,20 +467,21 @@ pub fn library_entries(path: &str, files: &Files) -> Vec<runmat_cad::model::libr
     use runmat_cad::model::library;
     let base = format!("{}/", folder(path));
     let mut out = library::standard_entries();
-    for (file, text) in files {
-        let Some(relative) = file.strip_prefix(&base) else {
-            continue;
-        };
-        let in_folder = |f: &str| {
-            relative
-                .strip_prefix(&format!("{f}/"))
-                .is_some_and(|rest| !rest.contains('/') && rest.ends_with(".part"))
-        };
-        if in_folder(library::FOLDER) || in_folder(library::PROFILES) {
-            out.extend(library::file_entries(relative, text));
-        }
+    for file in library_files(path, files) {
+        out.extend(library::file_entries(&file[base.len()..], &files[&file]));
     }
     out
+}
+
+/// The part files in the `library/` folders beside `path`.
+fn library_files(path: &str, files: &Files) -> Vec<String> {
+    use runmat_cad::model::library::{FOLDER, PROFILES};
+    let folders = [FOLDER, PROFILES].map(|f| format!("{}/{f}/", folder(path)));
+    let inside = |file: &str| {
+        let rest = folders.iter().find_map(|f| file.strip_prefix(f.as_str()));
+        rest.is_some_and(|rest| !rest.contains('/') && rest.ends_with(".part"))
+    };
+    files.keys().filter(|f| inside(f)).cloned().collect()
 }
 
 /// The part's own setting problems in its regeneration's diagnostics: sheet-metal tables that
@@ -767,39 +769,12 @@ fn imported_modules(path: &str, text: &str, files: &Files) -> String {
 /// a part that reads none. The files a library file reads count too.
 pub(crate) fn read_files(path: &str, text: &str, files: &Files) -> String {
     use sha2::{Digest, Sha256};
-    let name = |path: &str| path.rsplit('/').next().map(str::to_owned);
-    let mut read: BTreeMap<&str, String> = BTreeMap::new();
-    let mut seen = BTreeSet::new();
-    let mut queue = vec![(path.to_owned(), text)];
-    while let Some((at, text)) = queue.pop() {
-        for file in part_dependencies(&at, text).iter() {
-            if file == path
-                || file.ends_with('/')
-                || file.ends_with(".module")
-                || file.contains(runmat_cad::refs::release_store::STORE_FOLDER)
-                || !seen.insert(file.clone())
-            {
-                continue;
-            }
-            // The kernel's host finds a STEP file by the end of its path, so any file of that
-            // name can be the one it reads.
-            let lower = file.to_ascii_lowercase();
-            let step = lower.ends_with(".step") || lower.ends_with(".stp");
-            let resolved = resolve_path(&at, file, files);
-            for (found, content) in files
-                .iter()
-                .filter(|(p, _)| *p == file || **p == resolved || (step && name(p) == name(file)))
-            {
-                read.entry(found)
-                    .or_insert_with(|| hex::encode(Sha256::digest(content.as_bytes())));
-                if found.ends_with(".part") {
-                    queue.push((found.clone(), content));
-                }
-            }
-        }
-    }
+    let [read, _] = reads::part_files(path, text, files);
     read.into_iter()
-        .map(|(file, digest)| format!("\0{file}\0{digest}"))
+        .map(|file| {
+            let digest = hex::encode(Sha256::digest(files[&file].as_bytes()));
+            format!("\0{file}\0{digest}")
+        })
         .collect()
 }
 
@@ -1415,8 +1390,25 @@ pub fn compile_json_in(
 }
 
 /// [`compile_json_in`] for a caller that holds the part displays whose digests are in `known`
-/// (an assembly sends those prototypes `reused`; see [`compile_assembly_known`]).
+/// (an assembly sends those prototypes `reused`; see [`compile_assembly_known`]). The answer's
+/// `reads` are the files it was built from ([`reads`]).
 pub fn compile_json_known(
+    path: &str,
+    text: &str,
+    files: &Files,
+    configuration: Option<&str>,
+    known: &BTreeSet<String>,
+) -> String {
+    let mut out = compile_answer(path, text, files, configuration, known);
+    // Beside the answer's own fields, which are written already.
+    if let (Some(reads), true) = (reads::json_of(path, text, files), out.ends_with('}')) {
+        out.pop();
+        out.push_str(&format!(",\"reads\":{reads}}}"));
+    }
+    out
+}
+
+fn compile_answer(
     path: &str,
     text: &str,
     files: &Files,
