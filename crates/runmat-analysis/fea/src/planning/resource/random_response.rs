@@ -8,6 +8,7 @@ use crate::{
         CanonicalSemanticState, StructuralRandomResponseAssemblyRequest,
         StructuralRandomResponseIntervalRequest, StructuralRandomResponseWorkload,
     },
+    solve::dynamics::RandomResponsePlanDescription,
     ComputeBackend,
 };
 
@@ -444,6 +445,28 @@ impl StructuralRandomResponseResourceProjection {
     }
 }
 
+/// The variable-length plan metadata that each interval result and the assembled result repeat:
+/// the excitation identifier and one captured mass ratio per excitation channel.
+fn plan_metadata_bytes_upper_bound(
+    plan: &RandomResponsePlanDescription,
+) -> Result<u64, ResourcePlanningError> {
+    add(
+        count(
+            plan.excitation().0.len(),
+            "random-response excitation identifier",
+        )?,
+        multiply(
+            count(
+                plan.captured_mass_ratio_by_channel().len(),
+                "random-response channels",
+            )?,
+            super::CANONICAL_F64_BYTES_UPPER_BOUND,
+            "random-response captured mass ratios",
+        )?,
+        "random-response plan metadata",
+    )
+}
+
 pub fn structural_random_response_interval_payload_bytes_upper_bound(
     request: &StructuralRandomResponseIntervalRequest,
 ) -> Result<u64, ResourcePlanningError> {
@@ -460,6 +483,7 @@ pub fn structural_random_response_interval_payload_bytes_upper_bound(
         request.scope().plan().value_count(),
         "random-response interval values",
     )?;
+    let plan_metadata = plan_metadata_bytes_upper_bound(request.scope().plan())?;
     add(
         INTERVAL_FIXED_PAYLOAD_BYTES,
         add(
@@ -467,8 +491,16 @@ pub fn structural_random_response_interval_payload_bytes_upper_bound(
             multiply(
                 interval_count,
                 add(
-                    INTERVAL_METADATA_BYTES,
-                    multiply(response_values, 8, "interval variance bytes")?,
+                    add(
+                        INTERVAL_METADATA_BYTES,
+                        plan_metadata,
+                        "interval metadata bytes",
+                    )?,
+                    multiply(
+                        response_values,
+                        super::CANONICAL_F64_BYTES_UPPER_BOUND,
+                        "interval variance bytes",
+                    )?,
                     "interval contribution bytes",
                 )?,
                 "random-response interval contributions",
@@ -491,13 +523,18 @@ pub fn structural_random_response_assembly_payload_bytes_upper_bound(
         request.scope().plan().value_count(),
         "random-response assembly values",
     )?;
+    let plan_metadata = plan_metadata_bytes_upper_bound(request.scope().plan())?;
     add(
         ASSEMBLY_FIXED_PAYLOAD_BYTES,
         add(
-            request_bytes,
+            add(
+                request_bytes,
+                plan_metadata,
+                "random-response request and plan metadata",
+            )?,
             multiply(
                 multiply(response_values, 2, "variance and RMS values")?,
-                8,
+                super::CANONICAL_F64_BYTES_UPPER_BOUND,
                 "random-response result value bytes",
             )?,
             "random-response result variable payload",

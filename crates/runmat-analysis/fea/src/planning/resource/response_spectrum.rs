@@ -36,10 +36,12 @@ const FIELD_RECOVERY_FIXED_PAYLOAD_BYTES: u64 = 256 * 1024;
 
 mod sizing;
 
-use sizing::{missing_mass_static_system_workspace_bytes, validate_output};
+use sizing::{
+    direction_payload_bytes_upper_bound, missing_mass_static_system_workspace_bytes,
+    validate_output,
+};
 pub use sizing::{
     structural_modal_response_spectrum_assembly_payload_bytes_upper_bound,
-    structural_modal_response_spectrum_direction_payload_bytes_upper_bound,
     structural_modal_response_spectrum_receipt_payload_bytes_upper_bound,
 };
 
@@ -67,6 +69,7 @@ pub struct StructuralModalResponseSpectrumResourceProjection {
     physical_dof_count: u64,
     mode_count: u64,
     linear_field_value_count_upper_bound: u64,
+    nodal_field_value_count_upper_bound: u64,
     missing_mass_reduced_dof_count: u64,
     missing_mass_system_workspace_bytes_upper_bound: u64,
     maximum_wall_milliseconds: u64,
@@ -259,6 +262,7 @@ impl StructuralModalResponseSpectrumResourceProjection {
             physical_dof_count,
             mode_count,
             linear_field_value_count_upper_bound,
+            nodal_field_value_count_upper_bound: nodal_values,
             missing_mass_reduced_dof_count,
             missing_mass_system_workspace_bytes_upper_bound,
             maximum_wall_milliseconds: step.accuracy.resources.maximum_wall_time_milliseconds,
@@ -316,8 +320,7 @@ impl StructuralModalResponseSpectrumResourceProjection {
             "response-spectrum workspace values",
         )?;
         let workspace_bytes = multiply(workspace_values, 8, "response-spectrum workspace bytes")?;
-        let result_bytes =
-            structural_modal_response_spectrum_direction_payload_bytes_upper_bound(request)?;
+        let result_bytes = self.direction_payload_bytes_upper_bound(request)?;
         validate_output(&output, result_bytes, "response-spectrum direction")?;
         let artifact_overhead = output
             .transport_closure_bytes_upper_bound
@@ -527,12 +530,27 @@ impl StructuralModalResponseSpectrumResourceProjection {
         })
     }
 
+    /// Canonical payload ceiling of one direction result for this step's mode inventory.
+    pub fn direction_payload_bytes_upper_bound(
+        &self,
+        request: &StructuralModalResponseSpectrumDirectionRequest,
+    ) -> Result<u64, ResourcePlanningError> {
+        direction_payload_bytes_upper_bound(request, self.mode_count)
+    }
+
+    /// Canonical payload ceiling of the recovered fields. Nodal values are written twice: once
+    /// in the nodal envelope (the response quantity) and once among the linear deformation
+    /// fields (displacement and rotation).
     pub fn field_recovery_payload_bytes_upper_bound(&self) -> Result<u64, ResourcePlanningError> {
         add(
             FIELD_RECOVERY_FIXED_PAYLOAD_BYTES,
             multiply(
-                self.linear_field_value_count_upper_bound,
-                8,
+                add(
+                    self.linear_field_value_count_upper_bound,
+                    self.nodal_field_value_count_upper_bound,
+                    "response-spectrum nodal envelope and linear field values",
+                )?,
+                super::CANONICAL_F64_BYTES_UPPER_BOUND,
                 "response-spectrum linear field payload",
             )?,
             "response-spectrum field recovery payload",

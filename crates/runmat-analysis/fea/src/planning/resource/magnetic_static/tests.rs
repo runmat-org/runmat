@@ -167,3 +167,28 @@ fn magnetic_shared_envelope_is_tolerance_independent_and_transport_can_deduplica
         assert!(serde_json::from_value::<MagneticNumericalReceiptArtifact>(wire).is_err());
     }
 }
+
+#[test]
+fn result_ceiling_covers_real_encodings_as_the_mesh_grows() {
+    use crate::planning::resource::output_bound_tests::{assert_covers, OutputSize};
+    let workload = workload(2.0);
+    for quadratic in [false, true] {
+        let sizes = [2, 3, 4].map(|cells| {
+            let mesh = if quadratic {
+                quadratic_slab_mesh(cells)
+            } else {
+                slab_mesh(cells)
+            };
+            OutputSize::new(
+                magnetostatic_result_payload_bytes_upper_bound(&workload, &mesh).unwrap(),
+                workload
+                    .execute(&mesh)
+                    .unwrap()
+                    .canonical_bytes()
+                    .unwrap()
+                    .len(),
+            )
+        });
+        assert_covers(&format!("magnetostatic, quadratic {quadratic}"), &sizes);
+    }
+}

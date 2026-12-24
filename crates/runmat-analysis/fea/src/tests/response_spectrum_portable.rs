@@ -31,7 +31,6 @@ use crate::{
     },
     planning::resource::{
         build_resource_plan, structural_modal_response_spectrum_assembly_payload_bytes_upper_bound,
-        structural_modal_response_spectrum_direction_payload_bytes_upper_bound,
         structural_modal_response_spectrum_receipt_payload_bytes_upper_bound, ByteCount,
         FeaResourceDemand, PreparedInputResourceFacts, PreparedOutputResourceFacts,
         PreparedOutputSetResourceFacts,
@@ -66,10 +65,9 @@ fn portable_direction_tasks_reassemble_in_authored_order_and_bind_receipt() {
         })
         .collect::<Vec<_>>();
     let projection = prepared.resources();
-    let direction_payload = structural_modal_response_spectrum_direction_payload_bytes_upper_bound(
-        entries[0].request(),
-    )
-    .unwrap();
+    let direction_payload = projection
+        .direction_payload_bytes_upper_bound(entries[0].request())
+        .unwrap();
     let direction_plan = projection
         .plan_for_direction(
             entries[0].request(),
@@ -468,7 +466,7 @@ fn prepared_output_set() -> PreparedOutputSetResourceFacts {
     }
 }
 
-fn spectrum(id: &str, direction: [f64; 3]) -> ResponseSpectrum {
+pub(crate) fn spectrum(id: &str, direction: [f64; 3]) -> ResponseSpectrum {
     ResponseSpectrum {
         spectrum_id: ResponseSpectrumId(id.into()),
         abscissa: SpectrumAbscissa::FrequencyHertz(runmat_types::physical::Quantity::<

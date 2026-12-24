@@ -273,7 +273,6 @@ pub use random_response::{
 };
 pub use response_spectrum::{
     structural_modal_response_spectrum_assembly_payload_bytes_upper_bound,
-    structural_modal_response_spectrum_direction_payload_bytes_upper_bound,
     structural_modal_response_spectrum_receipt_payload_bytes_upper_bound,
     PreparedStructuralResponseSpectrumAssemblyOutputs,
     StructuralModalResponseSpectrumResourceProjection,
@@ -306,6 +305,8 @@ pub use usage::{
 mod frequency_tests;
 #[cfg(test)]
 mod modal_tests;
+#[cfg(test)]
+pub(crate) mod output_bound_tests;
 #[cfg(test)]
 mod tests;
 

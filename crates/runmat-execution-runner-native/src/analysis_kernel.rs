@@ -59,7 +59,6 @@ use runmat_analysis_fea::planning::resource::{
     structural_frequency_recovery_payload_bytes_upper_bound,
     structural_frequency_result_payload_bytes_upper_bound,
     structural_modal_response_spectrum_assembly_payload_bytes_upper_bound,
-    structural_modal_response_spectrum_direction_payload_bytes_upper_bound,
     structural_modal_response_spectrum_receipt_payload_bytes_upper_bound,
     structural_random_response_assembly_payload_bytes_upper_bound,
     structural_random_response_interval_payload_bytes_upper_bound,

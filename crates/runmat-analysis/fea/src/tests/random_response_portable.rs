@@ -435,7 +435,7 @@ fn prepared_output_set() -> PreparedOutputSetResourceFacts {
     }
 }
 
-fn integration_policy() -> RandomResponseIntegrationPolicy {
+pub(crate) fn integration_policy() -> RandomResponseIntegrationPolicy {
     RandomResponseIntegrationPolicy {
         modal_damping_ratio: 0.04,
         minimum_cumulative_mass_ratio: 0.0,
@@ -444,7 +444,7 @@ fn integration_policy() -> RandomResponseIntegrationPolicy {
     }
 }
 
-fn random_excitation() -> RandomExcitationSpectrum {
+pub(crate) fn random_excitation() -> RandomExcitationSpectrum {
     let channel = RandomExcitationChannel {
         channel_id: RandomExcitationChannelId("base-x".into()),
         quantity: RandomExcitationQuantity::BaseAcceleration,

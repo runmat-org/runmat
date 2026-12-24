@@ -3,11 +3,18 @@ use crate::execution::{
 };
 
 use super::{add, count, invalid, invalid_error, multiply};
-use crate::planning::resource::{PreparedOutputResourceFacts, ResourcePlanningError};
+use crate::planning::resource::{
+    PreparedOutputResourceFacts, ResourcePlanningError, CANONICAL_F64_BYTES_UPPER_BOUND,
+};
+use crate::solve::dynamics::{
+    ModalResponseSpectrumModeContribution, ModalResponseSpectrumModeKind,
+};
+use runmat_canonical_codec::CanonicalLimits;
 
 const DIRECTION_FIXED_PAYLOAD_BYTES: u64 = 256 * 1024;
 const ASSEMBLY_FIXED_PAYLOAD_BYTES: u64 = 256 * 1024;
 const RECEIPT_PAYLOAD_BYTES: u64 = 16 * 1024;
+const MODE_RECORD_LIMITS: CanonicalLimits = CanonicalLimits::platform_content(65_536, 32);
 
 pub(super) fn missing_mass_static_system_workspace_bytes(
     full_dimension: u64,
@@ -56,38 +63,65 @@ pub(super) fn missing_mass_static_system_workspace_bytes(
     )
 }
 
-pub fn structural_modal_response_spectrum_direction_payload_bytes_upper_bound(
+/// Canonical payload ceiling of one direction result: the embedded request, the numerical
+/// copy of its spectrum, four response vectors (periodic, rigid, combined and truncation
+/// correction), and one contribution record and rigid coefficient per combined mode.
+pub(super) fn direction_payload_bytes_upper_bound(
     request: &StructuralModalResponseSpectrumDirectionRequest,
+    mode_count: u64,
 ) -> Result<u64, ResourcePlanningError> {
     request.validate().map_err(invalid_error)?;
     let request_bytes = count(
         request.canonical_bytes().map_err(invalid_error)?.len(),
         "request bytes",
     )?;
-    let points = count(
-        request.spectrum().abscissa.canonical_points().len(),
-        "spectrum points",
-    )?;
     let dofs = count(request.scope().physical_dof_count(), "physical DOFs")?;
-    add(
-        DIRECTION_FIXED_PAYLOAD_BYTES,
-        add(
-            multiply(request_bytes, 2, "embedded request copies")?,
-            multiply(
-                add(
-                    multiply(dofs, 4, "direction response vectors")?,
-                    multiply(points, 2, "spectrum axes")?,
-                    "direction values",
-                )?,
-                8,
-                "direction value bytes",
-            )?,
-            "direction variable payload",
+    [
+        multiply(request_bytes, 2, "request and numerical spectrum copies")?,
+        multiply(
+            multiply(dofs, 4, "direction response vectors")?,
+            CANONICAL_F64_BYTES_UPPER_BOUND,
+            "direction value bytes",
         )?,
-        "direction payload",
+        multiply(
+            mode_count,
+            add(
+                mode_contribution_bytes_upper_bound()?,
+                CANONICAL_F64_BYTES_UPPER_BOUND,
+                "direction mode record",
+            )?,
+            "direction mode records",
+        )?,
+    ]
+    .into_iter()
+    .try_fold(DIRECTION_FIXED_PAYLOAD_BYTES, |total, bytes| {
+        add(total, bytes, "direction payload")
+    })
+}
+
+/// Widest canonical encoding of one mode record, measured on the record type itself so an
+/// added field is charged without editing this bound.
+fn mode_contribution_bytes_upper_bound() -> Result<u64, ResourcePlanningError> {
+    let record = ModalResponseSpectrumModeContribution {
+        kind: ModalResponseSpectrumModeKind::ResidualVector,
+        mode_index: usize::MAX,
+        frequency_hz: 0.0,
+        interpolated_ordinate: 0.0,
+        directional_participation_factor: 0.0,
+        directional_effective_mass: 0.0,
+        cumulative_mass_ratio: 0.0,
+        generalized_peak: 0.0,
+    };
+    Ok(
+        runmat_canonical_codec::profile_serialized_shape(&record, MODE_RECORD_LIMITS)
+            .map_err(invalid_error)?
+            .encoded_bytes_upper_bound,
     )
 }
 
+/// Canonical payload ceiling of the assembled result. The result embeds the assembly request
+/// and repeats each entry's contribution, which the request's own encoding already contains,
+/// so two request encodings cover both; the final combined response is one more vector.
 pub fn structural_modal_response_spectrum_assembly_payload_bytes_upper_bound(
     request: &StructuralModalResponseSpectrumAssemblyRequest,
 ) -> Result<u64, ResourcePlanningError> {
@@ -100,23 +134,14 @@ pub fn structural_modal_response_spectrum_assembly_payload_bytes_upper_bound(
         request.scope().physical_dof_count(),
         "assembly physical DOFs",
     )?;
-    let directions = count(request.entries().len(), "assembly directions")?;
     add(
         ASSEMBLY_FIXED_PAYLOAD_BYTES,
         add(
-            request_bytes,
+            multiply(request_bytes, 2, "request and numerical contributions")?,
             multiply(
-                multiply(
-                    dofs,
-                    add(
-                        multiply(directions, 4, "direction vectors")?,
-                        1,
-                        "final vector",
-                    )?,
-                    "assembly response values",
-                )?,
-                8,
-                "assembly response bytes",
+                dofs,
+                CANONICAL_F64_BYTES_UPPER_BOUND,
+                "assembly combined response bytes",
             )?,
             "assembly variable payload",
         )?,

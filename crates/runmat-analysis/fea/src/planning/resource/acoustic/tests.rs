@@ -265,3 +265,28 @@ fn singleton_and_sweep_entry_publications_have_exact_admitted_transport_envelope
         assert!(plan.breakdown.workspace_bytes.0 >= demand.state_profiles_resident_bytes.0);
     }
 }
+
+#[test]
+fn result_ceiling_covers_real_encodings_as_the_mesh_grows() {
+    use crate::planning::resource::output_bound_tests::{assert_covers, OutputSize};
+    let workload = workload();
+    for quadratic in [false, true] {
+        let sizes = [2, 3, 4].map(|cells| {
+            let mesh = if quadratic {
+                quadratic_slab_mesh(cells)
+            } else {
+                slab_mesh(cells)
+            };
+            OutputSize::new(
+                acoustic_harmonic_result_payload_bytes_upper_bound(&workload, &mesh).unwrap(),
+                workload
+                    .execute(&mesh)
+                    .unwrap()
+                    .canonical_bytes()
+                    .unwrap()
+                    .len(),
+            )
+        });
+        assert_covers(&format!("acoustic harmonic, quadratic {quadratic}"), &sizes);
+    }
+}

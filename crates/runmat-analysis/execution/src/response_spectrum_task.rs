@@ -13,7 +13,6 @@ use runmat_analysis_fea::{
     },
     planning::resource::{
         structural_modal_response_spectrum_assembly_payload_bytes_upper_bound,
-        structural_modal_response_spectrum_direction_payload_bytes_upper_bound,
         structural_modal_response_spectrum_receipt_payload_bytes_upper_bound, FeaResourcePlan,
     },
 };
@@ -168,10 +167,10 @@ pub fn prepare_structural_modal_response_spectrum_fanout(
                     &request,
                     prepared_input_resource_facts(&numerical_inputs)?,
                     projected_output_resource_facts(
-                        structural_modal_response_spectrum_direction_payload_bytes_upper_bound(
-                            &request,
-                        )
-                        .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?,
+                        prepared
+                            .resources()
+                            .direction_payload_bytes_upper_bound(&request)
+                            .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?,
                     )?,
                     projected_output_set_resource_facts(),
                     preparation.local_execution,

@@ -214,3 +214,25 @@ fn authored_decimal_time_is_a_checked_grid_label_and_cold_identity() {
         .to_string()
         .contains("distinct authored acoustic times name one solver time point"));
 }
+
+#[test]
+fn result_ceiling_covers_real_encodings_as_the_mesh_grows() {
+    use crate::planning::resource::{
+        acoustic_response_result_payload_bytes_upper_bound,
+        output_bound_tests::{assert_covers, OutputSize},
+    };
+    let workload = modal_workload();
+    let sizes = [2, 3, 4].map(|cells| {
+        let mesh = quadratic_slab_mesh(cells);
+        OutputSize::new(
+            acoustic_response_result_payload_bytes_upper_bound(&workload, &mesh).unwrap(),
+            workload
+                .execute(&mesh)
+                .unwrap()
+                .canonical_bytes()
+                .unwrap()
+                .len(),
+        )
+    });
+    assert_covers("acoustic modal response", &sizes);
+}

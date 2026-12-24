@@ -146,3 +146,66 @@ fn run(mesh: &SolverMeshArtifact, damped: bool, intervals: usize) -> FeaTransien
 }
 
 mod field_inputs;
+
+#[test]
+fn block_ceiling_covers_real_segments_as_the_mesh_grows() {
+    use crate::planning::resource::{
+        output_bound_tests::{assert_covers, OutputSize},
+        structural_transient_block_payload_bytes_upper_bound, ByteCount,
+        PreparedInputResourceFacts,
+    };
+    // Zero input bytes leave only the generated physical values and record envelopes.
+    let inputs = PreparedInputResourceFacts {
+        encoded_payload_bytes: ByteCount(0),
+        transport_closure_bytes: ByteCount(0),
+        decoded_resident_bytes_admission_budget: ByteCount(0),
+    };
+    for intervals in [2, 4] {
+        let sizes = [2, 3, 5].map(|cells| {
+            let mesh = mesh(false, cells);
+            let model = model(&mesh, true);
+            let workload = crate::execution::StructuralTransientWorkload {
+                schema_version: 2,
+                initial_fields: Vec::new(),
+                step_id: model.sequence.steps[0].step_id.clone(),
+                model,
+                backend: ComputeBackend::Cpu,
+                solver: crate::execution::StructuralTransientSolverPlan::Direct,
+                time_step_policy: StructuralTimeStepPolicy::Fixed {
+                    interval_count: intervals,
+                },
+                residual_target: 1.0e-8,
+            };
+            let scope = super::prepare_transient_checkpoint_scope(&workload, &mesh, None).unwrap();
+            let dofs = scope.dof_count as u64;
+            let points = scope.schedule.points.len() as u64;
+            let request =
+                crate::execution::StructuralTransientBlockRequest::new(scope, None, points - 1)
+                    .unwrap();
+            let segment = super::run_transient_block(super::StructuralTransientRunBlockInput {
+                workload: &workload,
+                solver_mesh: &mesh,
+                request: &request,
+                predecessor: None,
+                modal_state: None,
+                observation_cursors: Vec::new(),
+            })
+            .unwrap();
+            let encoded = segment.manifest().canonical_bytes().unwrap().len()
+                + segment
+                    .initial_sample()
+                    .map_or(0, |sample| sample.canonical_bytes().unwrap().len())
+                + segment
+                    .samples()
+                    .iter()
+                    .map(|sample| sample.canonical_bytes().unwrap().len())
+                    .sum::<usize>();
+            OutputSize::new(
+                structural_transient_block_payload_bytes_upper_bound(&inputs, points, dofs)
+                    .unwrap(),
+                encoded,
+            )
+        });
+        assert_covers(&format!("transient block, {intervals} intervals"), &sizes);
+    }
+}

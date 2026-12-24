@@ -249,3 +249,28 @@ fn reservation_covers_the_measured_solve_within_its_band() {
         // to audit against what compilation holds.
     }
 }
+
+#[test]
+fn result_ceiling_covers_real_encodings_as_the_mesh_grows() {
+    use crate::planning::resource::output_bound_tests::{assert_covers, OutputSize};
+    let workload = workload();
+    for quadratic in [false, true] {
+        let sizes = [1, 2, 3].map(|cells| {
+            let mesh = if quadratic {
+                fixtures::quadratic_slab_mesh(cells)
+            } else {
+                fixtures::slab_mesh(cells)
+            };
+            OutputSize::new(
+                maxwell_harmonic_result_payload_bytes_upper_bound(&workload, &mesh).unwrap(),
+                workload
+                    .execute(&mesh)
+                    .unwrap()
+                    .canonical_bytes()
+                    .unwrap()
+                    .len(),
+            )
+        });
+        assert_covers(&format!("Maxwell harmonic, quadratic {quadratic}"), &sizes);
+    }
+}

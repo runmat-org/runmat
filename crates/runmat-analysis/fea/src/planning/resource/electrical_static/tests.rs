@@ -322,3 +322,29 @@ fn reservation_covers_the_measured_solve_within_its_band() {
         );
     }
 }
+
+#[test]
+fn result_ceiling_covers_real_encodings_as_the_mesh_grows() {
+    use crate::planning::resource::output_bound_tests::{assert_covers, OutputSize};
+    for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+        for equation in [
+            StaticElectricalEquation::Electrostatics,
+            StaticElectricalEquation::SteadyConduction,
+        ] {
+            let workload = workload(equation);
+            let sizes = [2, 3, 5].map(|cells| {
+                let mesh = mesh(order, cells);
+                OutputSize::new(
+                    electrical_static_result_payload_bytes_upper_bound(&workload, &mesh).unwrap(),
+                    workload
+                        .execute(&mesh)
+                        .unwrap()
+                        .canonical_bytes()
+                        .unwrap()
+                        .len(),
+                )
+            });
+            assert_covers(&format!("electrical {equation:?} {order:?}"), &sizes);
+        }
+    }
+}
