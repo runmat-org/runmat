@@ -282,3 +282,30 @@ fn the_sheet_metal_showcase_compiles_and_draws_its_flat_pattern() {
         "{tables:?}"
     );
 }
+
+#[test]
+fn a_flat_pattern_adds_no_volume_and_no_solid_to_its_part() {
+    runmat_geometry_wasm_host::cad::install_occt();
+    let flat = FLANGED_PLATE
+        .lines()
+        .find(|line| line.contains("sheet_metal.flat_pattern("))
+        .expect("the part has a flat pattern");
+    let folded = FLANGED_PLATE.replace(flat, "");
+    let volume = |text: &str| {
+        runmat_cad_wasm::mass::part_mass("/p/plate_sm.part", text, &Default::default(), None)
+            .expect("it weighs")
+            .volume
+    };
+    let (with_flat, without) = (volume(FLANGED_PLATE), volume(&folded));
+    assert!(
+        without > 0.0 && (with_flat - without).abs() < 1e-12,
+        "{with_flat} with the flat pattern, {without} without"
+    );
+    let step = runmat_cad_wasm::exchange::part_step("/p/plate_sm.part", FLANGED_PLATE)
+        .expect("it exports")
+        .expect("OCCT writes STEP");
+    let solids = String::from_utf8_lossy(&step)
+        .matches("MANIFOLD_SOLID_BREP(")
+        .count();
+    assert_eq!(solids, 1);
+}
