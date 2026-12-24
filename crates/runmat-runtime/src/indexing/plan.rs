@@ -889,7 +889,7 @@ fn empty_colon_lengths(
     lengths
 }
 
-fn build_assignment_plan_with_context(
+pub(crate) fn build_assignment_plan_with_context(
     context: Option<&crate::context::RuntimeContext>,
     selectors: &[SliceSelector],
     dims: usize,

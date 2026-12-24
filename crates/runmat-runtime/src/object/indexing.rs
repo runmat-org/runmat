@@ -10,11 +10,14 @@ pub(crate) use standard_substruct::parse_standard_substruct_with_context;
 mod path;
 pub use path::{ObjectSubscript, ObjectSubscriptOrigin, ObjectSubscriptPath};
 mod plan;
+pub(crate) use plan::{
+    plan_for_component_store, plan_for_components_with_context,
+    plan_for_virtual_components_with_context,
+};
 pub use plan::{
     plan_for_components, plan_for_components_in_context, plan_for_fixed_assignment,
     plan_for_fixed_assignment_in_context, plan_for_shape, plan_for_shape_in_context,
 };
-pub(crate) use plan::{plan_for_components_with_context, plan_for_virtual_components_with_context};
 mod admission;
 pub(crate) use admission::{allocation_error, array_in_context};
 pub use admission::{

@@ -122,7 +122,7 @@ pub(super) async fn read_default_step(
         }
         ObjectIndexKind::Paren => {
             let values = index_values(step)?;
-            let plan = plan_for(runtime, &base, values, false).await?;
+            let plan = plan_for_read(runtime, &base, values).await?;
             RootedValue::in_optional_context(
                 crate::indexing::value::read_with_plan_in_context(runtime, base, &plan)?,
                 runtime,
@@ -239,7 +239,15 @@ fn write_default_step<'a>(
                         "parentheses assignment requires one value",
                     ));
                 };
-                let plan = plan_for(runtime, &base, index_values(&step)?, true).await?;
+                let shape =
+                    crate::indexing::value::shape_borrowed(&base).ok_or_else(invalid_base)?;
+                let plan = crate::object::indexing::plan_for_component_store(
+                    runtime,
+                    shape,
+                    index_values(&step)?,
+                    rhs,
+                )
+                .await?;
                 RootedValue::in_optional_context(
                     crate::indexing::value::assign_with_plan_in_context(
                         runtime,
@@ -293,11 +301,10 @@ where
     })
 }
 
-fn plan_for<'a>(
+fn plan_for_read<'a>(
     runtime: Option<&'a crate::context::RuntimeContext>,
     base: &'a Value,
     values: &'a [crate::object::indexing::ObjectIndexComponent],
-    assignment: bool,
 ) -> impl std::future::Future<Output = Result<crate::indexing::plan::IndexPlan, RuntimeError>> + 'a
 {
     let Some(shape) = crate::indexing::value::shape_borrowed(base) else {
@@ -306,7 +313,7 @@ fn plan_for<'a>(
     // Transfer the existing borrowed/inline geometry into the original
     // planner. No shape clone or intermediate planning poll frame is needed.
     futures::future::Either::Right(crate::object::indexing::plan_for_components_with_context(
-        runtime, shape, values, assignment,
+        runtime, shape, values, false,
     ))
 }
 

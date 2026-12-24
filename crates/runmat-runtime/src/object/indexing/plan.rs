@@ -109,6 +109,36 @@ pub(crate) fn plan_for_components_with_context<'a, S: AsRef<[usize]> + 'a>(
         },
     )
 }
+/// Explicit subsasgn has a concrete RHS. Use the same open-axis rules as
+/// direct indexed stores, keeping deletion on the original dimensions.
+pub(crate) fn plan_for_component_store<'a, S: AsRef<[usize]> + 'a>(
+    context: Option<&'a RuntimeContext>,
+    shape: S,
+    components: &'a [ObjectIndexComponent],
+    rhs: &'a runmat_value::Value,
+) -> impl std::future::Future<Output = Result<crate::indexing::plan::IndexPlan, RuntimeError>> + 'a
+{
+    plan_for_mode_with_output(
+        context,
+        shape,
+        components,
+        PlanMode::Assignment,
+        move |context, selectors, dims, shape, _| {
+            let rhs_shape = crate::indexing::value::shape_borrowed(rhs);
+            crate::indexing::plan::build_assignment_plan_with_context(
+                context,
+                selectors,
+                dims,
+                shape,
+                rhs_shape
+                    .as_ref()
+                    .map(AsRef::as_ref)
+                    .filter(|s| !s.contains(&0)),
+            )
+        },
+    )
+}
+
 pub(crate) fn plan_for_virtual_components_with_context<'a, S: AsRef<[usize]> + 'a>(
     context: Option<&'a RuntimeContext>,
     shape: S,
@@ -212,6 +242,23 @@ mod tests {
         assert!(futures::executor::block_on(plan_for_fixed_assignment(&[1, 2], &step)).is_err());
         let grown = futures::executor::block_on(plan_for_shape(&[1, 2], &step, true)).unwrap();
         assert_eq!(grown.indices, vec![2]);
+
+        let components = [
+            ObjectIndexComponent::Value(Value::Num(2.)),
+            ObjectIndexComponent::Colon,
+        ];
+        let row = Value::Tensor(runmat_value::Tensor::new(vec![1., 2., 3.], vec![1, 3]).unwrap());
+        for (rhs, width) in [(Value::Num(1.), 1), (row, 3)] {
+            let plan = futures::executor::block_on(plan_for_component_store(
+                None,
+                [0, 0],
+                &components,
+                &rhs,
+            ))
+            .unwrap();
+            assert_eq!(plan.base_shape, vec![2, width]);
+            assert_eq!(plan.selection_lengths, vec![1, width]);
+        }
     }
 
     #[test]
