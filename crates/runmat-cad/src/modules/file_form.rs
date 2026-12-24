@@ -113,7 +113,7 @@ impl ModuleScope {
             })?;
             return Ok(join(&root, rest));
         }
-        Ok(if from.starts_with('/') {
+        Ok(if workspace_path::host_root_len(from) > 0 {
             normalize(from)
         } else {
             join(folder, from)

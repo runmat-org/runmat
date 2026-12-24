@@ -24,6 +24,7 @@ use crate::syntax::edit::{diff_source_in, EditFailure, SourceChange};
 use crate::syntax::{parse_assembly_in, parse_drawing_in, ASSEMBLY, DRAWING};
 use runmat_language::edit::{apply_edits, TextEdit};
 use runmat_language::lexical::{tokenize_fea, FeaTokenKind};
+use runmat_language::semantic::workspace_path::host_root_len;
 use runmat_language::{parse_fea, FeaDeclarationKind, FeaModuleItem};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -269,7 +270,7 @@ pub fn rename_region_in_study(
     let part = normalize(part);
     let folder = folder_of(path);
     let reads_part = |relative: &str| {
-        let resolved = if relative.starts_with('/') || folder.is_empty() {
+        let resolved = if host_root_len(relative) > 0 || folder.is_empty() {
             normalize(relative)
         } else {
             normalize(&format!("{folder}/{relative}"))

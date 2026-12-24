@@ -522,3 +522,37 @@ assembly top {
         Ok("/p/+hardware".to_string())
     );
 }
+
+/// On Windows a `from` may start at a drive. It names the same file from any folder.
+#[test]
+fn a_from_that_starts_at_a_drive_is_absolute() {
+    let on_drive = |p: &str| format!("C:{p}");
+    let all: Vec<(String, String)> = files()
+        .into_iter()
+        .map(|(p, t)| (on_drive(&p), t))
+        .collect();
+    let scope = ModuleScope::from_files(all.iter().map(|(p, t)| (p.as_str(), t.as_str())));
+    let top = "import { skeleton } from \"C:/p/skeleton.part\"\n\nassembly top {\n    instance skeleton : skeleton\n}\n";
+    for path in [
+        "C:/p/top.assembly",
+        "C:/p/cabin/top.assembly",
+        "D:/q/top.assembly",
+    ] {
+        assert_eq!(dependencies(path, top), ["C:/p/skeleton.part"], "{path}");
+        let parsed = parse_assembly_in(path, top, &scope);
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "{path}: {:?}",
+            parsed.diagnostics
+        );
+        let document = parsed.document.unwrap();
+        assert_eq!(
+            document.occurrences[0].source.definition.file.as_str(),
+            "C:/p/skeleton.part",
+            "{path}"
+        );
+    }
+    let folder =
+        "import { cabin } from \"C:/p/cabin\"\n\nassembly top {\n    instance cabin : cabin\n}\n";
+    assert_eq!(dependencies("D:/q/top.assembly", folder), ["C:/p/cabin/"]);
+}

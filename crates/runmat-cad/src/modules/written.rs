@@ -3,6 +3,7 @@
 //! ([`with_written_froms`]), so statements the edit leaves alone keep their text.
 
 use super::{folder_of, module_text, references, relative, ModuleScope};
+use runmat_language::semantic::workspace_path::host_root_len;
 use std::collections::BTreeMap;
 
 /// How the file `doc` names the design file `file` on a `from`: `None` in its own folder, its
@@ -81,7 +82,7 @@ pub fn import_path(doc: &str, file: &str) -> String {
             .flatten()
     });
     match written {
-        Some(from) if from.starts_with('.') || from.starts_with('/') => from,
+        Some(from) if from.starts_with('.') || host_root_len(&from) > 0 => from,
         _ => relative(folder_of(doc), file),
     }
 }

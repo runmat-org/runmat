@@ -6,6 +6,7 @@ use crate::runtime::{resolve_path, Diagnostic, Files};
 use runmat_cad::drawing::logo::{outline, Outline};
 use runmat_cad::drawing::title_layout::sheet_layouts;
 use runmat_cad::drawing::{DrawingDocument, FieldSource};
+use runmat_language::semantic::workspace_path::host_root_len;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -17,7 +18,7 @@ pub fn image_files(path: &str, text: &str) -> Vec<String> {
         .step_by(2)
         .filter(|s| s.to_ascii_lowercase().ends_with(".svg") && !s.contains('\n'))
         .map(|s| {
-            if s.starts_with('/') {
+            if host_root_len(s) > 0 {
                 s.to_owned()
             } else {
                 format!("{folder}/{s}")

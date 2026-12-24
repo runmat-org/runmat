@@ -40,10 +40,10 @@ pub use written::{file_text, import_path, with_written_froms, written_froms};
 pub use runmat_language::semantic::workspace_path::{
     ancestors, folder_of, is_file_path, kind_of_file, normalize, stem_name, DESIGN_KINDS,
 };
-use runmat_language::semantic::workspace_path::{package_path, stem};
+use runmat_language::semantic::workspace_path::{host_root_len, package_path, stem};
 
 fn join(folder: &str, rel: &str) -> String {
-    if folder.is_empty() {
+    if folder.is_empty() || host_root_len(rel) > 0 {
         normalize(rel)
     } else {
         normalize(&format!("{folder}/{rel}"))
@@ -529,7 +529,7 @@ fn file_form_errors(json: &Json, key: &str, at: &str, errors: &mut Vec<(String, 
                 {
                     if kind_of_file(file).is_some() {
                         let name = stem_name(file);
-                        let path = if file.starts_with('.') || file.starts_with('/') {
+                        let path = if file.starts_with('.') || host_root_len(file) > 0 {
                             file.to_string()
                         } else {
                             format!("./{file}")
@@ -806,7 +806,7 @@ pub fn from_listings(doc: &str, from: &str) -> Vec<String> {
             .collect();
     }
     if is_file_path(from) {
-        return vec![if from.starts_with('/') {
+        return vec![if host_root_len(from) > 0 {
             normalize(from)
         } else {
             join(folder, from)
