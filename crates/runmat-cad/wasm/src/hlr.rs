@@ -818,45 +818,9 @@ pub fn section_lines(display: &Value, axes: &Axes, point: P3) -> ViewLines {
     }
     for (body, segments) in by_body {
         let symbol = model.sections.get(body).copied().unwrap_or_default();
-        for ring in loops(&segments, &project) {
+        for ring in loops::closed(&segments, &project) {
             out.hatch.push(ring);
             out.hatch_symbols.push(symbol);
-        }
-    }
-    out
-}
-
-/// Cut segments chained into closed loops, projected.
-fn loops(cut: &[(P3, P3)], project: &dyn Fn(P3) -> [f64; 2]) -> Vec<Vec<f64>> {
-    let k = |p: P3| p.map(|x| (x * 1.0e3).round() as i64);
-    let mut next: BTreeMap<[i64; 3], Vec<usize>> = BTreeMap::new();
-    for (i, (a, b)) in cut.iter().enumerate() {
-        next.entry(k(*a)).or_default().push(i);
-        next.entry(k(*b)).or_default().push(i);
-    }
-    let mut used = vec![false; cut.len()];
-    let mut out = Vec::new();
-    for start in 0..cut.len() {
-        if used[start] {
-            continue;
-        }
-        used[start] = true;
-        let (first, mut at) = cut[start];
-        let mut ring = vec![project(first), project(at)];
-        loop {
-            let Some(&n) = next.get(&k(at)).and_then(|v| v.iter().find(|i| !used[**i])) else {
-                break;
-            };
-            used[n] = true;
-            let (a, b) = cut[n];
-            at = if k(a) == k(at) { b } else { a };
-            ring.push(project(at));
-            if k(at) == k(first) {
-                break;
-            }
-        }
-        if ring.len() >= 4 {
-            out.push(ring.into_iter().flatten().collect());
         }
     }
     out
@@ -940,6 +904,7 @@ mod merge;
 use merge::{merge_overlaps, push};
 
 pub mod exact;
+mod loops;
 pub mod thin;
 
 #[cfg(test)]
