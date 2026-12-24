@@ -2,49 +2,63 @@
 
 use runmat_types::plane::{Item, Shape, TextAnchor};
 use std::collections::HashMap;
-use std::sync::Arc;
 
 /// The index's cell, in millimeters.
 const CELL: f64 = 5.0;
 
-/// Items by the cells their boxes touch.
+/// Items' slots by the cells their boxes touch.
+#[derive(Default)]
 pub struct PickIndex {
-    items: Vec<Arc<Item>>,
     cells: HashMap<(i64, i64), Vec<u32>>,
 }
 
-fn cell(v: f64) -> i64 {
-    (v / CELL).floor() as i64
+/// The cells between two points.
+fn cells([x0, y0, x1, y1]: [f64; 4]) -> impl Iterator<Item = (i64, i64)> {
+    let cell = |v: f64| (v / CELL).floor() as i64;
+    let down = cell(y0)..=cell(y1);
+    (cell(x0)..=cell(x1)).flat_map(move |x| down.clone().map(move |y| (x, y)))
 }
 
 impl PickIndex {
-    pub fn new(items: Vec<Arc<Item>>) -> Self {
-        let mut cells: HashMap<_, Vec<u32>> = HashMap::new();
-        for (i, item) in items.iter().enumerate() {
-            let [x0, y0, x1, y1] = item_box(item);
-            for x in cell(x0)..=cell(x1) {
-                for y in cell(y0)..=cell(y1) {
-                    cells.entry((x, y)).or_default().push(i as u32);
-                }
-            }
+    pub fn add(&mut self, slot: u32, item: &Item) {
+        for cell in cells(item_box(item)) {
+            self.cells.entry(cell).or_default().push(slot);
         }
-        Self { items, cells }
     }
 
-    /// The items at a point, within `slop` of strokes: the smallest kind first, and of one kind the
-    /// last drawn first.
-    pub fn at(&self, x: f64, y: f64, slop: f64) -> Vec<u32> {
-        let mut found = Vec::new();
-        for cx in cell(x - slop)..=cell(x + slop) {
-            for cy in cell(y - slop)..=cell(y + slop) {
-                let here = self.cells.get(&(cx, cy)).into_iter().flatten();
-                found.extend(here.filter(|i| hits(&self.items[**i as usize], x, y, slop)));
+    pub fn remove(&mut self, slot: u32, item: &Item) {
+        for cell in cells(item_box(item)) {
+            let here = self.cells.get_mut(&cell).expect("the item was added");
+            here.retain(|other| *other != slot);
+            if here.is_empty() {
+                self.cells.remove(&cell);
             }
         }
+    }
+
+    /// The places of the items at a point, within `slop` of strokes: the smallest kind first, and of
+    /// one kind the last drawn first. `held` gives a slot's item and its place in the drawing.
+    pub fn at<'a>(
+        &self,
+        [x, y]: [f64; 2],
+        slop: f64,
+        held: impl Fn(u32) -> Option<(&'a Item, u32)>,
+    ) -> Vec<u32> {
+        let near = cells([x - slop, y - slop, x + slop, y + slop]);
+        let mut slots: Vec<u32> = near
+            .filter_map(|cell| self.cells.get(&cell))
+            .flatten()
+            .copied()
+            .collect();
+        slots.sort_unstable();
+        slots.dedup();
+        let mut found: Vec<_> = (slots.into_iter())
+            .filter_map(held)
+            .filter(|(item, _)| hits(item, x, y, slop))
+            .map(|(item, place)| (rank(&item.kind), std::cmp::Reverse(place)))
+            .collect();
         found.sort_unstable();
-        found.dedup();
-        found.sort_by_key(|i| (rank(&self.items[*i as usize].kind), std::cmp::Reverse(*i)));
-        found
+        found.into_iter().map(|(_, place)| place.0).collect()
     }
 }
 

@@ -51,13 +51,14 @@ pub struct CpuPainter {
 impl CpuPainter {
     /// Takes the drawing's shapes after an edit.
     pub fn take_drawing(&mut self, plane: &Plane) {
-        self.drawing = Outlines::new(&plane.drawing);
+        let batches = plane.drawing.batches().map(|(_, batch, _)| batch);
+        self.drawing.follow(&plane.drawing.buffers, batches);
         self.take_raised(plane);
     }
 
     /// Takes the shapes drawn over the rest after a change of what is shown.
     pub fn take_raised(&mut self, plane: &Plane) {
-        self.raised = Outlines::new(&plane.raised);
+        self.raised.follow(&plane.raised_buffers, plane.raised_batches());
         self.next = None;
     }
 
@@ -145,8 +146,8 @@ impl CpuPainter {
                 continue;
             }
             let shapes = match draw.source {
-                Source::Raised => (&plane.raised, &self.raised),
-                _ => (&plane.drawing, &self.drawing),
+                Source::Raised => (&plane.raised_buffers, &self.raised),
+                _ => (&plane.drawing.buffers, &self.drawing),
             };
             self.sheet.shapes(plane, shapes, &frame, draw);
             let out = (&mut picture.pixels[..], at, wide);

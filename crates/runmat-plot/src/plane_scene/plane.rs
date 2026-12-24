@@ -1,38 +1,42 @@
 //! A drawing with its state: takes edits, answers picks, and lists what a view of it draws.
 
-use super::batch::{batches, is_finding, Batch, Batches, Tiles, SCREEN};
-use super::frame::{Frame, List, Place, View};
-use super::pick::PickIndex;
+use super::batch::{alike, is_finding, Batch};
+use super::buffers::{Buffers, Shapes, Spans};
+use super::drawing::{Drawing, Name};
+use super::frame::{Frame, List, View};
+use super::shape;
 use super::state::{always_shown, LayerDisplay, State};
 use super::style::{self, hex, Color};
 use super::text::font::PlaneFont;
 use super::text::picture::{Picture, Wanted};
-use runmat_types::plane::{Item, SceneEdit, ScenePart, Shape};
+use super::tiles::reach;
+use runmat_types::plane::{Item, SceneEdit, Shape};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// A drawing, what the host shows about it, and the shapes made from both.
 pub struct Plane {
     pub font: PlaneFont,
-    items: Vec<Arc<Item>>,
     layers: Vec<String>,
-    tiles: Tiles,
-    pub drawing: Batches,
+    pub(super) drawing: Drawing,
     /// The drawing's batches from the bottom up.
-    order: Vec<usize>,
-    /// Highlighted, staged, hovered and selected items, drawn again over the rest.
-    pub raised: Batches,
-    raised_as: Vec<Raised>,
-    findings: Vec<Arc<Item>>,
-    index: Option<PickIndex>,
+    order: Vec<u32>,
+    raised: Vec<Raised>,
+    /// The shapes of the raised items.
+    pub(super) raised_buffers: Buffers,
+    /// The tiles the raised items are measured from.
+    raised_tiles: Vec<u32>,
     state: State,
+    /// How many states the buffers have had.
+    states: u64,
     /// The lines the host drew, by their text.
     pub pictures: HashMap<String, Picture>,
 }
 
-/// How a stretch of the raised batches is drawn.
+/// Highlighted, staged, hovered or selected items, drawn again over the rest.
 pub(super) struct Raised {
-    batches: usize,
+    items: Vec<Arc<Item>>,
+    batches: Vec<Batch>,
     pub accent: Option<Color>,
     pub strength: f32,
 }
@@ -42,39 +46,29 @@ impl Plane {
     pub fn new(font: PlaneFont) -> Self {
         Self {
             font,
-            items: Vec::new(),
             layers: Vec::new(),
-            tiles: Tiles::default(),
-            drawing: Batches::default(),
+            drawing: Drawing::default(),
             order: Vec::new(),
-            raised: Batches::default(),
-            raised_as: Vec::new(),
-            findings: Vec::new(),
-            index: None,
+            raised: Vec::new(),
+            raised_buffers: Buffers::default(),
+            raised_tiles: Vec::new(),
             state: State::default(),
+            states: 0,
             pictures: HashMap::new(),
         }
     }
 
     pub fn edit(&mut self, edit: SceneEdit) {
-        let mut items = Vec::new();
-        for part in edit.parts {
-            match part {
-                ScenePart::Keep(first, count) => {
-                    let end = (first + count).min(self.items.len());
-                    items.extend(self.items[first.min(end)..end].iter().cloned());
-                }
-                ScenePart::New(new) => items.extend(new.into_iter().map(Arc::new)),
-            }
-        }
-        self.items = items;
         self.layers = edit.layers;
-        self.tiles = Tiles::new(edit.bounds);
-        self.index = None;
-        let (findings, rest): (Vec<_>, Vec<_>) =
-            self.items.iter().cloned().partition(|i| is_finding(i));
-        self.findings = findings;
-        self.drawing = batches(rest.into_iter(), &self.tiles, &mut self.font, false);
+        self.states += 1;
+        let (parts, bounds) = (edit.parts, &edit.bounds);
+        if self
+            .drawing
+            .edit(parts, bounds, &mut self.font, self.states)
+        {
+            self.raised.clear();
+            self.raised_tiles.clear();
+        }
         self.arrange();
         self.raise();
     }
@@ -94,65 +88,96 @@ impl Plane {
 
     /// The items at a point, best pick first, as places in the drawing's list.
     pub fn at(&mut self, x: f64, y: f64, slop: f64) -> Vec<u32> {
-        let items = &self.items;
-        let index = self
-            .index
-            .get_or_insert_with(|| PickIndex::new(items.clone()));
-        index.at(x, y, slop)
+        self.drawing.at(x, y, slop)
     }
 
-    /// Gathers the items drawn again on top, in the order they go over each other.
+    /// Gathers the items drawn again on top, in the order they go over each other. Their shapes are
+    /// made again only when they are other items.
     fn raise(&mut self) {
         let state = &self.state;
-        let mut stack: Vec<(Vec<Arc<Item>>, Option<Color>, f32)> = Vec::new();
-        let of = |test: &dyn Fn(&Item) -> bool| -> Vec<Arc<Item>> {
-            self.items.iter().filter(|i| test(i)).cloned().collect()
+        let of = |by: Name, names: &[String]| -> Vec<Arc<Item>> {
+            let named = self.drawing.named(by, names.iter().map(String::as_str));
+            named.into_iter().cloned().collect()
         };
+        let mut stack: Vec<(Vec<Arc<Item>>, Option<Color>, f32)> = Vec::new();
         if !state.focus.is_empty() {
-            let focus: HashSet<&str> = state.focus.iter().map(String::as_str).collect();
-            stack.push((of(&|i| focus.contains(i.id.as_str())), None, 1.0));
+            stack.push((of(Name::Id, &state.focus), None, 1.0));
         } else if !state.nets.is_empty() {
-            let nets: HashSet<&str> = state.nets.iter().map(String::as_str).collect();
-            let mut on = of(&|i| i.net.as_deref().is_some_and(|n| nets.contains(n)));
+            let mut on = of(Name::Net, &state.nets);
             // The net's pours first, so its own pads and tracks stay on top of them.
             on.sort_by_key(|i| i.style != "fill");
             stack.push((on, None, 1.0));
         }
-        if !state.staged.is_empty() {
-            let staged: HashSet<&str> = state.staged.iter().map(String::as_str).collect();
-            let accent = Some(hex(style::STAGED));
-            stack.push((of(&|i| staged.contains(i.id.as_str())), accent, 1.0));
-        }
+        let accent = Some(hex(style::STAGED));
+        stack.push((of(Name::Id, &state.staged), accent, 1.0));
         let ghost = state.ghost.iter().cloned().map(Arc::new).collect();
         stack.push((ghost, Some(hex(style::PREVIEW)), 0.6));
-        if let Some(id) = state.hovered.as_deref().filter(|id| !id.is_empty()) {
-            stack.push((of(&|i| i.id == id), Some(hex(style::HOVER)), 1.0));
-        }
-        if !state.selected.is_empty() {
-            let mut picked: HashSet<&str> = state.selected.iter().map(String::as_str).collect();
-            // A finding with a gap keeps the gap's own color, which the accent would cover.
-            for item in self.items.iter().filter(|i| i.kind == "drc-gap") {
-                picked.remove(item.id.as_str());
-            }
-            let accent = Some(hex(style::SELECTED));
-            stack.push((of(&|i| picked.contains(i.id.as_str())), accent, 1.0));
-        }
-        let mut all = Batches::default();
-        self.raised_as.clear();
-        for (mut items, accent, strength) in stack {
+        let hovered = state.hovered.iter().filter(|id| !id.is_empty());
+        let hovered: Vec<String> = hovered.cloned().collect();
+        stack.push((of(Name::Id, &hovered), Some(hex(style::HOVER)), 1.0));
+        let mut picked = of(Name::Id, &state.selected);
+        // A finding with a gap keeps the gap's own color, which the accent would cover.
+        let gaps = picked.iter().filter(|i| i.kind == "drc-gap");
+        let gaps: HashSet<String> = gaps.map(|i| i.id.clone()).collect();
+        picked.retain(|i| !gaps.contains(&i.id));
+        stack.push((picked, Some(hex(style::SELECTED)), 1.0));
+        for (items, _, _) in &mut stack {
             items.retain(|i| i.kind != "sheet" && !is_finding(i) && self.shown(i));
-            if items.is_empty() {
-                continue;
-            }
-            let made = batches(items.into_iter(), &self.tiles, &mut self.font, true);
-            self.raised_as.push(Raised {
-                batches: made.list.len(),
+        }
+        stack.retain(|(items, _, _)| !items.is_empty());
+        let held = self.raised.iter().zip(&stack);
+        let same = |(held, (items, accent, strength)): (&Raised, &(Vec<Arc<Item>>, _, _))| {
+            let own = held.items.iter().zip(items);
+            held.items.len() == items.len()
+                && own.into_iter().all(|(a, b)| Arc::ptr_eq(a, b))
+                && (held.accent, held.strength) == (*accent, *strength)
+        };
+        if self.raised.len() == stack.len() && held.into_iter().all(same) {
+            return;
+        }
+
+        self.raised.clear();
+        for number in self.raised_tiles.drain(..) {
+            self.drawing.tiles.release(number);
+        }
+        self.states += 1;
+        self.raised_buffers = Buffers::default();
+        self.raised_buffers.state = self.states;
+        for (items, accent, strength) in stack {
+            let batches = self.stacked(&items);
+            self.raised.push(Raised {
+                items,
+                batches,
                 accent,
                 strength,
             });
-            all.join(made);
         }
-        self.raised = all;
+    }
+
+    /// Consecutive items that draw alike put together, so they draw one over the other. Every shape
+    /// gets a line to carry the accent.
+    fn stacked(&mut self, items: &[Arc<Item>]) -> Vec<Batch> {
+        let mut batches = Vec::new();
+        let mut made = Shapes::default();
+        for same in items.chunk_by(|a, b| alike(a, b)) {
+            made.clear();
+            for item in same {
+                let tile = self.drawing.tiles.of(reach(item));
+                let number = self.drawing.tiles.hold(tile);
+                self.raised_tiles.push(number);
+                shape::add(item, (&tile, number), &mut self.font, true, &mut made);
+            }
+            let mut batch = Batch::new(same[0].clone());
+            let spans = self.raised_buffers.put(&Spans::default(), &made);
+            batch.add(None, &spans);
+            batch.hosted.append(&mut made.hosted);
+            batches.push(batch);
+        }
+        batches
+    }
+
+    pub(super) fn raised_batches(&self) -> impl Iterator<Item = &Batch> {
+        self.raised.iter().flat_map(|raised| &raised.batches)
     }
 
     /// Whether any of the item's layers shows.
@@ -207,24 +232,6 @@ impl Plane {
 
     pub fn frame(&self, view: &View) -> Frame {
         let zero = view.zero();
-        let scale = view.scale();
-        let place = |tile: u32| {
-            let at = self.tiles.origin(tile);
-            Place {
-                at: [
-                    (zero[0] + at[0] * scale) as f32,
-                    (zero[1] - at[1] * scale) as f32,
-                ],
-                scale: scale as f32,
-                up: 1.0,
-            }
-        };
-        let mut places: Vec<Place> = (0..SCREEN).map(place).collect();
-        places.push(Place {
-            at: [0.0; 2],
-            scale: 1.0,
-            up: -1.0,
-        });
         let mut list = self.list(view);
         if let Some(spacing) = self.state.grid.filter(|s| *s > 0.0) {
             list.grid(spacing);
@@ -235,7 +242,7 @@ impl Plane {
             background: hex(style::BOARD_BACKGROUND),
             draws: list.draws,
             screen: list.screen,
-            places,
+            places: self.drawing.tiles.places(zero, view.scale()),
             hatch: zero.map(|v| v.round() as f32),
         }
     }
@@ -247,25 +254,27 @@ impl Plane {
             let nth = self.layers.iter().position(|l| l == layer);
             (Some(layer) == active, nth.unwrap_or(self.layers.len()))
         };
-        let list = &self.drawing.list;
-        let mut order: Vec<usize> = (0..list.len()).collect();
-        order.retain(|i| list[*i].like.kind != "drc-gap");
-        order.sort_by_cached_key(|i| {
-            let like = &list[*i].like;
-            let text = matches!(like.shape, Shape::Text(_));
-            (text, like.style != "fill", place(&like.layer))
-        });
-        self.order = order;
+        let batches = self.drawing.batches();
+        let shown = batches.filter(|(_, batch, _)| batch.like.kind != "drc-gap");
+        let mut order: Vec<_> = shown
+            .map(|(id, batch, first)| {
+                let like = &batch.like;
+                let text = matches!(like.shape, Shape::Text(_));
+                (text, like.style != "fill", place(&like.layer), first, id)
+            })
+            .collect();
+        order.sort_unstable();
+        self.order = order.into_iter().map(|(.., id)| id).collect();
     }
 
     fn list<'a>(&'a self, view: &'a View) -> List<'a> {
         let colors = &self.state.layer_view.colors;
-        List::new(view, &self.tiles, colors, &self.pictures)
+        List::new(view, colors, &self.pictures)
     }
 
     /// The drawing, then what is raised over it, as far as `takes` says.
     fn batches(&self, list: &mut List, takes: impl Fn(&Batch) -> bool) {
-        let drawing = self.order.iter().map(|i| &self.drawing.list[*i]);
+        let drawing = self.order.iter().filter_map(|id| self.drawing.batch(*id));
         for batch in drawing.filter(|b| takes(b)) {
             let Some(strength) = self.strength(&batch.like) else {
                 continue;
@@ -275,9 +284,8 @@ impl Plane {
             let strength = strength * self.behind(&batch.like) * if plane { 0.4 } else { 1.0 };
             list.batch(batch, strength);
         }
-        let mut rest = self.raised.list.iter();
-        for how in &self.raised_as {
-            for batch in rest.by_ref().take(how.batches).filter(|b| takes(b)) {
+        for how in &self.raised {
+            for batch in how.batches.iter().filter(|b| takes(b)) {
                 list.raised(batch, how, self.strength(&batch.like));
             }
         }
@@ -287,12 +295,16 @@ impl Plane {
     fn marks(&self, list: &mut List) {
         let state = &self.state;
         let focused = |id: &String| state.focus.contains(id);
-        for item in &self.findings {
+        // What is focused has been raised, so a gap among it is there to be found.
+        let gap = |id: &String| {
+            let mut raised = self.raised.iter().flat_map(|r| &r.items);
+            raised.any(|i| i.kind == "drc-gap" && i.id == *id)
+        };
+        for item in self.drawing.findings() {
             let (Some(_), Shape::Circle { x, y, r }) = (self.strength(item), &item.shape) else {
                 continue;
             };
-            let gap = |i: &Arc<Item>| i.kind == "drc-gap" && i.id == item.id;
-            if focused(&item.id) && self.items.iter().any(gap) {
+            if focused(&item.id) && gap(&item.id) {
                 continue;
             }
             let picked =

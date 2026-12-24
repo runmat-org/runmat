@@ -4,7 +4,8 @@
 //! share of it that is covered.
 
 use super::outline::Outlines;
-use crate::plane_scene::batch::{Batches, Capsule, Letter, Run};
+use crate::plane_scene::batch::{Capsule, Letter, Run};
+use crate::plane_scene::buffers::Buffers;
 use crate::plane_scene::frame::{Draw, Frame, Place, Shapes, Source};
 use crate::plane_scene::plane::Plane;
 use crate::plane_scene::text::coverage::{FLATNESS, MAX_CHORDS};
@@ -134,7 +135,7 @@ impl Sheet {
     pub fn shapes(
         &mut self,
         plane: &Plane,
-        (shapes, outlines): (&Batches, &Outlines),
+        (shapes, outlines): (&Buffers, &Outlines),
         frame: &Frame,
         draw: &Draw,
     ) {
@@ -151,7 +152,7 @@ impl Sheet {
                 Shapes::Line | Shapes::Rim => {
                     let from = match draw.source {
                         Source::Screen => &frame.screen,
-                        _ => &shapes.capsules,
+                        _ => &shapes.capsules.all,
                     };
                     for capsule in &from[range.start as usize..range.end as usize] {
                         self.capsule(capsule, &frame.places[capsule.tile as usize], draw);
@@ -159,7 +160,7 @@ impl Sheet {
                 }
                 Shapes::Picture => {}
                 Shapes::Letters => {
-                    for letter in &shapes.letters[range.start as usize..range.end as usize] {
+                    for letter in &shapes.letters.all[range.start as usize..range.end as usize] {
                         let place = &frame.places[letter.tile as usize];
                         let first = letter.curves[0] as usize;
                         let count = letter.curves[1] as usize;

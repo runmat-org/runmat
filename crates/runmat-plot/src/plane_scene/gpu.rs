@@ -1,6 +1,7 @@
 //! Draws a frame on the graphics card, in one pass.
 
-use super::batch::{Batches, Capsule, Corner, Letter};
+use super::batch::{Capsule, Corner, Letter};
+use super::buffers::{Buffer, Buffers};
 use super::frame::{Draw, Frame, Shapes, Source};
 use super::plane::Plane;
 use super::text::picture::Picture;
@@ -57,6 +58,8 @@ struct Shelf {
     capsules: Grown,
     corners: Grown,
     letters: Grown,
+    /// The state of the plane's buffers these hold.
+    state: Option<u64>,
 }
 
 /// A buffer replaced by a larger one when what it holds outgrows it.
@@ -91,6 +94,27 @@ impl Grown {
             queue.write_buffer(&self.buffer, 0, bytes);
         }
     }
+
+    /// Brings the copy up to `from`: only the stretches last written when it has the rest.
+    fn follow<T: Pod>(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        from: &Buffer<T>,
+        has_rest: bool,
+    ) {
+        let bytes: &[u8] = bytemuck::cast_slice(&from.all);
+        if !has_rest || bytes.len() as u64 > self.buffer.size() {
+            self.write(device, queue, bytes);
+            return;
+        }
+        let size = std::mem::size_of::<T>();
+        // Spans written one after another go up in one piece.
+        for next in from.written.chunk_by(|a, b| a.end == b.start) {
+            let range = next[0].start..next[next.len() - 1].end;
+            let [start, end] = [range.start, range.end].map(|v| v as usize * size);
+            queue.write_buffer(&self.buffer, start as u64, &bytes[start..end]);
+        }
+    }
 }
 
 impl Shelf {
@@ -100,16 +124,20 @@ impl Shelf {
             capsules: new(),
             corners: new(),
             letters: new(),
+            state: None,
         }
     }
 
-    fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, shapes: &Batches) {
-        let bytes = bytemuck::cast_slice(&shapes.capsules);
-        self.capsules.write(device, queue, bytes);
-        let bytes = bytemuck::cast_slice(&shapes.corners);
-        self.corners.write(device, queue, bytes);
-        let bytes = bytemuck::cast_slice(&shapes.letters);
-        self.letters.write(device, queue, bytes);
+    fn follow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, shapes: &Buffers) {
+        if self.state == Some(shapes.state) {
+            return;
+        }
+        let has_rest = shapes.from.is_some() && shapes.from == self.state;
+        let to = (device, queue);
+        self.capsules.follow(to, &shapes.capsules, has_rest);
+        self.corners.follow(to, &shapes.corners, has_rest);
+        self.letters.follow(to, &shapes.letters, has_rest);
+        self.state = Some(shapes.state);
     }
 }
 
@@ -304,16 +332,18 @@ impl PlanePainter {
 
     /// Takes the drawing's shapes after an edit.
     pub fn take_drawing(&mut self, plane: &Plane) {
-        self.drawing
-            .write(&self.device, &self.queue, &plane.drawing);
+        let shapes = &plane.drawing.buffers;
+        self.drawing.follow(&self.device, &self.queue, shapes);
         self.take_raised(plane);
     }
 
     /// Takes the highlighted, hovered and selected shapes after a change to them.
     pub fn take_raised(&mut self, plane: &Plane) {
-        self.raised.write(&self.device, &self.queue, &plane.raised);
+        let shapes = &plane.raised_buffers;
+        self.raised.follow(&self.device, &self.queue, shapes);
         let curves = plane.font.curves();
         if curves.len() != self.curve_count {
+            // They only grow, but a new letter is rare and all of them are small.
             self.curve_count = curves.len();
             let bytes = bytemuck::cast_slice(curves);
             self.curves.write(&self.device, &self.queue, bytes);

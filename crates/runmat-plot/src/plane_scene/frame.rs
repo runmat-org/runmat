@@ -1,10 +1,11 @@
 //! What one frame draws, in order. [`List`] turns batches, findings and marks into draws for a view.
 
-use super::batch::{Batch, Capsule, Run, Tiles, SCREEN};
+use super::batch::{Batch, Capsule, Run};
 use super::plane::Raised;
 use super::style::{self, fade, hex, Color};
 use super::text::layout::{legible, Line};
 use super::text::picture::{self, Picture, Wanted};
+use super::tiles::SCREEN;
 use runmat_types::plane::{Item, Shape};
 use std::collections::HashMap;
 
@@ -145,7 +146,6 @@ pub struct Frame {
 pub(super) struct List<'a> {
     pub view: &'a View,
     window: [f64; 4],
-    tiles: &'a Tiles,
     zero: [f64; 2],
     colors: &'a HashMap<String, String>,
     pictures: &'a HashMap<String, Picture>,
@@ -157,14 +157,12 @@ pub(super) struct List<'a> {
 impl<'a> List<'a> {
     pub fn new(
         view: &'a View,
-        tiles: &'a Tiles,
         colors: &'a HashMap<String, String>,
         pictures: &'a HashMap<String, Picture>,
     ) -> Self {
         Self {
             view,
             window: view.window(),
-            tiles,
             zero: view.zero(),
             colors,
             pictures,
@@ -187,7 +185,7 @@ impl<'a> List<'a> {
         let window = [x0 - line.0, y0 - line.0, x1 + line.0, y1 + line.0];
         let mut seen: Vec<Run> = Vec::new();
         for run in runs {
-            if source == Source::Drawing && !self.tiles.seen(run.tile, window) {
+            if run.tile.is_some_and(|tile| !tile.seen(window)) {
                 continue;
             }
             match seen.last_mut() {
@@ -386,7 +384,7 @@ impl<'a> List<'a> {
             source: Source::Screen,
             shapes,
             runs: vec![Run {
-                tile: SCREEN,
+                tile: None,
                 range: first..self.screen.len() as u32,
             }],
             color,
