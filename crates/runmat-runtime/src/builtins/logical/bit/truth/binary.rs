@@ -87,10 +87,22 @@ async fn value(
         return RootedValue::new(value).map_err(|error| error.into_runtime_error());
     }
     let output_source = provider::select_binary_source([&lhs, &rhs], contract.name)?;
+    let sparse_shape = |v: &Value| match v {
+        Value::SparseTensor(m) => Some([m.rows, m.cols]),
+        _ => None,
+    };
+    let left = sparse_shape(&lhs);
+    let right = sparse_shape(&rhs);
     let shape = broadcast_shapes(
         contract.name,
-        operand::admitted_shape(contract.name, &lhs, contract.invalid)?,
-        operand::admitted_shape(contract.name, &rhs, contract.invalid)?,
+        match &left {
+            Some(s) => s,
+            None => operand::admitted_shape(contract.name, &lhs, contract.invalid)?,
+        },
+        match &right {
+            Some(s) => s,
+            None => operand::admitted_shape(contract.name, &rhs, contract.invalid)?,
+        },
     )
     .map_err(|error| operand::error_with_detail(contract.name, contract.mismatch, error))?;
     if matches!(lhs, Value::Tensor(_)) || matches!(rhs, Value::Tensor(_)) {
@@ -127,6 +139,22 @@ async fn admitted_value(
             return Ok(value);
         }
     }
+    let (lhs, rhs) = match (lhs, rhs) {
+        // All three operations commute. Keep the sparse side compressed.
+        (Value::SparseTensor(matrix), other) | (other, Value::SparseTensor(matrix)) => {
+            crate::context::host_allocation::require_unbounded_workspace(
+                context,
+                contract.name,
+                "mixed sparse logical operations require host workspace",
+            )?;
+            let dense = operand::from_value(contract.name, other, contract.invalid).await?;
+            let result = evaluate::mixed(&matrix, &dense, &shape, operation).map_err(|error| {
+                operand::error_with_detail(contract.name, contract.invalid, error)
+            })?;
+            return provider::restore_explicit(result, output_source.as_ref(), contract.name);
+        }
+        pair => pair,
+    };
     let left = operand::from_value(contract.name, lhs, contract.invalid).await?;
     let right = operand::from_value(contract.name, rhs, contract.invalid).await?;
     let data = evaluate::binary(&left, &right, &shape, operation);

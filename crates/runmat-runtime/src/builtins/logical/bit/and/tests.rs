@@ -45,6 +45,19 @@ fn and_of_booleans() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn and_numeric_arrays() {
+    let mask = Value::SparseTensor(
+        runmat_value::SparseTensor::new_logical(3, 1, vec![0, 2], vec![0, 2]).unwrap(),
+    );
+    let row = Value::Tensor(Tensor::new(vec![0., 1.], vec![1, 2]).unwrap());
+    for (lhs, rhs) in [(mask.clone(), row.clone()), (row, mask)] {
+        let Value::SparseTensor(result) = run_and(lhs, rhs).unwrap() else {
+            panic!("expected sparse intersection")
+        };
+        assert!(result.is_logical());
+        assert_eq!(result.shape(), vec![3, 2]);
+        assert_eq!(result.col_ptrs.to_vec(), vec![0, 0, 2]);
+        assert_eq!(result.row_indices.to_vec(), vec![0, 2]);
+    }
     let a = Tensor::new(vec![1.0, 0.0, 2.0, 0.0], vec![2, 2]).unwrap();
     let b = Tensor::new(vec![3.0, 4.0, 0.0, 0.0], vec![2, 2]).unwrap();
     let result = run_and(Value::Tensor(a), Value::Tensor(b)).unwrap();

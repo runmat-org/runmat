@@ -555,7 +555,7 @@ pub(super) fn dimensional_mask_extent(
     extent: usize,
     len: usize,
 ) -> usize {
-    if assignment && shape == [0, 0] && extent == 0 {
+    if assignment && shape.contains(&0) && extent == 0 {
         len
     } else {
         extent
@@ -1136,6 +1136,11 @@ mod tests {
 
     #[test]
     fn dimensional_logical_indices_bound_selected_positions() {
+        for shape in [&[0, 0][..], &[0, 1], &[0, 3]] {
+            assert_eq!(super::dimensional_mask_extent(true, shape, 0, 4), 4);
+            assert_eq!(super::dimensional_mask_extent(false, shape, 0, 4), 0);
+        }
+        assert_eq!(super::dimensional_mask_extent(true, &[0, 1], 1, 4), 1);
         for (len, selected) in [(2, 1), (5, 1), (5, 3)] {
             let mut bits = vec![0; len];
             bits[selected] = 1;

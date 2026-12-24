@@ -76,9 +76,8 @@ pub(super) fn invalid(input: &ValueFact) -> bool {
     if may_be_tabular(input) || tabular_class(input).is_some() {
         return false;
     }
-    input.storage == StorageFact::Sparse
-        || !matches!(
-            input.kind,
-            ValueKindFact::Numeric(_) | ValueKindFact::Logical | ValueKindFact::Character
-        )
+    !matches!(
+        input.kind,
+        ValueKindFact::Numeric(_) | ValueKindFact::Logical | ValueKindFact::Character
+    )
 }

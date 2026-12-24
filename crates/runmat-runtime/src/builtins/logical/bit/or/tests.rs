@@ -60,6 +60,15 @@ fn or_numeric_arrays() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn or_scalar_broadcasts() {
+    let mask = Value::SparseTensor(
+        runmat_value::SparseTensor::new_logical(2, 1, vec![0, 1], vec![1]).unwrap(),
+    );
+    let Value::LogicalArray(result) = run_or(Value::Bool(true), mask.clone()).unwrap() else {
+        panic!("expected full result")
+    };
+    assert_eq!(result.data.to_vec(), vec![1, 1]);
+    assert_eq!(run_or(mask.clone(), Value::Bool(false)).unwrap(), mask);
+
     let tensor = Tensor::new(vec![1.0, 0.0, 3.0, 0.0], vec![4, 1]).unwrap();
     let result = run_or(Value::Tensor(tensor), Value::Int(IntValue::I32(0))).unwrap();
     match result {

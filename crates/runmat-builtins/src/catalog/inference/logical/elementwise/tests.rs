@@ -49,6 +49,16 @@ fn binary_operators_broadcast_to_logical() {
         ("xor", LogicalBinaryOperator::Xor),
     ] {
         let entry = builtin_catalog_entry_by_name(name).expect("logical operator entry");
+        let mut sparse = numeric(vec![Some(3), Some(1)]);
+        sparse.storage = StorageFact::Sparse;
+        let result = infer(
+            LogicalElementwiseRule::Binary(operator),
+            &request(vec![sparse.clone(), sparse]),
+            entry,
+        );
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.outputs[0].storage, StorageFact::Sparse);
+        assert_eq!(result.outputs[0].kind, ValueKindFact::Logical);
         let inferred = infer(
             LogicalElementwiseRule::Binary(operator),
             &request(vec![
