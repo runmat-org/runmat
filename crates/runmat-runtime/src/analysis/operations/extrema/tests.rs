@@ -173,6 +173,21 @@ fn saved_run_extrema_match_the_session_after_reopening() {
     )
     .unwrap()
     .data;
+    // The same question for one face, which keeps six of the ten nodes.
+    let mut on_face = request(&fixture, "probe.temperature");
+    on_face.region = Some(
+        fixture.mesh.topology.boundary_faces[0].provenance[0]
+            .analysis_selection_id()
+            .unwrap(),
+    );
+    let face = analysis_results_extrema_op(
+        &fixture.run,
+        on_face.clone(),
+        OperationContext::new(None, None),
+    )
+    .unwrap()
+    .data;
+    assert_eq!(face.count, 6);
     let root = fixture.save();
     let saved = analysis_results_extrema_by_run_id_op(
         request(&fixture, "probe.displacement"),
@@ -190,6 +205,11 @@ fn saved_run_extrema_match_the_session_after_reopening() {
     .unwrap()
     .data;
     assert_eq!(reopened, session);
+    let reopened_face =
+        analysis_results_extrema_by_run_id_op(on_face, OperationContext::new(None, None))
+            .unwrap()
+            .data;
+    assert_eq!(reopened_face, face);
 }
 
 /// One element's stored stress, strain and a node vector as `statistic` (`None`: a state).
