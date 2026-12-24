@@ -23,6 +23,15 @@ pub enum IterativeSolveStall {
 }
 
 impl IterativeSolveStall {
+    /// Every stall a direct factorization can follow.
+    pub(crate) const WITH_DIRECT_FALLBACK: [Self; 5] = [
+        Self::PreconditionerBreakdown,
+        Self::Diverged,
+        Self::Stagnated,
+        Self::ToleranceOutOfReach,
+        Self::IterationLimit,
+    ];
+
     pub const fn code(self) -> &'static str {
         match self {
             Self::FreeDofs => "FEA_SOLVER_FREE_DOFS",
@@ -52,4 +61,15 @@ pub struct DirectSolveFallback {
     pub abandoned_preconditioner: SolverPreconditioner,
     /// Why conjugate gradients stopped.
     pub stall: IterativeSolveStall,
+}
+
+impl DirectSolveFallback {
+    /// Adds the fallbacks `solves` recorded to `recorded`, once each, in order.
+    pub(crate) fn record(recorded: &mut Vec<Self>, solves: impl IntoIterator<Item = Self>) {
+        for fallback in solves {
+            if !recorded.contains(&fallback) {
+                recorded.push(fallback);
+            }
+        }
+    }
 }

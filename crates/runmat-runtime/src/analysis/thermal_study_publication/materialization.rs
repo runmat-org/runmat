@@ -83,7 +83,7 @@ pub(in crate::analysis) fn admit(
         solver_method: run.solver_method,
         preconditioner: run.preconditioner,
         quality_policy: contracts::format_quality_policy(options.quality_policy),
-        fallback_events: Vec::new(),
+        fallback_events: contracts::FallbackEvent::stalled_solves(&run).collect(),
         effective_memory_ceiling_bytes: None,
         static_solve_path: None,
     };

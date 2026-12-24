@@ -576,6 +576,21 @@ impl FallbackEvent {
         }
     }
 
+    /// The fallbacks of a run solved on `requested`: the host standing in for an accelerator,
+    /// then its direct fallbacks.
+    pub(crate) fn solver_fallbacks(
+        requested: ComputeBackend,
+        run: &runmat_analysis_fea::FeaRunResult,
+    ) -> Vec<Self> {
+        let on_host = requested == ComputeBackend::Gpu
+            && run.execution_backend != ExecutionBackend::Accelerator;
+        on_host
+            .then(Self::solver_backend)
+            .into_iter()
+            .chain(Self::stalled_solves(run))
+            .collect()
+    }
+
     /// One event per distinct direct fallback the run's linear solves recorded.
     pub(crate) fn stalled_solves(
         run: &runmat_analysis_fea::FeaRunResult,

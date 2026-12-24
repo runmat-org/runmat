@@ -3,7 +3,8 @@ use super::*;
 use crate::{
     admission::AnalysisRunIdentity,
     contracts::{
-        ComputeBackend, ExecutionBackend, SolverMethod, SolverPreconditioner, ThermalEnergyBalance,
+        ComputeBackend, ExecutionBackend, IterativeSolveStall, SolverMethod, SolverPreconditioner,
+        ThermalEnergyBalance,
     },
     solve::{backend::kind::LinearAlgebraBackendKind, preconditioner::SpdPreconditionerKind},
 };
@@ -84,7 +85,8 @@ impl ThermalSolverResultManifest {
     }
 
     /// This is a serialization-only skeleton, not a valid or publishable numerical result.
-    /// Variable evidence/catalog collections are empty and must be composed by the caller.
+    /// Variable evidence/catalog collections are empty and must be composed by the caller; the
+    /// distinct direct fallbacks are bounded, so the skeleton lists all of them.
     /// Opaque identities have fixed width; the registry-issued run identity is never fabricated.
     pub(crate) fn wrapper_profile(
         identity: &AnalysisRunIdentity,
@@ -213,7 +215,14 @@ fn skeleton(
             solver_device_apply_k_ratio: 0.0,
             solver_method: SolverMethod::AssembledPcg,
             preconditioner: SolverPreconditioner::from_spd(SpdPreconditionerKind::Jacobi),
-            direct_fallbacks: Vec::new(),
+            direct_fallbacks: IterativeSolveStall::WITH_DIRECT_FALLBACK
+                .map(|stall| {
+                    crate::solve::shared_sparse::SpdStrategy::Pcg(
+                        runmat_sparse_solvers::policy::PreconditionerChoice::Amg,
+                    )
+                    .fallback(stall)
+                })
+                .to_vec(),
             solver_host_sync_count: 0,
             accelerator_evidence: Vec::new(),
             diagnostics: Vec::new(),

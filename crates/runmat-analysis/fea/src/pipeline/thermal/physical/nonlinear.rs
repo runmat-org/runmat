@@ -41,6 +41,7 @@ pub(super) struct NonlinearOutcome {
     pub device_apply_count: u32,
     pub device_apply_attempt_count: u32,
     pub accelerator_evidence: Vec<crate::solve::accelerator::AcceleratorSolveEvidence>,
+    pub direct_fallbacks: Vec<crate::contracts::DirectSolveFallback>,
 }
 
 fn norm(values: impl Iterator<Item = f64>) -> f64 {
@@ -114,6 +115,7 @@ pub(super) fn solve(input: NonlinearSolveInput<'_>) -> Result<NonlinearOutcome, 
     let mut device_apply_count = 0;
     let mut device_apply_attempt_count = 0;
     let mut accelerator_evidence = Vec::new();
+    let mut direct_fallbacks = Vec::new();
     for iteration_count in 1..=MAX_CORRECTIONS {
         check_cancelled("fea.run_thermal")?;
         let operator = input
@@ -148,6 +150,10 @@ pub(super) fn solve(input: NonlinearSolveInput<'_>) -> Result<NonlinearOutcome, 
             None,
             &correction_relations,
         )?;
+        crate::contracts::DirectSolveFallback::record(
+            &mut direct_fallbacks,
+            correction.direct_fallback,
+        );
         maximum_linear_residual = maximum_linear_residual.max(linear_residual(&correction)?);
         add_count(&mut host_sync_count, correction.host_sync_count)?;
         add_count(&mut device_apply_count, correction.device_apply_k_count)?;
@@ -271,6 +277,7 @@ pub(super) fn solve(input: NonlinearSolveInput<'_>) -> Result<NonlinearOutcome, 
                 device_apply_count,
                 device_apply_attempt_count,
                 accelerator_evidence,
+                direct_fallbacks,
             });
         }
     }
@@ -334,6 +341,7 @@ pub(super) fn solve_steady(input: SteadySolveInput<'_>) -> Result<ProcedureOutco
         device_apply_count: accepted.device_apply_count,
         device_apply_attempt_count: accepted.device_apply_attempt_count,
         accelerator_evidence: accepted.accelerator_evidence,
+        direct_fallbacks: accepted.direct_fallbacks,
         last_solve: accepted_solve.map_solution(|_state| ()),
     })
 }

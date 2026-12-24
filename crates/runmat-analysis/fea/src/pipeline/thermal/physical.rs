@@ -226,7 +226,7 @@ pub(super) fn run(
         solver_device_apply_k_ratio: device_apply_ratio,
         solver_method: outcome.last_solve.solver_method,
         preconditioner: outcome.last_solve.preconditioner,
-        direct_fallbacks: Vec::new(),
+        direct_fallbacks: outcome.direct_fallbacks,
         solver_host_sync_count: outcome.host_sync_count,
         accelerator_evidence: outcome.accelerator_evidence,
         diagnostics,
@@ -313,6 +313,8 @@ struct ProcedureOutcome {
     nonlinear_evidence: Vec<crate::contracts::ThermalNonlinearSampleEvidence>,
     source_evidence: Vec<crate::excitation::SpatialProjectionEvidence>,
     last_solve: LinearSolveResult<()>,
+    /// The distinct direct fallbacks of every linear solve, not only the last.
+    direct_fallbacks: Vec<crate::contracts::DirectSolveFallback>,
     host_sync_count: u32,
     device_apply_count: u32,
     device_apply_attempt_count: u32,
@@ -385,6 +387,7 @@ fn solve_steady(input: SteadySolveInput<'_>) -> Result<ProcedureOutcome, FeaRunE
         conduction.as_mut(),
         &relations,
     )?;
+    let mut direct_fallbacks = Vec::from_iter(solve.direct_fallback);
     drop(initial_increment);
     // Prescribed coordinates are known exactly; avoid losing them in a shift/unshift
     // round trip when their magnitude differs greatly from the reference.
@@ -419,6 +422,10 @@ fn solve_steady(input: SteadySolveInput<'_>) -> Result<ProcedureOutcome, FeaRunE
             conduction.as_mut(),
             &relations,
         )?;
+        crate::contracts::DirectSolveFallback::record(
+            &mut direct_fallbacks,
+            refined.direct_fallback,
+        );
         backend_evidence::retain(
             &mut accelerator_evidence,
             &mut solve.accelerator_evidence,
@@ -472,6 +479,7 @@ fn solve_steady(input: SteadySolveInput<'_>) -> Result<ProcedureOutcome, FeaRunE
         device_apply_count: solve.device_apply_k_count,
         device_apply_attempt_count: solve.device_apply_k_attempt_count,
         accelerator_evidence,
+        direct_fallbacks,
         last_solve: solve.map_solution(|_state| ()),
     })
 }

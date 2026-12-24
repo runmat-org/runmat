@@ -1,7 +1,9 @@
-//! A thermal run whose linear solves fall back to the factorization keeps its result.
+//! A thermal run whose linear solves fall back to the factorization keeps its result and records
+//! the fallback.
 use runmat_analysis_core::*;
 
 use crate::{
+    contracts::{DirectSolveFallback, IterativeSolveStall, SolverMethod, SolverPreconditioner},
     diagnostics::FeaDiagnostic,
     execution::ThermalWorkload,
     physics::thermal::qualification::{left_temperature, mesh, workload},
@@ -97,5 +99,49 @@ fn a_thermal_solve_that_falls_back_is_accepted_with_its_warning() {
         };
         assert!(fallbacks(&stalled) > 0, "{name}");
         crate::execution::ThermalSolverResultManifest::from_result(&stalled).unwrap();
+    }
+}
+
+#[test]
+fn a_stalled_thermal_solve_records_its_direct_fallback() {
+    let mesh = mesh(false);
+    for (name, input) in [
+        ("steady", linear()),
+        ("steady relations", related()),
+        ("steady radiation", hot_left()),
+        ("transient", transient(linear(), 3)),
+        ("transient radiation", transient(hot_left(), 3)),
+    ] {
+        let direct = input.execute(&mesh).unwrap();
+        assert!(direct.run.direct_fallbacks.is_empty(), "{name}");
+        let stalled = {
+            let _forced = ForcedStagnation::set(true);
+            input.execute(&mesh).unwrap()
+        };
+        assert_eq!(
+            stalled.run.direct_fallbacks,
+            [DirectSolveFallback {
+                abandoned_method: SolverMethod::AssembledPcg,
+                abandoned_preconditioner: SolverPreconditioner::Amg,
+                stall: IterativeSolveStall::Stagnated,
+            }],
+            "{name}"
+        );
+        assert_eq!(
+            stalled.run.solver_method,
+            SolverMethod::SparseDirectCholesky,
+            "{name}"
+        );
+        assert_eq!(
+            stalled.run.preconditioner,
+            SolverPreconditioner::None,
+            "{name}"
+        );
+        let manifest =
+            crate::execution::ThermalSolverResultManifest::from_result(&stalled).unwrap();
+        assert_eq!(
+            manifest.run.direct_fallbacks, stalled.run.direct_fallbacks,
+            "{name}"
+        );
     }
 }

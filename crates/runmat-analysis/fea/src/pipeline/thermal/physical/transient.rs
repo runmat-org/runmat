@@ -1,5 +1,6 @@
 //! Backward Euler in retained reference-temperature coordinates.
 use super::*;
+use crate::contracts::DirectSolveFallback;
 
 pub(super) struct TransientSolveInput<'a> {
     pub(super) properties: &'a crate::properties::CompiledPropertyMap,
@@ -64,6 +65,7 @@ pub(super) fn solve_transient(
     let mut device_apply_count = 0_u32;
     let mut device_apply_attempt_count = 0_u32;
     let mut accelerator_evidence = Vec::new();
+    let mut direct_fallbacks = Vec::new();
     // One factorization serves every step whose effective operator is unchanged.
     let mut preparation = crate::algebra::LinearPreparationReuse::default();
     for step_index in 1..solve_times.len() {
@@ -118,6 +120,7 @@ pub(super) fn solve_transient(
                 accepted.device_apply_attempt_count,
             )?;
             accelerator_evidence.extend(accepted.accelerator_evidence);
+            DirectSolveFallback::record(&mut direct_fallbacks, accepted.direct_fallbacks);
             residual_norms.push(accepted.relative_linear_residual);
             energy_balances.push(accepted.energy_balance);
             nonlinear_evidence.push(accepted.evidence);
@@ -157,6 +160,7 @@ pub(super) fn solve_transient(
             Some(&mut preparation),
             &relations,
         )?;
+        DirectSolveFallback::record(&mut direct_fallbacks, solve.direct_fallback);
         host_sync_count = host_sync_count.saturating_add(solve.host_sync_count);
         device_apply_count = device_apply_count.saturating_add(solve.device_apply_k_count);
         device_apply_attempt_count =
@@ -197,6 +201,7 @@ pub(super) fn solve_transient(
                 Some(&mut preparation),
                 &relations,
             )?;
+            DirectSolveFallback::record(&mut direct_fallbacks, refined.direct_fallback);
             host_sync_count = host_sync_count.saturating_add(refined.host_sync_count);
             device_apply_count = device_apply_count.saturating_add(refined.device_apply_k_count);
             device_apply_attempt_count =
@@ -237,5 +242,6 @@ pub(super) fn solve_transient(
         device_apply_count,
         device_apply_attempt_count,
         accelerator_evidence,
+        direct_fallbacks,
     })
 }

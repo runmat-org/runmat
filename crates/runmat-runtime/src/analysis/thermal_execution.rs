@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 
 use runmat_analysis_core::{AnalysisModel, AnalysisProcedure, PhysicsFamily};
 use runmat_analysis_fea::{
-    run_thermal_with_options, ComputeBackend, ExecutionBackend, ThermalProcedureControl,
-    ThermalSolveOptions,
+    run_thermal_with_options, ComputeBackend, ThermalProcedureControl, ThermalSolveOptions,
 };
 
 use crate::operations::{
@@ -166,10 +165,7 @@ pub(super) fn execute_thermal_with_options(
     .map_err(|err| map_fea_run_error(AnalysisOperation::Thermal, model, &context, err))?;
 
     let run = thermal_run.run;
-    let mut fallback_events = Vec::new();
-    if backend == ComputeBackend::Gpu && run.execution_backend != ExecutionBackend::Accelerator {
-        fallback_events.push(FallbackEvent::solver_backend());
-    }
+    let fallback_events = FallbackEvent::solver_fallbacks(backend, &run);
     let solver_convergence = if diagnostic_metric(
         &run.diagnostics,
         "FEA_THERMAL_STABILITY",
