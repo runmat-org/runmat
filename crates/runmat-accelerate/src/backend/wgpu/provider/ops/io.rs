@@ -93,7 +93,7 @@ impl WgpuProvider {
         let staging = if entry.len == 0 {
             0
         } else {
-            entry.allocated_bytes
+            entry.buffer.size()
         };
         if staging > self.adapter_limits.max_buffer_size {
             return ProviderFeasibility::rejected(
@@ -229,6 +229,7 @@ fn numeric_data_from_bytes(
     element_type: NumericElementType,
     bytes: &[u8],
     len: usize,
+    staging_bytes: u64,
 ) -> Result<HostNumericDataOwned> {
     let expected_bytes = match element_type.integer_type() {
         Some(IntegerElementType::I64 | IntegerElementType::U64) => len
@@ -238,13 +239,20 @@ fn numeric_data_from_bytes(
         None => len.checked_mul(element_type.element_size()),
     }
     .ok_or_else(|| anyhow!("numeric download byte length overflow"))?;
+    // A generic registration may have a larger backing allocation than
+    // its live lanes. Validate the complete mapping before skipping padding.
     ensure!(
-        bytes.len() == expected_bytes,
-        "numeric download byte count mismatch: got {}, expected {} for {:?}",
-        bytes.len(),
-        expected_bytes,
-        element_type
+        u64::try_from(bytes.len())? == staging_bytes,
+        "numeric download staging size mismatch"
     );
+    let bytes = bytes.get(..expected_bytes).ok_or_else(|| {
+        anyhow!(
+            "numeric download byte count mismatch: got {}, expected {} for {:?}",
+            bytes.len(),
+            expected_bytes,
+            element_type
+        )
+    })?;
     if len == 0 {
         return Ok(match element_type {
             NumericElementType::F64 => HostNumericDataOwned::F64(Vec::new()),
@@ -862,8 +870,13 @@ impl WgpuProvider {
         if stage.is_some() && claim.is_none() {
             return Err(anyhow!("numeric staging lacks admitted completion control"));
         }
+        let transferred_bytes = if entry.len == 0 {
+            0
+        } else {
+            entry.buffer.size()
+        };
         let mut data = if entry.len == 0 {
-            numeric_data_from_bytes(entry.element_type, &[], entry.len)?
+            numeric_data_from_bytes(entry.element_type, &[], entry.len, transferred_bytes)?
         } else {
             let callback_stage = stage
                 .as_mut()
@@ -887,9 +900,9 @@ impl WgpuProvider {
                         AllocationState::own_numeric_download_stage(
                             &self.allocations,
                             Some(super::allocation_state::NumericStageBuffer::Readback(
-                                source.create_stage(entry.allocated_bytes)?,
+                                source.create_stage(transferred_bytes)?,
                             )),
-                            entry.allocated_bytes,
+                            transferred_bytes,
                             1,
                             claim.clone(),
                             None,
@@ -913,7 +926,7 @@ impl WgpuProvider {
                                     runmat_accelerate_api::WgpuBufferOwner::new(
                                         emission.device().create_buffer(&wgpu::BufferDescriptor {
                                             label: Some("runmat-numeric-download-staging"),
-                                            size: entry.allocated_bytes,
+                                            size: transferred_bytes,
                                             usage: wgpu::BufferUsages::MAP_READ
                                                 | wgpu::BufferUsages::COPY_DST,
                                             mapped_at_creation: false,
@@ -921,7 +934,7 @@ impl WgpuProvider {
                                     )
                                     .into(),
                                 ),
-                                entry.allocated_bytes,
+                                transferred_bytes,
                                 1,
                                 claim.clone(),
                                 None,
@@ -940,11 +953,14 @@ impl WgpuProvider {
                         0,
                         std::borrow::Borrow::<wgpu::Buffer>::borrow(&staging),
                         0,
-                        entry.allocated_bytes,
+                        transferred_bytes,
                     );
                     self.submit(emission, pending, encoder)?;
                     Ok(staging)
                 })??
+            };
+            let decode = |bytes: &[u8]| {
+                numeric_data_from_bytes(entry.element_type, bytes, entry.len, transferred_bytes)
             };
             match claim {
                 Some(claim) => {
@@ -952,26 +968,19 @@ impl WgpuProvider {
                         self.map_readback_with_admitted_stage(
                             staging,
                             "numeric download",
-                            |bytes| numeric_data_from_bytes(entry.element_type, bytes, entry.len),
+                            decode,
                             claim,
                             callback_stage,
                         )
                         .await?
                     } else {
-                        self.map_readback_with_admitted(
-                            staging,
-                            "numeric download",
-                            |bytes| numeric_data_from_bytes(entry.element_type, bytes, entry.len),
-                            claim,
-                        )
-                        .await?
+                        self.map_readback_with_admitted(staging, "numeric download", decode, claim)
+                            .await?
                     }
                 }
                 None => {
-                    self.map_readback_with(staging, "numeric download", |bytes| {
-                        numeric_data_from_bytes(entry.element_type, bytes, entry.len)
-                    })
-                    .await?
+                    self.map_readback_with(staging, "numeric download", decode)
+                        .await?
                 }
             }
         };
@@ -994,11 +1003,6 @@ impl WgpuProvider {
                 shape[1] = info.base_rows;
             }
         }
-        let transferred_bytes = if entry.len == 0 {
-            0
-        } else {
-            entry.allocated_bytes
-        };
         self.telemetry.record_download_bytes(transferred_bytes);
         record_provider_copy(
             runmat_value::HostCopyReason::ProviderReadback,
@@ -1355,6 +1359,12 @@ mod tests {
 
     #[test]
     fn exact_download_extent_accepts_payload_or_backing_record_but_not_mismatch() {
+        assert!(numeric_download_extents_match(4, 8, 4, 8));
+        let padded: &[u8] = cast_slice(&[2.5f32, f32::NAN]);
+        let decoded = numeric_data_from_bytes(NumericElementType::F32, padded, 1, 8).unwrap();
+        assert!(matches!(decoded, HostNumericDataOwned::F32(values) if values == [2.5]));
+        assert!(numeric_data_from_bytes(NumericElementType::F32, &padded[..4], 1, 8).is_err());
+        assert!(numeric_data_from_bytes(NumericElementType::F32, padded, 3, 8).is_err());
         assert!(numeric_download_extents_match(0, 8, 0, 8));
         assert!(numeric_download_extents_match(8, 8, 0, 8));
         assert!(numeric_download_extents_match(24, 24, 24, 24));

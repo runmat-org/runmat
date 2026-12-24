@@ -4563,7 +4563,7 @@ impl AccelProvider for WgpuProvider {
                 &entry.buffer,
             )?;
             Some(super::allocation_state::NumericStageBuffer::Readback(
-                physical.create_stage(entry.allocated_bytes)?,
+                physical.create_stage(scratch)?,
             ))
         };
         AllocationState::prepare_numeric_download_stage(
@@ -4634,7 +4634,7 @@ impl AccelProvider for WgpuProvider {
                 runmat_accelerate_api::WgpuBufferOwner::new(emission.device().create_buffer(
                     &wgpu::BufferDescriptor {
                         label: Some("runmat-numeric-download-staging"),
-                        size: entry.allocated_bytes,
+                        size: scratch,
                         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     },
