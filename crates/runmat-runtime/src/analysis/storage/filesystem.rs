@@ -154,6 +154,9 @@ impl access::FilesystemAccess<'_> {
         let record = self
             .decode_record(&bytes, run_id)
             .map_err(AssessmentStoreError::from)?;
+        record
+            .admit(run_id, ResultUse::Assess)
+            .map_err(AssessmentStoreError::Invalid)?;
         if let Some(expected) = expected {
             if publication::record_digest(&record).map_err(AssessmentStoreError::Invalid)?
                 != expected
@@ -338,34 +341,71 @@ impl access::FilesystemAccess<'_> {
     pub(in crate::analysis::storage) fn list_runs(
         &self,
     ) -> Result<Vec<AnalysisRunResult>, AnalysisPublicationError> {
-        self.list_persisted_runs()?
-            .into_iter()
-            .filter_map(|artifact| match artifact {
-                PersistedAnalysisArtifact::Standard(persisted) => Some(persisted),
-                PersistedAnalysisArtifact::StructuralFrequency(_)
-                | PersistedAnalysisArtifact::AcousticFrequency(_) => None,
-            })
-            .map(|persisted| {
-                materialize_run(&persisted, |digest| {
-                    self.read_chunk(digest).map_err(|e| e.to_string())
-                })
-                .map_err(Into::into)
-            })
-            .collect()
+        let mut runs = Vec::new();
+        self.visit_stored_results(
+            |record| {
+                if let PersistedAnalysisArtifact::Standard(persisted) = record {
+                    runs.push(materialize_run(&persisted, |digest| {
+                        self.read_chunk(digest).map_err(|e| e.to_string())
+                    })?);
+                }
+                Ok(())
+            },
+            |_| {},
+        )?;
+        Ok(runs)
     }
 
     pub(in crate::analysis::storage) fn list_run_metadata(
         &self,
     ) -> Result<Vec<AnalysisRunResult>, AnalysisPublicationError> {
         Ok(self
-            .list_persisted_runs()?
+            .list_stored_runs()?
+            .runs
             .into_iter()
-            .filter_map(|artifact| match artifact {
-                PersistedAnalysisArtifact::Standard(persisted) => Some(persisted.metadata),
-                PersistedAnalysisArtifact::StructuralFrequency(_)
-                | PersistedAnalysisArtifact::AcousticFrequency(_) => None,
-            })
+            .map(|(run, _)| run)
             .collect())
+    }
+
+    pub(in crate::analysis::storage) fn list_stored_runs(
+        &self,
+    ) -> Result<StoredRunList, AnalysisPublicationError> {
+        let mut runs = Vec::new();
+        let mut unreadable = Vec::new();
+        self.visit_stored_results(
+            |record| {
+                let origin = record.origin();
+                if let (PersistedAnalysisArtifact::Standard(persisted), Some(origin)) =
+                    (record, origin)
+                {
+                    runs.push((persisted.metadata, origin));
+                }
+                Ok(())
+            },
+            |result| unreadable.push(result),
+        )?;
+        Ok(StoredRunList { runs, unreadable })
+    }
+
+    pub(in crate::analysis::storage) fn record_origin(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<ResultOrigin>, AnalysisPublicationError> {
+        if let Some(run) = self.read_standard(run_id)? {
+            return Ok(ResultOrigin::of(
+                &run.schema_version,
+                run.runmat_version.as_deref(),
+            ));
+        }
+        if let Some(run) = self.load_structural_frequency_artifact(run_id)? {
+            return Ok(ResultOrigin::of(
+                &run.schema_version,
+                run.runmat_version.as_deref(),
+            ));
+        }
+        Ok(self
+            .load_acoustic_frequency_artifact(run_id)?
+            .and_then(|run| ResultOrigin::of(&run.schema_version, run.runmat_version.as_deref())))
     }
 
     pub(in crate::analysis::storage) fn load_structural_frequency(

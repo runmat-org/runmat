@@ -360,17 +360,36 @@ impl access::FilesystemAccess<'_> {
         }
         Ok(())
     }
-    /// Visits every committed study record in a format this runtime reads. Returns the
-    /// publications that hold a record another version of RunMat wrote. Their records cannot be
-    /// authenticated here, so callers keep those publications and never evict or collect them.
+    /// Visits every committed study record in the current format. Returns the publications that
+    /// hold a record in another format. Callers keep those publications whole and never evict or
+    /// collect them.
     pub(in crate::analysis::storage) fn visit_publication_records(
         &self,
         mut visit: impl FnMut(PersistedAnalysisArtifact) -> Result<(), AnalysisPublicationError>,
     ) -> Result<BTreeSet<Digest>, AnalysisPublicationError> {
         let mut other_versions = BTreeSet::new();
+        let mut reservation = self.reserve_resident(0)?;
+        self.visit_committed_records(|publication, _, record| match record {
+            CommittedRecord::Current(record) => visit(*record),
+            CommittedRecord::OtherFormat { .. } => {
+                if !other_versions.contains(&publication) {
+                    reservation.grow(self.retained_estimate(&publication)?)?;
+                    other_versions.insert(publication);
+                }
+                Ok(())
+            }
+        })?;
+        Ok(other_versions)
+    }
+    /// Visits every committed study record: decoded and checked against its publication when it
+    /// has the current format, as stored bytes otherwise.
+    pub(in crate::analysis::storage) fn visit_committed_records(
+        &self,
+        mut visit: impl FnMut(Digest, &str, CommittedRecord) -> Result<(), AnalysisPublicationError>,
+    ) -> Result<(), AnalysisPublicationError> {
         let root = self.root.join("publication-bindings");
         if !self.owned_directory_exists(&root, "publication bindings")? {
-            return Ok(other_versions);
+            return Ok(());
         }
         let mut groups = BTreeSet::new();
         let mut group_reservation = self.reserve_resident(0)?;
@@ -409,12 +428,14 @@ impl access::FilesystemAccess<'_> {
                 let bytes = self
                     .fs_read(self.committed_record_path(publication, &id)?)
                     .map_err(AnalysisPublicationError::from_io)?;
-                if let Some(format) = record_format::other_version(&bytes) {
-                    log::debug!("stored result {id} kept unread: record format `{format}`");
-                    if !other_versions.contains(&publication) {
-                        group_reservation.grow(self.retained_estimate(&publication)?)?;
-                        other_versions.insert(publication);
-                    }
+                if record_format::other_version(&bytes).is_some() {
+                    let _record_reservation =
+                        self.reserve_resident(self.admit_json_metadata(&bytes)?)?;
+                    visit(
+                        publication,
+                        &id,
+                        CommittedRecord::OtherFormat { bytes, expected },
+                    )?;
                     continue;
                 }
                 let record = self.decode_record(&bytes, &id)?;
@@ -423,9 +444,19 @@ impl access::FilesystemAccess<'_> {
                 if record_digest(&record)? != expected {
                     return Err("run differs from its committed publication".into());
                 }
-                visit(record)?;
+                visit(publication, &id, CommittedRecord::Current(Box::new(record)))?;
             }
         }
-        Ok(other_versions)
+        Ok(())
     }
+}
+
+/// One committed study record.
+pub(in crate::analysis::storage) enum CommittedRecord {
+    Current(Box<PersistedAnalysisArtifact>),
+    /// A record in another format, with the digest its publication committed for it.
+    OtherFormat {
+        bytes: Vec<u8>,
+        expected: Digest,
+    },
 }

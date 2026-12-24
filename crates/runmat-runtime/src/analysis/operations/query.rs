@@ -1068,6 +1068,7 @@ fn analysis_results_op_with_field_inventory(
         quality_reasons: run_result.quality_reasons.clone(),
         provenance: run_result.provenance.clone(),
         summary,
+        saved_by: None,
     };
 
     Ok(OperationEnvelope::new(
@@ -1101,6 +1102,21 @@ fn results_by_run_id(
         )
     })?;
     let run_id = resolved_run_id.as_str();
+    let saved_by = storage::record_origin(run_id).map_err(|err| {
+        operation_error(
+            ANALYSIS_RESULTS_OPERATION,
+            ANALYSIS_RESULTS_OP_VERSION,
+            &context,
+            OperationErrorSpec {
+                error_code: "RM.FEA.RESULTS.ARTIFACT_STORE_FAILED",
+                error_type: OperationErrorType::Internal,
+                retryable: true,
+                severity: OperationErrorSeverity::Error,
+            },
+            format!("failed to load FEA run artifact: {err}"),
+            BTreeMap::from([("run_id".to_string(), run_id.to_string())]),
+        )
+    })?;
     // The query is answered exactly: requested field values are returned whatever their size.
     // Bounded default views are chosen by the caller (`bounded_default_results_query`).
     let field_inventory = if query.include_field_values {
@@ -1160,7 +1176,9 @@ fn results_by_run_id(
             )
         })?;
         if let Some(frequency) = frequency {
-            return structural_frequency::results_op(&frequency, query, context);
+            let mut envelope = structural_frequency::results_op(&frequency, query, context)?;
+            envelope.data.saved_by = saved_by;
+            return Ok(envelope);
         }
         let frequency = storage::load_acoustic_frequency_result(run_id).map_err(|err| {
             operation_error(
@@ -1178,7 +1196,9 @@ fn results_by_run_id(
             )
         })?;
         if let Some(frequency) = frequency {
-            return acoustic_frequency::results_op(&frequency, query, context);
+            let mut envelope = acoustic_frequency::results_op(&frequency, query, context)?;
+            envelope.data.saved_by = saved_by;
+            return Ok(envelope);
         }
 
         return Err(operation_error(
@@ -1203,6 +1223,7 @@ fn results_by_run_id(
         context.clone(),
         field_inventory,
     )?;
+    envelope.data.saved_by = saved_by;
     for descriptor in &mut envelope.data.field_descriptors {
         if descriptor.storage == AnalysisFieldStorage::HostF64 {
             descriptor.storage_ref.kind = "chunked_field".to_string();

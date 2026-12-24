@@ -368,6 +368,7 @@ pub(super) fn prepare_run_artifact_with_admission(
         persisted: PersistedRunArtifact {
             schema_version: ARTIFACT_SCHEMA_VERSION.to_string(),
             created_at,
+            runmat_version: record_format::writer_version(),
             op_version: run_operation_version(run)?,
             run_digest,
             run: serde_json::Value::Null,

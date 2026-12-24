@@ -11,7 +11,7 @@ pub fn analysis_trends_op(
     query: AnalysisTrendsQuery,
     context: OperationContext,
 ) -> Result<OperationEnvelope<AnalysisTrendsData>, OperationErrorEnvelope> {
-    let runs = storage::list_run_metadata().map_err(|err| {
+    let stored = storage::list_stored_runs().map_err(|err| {
         operation_error(
             ANALYSIS_TRENDS_OPERATION,
             ANALYSIS_TRENDS_OP_VERSION,
@@ -28,12 +28,24 @@ pub fn analysis_trends_op(
     })?;
 
     let mut grouped: HashMap<AnalysisRunIdentity, Vec<AnalysisRunResult>> = HashMap::new();
-    for run in runs {
+    let mut earlier_runs = Vec::new();
+    for (run, saved_by) in stored.runs {
+        if saved_by.view_only {
+            earlier_runs.push(EarlierRun {
+                run_id: run.run_id,
+                saved_by,
+            });
+            continue;
+        }
         grouped
             .entry(run.run.identity.clone())
             .or_default()
             .push(run);
     }
+
+    earlier_runs.sort_by(|a, b| b.run_id.cmp(&a.run_id));
+    let mut unreadable_results = stored.unreadable;
+    unreadable_results.sort_by(|a, b| b.run_id.cmp(&a.run_id));
 
     let window = query.window_size.max(1);
     let mut summaries = Vec::new();
@@ -516,6 +528,8 @@ pub fn analysis_trends_op(
         AnalysisTrendsData {
             window_size: window,
             summaries,
+            earlier_runs,
+            unreadable_results,
         },
     ))
 }

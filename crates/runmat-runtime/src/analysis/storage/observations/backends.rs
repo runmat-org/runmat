@@ -224,6 +224,9 @@ impl access::FilesystemAccess<'_> {
         attachment: ObservationAttachment,
         objects: BTreeMap<Digest, Vec<u8>>,
     ) -> Result<(), AnalysisPublicationError> {
+        if let Some(origin) = self.record_origin(run_id)? {
+            origin.admit(run_id, ResultUse::Extend)?;
+        }
         self.reserve_standalone(run_id)?;
         let run = self
             .load_run_metadata(run_id)?

@@ -139,6 +139,7 @@ impl access::FilesystemAccess<'_> {
         let metadata = self.admit_json_metadata(&bytes)?;
         let _retained = self.reserve_resident(metadata)?;
         let record = decode_persisted_artifact(&bytes, run_id)?;
+        record.admit(run_id, ResultUse::Continue)?;
         if let Some(expected) = expected {
             if publication::record_digest(&record)? != expected {
                 return Err("field source differs from committed publication".into());

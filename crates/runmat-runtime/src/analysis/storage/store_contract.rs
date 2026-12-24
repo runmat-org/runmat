@@ -46,6 +46,8 @@ pub trait AnalysisArtifactStore: Send + Sync {
     fn persist_run(&self, run: &AnalysisRunResult) -> Result<AnalysisArtifactRecord, String>;
     fn load_run(&self, run_id: &str) -> Result<Option<AnalysisRunResult>, String>;
     fn load_run_metadata(&self, run_id: &str) -> Result<Option<AnalysisRunResult>, String>;
+    /// Which RunMat saved a stored result; `None` when no result has this run id.
+    fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, String>;
     /// A definition run id resolves to its latest committed attempt; any other id is itself.
     fn resolve_run_attempt(&self, run_id: &str) -> Result<String, String> {
         Ok(run_id.to_owned())
@@ -92,6 +94,8 @@ pub trait AnalysisArtifactStore: Send + Sync {
     ) -> Result<AnalysisFieldPageLookup, String>;
     fn list_run_metadata(&self) -> Result<Vec<AnalysisRunResult>, String>;
     fn list_runs(&self) -> Result<Vec<AnalysisRunResult>, String>;
+    /// Run metadata with its origin, and the stored results this version cannot open.
+    fn list_stored_runs(&self) -> Result<StoredRunList, String>;
     fn persist_structural_frequency(
         &self,
         step: &AnalysisStudyStepRunData,

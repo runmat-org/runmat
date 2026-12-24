@@ -2080,12 +2080,27 @@ fn topology_ids_for_fields<'a>(fields: impl IntoIterator<Item = &'a AnalysisFiel
 }
 
 fn previous_run_of_kind(current: &AnalysisRunResult) -> Result<Option<AnalysisRunResult>, String> {
-    let mut candidates = storage::list_run_results()?
+    // A comparison is between two results of this version.
+    let viewed_only = |run_id: &str| -> Result<bool, String> {
+        Ok(storage::record_origin(run_id)?.is_some_and(|origin| origin.view_only))
+    };
+    if viewed_only(&current.run_id)? {
+        return Ok(None);
+    }
+    let previous = storage::list_stored_runs()?
+        .runs
         .into_iter()
-        .filter(|run| run.run_id != current.run_id && run.run.identity == current.run.identity)
-        .collect::<Vec<_>>();
-    candidates.sort_by(|a, b| b.run_id.cmp(&a.run_id));
-    Ok(candidates.into_iter().next())
+        .filter(|(run, origin)| {
+            !origin.view_only
+                && run.run_id != current.run_id
+                && run.run.identity == current.run.identity
+        })
+        .map(|(run, _)| run.run_id)
+        .max();
+    previous
+        .map(|run_id| storage::load_run_result(&run_id))
+        .transpose()
+        .map(Option::flatten)
 }
 
 fn host_values(field: &AnalysisField) -> Option<&[f64]> {

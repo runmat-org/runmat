@@ -391,6 +391,17 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
         self.access(false)
             .and_then(|scope| scope.list_runs().map_err(|error| error.to_string()))
     }
+    fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, String> {
+        self.access(false).and_then(|scope| {
+            scope
+                .record_origin(run_id)
+                .map_err(|error| error.to_string())
+        })
+    }
+    fn list_stored_runs(&self) -> Result<StoredRunList, String> {
+        self.access(false)
+            .and_then(|scope| scope.list_stored_runs().map_err(|error| error.to_string()))
+    }
     fn list_run_metadata(&self) -> Result<Vec<AnalysisRunResult>, String> {
         self.access(false)
             .and_then(|scope| scope.list_run_metadata().map_err(|error| error.to_string()))

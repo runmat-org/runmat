@@ -26,13 +26,22 @@ pub fn analysis_field_page_by_run_id_op(
 }
 
 /// Answer a stored-results operation from one consistent snapshot of the
-/// result store (see [`storage::with_result_reads`]).
+/// result store (see [`storage::with_result_reads`]). When the stored result has a format this
+/// version does not open, the error names the format as `record_format`.
 fn with_result_snapshot<T>(
     context: &OperationContext,
     run_id: &str,
     operation: impl FnOnce() -> Result<T, OperationErrorEnvelope>,
 ) -> Result<T, OperationErrorEnvelope> {
-    storage::with_result_reads(operation).map_err(|error| {
+    let answer = storage::with_result_reads(|| {
+        operation().map_err(|mut error| {
+            if let Some(format) = storage::unreadable_record_format(run_id) {
+                error.context.insert("record_format".to_string(), format);
+            }
+            error
+        })
+    });
+    answer.map_err(|error| {
         operation_error(
             ANALYSIS_RESULTS_OPERATION,
             ANALYSIS_RESULTS_OP_VERSION,

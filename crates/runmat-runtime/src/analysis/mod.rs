@@ -90,6 +90,7 @@ mod solver_mesh_artifact;
 pub(crate) use solver_mesh_artifact::with_study_mesh_locations;
 mod source;
 pub mod storage;
+pub use storage::result_origin;
 mod structural_owned_completion;
 mod structural_study;
 pub use structural_owned_completion::analysis_complete_structural_study_op;
@@ -376,18 +377,19 @@ pub use contracts::{
     AnalysisStudySweepRunEntry, AnalysisStudySweepSpec, AnalysisStudySweepValidateData,
     AnalysisStudySweepValidateEntry, AnalysisStudyValidateResult, AnalysisThermalRunOptions,
     AnalysisTransientRunOptions, AnalysisTrendKindSummary, AnalysisTrendsData, AnalysisTrendsQuery,
-    AnalysisValidateResult, BucklingResultsData, ContactEnforcementOptions, FallbackEvent,
-    FallbackReason, FallbackStage, ModalFrequencyBasis, ModalFrequencyUnits, ModalResultsData,
-    NonlinearMethod, NonlinearResultsData, PrecisionMode, PreconditionerMode, QualityGate,
-    QualityPolicy, QualityReason, QualityReasonCode, RenderTopologyPresence, RunProvenance,
-    RunStatus, StaticSolvePlacement, StructuralFrequencyResultsData,
+    AnalysisValidateResult, BucklingResultsData, ContactEnforcementOptions, EarlierRun,
+    FallbackEvent, FallbackReason, FallbackStage, ModalFrequencyBasis, ModalFrequencyUnits,
+    ModalResultsData, NonlinearMethod, NonlinearResultsData, PrecisionMode, PreconditionerMode,
+    QualityGate, QualityPolicy, QualityReason, QualityReasonCode, RenderTopologyPresence,
+    ResultOrigin, RunProvenance, RunStatus, StaticSolvePlacement, StructuralFrequencyResultsData,
     StructuralRandomResponseResultsData, StructuralResponseSpectrumResultsData, ThermalResultsData,
-    TransientIntegrationMethod, TransientResultsData, ANALYSIS_ARTIFACT_MANIFEST_KIND,
-    ANALYSIS_DATASET_ARTIFACT_KIND, ANALYSIS_DIAGNOSTICS_ARTIFACT_KIND,
-    ANALYSIS_DIAGNOSTICS_SCHEMA_VERSION, ANALYSIS_FIELD_BINDINGS_ARTIFACT_KIND,
-    ANALYSIS_FIELD_BINDINGS_SCHEMA_VERSION, ANALYSIS_FIELD_DEFAULT_MATERIALIZE_LIMIT,
-    ANALYSIS_FIELD_DEFAULT_PAGE_SIZE, ANALYSIS_OBJECT_ARTIFACT_METADATA_SCHEMA_VERSION,
-    ANALYSIS_RUN_DATASET_KIND, ANALYSIS_RUN_DATASET_SCHEMA_VERSION,
+    TransientIntegrationMethod, TransientResultsData, UnreadableResult,
+    ANALYSIS_ARTIFACT_MANIFEST_KIND, ANALYSIS_DATASET_ARTIFACT_KIND,
+    ANALYSIS_DIAGNOSTICS_ARTIFACT_KIND, ANALYSIS_DIAGNOSTICS_SCHEMA_VERSION,
+    ANALYSIS_FIELD_BINDINGS_ARTIFACT_KIND, ANALYSIS_FIELD_BINDINGS_SCHEMA_VERSION,
+    ANALYSIS_FIELD_DEFAULT_MATERIALIZE_LIMIT, ANALYSIS_FIELD_DEFAULT_PAGE_SIZE,
+    ANALYSIS_OBJECT_ARTIFACT_METADATA_SCHEMA_VERSION, ANALYSIS_RUN_DATASET_KIND,
+    ANALYSIS_RUN_DATASET_SCHEMA_VERSION,
 };
 #[cfg(feature = "plot-core")]
 pub use figures::{

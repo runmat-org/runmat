@@ -82,7 +82,7 @@ fn study_results_in_an_earlier_format_are_kept_and_do_not_block_a_new_commit() {
     // One record in the earlier format is enough: the group is then kept as a whole.
     let record = filesystem::directory(&disk, earlier.identity).join("runs/earlier_first.json");
     let text = std::fs::read_to_string(&record).unwrap();
-    let written = text.replace(ARTIFACT_SCHEMA_VERSION, "analysis_run_artifact/2026-12-002");
+    let written = text.replace(ARTIFACT_SCHEMA_VERSION, "analysis_run_artifact/2026-11-002");
     assert_ne!(written, text);
     std::fs::write(&record, &written).unwrap();
     let orphan = Digest::sha256(b"orphan");
@@ -103,7 +103,20 @@ fn study_results_in_an_earlier_format_are_kept_and_do_not_block_a_new_commit() {
     let listed = upgraded.list_runs().unwrap().len();
     assert_eq!(listed, 4, "three new runs and the readable earlier one");
     let error = upgraded.load_run("earlier_first").unwrap_err();
-    assert!(error.contains("2026-12-002"), "{error}");
+    assert!(
+        error.contains("saved by RunMat 0.7.2, 0.7.3 or 0.7.4"),
+        "{error}"
+    );
+    let listed = upgraded.list_stored_runs().unwrap();
+    let [unreadable] = listed.unreadable.as_slice() else {
+        panic!("{:?}", listed.unreadable);
+    };
+    assert_eq!(unreadable.run_id, "earlier_first");
+    assert_eq!(
+        unreadable.record_format,
+        "analysis_run_artifact/2026-11-002"
+    );
+    assert!(unreadable.reason.contains("Run the study again"));
     // Objects the earlier records reference cannot be proven unreachable, so none is collected.
     assert!(upgraded.object_path(orphan).exists());
 }
@@ -216,6 +229,35 @@ fn standalone_disk_writer_reclaims_orphans_and_preserves_original_study_children
             run.run.fields
         );
     }
+}
+
+#[test]
+fn a_standalone_result_of_an_earlier_release_defers_collection_and_stays_as_it_is() {
+    let _guard = tests::analysis_test_guard();
+    reset_artifact_store_for_tests();
+    let run = run();
+    let root = tempfile::tempdir().unwrap();
+    let disk = FilesystemAnalysisArtifactStore::new(root.path().to_path_buf());
+    let mut earlier = run.clone();
+    earlier.run_id = "earlier".into();
+    disk.persist_run(&earlier).unwrap();
+    // Not a record that 0.7.8 wrote: a record of this version that names its format.
+    let record = root.path().join("runs/earlier.json");
+    let text = std::fs::read_to_string(&record).unwrap();
+    let written = text.replace(ARTIFACT_SCHEMA_VERSION, "analysis_run_artifact/2026-12-003");
+    assert_ne!(written, text);
+    std::fs::write(&record, &written).unwrap();
+    let orphan = Digest::sha256(b"left by an earlier release");
+    std::fs::write(disk.object_path(orphan), b"left by an earlier release").unwrap();
+
+    let upgraded = FilesystemAnalysisArtifactStore::new(root.path().to_path_buf());
+    let mut standalone = run.clone();
+    standalone.run_id = "standalone".into();
+    upgraded.persist_run(&standalone).unwrap();
+    assert!(upgraded.object_path(orphan).exists());
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), written);
+    let opened = upgraded.load_run("earlier").unwrap().unwrap();
+    assert_eq!(opened.run.fields, run.run.fields);
 }
 
 #[test]

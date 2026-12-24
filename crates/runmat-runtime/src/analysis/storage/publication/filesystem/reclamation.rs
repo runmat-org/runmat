@@ -50,7 +50,7 @@ pub(in crate::analysis::storage) fn sweep(
     discovery::visit_supported_artifacts_admitted(
         store,
         |bytes| store.reserve_resident(store.admit_json_metadata(bytes)?),
-        |bytes, id| Ok(decode_persisted_artifact(bytes, id)),
+        |bytes, id| Ok(decode_current_artifact(bytes, id)),
         |record| match record {
             Ok(record) => visit(record),
             Err(_) => {

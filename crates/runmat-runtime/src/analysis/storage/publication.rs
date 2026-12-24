@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 mod assessment;
 mod binding;
+pub(in crate::analysis::storage) use binding::CommittedRecord;
 mod catalog;
 mod owned_storage;
 pub(in crate::analysis) use owned_storage::OwnedCopyReservation;
@@ -173,6 +174,8 @@ fn record_value(record: &PersistedAnalysisArtifact) -> Result<serde_json::Value,
 #[derive(Serialize)]
 struct StandardDigestView<'a> {
     schema_version: &'a String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runmat_version: &'a Option<String>,
     op_version: &'a String,
     run_digest: &'a Digest,
     #[serde(skip_serializing_if = "serde_json::Value::is_null")]
@@ -196,6 +199,8 @@ struct StandardDigestView<'a> {
 #[derive(Serialize)]
 struct FrequencyDigestView<'a, S, C, R> {
     schema_version: &'a String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runmat_version: &'a Option<String>,
     op_version: &'a String,
     step: &'a S,
     object_catalog: &'a C,
@@ -209,6 +214,7 @@ pub(super) fn record_digest(record: &PersistedAnalysisArtifact) -> Result<Digest
             DOMAIN,
             &StandardDigestView {
                 schema_version: &r.schema_version,
+                runmat_version: &r.runmat_version,
                 op_version: &r.op_version,
                 run_digest: &r.run_digest,
                 run: &r.run,
@@ -227,6 +233,7 @@ pub(super) fn record_digest(record: &PersistedAnalysisArtifact) -> Result<Digest
             DOMAIN,
             &FrequencyDigestView {
                 schema_version: &r.schema_version,
+                runmat_version: &r.runmat_version,
                 op_version: &r.op_version,
                 step: &r.step,
                 object_catalog: &r.object_catalog,
@@ -237,6 +244,7 @@ pub(super) fn record_digest(record: &PersistedAnalysisArtifact) -> Result<Digest
             DOMAIN,
             &FrequencyDigestView {
                 schema_version: &r.schema_version,
+                runmat_version: &r.runmat_version,
                 op_version: &r.op_version,
                 step: &r.step,
                 object_catalog: &r.object_catalog,

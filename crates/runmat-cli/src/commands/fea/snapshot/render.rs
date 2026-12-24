@@ -66,7 +66,11 @@ fn authenticate(saved: &super::CapturedRun) -> Result<()> {
         step.procedure_step.step_id.as_str() == saved.step,
         "saved step differs from the original study step of its run"
     );
-    let results = super::step_results(&saved.run_id)?;
+    let mut results = super::step_results(&saved.run_id)?;
+    // Snapshots written before results named the version that saved them.
+    if saved.results.saved_by.is_none() {
+        results.saved_by = None;
+    }
     ensure!(
         results == saved.results && results.numerically_acceptable,
         "saved presentation metadata differs from authenticated original results"

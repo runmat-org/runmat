@@ -33,3 +33,6 @@ crates/runmat-vm/tests/fixtures/*.artifact -text
 docs/simulation/examples/geometry/*.step -text
 docs/simulation/examples/geometry/*.stp -text
 docs/simulation/examples/geometry/*.brep -text
+
+# Results saved by released versions are read with the digests those versions recorded.
+crates/runmat-runtime/tests/saved-results/**/*.zip -text

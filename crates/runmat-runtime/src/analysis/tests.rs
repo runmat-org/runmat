@@ -4791,13 +4791,15 @@ fn analysis_results_by_run_id_rejects_unknown_artifact_schema() {
     assert_eq!(error.error_type, OperationErrorType::Internal);
     assert!(
         error.message.contains(
-            "this result was saved by an earlier version of RunMat (record format \
-             `analysis_run_artifact/unknown`)"
-        ) && error
-            .message
-            .contains("run the study again to regenerate it"),
+            "This result was saved in a format that this version doesn't know \
+             (analysis_run_artifact/unknown). Run the study again"
+        ),
         "{}",
         error.message
+    );
+    assert_eq!(
+        error.context.get("record_format").map(String::as_str),
+        Some("analysis_run_artifact/unknown")
     );
 
     storage::reset_artifact_store_for_tests();

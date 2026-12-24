@@ -8,6 +8,28 @@ pub fn analysis_results_compare_op(
     query: AnalysisResultsCompareQuery,
     context: OperationContext,
 ) -> Result<OperationEnvelope<AnalysisResultsCompareData>, OperationErrorEnvelope> {
+    for run_id in [&query.baseline_run_id, &query.candidate_run_id] {
+        storage::record_origin(run_id)
+            .and_then(|origin| match origin {
+                Some(origin) => origin.admit(run_id, storage::ResultUse::Compare),
+                None => Ok(()),
+            })
+            .map_err(|message| {
+                operation_error(
+                    ANALYSIS_RESULTS_COMPARE_OPERATION,
+                    ANALYSIS_RESULTS_COMPARE_OP_VERSION,
+                    &context,
+                    OperationErrorSpec {
+                        error_code: "RM.FEA.RESULTS_COMPARE.RUN_NOT_COMPARABLE",
+                        error_type: OperationErrorType::Input,
+                        retryable: false,
+                        severity: OperationErrorSeverity::Error,
+                    },
+                    message,
+                    BTreeMap::from([("run_id".to_string(), run_id.clone())]),
+                )
+            })?;
+    }
     let baseline = storage::load_run_result(&query.baseline_run_id).map_err(|err| {
         operation_error(
             ANALYSIS_RESULTS_COMPARE_OPERATION,

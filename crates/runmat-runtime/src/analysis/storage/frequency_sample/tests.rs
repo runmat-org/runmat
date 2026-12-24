@@ -130,7 +130,7 @@ fn acoustic_schema_is_dispatched_strictly_without_structural_reinterpretation() 
     .unwrap();
     assert!(
         matches!(super::super::decode_persisted_artifact(&unknown, "frequency-run"),
-            Err(error) if error.contains("saved by an earlier version of RunMat"))
+            Err(error) if error.contains("saved in a format that this version doesn't know"))
     );
 }
 

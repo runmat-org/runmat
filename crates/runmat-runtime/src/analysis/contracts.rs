@@ -13,6 +13,8 @@ use runmat_geometry_core::GeometryAsset;
 use runmat_meshing_core::MeshingRequestSettings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
+
+pub use super::storage::{ResultOrigin, UnreadableResult};
 #[path = "acoustic_response_run_options.rs"]
 mod acoustic_response_run_options;
 pub use acoustic_response_run_options::AnalysisAcousticResponseRunOptions;
@@ -1498,6 +1500,9 @@ pub struct AnalysisResultsData {
     pub quality_reasons: Vec<QualityReason>,
     pub provenance: RunProvenance,
     pub summary: AnalysisResultsSummary,
+    /// Which RunMat saved a stored result. None for a run held by the current session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_by: Option<ResultOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2070,6 +2075,20 @@ pub struct AnalysisTrendKindSummary {
 pub struct AnalysisTrendsData {
     pub window_size: usize,
     pub summaries: Vec<AnalysisTrendKindSummary>,
+    /// Stored runs left out of the summaries because an earlier version of RunMat solved them.
+    /// They can still be opened.
+    #[serde(default)]
+    pub earlier_runs: Vec<EarlierRun>,
+    /// Stored results that this version cannot open.
+    #[serde(default)]
+    pub unreadable_results: Vec<UnreadableResult>,
+}
+
+/// A stored run that an earlier version of RunMat solved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarlierRun {
+    pub run_id: String,
+    pub saved_by: ResultOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

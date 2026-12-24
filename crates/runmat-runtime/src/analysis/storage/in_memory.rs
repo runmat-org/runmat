@@ -320,6 +320,32 @@ impl AnalysisArtifactStore for InMemoryAnalysisArtifactStore {
             .collect()
     }
 
+    fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, String> {
+        validate_run_id_token(run_id)?;
+        let runs = self
+            .runs
+            .read()
+            .map_err(|_| "analysis artifact store lock poisoned")?;
+        Ok(runs.get(run_id).and_then(PersistedAnalysisArtifact::origin))
+    }
+
+    fn list_stored_runs(&self) -> Result<StoredRunList, String> {
+        let runs = self
+            .runs
+            .read()
+            .map_err(|_| "analysis artifact store lock poisoned")?;
+        let mut list = StoredRunList::default();
+        for (run_id, stored) in runs.iter() {
+            if let PersistedAnalysisArtifact::Standard(persisted) = stored {
+                validate_persisted_run(persisted, run_id)?;
+                if let Some(origin) = stored.origin() {
+                    list.runs.push((persisted.metadata.clone(), origin));
+                }
+            }
+        }
+        Ok(list)
+    }
+
     fn list_run_metadata(&self) -> Result<Vec<AnalysisRunResult>, String> {
         let guard = self
             .runs

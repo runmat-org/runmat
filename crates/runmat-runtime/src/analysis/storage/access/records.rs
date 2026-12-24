@@ -1,5 +1,6 @@
 //! Scoped artifact record reads and bounded authenticated metadata caching.
 use super::*;
+use crate::analysis::storage::publication::CommittedRecord;
 
 impl FilesystemAccess<'_> {
     pub(in crate::analysis::storage) fn decode_record(
@@ -145,18 +146,8 @@ impl FilesystemAccess<'_> {
         }
     }
 
-    pub(in crate::analysis::storage) fn list_persisted_runs(
-        &self,
-    ) -> Result<Vec<PersistedAnalysisArtifact>, AnalysisPublicationError> {
-        let mut records = Vec::new();
-        self.visit_persisted_runs(|record| {
-            records.push(record);
-            Ok(())
-        })?;
-        Ok(records)
-    }
-
-    /// Returns the study publications left unread because another version of RunMat wrote them.
+    /// Visits every record in the current format, for retention. Returns the study publications
+    /// left out because they hold a record in another format.
     pub(in crate::analysis::storage) fn visit_persisted_runs(
         &self,
         mut visit: impl FnMut(PersistedAnalysisArtifact) -> Result<(), AnalysisPublicationError>,
@@ -164,9 +155,56 @@ impl FilesystemAccess<'_> {
         discovery::visit_supported_artifacts_admitted(
             self,
             |bytes| self.reserve_resident(self.admit_json_metadata(bytes)?),
-            decode_persisted_artifact,
+            decode_current_artifact,
             &mut visit,
         )?;
         self.visit_publication_records(visit)
+    }
+
+    /// Visits every stored result this runtime opens, whatever format it has, and reports each
+    /// one in another format that it cannot open.
+    pub(in crate::analysis::storage) fn visit_stored_results(
+        &self,
+        mut visit: impl FnMut(PersistedAnalysisArtifact) -> Result<(), AnalysisPublicationError>,
+        mut report: impl FnMut(UnreadableResult),
+    ) -> Result<(), AnalysisPublicationError> {
+        discovery::visit_supported_artifacts_admitted(
+            self,
+            |bytes| self.reserve_resident(self.admit_json_metadata(bytes)?),
+            |bytes, id| {
+                decode_persisted_artifact(bytes, id)
+                    .map(Ok)
+                    .or_else(|error| UnreadableResult::of(id, bytes, error).map(Err))
+            },
+            |record| match record {
+                Ok(record) => visit(record),
+                Err(result) => {
+                    report(result);
+                    Ok(())
+                }
+            },
+        )?;
+        self.visit_committed_records(|_, id, record| match record {
+            CommittedRecord::Current(record) => visit(*record),
+            CommittedRecord::OtherFormat { bytes, expected } => {
+                let opened = decode_persisted_artifact(&bytes, id).and_then(|record| {
+                    if publication::record_digest(&record)? == expected {
+                        Ok(record)
+                    } else {
+                        Err("run differs from its committed publication".into())
+                    }
+                });
+                match opened {
+                    Ok(record) => visit(record),
+                    Err(error) => {
+                        report(
+                            UnreadableResult::of(id, &bytes, error)
+                                .map_err(AnalysisPublicationError::from)?,
+                        );
+                        Ok(())
+                    }
+                }
+            }
+        })
     }
 }

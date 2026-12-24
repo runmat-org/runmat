@@ -14,14 +14,14 @@ use crate::analysis::storage::record_format::shape::{
 /// (ARTIFACT_SCHEMA_VERSION, shape digest of the stored run record).
 const PINNED_RUN_RECORD: (&str, &str) = (
     "analysis_run_artifact/2026-12-004",
-    "sha256:65bbdefdd38006212bd69768dcde1ab9c1efd931dd860a1b2a90454faaef2b53",
+    "sha256:a3b7ecaf19ecf902634dd7c6ee97a952977185bb106295d00879582b262da4dd",
 );
 
 /// (frequency record versions, shape digest of the study step record they embed).
 const PINNED_STEP_RECORD: ([&str; 2], &str) = (
     [
-        "analysis_structural_frequency_artifact/2026-12-001",
-        "analysis_acoustic_frequency_artifact/2026-12-001",
+        "analysis_structural_frequency_artifact/2026-12-002",
+        "analysis_acoustic_frequency_artifact/2026-12-002",
     ],
     "sha256:20bb886477d0854d45972fb046f0da94833ed9aa4dba8a89ace63eb3ab669af6",
 );

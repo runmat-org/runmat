@@ -52,6 +52,48 @@ pub fn load_assessment_metadata(
     .map_err(|error| AssessmentStoreError::Invalid(error.to_string()))?
 }
 
+/// Which RunMat saved a stored result; `None` when no result has this run id.
+pub(in crate::analysis) fn record_origin(run_id: &str) -> Result<Option<ResultOrigin>, String> {
+    reads(|| {
+        let guard = capture_artifact_store()?;
+        guard.record_origin(&guard.resolve_run_attempt(run_id)?)
+    })
+}
+
+/// Which other RunMat version saved a stored result, for a label beside its picture.
+///
+/// `None` means that this version saved the result. `Some` names the version that did;
+/// [`ResultOrigin::view_only`] says whether the result can only be viewed, plotted and exported.
+///
+/// A run id without a stored result is an error, and so is a result whose record is damaged or
+/// has a format this version does not open. The error is the sentence that opening the result
+/// gives.
+///
+/// This reads and checks the result's run record: its metadata and field list, without field
+/// values. Where result storage is reached only through a transaction, such as in the browser,
+/// call it inside [`with_artifact_access`], as for the other result reads.
+pub fn result_origin(run_id: &str) -> Result<Option<ResultOrigin>, String> {
+    let origin =
+        record_origin(run_id)?.ok_or_else(|| format!("no stored result has run id `{run_id}`"))?;
+    let written_here = record_format::writer_version().as_ref() == Some(&origin.runmat_version);
+    Ok((origin.view_only || !written_here).then_some(origin))
+}
+
+/// The format of a stored result that this version cannot open, for the details of its refusal.
+pub(in crate::analysis) fn unreadable_record_format(run_id: &str) -> Option<String> {
+    let listed = reads(|| {
+        let guard = capture_artifact_store()?;
+        let run_id = guard.resolve_run_attempt(run_id)?;
+        Ok(guard
+            .list_stored_runs()?
+            .unreadable
+            .into_iter()
+            .find(|result| result.run_id == run_id))
+    });
+    // The refusal itself is already the answer; a list that fails adds nothing to it.
+    listed.ok().flatten().map(|result| result.record_format)
+}
+
 /// Committed attempts of a definition run id, oldest first; the last is what the definition
 /// run id resolves to.
 pub fn run_attempts(definition_run_id: &str) -> Result<Vec<String>, String> {

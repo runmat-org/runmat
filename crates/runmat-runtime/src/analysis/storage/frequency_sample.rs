@@ -16,13 +16,16 @@ use crate::analysis::{
 use super::{validate_run_id_token, AnalysisFieldPageLookup};
 
 pub(super) const ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION: &str =
-    "analysis_acoustic_frequency_artifact/2026-12-001";
+    "analysis_acoustic_frequency_artifact/2026-12-002";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PersistedAcousticFrequencyArtifact {
     pub schema_version: String,
     pub created_at: String,
+    /// The RunMat version that saved the record; earlier formats did not name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runmat_version: Option<String>,
     pub op_version: String,
     pub step: AnalysisStudyStepRunData,
     pub object_catalog: PublishedObjectCatalog,
@@ -56,6 +59,7 @@ pub(super) fn prepare_artifact(
     let artifact = PersistedAcousticFrequencyArtifact {
         schema_version: ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION.to_string(),
         created_at,
+        runmat_version: super::record_format::writer_version(),
         op_version: step.run_op_version.clone(),
         step: step.clone(),
         object_catalog: object_catalog.clone(),
@@ -81,8 +85,10 @@ pub(super) fn validate_artifact(
     expected_run_id: &str,
 ) -> Result<(), String> {
     validate_run_id_token(expected_run_id)?;
-    if artifact.schema_version != ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION
-        || artifact.step.run_id != expected_run_id
+    if !super::record_format::reads(
+        ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION,
+        &artifact.schema_version,
+    ) || artifact.step.run_id != expected_run_id
         || artifact.op_version != artifact.step.run_op_version
     {
         return Err(

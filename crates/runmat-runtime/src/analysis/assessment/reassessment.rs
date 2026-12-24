@@ -160,6 +160,16 @@ fn prepare_saved_reassessment(
             AssessmentEvaluationError::InvalidEvidence(message)
         }
     })?;
+    // Refused before any criterion is read, so a study without criteria is refused as well.
+    for step in &published.steps {
+        let run_id = &step.run_id;
+        storage::record_origin(run_id)
+            .and_then(|origin| match origin {
+                Some(origin) => origin.admit(run_id, storage::ResultUse::Assess),
+                None => Ok(()),
+            })
+            .map_err(AssessmentEvaluationError::InvalidEvidence)?;
+    }
     validate_source(&compiled)?;
     // The assessment lines read the current source's displays, as its legends do. Displays
     // never enter the study identity the saved evidence is checked against.

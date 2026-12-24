@@ -264,6 +264,7 @@ pub(super) const RESULTS_FIELDS: &[&str] = &[
     "quality_reasons",
     "provenance",
     "summary",
+    "saved_by",
     "run_id",
     FEA_STUDY_CONTEXT_PROPERTY,
 ];
@@ -314,7 +315,12 @@ pub(super) const COMPARE_FIELDS: &[&str] = &[
     "nonlinear_stall_count_delta",
     "solve_ms_delta",
 ];
-pub(super) const TRENDS_FIELDS: &[&str] = &["window_size", "summaries"];
+pub(super) const TRENDS_FIELDS: &[&str] = &[
+    "window_size",
+    "summaries",
+    "earlier_runs",
+    "unreadable_results",
+];
 
 type FeaClassSchema = (
     &'static str,
@@ -1286,7 +1292,7 @@ fn fea_class_schemas() -> [FeaClassSchema; 50] {
             FEA_TRENDS_CLASS,
             "runmat.fea.trends",
             TRENDS_FIELDS,
-            TRENDS_FIELDS,
+            &["window_size", "summaries"],
             validate_fea_object,
         ),
     ]

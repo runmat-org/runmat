@@ -62,6 +62,9 @@ const FIELD_IDENTITY_PREFIX: &[u8] = b"runmat-analysis-field/v1\0";
 struct PersistedRunArtifact {
     schema_version: String,
     created_at: String,
+    /// The RunMat version that saved the record; earlier formats did not name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    runmat_version: Option<String>,
     op_version: String,
     run_digest: Digest,
     /// Untyped run content of records written before the typed metadata became the single copy;
@@ -246,21 +249,33 @@ fn decode_persisted_artifact(
         .get("schema_version")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| "analysis run artifact omits its schema version".to_string())?;
-    match schema {
-        ARTIFACT_SCHEMA_VERSION => decode_persisted_run(bytes, expected_run_id)
+    match record_format::current_for(schema) {
+        Some(ARTIFACT_SCHEMA_VERSION) => decode_persisted_run(bytes, expected_run_id)
             .map(Box::new)
             .map(PersistedAnalysisArtifact::Standard),
-        frequency::FREQUENCY_ARTIFACT_SCHEMA_VERSION => {
+        Some(frequency::FREQUENCY_ARTIFACT_SCHEMA_VERSION) => {
             frequency::decode_artifact(bytes, expected_run_id)
                 .map(Box::new)
                 .map(PersistedAnalysisArtifact::StructuralFrequency)
         }
-        frequency_sample::ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION => {
+        Some(frequency_sample::ACOUSTIC_FREQUENCY_ARTIFACT_SCHEMA_VERSION) => {
             frequency_sample::decode_artifact(bytes, expected_run_id)
                 .map(Box::new)
                 .map(PersistedAnalysisArtifact::AcousticFrequency)
         }
-        other => Err(record_format::stored_by_another_version(other)),
+        _ => Err(record_format::stored_by_another_version(schema)),
+    }
+}
+
+/// Decodes a record in the format this runtime writes. Retention and reclamation use it, so a
+/// result in an earlier format stays outside both.
+fn decode_current_artifact(
+    bytes: &[u8],
+    expected_run_id: &str,
+) -> Result<PersistedAnalysisArtifact, String> {
+    match record_format::other_version(bytes) {
+        Some(format) => Err(record_format::stored_by_another_version(&format)),
+        None => decode_persisted_artifact(bytes, expected_run_id),
     }
 }
 
@@ -269,6 +284,8 @@ use field_reader::{field_page_from_artifact, materialize_run, persisted_field_in
 mod preparation;
 pub(in crate::analysis) mod record_format;
 use preparation::{prepare_run_artifact, prepare_run_artifact_with_admission};
+pub(in crate::analysis) use record_format::ResultUse;
+pub use record_format::{ResultOrigin, StoredRunList, UnreadableResult};
 
 fn same_persisted_content(left: &PersistedRunArtifact, right: &PersistedRunArtifact) -> bool {
     left.schema_version == right.schema_version
@@ -378,7 +395,7 @@ fn validate_persisted_run(
     persisted: &PersistedRunArtifact,
     expected_run_id: &str,
 ) -> Result<(), String> {
-    if persisted.schema_version != ARTIFACT_SCHEMA_VERSION {
+    if !record_format::reads(ARTIFACT_SCHEMA_VERSION, &persisted.schema_version) {
         return Err(record_format::stored_by_another_version(
             &persisted.schema_version,
         ));
@@ -773,8 +790,9 @@ pub use async_access::{
 };
 pub use source_access::{
     load_acoustic_frequency_result, load_assessment_metadata, load_run_metadata, load_run_result,
-    load_structural_frequency_result, resolve_run_attempt, run_attempts,
+    load_structural_frequency_result, resolve_run_attempt, result_origin, run_attempts,
 };
+pub(in crate::analysis) use source_access::{record_origin, unreadable_record_format};
 #[cfg(test)]
 pub(crate) use store_config::{
     artifact_store_test_guard, reset_artifact_store_for_tests, set_artifact_store_for_tests,
@@ -843,6 +861,12 @@ pub fn list_run_results() -> Result<Vec<AnalysisRunResult>, String> {
 pub fn list_run_metadata() -> Result<Vec<AnalysisRunResult>, String> {
     let guard = capture_artifact_store()?;
     guard.list_run_metadata()
+}
+
+/// The stored runs with the version that saved each, and the stored results this version cannot
+/// open.
+pub fn list_stored_runs() -> Result<StoredRunList, String> {
+    capture_artifact_store()?.list_stored_runs()
 }
 
 #[cfg(test)]

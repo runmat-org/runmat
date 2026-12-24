@@ -66,6 +66,14 @@ pub(in crate::analysis) fn load_mode_values(
     quantity: runmat_analysis_core::ObservationQuantity,
     maximum_values: usize,
 ) -> Result<Option<ModeValues>, AssessmentStoreError> {
+    if let Some(origin) = store
+        .record_origin(run_id)
+        .map_err(AssessmentStoreError::Invalid)?
+    {
+        origin
+            .admit(run_id, super::record_format::ResultUse::Assess)
+            .map_err(AssessmentStoreError::Invalid)?;
+    }
     let Some(inventory) = store
         .load_field_inventory(run_id)
         .map_err(AssessmentStoreError::Invalid)?

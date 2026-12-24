@@ -407,6 +407,11 @@ fn filesystem_run_fields_are_chunked_and_pages_read_only_intersecting_chunks() {
     )
     .expect("metadata access must not read field chunks")
     .data;
+    expected_metadata.saved_by = Some(ResultOrigin {
+        runmat_version: env!("CARGO_PKG_VERSION").to_owned(),
+        record_format: storage::ARTIFACT_SCHEMA_VERSION.to_owned(),
+        view_only: false,
+    });
     assert_eq!(metadata, expected_metadata);
     assert!(metadata.fields.is_empty());
     assert!(metadata

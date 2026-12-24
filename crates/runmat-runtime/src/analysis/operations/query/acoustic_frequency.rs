@@ -143,6 +143,7 @@ pub(super) fn results_op(
             quality_reasons: step.quality_reasons.clone(),
             provenance: step.provenance.clone(),
             summary,
+            saved_by: None,
         },
     ))
 }
