@@ -302,7 +302,9 @@ pub fn shape_transform_control_supported(
     ) || control
         .numeric()
         .is_some_and(|numeric| numeric.domain == NumericDomain::Real);
-    if !numeric || control.storage == StorageFact::Sparse {
+    if !numeric
+        || (control.storage == StorageFact::Sparse && operation != ArrayShapeTransform::Tile)
+    {
         return false;
     }
     let permutation = matches!(
@@ -324,7 +326,7 @@ pub fn shape_transform_control_supported(
     }
     // Existing host repmat also accepts matrix controls by flattening in its
     // compatibility adapter. Resident controls and reshape/order require vectors.
-    if operation == ArrayShapeTransform::Tile && !device {
+    if operation == ArrayShapeTransform::Tile && !device && control.storage != StorageFact::Sparse {
         return true;
     }
     control.shape.known_dims().is_none_or(|dims| {

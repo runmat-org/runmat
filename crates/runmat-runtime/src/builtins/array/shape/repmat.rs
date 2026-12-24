@@ -276,12 +276,8 @@ async fn parse_replication_factors(
         parse_replication_vector(&args[0]).await
     } else {
         let mut factors = Vec::with_capacity(args.len());
-        for (idx, value) in args.iter().enumerate() {
-            let factor = parse_replication_scalar(value).await?;
-            factors.push(factor);
-            if factor == 0 && idx + 1 < args.len() {
-                // no-op: just allows subsequent arguments to parse.
-            }
+        for value in args.iter() {
+            factors.push(parse_replication_scalar(value).await?);
         }
         Ok(factors)
     }
@@ -289,6 +285,28 @@ async fn parse_replication_factors(
 
 async fn parse_replication_vector(value: &Value) -> crate::BuiltinResult<Vec<usize>> {
     match value {
+        Value::SparseTensor(s) => {
+            if s.rows != 1 && s.cols != 1 || s.rows == 0 || s.cols == 0 || s.is_complex() {
+                return Err(repmat_invalid_factors(
+                    "repmat: expected a nonempty real size vector",
+                ));
+            }
+            let mut factors = Vec::new();
+            factors
+                .try_reserve_exact(s.rows.max(s.cols))
+                .map_err(|_| repmat_invalid_factors("repmat: size vector too large"))?;
+            factors.resize(s.rows.max(s.cols), 0);
+            for col in 0..s.cols {
+                for index in s.col_ptrs[col]..s.col_ptrs[col + 1] {
+                    let position = col + s.row_indices[index];
+                    let raw = s
+                        .numeric_value_at(index)
+                        .ok_or_else(|| repmat_invalid_factors("repmat: invalid size value"))?;
+                    factors[position] = coerce_numeric_rep_factor(raw, position + 1)?;
+                }
+            }
+            return Ok(factors);
+        }
         Value::Tensor(t) => {
             if tensor_element_len(t) == 0 {
                 return Err(repmat_invalid_factors(
@@ -365,6 +383,12 @@ async fn parse_replication_scalar(value: &Value) -> crate::BuiltinResult<usize> 
     };
 
     match value {
+        Value::SparseTensor(s) if s.rows == 1 && s.cols == 1 => {
+            return match s.real_scalar_at(0, 0).map_err(repmat_invalid_factors)? {
+                Some(value) => coerce_numeric_rep_factor(value, 1),
+                None => Ok(0),
+            };
+        }
         Value::Int(value) => return coerce_integer_rep_factor(value, 1),
         Value::Tensor(t) => {
             if t.len() != 1 {
@@ -803,8 +827,25 @@ pub(crate) mod tests {
     #[test]
     fn scalar_replication_factor_expands_all_dims() {
         let row = Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap();
-        let result =
-            repmat_builtin(Value::Tensor(row), vec![Value::Int(IntValue::I32(2))]).expect("repmat");
+        let sparse = |x| {
+            Value::SparseTensor(
+                runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![x]).unwrap(),
+            )
+        };
+        let result = repmat_builtin(
+            Value::Tensor(row.clone()),
+            vec![Value::Int(IntValue::I32(2))],
+        )
+        .expect("repmat");
+        assert_eq!(
+            result,
+            repmat_builtin(Value::Tensor(row.clone()), vec![sparse(2.)]).unwrap()
+        );
+        assert_eq!(
+            result,
+            repmat_builtin(Value::Tensor(row.clone()), vec![sparse(2.), sparse(2.)]).unwrap()
+        );
+        assert!(repmat_builtin(Value::Tensor(row), vec![sparse(1.5)]).is_err());
         match result {
             Value::Tensor(t) => {
                 assert_eq!(t.shape(), &[2, 6]);

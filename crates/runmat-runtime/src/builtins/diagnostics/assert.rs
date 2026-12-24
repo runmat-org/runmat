@@ -169,6 +169,39 @@ fn evaluate_condition(value: Value) -> crate::BuiltinResult<ConditionOutcome> {
             }
         }
         Value::Tensor(tensor) => evaluate_tensor_condition(&tensor),
+        Value::SparseTensor(sparse) => {
+            if sparse.is_complex() {
+                crate::compatibility::ensure_builtin_extension_enabled(
+                    &ASSERT_COMPLEX_CONDITION_EXTENSION,
+                    BUILTIN_NAME,
+                )?;
+            }
+            // Stop at the first implicit zero, preserving dense column-major
+            // error ordering when a NaN precedes a missing entry.
+            if sparse.rows == 0 || sparse.cols == 0 {
+                return Ok(ConditionOutcome::Fail);
+            }
+            for col in 0..sparse.cols {
+                let start = sparse.col_ptrs[col];
+                let end = sparse.col_ptrs[col + 1];
+                for index in start..end {
+                    if sparse.row_indices[index] != index - start {
+                        return Ok(ConditionOutcome::Fail);
+                    }
+                    if let Some(v) = sparse.complex_value_at(index) {
+                        if !complex_element_passes(v.0, v.1) {
+                            return Ok(ConditionOutcome::Fail);
+                        }
+                    } else if !numeric_condition(sparse.numeric_value_at(index))? {
+                        return Ok(ConditionOutcome::Fail);
+                    }
+                }
+                if end - start != sparse.rows {
+                    return Ok(ConditionOutcome::Fail);
+                }
+            }
+            Ok(ConditionOutcome::Pass)
+        }
         Value::ComplexTensor(tensor) => {
             crate::compatibility::ensure_builtin_extension_enabled(
                 &ASSERT_COMPLEX_CONDITION_EXTENSION,
@@ -196,37 +229,22 @@ fn evaluate_tensor_condition(tensor: &Tensor) -> crate::BuiltinResult<ConditionO
         return Ok(ConditionOutcome::Fail);
     }
     for index in 0..tensor.len() {
-        match tensor
-            .numeric_value_at(index)
-            .ok_or_else(|| assert_error(&ASSERT_ERROR_INVALID_CONDITION))?
-        {
-            NumericScalar::F64(value) => {
-                if value.is_nan() {
-                    return Err(assert_error(&ASSERT_ERROR_INVALID_CONDITION));
-                }
-                if value == 0.0 {
-                    return Ok(ConditionOutcome::Fail);
-                }
-            }
-            NumericScalar::F32(value) => {
-                if value.is_nan() {
-                    return Err(assert_error(&ASSERT_ERROR_INVALID_CONDITION));
-                }
-                if value == 0.0 {
-                    return Ok(ConditionOutcome::Fail);
-                }
-            }
-            value => {
-                if value
-                    .into_int_value()
-                    .is_none_or(|integer| integer.is_zero())
-                {
-                    return Ok(ConditionOutcome::Fail);
-                }
-            }
+        if !numeric_condition(tensor.numeric_value_at(index))? {
+            return Ok(ConditionOutcome::Fail);
         }
     }
     Ok(ConditionOutcome::Pass)
+}
+
+fn numeric_condition(value: Option<NumericScalar>) -> crate::BuiltinResult<bool> {
+    match value.ok_or_else(|| assert_error(&ASSERT_ERROR_INVALID_CONDITION))? {
+        NumericScalar::F64(v) if !v.is_nan() => Ok(v != 0.),
+        NumericScalar::F32(v) if !v.is_nan() => Ok(v != 0.),
+        NumericScalar::F64(_) | NumericScalar::F32(_) => {
+            Err(assert_error(&ASSERT_ERROR_INVALID_CONDITION))
+        }
+        v => Ok(v.into_int_value().is_some_and(|n| !n.is_zero())),
+    }
 }
 
 fn evaluate_complex_tensor(tensor: &ComplexTensor) -> crate::BuiltinResult<ConditionOutcome> {
@@ -500,6 +518,12 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn assert_true_passes() {
+        let yes = runmat_value::SparseTensor::new_logical(1, 1, vec![0, 1], vec![0]).unwrap();
+        assert_builtin(vec![Value::SparseTensor(yes)]).unwrap();
+        assert!(assert_builtin(vec![Value::SparseTensor(
+            runmat_value::SparseTensor::zeros(1, 1)
+        )])
+        .is_err());
         let result = assert_builtin(vec![Value::Bool(true)]).expect("assert should pass");
         assert_eq!(result, Value::Num(0.0));
     }
