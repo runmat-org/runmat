@@ -10,6 +10,9 @@ use serde::Serialize;
 
 use super::{DiagnosticSerialization, FeaDiagnostic, FeaDiagnosticSeverity};
 
+/// Which body's temperature a run gives at the joints with a finite conductance.
+pub const THERMAL_JOINT_SIDE_CODE: &str = "FEA_THERMAL_JOINT_SIDE";
+
 /// Numeric positions are shared by actual reporting and the bounded projection below.
 pub(crate) enum ThermalDiagnosticMessage<'a> {
     Initial {
@@ -30,6 +33,15 @@ pub(crate) enum ThermalDiagnosticMessage<'a> {
         shown: &'a str,
         other: &'a str,
     },
+    /// The same for one pair of bodies in a conjugate study, whose outputs over their joint read
+    /// the shown body, and the largest distance (K) between the two. `wall`: the other body is
+    /// the fluid.
+    ConjugateJointSide {
+        shown: &'a str,
+        other: &'a str,
+        jump: f64,
+        wall: bool,
+    },
 }
 
 impl ThermalDiagnosticMessage<'_> {
@@ -40,7 +52,7 @@ impl ThermalDiagnosticMessage<'_> {
             Self::Constitutive { .. } => "FEA_THERMAL_CONSTITUTIVE",
             Self::Energy(_) => "FEA_THERMAL_ENERGY_BALANCE",
             Self::Recovery(_) => "FEA_THERMAL_FIELD_RECOVERY",
-            Self::JointSide { .. } => "FEA_THERMAL_JOINT_SIDE",
+            Self::JointSide { .. } | Self::ConjugateJointSide { .. } => THERMAL_JOINT_SIDE_CODE,
         }
     }
 
@@ -66,6 +78,17 @@ impl Display for ThermalDiagnosticMessage<'_> {
                 "storage_rate_w={storage:.16e} boundary_loss_w={boundary:.16e} applied_power_w={applied:.16e} prescribed_boundary_power_w={prescribed:.16e} prescribed_heat_entering_w={entering:.16e} prescribed_heat_leaving_w={leaving:.16e} residual_w={residual:.16e} final_relative_residual={relative:.16e} max_relative_residual={maximum:.16e}"),
             Self::JointSide { shown, other } => write!(f,
                 "at the nodes of a thermal joint the whole temperature field shows the side of {shown}; the side of {other} is in thermal.interface_second_side_temperature, and an output over a body reads that body's own side"),
+            Self::ConjugateJointSide { shown, other, jump, wall } => {
+                let place = if *wall { "wall" } else { "joint" };
+                // Rounded first, so a value just below a power of ten has no digit too many.
+                let jump = format!("{jump:.2e}").parse().unwrap_or(*jump);
+                let jump = runmat_types::physical::result_text::format_significant(jump, 3);
+                write!(f, "At {place}s with a thermal resistance, temperature outputs give the temperature of `{shown}`. The temperature of `{other}` there differs by up to {jump} K.")?;
+                if *wall {
+                    write!(f, " Outputs over faces of `{other}` alone, such as an outlet, give the temperature of `{other}`.")?;
+                }
+                write!(f, " For the temperature of `{other}` at the {place}, use `interpolate` with a point just inside `{other}`.")
+            }
             Self::Recovery([nodes, elements, faces]) => write!(f,
                 "basis=physical_quadrature node_count={nodes} element_count={elements} boundary_face_count={faces}"),
         }

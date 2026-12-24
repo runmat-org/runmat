@@ -1,0 +1,364 @@
+//! Each side of a resistive wall read through published outputs, against series conduction.
+use super::super::body_output_tests::body;
+use super::*;
+use crate::{
+    physics::conjugate_heat::{
+        tests::{
+            boundary, case, exact, input, prepare, prescribe, Case, Prepared, FLUX, HEIGHT, PLATE,
+            TOP,
+        },
+        ConjugateHeatProblem,
+    },
+    pipeline::thermal::physical::interface_side_tests::{close, temperature},
+    results::{
+        field::{RecoveredFieldCatalog, RecoveredFieldSample},
+        observation::{
+            evaluate_observations, resolve_observation_plan, ObservationError, ObservationResult,
+        },
+    },
+};
+use runmat_analysis_core::*;
+use runmat_meshing_core::fixtures::{fixture_region, fixture_solid, layered_box_mesh};
+
+/// 5000 W/m^2 through 2e-3 K m^2/W: a 10 K jump at the wall.
+const RESISTANCE: f64 = 2e-3;
+
+/// A solved study with the fields and definitions it publishes.
+struct Solved {
+    case: Case,
+    prepared: Prepared,
+    definitions: Vec<RecoveredFieldDefinition>,
+    fields: Vec<RecoveredField>,
+}
+
+fn solve(mut case: Case) -> Solved {
+    prescribe(&mut case, "channel_y_max", TOP);
+    let prepared = prepare(&case);
+    let flux = vec![0.0; prepared.topology.faces.len()];
+    let energy = ConjugateHeatProblem::prepare(input(&case, &prepared, &flux))
+        .unwrap()
+        .solve()
+        .unwrap();
+    // The definitions the study publishes: cell fields place its outputs on the mesh with faces.
+    let definitions = VolumeMeshLayout::source_definitions(
+        &prepared.projection,
+        &prepared.topology,
+        &case.model.interfaces,
+        FluidCoupling::ConjugateHeat,
+    )
+    .unwrap();
+    let field = |definition: &RecoveredFieldDefinition, values: Vec<f64>| {
+        let storage = AnalysisField::host_f64(
+            definition.field_id(),
+            definition.layout(),
+            definition.storage_shape(values.len()).unwrap(),
+            values,
+        );
+        RecoveredField::new(definition.clone(), RecoveredFieldSample::Final, storage).unwrap()
+    };
+    let mut fields = vec![field(&definitions[6], energy.temperature_k.clone())];
+    if let Some(side) = SecondSideField::derive(
+        &prepared.projection,
+        &prepared.topology,
+        &case.model.interfaces,
+        FluidCoupling::ConjugateHeat,
+    )
+    .unwrap()
+    {
+        // Observation planning reads stored values by mesh node.
+        let values = side.values(&energy).collect::<Vec<_>>();
+        assert_eq!(values.len(), prepared.projection.nodes.len());
+        fields.push(field(&side.definition, values));
+    }
+    Solved {
+        case,
+        prepared,
+        definitions,
+        fields,
+    }
+}
+
+impl Solved {
+    fn outputs(
+        &self,
+        requests: Vec<ObservationRequest>,
+    ) -> Result<Vec<ObservationResult>, ObservationError> {
+        let mut step = self.case.model.sequence.steps[0].clone();
+        step.observations = requests;
+        let projection = &self.prepared.projection;
+        let plan =
+            resolve_observation_plan(&step, projection, &self.definitions, Default::default())?;
+        let catalog = RecoveredFieldCatalog::new(projection, self.fields.clone()).unwrap();
+        Ok(evaluate_observations(&plan, projection, &catalog).unwrap())
+    }
+
+    fn assert_outputs(&self, expected: &[(&str, ObservationTarget, SpatialReduction, f64)]) {
+        let requests = expected
+            .iter()
+            .map(|(id, target, reduction, _)| temperature(id, target.clone(), Some(*reduction)));
+        let results = self.outputs(requests.collect()).unwrap();
+        assert_eq!(results.len(), expected.len());
+        for (result, (_, _, _, value)) in results.iter().zip(expected) {
+            close(result, *value, 1e-7 * value);
+        }
+    }
+
+    /// The temperature at heights above one point of the floor, away from every cell face.
+    fn assert_points(&self, expected: &[(&str, f64, f64)]) {
+        let requests = expected.iter().map(|&(id, y, _)| {
+            let position = Position::new([0.31, y, 0.107]);
+            temperature(id, ObservationTarget::Point { position }, None)
+        });
+        let results = self.outputs(requests.collect()).unwrap();
+        assert_eq!(results.len(), expected.len());
+        for (result, &(_, _, value)) in results.iter().zip(expected) {
+            close(result, value, 1e-7 * value);
+        }
+    }
+
+    /// The bodies as the study names them.
+    fn names<const N: usize>(&self, bodies: [&str; N]) -> [String; N] {
+        bodies.map(|body| {
+            let mut elements = self.prepared.projection.elements.iter();
+            let element = elements
+                .find(|element| element.region_id.source_topology_id == body)
+                .unwrap();
+            joint_side::body_name(&self.case.model, &element.region_id, &element.provenance)
+        })
+    }
+
+    fn face(&self, name: &str) -> ObservationTarget {
+        region(boundary(&self.case.mesh, name))
+    }
+
+    fn solid(&self, name: &str) -> ObservationTarget {
+        region(body(&self.prepared.projection, fixture_solid(name)))
+    }
+
+    fn channel(&self) -> ObservationTarget {
+        region(body(&self.prepared.projection, fixture_region("channel")))
+    }
+
+    /// What the run says about its joints. The fluid is known by its velocity field.
+    fn statements(&self) -> Vec<String> {
+        let definition = self.definitions[0].clone();
+        assert_eq!(definition.field_id(), "cfd.velocity");
+        let cells = definition.support().stored_entities(0);
+        let storage = AnalysisField::host_f64(
+            definition.field_id(),
+            definition.layout(),
+            definition.storage_shape(cells).unwrap(),
+            vec![0.0; 3 * cells],
+        );
+        let velocity =
+            RecoveredField::new(definition, RecoveredFieldSample::Final, storage).unwrap();
+        let mut fields = vec![velocity];
+        fields.extend(self.fields.iter().cloned());
+        joint_side_statements(&self.case.model, &self.case.mesh, &fields)
+            .unwrap()
+            .into_iter()
+            .map(|diagnostic| {
+                assert_eq!(diagnostic.code, crate::diagnostics::THERMAL_JOINT_SIDE_CODE);
+                assert_eq!(diagnostic.severity, FeaDiagnosticSeverity::Warning);
+                diagnostic.message
+            })
+            .collect()
+    }
+}
+
+fn region(target: RegionTarget) -> ObservationTarget {
+    ObservationTarget::Spatial(ExcitationTarget::Region(target))
+}
+
+fn whole_model() -> ObservationTarget {
+    ObservationTarget::Spatial(ExcitationTarget::WholeModel)
+}
+
+fn resistive() -> ThermalInterfaceTransfer {
+    ThermalInterfaceTransfer::Resistance(ThermalContactResistance::new(RESISTANCE))
+}
+
+#[test]
+fn faces_of_the_fluid_read_the_fluid_and_the_wall_reads_the_solid() {
+    use SpatialReduction::{Average, Maximum, Minimum};
+    let solved = solve(case([3, 10, 2], resistive()));
+    let wall = exact(PLATE - 1e-15, RESISTANCE);
+    let bulk = exact((PLATE + HEIGHT) / 2.0, 0.0);
+    solved.assert_outputs(&[
+        // Both ends of the channel share an edge with the wall.
+        (
+            "outlet_peak",
+            solved.face("channel_x_max"),
+            Maximum,
+            exact(PLATE, 0.0),
+        ),
+        ("outlet_mean", solved.face("channel_x_max"), Average, bulk),
+        (
+            "inlet_peak",
+            solved.face("channel_x_min"),
+            Maximum,
+            exact(PLATE, 0.0),
+        ),
+        ("coolant_peak", solved.channel(), Maximum, exact(PLATE, 0.0)),
+        ("coolant_mean", solved.channel(), Average, bulk),
+        (
+            "wall_mean",
+            solved.face("interface_channel_plate"),
+            Average,
+            wall,
+        ),
+        (
+            "wall_peak",
+            solved.face("interface_channel_plate"),
+            Maximum,
+            wall,
+        ),
+        ("plate_end", solved.face("plate_x_max"), Minimum, wall),
+        ("plate_coldest", solved.solid("plate"), Minimum, wall),
+        (
+            "plate_mean",
+            solved.solid("plate"),
+            Average,
+            exact(PLATE / 2.0, RESISTANCE),
+        ),
+        ("hottest", whole_model(), Maximum, exact(0.0, RESISTANCE)),
+        ("coldest", whole_model(), Minimum, TOP),
+    ]);
+    let [statement] = &solved.statements()[..] else {
+        panic!("one pair of bodies");
+    };
+    let [plate, coolant] = solved.names(["plate", "channel"]);
+    assert_eq!(
+        statement,
+        &format!(
+            "At walls with a thermal resistance, temperature outputs give the temperature of \
+             `{plate}`. The temperature of `{coolant}` there differs by up to 10.0 K. Outputs over \
+             faces of `{coolant}` alone, such as an outlet, give the temperature of `{coolant}`. \
+             For the temperature of `{coolant}` at the wall, use `interpolate` with a point just \
+             inside `{coolant}`."
+        )
+    );
+}
+
+#[test]
+fn a_point_beside_a_resistive_wall_reads_the_body_it_lies_in() {
+    let solved = solve(case([3, 10, 2], resistive()));
+    solved.assert_points(&[
+        ("in_coolant", PLATE + 1e-6, exact(PLATE + 1e-6, 0.0)),
+        ("mid_cell", PLATE + 0.04, exact(PLATE + 0.04, 0.0)),
+        ("at_wall", PLATE, exact(PLATE - 1e-15, RESISTANCE)),
+        ("in_plate", PLATE - 1e-6, exact(PLATE - 1e-6, RESISTANCE)),
+    ]);
+}
+
+#[test]
+fn a_mean_over_the_solid_and_the_fluid_is_refused_beside_a_resistive_wall() {
+    // It would mix the two sides in the cells at the wall.
+    let solved = solve(case([3, 10, 2], resistive()));
+    let mean = temperature("overall", whole_model(), Some(SpatialReduction::Average));
+    assert!(matches!(
+        solved.outputs(vec![mean]),
+        Err(ObservationError::JointSide(_))
+    ));
+}
+
+#[test]
+fn the_wall_shear_stress_is_read_over_a_resistive_wall() {
+    let solved = solve(case([3, 10, 2], resistive()));
+    let ObservationRequest::Reduction(mut spec) = temperature(
+        "shear",
+        solved.face("interface_channel_plate"),
+        Some(SpatialReduction::Maximum),
+    ) else {
+        unreachable!()
+    };
+    spec.quantity = ObservationQuantity::WallShearStress;
+    spec.output_location = FieldLocation::Face;
+    let mut step = solved.case.model.sequence.steps[0].clone();
+    step.observations = vec![ObservationRequest::Reduction(spec)];
+    let plan = resolve_observation_plan(
+        &step,
+        &solved.prepared.projection,
+        &solved.definitions,
+        Default::default(),
+    );
+    assert!(!matches!(plan, Err(ObservationError::JointSide(_))));
+}
+
+#[test]
+fn perfect_contact_publishes_one_temperature_and_says_nothing() {
+    let solved = solve(case([3, 10, 2], ThermalInterfaceTransfer::Perfect));
+    assert_eq!(solved.definitions.len(), 7);
+    assert!(solved.statements().is_empty());
+    let mean = temperature("overall", whole_model(), Some(SpatialReduction::Average));
+    assert_eq!(solved.outputs(vec![mean]).unwrap().len(), 1);
+}
+
+#[test]
+fn a_joint_between_two_solids_of_a_conjugate_study_reads_the_body_the_run_names() {
+    use SpatialReduction::{Average, Maximum};
+    // The lower half of the plate is a body of its own, joined through the resistance.
+    let split = PLATE / 2.0;
+    let mut c = case([3, 10, 2], ThermalInterfaceTransfer::Perfect);
+    c.mesh = layered_box_mesh(
+        [3, 10, 2],
+        [2.0, HEIGHT, 0.5],
+        &[(split, "base"), (PLATE, "plate"), (HEIGHT + 1.0, "channel")],
+    );
+    let mut base = c.model.material_assignments[0].clone();
+    base.target = PropertyRegionTarget::solid(fixture_solid("base"));
+    c.model.material_assignments.push(base);
+    c.model.boundaries[0].target = boundary(&c.mesh, "base_y_min");
+    let joint = |name: &str, transfer| AnalysisInterface {
+        interface_id: name.into(),
+        primary: boundary(&c.mesh, name),
+        secondary: boundary(&c.mesh, name),
+        kind: AnalysisInterfaceKind::ConjugateHeatTransfer(ConjugateHeatTransferInterfaceModel {
+            transfer,
+        }),
+    };
+    c.model.interfaces = vec![
+        joint("interface_channel_plate", ThermalInterfaceTransfer::Perfect),
+        joint("interface_base_plate", resistive()),
+    ];
+    let solved = solve(c);
+    let plate_side = exact(split, 0.0);
+    let base_side = plate_side + FLUX * RESISTANCE;
+    solved.assert_outputs(&[
+        (
+            "joint",
+            solved.face("interface_base_plate"),
+            Average,
+            base_side,
+        ),
+        ("plate_peak", solved.solid("plate"), Maximum, plate_side),
+        (
+            "outlet_peak",
+            solved.face("channel_x_max"),
+            Maximum,
+            exact(PLATE, 0.0),
+        ),
+    ]);
+    let [statement] = &solved.statements()[..] else {
+        panic!("one pair of bodies");
+    };
+    let [base, plate] = solved.names(["base", "plate"]);
+    assert_eq!(
+        statement,
+        &format!(
+            "At joints with a thermal resistance, temperature outputs give the temperature of \
+             `{base}`. The temperature of `{plate}` there differs by up to 10.0 K. For the \
+             temperature of `{plate}` at the joint, use `interpolate` with a point just inside \
+             `{plate}`."
+        )
+    );
+    // Within the plate, and within the base at the resistance's drop above it.
+    let step = |y| FLUX * RESISTANCE + exact(y, 0.0);
+    solved.assert_points(&[
+        ("in_plate", split + 1e-6, exact(split + 1e-6, 0.0)),
+        ("mid_plate_cell", split + 0.04, exact(split + 0.04, 0.0)),
+        ("at_joint", split, base_side),
+        ("in_base", split - 1e-6, step(split - 1e-6)),
+        ("mid_base_cell", split - 0.04, step(split - 0.04)),
+    ]);
+}

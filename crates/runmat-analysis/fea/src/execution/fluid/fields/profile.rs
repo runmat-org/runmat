@@ -84,10 +84,16 @@ impl Serialize for Fields<'_> {
                 Values::Scalar(original.face_volume_flux_m3_per_s.canonical_values()),
             ];
             if let Some(extra) = &self.extra {
+                // The second side's temperature is as long as the coupled scalar.
+                let second = match (self.counts.get(7), extra) {
+                    (Some(&count), Values::Scalar(v)) => Some(Values::Scalar(&v[..count])),
+                    _ => None,
+                };
                 values.push(match extra {
                     Values::Velocity(v) => Values::Velocity(v),
                     Values::Scalar(v) => Values::Scalar(v),
                 });
+                values.extend(second);
             }
             for ((definition, count), values) in
                 self.definitions.iter().zip(self.counts).zip(values)
@@ -131,8 +137,12 @@ fn artifact_profile(
     entity_counts: RecoveredFieldEntityCounts,
 ) -> AnalysisExecutionResult<SerializedCanonicalProfile> {
     let expected = 6 + usize::from(extra.is_some());
-    if definitions.len() != expected
-        || counts.len() != expected
+    let second = match (counts.get(7), &extra) {
+        (Some(&count), Some(Values::Scalar(v))) => usize::from(count <= v.len()),
+        _ => 0,
+    };
+    if definitions.len() != expected + second
+        || counts.len() != definitions.len()
         || extra.as_ref().is_some_and(|values| match values {
             Values::Velocity(v) => v.len() != counts[6],
             Values::Scalar(v) => v.len() != counts[6],
@@ -197,6 +207,7 @@ pub(super) fn requested_bytes(
     let definitions = super::VolumeMeshLayout::source_definitions(
         &source.source,
         &source.topology,
+        &workload.model.interfaces,
         workload.coupling(),
     )?;
     let nodes = source.source.nodes.len();
@@ -216,6 +227,11 @@ pub(super) fn requested_bytes(
     if extra.is_some() {
         counts.push(nodes);
     }
+    // The second side's temperature holds every node.
+    let second = definitions
+        .get(7)
+        .map(|side| side.support().stored_entities(nodes));
+    counts.extend(second);
     let entity_counts = RecoveredFieldEntityCounts {
         nodes,
         volume_elements: source.source.elements.len(),
@@ -295,6 +311,7 @@ pub(super) fn requested_bytes(
                 .checked_mul(extra_components)
                 .ok_or_else(|| invalid("coupled node field count overflow"))?,
         )?,
+        vector_bytes::<(usize, f64)>(second.unwrap_or(0))?,
     ] {
         required = add(required, bytes)?;
     }

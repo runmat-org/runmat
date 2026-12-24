@@ -30,6 +30,12 @@ pub(super) fn admit(
         &completed.publication,
     )?;
     let accuracy = owner(&completed.accuracy);
+    let joint_sides = runmat_analysis_fea::execution::joint_side_statements(
+        &completed.workload().model,
+        mesh,
+        fields.fields(),
+    )
+    .map_err(|e| e.to_string())?;
     let run = FeaRunResult {
         identity: completed
             .workload()
@@ -44,7 +50,7 @@ pub(super) fn admit(
         direct_fallbacks: Vec::new(),
         solver_host_sync_count: 0,
         accelerator_evidence: Vec::new(),
-        diagnostics: Vec::new(),
+        diagnostics: joint_sides,
         spatial_projection_evidence: Vec::new(),
         structural_static_convergence: None,
         structural_static_balance: None,

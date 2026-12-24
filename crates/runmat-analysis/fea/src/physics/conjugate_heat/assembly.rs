@@ -552,12 +552,7 @@ fn plan_interfaces(
 ) -> Result<Vec<InterfacePlan>, Error> {
     let p = input.projection;
     let (plans, claimed) = thermal_interface::plan(p, &input.model.interfaces, |a, b| {
-        match (velocity[a].is_some(), velocity[b].is_some()) {
-            (false, true) => Ok((a, b)),
-            (true, false) => Ok((b, a)),
-            (false, false) => Ok(thermal_interface::solid_sides(p, a, b)),
-            (true, true) => Err("thermal interface inside the fluid".into()),
-        }
+        thermal_interface::conjugate_sides(p, |element| velocity[element].is_some(), a, b)
     })
     .map_err(Error::InvalidDetail)?;
     for (index, f) in p.boundary_faces.iter().enumerate() {

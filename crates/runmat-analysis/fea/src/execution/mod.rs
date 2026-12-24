@@ -66,13 +66,13 @@ pub(crate) use fluid::tests::authored as fluid_test_workload;
 mod source_field_locations_tests;
 pub use fluid::{
     fluid_native_field_definition_inventory, fluid_native_field_definitions,
-    fluid_receipt_encoding_profile, FluidCoupling, FluidIntervalEvidence, FluidNumericalReceipt,
-    FluidNumericalReceiptArtifact, FluidResultOnSource, FluidRetainedOriginal,
-    FluidSolverProvenance, FluidSteadySolverResult, FluidSteadyWorkload, FluidTransientBlock,
-    FluidTransientBlockReservation, FluidTransientBlockResult, FluidTransientBlockWorkload,
-    FluidTransientCheckpoint, FluidTransientSchedule, FluidTransientSolverResult,
-    FluidTransientWorkload, PreparedFluidTransient, PreparedFluidTransientContinuation,
-    FLUID_RECEIPT_MAX_ENCODED_BYTES,
+    fluid_receipt_encoding_profile, joint_side_statements, FluidCoupling, FluidIntervalEvidence,
+    FluidNumericalReceipt, FluidNumericalReceiptArtifact, FluidResultOnSource,
+    FluidRetainedOriginal, FluidSolverProvenance, FluidSteadySolverResult, FluidSteadyWorkload,
+    FluidTransientBlock, FluidTransientBlockReservation, FluidTransientBlockResult,
+    FluidTransientBlockWorkload, FluidTransientCheckpoint, FluidTransientSchedule,
+    FluidTransientSolverResult, FluidTransientWorkload, PreparedFluidTransient,
+    PreparedFluidTransientContinuation, FLUID_RECEIPT_MAX_ENCODED_BYTES,
 };
 mod frequency_assembly;
 mod frequency_balance;

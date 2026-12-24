@@ -3,7 +3,9 @@
 //! The temperature jumps across such a joint, so each of its nodes carries two values: the
 //! complete temperature field holds the first side's, the interface-side field the second
 //! body's. A target reads the side of the bodies it belongs to. A target whose side cannot be
-//! determined is refused and both sides are named; no side is ever picked for the author.
+//! determined is refused and both sides are named. In a conjugate study an output over the joint
+//! reads the first side, the solid at a wetted wall, and the run states which body that is and how
+//! far the other lies from it.
 use super::*;
 use crate::results::field::RecoveredFieldSupport;
 use runmat_meshing_core::{BoundaryFaceRole, PersistentEntityId};
@@ -35,6 +37,19 @@ pub struct JointRefusal {
 }
 
 impl JointRefusal {
+    /// The joint itself has a value on its first side. Over bodies on both sides only an
+    /// extremum has one; a mean or an integral would mix the two sides in the elements beside
+    /// the joint.
+    fn has_first_side_value(&self, spec: &ObservationSpec) -> bool {
+        self.ambiguity == Ambiguity::Joint
+            || spec.reduction.as_ref().is_some_and(|reduction| {
+                matches!(
+                    reduction.spatial,
+                    SpatialReduction::Minimum | SpatialReduction::Maximum
+                )
+            })
+    }
+
     pub(crate) fn describe(&self, name: impl Fn(&PersistentEntityId) -> String) -> String {
         let names = |ids: &[PersistentEntityId]| {
             ids.iter()
@@ -75,7 +90,7 @@ pub(super) fn field_for_target<'a>(
     let RecoveredFieldSupport::InterfaceSide {
         regions,
         interfaces,
-        ..
+        joint_reads_first_side,
     } = side.support()
     else {
         return Ok(bound);
@@ -95,14 +110,23 @@ pub(super) fn field_for_target<'a>(
     };
     if bound.quantity() != side.quantity() || bound.location() != side.location() {
         // Element fields are single-valued in every body; only the joint's own faces, which an
-        // element of each side touches, have no single owner.
-        joint.refuse_joint_faces()?;
+        // element of each side touches, have no single owner. The flow quantities of a conjugate
+        // study belong to the fluid alone.
+        if !joint_reads_first_side {
+            joint.refuse_joint_faces()?;
+        }
         return Ok(bound);
     }
-    Ok(match joint.side(target)? {
-        Side::First => bound,
-        Side::Second => side,
-    })
+    match joint.side(target) {
+        Ok(Side::First) => Ok(bound),
+        Ok(Side::Second) => Ok(side),
+        Err(ObservationError::JointSide(refusal))
+            if *joint_reads_first_side && refusal.has_first_side_value(spec) =>
+        {
+            Ok(bound)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn joint_nodes(

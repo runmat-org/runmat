@@ -39,7 +39,13 @@ fn coupled() -> (
 fn fluid_subset_is_region_support_on_mesh_elements_and_owner_oriented_faces() {
     let (projection, fluid, complete) = coupled();
     assert!(fluid.cells.len() < projection.elements.len());
-    let layout = VolumeMeshLayout::derive(&projection, &fluid).unwrap();
+    let layout = VolumeMeshLayout::derive(
+        &projection,
+        &fluid,
+        &[],
+        super::super::workload::FluidCoupling::Standalone,
+    )
+    .unwrap();
     assert_eq!(layout.counts.volume_elements, projection.elements.len());
     assert_eq!(layout.counts.oriented_faces, complete.faces.len());
     let topology = SupportTopology {
@@ -108,7 +114,13 @@ fn fluid_subset_is_region_support_on_mesh_elements_and_owner_oriented_faces() {
 #[test]
 fn fluid_definitions_carry_the_region_support_and_node_fields_stay_complete() {
     let (projection, fluid, _) = coupled();
-    let layout = VolumeMeshLayout::derive(&projection, &fluid).unwrap();
+    let layout = VolumeMeshLayout::derive(
+        &projection,
+        &fluid,
+        &[],
+        super::super::workload::FluidCoupling::Standalone,
+    )
+    .unwrap();
     let definitions = layout
         .definitions(super::super::workload::FluidCoupling::ConjugateHeat)
         .unwrap();
@@ -117,6 +129,7 @@ fn fluid_definitions_carry_the_region_support_and_node_fields_stay_complete() {
         VolumeMeshLayout::source_definitions(
             &projection,
             &fluid,
+            &[],
             super::super::workload::FluidCoupling::ConjugateHeat,
         )
         .unwrap()
@@ -147,7 +160,13 @@ fn whole_mesh_fluid_is_complete_and_keeps_its_face_order() {
         FiniteVolumeCellSelection::AllElements,
     )
     .unwrap();
-    let layout = VolumeMeshLayout::derive(&projection, &fluid).unwrap();
+    let layout = VolumeMeshLayout::derive(
+        &projection,
+        &fluid,
+        &[],
+        super::super::workload::FluidCoupling::Standalone,
+    )
+    .unwrap();
     assert!(layout.support.is_complete() && layout.faces_support.is_complete());
     assert!(layout
         .faces

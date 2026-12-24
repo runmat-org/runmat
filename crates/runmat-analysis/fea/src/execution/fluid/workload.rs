@@ -564,13 +564,15 @@ impl FluidSteadyWorkload {
             serialized_materialization_resident_bytes_estimate(self, LIMITS).map_err(invalid)?;
         super::source::require_bytes(metadata, ceiling)?;
         self.validate()?;
-        PreparedFluidSource::prepare(
+        let source = PreparedFluidSource::prepare(
             self,
             &self.model,
             mesh,
             self.geometry_policy,
             self.policy,
             ceiling,
-        )
+        )?;
+        super::fields::admit_joint_outputs(self, &source)?;
+        Ok(source)
     }
 }

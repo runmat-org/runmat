@@ -117,6 +117,22 @@ pub(crate) fn solid_sides(projection: &AnalysisProjection, a: usize, b: usize) -
     }
 }
 
+/// Between a fluid and a solid the second side is the fluid; between two solids, the greater
+/// region. `fluid` states whether an element is part of the flow.
+pub(crate) fn conjugate_sides(
+    projection: &AnalysisProjection,
+    fluid: impl Fn(usize) -> bool,
+    a: usize,
+    b: usize,
+) -> Result<(usize, usize), String> {
+    match (fluid(a), fluid(b)) {
+        (false, true) => Ok((a, b)),
+        (true, false) => Ok((b, a)),
+        (false, false) => Ok(solid_sides(projection, a, b)),
+        (true, true) => Err("thermal interface inside the fluid".into()),
+    }
+}
+
 /// The interfaces of a heat-conduction study (every body a solid) and their dofs.
 pub(crate) fn solid_conduction(
     projection: &AnalysisProjection,

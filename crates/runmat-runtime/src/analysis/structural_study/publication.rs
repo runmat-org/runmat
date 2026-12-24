@@ -5,6 +5,8 @@ use runmat_analysis_fea::execution::{
     CanonicalSemanticState, SequenceIdentity, SolverResultIdentity, StepIdentity, StudyIdentity,
 };
 
+use runmat_analysis_fea::diagnostics::{FeaDiagnosticSeverity, THERMAL_JOINT_SIDE_CODE};
+
 use crate::operations::{
     operation_error, OperationContext, OperationEnvelope, OperationErrorEnvelope,
     OperationErrorSeverity, OperationErrorSpec, OperationErrorType,
@@ -349,7 +351,18 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             "completed solver results contain unauthored procedure steps",
         ));
     }
+    let mut joint_sides = Vec::new();
     for run in &runs_to_persist {
+        joint_sides.extend(
+            run.run
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| {
+                    diagnostic.code == THERMAL_JOINT_SIDE_CODE
+                        && diagnostic.severity == FeaDiagnosticSeverity::Warning
+                })
+                .cloned(),
+        );
         run_persistence::stage(&context, &staging, run)?;
         original_fields::stage(
             &context,
@@ -479,7 +492,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             result_quality,
             evidence_artifact_path,
             result_manifest_artifact_path: None,
-            diagnostics: movement_warnings,
+            diagnostics: movement_warnings.into_iter().chain(joint_sides).collect(),
         },
     );
     Ok(DeferredStudyRun {

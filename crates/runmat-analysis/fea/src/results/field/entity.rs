@@ -69,6 +69,10 @@ pub enum RecoveredFieldSupport {
         regions: Vec<runmat_meshing_core::PersistentEntityId>,
         /// CAD faces of the joints.
         interfaces: Vec<runmat_meshing_core::PersistentEntityId>,
+        /// Whether an output over the joint itself reads the first side. Without it such an
+        /// output is refused.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        joint_reads_first_side: bool,
     },
 }
 
@@ -92,9 +96,22 @@ impl RecoveredFieldSupport {
         let support = Self::InterfaceSide {
             regions,
             interfaces,
+            joint_reads_first_side: false,
         };
         support.validate(RecoveredFieldEntityDomain::Nodes)?;
         Ok(support)
+    }
+
+    /// The same side, with outputs over the joint itself reading the first side.
+    pub fn reading_first_side_at_joint(mut self) -> Self {
+        if let Self::InterfaceSide {
+            joint_reads_first_side,
+            ..
+        } = &mut self
+        {
+            *joint_reads_first_side = true;
+        }
+        self
     }
 
     pub fn regions(
@@ -139,6 +156,7 @@ impl RecoveredFieldSupport {
             Self::InterfaceSide {
                 regions,
                 interfaces,
+                ..
             } => {
                 let unsorted = |ids: &[runmat_meshing_core::PersistentEntityId]| {
                     ids.is_empty() || ids.windows(2).any(|pair| pair[0] >= pair[1])

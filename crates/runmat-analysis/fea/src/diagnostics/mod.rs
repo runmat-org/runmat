@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod builders;
 pub(crate) mod material_assignment;
 pub(crate) mod thermal;
+pub use thermal::THERMAL_JOINT_SIDE_CODE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

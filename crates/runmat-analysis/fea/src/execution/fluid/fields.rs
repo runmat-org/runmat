@@ -2,6 +2,7 @@
 //! Fields live on the canonical solver mesh (the neutral volume-mesh topology): fluid cells
 //! are element values in projection order, face fluxes are owner-oriented mesh faces, and a
 //! fluid-only subset of a coupled mesh is stated as region support, not a second topology.
+use super::workload::FluidCoupling;
 use super::*;
 use crate::{
     execution::{
@@ -18,8 +19,13 @@ use crate::{
         FiniteVolumeTopology,
     },
 };
-use runmat_analysis_core::{AnalysisField, FieldLocation, ObservationQuantity, RecoveryPolicy};
+use runmat_analysis_core::{
+    AnalysisField, AnalysisInterface, FieldLocation, ObservationQuantity, RecoveryPolicy,
+};
 use runmat_meshing_core::SolverMeshArtifact;
+mod joint;
+pub(super) use joint::admit_outputs as admit_joint_outputs;
+pub use joint::joint_side_statements;
 mod profile;
 #[cfg(test)]
 mod body_output_tests;
@@ -136,6 +142,8 @@ pub(super) struct VolumeMeshLayout {
     faces: Vec<(usize, bool)>,
     /// Per fluid face: unit owner normal and area.
     face_frames: Vec<([f64; 3], f64)>,
+    /// The second side's temperature of a conjugate study with a finite conductance.
+    second_side: Option<joint::SecondSideField>,
 }
 
 impl VolumeMeshLayout {
@@ -202,7 +210,10 @@ impl VolumeMeshLayout {
     pub(super) fn derive(
         projection: &AnalysisProjection,
         fluid: &FiniteVolumeTopology,
+        interfaces: &[AnalysisInterface],
+        coupling: FluidCoupling,
     ) -> AnalysisExecutionResult<Self> {
+        let second_side = joint::SecondSideField::derive(projection, fluid, interfaces, coupling)?;
         let mut cells = (0..fluid.cells.len()).collect::<Vec<_>>();
         cells.sort_unstable_by_key(|&cell| fluid.cells[cell].source_element_index);
         let Some([support, faces_support]) = Self::supports(projection, fluid)? else {
@@ -214,6 +225,7 @@ impl VolumeMeshLayout {
                 cells,
                 faces: (0..fluid.faces.len()).map(|face| (face, false)).collect(),
                 face_frames: face_frames(fluid),
+                second_side,
             });
         };
         let complete = FiniteVolumeTopology::derive_selected(
@@ -254,6 +266,7 @@ impl VolumeMeshLayout {
             cells,
             faces,
             face_frames: face_frames(fluid),
+            second_side,
         })
     }
 
@@ -261,17 +274,21 @@ impl VolumeMeshLayout {
     pub(super) fn source_definitions(
         projection: &AnalysisProjection,
         fluid: &FiniteVolumeTopology,
+        interfaces: &[AnalysisInterface],
         coupling: super::workload::FluidCoupling,
     ) -> AnalysisExecutionResult<Vec<RecoveredFieldDefinition>> {
+        let second_side = joint::SecondSideField::derive(projection, fluid, interfaces, coupling)?;
         let [support, faces_support] = Self::supports(projection, fluid)?.unwrap_or([
             RecoveredFieldSupport::Complete,
             RecoveredFieldSupport::Complete,
         ]);
-        with_supports(
+        let mut definitions = with_supports(
             field_definition_inventory(coupling)?,
             &support,
             &faces_support,
-        )
+        )?;
+        definitions.extend(second_side.map(|side| side.definition));
+        Ok(definitions)
     }
 
     /// Native definitions of one workload on this layout.
@@ -279,11 +296,13 @@ impl VolumeMeshLayout {
         &self,
         coupling: super::workload::FluidCoupling,
     ) -> AnalysisExecutionResult<Vec<RecoveredFieldDefinition>> {
-        with_supports(
+        let mut definitions = with_supports(
             field_definition_inventory(coupling)?,
             &self.support,
             &self.faces_support,
-        )
+        )?;
+        definitions.extend(self.second_side.iter().map(|side| side.definition.clone()));
+        Ok(definitions)
     }
 
     #[cfg(test)]
@@ -407,7 +426,16 @@ pub fn fluid_native_field_definitions(
             _ => None,
         })
         .unwrap_or(super::workload::FluidCoupling::Standalone);
-    let inventory = field_definition_inventory(coupling)?;
+    let mut inventory = field_definition_inventory(coupling)?;
+    if let Some(side) = request
+        .plan
+        .requirements
+        .last()
+        .map(|requirement| &requirement.support)
+        .filter(|support| support.is_interface_side())
+    {
+        inventory.push(joint::definition(side.clone())?);
+    }
     if inventory.len() != request.plan.requirements.len() {
         return Err(invalid(
             "fluid recovery plan differs from the native inventory",
@@ -513,6 +541,9 @@ impl FluidSteadySolverResult {
         ];
         if let Some(energy) = self.conjugate_heat() {
             sources.push(Box::new(energy.temperature_k.iter().copied()));
+            if let Some(side) = &layout.second_side {
+                sources.push(Box::new(side.values(energy)));
+            }
         }
         if let Some(displacement) = self.coupled_displacement() {
             sources.push(Box::new(displacement.iter().flatten().copied()));
@@ -605,7 +636,12 @@ impl FluidResultOnSource<'_> {
     /// The fluid's native field layout on the canonical solver mesh, admitted first.
     fn volume_mesh_layout(&self) -> AnalysisExecutionResult<VolumeMeshLayout> {
         profile::admit(&self.result, &self.workload, &self.source)?;
-        VolumeMeshLayout::derive(&self.source.source, &self.source.topology)
+        VolumeMeshLayout::derive(
+            &self.source.source,
+            &self.source.topology,
+            &self.workload.model.interfaces,
+            self.workload.coupling(),
+        )
     }
 
     pub fn native_field_request(&self) -> AnalysisExecutionResult<FieldRecoveryRequest> {

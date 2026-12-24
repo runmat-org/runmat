@@ -34,7 +34,7 @@ fn reduced(id: &str, target: RegionTarget, spatial: SpatialReduction) -> Observa
 }
 
 /// The body `selection` names, bound to its entities in the mesh as an admitted study's are.
-fn body(projection: &AnalysisProjection, selection: String) -> RegionTarget {
+pub(super) fn body(projection: &AnalysisProjection, selection: String) -> RegionTarget {
     let mut target = RegionTarget::volume(selection);
     target.cardinality = TargetCardinality::OneOrMore;
     let entities = projection

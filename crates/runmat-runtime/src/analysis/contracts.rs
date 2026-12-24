@@ -1928,9 +1928,11 @@ pub struct AnalysisStudyRunData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_manifest_artifact_path: Option<String>,
     /// Study-level diagnostics: the one `FEA_ACCELERATOR_ADMISSION_FALLBACK` warning of a study
-    /// planned on `cpu_reference` although the accelerator was requested, and the movement
-    /// warnings of its linear static steps (`FEA_STRUCTURAL_BLOCK_MOTION`,
-    /// `FEA_STRUCTURAL_LARGE_MOVEMENT`). With several steps a movement warning names its step.
+    /// planned on `cpu_reference` although the accelerator was requested, the movement warnings
+    /// of its linear static steps (`FEA_STRUCTURAL_BLOCK_MOTION`,
+    /// `FEA_STRUCTURAL_LARGE_MOVEMENT`), and the `FEA_THERMAL_JOINT_SIDE` warnings of a conjugate
+    /// study, which name the body whose temperature its outputs over a joint give. With several
+    /// steps a movement warning names its step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<FeaDiagnostic>,
 }
