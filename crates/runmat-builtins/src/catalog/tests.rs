@@ -1079,11 +1079,26 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         CallRequest, DynamicReason, InferenceSeverity, LiteralContext, OutputSelection,
         RequestedOutputCount, ValueFact,
     };
-    for name in ["deal", "gather"] {
+    for name in [
+        "deal",
+        "gather",
+        "ctc",
+        "mse",
+        "l1loss",
+        "l2loss",
+        "huber",
+        "grouptransform",
+        "dist",
+    ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
-        for inputs in 0..=4 {
+        for inputs in 0usize..=8 {
             for outputs in 0..=5 {
                 let expected = match name {
+                    "ctc" => inputs >= 4 && inputs.is_multiple_of(2) && outputs <= 1,
+                    "mse" => inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 1,
+                    "l1loss" | "l2loss" | "huber" => inputs >= 2 && outputs <= 1,
+                    "grouptransform" => inputs >= 3 && outputs <= 2,
+                    "dist" => matches!(inputs, 1 | 2 | 4 | 5) && outputs <= 1,
                     "deal" => inputs == 1 || inputs == outputs,
                     _ => inputs > 0 && (outputs == 0 || inputs == outputs),
                 };

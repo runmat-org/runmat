@@ -165,17 +165,16 @@ pub(super) async fn ctc_builtin(
     let y_mask = inputs.pop_front().expect("YMask");
     let targets_mask = inputs.pop_front().expect("targetsMask");
     let args = gather_args(rest, runtime.as_ref()).await?;
-    if !args.len().is_multiple_of(2) {
-        return Err(fail("name-value options must be paired"));
-    }
+    let names = super::options::loss_option_names(FUNCTION, 4, args.len())?;
     let mut blank_option = None;
     let mut data_format = None;
-    for pair in args.view().chunks_exact(2) {
-        let name = scalar_text(&pair[0], FUNCTION)?;
+    for index in names {
+        let name = scalar_text(&args[index], FUNCTION)?;
+        let value = &args[index + 1];
         if name.eq_ignore_ascii_case("BlankIndex") {
-            blank_option = Some(pair[1].clone());
+            blank_option = Some(value.clone());
         } else if name.eq_ignore_ascii_case("DataFormat") {
-            data_format = Some(scalar_text(&pair[1], FUNCTION)?);
+            data_format = Some(scalar_text(value, FUNCTION)?);
         } else {
             return Err(fail(format!("unsupported option '{name}'")));
         }

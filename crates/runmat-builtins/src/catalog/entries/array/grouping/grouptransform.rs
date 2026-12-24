@@ -70,14 +70,10 @@ pub const GROUPTRANSFORM_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![
-            ValueFact::unknown(DynamicReason::RuntimeValue),
-            ValueFact::unknown(DynamicReason::RuntimeValue),
-        ],
-        Vec::new(),
+        ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
 

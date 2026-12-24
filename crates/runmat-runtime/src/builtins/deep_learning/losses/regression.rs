@@ -128,7 +128,12 @@ pub(super) async fn regression_loss(
     } else {
         None
     };
-    let mut parsed = ParsedLossOptions::from_view(args.view(), function)?;
+    let names = super::options::loss_option_names(
+        function,
+        2 + usize::from(positional_weights),
+        args.len(),
+    )?;
+    let mut parsed = ParsedLossOptions::from_names(args.view(), function, names)?;
     let transition = match parsed.remove_unknown("TransitionPoint") {
         Some(value) if matches!(kind, RegressionLoss::Huber) => {
             let transition = numeric_scalar(&value, function, "TransitionPoint")?;

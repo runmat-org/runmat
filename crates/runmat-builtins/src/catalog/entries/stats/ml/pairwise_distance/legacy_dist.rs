@@ -329,6 +329,18 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             Some(matrix_shape(neurons, neurons))
         }
         (None, [w, p]) => Some(matrix_shape(extent(&w.shape, 0), extent(&p.shape, 1))),
+        (None, args) if !entry.descriptor.accepts_input_count(args.len()) => {
+            diagnostics.push(argument_error(
+                if args.len() == 3 {
+                    DIST_UNSUPPORTED_FORM.code
+                } else {
+                    DIST_INVALID_INPUT.code
+                },
+                "expected dist(pos), dist(W,P), dist('size',S,R,FP), or dist('dw',W,P,Z,FP)",
+                args.len().saturating_sub(1),
+            ));
+            None
+        }
         // A dynamic command need not have a statically known output type.
         _ => None,
     };

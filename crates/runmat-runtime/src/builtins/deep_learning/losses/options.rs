@@ -45,6 +45,22 @@ pub(super) struct ParsedLossOptions {
     unknown: BTreeMap<String, Value>,
 }
 
+pub(super) fn loss_option_names(
+    function: &'static str,
+    prefix: usize,
+    count: usize,
+) -> BuiltinResult<impl Iterator<Item = usize>> {
+    runmat_builtins::builtin_catalog_entry_by_name(function)
+        .and_then(|entry| entry.descriptor.option_names(prefix, prefix + count))
+        .map(|names| names.map(move |index| index - prefix))
+        .ok_or_else(|| {
+            deep_learning_error(
+                function,
+                format!("{function}: name-value options must be paired"),
+            )
+        })
+}
+
 impl ParsedLossOptions {
     pub(super) fn from_view(
         args: crate::call::FunctionArgumentView<'_>,
@@ -56,11 +72,19 @@ impl ParsedLossOptions {
                 format!("{function}: name-value options must be paired"),
             ));
         }
+        Self::from_names(args, function, (0..args.len()).step_by(2))
+    }
+
+    pub(super) fn from_names(
+        args: crate::call::FunctionArgumentView<'_>,
+        function: &'static str,
+        names: impl Iterator<Item = usize>,
+    ) -> BuiltinResult<Self> {
         let mut known = BTreeMap::new();
         let mut unknown = BTreeMap::new();
-        for pair in args.chunks_exact(2) {
-            let name = scalar_text(&pair[0], function)?.to_ascii_lowercase();
-            let value = pair[1].clone();
+        for index in names {
+            let name = scalar_text(&args[index], function)?.to_ascii_lowercase();
+            let value = args[index + 1].clone();
             if let Some(key) = OptionKey::from_name(&name) {
                 known.insert(key, value);
             } else {

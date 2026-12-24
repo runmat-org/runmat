@@ -53,11 +53,14 @@ const WEIGHTS: BuiltinParamDescriptor = parameter(
     BuiltinParamArity::Required,
     "Scalar, full-size, channel or observation weights.",
 );
-const OPTIONS: BuiltinParamDescriptor = parameter(
-    "Name,Value",
-    BuiltinParamArity::Variadic,
-    "Name-value options.",
-);
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    ty: BuiltinParamType::NameValuePairs,
+    ..parameter(
+        "Name,Value",
+        BuiltinParamArity::Variadic,
+        "Name-value options.",
+    )
+};
 const LOSS: BuiltinParamDescriptor = parameter(
     "loss",
     BuiltinParamArity::Required,
@@ -68,11 +71,10 @@ const WEIGHTED: &[BuiltinParamDescriptor] = &[Y, TARGETS, WEIGHTS, OPTIONS];
 const OUTPUT: &[BuiltinParamDescriptor] = &[LOSS];
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::RuntimeValue),
-        Vec::new(),
     )
 }
 
