@@ -55,9 +55,6 @@ async fn blkdiag_builtin(
                 .iter()
                 .any(|value| matches!(value, Value::SparseTensor(_)))
             {
-                if managed::has_nonreal_dense_complex(context, args.view())? {
-                    return managed::dense(context, args.view());
-                }
                 return managed::sparse(context, args.view());
             }
             if args.iter().all(|value| {
@@ -718,10 +715,6 @@ impl OutputClass {
             .iter()
             .any(|block| matches!(block, Block::Complex(_)));
         let has_sparse = blocks.iter().any(|block| matches!(block, Block::Sparse(_)));
-        if has_sparse && has_complex && !complex_blocks_are_real(blocks) {
-            return Ok(Self::Complex(promoted_complex_dtype(blocks)));
-        }
-
         if has_sparse {
             return Ok(Self::Sparse(promoted_sparse_dtype(blocks)));
         }
@@ -789,13 +782,6 @@ fn promoted_dense_dtype(blocks: &[Block]) -> NumericDType {
         }
     }
     dtype.unwrap_or(NumericDType::F64)
-}
-
-fn complex_blocks_are_real(blocks: &[Block]) -> bool {
-    blocks.iter().all(|block| match block {
-        Block::Complex(tensor) => tensor.materialize_f64().iter().all(|&(_, im)| im == 0.0),
-        _ => true,
-    })
 }
 
 fn validate_matrix_shape(shape: &[usize]) -> BuiltinResult<()> {
@@ -986,21 +972,58 @@ fn assemble_sparse(blocks: Vec<Block>, dtype: Option<NumericDType>) -> BuiltinRe
     row_indices
         .try_reserve_exact(nnz)
         .map_err(|_| allocation_error("sparse row index allocation failed"))?;
-    values
-        .try_reserve_exact(nnz)
-        .map_err(|_| allocation_error("sparse value allocation failed"))?;
+    let complex = sparse_blocks.iter().any(SparseTensor::is_complex);
+    let mut pairs = Vec::new();
+    if complex {
+        pairs.try_reserve_exact(nnz)
+    } else {
+        values.try_reserve_exact(nnz)
+    }
+    .map_err(|_| allocation_error("sparse value allocation failed"))?;
     col_ptrs.push(0);
     let mut row_offset = 0usize;
     for block in sparse_blocks {
-        let block_values = block.materialize_f64();
         for col in 0..block.cols {
             for idx in block.col_ptrs[col]..block.col_ptrs[col + 1] {
                 row_indices.push(row_offset + block.row_indices[idx]);
-                values.push(block_values[idx]);
+                if let Some(z) = block.complex_value_at(idx) {
+                    pairs.push((z.0, z.1));
+                } else {
+                    let real = block
+                        .numeric_value_at(idx)
+                        .ok_or_else(|| {
+                            error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, "missing sparse value")
+                        })?
+                        .materialize_f64();
+                    if complex {
+                        pairs.push((real, 0.0));
+                    } else {
+                        values.push(real);
+                    }
+                }
             }
-            col_ptrs.push(values.len());
+            col_ptrs.push(row_indices.len());
         }
         row_offset += block.rows;
+    }
+    if complex {
+        let out = if dtype == Some(NumericDType::F32) {
+            SparseTensor::new_complex_f32(
+                rows,
+                cols,
+                col_ptrs,
+                row_indices,
+                pairs
+                    .into_iter()
+                    .map(|(x, y)| (x as f32, y as f32))
+                    .collect(),
+            )
+        } else {
+            SparseTensor::new_complex(rows, cols, col_ptrs, row_indices, pairs)
+        };
+        return out
+            .map(Value::SparseTensor)
+            .map_err(|detail| error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, detail));
     }
 
     let sparse = match dtype {
@@ -1065,7 +1088,7 @@ fn block_into_sparse(block: Block) -> BuiltinResult<SparseTensor> {
             })?;
             logical_to_sparse(&array.data, rows, cols)
         }
-        Block::Complex(tensor) => complex_to_real_sparse(&tensor),
+        Block::Complex(tensor) => complex_to_sparse(&tensor),
         Block::Char(_) => Err(error_with_detail(
             &BLKDIAG_ERROR_INVALID_INPUT,
             "char blocks cannot be converted to sparse blkdiag output",
@@ -1114,7 +1137,7 @@ fn logical_to_sparse(data: &[u8], rows: usize, cols: usize) -> BuiltinResult<Spa
         .map_err(|detail| error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, detail))
 }
 
-fn complex_to_real_sparse(tensor: &ComplexTensor) -> BuiltinResult<SparseTensor> {
+fn complex_to_sparse(tensor: &ComplexTensor) -> BuiltinResult<SparseTensor> {
     let mut col_ptrs = Vec::new();
     let mut row_indices = Vec::new();
     let mut values = Vec::new();
@@ -1122,18 +1145,31 @@ fn complex_to_real_sparse(tensor: &ComplexTensor) -> BuiltinResult<SparseTensor>
         .try_reserve_exact(tensor.cols().checked_add(1).ok_or_else(size_overflow)?)
         .map_err(|_| allocation_error("sparse column pointer allocation failed"))?;
     col_ptrs.push(0);
+    let data = tensor.materialize_f64();
+    let mut has_imaginary = false;
     for col in 0..tensor.cols() {
         for row in 0..tensor.rows() {
-            let (re, _) = tensor.materialize_f64()[row + col * tensor.rows()];
-            if re != 0.0 {
+            let (re, im) = data[row + col * tensor.rows()];
+            if re != 0.0 || im != 0.0 {
+                has_imaginary |= im != 0.0;
                 row_indices.push(row);
-                values.push(re);
+                values.push((re, im));
             }
         }
         col_ptrs.push(values.len());
     }
-    SparseTensor::new(tensor.rows(), tensor.cols(), col_ptrs, row_indices, values)
-        .map_err(|detail| error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, detail))
+    if has_imaginary {
+        SparseTensor::new_complex(tensor.rows(), tensor.cols(), col_ptrs, row_indices, values)
+    } else {
+        SparseTensor::new(
+            tensor.rows(),
+            tensor.cols(),
+            col_ptrs,
+            row_indices,
+            values.into_iter().map(|z| z.0).collect(),
+        )
+    }
+    .map_err(|detail| error_with_detail(&BLKDIAG_ERROR_INVALID_INPUT, detail))
 }
 
 fn copy_real_block(
@@ -1776,18 +1812,23 @@ mod tests {
     }
 
     #[test]
-    fn sparse_with_nonreal_complex_promotes_to_dense_complex() {
-        let sparse = SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![2.0]).unwrap();
-        match call(vec![Value::SparseTensor(sparse), Value::Complex(5.0, 1.0)]).unwrap() {
-            Value::ComplexTensor(out) => {
-                assert_eq!(out.shape(), &[2, 2]);
-                assert_eq!(
-                    out.materialize_f64(),
-                    vec![(2.0, 0.0), (0.0, 0.0), (0.0, 0.0), (5.0, 1.0)]
-                );
-            }
-            other => panic!("expected complex tensor, got {other:?}"),
-        }
+    fn sparse_with_nonreal_complex_preserves_stored_pairs() {
+        let a = SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![2.]).unwrap();
+        let b = SparseTensor::new_complex(2, 1, vec![0, 1], vec![1], vec![(0., -4.)]).unwrap();
+        let Value::SparseTensor(out) = call(vec![
+            Value::SparseTensor(a),
+            Value::SparseTensor(b),
+            Value::Complex(5., 1.),
+        ])
+        .unwrap() else {
+            panic!("expected sparse complex blocks")
+        };
+        assert_eq!(out.shape(), vec![4, 3]);
+        assert_eq!(out.row_indices, vec![0, 2, 3]);
+        assert_eq!(
+            out.materialize_complex_f64().unwrap(),
+            vec![(2., 0.), (0., -4.), (5., 1.)]
+        );
     }
 
     #[test]

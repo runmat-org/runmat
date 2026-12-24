@@ -32,6 +32,7 @@ fn real_value(value: &Value, index: usize) -> BuiltinResult<NumericScalar> {
 }
 
 fn output_class(
+    context: &RuntimeContext,
     values: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<ExactHostSparseClass> {
     let integer = values.iter().find_map(|value| match value {
@@ -59,6 +60,7 @@ fn output_class(
     if values
         .iter()
         .any(|value| matches!(value, Value::SparseTensor(sparse) if sparse.is_complex()))
+        || super::has_nonreal_dense_complex(context, values)?
     {
         let single = values.iter().any(|value| match value {
             Value::SparseTensor(sparse) => sparse.numeric_dtype() == Some(NumericDType::F32),
@@ -142,7 +144,7 @@ pub(super) fn assemble(
     context: &RuntimeContext,
     values: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let class = output_class(values)?;
+    let class = output_class(context, values)?;
     let mut rows = 0usize;
     let mut cols = 0usize;
     let mut nnz = 0usize;

@@ -546,12 +546,12 @@ mod tests {
             ]),
         ))
         .unwrap();
-        let Value::ComplexTensor(output) = &result else {
-            panic!("dense complex output");
+        let Value::SparseTensor(output) = &result else {
+            panic!("expected sparse complex output");
         };
-        assert_eq!(output.numeric_dtype(), NumericDType::F32);
-        assert_eq!(output.materialize_f64()[0], (2.0, -3.0));
-        assert_eq!(output.materialize_f64()[5], (7.0, 1.0));
+        assert_eq!(output.numeric_dtype(), Some(NumericDType::F32));
+        assert_eq!(output.complex_at(0, 0), Some((2.0, -3.0)));
+        assert_eq!(output.complex_at(2, 1), Some((7.0, 1.0)));
         drop(result);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
