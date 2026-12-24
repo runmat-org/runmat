@@ -24,6 +24,9 @@ pub fn family_supports_quantity(
             && family == PhysicsFamily::Electromagnetic
             && line;
     }
+    if procedure == AnalysisProcedure::Impact {
+        return family == PhysicsFamily::Structural && is_impact(quantity);
+    }
     (match family {
         PhysicsFamily::Structural => is_structural(quantity),
         PhysicsFamily::Thermal => is_thermal(quantity),
@@ -139,6 +142,21 @@ fn is_structural(quantity: ObservationQuantity) -> bool {
             | ObservationQuantity::ModalParticipation
             | ObservationQuantity::Eigenvalue
             | ObservationQuantity::BackwardError
+    )
+}
+
+/// What an impact step publishes: motion, stress and strain of the solids, and the forces of the
+/// floor and the supports as reactions.
+fn is_impact(quantity: ObservationQuantity) -> bool {
+    matches!(
+        quantity,
+        ObservationQuantity::Displacement
+            | ObservationQuantity::Velocity
+            | ObservationQuantity::Acceleration
+            | ObservationQuantity::Strain
+            | ObservationQuantity::Stress
+            | ObservationQuantity::VonMisesStress
+            | ObservationQuantity::ReactionForce
     )
 }
 

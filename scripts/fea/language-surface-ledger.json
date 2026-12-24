@@ -120,6 +120,13 @@
         "StructuralTransient": {},
         "IncompressibleFlow": {},
         "StructuralNonlinear": {},
+        "StructuralImpact": {
+          "default": "Fp64 explicit central differences with a direct lumped-mass update",
+          "target": "structural impact procedure on a tetrahedral solver mesh",
+          "validation": "standalone fresh structural impact step; Fp64 publication; supported elements, materials, supports and interfaces from typed impact admission",
+          "positive_coverage": "typed_fea_geometry_cli.structural_impact.dropped_assembly_publishes_part_loads_and_a_closed_energy_balance",
+          "negative_coverage": "typed_fea_geometry_cli.structural_impact.an_impact_reports_loads_it_would_not_apply"
+        },
         "ElectricalStatic": {
           "default": "none from temporal sequence alone; exact electrical equation-bound typed preparation",
           "target": "electrostatics or steady-conduction typed execution solver block",

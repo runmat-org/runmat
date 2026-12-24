@@ -151,3 +151,50 @@ fn authored_transient_and_frequency_assessments_reopen_without_re_solving_the_nu
         }
     }
 }
+
+/// An output without `sample` is the value at the end time: here, the last point of the history
+/// that reads the same reduction.
+#[test]
+fn a_transient_reduction_publishes_its_value_at_the_end_time() {
+    let project = TempDir::new().unwrap();
+    fs::create_dir_all(project.path().join("src/geometry")).unwrap();
+    let source = include_str!("../fixtures/typed_box_transient_assessments.fea")
+        .replace("    output peak = max(output.peak_history, over = time)", "    output last = sample(output.spatial_peak, over = time, at = [0.1 s])\n    output last_peak = max(output.last, over = time)\n    output peak = max(output.peak_history, over = time)");
+    for (path, contents) in [
+        (
+            "runmat.toml",
+            b"[package]\nname = \"final-output\"\n[sources]\nroots = [\"src\"]\n".as_slice(),
+        ),
+        (
+            "src/geometry/box.brep",
+            include_bytes!("../../../runmat-geometry/io/tests/fixtures/box.brep").as_slice(),
+        ),
+        (
+            "src/verify_peak.m",
+            include_bytes!("../fixtures/verify_peak.m").as_slice(),
+        ),
+        (
+            "src/materials.module",
+            include_bytes!("../fixtures/materials.module").as_slice(),
+        ),
+        ("src/main.fea", source.as_bytes()),
+    ] {
+        fs::write(project.path().join(path), contents).unwrap();
+    }
+    invoke(
+        &project,
+        &[
+            "--offline",
+            "run",
+            "src/main.fea",
+            "--study",
+            "structural_transient",
+            "--json",
+        ],
+    );
+    let value = |id| super::structural_impact::published_scalar(project.path(), id);
+    let end = value("spatial_peak");
+    assert!(end > 0.0);
+    assert_eq!(end, value("last_peak"));
+    assert!(end <= value("peak"));
+}

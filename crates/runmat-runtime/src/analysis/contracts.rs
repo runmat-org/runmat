@@ -22,6 +22,9 @@ pub use electrical_run_options::AnalysisElectricalRunOptions;
 #[path = "line_parameters_run_options.rs"]
 mod line_parameters_run_options;
 pub use line_parameters_run_options::AnalysisLineParametersRunOptions;
+#[path = "impact_run_options.rs"]
+mod impact_run_options;
+pub use impact_run_options::AnalysisImpactRunOptions;
 mod frequency_results;
 pub use frequency_results::{
     AcousticFrequencyEntryEvidence, AcousticFrequencyResultsData, StructuralFrequencyResultsData,
@@ -1497,6 +1500,7 @@ pub enum AnalysisSolverOptions {
     IncompressibleFlow(AnalysisCfdRunOptions),
     StructuralNonlinear(AnalysisNonlinearRunOptions),
     LineParameters(AnalysisLineParametersRunOptions),
+    StructuralImpact(AnalysisImpactRunOptions),
 }
 
 mod solver_options;
@@ -2117,6 +2121,15 @@ pub struct TransientResultsData {
     pub dynamic_balance_snapshots: Vec<runmat_analysis_fea::StructuralDynamicBalanceSnapshot>,
     pub residual_norms: Vec<f64>,
     pub integration_method: TransientIntegrationMethod,
+    /// Equivalent plastic strain of each element, from an impact whose parts yield.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equivalent_plastic_strain_snapshots: Vec<AnalysisField>,
+    /// Normal contact force per nodal surface area, from an impact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contact_pressure_snapshots: Vec<AnalysisField>,
+    /// Part accelerations and loads, floor and interface forces and energies of an impact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact: Option<runmat_analysis_fea::pipeline::impact::ImpactHistories>,
 }
 
 impl TransientResultsData {
@@ -2152,7 +2165,15 @@ impl TransientResultsData {
                 "relative energy-balance error",
                 self.relative_energy_balance_error_snapshots.len(),
             ),
-            ("dynamic balance", self.dynamic_balance_snapshots.len()),
+            (
+                "dynamic balance",
+                // An explicit step solves no equilibrium equations to report a balance of.
+                if self.integration_method == TransientIntegrationMethod::CentralDifference {
+                    snapshot_count
+                } else {
+                    self.dynamic_balance_snapshots.len()
+                },
+            ),
             ("residual norm", self.residual_norms.len()),
         ];
         if let Some((name, actual)) = required
@@ -2178,6 +2199,11 @@ impl TransientResultsData {
             ),
             ("von Mises", self.von_mises_snapshots.len()),
             ("reaction moment", self.reaction_moment_snapshots.len()),
+            (
+                "equivalent plastic strain",
+                self.equivalent_plastic_strain_snapshots.len(),
+            ),
+            ("contact pressure", self.contact_pressure_snapshots.len()),
         ];
         if let Some((name, actual)) = optional
             .into_iter()
@@ -2246,6 +2272,8 @@ pub struct NonlinearResultsData {
 #[serde(rename_all = "snake_case")]
 pub enum TransientIntegrationMethod {
     NewmarkAverageAcceleration,
+    /// Explicit central differences of a `structural impact` step.
+    CentralDifference,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -38,6 +38,7 @@ use crate::{
 
 mod assembly;
 mod constraint_admission;
+mod final_observations;
 mod finalization;
 mod initial_fields;
 mod modal_motion;
@@ -53,6 +54,9 @@ mod recovery;
 mod rod_qualification;
 
 use assembly::TransientAssemblySampler;
+pub(crate) use final_observations::{
+    is_structural_transient, transient_field_definition_inventory,
+};
 use finalization::{finish_transient_run, TransientRunFinalization};
 pub(crate) use preassembly::{prepare_transient_preassembly, PreparedTransientPreassembly};
 

@@ -17,6 +17,8 @@ pub enum PlasticityError {
     MissingIsotropicElasticity,
     InvalidElasticity,
     InvalidPlasticLaw,
+    /// The equilibrium solve has no strain rate, so it cannot follow a rate law.
+    RateDependentLaw,
     InvalidState(&'static str),
     PlasticHistoryWithoutLaw,
     NonFiniteStrain,
@@ -73,6 +75,10 @@ impl IsotropicConstitutiveModel {
         }
         let plastic = match &material.plastic {
             None => None,
+            Some(
+                MaterialPlasticModel::CowperSymonds { .. }
+                | MaterialPlasticModel::JohnsonCook { .. },
+            ) => return Err(PlasticityError::RateDependentLaw),
             Some(MaterialPlasticModel::J2IsotropicLinearHardening {
                 yield_stress_pa,
                 isotropic_hardening_modulus_pa,

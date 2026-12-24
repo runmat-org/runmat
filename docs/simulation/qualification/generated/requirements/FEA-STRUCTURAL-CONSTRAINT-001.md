@@ -94,7 +94,7 @@ Evidence kind: IndependentReference. Criterion: The supported structural surface
 |---|---|---|---|---|
 | linear_structural | tet4 | numerical_kernel | OPEN |  |
 | linear_structural | tet10 | numerical_kernel | OPEN |  |
-| linear_structural | beam | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::assembly::tests::explicit_connectors_assemble_physical_stiffness_and_damping_operators` (crates/runmat-analysis/fea/src/assembly/mod.rs:2852) - Explicit connectors assemble physical stiffness and damping operators on a beam fixture; only the connector kinds in that fixture are exercised.<br>`runmat-analysis-fea[lib]::assembly::tests::explicit_connector_targets_and_foundation_semantics_fail_closed` (crates/runmat-analysis/fea/src/assembly/mod.rs:2952) - Connector targets and foundation semantics fail closed. |
+| linear_structural | beam | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::assembly::tests::explicit_connectors_assemble_physical_stiffness_and_damping_operators` (crates/runmat-analysis/fea/src/assembly/mod.rs:2725) - Explicit connectors assemble physical stiffness and damping operators on a beam fixture; only the connector kinds in that fixture are exercised.<br>`runmat-analysis-fea[lib]::assembly::tests::explicit_connector_targets_and_foundation_semantics_fail_closed` (crates/runmat-analysis/fea/src/assembly/mod.rs:2825) - Connector targets and foundation semantics fail closed. |
 | linear_structural | shell | numerical_kernel | OPEN |  |
 | linear_structural | tet4 | public_study | OPEN |  |
 | linear_structural | tet10 | public_study | OPEN |  |

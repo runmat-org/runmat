@@ -36,10 +36,12 @@ pub enum AnalysisProcedure {
     Adaptive,
     /// Per-length transmission-line parameters of a 2D cross-section (quasi-static TEM).
     LineParameters,
+    /// Explicit dynamics of a drop or impact, with contact and finite strain.
+    Impact,
 }
 
 impl AnalysisProcedure {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Static,
         Self::ModalExtraction,
         Self::PrestressedModalExtraction,
@@ -52,6 +54,7 @@ impl AnalysisProcedure {
         Self::Nonlinear,
         Self::Adaptive,
         Self::LineParameters,
+        Self::Impact,
     ];
 }
 

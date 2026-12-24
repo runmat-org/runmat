@@ -50,7 +50,10 @@ pub(super) fn admit(
         return Err(FormulationAdmissionRejectionReason::UnsupportedFamilyProcedure);
     }
 
-    if request.family == PhysicsFamily::Structural
+    // An impact has its own registered explicit formulations; the other structural procedures
+    // share the assembled operators.
+    if (request.family == PhysicsFamily::Structural
+        && request.procedure != runmat_analysis_core::AnalysisProcedure::Impact)
         || request.family
             == PhysicsFamily::Coupled(runmat_analysis_core::CoupledPhysicsFamily::Thermomechanical)
     {

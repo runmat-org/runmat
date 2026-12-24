@@ -34,6 +34,10 @@ fn declared_fields(
         AdmittedFamily::Maxwell => {
             crate::execution::maxwell_native_field_definition_inventory().ok()
         }
+        AdmittedFamily::Structural if crate::pipeline::transient::is_structural_transient(step) => {
+            crate::pipeline::transient::transient_field_definition_inventory().ok()
+        }
+        AdmittedFamily::Impact => crate::pipeline::impact::field_definition_inventory().ok(),
         AdmittedFamily::Fluid => {
             let coupling = match step.family {
                 PhysicsFamily::Coupled(CoupledPhysicsFamily::ConjugateHeatTransfer) => {

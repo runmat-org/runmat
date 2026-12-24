@@ -11,9 +11,9 @@ pub use activation::{
     ActivationLifecycle, ExcitationCaseSelection, StepObjectActivation, StepObjectRef,
 };
 pub use settings::{
-    FluidSettings, ModalStaticCorrection, ProcedureSettings, StructuralKinematics,
-    StructuralModalBasisSettings, StructuralModalFrequencySettings, StructuralNonlinearSettings,
-    StructuralRandomResponseSettings,
+    FluidSettings, ImpactDrop, ModalStaticCorrection, ProcedureSettings, StructuralImpactSettings,
+    StructuralKinematics, StructuralModalBasisSettings, StructuralModalFrequencySettings,
+    StructuralNonlinearSettings, StructuralRandomResponseSettings, STANDARD_GRAVITY_M_PER_S2,
 };
 
 use super::{
@@ -500,6 +500,30 @@ impl ProcedureStep {
                 state("integrator", StateKind::Integrator),
             ],
         )
+    }
+
+    /// Explicit dynamics of an impact. It publishes results and hands no state to later steps.
+    pub fn structural_impact(
+        step_id: impl Into<String>,
+        settings: StructuralImpactSettings,
+        end_time_s: f64,
+        output_intervals: usize,
+    ) -> Self {
+        let mut step = Self::new(
+            step_id,
+            PhysicsFamily::Structural,
+            AnalysisProcedure::Impact,
+            SolutionSpace::Direct,
+            IndependentDomain::TimeSeconds {
+                origin: 0.0,
+                start: 0.0,
+                end: end_time_s,
+                interval_count: output_intervals,
+            },
+            Vec::new(),
+        );
+        step.settings = ProcedureSettings::StructuralImpact(settings);
+        step
     }
 
     pub fn structural_harmonic(step_id: impl Into<String>) -> Self {

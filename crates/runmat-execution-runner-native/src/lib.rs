@@ -321,8 +321,9 @@ pub use typed_fea::{
     CompletedAuthoredAcousticResponseStudy, CompletedAuthoredAcousticStudy,
     CompletedAuthoredElectricalStudy, CompletedAuthoredFluidStudy, CompletedAuthoredMagneticStudy,
     CompletedAuthoredMaxwellStudy, CompletedAuthoredNonlinearSolidStudy,
-    CompletedAuthoredThermalStudy, CompletedFeaStudyResult, CompletedLineParametersStudy,
-    CompletedLocalFeaCase, FamilyResultImportLimits, FeaExecutionError, LocalFeaExecution,
-    LocalFeaExecutionOptions, LocalFeaMeshObserver, LocalFeaProgressObserver, LocalSweepCase,
+    CompletedAuthoredThermalStudy, CompletedFeaStudyResult, CompletedImpactStudy,
+    CompletedLineParametersStudy, CompletedLocalFeaCase, FamilyResultImportLimits,
+    FeaExecutionError, LocalFeaExecution, LocalFeaExecutionOptions, LocalFeaMeshObserver,
+    LocalFeaProgressObserver, LocalSweepCase,
 };
 pub use worker::{run_parquet_worker_stdio, run_worker_stdio};

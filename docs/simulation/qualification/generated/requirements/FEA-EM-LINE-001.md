@@ -40,5 +40,5 @@ Evidence kind: PublicRun. Criterion: A `.fea` study with a `cross_section` geome
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| quasi_static_tem | tri3 | public_study | PARTIAL | `runmat[test:check_cli]::trace_impedance_example_publishes_the_microstrip_and_pair_impedances` (crates/runmat-cli/tests/check_cli.rs:259) - The page's trace-impedance example runs both studies through `runmat run`: the single-ended microstrip publishes Z0 within [49.7, 50.7] Ω and the edge-coupled p... |
+| quasi_static_tem | tri3 | public_study | PARTIAL | `runmat[test:check_cli]::trace_impedance_example_publishes_the_microstrip_and_pair_impedances` (crates/runmat-cli/tests/check_cli.rs:225) - The page's trace-impedance example runs both studies through `runmat run`: the single-ended microstrip publishes Z0 within [49.7, 50.7] Ω and the edge-coupled p... |
 

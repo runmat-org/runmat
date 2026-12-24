@@ -34,6 +34,7 @@ fn procedure(label: &str) -> &'static str {
         "nonlinear" => "Nonlinear",
         "adaptive" => "Adaptive",
         "line_parameters" => "LineParameters",
+        "impact" => "Impact",
         other => panic!("ledger: unknown procedure {other:?}"),
     }
 }

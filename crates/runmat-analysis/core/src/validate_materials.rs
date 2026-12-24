@@ -278,22 +278,88 @@ fn validate_material(material: &MaterialModel) -> Result<(), AnalysisValidationE
     }
 
     if let Some(plastic) = &material.plastic {
-        let crate::MaterialPlasticModel::J2IsotropicLinearHardening {
+        validate_plastic(material, plastic)?;
+    }
+    Ok(())
+}
+
+fn validate_plastic(
+    material: &MaterialModel,
+    plastic: &crate::MaterialPlasticModel,
+) -> Result<(), AnalysisValidationError> {
+    use crate::MaterialPlasticModel as Law;
+    material.require_mechanical().map_err(|_| {
+        invalid_material(
+            material,
+            "J2 plasticity requires isotropic linear elasticity",
+        )
+    })?;
+    let (yield_stress, hardening, label) = match plastic {
+        Law::J2IsotropicLinearHardening {
             yield_stress_pa,
             isotropic_hardening_modulus_pa,
-        } = plastic;
-        material.require_mechanical().map_err(|_| {
-            invalid_material(
-                material,
-                "J2 plasticity requires isotropic linear elasticity",
-            )
-        })?;
-        require_positive(material, "yield stress", yield_stress_pa.canonical_value())?;
-        require_nonnegative(
-            material,
+        }
+        | Law::CowperSymonds {
+            yield_stress_pa,
+            isotropic_hardening_modulus_pa,
+            ..
+        } => (
+            yield_stress_pa,
+            isotropic_hardening_modulus_pa,
             "isotropic hardening modulus",
-            isotropic_hardening_modulus_pa.canonical_value(),
-        )?;
+        ),
+        Law::JohnsonCook {
+            yield_stress_pa,
+            hardening_coefficient_pa,
+            ..
+        } => (
+            yield_stress_pa,
+            hardening_coefficient_pa,
+            "hardening coefficient",
+        ),
+    };
+    require_positive(material, "yield stress", yield_stress.canonical_value())?;
+    require_nonnegative(material, label, hardening.canonical_value())?;
+    match plastic {
+        Law::J2IsotropicLinearHardening { .. } => {}
+        Law::CowperSymonds {
+            reference_strain_rate_per_s,
+            rate_exponent,
+            ..
+        } => {
+            require_positive(
+                material,
+                "reference strain rate",
+                *reference_strain_rate_per_s,
+            )?;
+            require_positive(material, "rate exponent", *rate_exponent)?;
+        }
+        Law::JohnsonCook {
+            hardening_exponent,
+            rate_coefficient,
+            reference_strain_rate_per_s,
+            softening,
+            ..
+        } => {
+            require_positive(material, "hardening exponent", *hardening_exponent)?;
+            require_nonnegative(material, "rate coefficient", *rate_coefficient)?;
+            require_positive(
+                material,
+                "reference strain rate",
+                *reference_strain_rate_per_s,
+            )?;
+            if let Some(law) = softening {
+                require_positive(material, "thermal exponent", law.exponent)?;
+                require_positive(material, "specific heat", law.specific_heat_j_per_kgk)?;
+                require_positive(
+                    material,
+                    "melting temperature above the reference temperature",
+                    law.melting_temperature_k - law.reference_temperature_k,
+                )?;
+                require_nonnegative(material, "heat fraction", law.heat_fraction)?;
+                require_nonnegative(material, "heat not stored", 1.0 - law.heat_fraction)?;
+            }
+        }
     }
     Ok(())
 }

@@ -41,6 +41,9 @@ pub fn registered_formulations(
     }
 
     let realizations = match family {
+        PhysicsFamily::Structural if procedure == AnalysisProcedure::Impact => {
+            super::impact::registered_realizations()
+        }
         PhysicsFamily::Structural => Vec::new(),
         PhysicsFamily::Thermal => thermal_realizations(procedure),
         PhysicsFamily::Electromagnetic => electromagnetic_realizations(procedure),

@@ -120,6 +120,19 @@ async fn execute_admitted_study_step(
             "acoustic cavity-mode and transient studies run through their governed typed execution path",
             std::collections::BTreeMap::new(),
         )),
+        AnalysisSolverOptions::StructuralImpact(_) => Err(operation_error(
+            ANALYSIS_RUN_STUDY_OPERATION,
+            ANALYSIS_RUN_STUDY_OP_VERSION,
+            context,
+            OperationErrorSpec {
+                error_code: "RM.FEA.RUN_STUDY.IMPACT_TYPED_EXECUTION_REQUIRED",
+                error_type: OperationErrorType::Contract,
+                retryable: false,
+                severity: OperationErrorSeverity::Fatal,
+            },
+            "impact studies run through their typed execution path",
+            std::collections::BTreeMap::new(),
+        )),
         AnalysisSolverOptions::ElectricalStatic(_) | AnalysisSolverOptions::Magnetostatic(_) | AnalysisSolverOptions::MaxwellHarmonic(_) | AnalysisSolverOptions::LineParameters(_) => Err(operation_error(
             ANALYSIS_RUN_STUDY_OPERATION,
             ANALYSIS_RUN_STUDY_OP_VERSION,

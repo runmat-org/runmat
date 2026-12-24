@@ -730,6 +730,7 @@ fn primary_result_field_id(procedure_step: &ProcedureStep) -> String {
         | AnalysisSolverOptions::StructuralModes(_)
         | AnalysisSolverOptions::StructuralFrequency(_)
         | AnalysisSolverOptions::StructuralTransient(_)
+        | AnalysisSolverOptions::StructuralImpact(_)
         | AnalysisSolverOptions::StructuralNonlinear(_) => {
             FEA_FIELD_STRUCTURAL_DISPLACEMENT.to_string()
         }
@@ -2833,6 +2834,9 @@ fn run_fixture_cpu(
         AnalysisSolverOptions::StructuralFrequency(_) => panic!(
             "structural-frequency fixtures must execute through the study runner, not the legacy single-run CPU fixture harness"
         ),
+        AnalysisSolverOptions::StructuralImpact(_) => panic!(
+            "impact fixtures must execute through the study runner, not the legacy single-run CPU fixture harness"
+        ),
         AnalysisSolverOptions::StructuralResponseSpectrum(_) => panic!(
             "response-spectrum fixtures must execute through the study runner, not the legacy single-run CPU fixture harness"
         ),
@@ -2924,6 +2928,9 @@ fn run_fixture_gpu(
         ),
         AnalysisSolverOptions::StructuralFrequency(_) => panic!(
             "structural-frequency fixtures must execute through the study runner, not the legacy single-run GPU fixture harness"
+        ),
+        AnalysisSolverOptions::StructuralImpact(_) => panic!(
+            "impact fixtures must execute through the study runner, not the legacy single-run GPU fixture harness"
         ),
         AnalysisSolverOptions::StructuralResponseSpectrum(_) => panic!(
             "response-spectrum fixtures must execute through the study runner, not the legacy single-run GPU fixture harness"

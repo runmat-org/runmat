@@ -10,12 +10,12 @@ generated: node scripts/docs/generate-pages.mjs
 
 Validation for release 0.7.8, by physics family. Each family page lists its reference checks with the problem, reference, tolerance and result.
 
-Reference checks are published benchmark problems compared against a known answer within a stated tolerance. Automated tests are the unit, regression and qualification tests in the source code for that family. Another <!-- tests -->2,802<!-- /tests --> tests cover meshing, the sparse solvers and study planning, which every family uses. Last run is the latest evidence-report run or receipt date among the family's reference checks.
+Reference checks are published benchmark problems compared against a known answer within a stated tolerance. Automated tests are the unit, regression and qualification tests in the source code for that family. Another <!-- tests -->2,827<!-- /tests --> tests cover meshing, the sparse solvers and study planning, which every family uses. Last run is the latest evidence-report run or receipt date among the family's reference checks.
 
 | Family | Analysis types with a reference check | Reference checks | Automated tests | Last run |
 | --- | --- | ---: | ---: | --- |
-| [Structural mechanics](./structural.md) | Static, Modal, Harmonic, Transient, Buckling, Response spectrum, Nonlinear (plasticity) | 13 | 694 | 2026-11-08 |
-| [Heat transfer](./thermal.md) | Steady, Transient | 7 | 321 | 2026-11-08 |
+| [Structural mechanics](./structural.md) | Static, Modal, Harmonic, Transient, Buckling, Response spectrum, Nonlinear (plasticity), Impact | 19 | 707 | 2026-12-23 |
+| [Heat transfer](./thermal.md) | Steady, Transient | 7 | 327 | 2026-11-08 |
 | [Electromagnetics](./electromagnetic.md) | Electrostatics and steady current, Magnetostatics, Harmonic, Transmission-line parameters | 12 | 193 | 2026-11-19 |
 | [Acoustics](./acoustic.md) | Modal, Harmonic | 13 | 120 | 2026-11-19 |
 | [Fluid flow](./fluid.md) | Steady, Transient | 8 | 190 | 2026-12-20 |

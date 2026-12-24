@@ -191,6 +191,48 @@ pub enum MaterialPlasticModel {
         /// Yield-stress increase per unit equivalent plastic strain, not a uniaxial tangent.
         isotropic_hardening_modulus_pa: runmat_types::physical::HardeningModulus,
     },
+    /// Linear isotropic hardening whose flow stress is multiplied by
+    /// `1 + (rate / reference)^(1 / exponent)` (Cowper and Symonds 1957).
+    CowperSymonds {
+        #[serde(with = "runmat_types::physical::canonical_scalar")]
+        yield_stress_pa: runmat_types::physical::YieldStress,
+        #[serde(with = "runmat_types::physical::canonical_scalar")]
+        isotropic_hardening_modulus_pa: runmat_types::physical::HardeningModulus,
+        reference_strain_rate_per_s: f64,
+        rate_exponent: f64,
+    },
+    /// `(A + B e^n) (1 + C ln(rate / reference)) (1 - T*^m)` (Johnson and Cook 1983).
+    JohnsonCook {
+        #[serde(with = "runmat_types::physical::canonical_scalar")]
+        yield_stress_pa: runmat_types::physical::YieldStress,
+        #[serde(with = "runmat_types::physical::canonical_scalar")]
+        hardening_coefficient_pa: runmat_types::physical::HardeningModulus,
+        hardening_exponent: f64,
+        rate_coefficient: f64,
+        reference_strain_rate_per_s: f64,
+        /// Softening by the heat of plastic work; none when absent.
+        softening: Option<JohnsonCookSoftening>,
+    },
+}
+
+/// Thermal softening of a Johnson-Cook material. `T*` rises from 0 at the reference temperature
+/// to 1 at melting.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JohnsonCookSoftening {
+    pub exponent: f64,
+    pub reference_temperature_k: f64,
+    pub melting_temperature_k: f64,
+    pub specific_heat_j_per_kgk: f64,
+    /// Share of plastic work that heats the material.
+    pub heat_fraction: f64,
+}
+
+impl MaterialPlasticModel {
+    /// Whether the flow stress depends on the strain rate. Only `structural impact` follows it.
+    pub fn is_rate_dependent(&self) -> bool {
+        !matches!(self, Self::J2IsotropicLinearHardening { .. })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

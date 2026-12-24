@@ -435,3 +435,17 @@ fn persisted_identity_cannot_forge_family_or_exact_realization() {
         .expect_err("unregistered exact realization cannot be persisted");
     assert!(error.to_string().contains("formulation admission rejected"));
 }
+
+/// The run identity of an impact admits on both element orders and survives storage.
+#[test]
+fn impact_identity_admits_and_reopens() {
+    use runmat_meshing_core::ElementOrder;
+    for order in [ElementOrder::Tet4, ElementOrder::Tet10] {
+        let identity = admit_structural_impact(order).expect("impact admits");
+        let stored = serde_json::to_string(&identity).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AnalysisRunIdentity>(&stored).unwrap(),
+            identity
+        );
+    }
+}

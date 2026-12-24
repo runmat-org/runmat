@@ -49,6 +49,7 @@ The selected procedure determines which terms and states are active:
 | `structural prestressed_harmonic` | Harmonic response about an explicit prestressed state |
 | `structural modal_response_spectrum` | Modal peak response followed by the declared modal combination rule |
 | `structural random_response` | Modal transfer functions applied to input CPSD/PSD and integrated statistics |
+| `structural impact` | Explicit integration of $\mathsf M\ddot{\mathbf u}=\mathbf f_{ext}+\mathbf f_{contact}-\mathbf f_{int}(\mathbf u)$ at finite strain, with contact |
 | `structural nonlinear` | Incremental equilibrium $\mathbf R(\mathbf u,\lambda)=\mathbf f_{int}-\lambda\mathbf f_{ext}=\mathbf0$ |
 
 The solver does not silently add weak springs, mass, damping, a reference constraint, or a load case to
@@ -331,6 +332,37 @@ analysis load_path {
 Convergence of Newton iterations is not validation of the constitutive model. Check increment size,
 residual and energy norms, contact penetration, load/reaction balance, path dependence, and whether
 the implemented material/contact formulation is qualified for the intended use.
+
+## How do I simulate a drop or an impact?
+
+`structural impact` follows an event of milliseconds: a phone hitting a floor, a cover striking the board under it, a rod hitting a wall. The [drop test guide](../guides/drop-test.md) works through an example, and [procedures](../language/reference/procedures.md#impact-fields) lists every field.
+
+```fea fragment
+analysis drop {
+    structural impact {
+        end_time = 1 ms
+        output_interval = 0.02 ms
+        drop {
+            height = 1 m
+            down = [0, 0, -1]
+            friction = 0.3
+        }
+        part_contact { friction = 0.2 }
+    }
+}
+```
+
+**Time integration.** The solver advances the nodes with central differences and a lumped mass matrix, so a step needs no equation solve. The step must stay shorter than the time a stress wave takes to cross the smallest element. The solver measures each element's highest frequency and steps at 0.9 of the limit. Element size therefore sets the cost twice: halving it gives eight times the elements and half the step. `added_mass_limit` lets the solver add a stated share of mass to the smallest elements; the result reports the mass it added.
+
+**Elements.** Strains and rotations are finite. A ten-node tetrahedron uses four integration points. A linear tetrahedron takes its pressure from the average volume change at its nodes, which avoids the volumetric locking of constant-strain elements in plastic flow. It is still too stiff in bending, so use `order = quadratic` for plates, boards and housings.
+
+**Materials.** Linear elasticity in the logarithm of volume and the isochoric strain, von Mises plasticity with linear or power hardening, and [Cowper–Symonds or Johnson–Cook rate dependence](../language/reference/declarations.md#rate-dependent-plasticity).
+
+**Contact.** The floor is rigid. Between parts, each side's nodes are tested against the other side's facets. Penalty springs push the surfaces apart, and their stiffness comes from the nodal mass and the time step, so contact never shortens the step. Friction follows Coulomb's law. Parts whose touching faces share one mesh are bonded there and do not separate. With `part_contact`, two parts that are tied or share a mesh face do not collide with each other; every other pair can, including two parts bonded to the same third part. A part does not collide with itself.
+
+**Energy.** The solver computes kinetic, elastic, plastic, viscous, damping, contact and friction energy and the work of gravity each on its own, and publishes what does not balance. A run whose residual exceeds 5 % of the energy put in fails.
+
+**Fracture is not predicted.** No material here cracks. In a drop study the cover glass stays elastic at any stress. Its computed stress shows where the glass is loaded and how two designs compare; it does not say whether the glass breaks, which depends on surface flaws, the residual stress of strengthening and the floor's roughness.
 
 ## Structural constraints, loads, materials, and outputs
 

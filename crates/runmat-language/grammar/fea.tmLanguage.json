@@ -60,7 +60,7 @@
     },
     {
       "name": "storage.type.fea",
-      "match": "(?<![\\w])(?:fluid_structure_interaction|conjugate_heat_transfer|modal_response_spectrum|prestressed_harmonic|prestressed_modal|response_spectrum|thermomechanical|electromagnetic|line_parameters|random_response|modal_transient|electrothermal|modal_harmonic|structural|tetrahedra|nonlinear|transient|triangles|acoustic|adaptive|buckling|harmonic|thermal|preload|static|steady|fluid|modal|lines)(?![\\w])"
+      "match": "(?<![\\w])(?:fluid_structure_interaction|conjugate_heat_transfer|modal_response_spectrum|prestressed_harmonic|prestressed_modal|response_spectrum|thermomechanical|electromagnetic|line_parameters|random_response|modal_transient|electrothermal|modal_harmonic|structural|tetrahedra|nonlinear|transient|triangles|acoustic|adaptive|buckling|harmonic|thermal|preload|impact|static|steady|fluid|modal|lines)(?![\\w])"
     },
     {
       "name": "constant.language.fea",
@@ -68,7 +68,7 @@
     },
     {
       "name": "support.type.property-name.fea",
-      "match": "(?<![\\w])(?:modulus_temperature_coefficient|resistive_heating_coefficient|isotropic_hardening_modulus|transverse_shear_modulus_13|transverse_shear_modulus_23|infinite_shear_viscosity|in_plane_shear_modulus|expansion_coefficient|reference_temperature|relative_permeability|relative_permittivity|stiffness_coefficient|inertial_coefficient|longitudinal_modulus|zero_shear_viscosity|major_poisson_ratio|transition_exponent|minimum_shear_rate|orthotropic_lamina|transverse_modulus|dynamic_viscosity|plastic_viscosity|mass_coefficient|rayleigh_damping|relaxation_time|regularization|speed_of_sound|youngs_modulus|damping_ratio|poisson_ratio|specific_heat|time_constant|conductivity|mass_density|permeability|yield_stress|consistency|power_index|electrical|rate_index|acoustic|porosity|elastic|plastic|thermal|porous|fluid|law)(?![\\w])"
+      "match": "(?<![\\w])(?:modulus_temperature_coefficient|resistive_heating_coefficient|isotropic_hardening_modulus|transverse_shear_modulus_13|transverse_shear_modulus_23|infinite_shear_viscosity|in_plane_shear_modulus|expansion_coefficient|hardening_coefficient|reference_strain_rate|reference_temperature|relative_permeability|relative_permittivity|stiffness_coefficient|inertial_coefficient|longitudinal_modulus|zero_shear_viscosity|major_poisson_ratio|melting_temperature|transition_exponent|hardening_exponent|minimum_shear_rate|orthotropic_lamina|transverse_modulus|dynamic_viscosity|plastic_viscosity|mass_coefficient|rate_coefficient|rayleigh_damping|thermal_exponent|relaxation_time|regularization|speed_of_sound|youngs_modulus|damping_ratio|heat_fraction|poisson_ratio|rate_exponent|specific_heat|time_constant|conductivity|mass_density|permeability|yield_stress|consistency|power_index|electrical|rate_index|acoustic|porosity|elastic|plastic|thermal|porous|fluid|law)(?![\\w])"
     },
     {
       "name": "support.type.fea",
@@ -233,6 +233,7 @@
           "fluid",
           "fluid_structure_interaction",
           "harmonic",
+          "impact",
           "line_parameters",
           "lines",
           "modal",
@@ -375,6 +376,9 @@
           "electrical",
           "expansion_coefficient",
           "fluid",
+          "hardening_coefficient",
+          "hardening_exponent",
+          "heat_fraction",
           "in_plane_shear_modulus",
           "inertial_coefficient",
           "infinite_shear_viscosity",
@@ -384,6 +388,7 @@
           "major_poisson_ratio",
           "mass_coefficient",
           "mass_density",
+          "melting_temperature",
           "minimum_shear_rate",
           "modulus_temperature_coefficient",
           "orthotropic_lamina",
@@ -394,8 +399,11 @@
           "porosity",
           "porous",
           "power_index",
+          "rate_coefficient",
+          "rate_exponent",
           "rate_index",
           "rayleigh_damping",
+          "reference_strain_rate",
           "reference_temperature",
           "regularization",
           "relative_permeability",
@@ -406,6 +414,7 @@
           "speed_of_sound",
           "stiffness_coefficient",
           "thermal",
+          "thermal_exponent",
           "time_constant",
           "transition_exponent",
           "transverse_modulus",

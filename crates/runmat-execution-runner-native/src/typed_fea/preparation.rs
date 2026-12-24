@@ -105,50 +105,8 @@ pub async fn prepare_study_with_role(
     };
     let revision = program_revision(source)?;
     let access = checked_fea_artifact_access(authority);
-    let geometry_source = super::geometry::prepare_geometry_source(
-        source,
-        &resolved.geometry,
-        &resolved.geometry_dependencies,
-        &realized.geometry.bindings,
-        &revision,
-        &access,
-    )
-    .await?;
-    let provider = crate::native_geometry_provider_profile().ok_or_else(|| {
-        "typed FEA geometry requires a RunMat build with the OCCT feature enabled".to_string()
-    })?;
-    let geometry_request = prepare_geometry_materialization_request(
-        resolved.geometry.clone(),
-        realized.geometry.bindings.clone(),
-        &geometry_source,
-        provider,
-        GeometryMaterializationPreparation::default(),
-    )
-    .map_err(|error| error.to_string())?;
-    let geometry = prepare_geometry_materialization_program(
-        geometry_request.clone(),
-        revision.clone(),
-        &access,
-        &geometry_source.roots,
-    )
-    .map_err(|error| error.to_string())?;
-    let meshing_request = crate::resolve_native_meshing_request(
-        &geometry_request.import_options,
-        resolved.mesh.settings,
-    )
-    .map_err(|error| error.to_string())?;
-    let partition = crate::NativeMeshingPartitionPolicy::default();
     let geometry_meshing =
-        crate::prepare_geometry_meshing_root(crate::GeometryMeshingRootPreparation {
-            program_revision: revision.clone(),
-            artifact_access: access.clone(),
-            geometry,
-            geometry_source_objects: geometry_source.objects,
-            meshing_request,
-            preferred_edges_per_partition: partition.preferred_edges_per_partition,
-            preferred_faces_per_partition: partition.preferred_faces_per_partition,
-        })
-        .map_err(|error| error.to_string())?;
+        prepare_geometry_root(source, &resolved, &realized, &revision, &access).await?;
     let workers = allocation.workers;
     let cpu_threads_per_worker = allocation.threads;
     let local_thread_count = u16::try_from(cpu_threads_per_worker)
@@ -204,6 +162,12 @@ pub async fn prepare_study_with_role(
         admission::AdmittedFamily::LineParameters => {
             return Err(
                 "a line-parameter study solves its cross-section in place; it has no prepared root"
+                    .into(),
+            )
+        }
+        admission::AdmittedFamily::Impact => {
+            return Err(
+                "a structural impact is solved in one process on this machine; it has no prepared root for a remote placement"
                     .into(),
             )
         }
@@ -284,6 +248,59 @@ pub async fn prepare_study_with_role(
         revision,
         realized,
     })
+}
+
+/// The study's geometry and mesh recipe as one portable root.
+pub(super) async fn prepare_geometry_root(
+    source: &runmat_core::CheckedFeaSessionSource,
+    resolved: &runmat_analysis_language::ResolvedAnalysisStudy,
+    realized: &RealizedStudy,
+    revision: &ProgramRevision,
+    access: &ArtifactAccess,
+) -> Result<crate::PreparedGeometryMeshingRoot, String> {
+    let geometry_source = super::geometry::prepare_geometry_source(
+        source,
+        &resolved.geometry,
+        &resolved.geometry_dependencies,
+        &realized.geometry.bindings,
+        revision,
+        access,
+    )
+    .await?;
+    let provider = crate::native_geometry_provider_profile().ok_or_else(|| {
+        "typed FEA geometry requires a RunMat build with the OCCT feature enabled".to_string()
+    })?;
+    let geometry_request = prepare_geometry_materialization_request(
+        resolved.geometry.clone(),
+        realized.geometry.bindings.clone(),
+        &geometry_source,
+        provider,
+        GeometryMaterializationPreparation::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let geometry = prepare_geometry_materialization_program(
+        geometry_request.clone(),
+        revision.clone(),
+        access,
+        &geometry_source.roots,
+    )
+    .map_err(|error| error.to_string())?;
+    let meshing_request = crate::resolve_native_meshing_request(
+        &geometry_request.import_options,
+        resolved.mesh.settings.clone(),
+    )
+    .map_err(|error| error.to_string())?;
+    let partition = crate::NativeMeshingPartitionPolicy::default();
+    crate::prepare_geometry_meshing_root(crate::GeometryMeshingRootPreparation {
+        program_revision: revision.clone(),
+        artifact_access: access.clone(),
+        geometry,
+        geometry_source_objects: geometry_source.objects,
+        meshing_request,
+        preferred_edges_per_partition: partition.preferred_edges_per_partition,
+        preferred_faces_per_partition: partition.preferred_faces_per_partition,
+    })
+    .map_err(|error| error.to_string())
 }
 
 pub(super) fn program_revision(

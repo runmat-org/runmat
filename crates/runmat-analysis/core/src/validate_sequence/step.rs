@@ -95,6 +95,18 @@ fn validate_settings(step: &ProcedureStep) -> Result<(), AnalysisValidationError
                 _ => Ok(()),
             }
         }
+        (ProcedureSettings::StructuralImpact(settings), AnalysisProcedure::Impact)
+            if step.family == PhysicsFamily::Structural =>
+        {
+            match settings.invalid() {
+                Some(reason) => Err(step_error(step, reason)),
+                None => Ok(()),
+            }
+        }
+        (ProcedureSettings::StructuralImpact(_), _) => Err(step_error(
+            step,
+            "impact settings require a structural impact step",
+        )),
         (ProcedureSettings::Fluid(_), _) => Err(step_error(
             step,
             "turbulence settings require a steady fluid step",
@@ -203,7 +215,7 @@ fn validate_independent_domain(step: &ProcedureStep) -> Result<(), AnalysisValid
                 IndependentDomain::Eigenvalue { .. }
             )
         }
-        AnalysisProcedure::TransientResponse => {
+        AnalysisProcedure::TransientResponse | AnalysisProcedure::Impact => {
             matches!(
                 step.independent_domain,
                 IndependentDomain::TimeSeconds { .. }
@@ -344,7 +356,9 @@ fn validate_state_declarations(step: &ProcedureStep) -> Result<(), AnalysisValid
         }
     }
 
-    if step.state_outputs.is_empty() {
+    // An impact step ends with its results: no later step continues from its deformed, flowed
+    // parts.
+    if step.state_outputs.is_empty() && step.procedure != AnalysisProcedure::Impact {
         return Err(step_error(
             step,
             "step must publish at least one typed state",

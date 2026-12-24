@@ -22,6 +22,7 @@ pub(super) enum AnalysisOperation {
     Cht,
     Fsi,
     LineParameters,
+    Impact,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +37,7 @@ struct AnalysisOperationDescriptor {
 
 impl AnalysisOperation {
     #[cfg(test)]
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::LinearStatic,
         Self::StructuralFrequency,
         Self::StructuralResponseSpectrum,
@@ -52,6 +53,7 @@ impl AnalysisOperation {
         Self::Cht,
         Self::Fsi,
         Self::LineParameters,
+        Self::Impact,
     ];
 
     const fn descriptor(self) -> AnalysisOperationDescriptor {
@@ -184,6 +186,14 @@ impl AnalysisOperation {
                 formulation_admission_error_code:
                     "RM.FEA.RUN_LINE_PARAMETERS.FORMULATION_NOT_ADMITTED",
             },
+            Self::Impact => AnalysisOperationDescriptor {
+                name: "fea.run_impact",
+                version: "fea.run_impact/v1",
+                invalid_model_error_code: "RM.FEA.RUN_IMPACT.SOLVER_MODEL_INVALID",
+                cancelled_error_code: "RM.FEA.RUN_IMPACT.CANCELLED",
+                assembly_error_code: "RM.FEA.RUN_IMPACT.ASSEMBLY_FAILED",
+                formulation_admission_error_code: "RM.FEA.RUN_IMPACT.FORMULATION_NOT_ADMITTED",
+            },
         }
     }
 
@@ -301,6 +311,9 @@ fn run_operation_for_procedure(
         }
         (Electromagnetic, AnalysisProcedure::LineParameters, SolutionSpace::Direct) => {
             Some(AnalysisOperation::LineParameters)
+        }
+        (Structural, AnalysisProcedure::Impact, SolutionSpace::Direct) => {
+            Some(AnalysisOperation::Impact)
         }
         _ => None,
     }

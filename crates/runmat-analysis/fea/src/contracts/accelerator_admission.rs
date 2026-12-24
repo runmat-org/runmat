@@ -34,6 +34,7 @@ pub enum AcceleratorFamily {
     /// Checkpointed transient block segments: the block solve has no device path.
     StructuralTransientBlock,
     StructuralNonlinear,
+    StructuralImpact,
     Thermal,
     /// Thermal with radiation boundaries: the damped Newton solve has no device path.
     ThermalRadiation,
@@ -53,6 +54,7 @@ impl AcceleratorFamily {
             Self::StructuralFrequency => "structural frequency response",
             Self::StructuralTransient | Self::StructuralTransientBlock => "structural transient",
             Self::StructuralNonlinear => "structural nonlinear",
+            Self::StructuralImpact => "structural impact",
             Self::Thermal => "thermal",
             Self::ThermalRadiation => "thermal radiation",
             Self::Acoustic => "acoustic",
@@ -74,6 +76,9 @@ impl AcceleratorFamily {
             Self::StructuralModal | Self::StructuralBuckling | Self::StructuralFrequency => Some(
                 "the eigensolver runs on the shared CPU sparse layer (shift-invert block Lanczos)",
             ),
+            Self::StructuralImpact => {
+                Some("the explicit impact solver runs on all admitted CPU cores")
+            }
             Self::StructuralNonlinear => {
                 Some("the Newton tangent solves run on the shared CPU sparse layer")
             }
@@ -132,6 +137,7 @@ impl AcceleratorFamily {
                     | Procedure::ModalResponseSpectrum
                     | Procedure::RandomResponse => Self::StructuralFrequency,
                     Procedure::Nonlinear => Self::StructuralNonlinear,
+                    Procedure::Impact => Self::StructuralImpact,
                 }
             }
         }

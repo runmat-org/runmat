@@ -30,7 +30,7 @@ The table below is generated from the capability ledger, the same source as the 
 
 | Family | Runs in this release | Planned |
 | --- | --- | --- |
-| Structural mechanics | static, modal, prestressed modal, buckling, transient, harmonic, prestressed harmonic, nonlinear, transient (modal superposition), harmonic (modal superposition), prestressed harmonic (modal superposition), response spectrum (modal superposition), random response (modal superposition) | none |
+| Structural mechanics | static, modal, prestressed modal, buckling, transient, harmonic, prestressed harmonic, nonlinear, impact, transient (modal superposition), harmonic (modal superposition), prestressed harmonic (modal superposition), response spectrum (modal superposition), random response (modal superposition) | none |
 | Heat transfer | static, transient | none |
 | Electromagnetics | static, harmonic, line parameters | transient, nonlinear |
 | Acoustics | harmonic, modal, transient | static, nonlinear |
@@ -56,6 +56,7 @@ With $\mathbf K$, $\mathbf M$ and $\mathbf C_d$ the assembled stiffness, mass an
 | `harmonic` | $(\mathbf K + i\omega \mathbf C_d - \omega^2 \mathbf M)\,\hat{\mathbf u} = \hat{\mathbf f}(\omega)$ | frequency list |
 | `buckling` | $(\mathbf K + \lambda_i \mathbf K_\sigma)\,\boldsymbol\phi_i = \mathbf 0$, with $\mathbf K_\sigma$ the geometric stiffness of a preload | mode count |
 | `nonlinear` | $\mathbf r(\mathbf u, \lambda) = \mathbf f_\text{int}(\mathbf u) - \lambda \mathbf f = \mathbf 0$, solved by Newton iteration over the load factor $\lambda$ | load factor |
+| `impact` | $\mathbf M \ddot{\mathbf u} = \mathbf f_\text{ext} + \mathbf f_\text{contact} - \mathbf f_\text{int}(\mathbf u)$ at finite strain, by explicit central differences | time |
 | modal-reduced forms | the same equations projected onto a retained modal basis, $\mathbf u \approx \boldsymbol\Phi \mathbf q$ | as above |
 
 Each family's [physics reference](../../physics/index.md) states its weak form, element matrices, solver and recovery.
@@ -76,7 +77,42 @@ Each family's [physics reference](../../physics/index.md) states its weak form, 
 | `structural prestressed_harmonic` | `prestress`, `frequencies`; optional `basis` (modal reduction instead of a direct solve) and, with `basis`, `static_correction` | `primary` |
 | `structural modal_response_spectrum` | `basis`, `spectra = [model.response_spectrum.<name>, …]` | `primary` |
 | `structural random_response` | `basis`, `excitation = model.random_excitation.<name>`, `modal_damping_ratio` (number), `minimum_cumulative_mass_ratio` (number) | `primary` |
+| `structural impact` | `end_time`, `output_interval`; optional `added_mass_limit`, `drop { … }` and `part_contact { … }` | fields and histories over time ([below](#impact-fields)) |
 | `structural nonlinear` | `start_load_factor`, `end_load_factor`; optional `kinematics = small_strain` (default) or `large_deformation` | `primary` |
+
+### Impact fields
+
+`structural impact` solves a drop, a collision or another event of milliseconds with contact. It runs as a study's only analysis, on tetrahedral solids, on the CPU threads of the machine that runs the study.
+
+```fea fragment
+analysis drop {
+    structural impact {
+        end_time = 1 ms
+        output_interval = 0.02 ms
+        drop {
+            height = 1 m
+            down = [0, -0.6, -0.8]
+            friction = 0.3
+        }
+        part_contact { friction = 0.2 }
+    }
+}
+```
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `end_time` | time | Simulated time from the instant of first contact. |
+| `output_interval` | time | Time between published states. It divides `end_time` exactly. The solver chooses its own, much shorter, time step. |
+| `added_mass_limit` | number, 0 to 1 | Largest share of the model's mass the solver may add to the smallest elements to lengthen the time step. No mass is added when it is not written. |
+| `drop.height` or `drop.speed` | length or velocity | The height the lowest point falls from rest, or the speed at the floor. One of the two. A height $h$ gives the speed $\sqrt{2gh}$. |
+| `drop.down` | three numbers | The direction of the fall in model coordinates. It sets the orientation of the part: the floor is normal to it and touches the part's lowest point. |
+| `drop.friction` | number, at least 0 | Coulomb coefficient of the floor. Without it the floor is frictionless. |
+| `drop.gravity` | acceleration | Standard gravity when it is not written. |
+| `part_contact.friction` | number, at least 0 | The block turns on contact between every two parts that are not bonded directly to each other, with this Coulomb coefficient; without the member, contact is frictionless. |
+
+An impact takes `structural.fixed`, `structural.symmetry` on faces normal to a model axis, `structural.tie`, `contact.frictionless` and `contact.coulomb` interfaces, initial velocities, and the material groups `elastic`, `plastic` and `rayleigh_damping`. Loads other than the drop's gravity are a check error. Without `drop`, there is no floor: give the parts initial velocities.
+
+The outputs are `field.node.displacement`, `velocity`, `acceleration` and `reaction_force`, and `field.element.stress`, `strain` and `von_mises_stress`, at the end time or as histories. Every run also publishes the equivalent plastic strain and contact pressure at each output time, the force on the floor and across each interface, the acceleration of and net force on each part, and the energy balance.
 
 ### Static solver
 

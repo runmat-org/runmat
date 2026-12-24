@@ -1,0 +1,6 @@
+[package]
+name = "phone_drop"
+version = "0.1.0"
+
+[sources]
+roots = ["."]

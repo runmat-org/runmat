@@ -1,3 +1,4 @@
+pub mod impact;
 pub mod linear_static;
 pub mod modal;
 pub mod modal_basis;

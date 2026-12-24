@@ -158,6 +158,8 @@ pub enum AdmittedFamily {
     AcousticResponse,
     Electrical,
     Fluid,
+    /// Explicit dynamics of a drop or impact, solved in one process.
+    Impact,
     /// Per-length line parameters of a cross-section: solved in place on the section's
     /// triangle mesh, with no exact geometry or volume mesh.
     LineParameters,
@@ -179,6 +181,9 @@ pub fn admit_study(
         .map_err(|issue| vec![issue])?;
     let mut issues = Vec::new();
     admit_materials(realized, materials, &mut issues);
+    if family == AdmittedFamily::Impact {
+        super::impact::admit_impact(realized, materials, &mut issues);
+    }
     admit_constraints(realized, family, &mut issues);
     admit_initial_conditions(realized, family, &mut issues);
     admit_interfaces(realized, family, &mut issues);
@@ -382,6 +387,10 @@ fn admit_interfaces(
     issues: &mut Vec<AdmissionIssue>,
 ) {
     use runmat_analysis_core::AuthoredInterfaceKind;
+    if family == AdmittedFamily::Structural {
+        super::static_structure::admit_linear_interfaces(realized, issues);
+        return;
+    }
     if family != AdmittedFamily::Fluid
         || !realized.sequence.steps.iter().any(|step| {
             step.family == PhysicsFamily::Coupled(CoupledPhysicsFamily::FluidStructureInteraction)
@@ -434,7 +443,22 @@ fn needs_mass(step: &runmat_analysis_core::ProcedureStep) -> bool {
                 | AnalysisProcedure::PrestressedHarmonicResponse
                 | AnalysisProcedure::ModalResponseSpectrum
                 | AnalysisProcedure::RandomResponse
+                | AnalysisProcedure::Impact
         )
+}
+
+/// Materials the study's models assign by declaration.
+pub(super) fn assigned_materials(
+    realized: &RealizedStudy,
+) -> std::collections::BTreeSet<&AuthoredMaterialRef> {
+    std::iter::once(&realized.model)
+        .chain(&realized.included_models)
+        .flat_map(|model| &model.material_assignments)
+        .filter_map(|assignment| match &assignment.material {
+            AuthoredMaterialSource::Declaration(reference) => Some(reference),
+            AuthoredMaterialSource::ModelInput(_) => None,
+        })
+        .collect()
 }
 
 fn admit_materials(
@@ -442,18 +466,11 @@ fn admit_materials(
     materials: &BTreeMap<AuthoredMaterialRef, MaterialModel>,
     issues: &mut Vec<AdmissionIssue>,
 ) {
+    super::static_structure::admit_static_rates(realized, materials, issues);
     let Some(step) = realized.sequence.steps.iter().find(|step| needs_mass(step)) else {
         return;
     };
-    let assigned = std::iter::once(&realized.model)
-        .chain(&realized.included_models)
-        .flat_map(|model| &model.material_assignments)
-        .filter_map(|assignment| match &assignment.material {
-            AuthoredMaterialSource::Declaration(reference) => Some(reference),
-            AuthoredMaterialSource::ModelInput(_) => None,
-        })
-        .collect::<std::collections::BTreeSet<_>>();
-    for reference in assigned {
+    for reference in assigned_materials(realized) {
         let Some(material) = materials.get(reference) else {
             continue;
         };
@@ -577,6 +594,12 @@ pub fn select_family(
         {
             return Ok(AdmittedFamily::Nonlinear);
         }
+        if step.family == PhysicsFamily::Structural
+            && step.procedure == AnalysisProcedure::Impact
+            && step.restart == RestartPolicy::Fresh
+        {
+            return Ok(AdmittedFamily::Impact);
+        }
     }
     if sequence.steps.iter().any(|step| {
         step.family == PhysicsFamily::Structural && step.procedure == AnalysisProcedure::Nonlinear
@@ -585,6 +608,17 @@ pub fn select_family(
             code: PROCEDURE_GRAPH_CODE,
             pending: Some("structural.nonlinear.sequence"),
             message: "a structural nonlinear analysis runs as one fresh direct analysis; nonlinear steps inside procedure graphs are not supported".into(),
+        });
+    }
+    if sequence
+        .steps
+        .iter()
+        .any(|step| step.procedure == AnalysisProcedure::Impact)
+    {
+        return Err(AdmissionIssue {
+            code: PROCEDURE_GRAPH_CODE,
+            pending: None,
+            message: "a `structural impact` analysis is the only analysis of its study".into(),
         });
     }
     if structural_root_sequence(sequence) {

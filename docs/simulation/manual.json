@@ -236,6 +236,42 @@
         "example_mesh": "Linear tetrahedra"
       },
       "verification_labels": {}
+    },
+    {
+      "id": "drop-test",
+      "route": "/docs/simulation/guides/drop-test",
+      "title": "Drop test",
+      "summary": "Drop an assembly from a height onto a rigid floor. Set the orientation, contact and rate-dependent materials, and read part accelerations, contact forces, stress and the energy balance.",
+      "keywords": [
+        "drop test",
+        "impact",
+        "explicit dynamics",
+        "contact",
+        "strain rate",
+        "acceleration",
+        "energy balance"
+      ],
+      "group": "Guides",
+      "order": 7,
+      "narrative": "docs/simulation/guides/drop-test.md",
+      "examples": [
+        "phone-drop"
+      ],
+      "related_topics": [
+        {
+          "title": "Structural validation",
+          "href": "/docs/simulation/validation/structural"
+        },
+        {
+          "title": "Mesh refinement",
+          "href": "/docs/simulation/guides/mesh-refinement"
+        }
+      ],
+      "scope": {
+        "procedure": "Structural impact",
+        "example_mesh": "Quadratic tetrahedra"
+      },
+      "verification_labels": {}
     }
   ]
 }

@@ -5127,6 +5127,20 @@
       "source": "internal:distilled/14-claim-dependencies/cad-and-pcb#102",
       "status": "tied",
       "tagged": 0
+    },
+    {
+      "capability": "Drop and impact: explicit dynamics with floor and part-to-part contact, friction, rate-dependent plasticity, part loads and an energy balance",
+      "cells": 7,
+      "fail": 0,
+      "id": "IMPACT-DROP",
+      "maps": [
+        "FEA-IMPACT-DYNAMICS-001/*"
+      ],
+      "partial": 5,
+      "pass": 1,
+      "source": "docs/simulation/physics/structural.md#how-do-i-simulate-a-drop-or-an-impact",
+      "status": "tied",
+      "tagged": 0
     }
   ],
   "schema_version": 1

@@ -163,6 +163,9 @@ const fn method_is_compatible(
         TemporalImplementation::StructuralQuasistaticNewtonEquilibrium => {
             matches!(method, SolverMethod::IncrementalNewtonRaphson)
         }
+        TemporalImplementation::StructuralExplicitCentralDifference => {
+            matches!(method, SolverMethod::ExplicitCentralDifference)
+        }
         TemporalImplementation::ThermalSteadyLinearSolve
         | TemporalImplementation::ThermalBackwardEuler
         | TemporalImplementation::ThermalSteadyDampedNewton
@@ -252,6 +255,7 @@ const fn preconditioner_is_compatible(
         | SolverMethod::StructuralModalHarmonicDenseDirect
         | SolverMethod::StructuralModalResponseSpectrumCombination
         | SolverMethod::StructuralRandomResponseIntegration
+        | SolverMethod::ExplicitCentralDifference
         | SolverMethod::AcousticDomainGraphHelmholtzHarmonic
         | SolverMethod::AcousticCanonicalHelmholtzCertifiedLu => {
             matches!(preconditioner, SolverPreconditioner::None)

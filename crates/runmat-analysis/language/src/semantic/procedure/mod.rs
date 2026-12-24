@@ -2,6 +2,7 @@ mod accuracy;
 mod assessment;
 mod display;
 mod header;
+mod impact;
 mod initial_conditions;
 mod load_cases;
 mod lower;

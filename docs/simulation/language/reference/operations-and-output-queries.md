@@ -51,6 +51,12 @@ uniform inlet adds an entrance loss of about 0.9 h of equivalent channel length,
 
 ## Sampling and series
 
+An output of a transient step that names no sample reads the state at the end time. This applies to
+a field and to a spatial reduction of it, such as
+`max(magnitude(analysis.response.field.node.displacement), over = geometry.bracket.region.body)`.
+For the largest value during the run, sample the reduction over time and reduce the samples, as in
+the [assessment example](#acceptance-assessments).
+
 `sample` selects explicit positions on a field's independent domain. Interpolation requires one
 point or a nonempty typed path. History and series reductions preserve sample coordinates,
 weighting, event attribution, and source identity. Output policy blocks bound retained samples and

@@ -1614,6 +1614,29 @@ fn transient_conjugate_heat_check_requires_and_admits_its_initial_temperature() 
     );
 }
 
+/// A linear structural study cannot open, close or slide a contact, so an authored contact
+/// interface is an error in both `check` and `run`, never a silently ignored member.
+#[test]
+fn linear_structural_check_rejects_a_contact_interface() {
+    let temp = TempDir::new().unwrap();
+    let examples = repository_fixture(&temp).join("docs/simulation/examples");
+    let source = fs::read_to_string(examples.join("structural-transient.fea")).unwrap();
+    let contact = source.replacen(
+        "    signal pulse",
+        "    interface landing {\n contact.frictionless {\n primary = geometry.bracket.region.load_face\n secondary = geometry.bracket.region.support\n }\n }\n    signal pulse",
+        1,
+    );
+    assert_ne!(contact, source);
+    let checked = check_variant(&temp, "transient-contact.fea", &contact);
+    assert_eq!(checked["status"], "invalid", "{checked}");
+    let diagnostics = checked["diagnostics"].to_string();
+    assert!(
+        diagnostics.contains("fea.admission.structural_interface")
+            && diagnostics.contains("interface `landing` declares contact"),
+        "{diagnostics}"
+    );
+}
+
 /// G17: a fluid–structure study couples through its declared interfaces. With every wetted
 /// face a rigid wall and no interface, `runmat check` reports the run's
 /// `fea.admission.interface` rule.
@@ -1673,4 +1696,29 @@ fn induction_gear_example_runs_its_three_frequency_harmonic_study() {
         3,
         "{payload}"
     );
+}
+
+/// A transient recovers reactions per node. An output of the reactions grouped by constraint is
+/// refused before the solve, and the nodal one is accepted.
+#[test]
+fn check_rejects_a_constraint_reaction_output_on_a_transient() {
+    let temp = TempDir::new().unwrap();
+    let source = fs::read_to_string(
+        repository_fixture(&temp).join("docs/simulation/examples/structural-transient.fea"),
+    )
+    .unwrap();
+    let study = |location: &str| {
+        source.replace(
+            "analysis.response.field.node.displacement",
+            &format!("analysis.response.field.{location}.reaction_force"),
+        )
+    };
+    let nodal = check_variant(&temp, "transient-node-reaction.fea", &study("node"));
+    assert_eq!(nodal["status"], "valid", "{nodal}");
+    let grouped = check_variant(
+        &temp,
+        "transient-constraint-reaction.fea",
+        &study("constraint"),
+    );
+    assert_eq!(grouped["status"], "invalid", "{grouped}");
 }
