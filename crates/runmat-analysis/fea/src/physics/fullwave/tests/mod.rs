@@ -6,6 +6,8 @@ mod antenna;
 mod far_field;
 mod iterative;
 mod loss;
+#[cfg(not(target_arch = "wasm32"))]
+mod memory;
 mod patch;
 mod phone;
 mod sweeps;

@@ -21,6 +21,8 @@ pub mod nonlinear;
 pub mod preconditioner;
 pub(crate) mod complex_schwarz;
 pub(crate) mod complex_symmetric;
+#[cfg(test)]
+pub(crate) mod condition;
 pub(crate) mod scaled_factor;
 pub(crate) mod sparse_direct;
 mod reaction;

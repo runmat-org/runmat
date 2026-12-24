@@ -104,8 +104,12 @@ fn measure(label: &str, problem: &FullWaveProblem, band: [f64; 2], reference: Li
     let frequencies: Vec<f64> = (0..points)
         .map(|k| band[0] + (band[1] - band[0]) * k as f64 / (points - 1) as f64)
         .collect();
+    let options = SweepOptions {
+        method: LinearMethod::AutoMixedPrecision,
+        ..SweepOptions::default()
+    };
     let started = runmat_time::Instant::now();
-    let mut solver = FrequencySolver::new(problem, SweepOptions::default()).unwrap();
+    let mut solver = FrequencySolver::new(problem, options).unwrap();
     let swept = solver.solve(&frequencies);
     let wall = started.elapsed().as_secs_f64();
     let swept: Vec<FullWaveSolution> = swept.into_iter().map(Result::unwrap).collect();
@@ -120,6 +124,7 @@ fn measure(label: &str, problem: &FullWaveProblem, band: [f64; 2], reference: Li
             b.assembly_s, b.solve_s, b.recovery_s, b.threads
         );
     }
+    eprintln!("RFQ sweep {label}: {}", swept[0].diagnostics.method);
     eprintln!(
         "RFQ sweep {label}: {points} points in {wall:.1} s, {:.1} points per hour, {} unknowns, at most {:.1} GB per point, worst difference from single solves {worst:.1e}",
         points as f64 * 3600.0 / wall,
@@ -144,9 +149,107 @@ fn patch_sweep_matches_single_solves() {
     );
 }
 
+/// The direct sweep that `LinearMethod::AutoMixedPrecision` chooses against an iterative sweep, at every
+/// frequency. Both use one mesh and one matrix, so this checks the linear solves only.
 #[test]
-#[ignore = "qualification: 21-point sweep of an installed antenna, 3.7 million unknowns"]
-fn installed_antenna_sweep_matches_single_solves() {
+#[ignore = "qualification: two 21-point sweeps of an installed antenna, 3.7 million unknowns"]
+fn installed_antenna_sweeps_of_both_solvers_agree() {
     let problem = super::phone::PhoneMesh::INSTALLED.problem();
-    measure("phone", &problem, [5.15e9, 5.85e9], LinearMethod::Auto);
+    let frequencies: Vec<f64> = (0..21).map(|k| 5.15e9 + 0.035e9 * f64::from(k)).collect();
+    let run = |method| {
+        let options = SweepOptions {
+            method,
+            ..SweepOptions::default()
+        };
+        let started = runmat_time::Instant::now();
+        let mut solver = FrequencySolver::new(&problem, options).unwrap();
+        let points = solver.solve_each(&frequencies, |solution| solution.summary());
+        let points: Vec<_> = points.into_iter().map(Result::unwrap).collect();
+        let d = &points[20].diagnostics;
+        eprintln!(
+            "RFQ phone sweep: {} {:.1} s, {} lanes, at most {:.1} GB estimated per point",
+            points[0].diagnostics.method,
+            started.elapsed().as_secs_f64(),
+            d.lanes,
+            solver.point_bytes() as f64 / 1e9
+        );
+        points
+    };
+    let direct = run(LinearMethod::AutoMixedPrecision);
+    let iterative = run(LinearMethod::Iterative);
+    let mut worst = 0.0_f64;
+    for (a, b) in direct.iter().zip(&iterative) {
+        let s = (a.s[0][0] - b.s[0][0]).norm();
+        let (za, zb) = (a.input_impedance_ohm[0], b.input_impedance_ohm[0]);
+        let z = (za - zb).norm() / zb.norm();
+        eprintln!(
+            "RFQ phone {:.3} GHz: S11 {:.10}{:+.10}i direct, {:.10}{:+.10}i iterative, |difference| {s:.1e}; Zin relative {z:.1e}; residuals {:.1e} and {:.1e}, {:?}, {} iterations; {:.1} and {:.1} s; {}",
+            a.frequency_hz / 1e9,
+            a.s[0][0].re,
+            a.s[0][0].im,
+            b.s[0][0].re,
+            b.s[0][0].im,
+            a.diagnostics.worst_relative_residual,
+            b.diagnostics.worst_relative_residual,
+            a.diagnostics.factors,
+            b.diagnostics.iterations,
+            a.diagnostics.solve_s,
+            b.diagnostics.solve_s,
+            a.diagnostics.linear_summary()
+        );
+        worst = worst.max(s).max(z);
+    }
+    eprintln!(
+        "RFQ phone sweeps: worst difference {worst:.1e} over {} points",
+        direct.len()
+    );
+    assert!(worst < 1e-6);
+    for (a, b) in direct.iter().zip(&iterative) {
+        assert_eq!(a.diagnostics.method.solver, LinearSolver::Direct);
+        assert_eq!(b.diagnostics.method.solver, LinearSolver::Iterative);
+        if a.diagnostics.factors.replaced_pivots > 0 {
+            check_against_double_precision(&problem, a);
+        }
+    }
+}
+
+/// A solution from single-precision factors against factors in double precision, with the
+/// condition number that ties their residuals to their errors.
+fn check_against_double_precision(problem: &FullWaveProblem, mixed: &FullWaveSweepPoint) {
+    let frequency = mixed.frequency_hz;
+    let double = solve_with(problem, frequency, LinearMethod::Direct).unwrap();
+    let condition = condition_estimate(problem, frequency);
+    let s = adaptive::largest_difference(&mixed.s, &double.s);
+    let (za, zb) = (mixed.input_impedance_ohm[0], double.input_impedance_ohm[0]);
+    let z = (za - zb).norm() / zb.norm();
+    let (a, b) = (&mixed.diagnostics, &double.diagnostics);
+    eprintln!(
+        "RFQ against double precision, {:.3} GHz: S difference {s:.1e}, Zin relative {z:.1e}; residuals {:.1e} and {:.1e}; condition estimate {condition:.1e}; replaced pivots {} and {}; {:.1} and {:.1} s",
+        frequency / 1e9,
+        a.worst_relative_residual,
+        b.worst_relative_residual,
+        a.factors.replaced_pivots,
+        b.factors.replaced_pivots,
+        a.solve_s,
+        b.solve_s
+    );
+    assert_eq!((b.factors.single, b.factors.double), (0, 1));
+    assert!(s < 1e-6 && z < 1e-6);
+}
+
+/// Two frequencies whose single-precision factors have a replaced pivot, and one between the
+/// points of the sweep without one.
+#[test]
+#[ignore = "qualification: single against double precision, 3.7 million unknowns"]
+fn a_replaced_pivot_leaves_the_installed_antenna_accurate() {
+    let problem = super::phone::PhoneMesh::INSTALLED.problem();
+    for frequency in [5.71e9, 5.715e9, 5.705e9] {
+        let mixed = solve_with(&problem, frequency, LinearMethod::AutoMixedPrecision).unwrap();
+        eprintln!(
+            "RFQ {:.3} GHz: {}",
+            frequency / 1e9,
+            mixed.diagnostics.linear_summary()
+        );
+        check_against_double_precision(&problem, &mixed.summary());
+    }
 }

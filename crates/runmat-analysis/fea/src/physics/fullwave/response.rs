@@ -9,11 +9,12 @@ use super::assemble::{
 use super::linear::LinearSolution;
 use super::space::{dot, lift_to_tet, WaveSpace, NOT_FREE};
 use super::wave_port::{modal_power, PortModes};
-use super::FactorCounts;
 use super::{
     c64, invalid, port_drives, problem_port_ids, FullWaveError, FullWaveProblem, PortSupport,
     WaveBoundary, WaveModeReport, EPS0_F_PER_M, MU0_H_PER_M,
 };
+use super::{FactorCounts, LinearSolver, MethodChoice};
+use crate::solve::complex_symmetric::SINGLE_PRECISION_RESIDUAL;
 use crate::topology::nedelec::{TET_EDGES, TET_FACES};
 use std::collections::HashSet;
 
@@ -101,10 +102,56 @@ pub struct SolveDiagnostics {
     pub solve_s: f64,
     pub recovery_s: f64,
     pub worst_relative_residual: f64,
+    /// The linear solver that ran and why. `MethodChoice::notice` gives a message for the user
+    /// when the direct solver was tried first and given up.
+    pub method: MethodChoice,
     /// Iterations of the slowest port; zero when the direct solver ran.
     pub iterations: usize,
+    /// Refinement steps of the direct solver, for the port that took most.
+    pub refinement_steps: usize,
     /// Factorizations by precision. A `rejected` one was computed twice.
     pub factors: FactorCounts,
+}
+
+impl SolveDiagnostics {
+    /// The path of the linear solve in plain words: the solver and why it ran, the precision
+    /// of its factors, any second factorization, replaced pivots, steps and residual.
+    pub fn linear_summary(&self) -> String {
+        let f = &self.factors;
+        let residual = self.worst_relative_residual;
+        let mut text = self.method.to_string();
+        if self.method.solver == LinearSolver::Iterative {
+            text += &format!(
+                " It took {} iterations to a relative residual of {residual:.1e}; {} blocks were factored in single and {} in double precision.",
+                self.iterations, f.single, f.double
+            );
+        } else {
+            text += &format!(
+                " The matrix was factored in {} precision and refined in {} steps to a relative residual of {residual:.1e}.",
+                if f.single > 0 { "single" } else { "double" },
+                self.refinement_steps
+            );
+            if residual > SINGLE_PRECISION_RESIDUAL {
+                text += &format!(
+                    " Rounding stopped refinement above {SINGLE_PRECISION_RESIDUAL:.0e}; up to {:.0e} is accepted.",
+                    super::linear::RESIDUAL_TARGET
+                );
+            }
+        }
+        if f.rejected > 0 {
+            text += &format!(
+                " Factored twice, because single precision was not accurate enough: {}.",
+                f.rejected
+            );
+        }
+        if f.replaced_pivots + f.rejected_replaced_pivots > 0 {
+            text += &format!(
+                " Pivots replaced: {} in the factors used, {} in those discarded.",
+                f.replaced_pivots, f.rejected_replaced_pivots
+            );
+        }
+        text
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -359,7 +406,9 @@ pub(super) fn recover(
             unknowns: free,
             tetrahedra: problem.mesh.tets.len(),
             worst_relative_residual: solved.worst_relative_residual,
+            method: solved.choice,
             iterations: solved.iterations,
+            refinement_steps: solved.refinement_steps,
             factors: solved.factors,
             ..SolveDiagnostics::default()
         },
@@ -636,4 +685,44 @@ fn poynting_flux(
         }
     }
     Ok(flux)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_summary_names_the_exception_and_the_second_factorization() {
+        let mut d = SolveDiagnostics {
+            refinement_steps: 3,
+            worst_relative_residual: 1.64e-12,
+            factors: FactorCounts {
+                single: 0,
+                double: 1,
+                rejected: 1,
+                replaced_pivots: 0,
+                rejected_replaced_pivots: 18,
+            },
+            ..SolveDiagnostics::default()
+        };
+        let text = d.linear_summary();
+        for part in [
+            "factored in double precision and refined in 3 steps to a relative residual of 1.6e-12",
+            "Rounding stopped refinement above 1e-12; up to 1e-8 is accepted.",
+            "Factored twice",
+            "0 in the factors used, 18 in those discarded",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        d.worst_relative_residual = 5e-14;
+        d.factors = FactorCounts {
+            single: 1,
+            ..FactorCounts::default()
+        };
+        let text = d.linear_summary();
+        assert!(text.contains("single precision"));
+        for part in ["Rounding", "twice", "Pivots"] {
+            assert!(!text.contains(part), "{text}");
+        }
+    }
 }

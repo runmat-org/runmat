@@ -9,6 +9,7 @@
 //! Every frequency is solved to the same certified residual as a single solve, and one that
 //! fails leaves the others untouched.
 use super::linear::Reuse;
+use super::method::{free_process_bytes, PointMemory};
 use super::space::WaveSpace;
 use super::{on_cpu_pool, solve_on_space};
 use super::{FullWaveError, FullWaveProblem, FullWaveSolution, FullWaveSweepPoint, LinearMethod};
@@ -109,27 +110,36 @@ impl<'a> FrequencySolver<'a> {
         while self.point_bytes == 0 && next < order.len() {
             let item = order[next];
             next += 1;
-            results[item] = Some(self.point(frequencies_hz[item]).map(|(solution, bytes)| {
-                self.point_bytes = bytes;
-                finish(solution)
-            }));
+            let memory = PointMemory::Process(self.options.memory_bytes);
+            results[item] = Some(self.point(frequencies_hz[item], memory).map(
+                |(solution, bytes)| {
+                    self.point_bytes = bytes;
+                    finish(solution)
+                },
+            ));
         }
         let rest = &order[next..];
         if !rest.is_empty() {
             let cores = runmat_cpu_execution::current_threads();
-            let lanes = lanes(rest.len(), cores, self.free_bytes(), self.point_bytes);
+            // Zero, which gives one lane, when the machine's memory cannot be read.
+            let free = free_process_bytes(self.options.memory_bytes);
+            let lanes = lanes(rest.len(), cores, free.unwrap_or(0), self.point_bytes);
+            let memory = match free {
+                Some(free) if lanes.len() > 1 => PointMemory::Lane(free / lanes.len() as u64),
+                _ => PointMemory::Process(self.options.memory_bytes),
+            };
             let taken = AtomicUsize::new(0);
             let slots = Mutex::new(&mut results);
             let largest = AtomicUsize::new(0);
             let work = || {
                 while let Some(&item) = rest.get(taken.fetch_add(1, Ordering::Relaxed)) {
-                    let result = self
-                        .point(frequencies_hz[item])
-                        .map(|(mut solution, bytes)| {
-                            largest.fetch_max(bytes as usize, Ordering::Relaxed);
-                            solution.diagnostics.lanes = lanes.len();
-                            finish(solution)
-                        });
+                    let result =
+                        self.point(frequencies_hz[item], memory)
+                            .map(|(mut solution, bytes)| {
+                                largest.fetch_max(bytes as usize, Ordering::Relaxed);
+                                solution.diagnostics.lanes = lanes.len();
+                                finish(solution)
+                            });
                     if let Ok(mut slots) = slots.lock() {
                         slots[item] = Some(result);
                     }
@@ -166,29 +176,20 @@ impl<'a> FrequencySolver<'a> {
             .collect()
     }
 
-    fn point(&self, frequency_hz: f64) -> Result<(FullWaveSolution, u64), FullWaveError> {
+    fn point(
+        &self,
+        frequency_hz: f64,
+        memory: PointMemory,
+    ) -> Result<(FullWaveSolution, u64), FullWaveError> {
         let method = self.options.method;
-        solve_on_space(self.problem, &self.space, frequency_hz, method, &self.reuse)
-    }
-
-    /// The budget less what the process holds between solves. Zero, which gives one lane,
-    /// when the machine's memory cannot be read.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn free_bytes(&self) -> u64 {
-        use runmat_cpu_execution::machine_memory::{
-            admissible_memory_bytes, process_footprint_bytes,
-        };
-        let budget = self.options.memory_bytes;
-        let budget = budget.or_else(|| admissible_memory_bytes().ok());
-        budget
-            .unwrap_or(0)
-            .saturating_sub(process_footprint_bytes().unwrap_or(0))
-    }
-
-    /// The browser build has one thread and so one lane, whatever the memory.
-    #[cfg(target_arch = "wasm32")]
-    fn free_bytes(&self) -> u64 {
-        0
+        solve_on_space(
+            self.problem,
+            &self.space,
+            frequency_hz,
+            method,
+            &self.reuse,
+            memory,
+        )
     }
 
     #[cfg(test)]

@@ -55,6 +55,9 @@ pub enum SparseDirectError {
     Factorization(String),
     #[error("sparse direct solve produced non-finite values (numerically singular system)")]
     Breakdown,
+    /// `needed_bytes` is zero when it is not known.
+    #[error("sparse direct factorization ran out of memory: it needs {needed_bytes} bytes")]
+    OutOfMemory { needed_bytes: u64 },
 }
 
 /// Complex triplet entry; duplicate (row, column) entries are summed.

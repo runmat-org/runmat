@@ -33,6 +33,23 @@
 //! solve sits behind `linear::solve_columns`, which chooses between that factorization and
 //! a preconditioned iteration (`solve::complex_schwarz`, `LinearMethod`).
 //!
+//! # Accuracy of the linear solve
+//!
+//! Every port solution meets ‖b − A x‖ ≤ 1e-8 ‖b‖, or the frequency fails. The residual is
+//! computed in double precision from the assembled matrix, whatever was factored.
+//!
+//! - Factors in single precision (`LinearMethod::AutoMixedPrecision`): refinement has to reach
+//!   1e-12. When a step no longer halves the residual before that, the factor is discarded and
+//!   the matrix is factored in double precision.
+//! - Factors in double precision: refinement aims at 1e-13 and stops where rounding ends it.
+//!   On matrices close to singular that can be above 1e-12: a patch antenna of 1.3 million
+//!   unknowns ended at 1.6e-12. Such a result is accepted within 1e-8, and
+//!   `SolveDiagnostics::linear_summary` says so.
+//! - Iterative solver: stops at 5e-9.
+//!
+//! A residual bounds the error of the solution only up to the condition number of the matrix.
+//! A replaced pivot is a sign of a large one, so `FactorCounts` counts them.
+//!
 //! References: J.-M. Jin, *The Finite Element Method in Electromagnetics*, 3rd ed.
 //! (2014), chapters 8–9 (vector elements, PML and ports); J. P. Webb, "Hierarchal vector
 //! basis functions of arbitrary order for triangular and tetrahedral finite elements",
@@ -46,6 +63,7 @@ mod decompose;
 pub mod far_field;
 pub mod grid;
 mod linear;
+mod method;
 mod operator;
 mod precision;
 pub mod reference;
@@ -59,6 +77,8 @@ mod tests;
 mod wave_port;
 
 pub use crate::solve::scaled_factor::FactorCounts;
+use method::PointMemory;
+pub use method::{LinearSolver, MethodChoice, MethodReason};
 pub use response::{
     FieldEvaluator, FullWaveExcitation, FullWaveSolution, PortResponse, PowerBalance,
     SolveDiagnostics, SurfaceFacet,
@@ -224,10 +244,15 @@ pub fn surface_impedance_of_conductor(
 /// true residual.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LinearMethod {
-    /// Direct up to `ITERATIVE_UNKNOWN_LIMIT` unknowns, with factors in single precision
-    /// where refinement recovers the double-precision residual; iterative above it.
+    /// Direct in double precision where its factors fit the memory of the run; iterative
+    /// otherwise, and when the direct solver fails. `SolveDiagnostics::method` tells which one
+    /// ran and why.
     #[default]
     Auto,
+    /// `Auto` with the direct solver's factors in single precision where refinement brings the
+    /// residual to 1e-12, in about half the time and memory. See "Accuracy of the linear
+    /// solve" in the module documentation. It has to be asked for.
+    AutoMixedPrecision,
     /// Factorization of the whole matrix in double precision: the reference, and the larger
     /// memory.
     Direct,
@@ -235,11 +260,6 @@ pub enum LinearMethod {
     /// preconditioner factors the first-order system.
     Iterative,
 }
-
-/// Unknown count above which `LinearMethod::Auto` iterates on second-order elements. On a
-/// patch antenna with 0.5 million unknowns both methods take the same time and the direct
-/// solver twice the memory; the direct solver's share of both grows with the size.
-pub const ITERATIVE_UNKNOWN_LIMIT: usize = 1_000_000;
 
 /// Solve one frequency with each port driven in turn, all other ports terminated in
 /// their reference impedance. Runs on the installed CPU pool, or on a pool of every
@@ -260,7 +280,9 @@ pub fn solve_with(
     on_cpu_pool(|| {
         let space = space::WaveSpace::build(problem)?;
         let reuse = linear::Reuse::default();
-        solve_on_space(problem, &space, frequency_hz, method, &reuse).map(|(solution, _)| solution)
+        let memory = PointMemory::Process(None);
+        solve_on_space(problem, &space, frequency_hz, method, &reuse, memory)
+            .map(|(solution, _)| solution)
     })
 }
 
@@ -304,23 +326,21 @@ fn on_cpu_pool<T: Send>(
         .map_err(|error| FullWaveError::Solve(format!("CPU pool unavailable: {error}")))?
 }
 
-fn solve_on_space(
+/// (real, imaginary) of every unknown, one vector per driven port.
+type RightHandSides = Vec<Vec<(f64, f64)>>;
+
+/// Matrix and right-hand sides of one frequency, on the kept pattern where there is one.
+fn assemble_system(
     problem: &FullWaveProblem,
     space: &space::WaveSpace,
-    frequency_hz: f64,
-    method: LinearMethod,
+    wave: assemble::Wave,
+    wave_ports: &[wave_port::PortModes],
     reuse: &linear::Reuse,
-) -> Result<(FullWaveSolution, u64), FullWaveError> {
-    let started = runmat_time::Instant::now();
-    if crate::is_fea_cancelled() {
-        return Err(FullWaveError::Solve("cancelled".into()));
-    }
-    let wave = assemble::Wave::new(frequency_hz)?;
-    let wave_ports = wave_port::solve_all_ports(problem, space, wave)?;
+) -> Result<(operator::Operator, RightHandSides), FullWaveError> {
     let assembled = |pattern| {
         let mut system = assemble::assemble(problem, space, wave, pattern)?;
         let dimension = wave_port::append_wave_ports(
-            &wave_ports,
+            wave_ports,
             wave,
             space.free_count() + problem.ports.len(),
             &port_drives(problem),
@@ -337,10 +357,26 @@ fn solve_on_space(
     if system.is_none() {
         system = assembled(None)?;
     }
-    let (operator, columns) =
-        system.ok_or_else(|| FullWaveError::Solve("the matrix was not assembled".into()))?;
+    system.ok_or_else(|| FullWaveError::Solve("the matrix was not assembled".into()))
+}
+
+fn solve_on_space(
+    problem: &FullWaveProblem,
+    space: &space::WaveSpace,
+    frequency_hz: f64,
+    method: LinearMethod,
+    reuse: &linear::Reuse,
+    memory: PointMemory,
+) -> Result<(FullWaveSolution, u64), FullWaveError> {
+    let started = runmat_time::Instant::now();
+    if crate::is_fea_cancelled() {
+        return Err(FullWaveError::Solve("cancelled".into()));
+    }
+    let wave = assemble::Wave::new(frequency_hz)?;
+    let wave_ports = wave_port::solve_all_ports(problem, space, wave)?;
+    let (operator, columns) = assemble_system(problem, space, wave, &wave_ports, reuse)?;
     let assembled = runmat_time::Instant::now();
-    let solved = linear::solve_columns(problem, space, method, &operator, &columns, reuse)?;
+    let solved = linear::solve_columns(problem, space, method, &operator, &columns, reuse, memory)?;
     // Kept only after a solve, so that the pattern of a failed frequency is not.
     let _ = reuse.pattern.set(operator.pattern.clone());
     drop((operator, columns));
@@ -360,4 +396,19 @@ fn solve_on_space(
 
 fn invalid(message: impl Into<String>) -> FullWaveError {
     FullWaveError::InvalidInput(message.into())
+}
+
+/// Condition estimate of the matrix of one frequency, scaled as the direct solver scales it.
+#[cfg(test)]
+fn condition_estimate(problem: &FullWaveProblem, frequency_hz: f64) -> f64 {
+    let space = space::WaveSpace::build(problem).unwrap();
+    let wave = assemble::Wave::new(frequency_hz).unwrap();
+    let ports = wave_port::solve_all_ports(problem, &space, wave).unwrap();
+    let estimate = || {
+        let reuse = linear::Reuse::default();
+        let (operator, _) = assemble_system(problem, &space, wave, &ports, &reuse)?;
+        let condition = crate::solve::condition::scaled_condition(operator.view());
+        condition.map_err(|error| FullWaveError::Solve(error.to_string()))
+    };
+    on_cpu_pool(estimate).unwrap()
 }

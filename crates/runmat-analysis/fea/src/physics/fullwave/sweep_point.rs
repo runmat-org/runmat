@@ -1,7 +1,7 @@
 //! Port-level results of a sweep and their flat encoding for rank transport.
 use super::response::{FullWaveSolution, PowerBalance, SolveDiagnostics};
-use super::FactorCounts;
 use super::{c64, invalid, problem_port_ids, FullWaveError, FullWaveProblem, WaveModeReport};
+use super::{FactorCounts, MethodChoice};
 
 /// Port-level summary of one frequency: what a sweep transports between ranks.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,7 +31,7 @@ impl FullWaveSolution {
 }
 
 const POWER_FIELDS: usize = 13;
-const DIAGNOSTIC_FIELDS: usize = 13;
+const DIAGNOSTIC_FIELDS: usize = 20;
 const MODE_FIELDS: usize = 7;
 
 impl FullWaveSweepPoint {
@@ -79,7 +79,11 @@ impl FullWaveSweepPoint {
             d.factors.single as f64,
             d.factors.double as f64,
             d.factors.rejected as f64,
+            d.factors.replaced_pivots as f64,
+            d.factors.rejected_replaced_pivots as f64,
+            d.refinement_steps as f64,
         ]);
+        out.extend(d.method.pack());
         for m in &self.wave_modes {
             let z = m.impedance_ohm.unwrap_or(c64::new(0.0, 0.0));
             out.extend([
@@ -174,7 +178,12 @@ impl FullWaveSweepPoint {
                     single: d[10] as usize,
                     double: d[11] as usize,
                     rejected: d[12] as usize,
+                    replaced_pivots: d[13] as usize,
+                    rejected_replaced_pivots: d[14] as usize,
                 },
+                refinement_steps: d[15] as usize,
+                method: MethodChoice::unpack(&d[16..20])
+                    .ok_or_else(|| invalid("sweep point encoding names an unknown solver"))?,
             },
         })
     }

@@ -83,7 +83,7 @@ fn block_factor(
     rows: &[usize],
     kept: &KeptAnalysis,
 ) -> SolverResult<MixedFactor> {
-    MixedFactor::new(matrix.submatrix(rows, rows).as_ref(), kept)
+    MixedFactor::for_preconditioner(matrix.submatrix(rows, rows).as_ref(), kept)
 }
 
 /// Correction of a block for the residual entries at `rows`.
@@ -350,6 +350,7 @@ mod tests {
             &columns,
             FactorPrecision::Double,
             &KeptAnalysis::default(),
+            u64::MAX,
         );
         let kept = SchwarzAnalyses::new(&layout);
         let solve = || solve_complex_schwarz_columns(matrix, &columns, &layout, &kept, 1e-10);

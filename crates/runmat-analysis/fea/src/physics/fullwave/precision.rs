@@ -9,12 +9,13 @@ use super::{c64, FullWaveProblem};
 use crate::topology::nedelec::TET_EDGES;
 use runmat_sparse_solvers::CsrRef;
 
-/// Smallest relative remainder at which single precision is tried. Over dipole, wire and
-/// patch antennas of 0.07 to 0.9 million unknowns, every direct solve with a remainder of
-/// 6e-5 or more kept its single-precision factor and every one of 1.5e-5 or less lost it.
-/// A wrong guess costs time only: the factor is tested before use, and the solution is held
-/// to the same residual either way.
-const SMALLEST_GRADIENT: f64 = 3e-5;
+/// Smallest relative remainder at which single precision is tried: a guess that saves time
+/// and decides nothing about accuracy. Over dipole, wire, patch and installed antennas of
+/// 0.07 to 3.7 million unknowns, refinement converged from every single-precision factor
+/// measured at 6.1e-5 or more and from none at 5.73e-5 or less; other shapes may differ. A
+/// guess that is too high costs the memory and time of double precision, one that is too low
+/// a wasted factorization. `solve_complex_symmetric_columns` checks the result either way.
+const SMALLEST_GRADIENT: f64 = 6e-5;
 
 pub(super) fn single_precision_fits(
     problem: &FullWaveProblem,
@@ -73,6 +74,7 @@ fn smallest_gradient(problem: &FullWaveProblem, space: &WaveSpace, matrix: CsrRe
 #[cfg(test)]
 mod tests {
     use super::super::linear::Reuse;
+    use super::super::method::PointMemory;
     use super::super::tests::transmission_line::{frequency, line, End};
     use super::super::{on_cpu_pool, solve_on_space, LinearMethod};
     use super::*;
@@ -86,7 +88,14 @@ mod tests {
         let factors = |frequency: f64| {
             let reuse = Reuse::default();
             let solved = on_cpu_pool(|| {
-                solve_on_space(&problem, &space, frequency, LinearMethod::Auto, &reuse)
+                solve_on_space(
+                    &problem,
+                    &space,
+                    frequency,
+                    LinearMethod::AutoMixedPrecision,
+                    &reuse,
+                    PointMemory::Process(None),
+                )
             });
             let factors = solved.unwrap().0.diagnostics.factors;
             (factors.single, factors.double, factors.rejected)

@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock};
 #[derive(Default)]
 pub struct KeptAnalysis {
     slot: OnceLock<Arc<SymmetricAnalysis>>,
-    /// Set when a matrix needed double precision; the later ones then start with it.
+    /// Set when a preconditioner block needed double precision; later ones start with it.
     double: AtomicBool,
     runs: AtomicUsize,
 }
@@ -35,11 +35,49 @@ impl KeptAnalysis {
         SymmetricFactor::new(analysis, matrix, control)
     }
 
+    /// Bound of the bytes a factorization of `matrix` holds, known before any number is
+    /// computed. Analyzes the pattern when none is kept.
+    pub fn peak_bytes(
+        &self,
+        matrix: CsrRef<'_, c64>,
+        precision: FactorPrecision,
+    ) -> SolverResult<u64> {
+        let analysis = match self.slot.get() {
+            Some(kept) => kept.clone(),
+            None => {
+                self.runs.fetch_add(1, AtomicOrdering::Relaxed);
+                let control = super::shared_sparse::control();
+                let analysis = Arc::new(SymmetricAnalysis::new(matrix, &Ordering::Auto, control)?);
+                let _ = self.slot.set(analysis.clone());
+                analysis
+            }
+        };
+        Ok(match precision {
+            FactorPrecision::Mixed => peak_bytes::<c32>(&analysis, matrix),
+            FactorPrecision::Double => peak_bytes::<c64>(&analysis, matrix),
+        })
+    }
+
     /// Analyses run so far.
     #[cfg(test)]
     pub fn runs(&self) -> usize {
         self.runs.load(AtomicOrdering::Relaxed)
     }
+}
+
+/// Precision of the factors of a direct solve. Refinement runs in double precision and to the
+/// same residual in both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FactorPrecision {
+    /// Single precision when it is accurate enough to refine from.
+    Mixed,
+    Double,
+}
+
+/// Bytes of the factor, of the fronts alive beside it, and of the scaled matrix values.
+fn peak_bytes<T>(analysis: &SymmetricAnalysis, matrix: CsrRef<'_, c64>) -> u64 {
+    let entries = analysis.entries() + analysis.working_entries() + matrix.nnz() as u64;
+    entries * std::mem::size_of::<T>() as u64
 }
 
 /// Factor of a complex-symmetric matrix scaled to a unit diagonal, in single or double
@@ -120,26 +158,31 @@ impl<T: FactorScalar> ScaledFactor<T> {
         self.factor.bytes()
     }
 
+    fn peak_bytes(&self, matrix: CsrRef<'_, c64>) -> u64 {
+        peak_bytes::<T>(self.factor.analysis(), matrix)
+    }
+
     /// Bytes the factorization may have held besides the factor.
     pub fn working_bytes(&self) -> u64 {
         self.factor.analysis().working_entries() * std::mem::size_of::<T>() as u64
     }
 }
 
-/// Largest relative error of a single-precision solve before the matrix is factored again in
-/// double precision.
+/// Largest relative error of a preconditioner block's solve in single precision before the
+/// block is factored again in double precision.
 const SINGLE_PRECISION_ERROR: f64 = 0.05;
 
-/// Factorization in single precision where that is accurate enough to refine from, which
-/// halves its time and memory, and in double precision otherwise. The curl-curl operator scales gradients by (k h)²
-/// against everything else, so on cells far below the wavelength single precision loses
-/// them. Each factorization solves one known system to find out.
+/// Factorization in single precision where that is accurate enough, which halves its time and
+/// memory, and in double precision otherwise. The curl-curl operator scales gradients by
+/// (k h)² against everything else, so on cells far below the wavelength single precision
+/// loses them.
 pub(super) enum MixedFactor {
     Single(ScaledFactor<c32>),
     Double {
         factor: ScaledFactor<c64>,
-        /// The matrix was factored in single precision first, and that factor was discarded.
-        after_trial: bool,
+        /// Replaced pivots of the single-precision factor that was computed first and
+        /// discarded, if there was one.
+        trial: Option<usize>,
     },
 }
 
@@ -153,6 +196,11 @@ pub struct FactorCounts {
     /// Single-precision factors found inaccurate, discarded and computed again in double
     /// precision.
     pub rejected: usize,
+    /// Pivots too small to divide by that were replaced, in the factors used. A sign that a
+    /// matrix is close to singular.
+    pub replaced_pivots: usize,
+    /// The same in the rejected factors.
+    pub rejected_replaced_pivots: usize,
 }
 
 impl std::iter::Sum for FactorCounts {
@@ -161,51 +209,87 @@ impl std::iter::Sum for FactorCounts {
             single: a.single + b.single,
             double: a.double + b.double,
             rejected: a.rejected + b.rejected,
+            replaced_pivots: a.replaced_pivots + b.replaced_pivots,
+            rejected_replaced_pivots: a.rejected_replaced_pivots + b.rejected_replaced_pivots,
         })
     }
 }
 
 impl MixedFactor {
-    pub fn new(matrix: CsrRef<'_, c64>, kept: &KeptAnalysis) -> SolverResult<Self> {
-        let trial = !kept.double.load(AtomicOrdering::Relaxed);
-        if trial {
+    /// Factor to refine a solution from, in single precision unless that breaks down. Its
+    /// quality is not judged here: refinement shows within two steps whether the factor is
+    /// good enough, and neither replaced pivots nor a test solve predicted that. Installed
+    /// antennas converged with a replaced pivot, and patches stalled with a test error no
+    /// larger than that of others that converged. `again_in_double` replaces a factor that
+    /// failed. Double precision runs only within `limit_bytes`.
+    pub fn for_refinement(
+        matrix: CsrRef<'_, c64>,
+        kept: &KeptAnalysis,
+        limit_bytes: u64,
+    ) -> SolverResult<Self> {
+        match ScaledFactor::<c32>::new(matrix, kept) {
+            Ok(single) => Ok(Self::Single(single)),
+            Err(SolverError::Breakdown(_)) => Self::in_double(matrix, kept, Some(0), limit_bytes),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Factor of a preconditioner block, which nothing corrects afterward: single precision
+    /// has to solve a known system well. A later matrix of the same block starts with the
+    /// precision an earlier one needed.
+    pub fn for_preconditioner(matrix: CsrRef<'_, c64>, kept: &KeptAnalysis) -> SolverResult<Self> {
+        let mut trial = None;
+        if !kept.double.load(AtomicOrdering::Relaxed) {
             let single = ScaledFactor::<c32>::new(matrix, kept)?;
             if single.replaced_pivots() == 0
                 && known_solution_error(matrix, &single)? < SINGLE_PRECISION_ERROR
             {
                 return Ok(Self::Single(single));
             }
+            trial = Some(single.replaced_pivots());
         }
         kept.double.store(true, AtomicOrdering::Relaxed);
-        Self::in_double(matrix, kept, trial)
+        Self::in_double(matrix, kept, trial, u64::MAX)
     }
 
     /// Double precision without a trial in single precision.
-    pub fn double(matrix: CsrRef<'_, c64>, kept: &KeptAnalysis) -> SolverResult<Self> {
-        Self::in_double(matrix, kept, false)
+    pub fn double(
+        matrix: CsrRef<'_, c64>,
+        kept: &KeptAnalysis,
+        limit_bytes: u64,
+    ) -> SolverResult<Self> {
+        Self::in_double(matrix, kept, None, limit_bytes)
     }
 
-    /// Replaces a factor that refinement could not work from.
+    /// Replaces a single-precision factor that refinement could not work from. The next matrix
+    /// of the pattern gets a trial of its own: single precision fails at low frequencies first.
     pub fn again_in_double(
         self,
         matrix: CsrRef<'_, c64>,
         kept: &KeptAnalysis,
+        limit_bytes: u64,
     ) -> SolverResult<Self> {
-        let trial = !self.is_double();
+        let trial = Some(self.counts().replaced_pivots);
         drop(self);
-        kept.double.store(true, AtomicOrdering::Relaxed);
-        Self::in_double(matrix, kept, trial)
+        Self::in_double(matrix, kept, trial, limit_bytes)
     }
 
     fn in_double(
         matrix: CsrRef<'_, c64>,
         kept: &KeptAnalysis,
-        after_trial: bool,
+        trial: Option<usize>,
+        limit_bytes: u64,
     ) -> SolverResult<Self> {
-        ScaledFactor::new(matrix, kept).map(|factor| Self::Double {
-            factor,
-            after_trial,
-        })
+        if limit_bytes < u64::MAX {
+            let required = kept.peak_bytes(matrix, FactorPrecision::Double)?;
+            if required > limit_bytes {
+                return Err(SolverError::OverBudget {
+                    required,
+                    budget: limit_bytes,
+                });
+            }
+        }
+        ScaledFactor::new(matrix, kept).map(|factor| Self::Double { factor, trial })
     }
 
     pub fn is_double(&self) -> bool {
@@ -214,14 +298,17 @@ impl MixedFactor {
 
     pub fn counts(&self) -> FactorCounts {
         match self {
-            Self::Single(_) => FactorCounts {
+            Self::Single(factor) => FactorCounts {
                 single: 1,
+                replaced_pivots: factor.replaced_pivots(),
                 ..FactorCounts::default()
             },
-            Self::Double { after_trial, .. } => FactorCounts {
+            Self::Double { factor, trial } => FactorCounts {
+                single: 0,
                 double: 1,
-                rejected: usize::from(*after_trial),
-                ..FactorCounts::default()
+                rejected: usize::from(trial.is_some()),
+                replaced_pivots: factor.replaced_pivots(),
+                rejected_replaced_pivots: trial.unwrap_or(0),
             },
         }
     }
@@ -237,6 +324,14 @@ impl MixedFactor {
         match self {
             Self::Single(factor) => factor.working_bytes(),
             Self::Double { factor, .. } => factor.working_bytes(),
+        }
+    }
+
+    /// See `KeptAnalysis::peak_bytes`.
+    pub fn peak_bytes(&self, matrix: CsrRef<'_, c64>) -> u64 {
+        match self {
+            Self::Single(factor) => factor.peak_bytes(matrix),
+            Self::Double { factor, .. } => factor.peak_bytes(matrix),
         }
     }
 
@@ -309,7 +404,7 @@ mod tests {
         };
         let factor = |shift: f64| {
             let kept = KeptAnalysis::default();
-            let factor = MixedFactor::new(matrix(shift).as_ref(), &kept).unwrap();
+            let factor = MixedFactor::for_preconditioner(matrix(shift).as_ref(), &kept).unwrap();
             // A later matrix starts with the precision the first one needed.
             assert_eq!(
                 kept.double.load(AtomicOrdering::Relaxed),
@@ -322,6 +417,7 @@ mod tests {
                 single,
                 double,
                 rejected,
+                ..
             } = factor(shift).counts();
             (single, double, rejected)
         };

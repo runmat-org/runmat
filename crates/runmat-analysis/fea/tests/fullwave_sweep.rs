@@ -50,6 +50,7 @@ fn a_sweep_solves_every_frequency_and_reports_the_failed_one() {
     let band = [1.0, f64::NAN, 0.8, 0.5].map(|f| f * SPEED_OF_LIGHT_M_PER_S);
     for method in [
         LinearMethod::Auto,
+        LinearMethod::AutoMixedPrecision,
         LinearMethod::Direct,
         LinearMethod::Iterative,
     ] {
