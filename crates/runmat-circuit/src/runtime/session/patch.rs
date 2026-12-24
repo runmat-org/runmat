@@ -203,10 +203,10 @@ impl Session {
             |r| refs.contains(r),
         );
         drop(refs);
-        let reuse = index.board.take().map(|old| crate::index::Reuse {
-            old,
-            items: &items,
-        });
+        let reuse = index
+            .board
+            .take()
+            .map(|old| crate::index::Reuse { old, items: &items });
         add_board_reusing(&mut index, board, &rules, &drc, &designators, reuse);
         if eco_rows.is_none() {
             add_eco(&mut index, &plans.0, &plans.1, board);

@@ -320,37 +320,31 @@ pub fn add_board_reusing(
     designators: &BTreeMap<ItemId, Designator>,
     reuse: Option<Reuse>,
 ) {
-    let (
-        mut old_tracks,
-        mut old_vias,
-        mut old_zones,
-        mut old_fps,
-        mut old_pads,
-        changed,
-    ) = match reuse {
-        Some(r) => {
-            let by_id = |rows: Vec<CopperRow>| -> HashMap<u64, CopperRow> {
-                rows.into_iter().map(|row| (row.id, row)).collect()
-            };
-            let mut pads: HashMap<String, Vec<PadRow>> = HashMap::new();
-            for p in r.old.pads {
-                pads.entry(p.component.clone()).or_default().push(p);
+    let (mut old_tracks, mut old_vias, mut old_zones, mut old_fps, mut old_pads, changed) =
+        match reuse {
+            Some(r) => {
+                let by_id = |rows: Vec<CopperRow>| -> HashMap<u64, CopperRow> {
+                    rows.into_iter().map(|row| (row.id, row)).collect()
+                };
+                let mut pads: HashMap<String, Vec<PadRow>> = HashMap::new();
+                for p in r.old.pads {
+                    pads.entry(p.component.clone()).or_default().push(p);
+                }
+                (
+                    by_id(r.old.tracks),
+                    by_id(r.old.vias),
+                    by_id(r.old.zones),
+                    r.old
+                        .footprints
+                        .into_iter()
+                        .map(|f| (f.reference.clone(), f))
+                        .collect::<HashMap<_, _>>(),
+                    pads,
+                    Some(r.items),
+                )
             }
-            (
-                by_id(r.old.tracks),
-                by_id(r.old.vias),
-                by_id(r.old.zones),
-                r.old
-                    .footprints
-                    .into_iter()
-                    .map(|f| (f.reference.clone(), f))
-                    .collect::<HashMap<_, _>>(),
-                pads,
-                Some(r.items),
-            )
-        }
-        None => Default::default(),
-    };
+            None => Default::default(),
+        };
     let keep = |id: ItemId| changed.is_some_and(|c| !c.contains(&id));
     let graph = BoardGraph::new(board, &[]);
     let copper = board.stackup.copper_count();
