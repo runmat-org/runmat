@@ -1092,12 +1092,15 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "fmincon",
         "uigetfile",
         "fread",
+        "std",
+        "var",
         "gauspuls",
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "std" | "var" => (1..=4).contains(&inputs) && outputs <= 2,
                     "fread" => (1..=7).contains(&inputs) && outputs <= 2,
                     "uigetfile" => outputs <= 3,
                     "gauspuls" => match inputs {

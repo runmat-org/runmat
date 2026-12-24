@@ -120,6 +120,9 @@ pub(crate) async fn var_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    if !runmat_builtins::VAR_DESCRIPTOR.accepts_input_count(1 + rest.len()) {
+        return Err(var_invalid_argument("var: too many input arguments"));
+    }
     var_with_nan_policy(value, rest, None).await
 }
 
@@ -1105,6 +1108,18 @@ pub(crate) mod tests {
 
     #[test]
     fn var_typed_text_controls_preserve_owner_specific_invalid_option() {
+        let excess = var_builtin(
+            Value::Num(1.0),
+            vec![
+                Value::Num(0.0),
+                Value::Num(1.0),
+                Value::from("omitnan"),
+                Value::from("includenan"),
+            ],
+        )
+        .expect_err("only one missing-value control fits after normalization and axis");
+        assert_eq!(excess.identifier(), VAR_ERROR_INVALID_ARGUMENT.identifier);
+
         let parsed = block_on(parse_arguments(
             crate::call::FunctionArgumentView::from_slice(&[Value::from("ALL")]),
         ))

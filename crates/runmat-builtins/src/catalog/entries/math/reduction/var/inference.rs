@@ -15,6 +15,17 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
             ValueFact::unknown(DynamicReason::RuntimeValue)
         }
+        Some(_)
+            if !entry
+                .descriptor
+                .accepts_input_count(request.arguments.len()) =>
+        {
+            diagnostics.push(InferenceDiagnostic::error(
+                "RM.VAR.INVALID_ARGUMENT",
+                "var: too many input arguments",
+            ));
+            ValueFact::unknown(DynamicReason::RuntimeValue)
+        }
         Some(input) => infer_output(input, request, &mut diagnostics),
     };
     let mut contract = CallContract::fixed(vec![output.clone(), output]);
