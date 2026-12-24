@@ -285,37 +285,28 @@ const FREAD_INPUTS_FID_PRECISION_SKIP_MACHINEFMT: [BuiltinParamDescriptor; 4] = 
         description: "Machine format label (native/little-endian/big-endian aliases).",
     },
 ];
-const FREAD_INPUTS_WITH_LIKE: [BuiltinParamDescriptor; 4] = [
-    BuiltinParamDescriptor {
-        name: "fid",
-        ty: BuiltinParamType::NumericScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "File identifier opened by fopen.",
-    },
-    BuiltinParamDescriptor {
-        name: "arg",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Positional fread arguments before the like clause.",
-    },
+const FREAD_INPUTS_WITH_LIKE: [BuiltinParamDescriptor; 7] = [
+    FREAD_INPUTS_FID_SIZE_PRECISION_SKIP_MACHINEFMT[0],
+    FREAD_INPUTS_FID_SIZE_PRECISION_SKIP_MACHINEFMT[1],
+    FREAD_INPUTS_FID_SIZE_PRECISION_SKIP_MACHINEFMT[2],
+    FREAD_INPUTS_FID_SIZE_PRECISION_SKIP_MACHINEFMT[3],
+    FREAD_INPUTS_FID_SIZE_PRECISION_SKIP_MACHINEFMT[4],
     BuiltinParamDescriptor {
         name: "name",
         ty: BuiltinParamType::PropertyName,
-        arity: BuiltinParamArity::Optional,
-        default: Some("\"like\""),
+        arity: BuiltinParamArity::Required,
+        default: None,
         description: "Prototype keyword; currently only 'like'.",
     },
     BuiltinParamDescriptor {
         name: "prototype",
         ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Optional,
+        arity: BuiltinParamArity::Required,
         default: None,
         description: "Prototype value controlling output class/residency.",
     },
 ];
-const FREAD_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
+const FREAD_SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
     BuiltinSignatureDescriptor {
         label: "data = fread(fid)",
         inputs: &FREAD_INPUTS_FID,
@@ -368,7 +359,12 @@ const FREAD_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
     },
     BuiltinSignatureDescriptor {
         label: "[data, count] = fread(...)",
-        inputs: &FREAD_INPUTS_FID,
+        inputs: &FREAD_INPUTS_FID_SIZE_PRECISION_SKIP_MACHINEFMT,
+        outputs: &FREAD_OUTPUT_DATA_COUNT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[data, count] = fread(fid, ..., \"like\", prototype)",
+        inputs: &FREAD_INPUTS_WITH_LIKE,
         outputs: &FREAD_OUTPUT_DATA_COUNT,
     },
 ];

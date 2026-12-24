@@ -130,6 +130,9 @@ pub(super) type ClassifiedArgs<'a> = (
 pub(super) fn classify_arguments<'a>(
     args: crate::call::FunctionArgumentView<'a>,
 ) -> Result<ClassifiedArgs<'a>, String> {
+    if !runmat_builtins::FREAD_DESCRIPTOR.accepts_input_count(1 + args.len()) {
+        return Err("too many input arguments".to_string());
+    }
     let mut filtered_indices = [0usize; 4];
     let mut filtered_count = 0usize;
     let mut like_proto: Option<&Value> = None;

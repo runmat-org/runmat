@@ -35,7 +35,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
-    if request.arguments.is_empty() || request.arguments.len() > 7 {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-FREAD-ARITY",
             "fread requires a file identifier and admits at most four controls plus a Like pair",
