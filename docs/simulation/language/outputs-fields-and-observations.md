@@ -106,6 +106,19 @@ The checker verifies that the sampling domain belongs to the field (time for a t
 
 An assessment compares an output with a `minimum`, a `maximum` or both, in the output's unit, and publishes a pass or fail verdict with the run. An assessment on a per-mode output, such as `analysis.modes.field.mode.modal_frequency`, holds every mode to the bounds; see [assess a per-mode output](./reference/operations-and-output-queries.md#assess-a-per-mode-output). `runmat reassess` evaluates revised assessments against a saved result without solving again. See [operations and output queries](./reference/operations-and-output-queries.md).
 
+### Check that a peak stress has settled
+
+A peak stress is worth comparing with a limit once a finer mesh gives the same peak. At a sharp inside corner, at the edge of a fixed face or under a point load, linear elastic stress has no finite value, so the computed peak keeps rising as the mesh is refined, and the factor keeps falling with it.
+
+When an assessment in a linear static study reads the maximum of a solid von Mises stress, element or nodal, the run compares the stress in the element at the peak with the averaged stress around it. The averaged stress takes each element's stress at its corners and averages it over the elements of the same region that share the corner. If the two differ by more than 25% of the peak, the assessment is published with a warning:
+
+- `summary_line`, the figure legend, the Desktop and the Agent mark the result before the factor: "Peak 14.9 MPa (element), not settled · limit 55 MPa · factor 3.68".
+- `runmat run` and `runmat reassess` print the warning in words below that line. The published assessment carries it as `unsettled_peak`, with the difference as a fraction of the peak in `stress_difference` and the words in `message`.
+
+The warning changes neither the result nor the verdict. To act on it, refine the mesh at the peak and run again. Tet4 meshes trigger the warning on smooth bending as well, because one constant-stress element reads a peak poorly; use Tet10 elements for a peak stress. If the peak keeps rising, model the corner's radius and mesh it finely enough to follow the curve, or assess the maximum over a region away from the corner. The [mesh refinement guide](../guides/mesh-refinement.md) works a convergence study through.
+
+A result without the warning may still change on a finer mesh. The check looks at one element on one mesh. It can miss a peak that is read low on a coarse mesh, or one that rises slowly at the edge of a fixed face. It does not run for shells and beams, for stress components and principal stresses, or for nonlinear, transient, impact, modal and harmonic studies, whose results carry no warning either way.
+
 ## Display a field
 
 A `display` statement sets how result views show one field output: the snapshot posters, the saved scenes and the live result view.

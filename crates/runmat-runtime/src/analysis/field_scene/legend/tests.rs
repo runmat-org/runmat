@@ -33,6 +33,7 @@ fn assessment(rule: AssessmentRule, measured: f64) -> PublishedStudyAssessment {
         function_execution_identity: None,
         function_execution_diagnostic: None,
         summary_line: None,
+        unsettled_peak: None,
     }
 }
 
@@ -193,6 +194,7 @@ fn yaw_arm_stress() -> PublishedStudyAssessment {
             sample: None,
             entity: None,
             source_field_id: Some("structural.von_mises".into()),
+            recovery_difference: None,
         },
     );
     stress
@@ -216,9 +218,17 @@ fn yaw_arm_locate(id: &str) -> Option<AnalysisFieldLocation> {
 
 /// The yaw arm's legend over the run field `field_id` at `location`.
 fn yaw_arm_legend(field_id: &str, location: AnalysisFieldLocation) -> GeometrySceneScalarLegend {
+    yaw_arm_legend_of(yaw_arm_stress(), field_id, location)
+}
+
+fn yaw_arm_legend_of(
+    stress: PublishedStudyAssessment,
+    field_id: &str,
+    location: AnalysisFieldLocation,
+) -> GeometrySceneScalarLegend {
     let terms = FieldLegendTerms {
         display: Some(yaw_arm_display()),
-        assessments: vec![yaw_arm_stress()],
+        assessments: vec![stress],
     };
     let mut legend =
         GeometrySceneScalarLegend::of_data("Von Mises stress".into(), "Pa".into(), 0.0, 76.32e6);
@@ -231,6 +241,24 @@ fn yaw_arm_legend(field_id: &str, location: AnalysisFieldLocation) -> GeometrySc
     )
     .unwrap();
     legend
+}
+
+#[test]
+fn a_peak_that_is_not_settled_is_marked_on_the_figure() {
+    let mut stress = yaw_arm_stress();
+    stress.unsettled_peak = Some(crate::analysis::assessment::UnsettledPeak {
+        stress_difference: 0.54,
+        message: "This peak isn't settled.".into(),
+    });
+    let legend = yaw_arm_legend_of(
+        stress,
+        "structural.von_mises",
+        AnalysisFieldLocation::Element,
+    );
+    assert_eq!(
+        legend.note.as_deref(),
+        Some("Peak 76.3 MPa (element), not settled · limit 184 MPa · factor 2.41")
+    );
 }
 
 /// The yaw arm: the study assesses the element von Mises peak over the arm (76.3 MPa). A view

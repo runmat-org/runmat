@@ -128,6 +128,12 @@ pub async fn reassess(
                 "{}: {:?}",
                 assessment.definition.assessment_id, assessment.result.status
             );
+            if let Some(line) = &assessment.summary_line {
+                println!("  {line}");
+            }
+            if let Some(peak) = &assessment.unsettled_peak {
+                println!("  warning: {}", peak.message);
+            }
             if let Some(issue) = assessment.result.issue {
                 println!("  evidence: {issue:?}");
             }

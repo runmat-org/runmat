@@ -177,6 +177,7 @@ fn the_assessment_line_reads_the_display_and_enters_no_identity() {
             sample: None,
             entity: None,
             source_field_id: None,
+            recovery_difference: None,
         },
     );
     let identity =
@@ -283,4 +284,63 @@ fn reassessment_rejects_wrong_dimensions_and_honors_limits_and_cancellation() {
         ),
         Err(AssessmentEvaluationError::InvalidCriteria(_))
     ));
+}
+
+#[test]
+fn only_a_maximum_above_the_threshold_is_reported_as_not_settled() {
+    let (compiled, _, definition) = fixture();
+    let producer = |reduction: AuthoredSpatialReduction| {
+        let mut outputs = compiled.outputs.clone();
+        let AuthoredOutputExpression::SpatialReduction {
+            reduction: authored,
+            ..
+        } = &mut outputs[0].expression
+        else {
+            unreachable!()
+        };
+        *authored = reduction;
+        lower_authored_observations(&outputs, &compiled.model.sequence.steps)
+            .unwrap()
+            .remove(0)
+    };
+    let report = |recovery_difference: Option<f64>| PublishedStudyAssessment {
+        definition: definition.clone(),
+        result: AssessmentResult {
+            assessment_id: definition.assessment_id.clone(),
+            output_id: definition.output_id.clone(),
+            status: AssessmentStatus::Passed,
+            measured: None,
+            issue: None,
+        },
+        study_definition: compiled.definition_digest().unwrap(),
+        run_id: None,
+        evidence: Some(
+            runmat_analysis_fea::results::assessment::ScalarObservationEvidence {
+                observation_id: runmat_analysis_core::ObservationId("peak".into()),
+                value: 1.0,
+                source_identity: runmat_execution::Digest::sha256("peak"),
+                sample: None,
+                entity: None,
+                source_field_id: Some("structural.von_mises".into()),
+                recovery_difference,
+            },
+        ),
+        function_execution_identity: None,
+        function_execution_diagnostic: None,
+        summary_line: None,
+        unsettled_peak: None,
+    };
+    let above = unsettled_peak::UNSETTLED_DIFFERENCE + 0.01;
+    let maximum = producer(AuthoredSpatialReduction::Maximum);
+    assert_eq!(
+        unsettled_peak::of(&report(Some(above)), &maximum)
+            .unwrap()
+            .stress_difference,
+        above
+    );
+    let at = unsettled_peak::UNSETTLED_DIFFERENCE;
+    assert_eq!(unsettled_peak::of(&report(Some(at)), &maximum), None);
+    assert_eq!(unsettled_peak::of(&report(None), &maximum), None);
+    let minimum = producer(AuthoredSpatialReduction::Minimum);
+    assert_eq!(unsettled_peak::of(&report(Some(above)), &minimum), None);
 }

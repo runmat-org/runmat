@@ -6,6 +6,7 @@
 
 use runmat_analysis_core::{AnalysisField, AnalysisModel, AnalysisProcedure, SolutionSpace};
 use runmat_analysis_fea::properties::compile_structural_property_map;
+use runmat_analysis_fea::results::assessment::checked_scalar_observation_inventory;
 use runmat_analysis_fea::{
     ComputeBackend, ExecutionBackend, FeaRunResult, SolverPreconditioner,
     FEA_FIELD_STRUCTURAL_DISPLACEMENT, FEA_FIELD_STRUCTURAL_NODAL_VON_MISES,
@@ -146,7 +147,7 @@ pub(super) fn admit_linear_static_result(
     let run_status = classify_run_status(result_quality, numerically_acceptable);
 
     Ok(AnalysisRunResult {
-        observation_scalars: Vec::new(),
+        observation_scalars: checked_scalar_observation_inventory(&run, input.solver_mesh),
         run_id: input
             .assigned_run_id
             .map(str::to_owned)

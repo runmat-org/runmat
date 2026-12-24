@@ -153,6 +153,60 @@ fn static_peak_stress_evidence_names_the_element_von_mises_field_and_leads_the_f
         "{line}"
     );
 
+    // One element agrees with its own recovered stress: the check ran and the peak carries no
+    // warning.
+    assert!(evidence.recovery_difference.unwrap() < 1.0e-12);
+    assert_eq!(assessed[0].unsettled_peak, None);
+    assert!(!line.contains("not settled"), "{line}");
+
+    // The same run with a peak its neighbours disagree with. The warning goes with the factor;
+    // the result, the verdict and the factor stay as they were.
+    let assess_with = |difference: f64| {
+        let mut unsettled = run.clone();
+        unsettled
+            .observation_scalars
+            .iter_mut()
+            .find(|scalar| scalar.observation_id.0 == "peak_stress")
+            .unwrap()
+            .recovery_difference = Some(difference);
+        let store: Arc<dyn storage::AnalysisArtifactStore> =
+            Arc::new(storage::InMemoryAnalysisArtifactStore::new());
+        store.persist_run(&unsettled).unwrap();
+        storage::set_artifact_store_for_tests(store);
+        assessment::assess_study_results(&compiled, &publication)
+            .unwrap()
+            .remove(0)
+    };
+    let unsettled = assess_with(0.71);
+    assert_eq!(unsettled.result, assessed[0].result);
+    assert_eq!(
+        unsettled.summary_line.as_deref(),
+        Some(
+            line.replace(" (element) ·", " (element), not settled ·")
+                .as_str()
+        )
+    );
+    let warning = unsettled.unsettled_peak.as_ref().unwrap();
+    assert_eq!(warning.stress_difference, 0.71);
+    assert!(
+        warning.message.starts_with("This peak isn't settled.")
+            && warning.message.contains(" 71% of the peak"),
+        "{}",
+        warning.message
+    );
+    // A record without the warning, as an earlier release wrote it, still reads.
+    let earlier = serde_json::to_value(&assessed[0]).unwrap();
+    assert!(earlier.get("unsettled_peak").is_none());
+    assert!(earlier["evidence"].get("recovery_difference").is_some());
+    let mut earlier = earlier;
+    earlier["evidence"]
+        .as_object_mut()
+        .unwrap()
+        .remove("recovery_difference");
+    let read: assessment::PublishedStudyAssessment = serde_json::from_value(earlier).unwrap();
+    assert_eq!(read.summary_line, assessed[0].summary_line);
+    assert_eq!(assess_with(0.05).unsettled_peak, None);
+
     // The run lists declared outputs' fields first, in output order.
     let results = analysis_results_by_run_id_op(
         &run.run_id,

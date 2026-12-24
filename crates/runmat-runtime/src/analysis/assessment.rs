@@ -30,6 +30,11 @@ pub struct PublishedStudyAssessment {
     /// Presentation only: no identity or receipt digest reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_line: Option<String>,
+    /// Set when the assessed result is a peak stress the mesh has not settled; the result, its
+    /// factor and the verdict then depend on the mesh. `summary_line` says so too. `None` makes
+    /// no claim: the peak passed the check, or the check does not apply to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsettled_peak: Option<UnsettledPeak>,
 }
 
 /// Sweep case attribution is retained outside the immutable per-study report.
@@ -61,6 +66,8 @@ pub struct FeaReassessmentRequest {
 }
 
 pub(crate) mod summary_line;
+mod unsettled_peak;
+pub use unsettled_peak::UnsettledPeak;
 mod reassessment;
 pub use reassessment::{
     prepare_saved_study_reassessment, prepare_saved_study_reassessment_for_source,
@@ -399,7 +406,9 @@ pub(in crate::analysis) fn evaluate_with_source(
             function_execution_identity: None,
             function_execution_diagnostic: None,
             summary_line: None,
+            unsettled_peak: None,
         };
+        report.unsettled_peak = unsettled_peak::of(&report, producer);
         report.summary_line =
             summary_line::published_line(&report, producer, &observations, &compiled.displays);
         workspace.admit(&(
@@ -483,6 +492,7 @@ fn assess_per_mode(
             ),
             entity: None,
             source_field_id: Some(modes.field_id),
+            recovery_difference: None,
         },
     )))
 }

@@ -302,6 +302,7 @@ fn tetrahedron10_integration_point_estimator_preserves_linear_recovery() {
     assert!(estimate.marked_element_identities.is_empty());
 }
 
+mod peak;
 mod rotation;
 
 #[test]

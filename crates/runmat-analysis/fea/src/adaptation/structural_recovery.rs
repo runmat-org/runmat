@@ -20,6 +20,9 @@ use crate::topology::quadrature::TETRAHEDRON_FOUR_POINT_RULE as QUADRATURE;
 mod contract;
 mod element;
 mod element_norm;
+mod peak;
+
+pub use peak::stress_recovery_difference;
 
 pub use contract::{
     StructuralRecoveryEstimate, StructuralRecoveryEstimatorError,

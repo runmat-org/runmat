@@ -3094,6 +3094,7 @@ export interface PublishedStudyAssessment {
   function_execution_identity?: string;
   function_execution_diagnostic?: string;
   summary_line?: string;
+  unsettled_peak?: UnsettledPeak;
 }
 
 export interface PublishedStudyReassessment {
@@ -3407,6 +3408,7 @@ export interface ScalarObservationEvidence {
   sample: RecoveredFieldSample | null;
   entity: ObservationEntity | null;
   source_field_id: string | null;
+  recovery_difference?: number;
 }
 
 export interface SecondMomentOfArea {
@@ -4017,6 +4019,11 @@ export interface UnitDefinitionWire {
   scale: number;
   offset: number;
   angle_power?: WireI8;
+}
+
+export interface UnsettledPeak {
+  stress_difference: number;
+  message: string;
 }
 
 export interface Velocity {

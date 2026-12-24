@@ -22,6 +22,8 @@ pub(crate) struct Bound<'a> {
     /// field legend reads it, and the legend exists only with `plot-core`.
     #[cfg_attr(not(feature = "plot-core"), allow(dead_code))]
     pub source_field_id: Option<&'a str>,
+    /// The result is a peak stress the mesh has not settled.
+    pub unsettled_peak: bool,
 }
 
 impl Bound<'_> {
@@ -65,6 +67,7 @@ pub(crate) fn bounds_of(
                 maximum,
                 measured,
                 source_field_id,
+                unsettled_peak: assessment.unsettled_peak.is_some(),
             })
         })
         .collect()
@@ -110,6 +113,7 @@ pub(crate) fn bound_line(
         ratio: unit.dimension() != PhysicalDimension::TEMPERATURE,
         digits,
         location,
+        unsettled_peak: bound.unsettled_peak,
     });
     Ok((limit, line))
 }

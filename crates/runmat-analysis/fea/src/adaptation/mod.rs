@@ -22,7 +22,7 @@ pub use iteration::{
     STRUCTURAL_ADAPTATION_ITERATION_SCHEMA_VERSION,
 };
 pub use structural_recovery::{
-    estimate_structural_recovery_error, StructuralRecoveryEstimate,
+    estimate_structural_recovery_error, stress_recovery_difference, StructuralRecoveryEstimate,
     StructuralRecoveryEstimatorError, StructuralRecoveryEstimatorOptions,
     StructuralRecoveryIndicator, StructuralRecoveryNorm, StructuralRecoveryStatistics,
 };

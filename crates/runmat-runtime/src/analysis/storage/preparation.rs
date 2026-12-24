@@ -278,6 +278,16 @@ pub(super) fn prepare_run_artifact_with_admission(
     }
     stripped_run.observation_scalars =
         runmat_analysis_fea::results::assessment::scalar_observation_inventory(&run.run);
+    // The recovery check reads the solver mesh, which only the run's admission holds.
+    for evidence in &mut stripped_run.observation_scalars {
+        evidence.recovery_difference = run
+            .observation_scalars
+            .iter()
+            .find(|checked| {
+                checked.observation_id == evidence.observation_id && checked.value == evidence.value
+            })
+            .and_then(|checked| checked.recovery_difference);
+    }
     stripped_run.render_topology = None;
     stripped_run.run.observation_histories = Vec::new();
     crate::analysis::operations::visit_analysis_result_fields_mut(&mut stripped_run, |field| {

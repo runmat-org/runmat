@@ -6,9 +6,10 @@ use super::{
         ObservationEntity, ObservationResult, SeriesReductionPayload, SeriesReductionResult,
     },
 };
-use crate::FeaRunResult;
+use crate::{adaptation::stress_recovery_difference, FeaRunResult};
 use runmat_analysis_core::ObservationId;
 use runmat_execution::Digest;
+use runmat_meshing_core::SolverMeshArtifact;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -22,6 +23,12 @@ pub struct ScalarObservationEvidence {
     /// The run field the observation reads (for example the element von Mises field of a peak
     /// stress), so a result view can open it. None when the value reads no run field.
     pub source_field_id: Option<String>,
+    /// For one value picked from a solid von Mises field, such as its peak: how far the stress of
+    /// the element there is from the recovered stress around it, as a fraction of `value`
+    /// ([`crate::adaptation::stress_recovery_difference`]). None when that check does not apply
+    /// to the observation or the run holds no integration-point stress.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_difference: Option<f64>,
 }
 
 /// Project an already admitted scalar result without reducing or gathering numerical fields.
@@ -42,7 +49,27 @@ pub fn scalar_observation_evidence(
         sample: Some(observation.sample),
         entity: observation.entities.first().cloned(),
         source_field_id: observation.source_field_id.clone(),
+        recovery_difference: None,
     })
+}
+
+/// [`scalar_observation_inventory`] of a run in memory, with each value picked from a solid von
+/// Mises field checked against the recovered stress around it on `mesh`, the mesh the run solved.
+pub fn checked_scalar_observation_inventory(
+    run: &FeaRunResult,
+    mesh: Option<&SolverMeshArtifact>,
+) -> Vec<ScalarObservationEvidence> {
+    let mut inventory = scalar_observation_inventory(run);
+    let Some(mesh) = mesh else {
+        return inventory;
+    };
+    for evidence in &mut inventory {
+        if let (Some(source), Some(entity)) = (&evidence.source_field_id, &evidence.entity) {
+            evidence.recovery_difference =
+                stress_recovery_difference(mesh, &run.fields, source, entity, evidence.value);
+        }
+    }
+    inventory
 }
 
 /// One scalar per canonical result; tie attribution chooses the first published canonical location.
@@ -76,5 +103,6 @@ pub fn scalar_series_evidence(series: &SeriesReductionResult) -> Option<ScalarOb
         entity: governing.and_then(|value| value.entity.clone()),
         // A series reduces an observation history across samples, not one run field.
         source_field_id: None,
+        recovery_difference: None,
     })
 }
