@@ -487,7 +487,7 @@ fn admit_constant_modulus(
         if let Some(coefficient) = coefficient {
             issues.push(AdmissionIssue {
                 code: MODULUS_TEMPERATURE_CODE,
-                pending: None,
+                pending: Some("thermomechanical.modulus-temperature"),
                 message: format!(
                     "analysis `{}` ({} {}): material `{}` sets `modulus_temperature_coefficient = {coefficient} K^-1`; {CONSTANT_MODULUS}",
                     step.step_id.as_str(),

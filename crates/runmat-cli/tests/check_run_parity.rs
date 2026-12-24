@@ -378,7 +378,7 @@ fn a_temperature_dependent_modulus_is_refused_by_thermal_stress_studies() {
             &source,
             &[(&format!("{name}.materials.module"), &softening)],
             "fea.admission.modulus_temperature_coefficient",
-            None,
+            Some("thermomechanical.modulus-temperature"),
         );
     }
 }

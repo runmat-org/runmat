@@ -1155,6 +1155,21 @@
       ]
     },
     {
+      "id": "thermomechanical.modulus-temperature",
+      "title": "Elastic modulus that changes with temperature in thermal stress",
+      "kind": "material",
+      "area": "thermomechanical",
+      "status": "pending",
+      "acceptance": "A 1 m steel bar (200 GPa, 12e-6 /K) heated 80 K with `modulus_temperature_coefficient = -0.00625 K^-1`, which halves the modulus, matches the same bar at 100 GPa: pulled at 100 MPa from one fixed end it moves 1.96 mm, clamped at both ends its wall force halves, and heated as a preload its first vibration frequency falls by 1/sqrt(2).",
+      "owner": "fea",
+      "requirements": [
+        "FEA-COUPLING-THERMOELASTIC-001"
+      ],
+      "docs": [
+        "language/reference/declarations.md"
+      ]
+    },
+    {
       "id": "thermomechanical.transient",
       "title": "Thermomechanical transient with two-way coupling",
       "kind": "procedure",
