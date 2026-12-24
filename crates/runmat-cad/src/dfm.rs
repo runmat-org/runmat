@@ -113,7 +113,7 @@ impl DfmGraph {
         });
         let mut nominal = shell_t;
         // ---------------------------------------------------------------- part bodies
-        for (bi, body) in r.state.bodies.iter().enumerate() {
+        for (bi, body) in crate::display::model_bodies(r) {
             let mut attrs = BTreeMap::new();
             let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
             for f in &body.topology.faces {
@@ -217,11 +217,9 @@ impl DfmGraph {
                     }
                 }
                 // Wall from the hole's edge to the nearest outer face parallel to its axis.
-                let edge = r
-                    .state
-                    .bodies
+                let edge = crate::display::model_bodies(r)
                     .iter()
-                    .flat_map(|b| b.topology.faces.iter())
+                    .flat_map(|(_, b)| b.topology.faces.iter())
                     .filter_map(|f| match f.geom.surface {
                         SurfaceKind::Plane { normal } if dot(normal, h.axis).abs() < 1e-6 => {
                             let d = [

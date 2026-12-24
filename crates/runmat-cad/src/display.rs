@@ -20,7 +20,7 @@ use crate::model::sketch::SketchGeometry;
 use crate::model::{FeatureKind, OriginPlane, PartDocument};
 use crate::refs::name::{EntityName, NameTable, TopoKind};
 use crate::refs::Reference;
-use crate::regen::engine::RegenResult;
+use crate::regen::engine::{LiveBody, RegenResult};
 use crate::regen::kernel::{BodyMesh, KernelError, TessellationOptions, Tessellator};
 use crate::syntax::refs::print_reference;
 use serde::{Deserialize, Serialize};
@@ -604,6 +604,20 @@ pub fn is_flat_pattern_body(result: &RegenResult, index: usize) -> bool {
     body.names.body.iter().any(flat)
         || (!body.names.faces.is_empty()
             && body.names.faces.iter().all(|names| names.iter().any(flat)))
+}
+
+/// The bodies a part is made of, each with its index: a flat pattern is the folded sheet drawn a
+/// second time, so it is left out unless it is all there is.
+pub fn model_bodies(result: &RegenResult) -> Vec<(usize, &LiveBody)> {
+    let bodies = || result.state.bodies.iter().enumerate();
+    let model: Vec<_> = bodies()
+        .filter(|(index, _)| !is_flat_pattern_body(result, *index))
+        .collect();
+    if model.is_empty() {
+        bodies().collect()
+    } else {
+        model
+    }
 }
 
 /// The display projection of a regenerated part. A body the kernel cannot draw is listed in

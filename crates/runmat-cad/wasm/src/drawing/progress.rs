@@ -41,7 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// Changes when a projection's output changes for the same input (the line format, thinning).
-pub const PROJECTION_VERSION: &str = "view-lines-2";
+pub const PROJECTION_VERSION: &str = "view-lines-3";
 
 /// Regenerated parts kept for the next stage's compile.
 const KEPT_PARTS: usize = 4;

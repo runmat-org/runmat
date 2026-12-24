@@ -611,7 +611,12 @@ pub fn compile_json_in(
                     .state
                     .bodies
                     .iter()
-                    .map(|b| (&b.handle, runmat_cad::regen::kernel::Transform::IDENTITY))
+                    .enumerate()
+                    .filter(|(index, _)| {
+                        !runmat_cad::display::is_flat_pattern_body(&part.result, *index)
+                            || lists_body(display, *index)
+                    })
+                    .map(|(_, b)| (&b.handle, runmat_cad::regen::kernel::Transform::IDENTITY))
                     .collect();
                 crate::hlr::exact::view_lines(part.kernel.as_ref(), &bodies, display, axes, tangent)
             })
@@ -623,6 +628,11 @@ pub fn compile_json_in(
             continue;
         };
         if let Some(full) = displays.get(file) {
+            // The part's views draw the folded sheet; its flat pattern has a view of its own.
+            let folded = (!shows_flat_pattern(&views, view))
+                .then(|| without_flat_pattern(full))
+                .flatten();
+            let full = folded.as_ref().unwrap_or(full);
             // A view's projection is kept by its model's input and its definition (progress.rs).
             // A view this stage leaves pending comes anyway when the cache holds it; otherwise
             // it is only asked for, so a probe fetches it with the others.
@@ -1551,6 +1561,45 @@ fn section_entry(
 
 #[cfg(test)]
 mod tests;
+
+/// Whether `view` is a flat pattern's view, or a detail of one.
+fn shows_flat_pattern(views: &Value, view: &Value) -> bool {
+    let flat = |v: &Value| v["kind"]["view"] == "flat_pattern";
+    flat(view)
+        || views
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|v| v["name"] == view["kind"]["from"] && flat(v))
+}
+
+/// Whether the part display lists the regeneration's body `index`.
+fn lists_body(display: &Value, index: usize) -> bool {
+    display["data"]["bodies"]
+        .as_array()
+        .is_some_and(|bodies| bodies.iter().any(|b| b["index"] == index))
+}
+
+/// A part display without its flat pattern; `None` when it has none, or nothing else.
+fn without_flat_pattern(display: &Value) -> Option<Value> {
+    let data = display["data"].as_object()?;
+    let bodies = data.get("bodies")?.as_array()?;
+    let model: Vec<Value> = bodies
+        .iter()
+        .filter(|b| b["flat_pattern"] != true)
+        .cloned()
+        .collect();
+    if model.is_empty() || model.len() == bodies.len() {
+        return None;
+    }
+    let mut kept: serde_json::Map<String, Value> = data
+        .iter()
+        .filter(|(key, _)| *key != "bodies")
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    kept.insert("bodies".into(), Value::Array(model));
+    Some(tagged("part", Value::Object(kept)))
+}
 
 /// Whether a model's display holds no geometry a view could project: an assembly none of whose
 /// occurrences places a meshed or boxed prototype, or a part with no bodies.

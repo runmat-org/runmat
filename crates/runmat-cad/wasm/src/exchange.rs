@@ -180,10 +180,7 @@ fn groups(doc: &PartDocument, display: &PartDisplay, name: &str) -> Vec<Group> {
             bodies,
         });
     }
-    let rest: Vec<u32> = model
-        .into_iter()
-        .filter(|i| !claimed.contains(i))
-        .collect();
+    let rest: Vec<u32> = model.into_iter().filter(|i| !claimed.contains(i)).collect();
     if !rest.is_empty() {
         out.push(Group {
             name: name.to_owned(),

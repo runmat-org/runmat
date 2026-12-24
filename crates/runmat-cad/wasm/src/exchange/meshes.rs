@@ -122,11 +122,9 @@ pub fn assembly_meshes_with(
                             continue;
                         };
                         let (result, kernel) = regenerate_configured(document, &node.configuration);
-                        let bodies = result
-                            .state
-                            .bodies
+                        let bodies = runmat_cad::display::model_bodies(&result)
                             .iter()
-                            .filter_map(|b| kernel.tessellate(&b.handle, options).ok())
+                            .filter_map(|(_, b)| kernel.tessellate(&b.handle, options).ok())
                             .collect();
                         let output = document.parts.first();
                         (

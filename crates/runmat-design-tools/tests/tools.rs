@@ -412,6 +412,43 @@ fn bytes(file: &Value) -> Vec<u8> {
     }
 }
 
+#[cfg(feature = "occt")]
+#[test]
+fn a_flat_pattern_is_neither_weighed_nor_printed_with_its_part() {
+    let sheet = |flat: &str| {
+        format!(
+            "part angle {{\n    sketch s1 on origin.zx {{\n        up = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])\n        base = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])\n    }}\n    feature base = sheet_metal.base_flange(\n        profile = sketch.s1,\n        depth = 40 mm,\n        rules = {{ thickness = 2 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) }},\n    )\n{flat}}}\n"
+        )
+    };
+    let measured = |text: String| {
+        let files: Files = [("/p/angle.part".to_string(), text)].into_iter().collect();
+        let inspected = ok(
+            "design.inspect",
+            json!({ "path": "/p/angle.part", "sections": ["bodies", "mass"] }),
+            &files,
+        );
+        let stl = ok(
+            "design.export",
+            json!({ "path": "/p/angle.part", "format": "stl" }),
+            &files,
+        );
+        (
+            inspected["sections"]["bodies"].as_array().unwrap().len(),
+            inspected["sections"]["mass"]["volume_mm3"]
+                .as_f64()
+                .unwrap(),
+            bytes(&stl["files"][0]).len(),
+        )
+    };
+    let (bodies, volume, triangles) = measured(sheet(
+        "    feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(base, ordinal = 0))\n",
+    ));
+    let (_, folded_volume, folded_triangles) = measured(sheet(""));
+    assert_eq!(bodies, 2, "the flat pattern is there");
+    assert!(folded_volume > 0.0 && (volume - folded_volume).abs() < 1e-6);
+    assert_eq!(triangles, folded_triangles);
+}
+
 #[test]
 fn parts_export_as_step_stl_3mf_and_gltf() {
     let files = part_files();

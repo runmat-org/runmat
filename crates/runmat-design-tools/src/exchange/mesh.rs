@@ -222,7 +222,15 @@ pub fn model_scene_with(
                 .map(|m| m.0.clone());
             let display = serde_json::to_value(&part.display).unwrap_or(Value::Null);
             let mut bodies = Vec::new();
+            let model: Vec<usize> = runmat_cad::display::model_bodies(&part.result)
+                .iter()
+                .map(|(index, _)| *index)
+                .collect();
             for body in display["bodies"].as_array().into_iter().flatten() {
+                let index = body["index"].as_u64().unwrap_or(0) as usize;
+                if !model.contains(&index) {
+                    continue;
+                }
                 let name = body["reference"]
                     .as_str()
                     .map(str::to_owned)
@@ -232,7 +240,7 @@ pub fn model_scene_with(
                     .result
                     .state
                     .bodies
-                    .get(body["index"].as_u64().unwrap_or(0) as usize)
+                    .get(index)
                     .and_then(|b| part.kernel.tessellate(&b.handle, options).ok());
                 let mut mesh = match exact {
                     Some(m) => exact_body_mesh(name, material.clone(), &m),

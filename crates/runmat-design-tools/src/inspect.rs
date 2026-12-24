@@ -382,7 +382,10 @@ fn part(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<(), T
                 })
                 .map(|(d, source)| (d, Some(source))),
         };
-        let handles: Vec<_> = part.result.state.bodies.iter().map(|b| &b.handle).collect();
+        let handles: Vec<_> = runmat_cad::display::model_bodies(&part.result)
+            .iter()
+            .map(|(_, b)| &b.handle)
+            .collect();
         let mass = if handles.is_empty() {
             Value::Null
         } else {

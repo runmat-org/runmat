@@ -309,3 +309,90 @@ fn a_flat_pattern_adds_no_volume_and_no_solid_to_its_part() {
         .count();
     assert_eq!(solids, 1);
 }
+
+const VIEWS_DRAWING: &str = r#"import { plate_sm } from "."
+
+drawing plate_views {
+    format a3 = {
+        size = iso(name = A3)
+        title_block = []
+    }
+
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
+
+        view front = standard(orientation = front, model = plate_sm, at = [120, 90] mm, display = hidden_lines)
+        view iso = standard(orientation = isometric, model = plate_sm, at = [260, 180] mm, display = visible_lines)
+    }
+}
+"#;
+
+const PAIR_ASSEMBLY: &str = r#"import { plate_sm } from "."
+
+assembly pair {
+    instance one : plate_sm
+    instance two : plate_sm = {
+        placement = offset(translation = [0 mm, 200 mm, 0 mm])
+    }
+}
+"#;
+
+#[test]
+fn a_flat_pattern_draws_only_in_its_own_view_and_stays_out_of_an_assembly() {
+    runmat_geometry_wasm_host::cad::install_occt();
+    let flat = FLANGED_PLATE
+        .lines()
+        .find(|line| line.contains("sheet_metal.flat_pattern("))
+        .expect("the part has a flat pattern");
+    let with_part = |part: &str| -> runmat_cad_wasm::runtime::Files {
+        [
+            ("/p/plate_sm.part".to_string(), part.to_string()),
+            ("/p/pair.assembly".to_string(), PAIR_ASSEMBLY.to_string()),
+        ]
+        .into_iter()
+        .collect()
+    };
+    let views = |files: &runmat_cad_wasm::runtime::Files| {
+        let out: serde_json::Value = serde_json::from_str(&runmat_cad_wasm::drawing::compile_json(
+            "/p/plate_views.drawing",
+            VIEWS_DRAWING,
+            files,
+        ))
+        .expect("json");
+        out["projection"]["data"]["hlr"].clone()
+    };
+    let (drawn, folded) = (
+        with_part(FLANGED_PLATE),
+        with_part(&FLANGED_PLATE.replace(flat, "")),
+    );
+    let (lines, want) = (views(&drawn), views(&folded));
+    for view in ["front", "iso"] {
+        let visible = &want[view]["visible"];
+        assert!(!visible.as_array().expect("lines").is_empty(), "{view}");
+        for kind in ["visible", "hidden"] {
+            assert_eq!(lines[view][kind], want[view][kind], "{view} {kind}");
+        }
+    }
+    let pair = |files| {
+        let volume =
+            runmat_cad_wasm::mass::assembly_mass("/p/pair.assembly", PAIR_ASSEMBLY, files, None)
+                .expect("it weighs")
+                .volume;
+        let meshes = runmat_cad_wasm::exchange::meshes::assembly_meshes(
+            "/p/pair.assembly",
+            PAIR_ASSEMBLY,
+            files,
+            None,
+        )
+        .expect("it meshes");
+        (volume, meshes.prototypes[0].bodies.len())
+    };
+    let ((volume, bodies), (folded_volume, folded_bodies)) = (pair(&drawn), pair(&folded));
+    assert!(
+        (volume - folded_volume).abs() < 1e-12,
+        "{volume} {folded_volume}"
+    );
+    assert_eq!((bodies, folded_bodies), (1, 1));
+}
