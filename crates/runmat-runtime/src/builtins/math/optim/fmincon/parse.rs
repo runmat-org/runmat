@@ -70,7 +70,7 @@ pub(super) async fn problem(
         .map(|name| value.fields.get(name).cloned().unwrap_or_else(empty))
         .collect::<Vec<_>>()
     } else {
-        if !matches!(args.len(), 2 | 4 | 6 | 8 | 9 | 10) {
+        if !super::FMINCON_DESCRIPTOR.accepts_input_count(args.len()) {
             return Err(super::invalid(
                 "expected fun,x0, optional complete linear constraint and bound pairs, nonlcon and options",
             ));

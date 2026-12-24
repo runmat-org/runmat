@@ -61,6 +61,13 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    if !entry.descriptor.accepts_input_count(request.arguments.len()) {
+        return crate::catalog::inference::finish_positional(
+            entry,
+            request,
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+        );
+    }
     let mut diagnostics = Vec::new();
     let output = match request.arguments.as_slice() {
         [source] if is_intrinsic_half(source) => {

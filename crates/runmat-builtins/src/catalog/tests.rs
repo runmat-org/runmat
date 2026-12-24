@@ -1089,11 +1089,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "huber",
         "grouptransform",
         "dist",
+        "fmincon",
     ] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
-        for inputs in 0usize..=8 {
-            for outputs in 0..=5 {
+        for inputs in 0usize..=11 {
+            for outputs in 0..=8 {
                 let expected = match name {
+                    "fmincon" => matches!(inputs, 1 | 2 | 4 | 6 | 8 | 9 | 10) && outputs <= 7,
                     "ctc" => inputs >= 4 && inputs.is_multiple_of(2) && outputs <= 1,
                     "mse" => inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 1,
                     "l1loss" | "l2loss" | "huber" => inputs >= 2 && outputs <= 1,
@@ -1121,6 +1123,10 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         }
     }
     for (name, min, max, outputs) in [
+        ("mtree", 1, 2, 1),
+        ("mtree.subsref", 2, 2, 1),
+        ("corpusLanguage", 1, 1, 1),
+        ("storedInteger", 1, 1, 1),
         ("slice", 4, 9, 1),
         ("OverIdx.subsref", 2, 2, 1),
         ("OverIdx.subsasgn", 3, 3, 1),

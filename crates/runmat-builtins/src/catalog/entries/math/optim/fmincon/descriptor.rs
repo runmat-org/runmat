@@ -56,6 +56,7 @@ pub const FMINCON_DESCRIPTOR:BuiltinDescriptor=BuiltinDescriptor{
         BuiltinSignatureDescriptor{label:"[...] = fmincon(fun,x0,A,b,Aeq,beq,lb,ub,nonlcon)",inputs:NONLINEAR,outputs:&OUTPUTS},
         BuiltinSignatureDescriptor{label:"[...] = fmincon(fun,x0,A,b,Aeq,beq,lb,ub,nonlcon,options)",inputs:INPUTS,outputs:&OUTPUTS},
         BuiltinSignatureDescriptor{label:"[...] = fmincon(problem)",inputs:&[param("problem","Scalar structure with objective, x0, solver and options, plus optional constraints/bounds.")],outputs:&OUTPUTS},
+        BuiltinSignatureDescriptor{label:"[...] = fmincon(fun,x0)",inputs:INPUTS.split_at(2).0,outputs:&OUTPUTS},
     ],output_mode:BuiltinOutputMode::ByRequestedOutputCount,completion_policy:BuiltinCompletionPolicy::Public,
     errors:&[FMINCON_ERROR_INVALID_ARGUMENT],
 };

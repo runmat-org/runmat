@@ -31,15 +31,14 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    crate::catalog::inference::finish_fixed_outputs(
+    crate::catalog::inference::finish_positional(
         entry,
         request,
-        vec![ValueFact::proven(
+        ValueFact::proven(
             ValueKindFact::Character,
             ShapeFact::from(vec![Some(1), Some(2)]),
             StorageFact::Dense,
-        )],
-        Vec::new(),
+        ),
     )
 }
 

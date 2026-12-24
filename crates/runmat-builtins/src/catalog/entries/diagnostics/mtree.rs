@@ -1,4 +1,4 @@
-use crate::catalog::inference::finish_fixed_outputs;
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{
     CallInference, CallRequest, CapabilityRequirement, DynamicReason, EffectKind, ValueFact,
@@ -128,11 +128,10 @@ pub const MTREE_SUBSREF_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed_outputs(
+    finish_positional(
         entry,
         request,
-        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
-        vec![],
+        ValueFact::unknown(DynamicReason::RuntimeValue),
     )
 }
 
