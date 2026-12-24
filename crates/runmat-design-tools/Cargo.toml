@@ -51,7 +51,7 @@ default = []
 render = ["dep:runmat-plot", "runmat-plot/egui-overlay", "dep:pollster", "dep:glam"]
 # Regenerate on OCCT (the kernel Desktop and the browser use), so check, inspect, render and
 # export answer as the Desktop does; STEP export writes exact AP242.
-occt = ["dep:runmat-geometry-io"]
+occt = ["dep:runmat-geometry-io", "runmat-runtime?/occt-native"]
 # Design values computed by `.m` functions, run in a native RunMat session (m_values).
 m-values = [
     "dep:runmat-core", "dep:runmat-execution", "dep:runmat-filesystem", "dep:runmat-runtime",
@@ -75,3 +75,6 @@ required-features = ["render"]
 [[example]]
 name = "drone_timing"
 required-features = ["occt"]
+
+[dev-dependencies]
+tempfile = "3"
