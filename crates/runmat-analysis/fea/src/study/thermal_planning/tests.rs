@@ -182,7 +182,7 @@ fn selected_planner_rejects_realized_nonthermal_loads_on_selected_step() {
     }
     assert!(matches!(
         plan_thermal_step(&study, "heat", policy()),
-        Err(ThermalStudyPlanningError::Source(_))
+        Err(ThermalStudyPlanningError::UnusableLoad(_))
     ));
 }
 
@@ -266,7 +266,7 @@ fn rejects_nonthermal_actions_instead_of_ignoring_them() {
     }
     assert!(matches!(
         plan_thermal_study(&study, policy()),
-        Err(ThermalStudyPlanningError::Source(_))
+        Err(ThermalStudyPlanningError::UnusableLoad(_))
     ));
 }
 

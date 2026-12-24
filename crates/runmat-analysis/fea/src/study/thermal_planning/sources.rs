@@ -1,4 +1,4 @@
-use super::ThermalStudyPlanningError;
+use super::{unusable_load, ThermalStudyPlanningError};
 use crate::{
     excitation::{
         realize_step_excitations, sample_prescribed_heat_flux, sample_prescribed_temperature,
@@ -110,10 +110,9 @@ pub(super) fn validate(
                 | RealizedExcitationKind::HeatFlux(value)
                 | RealizedExcitationKind::TemperatureField(value) => value,
                 _ => {
-                    return Err(invalid(format!(
-                        "excitation {:?} is not consumed by the thermal operator",
-                        action.excitation_id
-                    )))
+                    return Err(ThermalStudyPlanningError::UnusableLoad(
+                        unusable_load::message(step.step_id.as_str(), action, realized.iter()),
+                    ))
                 }
             };
             real(value.real, value.imaginary)?;

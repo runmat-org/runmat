@@ -12,6 +12,7 @@ use crate::{execution::ThermalWorkload, ComputeBackend, ThermalProcedureControl}
 
 mod initial_selection;
 mod sources;
+mod unusable_load;
 mod validation;
 pub use initial_selection::thermal_step_initial_selection_supported;
 #[cfg(test)]
@@ -279,6 +280,8 @@ pub enum ThermalStudyPlanningError {
     Schedule(String),
     #[error("thermal source or boundary is unsupported: {0}")]
     Source(String),
+    #[error("{0}")]
+    UnusableLoad(String),
     #[error(transparent)]
     Workload(#[from] crate::execution::AnalysisExecutionError),
 }

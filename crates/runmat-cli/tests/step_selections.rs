@@ -613,6 +613,101 @@ fn the_step_decides_between_two_initial_conditions_on_one_body() {
     }
 }
 
+/// The text between the backticks of `message`, in order.
+fn quoted(message: &str) -> Vec<&str> {
+    message.split('`').skip(1).step_by(2).collect()
+}
+
+/// The reason a refused run gives, from the step it names to the end of the line.
+fn stop_message(source: &str) -> String {
+    let (success, stdout, stderr) = command("run", source);
+    assert!(!success, "{stdout}");
+    let text = format!("{stdout}\n{stderr}");
+    let start = text
+        .find("The step `heat` can't use the load `pull`.")
+        .unwrap_or_else(|| panic!("{text}"));
+    text[start..].lines().next().unwrap().to_string()
+}
+
+/// Each refusal of a load that a heat step can't use ends in lines to copy. Written into the
+/// refused study, they let it run to the hand value.
+#[test]
+fn the_message_about_a_load_a_heat_step_cannot_use_gives_lines_that_work() {
+    let held = "
+    constraint held { thermal.temperature { target = geometry.bar.region.end_a; value = 400 K } }
+    load film { thermal.convection { target = geometry.bar.region.end_b; ambient_temperature = 373.15 K; coefficient = 1000 W/m^2/K } }";
+    let gen = "
+    load gen { heat_generation on geometry.bar.region.body = 1e5 W/m^3 }";
+    let pull = "
+    load pull { force on geometry.bar.region.end_b = [1000, 0, 0] N }";
+    let step = |line: &str| {
+        steady_step("thermal steady", "").replacen(
+            "    analysis heat {\n",
+            &format!("    analysis heat {{\n        {line}\n"),
+            1,
+        )
+    };
+    let runs = |model: &str, line: &str, heat: f64| {
+        let payload = solved(&bar(model, &step(line)));
+        assert_close(
+            measured(&payload),
+            held_and_cooled_mean_k(heat),
+            LINEAR_SOLVE_K,
+        );
+    };
+
+    // Another load case holds loads the step can use.
+    let model = format!(
+        "{held}{gen}{pull}
+    load_case heater {{ include load.gen }}
+    load_case mech {{ include load.pull }}"
+    );
+    let message = stop_message(&bar(&model, &step("")));
+    let line = quoted(&message)[2];
+    assert_eq!(line, "load_cases = [load_case.heater]", "{message}");
+    runs(&model, line, 1.0e5);
+
+    // No load case does.
+    let model = format!(
+        "{held}{pull}
+    load_case mech {{ include load.pull }}"
+    );
+    let message = stop_message(&bar(&model, &step("")));
+    let line = quoted(&message)[2];
+    assert_eq!(line, "load_cases = []", "{message}");
+    runs(&model, line, 0.0);
+
+    // One load case mixes both kinds, one of them written as an `excitation`.
+    let pull = "
+    signal pulling : force over constant { value = 1000 N }
+    excitation pull {
+        force {
+            target = geometry.bar.region.end_b
+            signal = signal.pulling
+            direction = global([1, 0, 0])
+        }
+    }";
+    let mixed = "
+    load_case all { include load.gen; include excitation.pull }";
+    let model = format!("{held}{gen}{pull}{mixed}");
+    let message = stop_message(&bar(&model, &step("")));
+    let [_, _, "all", heat, other, line] = quoted(&message)[..] else {
+        panic!("{message}")
+    };
+    let split = format!("{held}{gen}{pull}\n    {heat}\n    {other}");
+    runs(&split, line, 1.0e5);
+
+    // The model has no load case.
+    let pull = "
+    load pull { force on geometry.bar.region.end_b = [1000, 0, 0] N }";
+    let model = format!("{held}{gen}{pull}");
+    let message = stop_message(&bar(&model, &step("")));
+    let [_, _, heat, other, line] = quoted(&message)[..] else {
+        panic!("{message}")
+    };
+    runs(&format!("{model}\n    {heat}\n    {other}"), line, 1.0e5);
+}
+
 #[test]
 fn a_static_step_solves_the_same_with_a_start_it_does_not_have() {
     let model = "
