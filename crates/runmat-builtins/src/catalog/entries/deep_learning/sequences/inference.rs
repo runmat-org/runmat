@@ -114,7 +114,8 @@ fn sequence_class(cell: &CellFact) -> SequenceClass {
 
 pub(super) fn padsequences(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() < 2 || !(request.arguments.len() - 2).is_multiple_of(2) {
+    let names = entry.descriptor.option_names(2, request.arguments.len());
+    if names.is_none() {
         diagnostics.push(argument_error(
             "RM-DL-PADSEQUENCES-ARITY",
             "padsequences requires a cell array, a padding dimension, and paired options",
@@ -151,7 +152,11 @@ pub(super) fn padsequences(request: &CallRequest, entry: &BuiltinCatalogEntry) -
         }
         pad_inference_options::validate_dimension(request, &mut diagnostics);
     }
-    let uniform = pad_inference_options::validate_options(request, &mut diagnostics);
+    let uniform = pad_inference_options::validate_options(
+        request,
+        names.into_iter().flatten(),
+        &mut diagnostics,
+    );
     let class = sequences.map_or(SequenceClass::Unknown, |value| match &value.kind {
         ValueKindFact::Cell(cell) => sequence_class(cell),
         _ => SequenceClass::Unknown,

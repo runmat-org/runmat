@@ -40,7 +40,7 @@ const INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Optional TargetNetwork, InputDataFormats, OutputDataFormats, ImageInputSize, OutputLayerType, GenerateCustomLayers, Namespace, and FoldConstants controls for the supported subset.",
@@ -251,7 +251,8 @@ pub const IMPORT_ONNX_NETWORK_CATALOG_ENTRY: BuiltinCatalogEntry = entry!(
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let args = &request.arguments;
     let mut diagnostics = Vec::new();
-    if args.is_empty() || !args.len().saturating_sub(1).is_multiple_of(2) {
+    let names = entry.descriptor.option_names(1, args.len());
+    if names.is_none() {
         diagnostics.push(argument_error(
             "RM-DL-IMPORTONNX-ARITY",
             "ONNX import requires a filename and complete name-value pairs",
@@ -272,7 +273,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         ));
     }
     let mut network_class = Some(standard::DAG_NETWORK);
-    for index in (1..args.len()).step_by(2) {
+    for index in names.into_iter().flatten() {
         if !text(&args[index]) {
             diagnostics.push(argument_error(
                 "RM-DL-IMPORTONNX-OPTION",

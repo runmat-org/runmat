@@ -97,17 +97,21 @@ fn decode_error(function: &'static str, error: read::ReadError) -> crate::Runtim
 }
 
 fn parse_options<'a>(
-    mut args: FunctionArgumentView<'a>,
+    args: FunctionArgumentView<'a>,
     kind: ResultKind,
 ) -> BuiltinResult<Options<'a>> {
     let function = kind.name();
-    if !args.len().is_multiple_of(2) {
-        return Err(fail(function, "name-value options must be paired"));
+    let Some(names) = match kind {
+        ResultKind::Layers => runmat_builtins::IMPORT_ONNX_LAYERS_CATALOG_ENTRY.descriptor,
+        ResultKind::Network => runmat_builtins::IMPORT_ONNX_NETWORK_CATALOG_ENTRY.descriptor,
     }
+    .option_offsets(1, args.len()) else {
+        return Err(fail(function, "name-value options must be paired"));
+    };
     let mut options = Options::default();
-    while let Some((key, tail)) = args.split_first() {
-        let (value, tail) = tail.split_first().expect("paired options");
-        args = tail;
+    for index in names {
+        let key = args.get(index).expect("option name");
+        let value = args.get(index + 1).expect("paired option value");
         let key = scalar_text(key, function)?;
         match key.to_ascii_lowercase().as_str() {
             "targetnetwork" => {

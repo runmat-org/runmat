@@ -12,7 +12,7 @@ const INPUTS: [BuiltinParamDescriptor; 3] = [
         description: "Host scalar path to the ONNX file written through RunMat's filesystem service.",
     },
     BuiltinParamDescriptor {
-        name: "Name, Value", ty: BuiltinParamType::Any,
+        name: "Name, Value", ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic, default: None,
         description: "Paired OpsetVersion (13–20), BatchSize, InputNames, OutputNames, or Verbose options.",
     },

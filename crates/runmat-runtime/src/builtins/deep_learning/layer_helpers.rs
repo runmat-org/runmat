@@ -182,20 +182,22 @@ pub(super) fn parse_layer_options(
 
 pub(in crate::builtins) fn parse_name_values(
     args: crate::call::BuiltinArguments,
+    descriptor: &runmat_builtins::BuiltinDescriptor,
+    prefix: usize,
     function: &'static str,
 ) -> BuiltinResult<std::collections::BTreeMap<String, Value>> {
-    if !args.len().is_multiple_of(2) {
-        return Err(deep_learning_error(
-            function,
-            format!("{function}: name-value options must be paired"),
-        ));
-    }
+    let names = descriptor
+        .option_offsets(prefix, args.len())
+        .ok_or_else(|| {
+            deep_learning_error(
+                function,
+                format!("{function}: name-value options must be paired"),
+            )
+        })?;
     let mut map = std::collections::BTreeMap::new();
-    let mut idx = 0;
-    while idx < args.len() {
+    for idx in names {
         let name = scalar_text(&args[idx], function)?.to_ascii_lowercase();
         map.insert(name, args[idx + 1].clone());
-        idx += 2;
     }
     Ok(map)
 }

@@ -18,7 +18,7 @@ const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Optional InputSize, AverageImage, and Classes controls.",
@@ -172,7 +172,8 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             ValueKindFact::Character | ValueKindFact::String | ValueKindFact::Unknown
         )
     };
-    if args.len() < 2 || !args.len().is_multiple_of(2) {
+    let names = entry.descriptor.option_names(2, args.len());
+    if names.is_none() {
         diagnostics.push(argument_error(
             "RM-DL-IMPORTCAFFE-NETWORK-ARITY",
             "importCaffeNetwork requires two filenames and complete name-value pairs",
@@ -188,7 +189,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             ));
         }
     }
-    for index in (2..args.len()).step_by(2) {
+    for index in names.into_iter().flatten() {
         if !text(&args[index])
             || request
                 .literals

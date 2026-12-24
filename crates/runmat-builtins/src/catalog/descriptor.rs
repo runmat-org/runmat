@@ -186,6 +186,16 @@ impl BuiltinDescriptor {
             .any(|form| form.accepts_input_count(count))
     }
 
+    /// Indices relative to an option slice after positional arguments have been removed.
+    pub fn option_offsets(
+        &self,
+        prefix: usize,
+        tail: usize,
+    ) -> Option<impl Iterator<Item = usize>> {
+        self.option_names(prefix, prefix.checked_add(tail)?)
+            .map(|names| names.map(move |i| i - prefix))
+    }
+
     /// Upper bound across possible forms. An unknown input count keeps
     /// every form eligible. No matching form leaves input diagnostics to
     /// the argument parser. A variadic output leaves the bound open.

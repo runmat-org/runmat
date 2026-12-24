@@ -68,7 +68,12 @@ pub(super) async fn training_options_builtin(
     }
     // An options object stores its values; construction has no reason to
     // download resident values just to copy them into metadata.
-    for (key, value) in parse_name_values(rest, "trainingOptions")? {
+    for (key, value) in parse_name_values(
+        rest,
+        &runmat_builtins::TRAINING_OPTIONS_DESCRIPTOR,
+        1,
+        "trainingOptions",
+    )? {
         if runmat_builtins::TrainingOptionKey::from_name(&key)
             == Some(runmat_builtins::TrainingOptionKey::SolverName)
         {

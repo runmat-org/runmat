@@ -74,6 +74,7 @@ pub(super) fn validate_dimension(
 
 pub(super) fn validate_options(
     request: &CallRequest,
+    names: impl Iterator<Item = usize>,
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) -> Option<bool> {
     let mut uniform = Some(true);
@@ -82,7 +83,7 @@ pub(super) fn validate_options(
     // options in key order. Inference must not diagnose an overwritten value.
     let mut options = BTreeMap::new();
     let mut unsupported = Vec::new();
-    for index in (2..request.arguments.len()).step_by(2) {
+    for index in names {
         let Some(name) = request.literals.literal_string_at(index) else {
             match request.literals.literal_args.get(index) {
                 Some(LiteralValue::Unknown) | None => unknown_name = true,

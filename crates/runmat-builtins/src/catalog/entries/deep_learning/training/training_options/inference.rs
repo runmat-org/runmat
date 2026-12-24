@@ -69,7 +69,8 @@ fn host_scalar_text(value: &ValueFact) -> bool {
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() || request.arguments.len().is_multiple_of(2) {
+    let names = entry.descriptor.option_names(1, request.arguments.len());
+    if names.is_none() {
         diagnostics.push(argument_error(
             "RM-DL-TRAININGOPTIONS-ARITY",
             "trainingOptions requires a solver followed by complete name-value pairs",
@@ -113,7 +114,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     // but this cannot be described as a closed property set.
     let mut complete = solver.is_some();
     let mut dynamic_key = false;
-    for index in (1..request.arguments.len()).step_by(2) {
+    for index in names.into_iter().flatten() {
         if !host_scalar_text(&request.arguments[index]) {
             diagnostics.push(argument_error(
                 "RM-DL-TRAININGOPTIONS-OPTION",

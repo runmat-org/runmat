@@ -98,28 +98,29 @@ fn image_size(
 }
 
 fn options(args: FunctionArgumentView<'_>) -> BuiltinResult<Options> {
-    if !args.len().is_multiple_of(2) {
+    let Some(names) = runmat_builtins::IMPORT_KERAS_LAYERS_DESCRIPTOR.option_offsets(1, args.len())
+    else {
         return Err(invalid("name-value arguments must be paired"));
-    }
+    };
     let mut options = Options::default();
-    for pair in args.chunks_exact(2) {
-        let name = scalar_text(&pair[0], FUNCTION)?;
+    for index in names {
+        let name = scalar_text(&args[index], FUNCTION)?;
         let duplicate = match name.to_ascii_lowercase().as_str() {
             "outputlayertype" => options
                 .output
-                .replace(output_type(&pair[1], FUNCTION)?)
+                .replace(output_type(&args[index + 1], FUNCTION)?)
                 .is_some(),
             "imageinputsize" => options
                 .size
-                .replace(image_size(&pair[1], FUNCTION)?)
+                .replace(image_size(&args[index + 1], FUNCTION)?)
                 .is_some(),
             "importweights" => options
                 .weights
-                .replace(logical_scalar(&pair[1], FUNCTION, "ImportWeights")?)
+                .replace(logical_scalar(&args[index + 1], FUNCTION, "ImportWeights")?)
                 .is_some(),
             "weightfile" => options
                 .weight_file
-                .replace(path_text(&pair[1], FUNCTION)?)
+                .replace(path_text(&args[index + 1], FUNCTION)?)
                 .is_some(),
             _ => return Err(invalid(format!("unknown name-value argument '{name}'"))),
         };

@@ -14,7 +14,13 @@ pub(super) struct ParsedExportOption {
 pub(super) fn parse_option_inputs(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Vec<ParsedExportOption>> {
-    parse_name_values(args, EXPORT_ONNX).map(|values| {
+    parse_name_values(
+        args,
+        &runmat_builtins::EXPORT_ONNX_DESCRIPTOR,
+        2,
+        EXPORT_ONNX,
+    )
+    .map(|values| {
         values
             .into_iter()
             .map(|(name, value)| ParsedExportOption {

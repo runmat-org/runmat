@@ -36,7 +36,7 @@ const OUTPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Optional Classes and ImageInputSize settings.",
@@ -174,7 +174,8 @@ pub const IMPORT_KERAS_NETWORK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatal
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len().is_multiple_of(2) {
+    let names = entry.descriptor.option_names(1, request.arguments.len());
+    if names.is_none() {
         diagnostics.push(argument_error(
             "RM-DL-IMPORTKERASNETWORK-ARITY",
             "importKerasNetwork requires a filename and complete name-value pairs",
@@ -193,7 +194,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             0,
         ));
     }
-    for index in (1..request.arguments.len()).step_by(2) {
+    for index in names.into_iter().flatten() {
         if request
             .literals
             .literal_string_at(index)

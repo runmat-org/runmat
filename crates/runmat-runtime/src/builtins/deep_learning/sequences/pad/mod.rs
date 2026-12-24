@@ -52,7 +52,12 @@ pub(in crate::builtins::deep_learning) async fn padsequences_builtin(
     let padding_dimension = rest
         .pop_front()
         .expect("nonempty padsequences argument carrier");
-    for (spelling, value) in parse_name_values(rest, "padsequences")? {
+    for (spelling, value) in parse_name_values(
+        rest,
+        &runmat_builtins::PADSEQUENCES_DESCRIPTOR,
+        2,
+        "padsequences",
+    )? {
         let name = PadOptionKey::parse(&spelling).ok_or_else(|| {
             deep_learning_error(
                 "padsequences",

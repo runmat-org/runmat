@@ -32,7 +32,8 @@ fn scalar_text(value: &ValueFact) -> bool {
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let args = &request.arguments;
-    if args.len() < 2 || !(args.len() - 2).is_multiple_of(2) {
+    let names = entry.descriptor.option_names(2, args.len());
+    if names.is_none() {
         diagnostics.push(argument_error(
             "RM-DL-EXPORTONNX-ARITY",
             "exportONNXNetwork requires a network, filename, and complete name-value pairs",
@@ -62,7 +63,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    for index in (2..args.len()).step_by(2) {
+    for index in names.into_iter().flatten() {
         if !scalar_text(&args[index]) {
             diagnostics.push(argument_error(
                 "RM-DL-EXPORTONNX-OPTION-NAME",

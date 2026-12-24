@@ -30,14 +30,16 @@ struct Options<'a> {
 }
 
 fn options(args: FunctionArgumentView<'_>) -> BuiltinResult<Options<'_>> {
-    if !args.len().is_multiple_of(2) {
+    let Some(names) =
+        runmat_builtins::IMPORT_CAFFE_NETWORK_DESCRIPTOR.option_offsets(2, args.len())
+    else {
         return Err(invalid(
             FUNCTION,
             "network options must be name-value pairs",
         ));
-    }
+    };
     let mut parsed = Options::default();
-    for index in (0..args.len()).step_by(2) {
+    for index in names {
         let key = scalar_text(args.get(index).expect("option"), FUNCTION)?;
         let value = args.get(index + 1).expect("paired option value");
         let duplicate = match key.to_ascii_lowercase().as_str() {

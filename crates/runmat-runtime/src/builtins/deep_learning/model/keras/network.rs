@@ -33,13 +33,15 @@ fn request(args: FunctionArgumentView<'_>) -> BuiltinResult<Request<'_>> {
     if !is_hdf5(&model) {
         require_json(&model, NETWORK)?;
     }
-    if !rest.len().is_multiple_of(2) {
+    let Some(names) =
+        runmat_builtins::IMPORT_KERAS_NETWORK_DESCRIPTOR.option_offsets(1, rest.len())
+    else {
         return Err(invalid("name-value arguments must be paired"));
-    }
+    };
     let (mut weights, mut output, mut size, mut classes) = (None, None, None, None);
-    for (index, pair) in rest.chunks_exact(2).enumerate() {
-        let name = scalar_text(&pair[0], NETWORK)?;
-        let value = rest.get(2 * index + 1).expect("paired option value");
+    for index in names {
+        let name = scalar_text(&rest[index], NETWORK)?;
+        let value = rest.get(index + 1).expect("paired option value");
         let duplicate = match name.to_ascii_lowercase().as_str() {
             "weightfile" => weights.replace(path_text(value, NETWORK)?).is_some(),
             "outputlayertype" => output.replace(output_type(value, NETWORK)?).is_some(),

@@ -1091,6 +1091,14 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "dist",
         "fmincon",
         "uigetfile",
+        "importKerasNetwork",
+        "importKerasLayers",
+        "importCaffeNetwork",
+        "importONNXNetwork",
+        "importONNXLayers",
+        "trainingOptions",
+        "exportONNXNetwork",
+        "padsequences",
         "fread",
         "std",
         "var",
@@ -1101,6 +1109,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
             for outputs in 0..=8 {
                 let expected = match name {
                     "std" | "var" => (1..=4).contains(&inputs) && outputs <= 2,
+                    "importKerasNetwork" | "importKerasLayers" | "importONNXNetwork"
+                    | "importONNXLayers" | "trainingOptions" => {
+                        !inputs.is_multiple_of(2) && outputs <= 1
+                    }
+                    "importCaffeNetwork" => inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 1,
+                    "exportONNXNetwork" => inputs >= 2 && inputs.is_multiple_of(2) && outputs == 0,
+                    "padsequences" => inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 2,
                     "fread" => (1..=7).contains(&inputs) && outputs <= 2,
                     "uigetfile" => outputs <= 3,
                     "gauspuls" => match inputs {
