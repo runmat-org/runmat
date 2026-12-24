@@ -22,11 +22,17 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * Maximum and minimum principal strain now treat the published shear strain as engineering shear. Earlier versions counted it twice, which overstated principal strain wherever a part carries shear. Strain components themselves were correct.
 * Reading a strain or plastic strain value at a point now returns the standard equivalent strain by default. Earlier versions returned a value 1.5 times too large, and more where shear is present.
 * Figures for an acoustic frequency run no longer report that the run was not found.
-* A `load` block that sets `structural.pressure` now applies the pressure. In earlier versions the solver ignored it, so a study with no other load reported zero displacement and could pass its checks. Rerun any static study that sets pressure this way. The `pressure on <region> = <value>` form was not affected.
+* A `load` block that sets `structural.pressure` now applies the pressure. In earlier versions the solver ignored it, so a study with no other load reported zero displacement and could pass its checks. Before you rerun a static study that sets pressure this way, check the sign of its value: see the pressure direction issue under Known issues, which also applies to the `pressure on <region> = <value>` form.
 * An iterative solve that stops making progress now ends early and switches to the direct solver, where it could previously run to its 100,000-iteration limit.
 * The first local run of a frequency study in a cloud project opens its results. It could previously report that the run was not found.
 * A study can import parts from other folders of a project that has no `runmat.toml`.
 * When a run stops, the message gives the reason, such as a time limit or a memory limit. It previously always said the user had cancelled it.
+
+#### Known issues
+
+* A structural pressure on a solid acts along the outward normal of the loaded face, so a positive value pulls on the face. A positive internal pressure on a bore makes the bore smaller. To push into a surface, enter a negative value. On a shell, the direction follows the winding of the shell elements, so check the sign of `net_force_n` in the load balance. Both `pressure on <region> = <value>` and the `structural.pressure` block are affected, as is follower pressure in a nonlinear analysis. Fluid-structure coupling applies fluid pressure in the correct direction and is not affected. The solid pressure code is the same in releases 0.7.1 through 0.7.7. In a study where pressure is the only load, displacement has the right size but the opposite direction, von Mises stress is unchanged, and signed stresses such as hoop stress have the opposite sign. Where pressure is combined with other loads, the results are wrong in size as well as direction. The simulation docs and the built-in reference for `pressure` describe the opposite sign.
+* On Windows, a study on an assembly fails its check with a message that the assembly places no part. Studies on a single part work. 0.7.7 has the same defect.
+* A static study on a thin or slender solid can fail to solve. Examples are a steel strip of 150 × 20 × 1 mm and a steel beam of 400 × 8 × 8 mm, each fixed at one end and loaded in bending. 0.7.8 reports `did not converge` or `stagnated`; 0.7.7 also fails on both examples, after a longer run. More parts are affected on Windows, where the solver cannot switch to the direct method when the iterative one stops making progress. A 300 × 10 × 10 mm steel rod solves on macOS and fails on Windows.
 
 ### MCAD
 
@@ -41,6 +47,10 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * Orbiting a model over its top or bottom no longer makes the view jump.
 * CAD previews for agents render while a study is solving. They previously timed out.
 * Mass properties at a density you supply count every part of an assembly. They previously came back as zero.
+
+#### Known issues
+
+* A script that imports an assembly cannot read its geometry on Windows. On every platform, the import fails if the assembly holds exactly one component.
 
 ### ECAD
 
@@ -77,6 +87,10 @@ _See [GitHub Releases](https://github.com/runmat-org/runmat/releases) for runtim
 * Links to project files in a Markdown notebook open the file.
 * The editor resolves imports of `.part` and `.assembly` files in scripts and no longer underlines them as errors.
 * The notice to convert older design files no longer lists files that are already current.
+
+#### Known issues
+
+* On Windows, a saved simulation in a cloud project does not open when this computer has no local copy of it, for example on a second computer. The run is listed, but its results fail to load. The results are stored in the cloud project, and they open on the computer that ran the simulation while its local copy is there.
 
 ### Command Line
 
