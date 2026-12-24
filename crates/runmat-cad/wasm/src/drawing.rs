@@ -893,6 +893,10 @@ pub fn compile_json_in(
                 }
                 entry
             };
+            // Where the view shows the components its balloons name, kept apart from the lines, so
+            // a new balloon doesn't project the view again.
+            let on = progress::balloon_components(&document, name);
+            let balloon_key = key.as_deref().map(|key| progress::balloon_key(key, &on));
             let entry = match key {
                 Some(key) => match crate::runtime::part_cache::view_lines(key, project) {
                     Some(entry) => entry,
@@ -901,6 +905,19 @@ pub fn compile_json_in(
                 },
                 None => project(),
             };
+            let mut entry = entry;
+            if !on.is_empty() && full["kind"] == "assembly" {
+                if let Value::Object(o) = &mut entry {
+                    let shown = || balloon_points(full, &document, &models, name, &on, o, &hlr);
+                    let found = match balloon_key {
+                        Some(key) => crate::runtime::part_cache::view_lines(key, shown),
+                        None => Some(shown()),
+                    };
+                    if let Some(found) = found {
+                        o.insert("balloons".into(), found);
+                    }
+                }
+            }
             hlr.insert(name.to_owned(), entry);
         }
     }
@@ -1587,6 +1604,53 @@ fn with_transforms(display: &Value, moved: &ExplodedPose) -> Option<Value> {
         }
     }
     Some(out)
+}
+
+/// Where view `name`, whose projection is `entry`, shows each component in `on`: component path →
+/// `{ points, hidden }` ([`crate::hlr::shown`]), in the frame the view's lines are drawn in.
+/// `hlr`: the views projected so far (a detail of a section shows its parent's cut).
+fn balloon_points(
+    display: &Value,
+    document: &runmat_cad::drawing::DrawingDocument,
+    models: &CompiledModels,
+    name: &str,
+    on: &[String],
+    entry: &serde_json::Map<String, Value>,
+    hlr: &serde_json::Map<String, Value>,
+) -> Value {
+    let axis = |k: &str| values::vec3(&entry.get("axes")?[k]);
+    let (Some(u), Some(v), Some(depth)) = (axis("u"), axis("v"), axis("depth")) else {
+        return Value::Null;
+    };
+    let axes = crate::hlr::Axes { u, v, depth };
+    let Some(view) = document.views.iter().find(|v| v.name == name) else {
+        return Value::Null;
+    };
+    // The cut's height on its parent view, and which way along it the section looks, give the
+    // cutting plane's depth in the section.
+    let parent = match &view.kind {
+        runmat_cad::drawing::ViewKind::Detail { from, .. } => {
+            hlr.get(from.as_str()).and_then(|p| p.get("cut"))
+        }
+        _ => None,
+    };
+    let cut = entry.get("cut").or(parent).and_then(|cut| {
+        let along = usize::from(cut["vertical"] != true);
+        Some(cut["at"].as_f64()? * cut["toward"][along].as_f64()?)
+    });
+    let nothing = BTreeMap::new();
+    let moved = view
+        .exploded
+        .as_ref()
+        .and_then(|state| models.exploded.get(view.model.file.as_str())?.get(state))
+        .unwrap_or(&nothing);
+    let excluded: Vec<String> = view.exclude.iter().map(|x| x.to_string()).collect();
+    let pose = crate::hlr::shown::Pose {
+        moved,
+        excluded: &excluded,
+    };
+    serde_json::to_value(crate::hlr::shown::shown(display, &axes, cut, on, &pose))
+        .unwrap_or(Value::Null)
 }
 
 /// An assembly display without the occurrences at these paths or under them; `None` when the

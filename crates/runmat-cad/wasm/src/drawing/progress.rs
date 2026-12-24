@@ -159,6 +159,25 @@ pub fn view_key(model: &str, views: &Value, name: &str, sheet_scale: f64) -> Str
     )
 }
 
+/// The components the balloons on view `name` name, by occurrence path, each once, in order.
+pub fn balloon_components(document: &DrawingDocument, name: &str) -> Vec<String> {
+    let named: BTreeSet<String> = document
+        .annotations
+        .iter()
+        .filter(|a| a.view == name)
+        .filter_map(|a| match &a.kind {
+            AnnotationKind::Balloon { occurrence, .. } => Some(occurrence.to_string()),
+            _ => None,
+        })
+        .collect();
+    named.into_iter().collect()
+}
+
+/// The key of where the view under `view` ([`view_key`]) shows `components`.
+pub fn balloon_key(view: &str, components: &[String]) -> String {
+    format!("{view}\0balloons\0{}", components.join("\0"))
+}
+
 /// Part `path` regenerated in `configuration`, from the parts kept for the stages when its text
 /// is unchanged. A part that read a dynamic value isn't kept.
 pub fn regenerated_part(

@@ -277,7 +277,8 @@ Check drawing (`drawing.check`, on the Drawing tab) compiles the drawing, lays o
 | Reference | An annotation whose model references no longer resolve, such as a dimension to a face the part lost, and the drawing's own reference errors (an error). |
 | Model | A view whose model file is missing, doesn't compile or builds no solid, so the sheet draws no model lines for it and the view is out of date with its model (an error). |
 | Title block | An empty title-block field, such as a material the part doesn't set, and a title block without a title or an identification number (ISO 7200). |
-| Overlap | Views or tables that overlap each other, annotation texts drawn over each other, and what the layout reports: a view or table with no room, views closer than the standard gap, a projected view out of line with its parent. |
+| Overlap | Views or tables that overlap each other, annotation texts drawn over each other, and what the layout reports: a view or table with no room, views closer than the standard gap, a projected view out of line with its parent, a balloon whose part other parts hide in its view. |
+| Border | A view, table, note or callout that reaches past the drawing's border, with how far it reaches and at which side. An exploded view is often larger than the assembled one. |
 | Scale | A sheet or view scale outside the preferred scales (ISO 5455: 1, 2 and 5 times a power of ten; inch ASME sheets also allow 1:4, 1:8 and 1:16, and feet-and-inches sheets the architectural scales 1:12 to 1:384), a projected view at a different scale from its parent, and a detail view no larger than its parent. |
 
 Errors list first, then warnings, then notes. A note is something the layout settled itself, such as a view it moved clear of the notes.

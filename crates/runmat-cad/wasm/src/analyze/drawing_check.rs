@@ -9,6 +9,7 @@
 //! | Model | a view whose model file is missing, doesn't compile or builds no solid, so the sheet draws no model lines for it | |
 //! | Title block | an empty title-block field, and a block without a title or an identification number | ISO 7200 identification fields |
 //! | Overlap | views that overlap, a table over a view, annotation texts drawn over each other or over a view's lines, and what the layout reports (no room, crowded, not aligned) | ISO 128-1 legibility; ISO 129-1 values not crossed |
+//! | Border | a view, table or annotation that reaches past the drawing's border | ISO 5457: the frame limits the drawing space |
 //! | Scale | a sheet or view scale outside the preferred scales, a projected view at another scale than its parent, a detail view that doesn't enlarge | ISO 5455 (ASME Y14.1 inch scales on inch ASME sheets), ISO 5456-2 |
 
 use super::{Analysis, Row};
@@ -357,7 +358,11 @@ fn layout_findings(
         let code = f["code"].as_str().unwrap_or("");
         let settled = matches!(code, "view_moved" | "note_moved" | "duplicate_dimension");
         out.push(Finding {
-            rule: "Overlap",
+            rule: if code == "off_sheet" {
+                "Border"
+            } else {
+                "Overlap"
+            },
             item: item_of(document, f["item"].as_str().unwrap_or(""), sheet),
             message: f["message"].as_str().unwrap_or("").to_owned(),
             severity: if settled { "info" } else { "warning" },

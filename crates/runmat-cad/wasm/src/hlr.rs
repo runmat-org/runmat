@@ -905,6 +905,7 @@ use merge::{merge_overlaps, push};
 
 pub mod exact;
 mod loops;
+pub mod shown;
 pub mod thin;
 
 #[cfg(test)]

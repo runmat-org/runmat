@@ -20,6 +20,7 @@
 //!    width or the room they have, and move off anything they would overprint ([`notes`]).
 //! 8. **Grids** last: each grid line runs to its bubble with a gap at every text it crosses
 //!    ([`plan_marks`]).
+//! 9. **Border**: a finding for each item that reaches past the drawing's border ([`bounds`]).
 //!
 //! Line weights, text heights, arrowheads and dimension offsets come from the sheet's drafting
 //! standard (`styles`, [`runmat_cad::drawing::standard`]). The layout is deterministic: the
@@ -28,6 +29,7 @@
 mod border;
 mod angular;
 mod basic;
+mod bounds;
 mod callouts;
 mod dims;
 mod lining;
@@ -233,6 +235,7 @@ pub fn sheet_layout(data: &Value, displays: &Map<String, Value>, name: &str) -> 
     callouts::draw(&mut ctx, &planned);
     basic::draw(&mut ctx);
     plan_marks::draw_grids(&mut ctx, &planned);
+    bounds::check(&mut ctx);
     for p in &mut ctx.out.primitives {
         if p.width.is_none() {
             p.width = ctx.std.width(p.style);

@@ -63,6 +63,10 @@ pub fn reserve_manual(ctx: &mut Ctx<'_>) {
                 let [w, h] = frame_size(&ctx.std, &cells);
                 BoxR::new(at[0], at[1], at[0] + w, at[1] + h)
             }
+            Some("balloon") => {
+                let r = ctx.std.balloon_radius();
+                BoxR::around(at, 2.0 * r, 2.0 * r)
+            }
             _ => continue,
         };
         ctx.occ.add(b, &id, Class::Text);
@@ -370,26 +374,38 @@ pub fn draw(ctx: &mut Ctx<'_>, views: &[ViewPlan]) {
                     .unwrap_or("?")
                     .to_owned();
                 let r = st.balloon_radius();
-                // The leader ends a little inside the part, on the side nearest the view's edge.
-                let g = v.geom_box();
-                let inset = |s: f64| (s * 0.25).clamp(0.0, 3.0);
-                let c = part.center();
-                let mut sides = [
-                    (part.x0 - g.x0, [part.x0 + inset(part.w()), c[1]]),
-                    (g.x1 - part.x1, [part.x1 - inset(part.w()), c[1]]),
-                    (part.y0 - g.y0, [c[0], part.y0 + inset(part.h())]),
-                    (g.y1 - part.y1, [c[0], part.y1 - inset(part.h())]),
-                ];
-                sides.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let on = sides[0].1;
+                let component = occurrence_path(&kind["occurrence"]).unwrap_or_default();
+                let shown = shown_tip(v, &component, &part);
+                if shown.is_some_and(|(_, hidden)| hidden) {
+                    ctx.finding(
+                        "balloon_part_hidden",
+                        &aid,
+                        format!(
+                            "Balloon {aid} points at `{component}`, which other parts hide in the {}; put the balloon on a view that shows it",
+                            v.title().to_lowercase()
+                        ),
+                    );
+                }
+                let on = shown.map_or_else(|| part.center(), |(on, _)| on);
                 let label = |e: Xy, right: bool| {
                     BoxR::around([e[0] + if right { r } else { -r }, e[1]], 2.0 * r, 2.0 * r)
                 };
                 let tip = |_e: Xy| on;
-                let Some(spot) = solve(ctx, v, &id, on, &label, &tip) else {
+                // A balloon placed by hand stays with its circle's centre there.
+                let spot = match manual {
+                    Some(at) => Some(Spot {
+                        elbow: at,
+                        right: true,
+                        label: BoxR::around(at, 2.0 * r, 2.0 * r),
+                    }),
+                    None => solve(ctx, v, &id, on, &label, &tip),
+                };
+                let Some(spot) = spot else {
                     continue;
                 };
-                let prims = st.balloon(&id, on, spot.label.center(), &number);
+                let center = spot.label.center();
+                ctx.out.placed.insert(id.clone(), center);
+                let prims = st.balloon(&id, on, center, &number);
                 register(ctx, &id, &prims, spot.label);
                 ctx.push(prims);
             }
@@ -786,22 +802,65 @@ fn hole_radius_at(v: &ViewPlan, p: Xy) -> f64 {
     best
 }
 
+/// An annotation's occurrence as a display path (`arm/hinge`), written as steps or as text.
+fn occurrence_path(occurrence: &Value) -> Option<String> {
+    match occurrence {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(steps) => Some(
+            steps
+                .iter()
+                .map(|s| {
+                    s["name"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| s.as_str().unwrap_or("").to_owned())
+                })
+                .collect::<Vec<_>>()
+                .join("/"),
+        ),
+        _ => None,
+    }
+}
+
+/// Where a balloon's leader ends on `component` in view `v`, and whether the view hides it. The
+/// end lies well inside the area that shows, so its dot is on the part and not on its outline,
+/// and on the side nearest the view's edge, so the leader crosses little of the model. `part` is
+/// the component's box. `None` when the view's lines don't say where it shows.
+fn shown_tip(v: &ViewPlan, component: &str, part: &BoxR) -> Option<(Xy, bool)> {
+    /// The room (sheet mm) that sets the leader's dot clear of the outline.
+    const ROOM: f64 = 3.0;
+    let seen = &v.seam["balloons"][component];
+    let detail = xy(&v.seam["detail"]["center"]).zip(v.seam["detail"]["radius"].as_f64());
+    let points: Vec<(Xy, f64)> = seen["points"]
+        .as_array()?
+        .iter()
+        .map(floats)
+        .filter(|p| p.len() == 3)
+        // A detail draws only what its circle holds.
+        .filter(|p| detail.is_none_or(|(c, r)| super::marks::len(c, [p[0], p[1]]) < r))
+        .map(|p| (v.to_sheet([p[0], p[1]]), p[2] * v.scale))
+        .collect();
+    let deepest = points.iter().map(|p| p.1).fold(0.0, f64::max);
+    let room = ROOM.min(0.7 * deepest);
+    let (g, middle) = (v.geom_box(), part.center());
+    let cost = |p: Xy| {
+        let edge = (p[0] - g.x0)
+            .min(g.x1 - p[0])
+            .min(p[1] - g.y0)
+            .min(g.y1 - p[1]);
+        edge + 0.1 * super::marks::len(p, middle)
+    };
+    let tip = points
+        .iter()
+        .filter(|p| p.1 >= room)
+        .map(|p| p.0)
+        .min_by(|a, b| cost(*a).total_cmp(&cost(*b)))?;
+    Some((tip, seen["hidden"] == true))
+}
+
 /// The box an assembly occurrence covers in a view (sheet mm), from its prototype's bounds.
 fn occurrence_box(ctx: &Ctx<'_>, v: &ViewPlan, occurrence: &Value) -> Option<BoxR> {
-    let path = match occurrence {
-        Value::String(s) => s.clone(),
-        Value::Array(steps) => steps
-            .iter()
-            .map(|s| {
-                s["name"]
-                    .as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| s.as_str().unwrap_or("").to_owned())
-            })
-            .collect::<Vec<_>>()
-            .join("/"),
-        _ => return None,
-    };
+    let path = occurrence_path(occurrence)?;
     let file = ctx.doc()["views"]
         .as_array()?
         .iter()
