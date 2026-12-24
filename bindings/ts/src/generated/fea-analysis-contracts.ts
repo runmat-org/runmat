@@ -325,6 +325,7 @@ export interface FeaRunDatasetPayload {
   availableOutputSummary?: string;
   run: unknown;
   resultSummary: unknown;
+  impactHistories?: unknown[];
   fieldBindings: FeaFieldBinding[];
   fieldPaging: FeaRunDatasetFieldPagingPolicy;
   diagnostics: unknown[];

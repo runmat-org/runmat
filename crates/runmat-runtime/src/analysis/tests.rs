@@ -70,6 +70,7 @@ use super::*;
 
 mod admission_roots;
 mod admission_validation;
+mod impact_histories;
 mod nonlinear_physical;
 mod persisted_record_shape;
 mod render_topology_presence;

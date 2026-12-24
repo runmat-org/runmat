@@ -133,6 +133,7 @@ pub(super) fn results_op(
             buckling_results: None,
             thermal_results: None,
             transient_results: None,
+            impact_histories: None,
             nonlinear_results: None,
             structural_frequency_results: None,
             acoustic_frequency_results: Some(result.as_ref().clone()),

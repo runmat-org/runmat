@@ -990,6 +990,9 @@ pub struct AnalysisRunDatasetPayload {
     pub available_output_summary: Option<String>,
     pub run: JsonValue,
     pub result_summary: JsonValue,
+    /// `impact_histories` of each step that has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact_histories: Option<Vec<JsonValue>>,
     pub field_bindings: Vec<AnalysisFieldBinding>,
     pub field_paging: AnalysisRunDatasetFieldPagingPolicy,
     pub diagnostics: Vec<JsonValue>,
@@ -1437,6 +1440,9 @@ pub struct AnalysisResultsData {
     #[serde(default)]
     pub thermal_results: Option<ThermalResultsData>,
     pub transient_results: Option<TransientResultsData>,
+    /// Curves of an impact, for a metadata read; a full read holds them in `transient_results`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact_histories: Option<runmat_analysis_fea::pipeline::impact::ImpactHistories>,
     pub nonlinear_results: Option<NonlinearResultsData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structural_frequency_results: Option<StructuralFrequencyResultsData>,

@@ -1039,6 +1039,9 @@ fn analysis_results_op_with_field_inventory(
         modal_results,
         buckling_results,
         thermal_results,
+        impact_histories: (!query.include_field_values)
+            .then(|| run_result.transient_results.as_ref()?.impact.clone())
+            .flatten(),
         transient_results,
         nonlinear_results,
         structural_frequency_results: None,
