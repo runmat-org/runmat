@@ -89,7 +89,7 @@ pub async fn confusionchart_builtin(
 
 #[path = "heatmap/confusion.rs"]
 mod confusion;
-pub(crate) use confusion::{normalization_name, normalize_counts};
+pub(crate) use confusion::{normalization_name, normalize_counts, summary_name};
 
 async fn render_chart(
     parsed: ParsedHeatmap,
@@ -111,13 +111,19 @@ async fn render_chart(
     )
     .map_err(map_heatmap_invalid)?;
 
-    let (rows, cols) = surface_matrix_dimensions(&color_data);
+    let view = confusion
+        .as_ref()
+        .filter(|data| data.row_summary != "off" || data.column_summary != "off")
+        .map(|data| data.chart_view(&color_data, &x_labels))
+        .transpose()?;
+    let displayed = view.as_ref().map_or(&color_data, |v| &v.cells);
+    let (rows, cols) = surface_matrix_dimensions(displayed);
     let integer_color_data = color_data.integer_storage().is_some();
     let public_color_limit_value = integer_public_color_limit_value(&color_data);
     let public_color_limits = integer_public_color_limits(&color_data);
     // MATLAB draws the first row of a heatmap at the top; the y axis runs upward, so the
     // rows are drawn in reverse order (and their labels with them).
-    let render_data = flip_rows(&normalize_integer_color_data(&color_data));
+    let render_data = flip_rows(&normalize_integer_color_data(displayed));
     let x_axis = AxisSource::Host(default_axis(cols));
     let y_axis = AxisSource::Host(default_axis(rows));
     let color_limits = if integer_color_data {
@@ -148,7 +154,8 @@ async fn render_chart(
         .with_colormap(ColorMap::Parula)
         .with_shading(ShadingMode::None)
         .with_cell_labels(
-            heatmap_cell_labels(&color_data)
+            view.as_ref()
+                .map_or_else(|| heatmap_cell_labels(&color_data), |v| v.labels.clone())
                 .into_iter()
                 .map(|mut column| {
                     column.reverse();
@@ -163,8 +170,9 @@ async fn render_chart(
     let mut surface = Some(surface);
     let plot_index_out = Rc::new(RefCell::new(None));
     let plot_index_slot = Rc::clone(&plot_index_out);
-    let render_x_labels = x_labels.clone();
-    let render_y_labels: Vec<String> = y_labels.iter().rev().cloned().collect();
+    let (render_x_labels, mut render_y_labels) =
+        view.map_or_else(|| (x_labels.clone(), y_labels.clone()), |v| (v.x, v.y));
+    render_y_labels.reverse();
     let figure_handle = target
         .as_ref()
         .map(|t| t.coordinates().0)
@@ -886,6 +894,24 @@ mod tests {
             surface.z_data.as_deref().unwrap(),
             &[vec![0., 0.5], vec![0.25, 0.25]]
         );
+        let summary = |name: &'static str, mode: &'static str| {
+            set_builtin(vec![Value::Num(id), Value::from(name), Value::from(mode)])
+        };
+        summary("RowSummary", "row-normalized").unwrap();
+        summary("ColumnSummary", "absolute").unwrap();
+        assert!(summary("RowSummary", "column-normalized").is_err());
+        assert_eq!(read(), before);
+        let figure = clone_figure(current_figure_handle()).unwrap();
+        let PlotElement::Surface(surface) = figure.plots().next().unwrap() else {
+            panic!("expected matrix")
+        };
+        let labels = surface.cell_labels.as_ref().unwrap();
+        assert_eq!(labels[2], ["", "", "100.0%", "66.7%"]);
+        assert_eq!(labels[3], ["", "", "0.0%", "33.3%"]);
+        assert_eq!(&labels[1][..2], ["1", "1"]);
+        summary("RowSummary", "off").unwrap();
+        summary("ColumnSummary", "off").unwrap();
+        assert_eq!(read(), before);
         let (parent, receiver) = crate::builtins::plotting::state::new_figure_identity();
         let object = crate::builtins::plotting::state::retain_figure_object(
             receiver.unwrap(),

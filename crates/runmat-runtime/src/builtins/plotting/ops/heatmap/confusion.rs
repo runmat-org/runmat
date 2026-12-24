@@ -49,6 +49,90 @@ pub(crate) fn normalize_counts(counts: &Tensor, mode: &str) -> BuiltinResult<Ten
     Tensor::new(cells, vec![n, n]).map_err(invalid)
 }
 
+pub(crate) fn summary_name(value: &Value, row: bool) -> BuiltinResult<&'static str> {
+    match text(value)?.to_ascii_lowercase().as_str() {
+        "off" => Ok("off"),
+        "absolute" => Ok("absolute"),
+        "total-normalized" => Ok("total-normalized"),
+        "row-normalized" if row => Ok("row-normalized"),
+        "column-normalized" if !row => Ok("column-normalized"),
+        _ => Err(invalid("invalid normalization for this summary axis")),
+    }
+}
+
+/// Render summaries outside the matrix so ClassLabels and NormalizedValues
+/// continue to describe only the original categories.
+pub(crate) struct ChartView {
+    pub cells: Tensor,
+    pub labels: Vec<Vec<String>>,
+    pub x: Vec<String>,
+    pub y: Vec<String>,
+}
+
+impl ConfusionData {
+    pub(crate) fn chart_view(
+        &self,
+        matrix: &Tensor,
+        classes: &[String],
+    ) -> BuiltinResult<ChartView> {
+        let n = self.counts.rows();
+        let ticks = |mode| {
+            let mut names = classes.to_vec();
+            if mode != "off" {
+                names.extend(["Correct".to_owned(), "Incorrect".to_owned()]);
+            }
+            names
+        };
+        let x = ticks(self.row_summary);
+        let y = ticks(self.column_summary);
+        let rows = y.len();
+        let mut cells = vec![f64::NAN; rows * x.len()];
+        let mut labels = vec![vec![String::new(); rows]; x.len()];
+        let values = matrix.materialize_f64();
+        let counts = self.counts.materialize_f64();
+        let total = counts.iter().sum::<f64>();
+        for (col, column) in super::heatmap_cell_labels(matrix).into_iter().enumerate() {
+            cells[col * rows..col * rows + n].copy_from_slice(&values[col * n..col * n + n]);
+            labels[col][..n].clone_from_slice(&column);
+        }
+        for (row, mode) in [(true, self.row_summary), (false, self.column_summary)] {
+            if mode == "off" {
+                continue;
+            }
+            for i in 0..n {
+                let correct = counts[i * n + i];
+                let wrong = (0..n)
+                    .filter(|&j| j != i)
+                    .map(|j| counts[if row { j * n + i } else { i * n + j }])
+                    .sum::<f64>();
+                let divisor = match mode {
+                    "absolute" => 1.,
+                    "total-normalized" => total,
+                    _ => correct + wrong,
+                };
+                for (side, count) in [correct, wrong].into_iter().enumerate() {
+                    let (r, c) = if row { (i, n + side) } else { (n + side, i) };
+                    if divisor > 0. {
+                        let value = count / divisor;
+                        cells[c * rows + r] = value;
+                        labels[c][r] = if mode == "absolute" {
+                            count.to_string()
+                        } else {
+                            format!("{:.1}%", 100. * value)
+                        };
+                    }
+                }
+            }
+        }
+        Ok(ChartView {
+            cells: Tensor::new(cells, vec![rows, x.len()]).map_err(invalid)?,
+            labels,
+            x,
+            y,
+        })
+    }
+}
+
 pub(super) async fn chart(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
@@ -88,6 +172,8 @@ pub(super) async fn chart(
     let first = args.next().expect("checked prefix");
     let second = if prefix == 2 { args.next() } else { None };
     let mut mode = "absolute";
+    let mut row_summary = "off";
+    let mut column_summary = "off";
     let mut rest = Vec::new();
     while let Some(name) = args.next() {
         let value = args.next().expect("checked pair");
@@ -102,6 +188,8 @@ pub(super) async fn chart(
                 );
             }
             "normalization" => mode = normalization_name(&value)?,
+            "rowsummary" => row_summary = summary_name(&value, true)?,
+            "columnsummary" => column_summary = summary_name(&value, false)?,
             "title" | "xlabel" | "ylabel" | "fontsize" => rest.extend([name, value]),
             _ => return Err(invalid("unsupported confusion chart property")),
         }
@@ -171,6 +259,8 @@ pub(super) async fn chart(
         Some(ConfusionData {
             counts,
             normalization: mode,
+            row_summary,
+            column_summary,
         }),
         target,
         runtime,

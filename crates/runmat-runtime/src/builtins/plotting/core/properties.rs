@@ -5024,6 +5024,8 @@ fn get_heatmap_property(
             st.insert("Type", Value::String(chart_type.into()));
             if let Some(data) = &heatmap_handle.confusion {
                 st.insert("Normalization", Value::from(data.normalization));
+                st.insert("RowSummary", Value::from(data.row_summary));
+                st.insert("ColumnSummary", Value::from(data.column_summary));
                 st.insert(
                     "NormalizedValues",
                     Value::Tensor(heatmap_handle.color_data.clone()),
@@ -5082,6 +5084,12 @@ fn get_heatmap_property(
             Ok(Value::Struct(st.finish()))
         }
         Some("type") => Ok(Value::String(chart_type.into())),
+        Some("rowsummary") if heatmap_handle.confusion.is_some() => Ok(Value::from(
+            heatmap_handle.confusion.as_ref().unwrap().row_summary,
+        )),
+        Some("columnsummary") if heatmap_handle.confusion.is_some() => Ok(Value::from(
+            heatmap_handle.confusion.as_ref().unwrap().column_summary,
+        )),
         Some("normalizedvalues") if heatmap_handle.confusion.is_some() => {
             Ok(Value::Tensor(heatmap_handle.color_data.clone()))
         }
@@ -5902,15 +5910,15 @@ fn apply_heatmap_property(
     value: &Value,
     builtin: &'static str,
 ) -> BuiltinResult<()> {
-    if let Some(data) = &heatmap_handle.confusion {
+    if heatmap_handle.confusion.is_some() {
         match key {
-            "normalization" => {
-                let mode = super::heatmap::normalization_name(value)?;
-                let normalized = super::heatmap::normalize_counts(&data.counts, mode)?;
-                return super::state::set_confusion_normalization(
-                    authority, handle, mode, normalized,
-                )
-                .map_err(|err| map_figure_error(builtin, err));
+            "normalization" | "rowsummary" | "columnsummary" => {
+                let mode = match key {
+                    "normalization" => super::heatmap::normalization_name(value)?,
+                    _ => super::heatmap::summary_name(value, key == "rowsummary")?,
+                };
+                return super::state::set_confusion_normalization(authority, handle, key, mode)
+                    .map_err(|err| map_figure_error(builtin, err));
             }
             "title" | "xlabel" | "ylabel" | "fontsize" => {}
             _ => {

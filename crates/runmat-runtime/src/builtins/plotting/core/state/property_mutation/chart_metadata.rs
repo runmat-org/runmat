@@ -279,26 +279,42 @@ pub(crate) fn set_animated_line_maximum_num_points_for_property(
 pub(crate) fn set_confusion_normalization(
     property: &PropertyMutationTarget,
     handle: f64,
+    name: &str,
     mode: &'static str,
-    normalized: Tensor,
 ) -> Result<(), FigureError> {
     let key = property.child_key(handle)?;
     let mut reg = property.registry(PropertyLocation::Child(key))?;
     let Some(PlotChildHandleState::Heatmap(chart)) = reg.plot_children.get(&key) else {
         return Err(FigureError::InvalidPlotObjectHandle);
     };
-    if chart.confusion.is_none() {
-        return Err(FigureError::InvalidPlotObjectHandle);
+    let mut data = chart
+        .confusion
+        .clone()
+        .ok_or(FigureError::InvalidPlotObjectHandle)?;
+    match name {
+        "normalization" => data.normalization = mode,
+        "rowsummary" => data.row_summary = mode,
+        "columnsummary" => data.column_summary = mode,
+        _ => return Err(FigureError::InvalidPlotObjectHandle),
     }
-    let (figure, index) = (chart.figure, chart.plot_index);
-    let n = normalized.rows();
-    let grid = normalized
+    let normalized =
+        crate::builtins::plotting::heatmap::normalize_counts(&data.counts, data.normalization)
+            .map_err(|_| FigureError::InvalidPlotObjectHandle)?;
+    let mut view = data
+        .chart_view(&normalized, &chart.x_labels)
+        .map_err(|_| FigureError::InvalidPlotObjectHandle)?;
+    let (figure, index, axes) = (chart.figure, chart.plot_index, chart.axes_index);
+    let n = view.cells.rows();
+    let grid = view
+        .cells
         .as_f64_slice()
         .ok_or(FigureError::InvalidPlotObjectHandle)?
         .chunks_exact(n)
         .map(|column| column.iter().rev().copied().collect::<Vec<_>>())
         .collect::<Vec<_>>();
-    let mut labels = crate::builtins::plotting::heatmap::heatmap_cell_labels(&normalized);
+    let mut labels = view.labels;
+    view.y.reverse();
+    let axis = |len: usize| (1..=len).map(|i| i as f64).collect::<Vec<_>>();
     for col in &mut labels {
         col.reverse();
     }
@@ -310,7 +326,7 @@ pub(crate) fn set_confusion_normalization(
                 return Err(FigureError::InvalidPlotObjectHandle);
             };
             let mut next = surface.clone();
-            next.update_axis_data(surface.x_data.clone(), surface.y_data.clone(), grid)
+            next.update_axis_data(axis(view.x.len()), axis(view.y.len()), grid)
                 .map_err(|_| FigureError::InvalidPlotObjectHandle)?;
             if surface.color_source().is_some() {
                 let source = next
@@ -326,16 +342,15 @@ pub(crate) fn set_confusion_normalization(
             Ok(())
         })
         .ok_or(FigureError::InvalidPlotObjectHandle)??;
+    state
+        .figure
+        .set_axes_tick_labels(axes, Some(view.x), Some(view.y));
     state.revision = state.revision.wrapping_add(1);
     let Some(PlotChildHandleState::Heatmap(chart)) = reg.plot_children.get_mut(&key) else {
         return Err(FigureError::InvalidPlotObjectHandle);
     };
     chart.color_data = normalized;
-    chart
-        .confusion
-        .as_mut()
-        .expect("validated under the same registry guard")
-        .normalization = mode;
+    chart.confusion = Some(data);
     Ok(())
 }
 

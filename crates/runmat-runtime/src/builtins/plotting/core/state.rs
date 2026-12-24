@@ -1073,6 +1073,8 @@ pub struct ImageHandleState {
 #[derive(Clone, Debug)]
 pub struct ConfusionData {
     pub counts: Tensor,
+    pub row_summary: &'static str,
+    pub column_summary: &'static str,
     pub normalization: &'static str,
 }
 
