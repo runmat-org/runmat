@@ -12,7 +12,7 @@ use crate::board_rules::BItem;
 use crate::geom::shape::{Core, Prim};
 use crate::geom::{Point, Rect};
 use crate::layer_set::{CopperIndex, LayerSet};
-use crate::layout::{Board, NetId};
+use crate::layout::{Board, Footprint, NetId};
 use crate::spatial::{EdgeIndex, Grid};
 use std::collections::BTreeMap;
 
@@ -43,9 +43,18 @@ pub fn layer_mask(layers: impl IntoIterator<Item = CopperIndex>) -> LayerSet {
 
 /// Copper nodes of every net, keyed by net.
 pub fn net_nodes(board: &Board) -> BTreeMap<NetId, Vec<Node>> {
+    nodes_of(board, |_| true)
+}
+
+/// Copper nodes of the nets `wanted` takes.
+pub fn nodes_of(board: &Board, wanted: impl Fn(NetId) -> bool) -> BTreeMap<NetId, Vec<Node>> {
     let mut out: BTreeMap<NetId, Vec<Node>> = BTreeMap::new();
-    for p in board.all_pads() {
-        let Some(n) = p.net else { continue };
+    let on = |net: Option<NetId>| net.filter(|n| wanted(*n));
+    let copper = board.copper_count();
+    let touches = |f: &&Footprint| f.pad_nets.values().any(|n| wanted(*n));
+    let footprints = board.footprints.values().filter(touches);
+    for p in footprints.flat_map(|f| f.pads(copper)) {
+        let Some(n) = on(p.net) else { continue };
         if p.layers.is_empty() {
             continue;
         }
@@ -58,7 +67,7 @@ pub fn net_nodes(board: &Board) -> BTreeMap<NetId, Vec<Node>> {
         });
     }
     for t in board.tracks.values() {
-        let Some(n) = t.net else { continue };
+        let Some(n) = on(t.net) else { continue };
         let (a, b) = t.endpoints();
         out.entry(n).or_default().push(Node {
             item: BItem::Track(t.id),
@@ -69,7 +78,7 @@ pub fn net_nodes(board: &Board) -> BTreeMap<NetId, Vec<Node>> {
         });
     }
     for v in board.vias.values() {
-        let Some(n) = v.net else { continue };
+        let Some(n) = on(v.net) else { continue };
         out.entry(n).or_default().push(Node {
             item: BItem::Via(v.id),
             fill: None,
@@ -79,7 +88,7 @@ pub fn net_nodes(board: &Board) -> BTreeMap<NetId, Vec<Node>> {
         });
     }
     for z in board.zones.values() {
-        let Some(n) = z.net else { continue };
+        let Some(n) = on(z.net) else { continue };
         for (layer, set) in &z.fill {
             for (k, poly) in set.polys.iter().enumerate() {
                 let anchor = poly.outer[0];
