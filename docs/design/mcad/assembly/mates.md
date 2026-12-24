@@ -64,7 +64,7 @@ assembly hinge {
 |---|---|
 | `placement` | Where it goes: `offset(translation = [x, y, z], rotation = …)`, or `attach(own = …, to = …, offset = …, flip = true)` to put one of its frames on a frame of the assembly or of an interface part. With no placement it sits at the assembly origin. |
 | `fixed` | `true` (the default): the placement is final. `false`: the placement is a starting pose and mates move it. |
-| `configuration` | A named configuration: `named(name = long)`. |
+| `configuration` | A named configuration: `{ select = named, name = long }`. |
 | `inputs` | Input values: `inputs = { length = input.length }`. Values may read the assembly's own inputs and lets. An instance writes `inputs` or `configuration`, not both; values on top of a named configuration go in `configuration = inputs(values = { … }, base = long)`. |
 | `flexible` | A sub-assembly whose own occurrences join this assembly's mate solve, so a linkage inside it can move. |
 | `when` | A condition on the assembly's options; alternatives of one occurrence share a name. |

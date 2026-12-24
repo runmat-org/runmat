@@ -7,12 +7,12 @@
 //!
 //! assembly a {
 //!     instance left : bracket = {
-//!         configuration = named(name = light)
+//!         configuration = { select = named, name = light }
 //!         fixed = false
 //!     }
 //!     instance port : wing = {
 //!         overrides = {
-//!             "rib@ribs[3]/clip" = { configuration = named(name = heavy), inputs = { thickness = 2 mm } }
+//!             "rib@ribs[3]/clip" = { configuration = { select = named, name = heavy }, inputs = { thickness = 2 mm } }
 //!             spar = { replace = spar_b }
 //!             "rib@ribs[7]" = { suppressed = true }
 //!         }
