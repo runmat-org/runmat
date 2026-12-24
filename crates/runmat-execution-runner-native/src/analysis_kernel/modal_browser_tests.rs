@@ -653,8 +653,7 @@ mod owned_worker_grant {
         let error = run
             .result
             .as_ref()
-            .err()
-            .expect("the finite budget must stop the solve");
+            .expect_err("the finite budget must stop the solve");
         assert!(
             matches!(
                 usage_cause(error),
