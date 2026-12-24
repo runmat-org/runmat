@@ -77,6 +77,52 @@ fn a_short_stub_on_a_poured_net_is_a_plane_connection() {
     assert_eq!(style(3.0), "track");
 }
 
+/// A part on the bottom hands its turn and its mirrored letters on to the drawing.
+#[test]
+fn a_bottom_parts_text_is_turned_and_mirrored() {
+    let mut board = large_board();
+    let mark = TextGeometry {
+        layer: "B.SilkS".into(),
+        text: "MARK".into(),
+        ..line(1.0, 270.0, true)
+    };
+    board.footprints[0].side = "bottom".into();
+    board.footprints[0].texts = vec![mark];
+    let scene = board_scene(&board);
+    let drawn = scene.items.iter().find_map(|i| match &i.shape {
+        Shape::Text(t) if t.text == "MARK" => Some(t),
+        _ => None,
+    });
+    let text = drawn.expect("the text is drawn");
+    assert!(text.mirrored);
+    assert_eq!((text.x, text.y, text.rotation), (10.33, 20.0, 90.0));
+}
+
+/// Every copper layer of a deep stack has its place in the draw order, the top one last.
+#[test]
+fn a_deep_stack_draws_every_copper_layer_in_order() {
+    let mut board = large_board();
+    let copper = |l: &&crate::index::LayerRow| l.kind == "copper";
+    let row = board.layers.iter().find(copper).expect("copper").clone();
+    let inner = (1..39).map(|i| format!("In{i}.Cu"));
+    let names: Vec<String> = std::iter::once("F.Cu".to_owned())
+        .chain(inner)
+        .chain(std::iter::once("B.Cu".to_owned()))
+        .collect();
+    let named = |name: &String| crate::index::LayerRow {
+        name: name.clone(),
+        ..row.clone()
+    };
+    board.layers = names.iter().map(named).collect();
+    board.tracks[0].layer = "In38.Cu".into();
+    let id = format!("track:{}", board.tracks[0].id);
+    let scene = board_scene(&board);
+    let drawn: Vec<&String> = scene.layers.iter().filter(|l| l.ends_with(".Cu")).collect();
+    assert_eq!(drawn, names.iter().rev().collect::<Vec<_>>());
+    let track = scene.items.iter().find(|i| i.id == id).expect("drawn");
+    assert_eq!(track.layer, "In38.Cu");
+}
+
 /// Every item of the large fixture picks as a row of the board, and is on a layer with a place
 /// in the draw order.
 #[test]
@@ -143,6 +189,8 @@ fn a_clearance_finding_shows_its_gap() {
     let figures =
         |i: &&&Item| matches!(&i.shape, Shape::Text(t) if t.text == "0.104 mm, min 0.150 mm");
     assert_eq!(of("drc:0").iter().filter(figures).count(), 1);
+    let marks = |id| of(id).iter().filter(|i| i.kind == "drc").count();
+    assert_eq!((marks("drc:0"), marks("drc:1")), (1, 1), "each is marked");
     let gaps = |id| of(id).iter().filter(|i| i.kind == "drc-gap").count();
     assert_eq!((gaps("drc:0"), gaps("drc:1")), (5, 0));
 }
@@ -154,7 +202,8 @@ fn flex_items_pick_by_name() {
     let mut board = large_board();
     let square = [[4.0, 0.0], [6.0, 0.0], [6.0, 5.0], [4.0, 5.0]];
     let flex = serde_json::json!({
-        "stackups": [], "coverlays": [], "states": [],
+        "stackups": [], "states": [],
+        "coverlays": [{ "name": "film", "side": "top", "written": [], "film": [square], "windows": [square], "overlap_mm": 0.5 }],
         "regions": [{ "name": "link", "stackup": "thin", "flexible": true, "thickness_mm": 0.1, "rings": [square] }],
         "stiffeners": [{ "name": "plate", "tape": false, "side": "bottom", "rings": [square], "thickness_mm": 0.2,
             "adhesive_mm": 0.05, "pressure_sensitive": false }],
@@ -168,7 +217,13 @@ fn flex_items_pick_by_name() {
     let ids: HashSet<&str> = flex.iter().map(|i| i.id.as_str()).collect();
     assert_eq!(
         ids,
-        HashSet::from(["", "region:link", "stiffener:plate", "bend:lift"])
+        HashSet::from([
+            "",
+            "region:link",
+            "coverlay:film",
+            "stiffener:plate",
+            "bend:lift"
+        ])
     );
     let styled = |style: &str| flex.iter().find(|i| i.style == style).expect("drawn");
     assert_eq!(styled("bendclear").id, "");
