@@ -21,6 +21,7 @@ pub(crate) mod init;
 pub(crate) mod observability;
 #[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod package;
+pub mod plane;
 pub(crate) mod plot;
 pub(crate) mod plot_replay;
 #[cfg(not(feature = "graphics-replay"))]

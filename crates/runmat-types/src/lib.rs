@@ -14,6 +14,7 @@ pub mod identity;
 pub mod integer_literal;
 pub mod operation;
 pub mod physical;
+pub mod plane;
 mod matrix_work;
 pub use matrix_work::MatrixWorkGeometry;
 pub mod rules;

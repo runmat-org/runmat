@@ -26,6 +26,7 @@ pub mod gpu;
 pub(crate) mod wgpu_compat;
 
 // High-level plot types and figures
+pub mod plane_scene;
 pub mod plots;
 pub mod presentation;
 pub mod scalar_legend;

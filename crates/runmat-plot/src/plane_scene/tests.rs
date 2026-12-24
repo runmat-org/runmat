@@ -1,0 +1,245 @@
+use super::cpu::CpuPainter;
+use super::frame::{Plane, State, View};
+use super::text::font::PlaneFont;
+use runmat_types::plane::SceneEdit;
+
+const SIZE: [u32; 2] = [200, 160];
+
+fn plane(items: &str) -> Plane {
+    let font = PlaneFont::parse(crate::ui_font_data::INTER_REGULAR).expect("font");
+    let mut plane = Plane::new(font);
+    plane.edit(edit(&format!(r#"[{{"new":[{items}]}}]"#)));
+    plane
+}
+
+fn edit(parts: &str) -> SceneEdit {
+    let text = format!(
+        r#"{{"layers":["B.Cu","F.Cu","Pads.TH","Drills","F.SilkS","DRC"],
+        "bounds":{{"minX":0,"minY":0,"maxX":20,"maxY":16}},"parts":{parts}}}"#
+    );
+    serde_json::from_str(&text).expect("scene")
+}
+
+fn state(text: &str) -> State {
+    serde_json::from_str(text).expect("state")
+}
+
+const VIEW: View = View {
+    x: 0.0,
+    y: 16.0,
+    zoom: 10.0,
+    size: SIZE,
+    ratio: 1.0,
+};
+
+fn track(id: &str, layer: &str, points: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","kind":"track","layer":"{layer}","style":"track","net":"A","width":1,
+        "shape":{{"type":"polyline","points":{points}}}}}"#
+    )
+}
+
+/// Everything a board draws: crossing tracks, a pad with a drill, a pour with a hole, a dashed
+/// outline, text level, turned and seen from below, and a finding.
+fn board() -> String {
+    [
+        track("track:1", "B.Cu", "[1,1,10,1,10,6]"),
+        track("track:2", "B.Cu", "[10,6,18,12]"),
+        track("track:3", "F.Cu", "[2,12,18,3]"),
+        r#"{"id":"pad:1","kind":"pad","layer":"Pads.TH","layers":["F.Cu","B.Cu"],"style":"padth","net":"A",
+            "shape":{"type":"circle","x":4,"y":6,"r":1.5}}"#.into(),
+        r#"{"id":"pad:1","kind":"pad","layer":"Drills","style":"drill","shape":{"type":"circle","x":4,"y":6,"r":0.7}}"#.into(),
+        r#"{"id":"zone:1","kind":"zone","layer":"F.Cu","style":"fill","net":"B",
+            "shape":{"type":"polygon","rings":[[11,1,19,1,19,7,15,4,11,7],[13,2,14,2,14,3,13,3]]}}"#.into(),
+        r#"{"id":"zone:1","kind":"zone","layer":"F.Cu","style":"zone","net":"B",
+            "shape":{"type":"polyline","closed":true,"points":[11,1,19,1,19,7,15,4,11,7]}}"#.into(),
+        r#"{"kind":"label","layer":"F.SilkS","style":"silktext","shape":{"type":"text","x":1,"y":13.5,"text":"R17 kΩ","size":1.4}}"#.into(),
+        r#"{"kind":"label","layer":"F.SilkS","style":"silktext","shape":{"type":"text","x":17,"y":11,"text":"C#4}","size":1.2,"rotation":90,"mirrored":true}}"#.into(),
+        r#"{"id":"drc:0","kind":"drc","layer":"DRC","style":"drc","shape":{"type":"circle","x":8,"y":13,"r":0.55}}"#.into(),
+    ]
+    .join(",")
+}
+
+fn painted(plane: &Plane, view: &View) -> Vec<u8> {
+    CpuPainter::default()
+        .paint(plane, &plane.frame(view), view.size)
+        .to_vec()
+}
+
+fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 3] {
+    let at = (y * SIZE[0] as usize + x) * 4;
+    [pixels[at], pixels[at + 1], pixels[at + 2]]
+}
+
+/// A dimmed layer keeps one strength where its tracks cross, turn and meet.
+#[test]
+fn shapes_of_one_layer_blend_once() {
+    let mut plane = plane(&board());
+    plane.show(state(r#"{"activeLayer":"F.Cu","layerDisplay":"dim"}"#));
+    let pixels = painted(&plane, &VIEW);
+    let along = pixel(&pixels, 50, 150);
+    assert_eq!(pixel(&pixels, 100, 150), along, "the corner");
+    assert_eq!(pixel(&pixels, 100, 100), along, "where two tracks meet");
+    assert_ne!(along, pixel(&pixels, 5, 80), "the track shows");
+}
+
+/// The graphics card and the processor draw the same picture: they differ only at edges, by the
+/// graphics card's four steps a pixel.
+#[test]
+fn both_painters_agree() {
+    let mut plane = plane(&board());
+    plane.show(state(
+        r#"{"activeLayer":"F.Cu","selected":["track:3"],"hovered":"zone:1","grid":0.5,"drawing":[[2,2],[9,14]]}"#,
+    ));
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default()));
+    let Some(adapter) = adapter else {
+        eprintln!("no graphics adapter: not compared");
+        return;
+    };
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&Default::default(), None)).expect("device");
+    for ratio in [1.0, 2.0] {
+        let view = View {
+            zoom: 10.0 / ratio,
+            ratio,
+            ..VIEW
+        };
+        let cpu = painted(&plane, &view);
+        let gpu = drawn(&device, &queue, &plane, &view);
+        let far = |step: i32| {
+            let pairs = cpu.chunks_exact(4).zip(gpu.chunks_exact(4));
+            pairs
+                .filter(|(a, b)| (0..3).any(|k| (i32::from(a[k]) - i32::from(b[k])).abs() > step))
+                .count()
+        };
+        // An edge's share is off by at most a quarter and a bit; inside a shape nothing is.
+        assert!(far(110) == 0, "{} pixels far off at {ratio}x", far(110));
+        assert!(
+            far(3) < cpu.len() / 4 / 6,
+            "{} pixels off at {ratio}x",
+            far(3)
+        );
+    }
+}
+
+fn drawn(device: &wgpu::Device, queue: &wgpu::Queue, plane: &Plane, view: &View) -> Vec<u8> {
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut painter = super::gpu::PlanePainter::new(device.clone(), queue.clone(), format);
+    painter.take_drawing(plane);
+    for (text, picture) in &plane.pictures {
+        painter.take_picture(text, picture);
+    }
+    let size = wgpu::Extent3d {
+        width: view.size[0],
+        height: view.size[1],
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    painter.draw(
+        plane,
+        &plane.frame(view),
+        &texture.create_view(&Default::default()),
+        view.size,
+    );
+    let row = (size.width * 4).div_ceil(256) * 256;
+    let read = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(row * size.height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &read,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: None,
+            },
+        },
+        size,
+    );
+    queue.submit([encoder.finish()]);
+    read.slice(..)
+        .map_async(wgpu::MapMode::Read, |r| r.expect("read"));
+    let _ = device.poll(wgpu::Maintain::Wait);
+    let bytes = read.slice(..).get_mapped_range();
+    let rows = bytes.chunks_exact(row as usize);
+    rows.flat_map(|r| r[..size.width as usize * 4].to_vec())
+        .collect()
+}
+
+/// A line the font has no letters for is asked for at its size on the view, and its picture lands on
+/// the line's own pixels.
+#[test]
+fn a_hosted_line_is_asked_for_and_placed() {
+    let mut plane = plane(
+        r#"{"kind":"label","layer":"F.SilkS","style":"silktext","shape":{"type":"text","x":2,"y":8,"text":"抵抗","size":2}}"#,
+    );
+    let wanted = plane.frame(&VIEW).wanted;
+    assert_eq!(
+        (wanted.len(), wanted[0].text.as_str(), wanted[0].size),
+        (1, "抵抗", 20.0)
+    );
+    let ink = (0..24 * 20)
+        .map(|i| if i % 24 < 12 { 255 } else { 0 })
+        .collect();
+    let picture = super::text::picture::Picture {
+        size: 20.0,
+        width: 24,
+        height: 20,
+        origin: [0.0, 16.0],
+        run: 24.0,
+        ink,
+    };
+    plane.pictures.insert("抵抗".into(), picture);
+    let frame = plane.frame(&VIEW);
+    assert!(frame.wanted.is_empty());
+    let pixels = painted(&plane, &VIEW);
+    let silk = [240, 240, 240];
+    // The line starts at pixel 20 on the baseline 80.
+    assert_eq!(pixel(&pixels, 20, 64), silk);
+    assert_eq!(pixel(&pixels, 31, 83), silk);
+    assert_ne!(pixel(&pixels, 32, 70), silk);
+    assert_ne!(pixel(&pixels, 19, 70), silk);
+    assert_ne!(pixel(&pixels, 25, 84), silk);
+    let nearer = View { zoom: 20.0, ..VIEW };
+    assert_eq!(plane.frame(&nearer).wanted[0].size, 40.0);
+}
+
+/// An edit keeps the runs it names, and the drawing is as if sent whole.
+#[test]
+fn an_edit_keeps_what_it_names() {
+    let mut edited = plane(&board());
+    let moved = track("track:2", "B.Cu", "[10,6,12,15]");
+    edited.edit(edit(&format!(
+        r#"[{{"keep":[0,1]}},{{"new":[{moved}]}},{{"keep":[2,8]}}]"#
+    )));
+    let whole = plane(&board().replace("[10,6,18,12]", "[10,6,12,15]"));
+    assert_eq!(painted(&edited, &VIEW), painted(&whole, &VIEW));
+}
+
+#[test]
+fn picks_take_the_smallest_kind_first() {
+    let mut plane = plane(&board());
+    // The drill over the pad: both are the pad, the last drawn first.
+    assert_eq!(plane.at(4.0, 6.0, 0.1), [4, 3]);
+    // In the pour's copper under its outline, and in its hole, where only the outline is.
+    assert_eq!(plane.at(12.0, 3.0, 0.1), [6, 5]);
+    assert_eq!(plane.at(13.5, 2.5, 0.1), [6]);
+    // Just past the track's edge, within reach and out of it.
+    assert_eq!(plane.at(5.0, 1.55, 0.1), [0]);
+    assert!(plane.at(5.0, 1.65, 0.1).is_empty());
+}

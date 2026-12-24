@@ -1053,7 +1053,7 @@ async fn install_surface_renderer(surface_id: u32, canvas: WebCanvas) -> Result<
 }
 
 #[cfg(target_arch = "wasm32")]
-fn parse_web_canvas(canvas: JsValue) -> Result<WebCanvas, JsValue> {
+pub(super) fn parse_web_canvas(canvas: JsValue) -> Result<WebCanvas, JsValue> {
     if canvas.is_null() || canvas.is_undefined() {
         return Err(js_error("Canvas is required"));
     }
@@ -1067,7 +1067,7 @@ fn parse_web_canvas(canvas: JsValue) -> Result<WebCanvas, JsValue> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn shared_webgpu_context() -> Option<SharedWgpuContext> {
+pub(super) fn shared_webgpu_context() -> Option<SharedWgpuContext> {
     if let Some(ctx) = runmat_plot::shared_wgpu_context() {
         log::debug!("plot-web: shared_webgpu_context: using existing runmat_plot shared context");
         return Some(ctx);

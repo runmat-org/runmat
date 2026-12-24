@@ -173,6 +173,33 @@ pub struct SelectedAppInputReceipt {
 }
 
 impl WebCanvas {
+    /// The canvas's drawing surface. A native layer gives its target up once.
+    pub(crate) fn surface(
+        &self,
+        instance: &wgpu::Instance,
+    ) -> Result<wgpu::Surface<'static>, WebRendererError> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            WebCanvas::Html(element) => {
+                Ok(instance.create_surface(wgpu::SurfaceTarget::Canvas(element.clone()))?)
+            }
+            #[cfg(target_arch = "wasm32")]
+            WebCanvas::Offscreen(element) => {
+                Ok(instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(element.clone()))?)
+            }
+            WebCanvas::Native(native) => {
+                let target = native
+                    .target
+                    .borrow_mut()
+                    .take()
+                    .ok_or(WebRendererError::CanvasZeroArea)?;
+                // SAFETY: `NativeSurfaceTarget`'s constructors require the
+                // host to keep the layer or window alive until detach.
+                Ok(unsafe { instance.create_surface_unsafe(target.0)? })
+            }
+        }
+    }
+
     fn width(&self) -> u32 {
         match self {
             #[cfg(target_arch = "wasm32")]
@@ -193,7 +220,7 @@ impl WebCanvas {
         }
     }
 
-    fn set_width(&self, width: u32) {
+    pub(crate) fn set_width(&self, width: u32) {
         match self {
             #[cfg(target_arch = "wasm32")]
             WebCanvas::Html(canvas) => canvas.set_width(width),
@@ -203,7 +230,7 @@ impl WebCanvas {
         }
     }
 
-    fn set_height(&self, height: u32) {
+    pub(crate) fn set_height(&self, height: u32) {
         match self {
             #[cfg(target_arch = "wasm32")]
             WebCanvas::Html(canvas) => canvas.set_height(height),
@@ -465,26 +492,7 @@ impl WebRenderer {
                 None,
             )
         };
-        let surface = match &canvas {
-            #[cfg(target_arch = "wasm32")]
-            WebCanvas::Html(element) => {
-                instance.create_surface(wgpu::SurfaceTarget::Canvas(element.clone()))?
-            }
-            #[cfg(target_arch = "wasm32")]
-            WebCanvas::Offscreen(element) => {
-                instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(element.clone()))?
-            }
-            WebCanvas::Native(native) => {
-                let target = native
-                    .target
-                    .borrow_mut()
-                    .take()
-                    .ok_or(WebRendererError::CanvasZeroArea)?;
-                // SAFETY: `NativeSurfaceTarget`'s constructors require the
-                // host to keep the layer or window alive until detach.
-                unsafe { instance.create_surface_unsafe(target.0)? }
-            }
-        };
+        let surface = canvas.surface(&instance)?;
 
         let (access, adapter) = if let Some(ctx) = shared_ctx {
             (ctx.access, ctx.adapter)
@@ -3627,7 +3635,7 @@ fn desired_canvas_size(
 /// time and wash out every fill (a dark axes background presents as mid grey), so
 /// a native surface takes a non-sRGB format when it offers one. Browser canvases
 /// offer only non-sRGB formats.
-fn pick_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
+pub(crate) fn pick_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
     let eight_bit = |format: &wgpu::TextureFormat| {
         matches!(
             format,
@@ -3659,7 +3667,7 @@ fn pick_present_mode(
     }
 }
 
-fn pick_alpha_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::CompositeAlphaMode {
+pub(crate) fn pick_alpha_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::CompositeAlphaMode {
     capabilities
         .alpha_modes
         .iter()

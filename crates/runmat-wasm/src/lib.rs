@@ -37,6 +37,8 @@ pub use api::project_entrypoints::prepare_named_cluster_program;
 pub use api::settings::{edit_user_runtime_settings, resolve_runtime_settings};
 #[cfg(not(feature = "graphics-replay"))]
 pub use api::source_check::check_source;
+// Flat drawings.
+pub use api::plane::{open_plane, plane_on_processor, PlaneCanvas};
 // Plotting and figure APIs.
 pub use api::plot::{
     bind_surface_to_figure, create_plot_surface, destroy_plot_surface, fit_plot_surface_extents,

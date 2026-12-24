@@ -40,6 +40,10 @@ unicode-segmentation = { version = "1.13", optional = true }
 # Image processing for export
 image = { version = "0.24", features = ["png", "jpeg"] }
 font8x8 = "0.3"
+# Letter outlines and kerning for flat drawings.
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std", "opentype-layout"] }
+# Triangles for filled outlines with holes.
+lyon_tessellation = "1.0"
 rfd = { version = "0.15", optional = true }
 
 
