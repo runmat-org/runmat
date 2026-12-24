@@ -33,7 +33,8 @@ impl<T> Operand<T> {
 enum Role {
     Conversion,
     Size,
-    Triplet,
+    Index,
+    Value,
 }
 
 fn operand<T>(
@@ -49,7 +50,8 @@ fn operand<T>(
     let supported = matches!(fact.kind, ValueKindFact::Logical)
         || numeric.is_some_and(|numeric| {
             numeric.domain == NumericDomain::Real
-                || (matches!(role, Role::Conversion) && numeric.class.integer_class().is_none())
+                || (matches!(role, Role::Conversion | Role::Value)
+                    && numeric.class.integer_class().is_none())
         });
     if !supported {
         return Err(sparse_error(
@@ -125,15 +127,13 @@ fn prepare_form(args: crate::call::BuiltinArguments) -> BuiltinResult<Constructi
             Ok(Construction::Dimensions(rows, cols, class))
         }
         Some(SparseConstructionForm::Triplets) => {
-            let rows = operand(args.next().expect("i"), Role::Triplet, |v| {
+            let rows = operand(args.next().expect("i"), Role::Index, |v| {
                 triplet_subscripts(&v, "row")
             })?;
-            let columns = operand(args.next().expect("j"), Role::Triplet, |v| {
+            let columns = operand(args.next().expect("j"), Role::Index, |v| {
                 triplet_subscripts(&v, "column")
             })?;
-            let values = operand(args.next().expect("v"), Role::Triplet, |v| {
-                triplet_values(&v)
-            })?;
+            let values = operand(args.next().expect("v"), Role::Value, |v| triplet_values(&v))?;
             let dimensions = if count >= 5 {
                 Some((
                     operand(args.next().expect("m"), Role::Size, |v| {

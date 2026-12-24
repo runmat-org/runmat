@@ -4119,8 +4119,25 @@ pub(crate) mod tests {
             )
             .unwrap();
         let resident = Value::GpuTensor(allocation.handle.clone());
+        let complex = owner
+            .allocate_zeroed(
+                vec![1, 1],
+                runmat_accelerate_api::NumericElementType::F64,
+                runmat_accelerate_api::GpuTensorStorage::ComplexInterleaved,
+            )
+            .unwrap();
+        let complex_value = Value::GpuTensor(complex.handle.clone());
+        for value in [Value::Complex(1.0, 1.0), complex_value.clone()] {
+            let args = crate::builtins::common::test_support::builtin_arguments(vec![
+                resident.clone(),
+                Value::Num(1.0),
+                value,
+            ]);
+            assert!(constructor::prepare(args).is_ok());
+        }
         for args in [
-            vec![resident.clone(), Value::Num(1.0), Value::Complex(1.0, 1.0)],
+            vec![resident.clone(), Value::Complex(1.0, 1.0), Value::Num(1.0)],
+            vec![complex_value, Value::Num(1.0), Value::Num(1.0)],
             vec![
                 resident.clone(),
                 Value::Num(1.0),
