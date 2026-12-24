@@ -6,8 +6,8 @@ use runmat_meshing_core::SolverMeshArtifact;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ThermalHistoryResourceFacts {
     pub samples: Count,
-    /// Upper bound on the nodes of finite-conductance interfaces whose second side's
-    /// temperature is retained (zero without such an interface).
+    /// Nodes whose second-side temperature is retained: every mesh node with a
+    /// finite-conductance interface, zero without one.
     pub interface_nodes: usize,
     pub temperature_values: Count,
     pub recovered_element_values: Count,
@@ -18,8 +18,8 @@ pub struct ThermalHistoryResourceFacts {
 }
 
 impl ThermalHistoryResourceFacts {
-    /// A finite-conductance thermal interface also retains its second side's temperature at
-    /// each interface node (bounded here by every node of a conformal interface face).
+    /// A finite-conductance thermal interface also retains the second side's temperature at every
+    /// node.
     pub fn derive(
         mesh: &SolverMeshArtifact,
         schedule: &ThermalSolveSchedule,
@@ -33,15 +33,7 @@ impl ThermalHistoryResourceFacts {
             )
         });
         let interface_nodes = if conductance {
-            mesh.topology
-                .boundary_faces
-                .iter()
-                .filter(|face| {
-                    face.role == runmat_meshing_core::BoundaryFaceRole::ConformalInterface
-                })
-                .flat_map(|face| face.node_ids.iter().copied())
-                .collect::<std::collections::BTreeSet<_>>()
-                .len()
+            mesh.topology.nodes.len()
         } else {
             0
         };

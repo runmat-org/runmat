@@ -31,9 +31,12 @@ pub(super) fn retained_field_identities(
             let identify = |index: usize| {
                 let storage = &histories[index][ordinal];
                 // Retain the canonical snapshot identifier and explicit physical sample time.
-                let definition =
-                    crate::physics::thermal::history_fields::snapshot_definition(index, ordinal)
-                        .map_err(invalid)?;
+                let definition = crate::physics::thermal::history_fields::snapshot_definition(
+                    index,
+                    ordinal,
+                    result.interface_side.as_ref(),
+                )
+                .map_err(invalid)?;
                 if definition.field_id() != storage.field_id {
                     return Err(AnalysisExecutionError::Invalid(
                         "thermal retained field identifier differs from its history".into(),

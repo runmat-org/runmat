@@ -9,12 +9,13 @@ use crate::{contracts::FeaRunError, physics::thermal::history_fields};
 pub(super) fn snapshots(
     values: Vec<Vec<f64>>,
     snapshot: usize,
+    side: Option<&crate::results::field::RecoveredFieldSupport>,
 ) -> Result<Vec<AnalysisField>, FeaRunError> {
     values
         .into_iter()
         .enumerate()
         .map(|(step, values)| {
-            let definition = history_fields::snapshot_definition(snapshot, step)
+            let definition = history_fields::snapshot_definition(snapshot, step, side)
                 .map_err(|error| FeaRunError::Solve(error.to_string()))?;
             let layout = history_fields::storage_layout(&definition, step);
             let components = layout

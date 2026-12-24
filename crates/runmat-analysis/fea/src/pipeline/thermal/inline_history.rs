@@ -21,6 +21,13 @@ pub(super) fn evaluate(
             runmat_analysis_core::ObservationRequest::History(_)
         )
     }) {
+        if result.interface_side.is_some() {
+            // One nodal series cannot serve both sides of a joint; the observation tasks read
+            // each side's published field.
+            return Err(FeaRunError::Observation(
+                "temperature histories of a study with a thermal contact conductance or resistance need its observation tasks".into(),
+            ));
+        }
         let projection = AnalysisProjection::derive(mesh)
             .map_err(|error| FeaRunError::Observation(error.to_string()))?;
         let coordinates = result

@@ -73,7 +73,7 @@ pub(crate) fn plan<'a>(
             }
             let [a, b] = face.adjacent_element_indices[..] else {
                 return Err(format!(
-                    "interface `{}` selects a face that is not a conformal interface between two bodies",
+                    "interface `{}` selects a face that is not a conformal interface between two bodies; bodies that touch share a face only when the study's `geometry` block sets `interfaces = shared`",
                     interface.interface_id
                 ));
             };
@@ -130,6 +130,14 @@ pub(crate) fn solid_conduction(
     })?;
     let dofs = InterfaceDofs::derive(projection, &plans)?;
     Ok((plans, dofs))
+}
+
+/// The bodies on the second side of finite-conductance interfaces.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SecondSide {
+    pub support: crate::results::field::RecoveredFieldSupport,
+    /// Every mesh node with the dof holding its temperature on this side, sorted by node.
+    pub nodes: Vec<(usize, usize)>,
 }
 
 /// Temperature degrees of freedom: one per node, plus a second, side-owned one at every node of
@@ -216,6 +224,81 @@ impl InterfaceDofs {
     /// (projection node, second-side dof) pairs, sorted by node.
     pub(crate) fn second(&self) -> &[(usize, usize)] {
         &self.second
+    }
+
+    /// The second side: its bodies on this projection (or its split) and, per mesh node, the dof
+    /// that holds the temperature on that side. `None` without a finite-conductance interface.
+    pub(crate) fn second_side(
+        &self,
+        projection: &AnalysisProjection,
+        interfaces: &[AnalysisInterface],
+    ) -> Result<Option<SecondSide>, String> {
+        if self.is_nodal() {
+            return Ok(None);
+        }
+        let regions = projection
+            .elements
+            .iter()
+            .zip(&self.second_side)
+            .filter(|(_, second)| **second)
+            .map(|(element, _)| &element.region_id)
+            .collect::<BTreeSet<_>>();
+        let mut nodes = (0..self.nodes).map(|node| (node, node)).collect::<Vec<_>>();
+        for &(node, dof) in &self.second {
+            nodes[node].1 = dof;
+        }
+        let mut faces = BTreeSet::new();
+        for interface in interfaces {
+            let AnalysisInterfaceKind::ConjugateHeatTransfer(model) = &interface.kind else {
+                continue;
+            };
+            if InterfaceLaw::of(model.transfer)? == InterfaceLaw::Perfect {
+                continue;
+            }
+            faces.extend(
+                projection
+                    .boundary_faces
+                    .iter()
+                    .filter(|face| face.role == BoundaryFaceRole::ConformalInterface)
+                    .flat_map(|face| &face.provenance)
+                    .filter(|entity| {
+                        interface.primary.matches_persistent_entity(entity)
+                            || interface.secondary.matches_persistent_entity(entity)
+                    }),
+            );
+        }
+        let support = crate::results::field::RecoveredFieldSupport::interface_side(
+            regions.into_iter().cloned().collect(),
+            faces.into_iter().cloned().collect(),
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(Some(SecondSide { support, nodes }))
+    }
+
+    /// The (projection node, second-side value) pairs of the joint nodes, read from the second
+    /// side's published (mesh node id, temperature) pairs on the unsplit projection.
+    pub(crate) fn joint_values(
+        &self,
+        projection: &AnalysisProjection,
+        side: &[(u64, f64)],
+    ) -> Result<Vec<(usize, f64)>, String> {
+        let by_id = side
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let nodes = projection
+            .nodes
+            .iter()
+            .map(|node| node.node_id)
+            .collect::<BTreeSet<_>>();
+        if by_id.len() != side.len() || !by_id.keys().copied().eq(nodes) {
+            return Err("thermal interface nodes differ from the declared interfaces".into());
+        }
+        Ok(self
+            .second
+            .iter()
+            .map(|&(node, _)| (node, by_id[&projection.nodes[node].node_id]))
+            .collect())
     }
 
     fn second_of(&self, node: usize) -> Option<usize> {

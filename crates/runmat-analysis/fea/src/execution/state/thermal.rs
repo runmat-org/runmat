@@ -24,8 +24,8 @@ pub struct CanonicalThermalStatePayload {
     #[serde(with = "runmat_types::physical::canonical_scalar")]
     pub sample_time_s: runmat_types::physical::Time,
     pub maximum_relative_linear_residual: f64,
-    /// Mesh nodes of finite-conductance thermal interfaces; `temperature` holds the first
-    /// side's temperature there and `interface_temperature` the second side's.
+    /// Every mesh node with a finite-conductance thermal interface (empty without one), and the
+    /// second side's temperature there. At a joint node `temperature` holds the first side's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_node_ids: Vec<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -33,7 +33,7 @@ pub struct CanonicalThermalStatePayload {
 }
 
 impl CanonicalThermalStatePayload {
-    /// (interface node id, second side's temperature) pairs; empty without a
+    /// (node id, temperature) pairs of the second side; empty without a
     /// finite-conductance interface.
     pub fn interface_temperature_by_node(&self) -> AnalysisExecutionResult<Vec<(u64, f64)>> {
         let Some(field) = &self.interface_temperature else {

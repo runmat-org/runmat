@@ -1,0 +1,328 @@
+//! Which side of a finite-conductance thermal joint an observation reads.
+//!
+//! The temperature jumps across such a joint, so each of its nodes carries two values: the
+//! complete temperature field holds the first side's, the interface-side field the second
+//! body's. A target reads the side of the bodies it belongs to. A target whose side cannot be
+//! determined is refused and both sides are named; no side is ever picked for the author.
+use super::*;
+use crate::results::field::RecoveredFieldSupport;
+use runmat_meshing_core::{BoundaryFaceRole, PersistentEntityId};
+
+/// Shape-function weights below this do not make a point depend on a node.
+const NEGLIGIBLE_WEIGHT: f64 = 1.0e-9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    First,
+    Second,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ambiguity {
+    /// The target is the joint itself.
+    Joint,
+    /// The target covers bodies on both sides.
+    BothSides,
+}
+
+/// A target whose side is undetermined, with the bodies that meet at the joint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JointRefusal {
+    observation_id: String,
+    ambiguity: Ambiguity,
+    first: Vec<PersistentEntityId>,
+    second: Vec<PersistentEntityId>,
+}
+
+impl JointRefusal {
+    pub(crate) fn describe(&self, name: impl Fn(&PersistentEntityId) -> String) -> String {
+        let names = |ids: &[PersistentEntityId]| {
+            ids.iter()
+                .map(|id| format!("`{}`", name(id)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (first, second) = (names(&self.first), names(&self.second));
+        let what = match self.ambiguity {
+            Ambiguity::Joint => "reads the joint itself",
+            Ambiguity::BothSides => "covers bodies on both sides of the joint",
+        };
+        format!(
+            "output `{}` {what} between {first} and {second}, where the temperature jumps and each side has its own value; select a body on one side instead",
+            self.observation_id
+        )
+    }
+}
+
+impl std::fmt::Display for JointRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.describe(|region| region.source_topology_id.clone()))
+    }
+}
+
+/// The declared field holding the values `target` sees: `bound` itself unless a
+/// finite-conductance joint gives the target's bodies a side of their own.
+pub(super) fn field_for_target<'a>(
+    spec: &ObservationSpec,
+    bound: &'a RecoveredFieldDefinition,
+    mut fields: impl Iterator<Item = &'a RecoveredFieldDefinition>,
+    target: &ResolvedObservationTarget,
+    topology: &ObservationTopology,
+) -> Result<&'a RecoveredFieldDefinition, ObservationError> {
+    let Some(side) = fields.find(|field| field.support().is_interface_side()) else {
+        return Ok(bound);
+    };
+    let RecoveredFieldSupport::InterfaceSide {
+        regions,
+        interfaces,
+        ..
+    } = side.support()
+    else {
+        return Ok(bound);
+    };
+    let projection = topology
+        .solid_projection
+        .as_deref()
+        .ok_or(ObservationError::Identity(
+            "an interface-side field needs a mesh projection topology",
+        ))?;
+    let joint = Joint {
+        spec,
+        projection,
+        regions,
+        interfaces,
+        nodes: joint_nodes(projection, interfaces)?,
+    };
+    if bound.quantity() != side.quantity() || bound.location() != side.location() {
+        // Element fields are single-valued in every body; only the joint's own faces, which an
+        // element of each side touches, have no single owner.
+        joint.refuse_joint_faces()?;
+        return Ok(bound);
+    }
+    Ok(match joint.side(target)? {
+        Side::First => bound,
+        Side::Second => side,
+    })
+}
+
+fn joint_nodes(
+    projection: &AnalysisProjection,
+    interfaces: &[PersistentEntityId],
+) -> Result<Vec<bool>, ObservationError> {
+    let mut nodes = crate::topology::storage::reserve(projection.nodes.len())
+        .map_err(|error| ObservationError::Topology(error.into()))?;
+    nodes.resize(projection.nodes.len(), false);
+    for face in &projection.boundary_faces {
+        if is_joint(face, interfaces) {
+            for &node in &face.node_indices {
+                nodes[node] = true;
+            }
+        }
+    }
+    Ok(nodes)
+}
+
+fn is_joint(
+    face: &crate::topology::ProjectedBoundaryFace,
+    interfaces: &[PersistentEntityId],
+) -> bool {
+    face.role == BoundaryFaceRole::ConformalInterface
+        && face
+            .provenance
+            .iter()
+            .any(|entity| interfaces.binary_search(entity).is_ok())
+}
+
+struct Joint<'a> {
+    spec: &'a ObservationSpec,
+    projection: &'a AnalysisProjection,
+    regions: &'a [PersistentEntityId],
+    interfaces: &'a [PersistentEntityId],
+    nodes: Vec<bool>,
+}
+
+/// What a target's entities touch, gathered one entity at a time.
+#[derive(Default)]
+struct Reach {
+    first_at_joint: bool,
+    second_at_joint: bool,
+    outside_second: bool,
+}
+
+impl Joint<'_> {
+    fn side(&self, target: &ResolvedObservationTarget) -> Result<Side, ObservationError> {
+        let mut reach = Reach::default();
+        if let ResolvedObservationTarget::Points { samples } = target {
+            for sample in samples {
+                let mut weighted = sample
+                    .source_node_indices
+                    .iter()
+                    .zip(&sample.shape_values)
+                    .filter(|(_, weight)| weight.abs() > NEGLIGIBLE_WEIGHT)
+                    .map(|(&node, _)| node)
+                    .peekable();
+                if weighted.peek().is_some() && weighted.clone().all(|node| self.nodes[node]) {
+                    return Err(self.refuse(Ambiguity::Joint));
+                }
+                self.touch(&mut reach, sample.source_element_index, weighted);
+            }
+            return self.decide(&reach);
+        }
+        match &self.spec.target {
+            ObservationTarget::WholeModel
+            | ObservationTarget::Spatial(ExcitationTarget::WholeModel) => {
+                if self
+                    .spec
+                    .reduction
+                    .as_ref()
+                    .is_some_and(|reduction| reduction.spatial != SpatialReduction::None)
+                {
+                    return Err(self.refuse(Ambiguity::BothSides));
+                }
+                // A whole nodal field keeps one value per node, the first side's.
+                Ok(Side::First)
+            }
+            ObservationTarget::Spatial(ExcitationTarget::Region(region)) => {
+                self.touch_region(&mut reach, region, target)?;
+                self.decide(&reach)
+            }
+            ObservationTarget::RegionPair { first, second } => {
+                self.touch_faces(&mut reach, first)?;
+                self.touch_faces(&mut reach, second)?;
+                self.decide(&reach)
+            }
+            // A probed node belongs to no body; one on the joint has no side.
+            _ => {
+                self.refuse_joint_nodes(target)?;
+                Ok(Side::First)
+            }
+        }
+    }
+
+    fn refuse_joint_nodes(
+        &self,
+        target: &ResolvedObservationTarget,
+    ) -> Result<(), ObservationError> {
+        match target {
+            ResolvedObservationTarget::Nodes { indices, .. }
+                if indices.iter().any(|&node| self.nodes[node]) =>
+            {
+                Err(self.refuse(Ambiguity::Joint))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn touch_region(
+        &self,
+        reach: &mut Reach,
+        region: &runmat_analysis_core::RegionTarget,
+        target: &ResolvedObservationTarget,
+    ) -> Result<(), ObservationError> {
+        match region.entity_dimension {
+            EntityDimension::Volume => {
+                for (index, element) in self.projection.elements.iter().enumerate() {
+                    if region.selects_volume_element(&element.region_id, &element.provenance) {
+                        self.touch(reach, index, element.node_indices.iter().copied());
+                    }
+                }
+                Ok(())
+            }
+            EntityDimension::Face => self.touch_faces(reach, region),
+            _ => self.refuse_joint_nodes(target),
+        }
+    }
+
+    fn touch_faces(
+        &self,
+        reach: &mut Reach,
+        region: &runmat_analysis_core::RegionTarget,
+    ) -> Result<(), ObservationError> {
+        for face in self.faces(region) {
+            if is_joint(face, self.interfaces) {
+                return Err(self.refuse(Ambiguity::Joint));
+            }
+            for &element in &face.adjacent_element_indices {
+                self.touch(reach, element, face.node_indices.iter().copied());
+            }
+        }
+        Ok(())
+    }
+
+    fn faces<'b>(
+        &'b self,
+        region: &'b runmat_analysis_core::RegionTarget,
+    ) -> impl Iterator<Item = &'b crate::topology::ProjectedBoundaryFace> + 'b {
+        self.projection.boundary_faces.iter().filter(|face| {
+            face.provenance
+                .iter()
+                .any(|entity| region.matches_persistent_entity(entity))
+        })
+    }
+
+    fn refuse_joint_faces(&self) -> Result<(), ObservationError> {
+        let regions = match &self.spec.target {
+            ObservationTarget::Spatial(ExcitationTarget::Region(region)) => vec![region],
+            ObservationTarget::RegionPair { first, second } => vec![first, second],
+            _ => return Ok(()),
+        };
+        for region in regions {
+            if region.entity_dimension == EntityDimension::Face
+                && self
+                    .faces(region)
+                    .any(|face| is_joint(face, self.interfaces))
+            {
+                return Err(self.refuse(Ambiguity::Joint));
+            }
+        }
+        Ok(())
+    }
+
+    fn is_second(&self, element: usize) -> bool {
+        self.regions
+            .binary_search(&self.projection.elements[element].region_id)
+            .is_ok()
+    }
+
+    fn touch(&self, reach: &mut Reach, element: usize, mut nodes: impl Iterator<Item = usize>) {
+        let second = self.is_second(element);
+        reach.outside_second |= !second;
+        if nodes.any(|node| self.nodes[node]) {
+            reach.first_at_joint |= !second;
+            reach.second_at_joint |= second;
+        }
+    }
+
+    fn decide(&self, reach: &Reach) -> Result<Side, ObservationError> {
+        if !reach.second_at_joint {
+            // Away from the joint both fields hold the same value; the complete one has it.
+            Ok(Side::First)
+        } else if reach.first_at_joint || reach.outside_second {
+            Err(self.refuse(Ambiguity::BothSides))
+        } else {
+            Ok(Side::Second)
+        }
+    }
+
+    fn refuse(&self, ambiguity: Ambiguity) -> ObservationError {
+        let mut sides = [
+            std::collections::BTreeSet::new(),
+            std::collections::BTreeSet::new(),
+        ];
+        for face in &self.projection.boundary_faces {
+            if is_joint(face, self.interfaces) {
+                for &element in &face.adjacent_element_indices {
+                    sides[usize::from(self.is_second(element))]
+                        .insert(&self.projection.elements[element].region_id);
+                }
+            }
+        }
+        let [first, second] = sides.map(|ids| ids.into_iter().cloned().collect());
+        ObservationError::JointSide(Box::new(JointRefusal {
+            observation_id: self.spec.observation_id.0.clone(),
+            ambiguity,
+            first,
+            second,
+        }))
+    }
+}

@@ -80,10 +80,14 @@ impl FeaThermalRunResult {
             fea_thermal_temperature_field_id,
         )?;
         if self.interface_node_ids.is_empty() {
-            if !self.interface_temperature_snapshots.is_empty() {
+            if !self.interface_temperature_snapshots.is_empty() || self.interface_side.is_some() {
                 return Err(invalid());
             }
         } else {
+            // The side's bodies and faces are part of the field's identity.
+            if self.interface_side.is_none() || self.interface_node_ids != self.ordered_node_ids {
+                return Err(invalid());
+            }
             validate_history(
                 &self.interface_temperature_snapshots,
                 samples,

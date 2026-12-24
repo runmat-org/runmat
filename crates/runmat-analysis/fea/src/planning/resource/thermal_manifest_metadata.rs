@@ -52,7 +52,11 @@ impl ThermalManifestMetadataResourceFacts {
         ] {
             add(&mut complete_header, profile, 1)?;
         }
-        if let Some(profile) = sources.serialization {
+        for profile in sources
+            .serialization
+            .into_iter()
+            .chain(metadata.joint_diagnostic)
+        {
             add(&mut complete_header, profile, 1)?;
         }
         add(

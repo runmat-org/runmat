@@ -167,28 +167,11 @@ impl BoundThermalStateTransfer {
             let (_, dofs) =
                 crate::physics::thermal_interface::solid_conduction(&projection, &model.interfaces)
                     .map_err(AnalysisExecutionError::Invalid)?;
-            if dofs.second().len() != interface.len()
-                || dofs
-                    .second()
-                    .iter()
-                    .zip(&interface)
-                    .any(|(&(node, _), &(id, _))| projection.nodes[node].node_id != id)
-            {
-                return Err(AnalysisExecutionError::Invalid(
-                    "thermal state interface nodes differ from the receiving model's interfaces"
-                        .into(),
-                ));
-            }
+            let joint = dofs
+                .joint_values(&projection, &interface)
+                .map_err(AnalysisExecutionError::Invalid)?;
             let values = dofs
-                .join(
-                    &nodal_temperature_k,
-                    &dofs
-                        .second()
-                        .iter()
-                        .zip(&interface)
-                        .map(|(&(node, _), &(_, value))| (node, value))
-                        .collect::<Vec<_>>(),
-                )
+                .join(&nodal_temperature_k, &joint)
                 .map_err(AnalysisExecutionError::Invalid)?;
             SolvedTemperatureField {
                 nodal_temperature_k,

@@ -162,7 +162,7 @@ fn contact_conductance_carries_the_series_resistance_flux_and_jump() {
                 "y={y} {value} vs {expected}"
             );
         }
-        assert!(!result.interface_node_ids.is_empty());
+        assert_eq!(result.interface_node_ids, result.ordered_node_ids);
         let second = result.interface_temperature_snapshots[0]
             .as_host_f64()
             .unwrap();
@@ -173,8 +173,13 @@ fn contact_conductance_carries_the_series_resistance_flux_and_jump() {
                 .iter()
                 .find(|n| n.node_id == id)
                 .unwrap();
-            assert!((node.coordinates_m.canonical_value()[1] - SPLIT).abs() < 1e-12);
-            let expected = upper(SPLIT);
+            // The joint's nodes show the upper body; every other node shows its own body.
+            let y = node.coordinates_m.canonical_value()[1];
+            let expected = if y > SPLIT - 1e-12 {
+                upper(y)
+            } else {
+                lower(y)
+            };
             assert!(
                 (value - expected).abs() < 1e-7 * HOT,
                 "{value} vs {expected}"

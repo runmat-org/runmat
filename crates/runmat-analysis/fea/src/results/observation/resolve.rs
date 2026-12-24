@@ -36,6 +36,8 @@ use field_catalog::{bind_field, validate_field_catalog};
 
 mod connectors;
 use connectors::{compile_connector_observation_plan, resolve_connector_target};
+mod joint;
+pub use joint::JointRefusal;
 mod targets;
 use targets::resolve_target;
 mod validation;
@@ -223,7 +225,7 @@ fn resolve_request<'a>(
     fields: impl Iterator<Item = &'a RecoveredFieldDefinition> + Clone,
     limits: ObservationLimits,
 ) -> Result<ResolvedObservation, ObservationError> {
-    let Some((spec, source_field)) = bind_request_field(step, request, fields)? else {
+    let Some((spec, source_field)) = bind_request_field(step, request, fields.clone())? else {
         return Err(ObservationError::Unsupported(
             "diagnostics and monitors are evaluated by their owning pipeline",
         ));
@@ -237,6 +239,7 @@ fn resolve_request<'a>(
         connector_plan,
         selection_limits(limits, source_field, topology),
     )?;
+    let source_field = joint::field_for_target(spec, source_field, fields, &target, topology)?;
     let target = restrict_to_support(target, source_field, topology)?;
     validate_resolved_spatial_reduction(spec, source_field, &target)?;
     let component = resolve_component(spec, source_field)?;
@@ -572,7 +575,8 @@ fn restrict_to_support(
     field: &RecoveredFieldDefinition,
     topology: &ObservationTopology,
 ) -> Result<ResolvedObservationTarget, ObservationError> {
-    if field.support().is_complete() {
+    // A target bound to one side of a thermal joint lies inside that side's bodies already.
+    if field.support().is_complete() || field.support().is_interface_side() {
         return Ok(target);
     }
     let support_topology = topology

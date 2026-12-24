@@ -14,7 +14,7 @@ use crate::{
 };
 
 mod inline_history;
-mod physical;
+pub(crate) mod physical;
 mod prepared;
 pub(crate) use prepared::ThermalObservationExecution;
 pub(crate) use prepared::ThermalPreparationAdmission;

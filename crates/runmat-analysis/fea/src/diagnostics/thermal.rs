@@ -24,6 +24,12 @@ pub(crate) enum ThermalDiagnosticMessage<'a> {
     },
     Energy([f64; 9]),
     Recovery([usize; 3]),
+    /// The bodies whose temperature `thermal.temperature` holds at the nodes of a
+    /// finite-conductance joint, and the bodies on the other side.
+    JointSide {
+        shown: &'a str,
+        other: &'a str,
+    },
 }
 
 impl ThermalDiagnosticMessage<'_> {
@@ -34,6 +40,7 @@ impl ThermalDiagnosticMessage<'_> {
             Self::Constitutive { .. } => "FEA_THERMAL_CONSTITUTIVE",
             Self::Energy(_) => "FEA_THERMAL_ENERGY_BALANCE",
             Self::Recovery(_) => "FEA_THERMAL_FIELD_RECOVERY",
+            Self::JointSide { .. } => "FEA_THERMAL_JOINT_SIDE",
         }
     }
 
@@ -57,6 +64,8 @@ impl Display for ThermalDiagnosticMessage<'_> {
                 "property_semantic_digest={digest} conductivity_mean={conductivity:.16e} heat_capacity_mean={capacity:.16e} density_mean={density:.16e} conductivity_spread_ratio={conductivity_spread:.16e} heat_capacity_spread_ratio={capacity_spread:.16e}"),
             Self::Energy([storage, boundary, applied, prescribed, entering, leaving, residual, relative, maximum]) => write!(f,
                 "storage_rate_w={storage:.16e} boundary_loss_w={boundary:.16e} applied_power_w={applied:.16e} prescribed_boundary_power_w={prescribed:.16e} prescribed_heat_entering_w={entering:.16e} prescribed_heat_leaving_w={leaving:.16e} residual_w={residual:.16e} final_relative_residual={relative:.16e} max_relative_residual={maximum:.16e}"),
+            Self::JointSide { shown, other } => write!(f,
+                "at the nodes of a thermal joint the whole temperature field shows the side of {shown}; the side of {other} is in thermal.interface_second_side_temperature, and an output over a body reads that body's own side"),
             Self::Recovery([nodes, elements, faces]) => write!(f,
                 "basis=physical_quadrature node_count={nodes} element_count={elements} boundary_face_count={faces}"),
         }

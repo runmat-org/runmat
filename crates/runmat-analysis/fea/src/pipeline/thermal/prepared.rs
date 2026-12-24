@@ -154,14 +154,22 @@ impl PreparedThermalSolve<'_> {
         let ordinal = samples
             .checked_sub(1)
             .ok_or_else(|| FeaRunError::InvalidModel("thermal output requires samples".into()))?;
+        let side = crate::physics::thermal::history_fields::side_bound(
+            self.mesh,
+            self.facts.history.interface_nodes,
+        )
+        .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
         for (index, entities) in crate::physics::thermal::history_fields::snapshot_entities(
             self.mesh.topology.nodes.len(),
             self.mesh.topology.volume_elements.len(),
             self.facts.history.interface_nodes,
         ) {
-            let definition =
-                crate::physics::thermal::history_fields::snapshot_definition(index, ordinal)
-                    .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
+            let definition = crate::physics::thermal::history_fields::snapshot_definition(
+                index,
+                ordinal,
+                side.as_ref(),
+            )
+            .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
             let full = entities / RECOVERED_FIELD_PARTITION_ENTITY_COUNT;
             let remainder = entities % RECOVERED_FIELD_PARTITION_ENTITY_COUNT;
             for (count, blocks) in [

@@ -33,9 +33,11 @@ impl ThermalManifestCatalogResourceFacts {
             mesh.topology.volume_elements.len(),
             interface_nodes,
         );
+        let side = history_fields::side_bound(mesh, interface_nodes)
+            .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))?;
         let definitions = entities
             .iter()
-            .map(|&(index, _)| history_fields::snapshot_definition(index, ordinal))
+            .map(|&(index, _)| history_fields::snapshot_definition(index, ordinal, side.as_ref()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))?;
         let counts = entities.iter().map(|&(_, count)| count).collect::<Vec<_>>();

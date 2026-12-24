@@ -450,6 +450,9 @@ pub enum ObservationError {
         observation_id: String,
         reason: String,
     },
+    /// The target's side of a finite-conductance thermal joint is undetermined.
+    #[error("{0}")]
+    JointSide(Box<super::resolve::JointRefusal>),
     #[error("observation resource limit exceeded: {0}")]
     Limit(&'static str),
     #[error("observation identity mismatch: {0}")]

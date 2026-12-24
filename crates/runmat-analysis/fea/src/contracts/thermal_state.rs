@@ -68,14 +68,18 @@ pub struct FeaThermalRunResult {
     pub ordered_element_ids: Vec<u64>,
     pub time_points_s: Vec<f64>,
     pub temperature_snapshots: Vec<AnalysisField>,
-    /// Mesh nodes of finite-conductance thermal interfaces, in the interface field's order.
-    /// `temperature_snapshots` holds the first side's temperature there.
+    /// Mesh nodes of the second side's temperature, in its order: every node with a
+    /// finite-conductance thermal interface, empty without one. At a joint node `temperature_snapshots` holds the first
+    /// side's temperature.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_node_ids: Vec<u64>,
     /// The second side's temperature at `interface_node_ids`, one field per time point (empty
     /// when the study has no finite-conductance interface).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_temperature_snapshots: Vec<AnalysisField>,
+    /// The bodies and joint faces `interface_temperature_snapshots` belong to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface_side: Option<crate::results::field::RecoveredFieldSupport>,
     pub temperature_gradient_snapshots: Vec<AnalysisField>,
     pub heat_flux_snapshots: Vec<AnalysisField>,
     pub energy_storage_rate_snapshots: Vec<AnalysisField>,

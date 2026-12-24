@@ -107,7 +107,9 @@ fn bind_declared_field<'a>(
         } else {
             field.satisfies_recovery(spec.source_location, spec.output_location, spec.recovery)
         };
+        // One side of a thermal joint is no field of its own name: the target selects it.
         field.quantity() == spec.quantity
+            && !field.support().is_interface_side()
             && derivation_matches
             && field.value_shape() == &spec.value_shape
     });

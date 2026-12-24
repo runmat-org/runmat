@@ -48,9 +48,12 @@ fn final_thermal_field_selection_is_validated_before_assembly() {
         spec.sampling = SamplingPolicy::Final;
         workload.model.sequence.steps[0].observations =
             vec![ObservationRequest::Field(spec.clone())];
-        let facts =
-            ThermalObservationResourceFacts::derive(&mesh, &workload.model.sequence.steps[0])
-                .unwrap();
+        let facts = ThermalObservationResourceFacts::derive(
+            &mesh,
+            &workload.model.sequence.steps[0],
+            &workload.model,
+        )
+        .unwrap();
         assert!(
             facts.shared.is_none(),
             "final fields are not inline histories"
@@ -60,10 +63,12 @@ fn final_thermal_field_selection_is_validated_before_assembly() {
             "absent-volume",
         )));
         workload.model.sequence.steps[0].observations = vec![ObservationRequest::Field(spec)];
-        assert!(
-            ThermalObservationResourceFacts::derive(&mesh, &workload.model.sequence.steps[0])
-                .is_err()
-        );
+        assert!(ThermalObservationResourceFacts::derive(
+            &mesh,
+            &workload.model.sequence.steps[0],
+            &workload.model,
+        )
+        .is_err());
         assert!(workload.prepare(&mesh).is_err());
     }
 }
@@ -207,7 +212,8 @@ fn thermal_observation_preflight_accounts_catalog_and_combined_ceiling() {
         }
         let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(order);
         let step = &workload.model.sequence.steps[0];
-        let observations = ThermalObservationResourceFacts::derive(&mesh, step).unwrap();
+        let observations =
+            ThermalObservationResourceFacts::derive(&mesh, step, &workload.model).unwrap();
         let shared = observations.shared.as_ref().unwrap();
         assert_eq!(shared.retained_sample_count.0, 8);
         let result = workload.execute(&mesh).unwrap();
@@ -277,15 +283,16 @@ fn thermal_observation_preflight_rejects_unavailable_sources_and_events() {
     use crate::planning::resource::ThermalObservationResourceFacts;
     let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(ElementOrder::Tet4);
     let mut workload = workload();
+    let model = workload.model.clone();
     let step = &mut workload.model.sequence.steps[0];
     if let runmat_analysis_core::ObservationRequest::History(spec) = &mut step.observations[0] {
         spec.quantity = runmat_analysis_core::ObservationQuantity::Displacement;
         spec.value_shape = spec.quantity.canonical_value_shape();
     }
-    assert!(ThermalObservationResourceFacts::derive(&mesh, step).is_err());
+    assert!(ThermalObservationResourceFacts::derive(&mesh, step, &model).is_err());
     step.observations.clear();
     assert_eq!(
-        ThermalObservationResourceFacts::derive(&mesh, step)
+        ThermalObservationResourceFacts::derive(&mesh, step, &model)
             .unwrap()
             .reservation_bytes()
             .unwrap()
@@ -301,7 +308,7 @@ fn thermal_observation_preflight_rejects_unavailable_sources_and_events() {
             ),
         ),
     ));
-    let error = ThermalObservationResourceFacts::derive(&mesh, step).unwrap_err();
+    let error = ThermalObservationResourceFacts::derive(&mesh, step, &model).unwrap_err();
     assert!(error.to_string().contains("no event detector"));
 }
 

@@ -38,6 +38,8 @@ mod direct_fallback_tests;
 #[cfg(test)]
 mod relation_tests;
 #[cfg(test)]
+pub(crate) mod interface_side_tests;
+#[cfg(test)]
 mod interface_tests;
 #[cfg(test)]
 mod conduction_tests;
@@ -174,6 +176,10 @@ pub(super) fn run(
         Some(5),
     );
 
+    let second_side = initial_assembly
+        .dofs
+        .second_side(&initial_assembly.projection, &model.interfaces)
+        .map_err(FeaRunError::Solve)?;
     let diagnostics = diagnostics(ThermalDiagnosticsInput {
         metadata: &facts.metadata,
         model,
@@ -184,6 +190,7 @@ pub(super) fn run(
         residual_norms: &outcome.residual_norms,
         energy_balances: &outcome.energy_balances,
         residual_target: options.residual_target,
+        second_side: second_side.as_ref().map(|side| &side.support),
     })?;
     let device_apply_ratio = if outcome.device_apply_attempt_count == 0 {
         0.0
@@ -196,27 +203,26 @@ pub(super) fn run(
     let mut interface_temperatures = Vec::new();
     let mut nodal_temperatures = Vec::with_capacity(outcome.recovered.temperatures.len());
     for values in outcome.recovered.temperatures {
-        let (nodal, second) = dofs
-            .split(&values)
-            .map_err(|error| FeaRunError::Solve(error))?;
+        let (nodal, _) = dofs.split(&values).map_err(FeaRunError::Solve)?;
         nodal_temperatures.push(nodal);
-        if !dofs.is_nodal() {
-            interface_temperatures.push(second.into_iter().map(|(_, value)| value).collect());
+        if let Some(side) = &second_side {
+            interface_temperatures.push(side.nodes.iter().map(|&(_, dof)| values[dof]).collect());
         }
     }
-    let temperature_snapshots = snapshots(nodal_temperatures, 0)?;
+    let temperature_snapshots = snapshots(nodal_temperatures, 0, None)?;
     let interface_temperature_snapshots = snapshots(
         interface_temperatures,
         crate::physics::thermal::history_fields::INTERFACE,
+        second_side.as_ref().map(|side| &side.support),
     )?;
-    let interface_node_ids = dofs
-        .second()
+    let interface_node_ids = second_side
         .iter()
+        .flat_map(|side| &side.nodes)
         .map(|&(node, _)| initial_assembly.projection.nodes[node].node_id)
         .collect();
-    let temperature_gradient_snapshots = snapshots(outcome.recovered.gradients, 1)?;
-    let heat_flux_snapshots = snapshots(outcome.recovered.heat_flux, 2)?;
-    let energy_storage_rate_snapshots = snapshots(outcome.recovered.storage_rates, 3)?;
+    let temperature_gradient_snapshots = snapshots(outcome.recovered.gradients, 1, None)?;
+    let heat_flux_snapshots = snapshots(outcome.recovered.heat_flux, 2, None)?;
+    let energy_storage_rate_snapshots = snapshots(outcome.recovered.storage_rates, 3, None)?;
     facts.sources.verify(&outcome.source_evidence)?;
     let run = FeaRunResult {
         identity,
@@ -269,6 +275,7 @@ pub(super) fn run(
         temperature_snapshots,
         interface_node_ids,
         interface_temperature_snapshots,
+        interface_side: second_side.map(|side| side.support),
         temperature_gradient_snapshots,
         heat_flux_snapshots,
         energy_storage_rate_snapshots,

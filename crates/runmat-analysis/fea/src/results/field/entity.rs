@@ -61,11 +61,40 @@ pub enum RecoveredFieldSupport {
         regions: Vec<runmat_meshing_core::PersistentEntityId>,
         entities: usize,
     },
+    /// The bodies on the second side of finite-conductance thermal interfaces. A temperature
+    /// jumps across such a joint, so its nodes carry one value per side: a field with this
+    /// support shows these bodies' side there, and the complete field the other bodies'. Both
+    /// hold a value at every node; away from the joints the two agree.
+    InterfaceSide {
+        regions: Vec<runmat_meshing_core::PersistentEntityId>,
+        /// CAD faces of the joints.
+        interfaces: Vec<runmat_meshing_core::PersistentEntityId>,
+    },
 }
 
 impl RecoveredFieldSupport {
     pub fn is_complete(&self) -> bool {
         matches!(self, Self::Complete)
+    }
+
+    pub fn is_interface_side(&self) -> bool {
+        matches!(self, Self::InterfaceSide { .. })
+    }
+
+    pub fn interface_side(
+        mut regions: Vec<runmat_meshing_core::PersistentEntityId>,
+        mut interfaces: Vec<runmat_meshing_core::PersistentEntityId>,
+    ) -> Result<Self, RecoveredFieldError> {
+        regions.sort();
+        regions.dedup();
+        interfaces.sort();
+        interfaces.dedup();
+        let support = Self::InterfaceSide {
+            regions,
+            interfaces,
+        };
+        support.validate(RecoveredFieldEntityDomain::Nodes)?;
+        Ok(support)
     }
 
     pub fn regions(
@@ -107,18 +136,36 @@ impl RecoveredFieldSupport {
                 }
                 Ok(())
             }
+            Self::InterfaceSide {
+                regions,
+                interfaces,
+            } => {
+                let unsorted = |ids: &[runmat_meshing_core::PersistentEntityId]| {
+                    ids.is_empty() || ids.windows(2).any(|pair| pair[0] >= pair[1])
+                };
+                if unsorted(regions)
+                    || unsorted(interfaces)
+                    || domain != RecoveredFieldEntityDomain::Nodes
+                {
+                    return Err(RecoveredFieldError::InvalidArtifact(
+                        "an interface-side field needs sorted bodies, joint faces and nodes".into(),
+                    ));
+                }
+                Ok(())
+            }
         }
     }
 
     /// Stored entity count: the complete domain or the resolved support.
     pub fn stored_entities(&self, complete: usize) -> usize {
         match self {
-            Self::Complete => complete,
+            Self::Complete | Self::InterfaceSide { .. } => complete,
             Self::Regions { entities, .. } => *entities,
         }
     }
 
-    /// Ascending global entity indices of the support on a topology (`None` when complete).
+    /// Ascending global entity indices of the support on a topology (`None` when the field
+    /// holds a value at every entity).
     pub fn resolve(
         &self,
         domain: RecoveredFieldEntityDomain,

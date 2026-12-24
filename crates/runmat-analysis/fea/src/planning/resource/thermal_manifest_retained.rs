@@ -49,6 +49,7 @@ impl ThermalManifestRetainedResourceFacts {
                 &model.material_assignments,
             ))?,
             slots::<FeaDiagnostic>(crate::solve::linear::successful_diagnostic_record_count())?,
+            slots::<FeaDiagnostic>(usize::from(metadata.joint_diagnostic.is_some()))?,
         ])?;
         // Encoded byte bounds include every code/message/ID UTF8 byte. They are used only for
         // string payloads: typed record and String slots are explicitly sized separately.
@@ -57,6 +58,9 @@ impl ThermalManifestRetainedResourceFacts {
             metadata.physical_diagnostics.encoded_bytes_upper_bound,
             metadata.assignment_diagnostics.encoded_bytes_upper_bound,
             metadata.solver_diagnostics.encoded_bytes_upper_bound,
+            metadata
+                .joint_diagnostic
+                .map_or(0, |joint| joint.encoded_bytes_upper_bound),
         ])?;
         let initial_state_heap_bytes = sum(&[
             slots::<String>(

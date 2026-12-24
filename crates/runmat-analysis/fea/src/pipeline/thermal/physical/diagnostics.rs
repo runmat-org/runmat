@@ -16,6 +16,7 @@ pub(super) struct ThermalDiagnosticsInput<'a> {
     pub(super) residual_norms: &'a [f64],
     pub(super) energy_balances: &'a [ThermalEnergyBalance],
     pub(super) residual_target: f64,
+    pub(super) second_side: Option<&'a crate::results::field::RecoveredFieldSupport>,
 }
 
 pub(super) fn diagnostics(
@@ -31,6 +32,7 @@ pub(super) fn diagnostics(
         residual_norms,
         energy_balances,
         residual_target,
+        second_side,
     } = input;
     let maximum_residual = residual_norms.iter().copied().fold(0.0_f64, f64::max);
     let maximum_energy_residual = energy_balances
@@ -131,6 +133,12 @@ pub(super) fn diagnostics(
     let assignments = material_assignment_diagnostics(&model.material_assignments);
     metadata.verify_assignment_diagnostics(&assignments)?;
     diagnostics.extend(assignments);
+    if let Some(joint) =
+        crate::physics::thermal::joint_side::diagnostic(model, &assembly.projection, second_side)
+    {
+        metadata.verify_joint_diagnostic(std::slice::from_ref(&joint))?;
+        diagnostics.push(joint);
+    }
     metadata.verify_solver_diagnostics(&last_solve.diagnostics)?;
     diagnostics.extend(last_solve.diagnostics.clone());
     Ok(diagnostics)

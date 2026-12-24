@@ -1,0 +1,350 @@
+//! Outputs beside a finite-conductance joint read the side of the body they name.
+use runmat_analysis_core::*;
+use runmat_meshing_core::{
+    fixtures::{fixture_region, layered_box_mesh},
+    SolverMeshArtifact,
+};
+
+use super::interface_tests::{boundary, workload, COLD, HOT};
+use crate::{
+    execution::ThermalWorkload,
+    physics::thermal::history_fields,
+    planning::resource::ThermalObservationResourceFacts,
+    results::{
+        field::{
+            canonical_field_partition_descriptors, select_canonical_field_partitions,
+            RecoveredField, RecoveredFieldArtifactEntry, RecoveredFieldCatalog,
+            RecoveredFieldSample,
+        },
+        observation::{
+            evaluate_observations, resolve_observation_plan, ObservationExecutionPolicy,
+            ObservationLimits, ObservationPartitionPlan, ObservationResult,
+            ResolvedObservationPlan, SolidObservationSourceSelection,
+        },
+    },
+    topology::AnalysisProjection,
+    ThermalProcedureControl,
+};
+
+const SPLIT: f64 = 0.4;
+const H: f64 = 500.0;
+/// Conductivity of the body named `lower` and of the body named `upper`, wherever they lie.
+const K: [(&str, f64); 2] = [("lower", 40.0), ("upper", 10.0)];
+
+fn conductivity(body: &str) -> f64 {
+    K.iter().find(|(name, _)| *name == body).unwrap().1
+}
+
+/// Two boxes stacked in y, `bottom` below the joint and `top` above it. Region ids sort by name,
+/// so `["upper", "lower"]` puts the joint's second side at the bottom.
+fn stack(
+    [bottom, top]: [&str; 2],
+    transfer: ThermalInterfaceTransfer,
+) -> (SolverMeshArtifact, ThermalWorkload) {
+    let mesh = layered_box_mesh([2, 5, 2], [0.5, 1.0, 0.5], &[(SPLIT, bottom), (2.0, top)]);
+    let named = super::interface_tests::mesh_with([2, 5, 2]);
+    let mut input = workload(&named, transfer);
+    let joint = boundary(&mesh, "interface_lower_upper");
+    // The two faces of the pair are one shared face in the mesh, under two region names.
+    let mut secondary = joint.clone();
+    secondary.region_id.push_str("_other_side");
+    input.model.interfaces[0].primary = joint;
+    input.model.interfaces[0].secondary = secondary;
+    input.model.constraints = [
+        (format!("{bottom}_y_min"), HOT),
+        (format!("{top}_y_max"), COLD),
+    ]
+    .into_iter()
+    .map(|(name, value)| {
+        AnalysisConstraint::Thermal(ThermalConstraint {
+            kind: ThermalConstraintKind::Prescribed {
+                target: boundary(&mesh, &name),
+                value: PrescribedValue::Constant(Temperature::new(value)),
+            },
+            constraint_id: name,
+        })
+    })
+    .collect();
+    (mesh, input)
+}
+
+fn body(name: &str) -> ObservationTarget {
+    ObservationTarget::Spatial(ExcitationTarget::Region(RegionTarget::volume(
+        fixture_region(name),
+    )))
+}
+
+fn face(mesh: &SolverMeshArtifact, name: &str) -> ObservationTarget {
+    ObservationTarget::Spatial(ExcitationTarget::Region(boundary(mesh, name)))
+}
+
+pub(crate) fn temperature(
+    id: &str,
+    target: ObservationTarget,
+    spatial: Option<SpatialReduction>,
+) -> ObservationRequest {
+    let ObservationRequest::History(mut spec) = crate::tests::nodal_history_observation(
+        id,
+        ObservationQuantity::Temperature,
+        SamplingPolicy::Final,
+    ) else {
+        unreachable!()
+    };
+    if matches!(target, ObservationTarget::Point { .. }) {
+        spec.recovery = RecoveryPolicy::ShapeFunctionInterpolation;
+        spec.output_location = FieldLocation::Point;
+    }
+    spec.target = target;
+    let Some(spatial) = spatial else {
+        return ObservationRequest::Field(spec);
+    };
+    // An extremum keeps the node it was found at.
+    if !matches!(
+        spatial,
+        SpatialReduction::Minimum | SpatialReduction::Maximum
+    ) {
+        spec.output_location = FieldLocation::Global;
+    }
+    spec.reduction = Some(ReductionPolicy {
+        spatial,
+        series: SeriesReduction::None,
+        extrema_ties: ExtremaTiePolicy::FirstCanonical,
+    });
+    ObservationRequest::Reduction(spec)
+}
+
+/// Solves, publishes the last sample's fields and evaluates `requests` on them.
+fn observe(
+    mesh: &SolverMeshArtifact,
+    input: &ThermalWorkload,
+    requests: Vec<ObservationRequest>,
+) -> Vec<ObservationResult> {
+    let mut step = input.model.sequence.steps[0].clone();
+    step.observations = requests;
+    ThermalObservationResourceFacts::derive(mesh, &step, &input.model).unwrap();
+    let result = input.execute(mesh).unwrap();
+    result.validate_complete().unwrap();
+    crate::execution::ThermalSolverResultManifest::from_result(&result).unwrap();
+    let last = result.temperature_snapshots.len() - 1;
+    let fields = [
+        (0, &result.temperature_snapshots),
+        (
+            history_fields::INTERFACE,
+            &result.interface_temperature_snapshots,
+        ),
+    ]
+    .into_iter()
+    .map(|(index, snapshots)| {
+        RecoveredField::new(
+            history_fields::snapshot_definition(index, last, result.interface_side.as_ref())
+                .unwrap(),
+            RecoveredFieldSample::Final,
+            snapshots[last].clone(),
+        )
+        .unwrap()
+    })
+    .collect::<Vec<_>>();
+    let definitions = fields
+        .iter()
+        .map(|field| field.definition().clone())
+        .collect::<Vec<_>>();
+    let projection = AnalysisProjection::derive(mesh).unwrap();
+    step.procedure = AnalysisProcedure::Static;
+    step.independent_domain = IndependentDomain::Static;
+    let plan = resolve_observation_plan(
+        &step,
+        &projection,
+        &definitions,
+        ObservationLimits::default(),
+    )
+    .unwrap();
+    assert_stored_blocks_cover(&plan, &projection, &fields);
+    let catalog = RecoveredFieldCatalog::new(&projection, fields).unwrap();
+    evaluate_observations(&plan, &projection, &catalog).unwrap()
+}
+
+/// A study evaluates outputs on stored blocks of the field, chosen by mesh node before any value
+/// is read.
+fn assert_stored_blocks_cover(
+    plan: &ResolvedObservationPlan,
+    projection: &AnalysisProjection,
+    fields: &[RecoveredField],
+) {
+    let selection = SolidObservationSourceSelection::new(plan, projection).unwrap();
+    for observation in &plan.observations {
+        let field = fields
+            .iter()
+            .find(|field| {
+                field.definition().identity() == observation.source_field_definition_identity
+            })
+            .unwrap();
+        let entry = RecoveredFieldArtifactEntry {
+            field: field.identity(),
+            definition: field.definition().clone(),
+            sample: field.sample(),
+            partitions: canonical_field_partition_descriptors(field).unwrap(),
+        };
+        let partitions = ObservationPartitionPlan::derive(
+            plan,
+            &observation.spec.observation_id,
+            ObservationExecutionPolicy::serial(),
+        )
+        .unwrap();
+        for partition in &partitions.partitions {
+            let nodes = selection
+                .partition_source_indices(&partitions, partition)
+                .unwrap();
+            select_canonical_field_partitions(&entry, &nodes).unwrap();
+        }
+    }
+}
+
+pub(crate) fn close(result: &ObservationResult, expected: f64, tolerance: f64) {
+    let values = result.field.as_host_f64().unwrap();
+    assert_eq!(values.len(), 1);
+    assert!(
+        (values[0] - expected).abs() < tolerance,
+        "{}: {} vs {expected}",
+        result.observation_id.0,
+        values[0]
+    );
+}
+
+fn outputs([bottom, top]: [&str; 2]) -> Vec<ObservationRequest> {
+    let point = |y| ObservationTarget::Point {
+        position: Position::new([0.2, y, 0.2]),
+    };
+    vec![
+        temperature("bottom_min", body(bottom), Some(SpatialReduction::Minimum)),
+        temperature("bottom_mean", body(bottom), Some(SpatialReduction::Average)),
+        temperature("top_max", body(top), Some(SpatialReduction::Maximum)),
+        temperature("top_mean", body(top), Some(SpatialReduction::Average)),
+        temperature("below", point(SPLIT - 0.03), None),
+        temperature("above", point(SPLIT + 0.03), None),
+    ]
+}
+
+#[test]
+fn steady_outputs_read_each_body_on_its_own_side_in_either_order() {
+    for transfer in [
+        ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H)),
+        ThermalInterfaceTransfer::Resistance(ThermalContactResistance::new(1.0 / H)),
+    ] {
+        for order in [["lower", "upper"], ["upper", "lower"]] {
+            let (mesh, input) = stack(order, transfer);
+            let [k_bottom, k_top] = order.map(conductivity);
+            let q = (HOT - COLD) / (SPLIT / k_bottom + 1.0 / H + (1.0 - SPLIT) / k_top);
+            let bottom = |y: f64| HOT - q * y / k_bottom;
+            let top = |y: f64| COLD + q * (1.0 - y) / k_top;
+            // The jump is much larger than the tolerance, so a wrong side cannot pass.
+            assert!(bottom(SPLIT) - top(SPLIT) > 2.5);
+            let results = observe(&mesh, &input, outputs(order));
+            for (result, expected) in results.iter().zip([
+                bottom(SPLIT),
+                bottom(SPLIT / 2.0),
+                top(SPLIT),
+                top((1.0 + SPLIT) / 2.0),
+                bottom(SPLIT - 0.03),
+                top(SPLIT + 0.03),
+            ]) {
+                close(result, expected, 1e-7 * HOT);
+            }
+        }
+    }
+}
+
+#[test]
+fn transient_outputs_follow_a_block_charging_through_the_joint() {
+    // The bottom block is held at HOT and the top one is insulated, both nearly isothermal, so
+    // the top block follows rho c L dT/dt = h (HOT - T). Backward Euler multiplies the remaining
+    // difference by 1 / (1 + dt / tau) every step.
+    const INITIAL: f64 = 350.0;
+    const STEPS: i32 = 5;
+    let (dt, tau) = (100.0, 1000.0 * 500.0 * (1.0 - SPLIT) / H);
+    for transfer in [
+        ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H)),
+        ThermalInterfaceTransfer::Resistance(ThermalContactResistance::new(1.0 / H)),
+    ] {
+        for order in [["lower", "upper"], ["upper", "lower"]] {
+            let (mesh, mut input) = stack(order, transfer);
+            input.model.constraints.truncate(1);
+            for material in &mut input.model.materials {
+                material.thermal.as_mut().unwrap().conductivity_w_per_mk =
+                    runmat_types::physical::Quantity::new(1.0e7);
+            }
+            let mut step = ProcedureStep::thermal_transient("heat");
+            step.independent_domain = IndependentDomain::TimeSeconds {
+                origin: 0.0,
+                start: 0.0,
+                end: dt * f64::from(STEPS),
+                interval_count: STEPS as usize,
+            };
+            input.model.sequence = AnalysisSequence::from_steps("contact", vec![step]);
+            input.procedure = ThermalProcedureControl::BackwardEuler {
+                snapshot_count: STEPS as usize + 1,
+            };
+            let results = observe(&mesh, &input, outputs(order));
+            let top = HOT - (HOT - INITIAL) * (1.0 + dt / tau).powi(-STEPS);
+            assert!(HOT - top > 10.0);
+            for (result, expected) in results.iter().zip([HOT, HOT, top, top, HOT, top]) {
+                close(result, expected, 0.05);
+            }
+        }
+    }
+}
+
+#[test]
+fn outputs_without_one_side_are_refused_before_the_solve_and_name_both_bodies() {
+    let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
+    let (mesh, input) = stack(["lower", "upper"], transfer);
+    let refusal = |request: ObservationRequest| {
+        let mut step = input.model.sequence.steps[0].clone();
+        step.observations = vec![request];
+        ThermalObservationResourceFacts::derive(&mesh, &step, &input.model)
+            .unwrap_err()
+            .to_string()
+    };
+    let average = Some(SpatialReduction::Average);
+    let joint = || face(&mesh, "interface_lower_upper");
+    let whole = ObservationTarget::Spatial(ExcitationTarget::WholeModel);
+    let on_joint = ObservationTarget::Point {
+        position: Position::new([0.2, SPLIT, 0.2]),
+    };
+    let mut flux = temperature("joint_flux", joint(), Some(SpatialReduction::NormalFlux));
+    let ObservationRequest::Reduction(spec) = &mut flux else {
+        unreachable!()
+    };
+    spec.quantity = ObservationQuantity::HeatFlux;
+    spec.value_shape = spec.quantity.canonical_value_shape();
+    spec.source_location = FieldLocation::Element;
+    for (request, says) in [
+        (
+            temperature("joint_mean", joint(), average),
+            "the joint itself",
+        ),
+        (
+            temperature("joint_probe", on_joint, None),
+            "the joint itself",
+        ),
+        (temperature("overall", whole, average), "both sides"),
+        (flux, "the joint itself"),
+    ] {
+        let id = request.observation_id().0.clone();
+        let message = refusal(request);
+        for part in [id.as_str(), says, "lower", "upper"] {
+            assert!(message.contains(part), "{part:?} missing from {message}");
+        }
+    }
+    // The side walls of one body touch the joint along an edge and still read that body.
+    let mut step = input.model.sequence.steps[0].clone();
+    step.observations = vec![temperature("wall", face(&mesh, "upper_x_min"), average)];
+    ThermalObservationResourceFacts::derive(&mesh, &step, &input.model).unwrap();
+    // Perfect contact has one temperature at the joint.
+    let mut perfect = input.model.clone();
+    perfect.interfaces[0].kind =
+        AnalysisInterfaceKind::ConjugateHeatTransfer(ConjugateHeatTransferInterfaceModel {
+            transfer: ThermalInterfaceTransfer::Perfect,
+        });
+    step.observations = vec![temperature("joint_mean", joint(), average)];
+    ThermalObservationResourceFacts::derive(&mesh, &step, &perfect).unwrap();
+}

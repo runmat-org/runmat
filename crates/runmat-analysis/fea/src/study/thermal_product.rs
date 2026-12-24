@@ -61,6 +61,7 @@ pub fn plan_thermal_study_product_with_fields(
     crate::planning::resource::ThermalObservationResourceFacts::derive(
         mesh,
         &compiled.model.sequence.steps[0],
+        &compiled.model,
     )
     .map_err(|error| ThermalStudyPlanningError::Observation(error.to_string()))?;
     Ok(ThermalStudyProduct { compiled, workload })

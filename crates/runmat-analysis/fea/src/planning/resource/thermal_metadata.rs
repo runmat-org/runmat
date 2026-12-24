@@ -11,6 +11,8 @@ pub struct ThermalMetadataResourceFacts {
     pub physical_diagnostics: SerializedCanonicalProfile,
     pub assignment_diagnostics: SerializedCanonicalProfile,
     pub solver_diagnostics: SerializedCanonicalProfile,
+    /// The statement of the side shown at a finite-conductance joint; absent without one.
+    pub joint_diagnostic: Option<SerializedCanonicalProfile>,
     pub backend_evidence: ThermalBackendEvidenceResourceFacts,
 }
 
@@ -21,6 +23,7 @@ impl ThermalMetadataResourceFacts {
         schedule: &crate::execution::ThermalSolveSchedule,
     ) -> Result<Self, ResourcePlanningError> {
         Ok(Self {
+            joint_diagnostic: None,
             backend_evidence: ThermalBackendEvidenceResourceFacts::derive(schedule)?,
             solver_diagnostics: crate::solve::linear::successful_diagnostics_profile()
                 .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))?,
@@ -35,6 +38,18 @@ impl ThermalMetadataResourceFacts {
             )
             .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))?,
         })
+    }
+
+    /// Adds the bound of the joint statement for the bodies of `mesh`.
+    pub(crate) fn with_joint_diagnostic(
+        mut self,
+        model: &AnalysisModel,
+        mesh: &runmat_meshing_core::SolverMeshArtifact,
+    ) -> Result<Self, ResourcePlanningError> {
+        self.joint_diagnostic = crate::physics::thermal::joint_side::diagnostic_bound(model, mesh)
+            .map(|diagnostic| profile(&[diagnostic]))
+            .transpose()?;
+        Ok(self)
     }
 
     pub fn reservation_bytes(&self) -> Result<ByteCount, ResourcePlanningError> {
@@ -59,6 +74,12 @@ impl ThermalMetadataResourceFacts {
                     .and_then(|solver| bytes.checked_add(solver))
             })
             .and_then(|bytes| bytes.checked_add(backend))
+            .and_then(|bytes| {
+                bytes.checked_add(
+                    self.joint_diagnostic
+                        .map_or(0, |joint| joint.materialization_resident_bytes_estimate),
+                )
+            })
             .map(ByteCount)
             .ok_or(ResourcePlanningError::Overflow(
                 "thermal metadata materialization",
@@ -79,6 +100,18 @@ impl ThermalMetadataResourceFacts {
         verify(diagnostics, self.assignment_diagnostics)
     }
 
+    pub(crate) fn verify_joint_diagnostic(
+        &self,
+        diagnostics: &[crate::diagnostics::FeaDiagnostic],
+    ) -> Result<(), ResourcePlanningError> {
+        match self.joint_diagnostic {
+            Some(expected) => verify(diagnostics, expected),
+            None => Err(ResourcePlanningError::Invalid(
+                "a thermal joint statement was not planned".into(),
+            )),
+        }
+    }
+
     pub(crate) fn verify_solver_diagnostics(
         &self,
         diagnostics: &[crate::diagnostics::FeaDiagnostic],
@@ -94,15 +127,21 @@ impl ThermalMetadataResourceFacts {
     }
 }
 
+fn profile(
+    value: &(impl serde::Serialize + ?Sized),
+) -> Result<SerializedCanonicalProfile, ResourcePlanningError> {
+    profile_serialized(
+        value,
+        CanonicalLimits::new(usize::MAX, usize::MAX, usize::MAX, 64),
+    )
+    .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))
+}
+
 fn verify(
     value: &(impl serde::Serialize + ?Sized),
     expected: SerializedCanonicalProfile,
 ) -> Result<(), ResourcePlanningError> {
-    let actual = profile_serialized(
-        value,
-        CanonicalLimits::new(usize::MAX, usize::MAX, usize::MAX, 64),
-    )
-    .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))?;
+    let actual = profile(value)?;
     if actual.encoded_bytes_upper_bound > expected.encoded_bytes_upper_bound
         || actual.materialization_resident_bytes_estimate
             > expected.materialization_resident_bytes_estimate

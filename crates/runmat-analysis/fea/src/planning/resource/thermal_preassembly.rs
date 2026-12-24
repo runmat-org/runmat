@@ -148,14 +148,15 @@ impl ThermalPreassemblyResourceFacts {
         let sources = ThermalSourceEvidenceResourceFacts::derive(model, step, schedule)?;
         let observations = match admission.observations {
             crate::pipeline::thermal::ThermalObservationExecution::Inline => {
-                ThermalObservationResourceFacts::derive(mesh, step)?
+                ThermalObservationResourceFacts::derive(mesh, step, model)?
             }
             crate::pipeline::thermal::ThermalObservationExecution::Deferred => {
-                ThermalObservationResourceFacts::derive_deferred(mesh, step)?
+                ThermalObservationResourceFacts::derive_deferred(mesh, step, model)?
             }
         };
         let realization = ThermalRealizationResourceFacts::derive(model, step)?;
-        let metadata = ThermalMetadataResourceFacts::derive(model, step, schedule)?;
+        let metadata = ThermalMetadataResourceFacts::derive(model, step, schedule)?
+            .with_joint_diagnostic(model, mesh)?;
         let field_construction =
             ThermalFieldConstructionResourceFacts::derive(mesh, schedule, history.interface_nodes)?;
         let manifest_catalog =

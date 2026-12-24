@@ -1,5 +1,6 @@
 pub(crate) mod assembly;
 pub(crate) mod history_fields;
+pub(crate) mod joint_side;
 pub(crate) mod initial_state;
 pub mod qualification;
 pub mod radiation;

@@ -2145,8 +2145,9 @@ pub struct ThermalResultsData {
     pub heat_flux_snapshots: Vec<AnalysisField>,
     #[serde(default)]
     pub energy_storage_rate_snapshots: Vec<AnalysisField>,
-    /// Mesh nodes of finite-conductance thermal interfaces; `temperature_snapshots` holds the
-    /// first side's temperature there and `interface_temperature_snapshots` the second side's.
+    /// Every mesh node with a finite-conductance thermal interface (empty without one), and in
+    /// `interface_temperature_snapshots` the second side's temperature there. At a joint node
+    /// `temperature_snapshots` holds the first side's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_node_ids: Vec<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

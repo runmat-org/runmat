@@ -43,11 +43,12 @@ pub struct ThermalSolverResultManifest {
     #[serde(with = "runmat_types::physical::canonical_scalar")]
     pub reference_temperature_k: runmat_types::physical::Temperature,
     pub initial_state: ThermalInitialStateEvidence,
-    /// Mesh nodes of finite-conductance thermal interfaces (empty without one).
+    /// Mesh nodes of the second side's temperature: every node with a finite-conductance
+    /// thermal interface, empty without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interface_node_ids: Vec<u64>,
-    /// Per sample: temperature, gradient, flux, storage rate, then the second-side interface
-    /// temperature when `interface_node_ids` is not empty.
+    /// Per sample: temperature, gradient, flux, storage rate, then the second side's temperature
+    /// when `interface_node_ids` is not empty.
     pub fields: Vec<Vec<RecoveredFieldArtifactEntry>>,
 }
 
@@ -55,8 +56,13 @@ fn invalid(error: impl std::fmt::Display) -> AnalysisExecutionError {
     AnalysisExecutionError::Invalid(format!("thermal result manifest: {error}"))
 }
 
-fn definition(index: usize, ordinal: usize) -> AnalysisExecutionResult<RecoveredFieldDefinition> {
-    crate::physics::thermal::history_fields::snapshot_definition(index, ordinal).map_err(invalid)
+fn definition(
+    index: usize,
+    ordinal: usize,
+    side: Option<&crate::results::field::RecoveredFieldSupport>,
+) -> AnalysisExecutionResult<RecoveredFieldDefinition> {
+    crate::physics::thermal::history_fields::snapshot_definition(index, ordinal, side)
+        .map_err(invalid)
 }
 
 impl ThermalSolverResultManifest {
@@ -77,7 +83,7 @@ impl ThermalSolverResultManifest {
         let mut fields = Vec::with_capacity(result.time_points_s.len());
         for (ordinal, &time) in result.time_points_s.iter().enumerate() {
             let entry = |index: usize| -> AnalysisExecutionResult<_> {
-                let definition = definition(index, ordinal)?;
+                let definition = definition(index, ordinal, result.interface_side.as_ref())?;
                 let sample = crate::physics::thermal::history_fields::sample(
                     result.time_points_s.len(),
                     time,
@@ -211,12 +217,21 @@ impl ThermalSolverResultManifest {
         } else {
             5
         };
+        // Every sample states the same second side, at every mesh node.
+        let side = self
+            .fields
+            .first()
+            .and_then(|entries| entries.get(crate::physics::thermal::history_fields::INTERFACE))
+            .map(|entry| entry.definition.support());
+        if side.is_some() && self.interface_node_ids != self.ordered_node_ids {
+            return Err(invalid("second side's nodes differ from the mesh nodes"));
+        }
         for (ordinal, entries) in self.fields.iter().enumerate() {
             if entries.len() != field_count {
                 return Err(invalid("thermal sample has the wrong field inventory"));
             }
             for (index, entry) in entries.iter().enumerate() {
-                if entry.definition != definition(index, ordinal)?
+                if entry.definition != definition(index, ordinal, side)?
                     || entry.sample
                         != crate::physics::thermal::history_fields::sample(
                             self.time_points_s.len(),

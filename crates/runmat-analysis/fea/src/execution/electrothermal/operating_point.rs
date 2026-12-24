@@ -115,28 +115,8 @@ pub(crate) fn side_element_temperatures(
     let invalid = |error: String| AnalysisExecutionError::Invalid(error);
     let (plans, dofs) = crate::physics::thermal_interface::solid_conduction(projection, interfaces)
         .map_err(invalid)?;
-    if dofs.second().len() != second.len()
-        || dofs
-            .second()
-            .iter()
-            .zip(second)
-            .any(|(&(node, _), &(id, _))| projection.nodes[node].node_id != id)
-    {
-        return Err(invalid(
-            "thermal interface nodes differ from the declared interfaces".into(),
-        ));
-    }
-    let values = dofs
-        .join(
-            nodal,
-            &dofs
-                .second()
-                .iter()
-                .zip(second)
-                .map(|(&(node, _), &(_, value))| (node, value))
-                .collect::<Vec<_>>(),
-        )
-        .map_err(invalid)?;
+    let joint = dofs.joint_values(projection, second).map_err(invalid)?;
+    let values = dofs.join(nodal, &joint).map_err(invalid)?;
     element_temperatures(&dofs.split_projection(projection.clone(), &plans), &values)
 }
 

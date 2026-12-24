@@ -29,14 +29,15 @@ impl ThermalFieldConstructionResourceFacts {
             largest_identity_materialization_bytes: ByteCount(0),
             largest_partition_construction_bytes: ByteCount(0),
         };
+        let side = history_fields::side_bound(mesh, interface_nodes).map_err(invalid)?;
         for (index, entities) in history_fields::snapshot_entities(
             mesh.topology.nodes.len(),
             mesh.topology.volume_elements.len(),
             interface_nodes,
         ) {
             // Last ordinal has the longest decimal suffix. Float profile width is value-independent.
-            let definition =
-                history_fields::snapshot_definition(index, ordinal).map_err(invalid)?;
+            let definition = history_fields::snapshot_definition(index, ordinal, side.as_ref())
+                .map_err(invalid)?;
             let sample = RecoveredFieldSample::TimeSeconds(0.0);
             // `identity_for` encodes with the direct encoder; its workspace is that profile.
             let identity =
