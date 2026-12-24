@@ -32,6 +32,23 @@ fn zero_exponent_returns_identity() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn scalar_inputs_match_standard_power() {
+    let sparse = |x| {
+        Value::SparseTensor(
+            runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![x]).unwrap(),
+        )
+    };
+    let zero = Value::SparseTensor(runmat_value::SparseTensor::zeros(1, 1));
+    for (base, exponent, expected) in [
+        (sparse(4.0), Value::Num(0.5), 2.0),
+        (Value::Num(2.0), sparse(3.0), 8.0),
+        (sparse(3.0), sparse(2.0), 9.0),
+        (zero.clone(), zero, 1.0),
+    ] {
+        assert_eq!(
+            mpower_builtin(base, exponent).unwrap(),
+            Value::Num(expected)
+        );
+    }
     let result = mpower_builtin(Value::Num(4.0), Value::Num(0.5)).expect("mpower");
     match result {
         Value::Num(v) => assert!((v - 2.0).abs() < 1e-12),

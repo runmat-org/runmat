@@ -972,6 +972,17 @@ pub fn power(a: &Value, b: &Value) -> Result<Value, String> {
 pub(crate) fn power_typed(a: &Value, b: &Value) -> Result<Value, MatrixPowerEvaluationError> {
     // A 1-by-1 double array is a scalar operand of `^`, as in `A^[2]`.
     let scalar = |value: &Value| match value {
+        Value::SparseTensor(s) if s.rows == 1 && s.cols == 1 && s.is_complex() => {
+            let (re, im) = s.complex_at(0, 0).unwrap_or_default();
+            Some(Value::Complex(re, im))
+        }
+        Value::SparseTensor(s)
+            if s.rows == 1
+                && s.cols == 1
+                && s.numeric_dtype() == Some(runmat_value::NumericDType::F64) =>
+        {
+            Some(Value::Num(s.get(0, 0).unwrap_or_default()))
+        }
         Value::Tensor(tensor) if tensor.shape().iter().all(|&extent| extent == 1) => tensor
             .as_f64_slice()
             .and_then(|values| values.first().copied())
