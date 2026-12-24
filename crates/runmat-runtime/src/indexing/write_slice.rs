@@ -715,26 +715,81 @@ pub(crate) async fn download_integer_tensor_in_context(
 }
 
 /// Sparse right-hand sides assign through their dense form.
-pub fn densify_sparse_rhs(rhs: Value) -> Result<Value, RuntimeError> {
-    let Value::SparseTensor(sparse) = rhs else {
-        return Ok(rhs);
-    };
-    if sparse.is_complex() {
-        sparse.to_dense_complex().map(Value::ComplexTensor)
-    } else if sparse.is_logical() {
-        sparse.to_dense_logical().map(Value::LogicalArray)
-    } else {
-        sparse.to_dense().map(Value::Tensor)
+pub fn densify_sparse_rhs(
+    context: Option<&crate::context::RuntimeContext>,
+    rhs: Value,
+) -> Result<Value, RuntimeError> {
+    match rhs {
+        Value::SparseTensor(sparse) => densify_sparse_in_context(context, &sparse),
+        rhs => Ok(rhs),
     }
-    .map_err(|error| mex("InvalidSliceAssignmentRhs", error))
+}
+
+/// The dense form of `sparse`, admitted before its payload is allocated.
+pub(crate) fn densify_sparse_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    sparse: &SparseTensor,
+) -> Result<Value, RuntimeError> {
+    use crate::indexing::plan::admission;
+    use crate::indexing::read_slice::{payload, sparse::output};
+    use runmat_value::ComplexElement;
+    let shape = [sparse.rows, sparse.cols];
+    let owner = admission::Owner::new(context)?;
+    let visit = |write: &mut dyn FnMut(usize, output::Element) -> Result<(), RuntimeError>| {
+        let mut work = 0;
+        for col in 0..sparse.cols {
+            for entry in sparse.col_ptrs[col]..sparse.col_ptrs[col + 1] {
+                output::step(&owner, &mut work)?;
+                write(
+                    sparse.row_indices[entry] + col * sparse.rows,
+                    output::element(sparse, entry),
+                )?;
+            }
+        }
+        Ok(())
+    };
+    let class_error = || mex("InvalidSliceAssignmentRhs", "sparse storage class changed");
+    if sparse.is_logical() {
+        return super::value::primitive_output::logical(context, &shape, |bytes| {
+            visit(&mut |index, _| {
+                bytes[index] = 1;
+                Ok(())
+            })
+        })
+        .map(Value::LogicalArray);
+    }
+    let dtype = sparse.numeric_dtype().ok_or_else(class_error)?;
+    if sparse.is_complex() {
+        return payload::output::complex(context, dtype, &shape, |target| {
+            visit(&mut |index, element| match element {
+                output::Element::Complex32(ComplexElement(re, im)) => {
+                    target.set(index, NumericScalar::F32(re), NumericScalar::F32(im))
+                }
+                output::Element::Complex64(ComplexElement(re, im)) => {
+                    target.set(index, NumericScalar::F64(re), NumericScalar::F64(im))
+                }
+                _ => Err(class_error()),
+            })
+        })
+        .map(Value::ComplexTensor);
+    }
+    let shape = admission::shape(context, 2, |axis| Ok(shape[axis]))?;
+    payload::output::real(context, dtype, shape, |target| {
+        visit(&mut |index, element| match element {
+            output::Element::Numeric(value) => target.set(index, value),
+            _ => Err(class_error()),
+        })
+    })
+    .map(Value::Tensor)
 }
 
 /// A complex right-hand side promotes a real double sparse target to complex storage.
 pub fn prepare_sparse_assignment(
+    context: Option<&crate::context::RuntimeContext>,
     source: SparseTensor,
     rhs: Value,
 ) -> Result<(SparseTensor, Value), RuntimeError> {
-    let rhs = densify_sparse_rhs(rhs)?;
+    let rhs = densify_sparse_rhs(context, rhs)?;
     let rhs_complex = match &rhs {
         Value::Complex(_, im) => *im != 0.0,
         Value::ComplexTensor(_) => true,

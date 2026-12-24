@@ -10,6 +10,7 @@ fn dimensions(value: &Value) -> Option<(usize, usize)> {
     match value {
         Value::SparseTensor(sparse) => Some((sparse.rows, sparse.cols)),
         Value::Tensor(tensor) if tensor.shape().len() <= 2 => Some((tensor.rows(), tensor.cols())),
+        Value::ComplexTensor(tensor) if tensor.shape().is_empty() => Some((1, 1)),
         Value::ComplexTensor(tensor) if tensor.shape().len() <= 2 => {
             Some((tensor.rows(), tensor.cols()))
         }
@@ -185,14 +186,18 @@ pub(super) fn concatenate(
     if inputs.iter().any(|value| dimensions(value).is_none()) {
         return Ok(None);
     }
-    let parts = inputs
+    let shaped = inputs
         .iter()
         .filter(|value| dimensions(value) != Some((0, 0)));
-    let class = if parts.clone().next().is_some() {
-        Class::of(parts.clone())?
+    let class = if shaped.clone().next().is_some() {
+        Class::of(shaped.clone())?
     } else {
         Class::of(inputs.iter())?
     };
+    let filled =
+        |value: &Value| dimensions(value).is_some_and(|(rows, cols)| rows != 0 && cols != 0);
+    let any_filled = inputs.iter().any(filled);
+    let parts = shaped.filter(|value| !any_filled || filled(value));
     let overflow = || cat_err("cat: sparse concatenation size overflows usize");
     let owner = Owner::new(context)?;
     let mut work = 0;
@@ -405,5 +410,81 @@ mod tests {
         drop(joined);
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
         assert!(join(&ManagedHostEffectLedger::new(4096)).is_err());
+    }
+
+    #[test]
+    fn shaped_empty_operands_are_omitted_next_to_a_nonempty_one() {
+        let empty = |rows, cols| Value::Tensor(Tensor::new(Vec::new(), vec![rows, cols]).unwrap());
+        let filled = Value::SparseTensor(column(vec![1.0, 2.0]));
+        for operands in [[filled.clone(), empty(0, 4)], [empty(0, 4), filled.clone()]] {
+            let joined = join(0, &operands);
+            assert_eq!((joined.rows, joined.cols, joined.nnz()), (2, 1, 2));
+        }
+        assert_eq!(join(1, &[empty(3, 0), filled]).cols, 1);
+        let hollow = Value::SparseTensor(SparseTensor::zeros(0, 2));
+        let joined = join(1, &[hollow, empty(0, 4)]);
+        assert_eq!((joined.rows, joined.cols), (0, 6));
+    }
+
+    #[test]
+    fn a_rank_zero_complex_operand_is_a_scalar() {
+        let scalar =
+            Value::ComplexTensor(ComplexTensor::from_f32(vec![(2.0, 3.0)], vec![]).unwrap());
+        let joined = join(1, &[Value::SparseTensor(column(vec![1.0])), scalar]);
+        assert_eq!((joined.rows, joined.cols, joined.nnz()), (1, 2, 2));
+        let values = joined.as_complex_f32_slice().unwrap();
+        assert_eq!((values[1].0, values[1].1), (2.0, 3.0));
+    }
+
+    #[test]
+    fn an_explicit_like_prototype_is_rejected() {
+        let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+        let operands = [
+            Value::Num(2.0),
+            logical_column(),
+            logical_column(),
+            Value::from("like"),
+            Value::Bool(true),
+        ];
+        let error = futures::executor::block_on(crate::call_builtin_async("cat", &operands))
+            .expect_err("sparse 'like' is unsupported");
+        assert!(error
+            .message()
+            .contains("'like' does not support sparse arrays"));
+    }
+
+    #[test]
+    fn dense_temporaries_of_sparse_operands_are_charged_and_denied_past_the_budget() {
+        let mut pointers = vec![1; 1025];
+        pointers[0] = 0;
+        let sparse = Value::SparseTensor(
+            SparseTensor::new(1024, 1024, pointers, vec![3], vec![5.0]).unwrap(),
+        );
+        let equal = |ledger: &ManagedHostEffectLedger| {
+            futures::executor::block_on(crate::call_builtin_async_in_context(
+                &runtime(ledger),
+                "eq",
+                &[sparse.clone(), Value::Num(5.0)],
+            ))
+        };
+        let Value::LogicalArray(result) = equal(&ManagedHostEffectLedger::new(1 << 26))
+            .unwrap()
+            .value()
+            .clone()
+        else {
+            panic!("full logical result expected")
+        };
+        assert_eq!(result.data.iter().filter(|&&set| set != 0).count(), 1);
+        assert_eq!(result.data[3], 1);
+        assert!(equal(&ManagedHostEffectLedger::new(4 << 20)).is_err());
+
+        let densify = crate::indexing::write_slice::densify_sparse_rhs;
+        let ledger = ManagedHostEffectLedger::new(1 << 26);
+        let dense = densify(Some(&runtime(&ledger)), sparse.clone()).unwrap();
+        assert!(ledger.snapshot().live_claimed_bytes >= 8 << 20);
+        drop(dense);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        let denied = runtime(&ManagedHostEffectLedger::new(4 << 20));
+        assert!(densify(Some(&denied), sparse.clone()).is_err());
     }
 }

@@ -38,7 +38,7 @@ pub(super) async fn dispatch(
             }) {
                 rhs
             } else {
-                idx_write_slice::densify_sparse_rhs(rhs)?
+                idx_write_slice::densify_sparse_rhs(Some(runtime), rhs)?
             };
             let rhs_dimensions = runmat_runtime::indexing::value::shape_borrowed(&rhs);
             let plan_mode = if delete {
@@ -356,7 +356,7 @@ pub(super) async fn dispatch(
                     let (sparse, rhs) = if delete {
                         (sparse, rhs)
                     } else {
-                        idx_write_slice::prepare_sparse_assignment(sparse, rhs)?
+                        idx_write_slice::prepare_sparse_assignment(Some(runtime), sparse, rhs)?
                     };
                     let shape = sparse.shape();
                     let selectors = if delete {

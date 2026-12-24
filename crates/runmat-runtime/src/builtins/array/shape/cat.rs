@@ -287,6 +287,9 @@ async fn cat_builtin(
             .iter()
             .any(|value| matches!(value, Value::SparseTensor(_)))
     {
+        if like.explicit {
+            return Err(cat_err("cat: 'like' does not support sparse arrays"));
+        }
         if let Some(result) = sparse::concatenate(context.as_ref(), dim_zero, inputs.view())? {
             return Ok(result);
         }

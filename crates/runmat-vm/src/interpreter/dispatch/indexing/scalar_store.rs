@@ -75,7 +75,7 @@ pub(super) async fn dispatch(
             ) {
                 rhs
             } else {
-                idx_write_slice::densify_sparse_rhs(rhs)?
+                idx_write_slice::densify_sparse_rhs(Some(runtime), rhs)?
             };
             let base = match base {
                 Value::Complex(re, im) => {
@@ -452,7 +452,7 @@ pub(super) async fn dispatch(
                     let (sparse, rhs) = if delete {
                         (sparse, rhs)
                     } else {
-                        idx_write_slice::prepare_sparse_assignment(sparse, rhs)?
+                        idx_write_slice::prepare_sparse_assignment(Some(runtime), sparse, rhs)?
                     };
                     idx_write_linear::assign_sparse_scalar_in_context(
                         Some(runtime),
