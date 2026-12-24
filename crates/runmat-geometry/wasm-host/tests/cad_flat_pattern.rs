@@ -396,3 +396,45 @@ fn a_flat_pattern_draws_only_in_its_own_view_and_stays_out_of_an_assembly() {
     );
     assert_eq!((bodies, folded_bodies), (1, 1));
 }
+
+/// The hole cuts the sheet and makes no body of its own, so this output names a body the part
+/// doesn't have. What the part is made of is then every body but its flat pattern.
+#[test]
+fn a_part_whose_output_names_no_body_leaves_its_flat_pattern_out() {
+    runmat_geometry_wasm_host::cad::install_occt();
+    let part = CUT_PLATE.replace(
+        "\n}\n",
+        "\n    output sheet = { body = feature.h.body }\n}\n",
+    );
+    assert_ne!(part, CUT_PLATE);
+    let flat = part
+        .lines()
+        .find(|line| line.contains("sheet_metal.flat_pattern("))
+        .expect("the part has a flat pattern");
+    let folded = part.replace(flat, "");
+    let volume = |text: &str| {
+        runmat_cad_wasm::mass::part_mass("/p/plate_sm.part", text, &Default::default(), None)
+            .expect("it weighs")
+            .volume
+    };
+    let (with_flat, without) = (volume(&part), volume(&folded));
+    assert!(
+        without > 0.0 && (with_flat - without).abs() < 1e-12,
+        "{with_flat} with the flat pattern, {without} without"
+    );
+    let solids = |text: &str| {
+        let files = [
+            ("/p/plate_sm.part".to_string(), text.to_string()),
+            ("/p/pair.assembly".to_string(), PAIR_ASSEMBLY.to_string()),
+        ]
+        .into_iter()
+        .collect();
+        let step =
+            runmat_cad_wasm::exchange::study::study_geometry("/p/pair.assembly", &files, None)
+                .expect("a study reads the assembly");
+        String::from_utf8_lossy(&step)
+            .matches("MANIFOLD_SOLID_BREP(")
+            .count()
+    };
+    assert_eq!(solids(&part), solids(&folded));
+}
