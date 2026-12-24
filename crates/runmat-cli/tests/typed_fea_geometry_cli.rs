@@ -24,6 +24,8 @@ mod assessments;
 
 #[path = "typed_fea_geometry_cli/electrical.rs"]
 mod electrical;
+#[path = "typed_fea_geometry_cli/flat_pattern.rs"]
+mod flat_pattern;
 #[path = "typed_fea_geometry_cli/harmonic.rs"]
 mod harmonic;
 #[path = "typed_fea_geometry_cli/thermal_domain.rs"]
