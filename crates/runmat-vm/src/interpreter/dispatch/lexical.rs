@@ -80,6 +80,53 @@ pub(super) fn refresh(
     Ok(false)
 }
 
+/// Whether the load at `pc` only copies an unset shared binding into a new handle whose
+/// function never reads that copy, because it reads the live binding instead.
+pub(super) fn unset_load_only_fills_a_handle(
+    bytecode: &crate::bytecode::Bytecode,
+    registry: &crate::bytecode::FunctionRegistry,
+    pc: usize,
+) -> bool {
+    use crate::bytecode::program::LexicalBindingKind;
+    use crate::bytecode::Instr;
+    let Some(rest) = bytecode.instructions.get(pc..) else {
+        return false;
+    };
+    let loads = rest
+        .iter()
+        .take_while(|instr| matches!(instr, Instr::LoadVar(_)))
+        .count();
+    let Some(Instr::CreateSemanticClosure(function, _, capture_count, _)) = rest.get(loads) else {
+        return false;
+    };
+    let Some(target) = registry.get(*function) else {
+        return false;
+    };
+    if loads == 0 || loads > *capture_count || target.capture_slots.len() != *capture_count {
+        return false;
+    }
+    let copy = target.capture_slots[*capture_count - loads];
+    let kind = target
+        .lexical_binding_slots
+        .iter()
+        .find(|binding| binding.slot == copy)
+        .map(|binding| binding.kind);
+    match kind {
+        Some(LexicalBindingKind::Inherited) => true,
+        Some(LexicalBindingKind::Transit) => target.instructions.iter().all(|instr| match instr {
+            // The nested callee refreshes its own slots from the live bindings.
+            Instr::CallSemanticNestedFunctionMulti { .. }
+            | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. } => true,
+            other => {
+                let mut reads_copy = false;
+                other.visit_vm_slot_accesses(|slot, _| reads_copy |= slot == copy);
+                !reads_copy
+            }
+        }),
+        Some(LexicalBindingKind::Owned) | None => false,
+    }
+}
+
 /// Publish only a successful local store through its binding owner. A child
 /// never creates a second cell for an inherited ancestor binding.
 pub(super) fn publish(

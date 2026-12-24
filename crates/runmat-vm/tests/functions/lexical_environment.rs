@@ -112,3 +112,59 @@ fn recursive_nested_handles_keep_each_activation_isolated() {
     // Innermost to outermost: 1, 12, 123. Shared cells cannot alias across recursion.
     assert_eq!(&values[..], &[Value::Num(123.0)]);
 }
+
+#[test]
+fn nested_handles_can_be_made_before_their_shared_variables_are_set() {
+    for handle in ["@bump", "@() bump()", "@(varargin) bump()"] {
+        let values = execute_source(&format!(
+            r#"
+            result = outer();
+            function y = outer()
+                h = {handle};
+                count = 5; step = 2;
+                h(); h();
+                y = count;
+                function bump()
+                    count = count + step;
+                end
+            end
+            "#
+        ));
+        assert!(has_num(&values, 9.0), "{handle}: {values:?}");
+    }
+}
+
+#[test]
+fn shared_variables_that_are_still_unset_fail_where_they_are_read() {
+    let values = execute_source(
+        r#"
+        result = [called() captured()];
+        function y = called()
+            h = @bump;
+            try
+                h(); y = 1;
+            catch e
+                y = 10 * contains(e.message, 'total');
+            end
+            total = 0;
+            function bump()
+                total = total + 1;
+            end
+        end
+        function y = captured()
+            if false, total = 0; end
+            try
+                h = @() total + read(); y = 1;
+            catch e
+                y = 10 * contains(e.message, 'total');
+            end
+            total = 0;
+            function z = read()
+                z = total;
+            end
+        end
+        "#,
+    );
+    let sums = format!("{values:?}");
+    assert!(sums.contains("10.0, 10.0"), "unexpected values: {sums}");
+}
