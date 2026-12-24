@@ -25,22 +25,15 @@ const TWO_OUTPUTS: [BuiltinParamDescriptor; 2] = [
             "Cell array of previous top-level property values replaced by the override structure.",
     },
 ];
-const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Filename and optional top-level property override structure.",
-}];
 const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
         label: "h = hgload(filename)",
-        inputs: &INPUTS,
+        inputs: &[super::FILE],
         outputs: &HANDLE_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "[h, old_prop_values] = hgload(filename, property_structure)",
-        inputs: &INPUTS,
+        inputs: &[super::FILE, super::optional(super::PROPS)],
         outputs: &TWO_OUTPUTS,
     },
 ];
@@ -82,8 +75,6 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             super::handle_fact(),
             ValueFact::unknown(DynamicReason::RuntimeValue),
         ],
-        1,
-        2,
     )
 }
 pub const HGLOAD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {

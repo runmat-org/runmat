@@ -4,7 +4,7 @@ pub(in super::super) fn parse_openfig_args(
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
 ) -> BuiltinResult<OpenFigRequest> {
-    if args.is_empty() || args.len() > 3 {
+    if !runmat_builtins::OPENFIG_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(persistence_error(
             &ERROR_INVALID_ARGUMENT,
             builtin,
@@ -50,7 +50,7 @@ pub(in super::super) fn parse_openfig_args(
 pub(in super::super) fn parse_hgload_args(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<(OpenFigRequest, Option<StructValue>)> {
-    if args.is_empty() || args.len() > 2 {
+    if !runmat_builtins::HGLOAD_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(persistence_error(
             &ERROR_INVALID_ARGUMENT,
             HGLOAD,

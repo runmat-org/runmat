@@ -100,23 +100,80 @@ pub(super) const LOAD_EFFECTS: &[runmat_types::EffectKind] = &[
     runmat_types::EffectKind::MayThrow,
 ];
 
+pub(super) const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "filename",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "File name or local path.",
+};
+pub(super) const FIG: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "fig",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Figure handle or supported graphics selection.",
+};
+pub(super) const VERSION: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "version",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Figure archive version.",
+};
+pub(super) const FORMAT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "formattype",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Output file format.",
+};
+pub(super) const COPIES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "copies",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Open a new figure or reuse an existing figure.",
+};
+pub(super) const VIS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "visibility",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Visibility of the loaded figure.",
+};
+pub(super) const PROPS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "property_structure",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Scalar structure of property overrides.",
+};
+pub(super) const fn optional(p: BuiltinParamDescriptor) -> BuiltinParamDescriptor {
+    BuiltinParamDescriptor {
+        arity: BuiltinParamArity::Optional,
+        ..p
+    }
+}
 pub(super) fn infer_fixed(
     request: &runmat_types::CallRequest,
     entry: &BuiltinCatalogEntry,
     outputs: Vec<runmat_types::ValueFact>,
-    minimum: usize,
-    maximum: usize,
 ) -> runmat_types::CallInference {
     use crate::catalog::inference::{argument_error, finish_fixed_outputs};
     let mut diagnostics = Vec::new();
-    if !(minimum..=maximum).contains(&request.arguments.len()) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-FIGURE-PERSISTENCE-ARITY",
             format!(
-                "{} accepts {minimum} to {maximum} inputs",
-                entry.identity.name
+                "{}: invalid input count ({})",
+                entry.identity.name,
+                request.arguments.len()
             ),
-            request.arguments.len().min(maximum),
+            request.arguments.len().saturating_sub(1),
         ));
     }
     finish_fixed_outputs(entry, request, outputs, diagnostics)

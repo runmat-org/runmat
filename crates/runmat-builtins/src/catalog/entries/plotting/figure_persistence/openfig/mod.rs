@@ -8,32 +8,25 @@ const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Imported figure handle or row vector of handles.",
 }];
-const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Filename plus copy and visibility options.",
-}];
 const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "fig = openfig(filename)",
-        inputs: &INPUTS,
+        inputs: &[super::FILE],
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "fig = openfig(filename, copies)",
-        inputs: &INPUTS,
+        inputs: &[super::FILE, super::COPIES],
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "fig = openfig(filename, visibility)",
-        inputs: &INPUTS,
+        inputs: &[super::FILE, super::VIS],
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "fig = openfig(filename, copies, visibility)",
-        inputs: &INPUTS,
+        inputs: &[super::FILE, super::COPIES, super::VIS],
         outputs: &OUTPUT,
     },
 ];
@@ -70,7 +63,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     }, introduced: None, status: Some(BuiltinDocumentationStatus::Stable),
 };
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    super::infer_fixed(request, entry, vec![super::handle_fact()], 1, 3)
+    super::infer_fixed(request, entry, vec![super::handle_fact()])
 }
 pub const OPENFIG_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,

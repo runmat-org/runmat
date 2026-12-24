@@ -9,32 +9,29 @@ const STATUS_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "RunMat-only logical completion status when one output is requested.",
 }];
-const INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
-    name: "args",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: None,
-    description: "Optional figures, filename, and version token.",
-}];
 const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
     BuiltinSignatureDescriptor {
         label: "savefig(filename)",
-        inputs: &INPUTS,
+        inputs: &[super::FILE],
         outputs: &NO_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "savefig(fig, filename)",
-        inputs: &INPUTS,
+        inputs: &[super::FIG, super::FILE],
         outputs: &NO_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "savefig(fig, filename, version)",
-        inputs: &INPUTS,
+        inputs: &[super::optional(super::FIG), super::FILE, super::VERSION],
         outputs: &NO_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "ok = savefig(___)",
-        inputs: &INPUTS,
+        inputs: &[
+            super::optional(super::FIG),
+            super::optional(super::FILE),
+            super::optional(super::VERSION),
+        ],
         outputs: &STATUS_OUTPUT,
     },
 ];
@@ -73,7 +70,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     }, introduced: None, status: Some(BuiltinDocumentationStatus::Stable),
 };
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    super::infer_fixed(request, entry, vec![super::status_fact()], 0, 3)
+    super::infer_fixed(request, entry, vec![super::status_fact()])
 }
 pub const SAVEFIG_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,

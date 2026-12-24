@@ -3,7 +3,7 @@ use super::*;
 pub(in super::super) fn parse_saveas_args(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<SaveAsRequest> {
-    if args.len() < 2 || args.len() > 3 {
+    if !runmat_builtins::SAVEAS_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(persistence_error(
             &ERROR_INVALID_ARGUMENT,
             SAVEAS,
@@ -49,7 +49,12 @@ pub(in super::super) fn parse_savefig_args(
             format!("{builtin}: filename is required"),
         ));
     }
-    if args.len() > 3 {
+    let descriptor = if builtin == SAVEFIG {
+        &runmat_builtins::SAVEFIG_DESCRIPTOR
+    } else {
+        &runmat_builtins::HGSAVE_DESCRIPTOR
+    };
+    if !descriptor.accepts_input_count(args.len()) {
         return Err(persistence_error(
             &ERROR_INVALID_ARGUMENT,
             builtin,

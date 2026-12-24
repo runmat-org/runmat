@@ -128,7 +128,25 @@ fn load_inference_preserves_scalar_or_row_vector_handles() {
 #[test]
 fn inference_rejects_out_of_range_arity() {
     for entry in ENTRIES {
-        let inferred = infer(entry, &request(4, 1));
-        assert!(!inferred.diagnostics.is_empty(), "{}", entry.identity.name);
+        let (bounds, limit) = match entry.identity.name {
+            "hgload" => (1..=2, 2),
+            "savefig" => (0..=3, 1),
+            "saveas" => (2..=3, 1),
+            "openfig" | "hgsave" => (1..=3, 1),
+            _ => unreachable!(),
+        };
+        for n in 0..=5 {
+            for m in 0..=3 {
+                let expected = bounds.contains(&n) && m <= limit;
+                assert_eq!(entry.descriptor.accepts_counts(n, m), expected);
+                let inferred = infer(entry, &request(n, m));
+                assert_eq!(
+                    inferred.diagnostics.is_empty(),
+                    expected,
+                    "{}({n}) -> {m}",
+                    entry.identity.name
+                );
+            }
+        }
     }
 }
