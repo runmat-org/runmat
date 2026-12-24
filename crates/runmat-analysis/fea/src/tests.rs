@@ -73,6 +73,7 @@ use runmat_meshing_core::{
     ElementOrder, PersistentEntityId, PersistentEntityKind, SolverMeshArtifact,
 };
 
+mod closely_spaced_modes;
 mod column_buckling;
 mod connector_qualification;
 mod pressure_combined_load;

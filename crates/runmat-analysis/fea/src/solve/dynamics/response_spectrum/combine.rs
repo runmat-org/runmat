@@ -40,6 +40,8 @@ pub(super) fn combine_modal_responses(
                 for (right_index, right) in modal_vectors.iter().enumerate() {
                     let coefficient = match policy {
                         ModalCombination::TenPercent => {
+                            // Eq. 6 of the guide: spacing relative to the lower frequency,
+                            // with the ten percent boundary counted as closely spaced.
                             let lower = frequencies_hz[left_index].min(frequencies_hz[right_index]);
                             let upper = frequencies_hz[left_index].max(frequencies_hz[right_index]);
                             if upper <= 1.1 * lower {
@@ -55,8 +57,13 @@ pub(super) fn combine_modal_responses(
                         ),
                         ModalCombination::Srss | ModalCombination::AbsoluteSum => unreachable!(),
                     };
+                    let absolute = policy == ModalCombination::TenPercent;
                     for ((combined, left), right) in combined.iter_mut().zip(left).zip(right) {
-                        *combined += coefficient * left * right;
+                        let term = coefficient * left * right;
+                        // The ten percent method adds the magnitude of every closely spaced
+                        // cross product (U.S. NRC Regulatory Guide 1.92, Revision 1, Eq. 5), so
+                        // modal responses of opposite sign do not cancel.
+                        *combined += if absolute { term.abs() } else { term };
                     }
                 }
             }
