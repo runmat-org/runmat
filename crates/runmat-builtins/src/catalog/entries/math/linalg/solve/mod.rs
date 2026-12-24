@@ -30,29 +30,31 @@ pub use rcond::*;
 pub use rref::*;
 pub use vecnorm::*;
 
+const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &COND_CATALOG_ENTRY,
+    &DET_CATALOG_ENTRY,
+    &INV_CATALOG_ENTRY,
+    &functions::EXPM,
+    &functions::SQRTM,
+    &functions::LOGM,
+    &functions::ORTH,
+    &functions::NORMEST,
+    &pages::PAGEINV,
+    &pages::PAGEMLDIVIDE,
+    &LINSOLVE_CATALOG_ENTRY,
+    &additional::LSQMINNORM,
+    &additional::BALANCE,
+    &additional::CONDEST,
+    &additional::LSQR,
+    &NORM_CATALOG_ENTRY,
+    &NULL_CATALOG_ENTRY,
+    &PINV_CATALOG_ENTRY,
+    &RANK_CATALOG_ENTRY,
+    &RCOND_CATALOG_ENTRY,
+    &RREF_CATALOG_ENTRY,
+    &VECNORM_CATALOG_ENTRY,
+];
+
 pub(super) fn extend_entries(entries: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
-    entries.extend([
-        &COND_CATALOG_ENTRY,
-        &DET_CATALOG_ENTRY,
-        &INV_CATALOG_ENTRY,
-        &functions::EXPM,
-        &functions::SQRTM,
-        &functions::LOGM,
-        &functions::ORTH,
-        &functions::NORMEST,
-        &pages::PAGEINV,
-        &pages::PAGEMLDIVIDE,
-        &LINSOLVE_CATALOG_ENTRY,
-        &additional::LSQMINNORM,
-        &additional::BALANCE,
-        &additional::CONDEST,
-        &additional::LSQR,
-        &NORM_CATALOG_ENTRY,
-        &NULL_CATALOG_ENTRY,
-        &PINV_CATALOG_ENTRY,
-        &RANK_CATALOG_ENTRY,
-        &RCOND_CATALOG_ENTRY,
-        &RREF_CATALOG_ENTRY,
-        &VECNORM_CATALOG_ENTRY,
-    ]);
+    entries.extend(ENTRIES.iter().copied());
 }

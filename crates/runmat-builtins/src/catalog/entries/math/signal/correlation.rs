@@ -167,3 +167,12 @@ pub const ZP2TF_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
  ..BuiltinDocumentation::EMPTY},
  ..super::HANN_CATALOG_ENTRY
 };
+
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &CCONV_CATALOG_ENTRY,
+    &RECTWIN_CATALOG_ENTRY,
+    &TF2SS_CATALOG_ENTRY,
+    &TF2ZP_CATALOG_ENTRY,
+    &ZP2TF_CATALOG_ENTRY,
+    &XCORR_CATALOG_ENTRY,
+];

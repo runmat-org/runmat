@@ -29,15 +29,26 @@ fn call(
 }
 #[test]
 fn complete_family_has_canonical_bindings_asserted_examples_and_bounded_outputs() {
-    let counts = [1, 2, 2, 1, 1, 3, 3, 3, 2, 3, 2, 2];
-    let arities = [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2];
-    let example_counts = [7, 7, 8, 8, 1, 9, 6, 6, 8, 4, 8, 6];
+    let expected = [
+        ("argsort", 1, 1, 7),
+        ("sort", 1, 2, 7),
+        ("sortrows", 1, 2, 8),
+        ("issorted", 1, 1, 8),
+        ("issortedrows", 1, 1, 1),
+        ("unique", 1, 3, 9),
+        ("uniquetol", 1, 3, 1),
+        ("union", 2, 3, 6),
+        ("intersect", 2, 3, 6),
+        ("setdiff", 2, 2, 8),
+        ("setxor", 2, 3, 4),
+        ("ismember", 2, 2, 8),
+        ("ismembertol", 2, 2, 6),
+    ];
     let mut entries = Vec::new();
     super::extend_entries(&mut entries);
-    assert_eq!(entries.len(), counts.len());
-    for (((entry, count), arity), examples) in
-        entries.iter().zip(counts).zip(arities).zip(example_counts)
-    {
+    assert_eq!(entries.len(), expected.len());
+    for (entry, (name, arity, count, examples)) in entries.iter().zip(expected) {
+        assert_eq!(entry.identity.name, name);
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(entry.documentation.examples.len(), examples);
         assert!(entry.documentation.examples.iter().all(|example| matches!(

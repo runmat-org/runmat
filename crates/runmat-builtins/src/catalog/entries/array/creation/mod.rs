@@ -93,8 +93,8 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(nonzeros::ENTRIES.iter().copied());
     values.extend(spdiags::ENTRIES.iter().copied());
     values.extend(speye::ENTRIES.iter().copied());
-    values.push(&spalloc::SPALLOC_CATALOG_ENTRY);
-    values.push(&spfun::SPFUN_CATALOG_ENTRY);
+    values.extend(spalloc::ENTRIES.iter().copied());
+    values.extend(spfun::ENTRIES.iter().copied());
     values.extend(spones::ENTRIES.iter().copied());
     values.extend(sprand::ENTRIES.iter().copied());
 }

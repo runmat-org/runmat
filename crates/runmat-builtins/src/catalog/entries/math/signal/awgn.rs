@@ -130,3 +130,7 @@ pub const AWGN_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry {
  ..BuiltinDocumentation::EMPTY},
  ..super::HANN_CATALOG_ENTRY
 };
+
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &AWGN_CATALOG_ENTRY,
+];

@@ -78,15 +78,8 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(cheb2ord::ENTRIES.iter().copied());
     values.extend(conv::ENTRIES.iter().copied());
     values.extend(conv2::ENTRIES.iter().copied());
-    values.extend([
-        &CCONV_CATALOG_ENTRY,
-        &RECTWIN_CATALOG_ENTRY,
-        &AWGN_CATALOG_ENTRY,
-        &TF2SS_CATALOG_ENTRY,
-        &TF2ZP_CATALOG_ENTRY,
-        &ZP2TF_CATALOG_ENTRY,
-        &XCORR_CATALOG_ENTRY,
-    ]);
+    values.extend(correlation::ENTRIES.iter().copied());
+    values.extend(awgn::ENTRIES.iter().copied());
     values.extend(deconv::ENTRIES.iter().copied());
     values.extend(downsample::ENTRIES.iter().copied());
     values.extend(envelope::ENTRIES.iter().copied());

@@ -1,10 +1,8 @@
 use crate::*;
 use runmat_types::{CapabilityRequirement, EffectKind, ExecutionStackRequirement};
 
-#[path = "../fscanf.rs"]
 mod fscanf;
 pub use fscanf::FSCANF_CATALOG_ENTRY;
-#[path = "../fseek.rs"]
 mod fseek;
 pub use fseek::FSEEK_CATALOG_ENTRY;
 mod contract;

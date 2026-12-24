@@ -155,3 +155,7 @@ fn infer(
         errors,
     )
 }
+
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &SMOOTHDATA_CATALOG_ENTRY,
+];
