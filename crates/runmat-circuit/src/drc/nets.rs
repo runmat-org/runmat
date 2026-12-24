@@ -8,6 +8,7 @@ use crate::geom::Point;
 use crate::high_speed::stubs::ViaStub;
 use crate::layer_set::CopperIndex;
 use crate::layout::{Board, NetId};
+use crate::route::net_ratsnest;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Drc {
@@ -27,14 +28,16 @@ impl Drc {
         let mut nodes = nodes_of(board, |n| nets.contains(&n));
         for &n in nets {
             let net_item = BItem::Net(n.0);
+            self.airwires.remove(&n);
             if let Some(ns) = nodes.remove(&n) {
                 let pads = ns
                     .iter()
                     .filter(|x| matches!(x.item, BItem::Pad(..)))
                     .count();
-                if pads >= 2 {
-                    let c = islands(n, ns);
-                    if c.islands > 1 {
+                let c = islands(n, ns);
+                if c.islands > 1 {
+                    self.airwires.insert(n, net_ratsnest(&c));
+                    if pads >= 2 {
                         let mut items = vec![net_item];
                         // Name one pad per island so the finding cross-probes.
                         let mut seen = BTreeSet::new();

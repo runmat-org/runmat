@@ -304,12 +304,10 @@ pub fn add_board(index: &mut CircuitIndex, board: &Board, rules: &BoardRules, dr
     add_board_reusing(index, board, rules, drc, &designators, None);
 }
 
-/// What a board projection may take from the previous one: its rows for every item not in
-/// `items` and its airwires for every net not in `nets`.
+/// What a board projection may take from the previous one: its rows for every item not in `items`.
 pub struct Reuse<'a> {
     pub old: BoardIndex,
     pub items: &'a BTreeSet<ItemId>,
-    pub nets: &'a BTreeSet<NetId>,
 }
 
 /// [`add_board`], taking unchanged rows from a previous projection of the same board, and the
@@ -328,9 +326,7 @@ pub fn add_board_reusing(
         mut old_zones,
         mut old_fps,
         mut old_pads,
-        mut old_air,
         changed,
-        dirty_nets,
     ) = match reuse {
         Some(r) => {
             let by_id = |rows: Vec<CopperRow>| -> HashMap<u64, CopperRow> {
@@ -339,10 +335,6 @@ pub fn add_board_reusing(
             let mut pads: HashMap<String, Vec<PadRow>> = HashMap::new();
             for p in r.old.pads {
                 pads.entry(p.component.clone()).or_default().push(p);
-            }
-            let mut air: BTreeMap<String, Vec<crate::display::AirwireRow>> = BTreeMap::new();
-            for a in r.old.unrouted {
-                air.entry(a.net.clone()).or_default().push(a);
             }
             (
                 by_id(r.old.tracks),
@@ -354,9 +346,7 @@ pub fn add_board_reusing(
                     .map(|f| (f.reference.clone(), f))
                     .collect::<HashMap<_, _>>(),
                 pads,
-                Some(air),
                 Some(r.items),
-                Some(r.nets),
             )
         }
         None => Default::default(),
@@ -709,21 +699,7 @@ pub fn add_board_reusing(
         graphics: crate::display::board_graphics(board),
         dimensions: crate::display::dimensions(board),
         fiducials: crate::display::fiducials(board),
-        unrouted: match (old_air.as_mut(), dirty_nets) {
-            (Some(old), Some(nets)) => {
-                let fresh = crate::display::unrouted_nets(board, nets);
-                let names: BTreeSet<&str> = nets.iter().map(|n| board.net_name(*n)).collect();
-                let mut rows: Vec<crate::display::AirwireRow> = old
-                    .iter_mut()
-                    .filter(|(net, _)| !names.contains(net.as_str()))
-                    .flat_map(|(_, rows)| std::mem::take(rows))
-                    .chain(fresh)
-                    .collect();
-                crate::display::sort_airwires(&mut rows);
-                rows
-            }
-            _ => crate::display::unrouted(board),
-        },
+        unrouted: crate::display::airwires(board, drc.airwires()),
         nets: net_rows(board, rules, &graph, drc.diff_pairs()),
         controlled: super::high_speed::controlled_rows(board),
         length_groups: super::high_speed::group_rows(drc.groups()),

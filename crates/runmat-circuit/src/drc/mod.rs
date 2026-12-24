@@ -43,6 +43,7 @@ use crate::high_speed::stubs::ViaStub;
 use crate::layer_set::{CopperIndex, LayerSet};
 use crate::layout::{Board, NetId};
 use crate::library::{Graphic, PadKind};
+use crate::route::Airwire;
 use crate::spatial::{EdgeIndex, Grid};
 use crate::zone::FillReport;
 use held::Placed;
@@ -158,6 +159,8 @@ pub struct Drc {
     matched: Findings,
     groups: Vec<Group>,
     routed: Routed,
+    /// The links still needed to join each net's copper.
+    airwires: BTreeMap<NetId, Vec<Airwire>>,
     placed: Placed,
     pub impedance_targets: BTreeMap<String, f64>,
     diff_pairs: Vec<(NetId, NetId)>,
@@ -341,6 +344,11 @@ impl Drc {
         self.routed.stubs()
     }
 
+    /// The links still needed to join each net's copper islands, net by net.
+    pub fn airwires(&self) -> impl Iterator<Item = &Airwire> {
+        self.airwires.values().flatten()
+    }
+
     /// The differential pairs the run checked.
     pub fn diff_pairs(&self) -> &[(NetId, NetId)] {
         &self.diff_pairs
@@ -359,6 +367,7 @@ impl Drc {
             free: Vec::new(),
             owners: BTreeMap::new(),
             findings: Findings::default(),
+            airwires: BTreeMap::new(),
             flex: Findings::default(),
             matched: Findings::default(),
             groups: Vec::new(),

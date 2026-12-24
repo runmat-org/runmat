@@ -93,16 +93,7 @@ impl Session {
             )
         };
         let mut footprints_changed = false;
-        let mut nets: BTreeSet<crate::layout::NetId> = BTreeSet::new();
-        let item_nets = |item: &BoardItem, nets: &mut BTreeSet<crate::layout::NetId>| match item {
-            BoardItem::Track(t) => nets.extend(t.net),
-            BoardItem::Via(v) => nets.extend(v.net),
-            BoardItem::Zone(z) => nets.extend(z.net),
-            BoardItem::Footprint(f) => nets.extend(f.pad_nets.values().copied()),
-            _ => {}
-        };
         for old in &delta.replaced {
-            item_nets(old, &mut nets);
             if let BoardItem::Footprint(f) = old {
                 let same = board
                     .footprints
@@ -129,7 +120,6 @@ impl Session {
                 if let BoardItem::Footprint(f) = &item {
                     footprints_changed |= !delta.replaced.iter().any(|o| o.id() == f.id);
                 }
-                item_nets(&item, &mut nets);
                 bitems(board, &item, &mut changed);
             }
         }
@@ -183,7 +173,6 @@ impl Session {
         items.extend(delta.removed.iter().copied());
         for (z, _) in &fill_change.merged {
             items.insert(*z);
-            nets.extend(board.zones.get(z).and_then(|z| z.net));
         }
         // A part that moved may push the designators beside it elsewhere: those parts' rows change too.
         let is_part = |item: &BoardItem| matches!(item, BoardItem::Footprint(_));
@@ -217,7 +206,6 @@ impl Session {
         let reuse = index.board.take().map(|old| crate::index::Reuse {
             old,
             items: &items,
-            nets: &nets,
         });
         add_board_reusing(&mut index, board, &rules, &drc, &designators, reuse);
         if eco_rows.is_none() {
