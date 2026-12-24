@@ -391,11 +391,7 @@ fn regenerate_parsed(
     };
     let none = Files::new();
     let read = |reference: &str| workspace_file(path, reference, files.unwrap_or(&none));
-    // The part's gauge and bend table, read from the project, in every sheet body's rules.
-    let (document, table_problems) =
-        runmat_cad::model::sheet_metal::tables::resolve(&document, &read);
-    // Library features and parts from the project's library files.
-    let (document, library_problems) = runmat_cad::model::library::resolve(&document, &read);
+    let (document, file_problems) = with_part_files(&document, &read);
     let kernel = crate::kernel::make();
     let request = RegenRequest {
         configuration: configuration.map(runmat_cad::ids::ConfigurationName::new),
@@ -418,7 +414,7 @@ fn regenerate_parsed(
         regenerate(&document, &ctx, &request, &mut RegenCache::default())
     });
     result.diagnostics.attach_spans(&parsed.spans);
-    document_problems(&document, table_problems, library_problems, &mut result);
+    file_problems.report(&document, &mut result);
     // The part as the configuration makes it: its feature parameters, part number and
     // properties, for every reader of the regenerated part (title blocks, exports).
     let document = match &request.configuration {
@@ -482,6 +478,31 @@ fn library_files(path: &str, files: &Files) -> Vec<String> {
         rest.is_some_and(|rest| !rest.contains('/') && rest.ends_with(".part"))
     };
     files.keys().filter(|f| inside(f)).cloned().collect()
+}
+
+/// What couldn't be read of the files a part is made from ([`with_part_files`]).
+pub struct PartFileProblems {
+    tables: Vec<String>,
+    libraries: Vec<String>,
+}
+
+/// `document` with what it takes from its own files, each read by `read` from the reference the
+/// part writes: its gauge and bend table in every sheet body's rules, and its library features
+/// and parts. A part regenerates from this document.
+pub fn with_part_files(
+    document: &PartDocument,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> (PartDocument, PartFileProblems) {
+    let (document, tables) = runmat_cad::model::sheet_metal::tables::resolve(document, read);
+    let (document, libraries) = runmat_cad::model::library::resolve(&document, read);
+    (document, PartFileProblems { tables, libraries })
+}
+
+impl PartFileProblems {
+    /// Adds them, and the part's own setting problems, to its regeneration's diagnostics.
+    pub fn report(self, document: &PartDocument, result: &mut RegenResult) {
+        document_problems(document, self.tables, self.libraries, result);
+    }
 }
 
 /// The part's own setting problems in its regeneration's diagnostics: sheet-metal tables that

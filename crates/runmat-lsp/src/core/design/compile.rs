@@ -139,6 +139,8 @@ fn compile_part(
     let scope = module_scope(path, text, files);
     let mut all = files.clone();
     all.insert(path.to_owned(), text.to_owned());
+    // Its gauge and bend table and its library files, as the app's build reads them.
+    let (built, file_problems) = runmat_design_tools::with_part_files(path, &document, &all);
     let (runner, pending) = TableRunner::new(values.clone(), "editor");
     let values = MFunctions::new(&scope, &all, path, &runner);
     let ctx = RegenContext {
@@ -153,14 +155,15 @@ fn compile_part(
         slots: None,
     };
     // The part's imports come from the STEP files gathered with it (the kernel reads no disk).
-    let result = runmat_design_tools::kernel::with_imports(&all, || {
+    let mut result = runmat_design_tools::kernel::with_imports(&all, || {
         regenerate(
-            &document,
+            &built,
             &ctx,
             &RegenRequest::default(),
             &mut RegenCache::default(),
         )
     });
+    file_problems.report(&built, &mut result);
     let mut report = result.diagnostics.clone();
     report.attach_spans(&parsed.spans);
     let waiting = !pending.borrow().is_empty();
@@ -197,7 +200,7 @@ fn compile_part(
             message: d.message.clone(),
         });
     }
-    let mut index = runmat_cad::index::build_index(&document, &result, None);
+    let mut index = runmat_cad::index::build_index(&built, &result, None);
     for row in &mut index.lets {
         if let Some(function) = &row.function {
             row.file = values.resolve(function).ok().map(|f| f.file);
@@ -207,7 +210,7 @@ fn compile_part(
     // What each feature reference resolves to, for reference hovers. The browser server's test
     // kernel doesn't match the viewport, so there the Desktop's CAD host forwards them instead
     // (`DesignDocumentAnalysis::with_entities`).
-    let facts = (!test_kernel).then(|| runmat_cad::index::reference_facts(&document, &result));
+    let facts = (!test_kernel).then(|| runmat_cad::index::reference_facts(&built, &result));
     let projection = serde_json::json!({ "document": &document, "index": &index, "pending_values": &*pending.borrow(), "facts": facts });
     (problems, Some(projection))
 }

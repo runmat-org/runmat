@@ -851,3 +851,37 @@ fn a_parts_dependencies_list_the_modules_its_imports_name() {
     let listed = design_dependencies(Dialect::Part, "/air/cabin/seat_armrest.part", &rooted);
     assert!(listed.iter().any(|d| d == "/lib/shop.module"), "{listed:?}");
 }
+
+/// The check of a part reads its gauge table and its library files as the app's build does: with
+/// them there is no problem to report, and with one missing the problem is that file.
+#[test]
+fn a_part_is_checked_with_its_tables_and_library_files() {
+    let part = "part cover {\n    sheet_metal = { gauges = \"tables/shop.csv\", gauge = \"B\" }\n    sketch s1 on origin.zx {\n        up = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])\n        base = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])\n    }\n    feature base = sheet_metal.base_flange(profile = sketch.s1, depth = 40 mm, rules = { thickness = 2 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) })\n    feature pin = library(def = \"library/pin.part\")\n}\n";
+    let table = "gauge,thickness_mm,bend_radius_mm,k_factor\nB,2,3,0.4\n";
+    let pin = "part pin {\n    sketch s on origin.xy {\n        c = circle(center = [90 mm, 30 mm], radius = 6 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
+    let (at, table_at, pin_at) = ("/p/cover.part", "/p/tables/shop.csv", "/p/library/pin.part");
+    let listed = design_dependencies(Dialect::Part, at, part);
+    assert!(
+        [table_at, pin_at]
+            .iter()
+            .all(|f| listed.iter().any(|d| d == f)),
+        "{listed:?}"
+    );
+    let messages = |files: &[(&str, &str)]| -> Vec<String> {
+        let files = files.iter().map(|(p, t)| (p.to_string(), t.to_string()));
+        let analysis = analyze(at, part, &files.collect());
+        analysis
+            .problems
+            .iter()
+            .map(|p| p.message.clone())
+            .collect()
+    };
+    let all = [(table_at, table), (pin_at, pin)];
+    assert_eq!(messages(&all), Vec::<String>::new());
+    let named = |files: &[(&str, &str)], name: &str| {
+        let found = messages(files);
+        assert!(found.iter().any(|m| m.contains(name)), "{name}: {found:?}");
+    };
+    named(&all[..1], "library/pin.part");
+    named(&all[1..], "tables/shop.csv");
+}

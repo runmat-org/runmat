@@ -55,6 +55,23 @@ pub use locate::{Locator, Range};
 /// Progress while a board's fabrication set is made ([`runmat_circuit::fab::progress`]).
 pub use runmat_circuit::fab::progress;
 
+/// The part `path` with the gauge and bend table and the library files it names filled in from
+/// `files`, and what couldn't be read of them: a build regenerates the part from this document
+/// and then adds the problems ([`runmat_cad_wasm::runtime::with_part_files`]).
+pub fn with_part_files(
+    path: &str,
+    document: &runmat_cad::model::PartDocument,
+    files: &BTreeMap<String, String>,
+) -> (
+    runmat_cad::model::PartDocument,
+    runmat_cad_wasm::runtime::PartFileProblems,
+) {
+    use runmat_cad_wasm::runtime::resolve_path;
+    runmat_cad_wasm::runtime::with_part_files(document, &|file| {
+        files.get(&resolve_path(path, file, files)).cloned()
+    })
+}
+
 /// Workspace path → file text.
 pub type Files = BTreeMap<String, String>;
 

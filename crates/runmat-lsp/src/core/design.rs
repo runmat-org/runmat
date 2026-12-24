@@ -83,8 +83,8 @@ pub fn design_dependencies(dialect: Dialect, path: &str, text: &str) -> Vec<Stri
         // its imports name (`import { oak } from "../materials.module"`): without them an
         // imported name resolves to no declaration, so hover has no properties and Go to
         // Definition has no line to open.
-        // And the STEP files its `import(source = …)` features read: the design kernel reads
-        // imports only from the files it is passed.
+        // And the STEP files its `import(source = …)` features read, its library files and its
+        // gauge and bend tables: the check reads only the files it is passed.
         Dialect::Part => {
             let document = runmat_cad::syntax::parse_part(path, text).document;
             let mut out = document
@@ -99,6 +99,12 @@ pub fn design_dependencies(dialect: Dialect, path: &str, text: &str) -> Vec<Stri
                     }
                 }
             }
+            for file in document.iter().flat_map(part_files) {
+                let file = workspace_path::resolve_path(path, &file);
+                if !out.contains(&file) {
+                    out.push(file);
+                }
+            }
             for file in import_files(dialect, path, text) {
                 if !out.contains(&file) {
                     out.push(file);
@@ -108,6 +114,15 @@ pub fn design_dependencies(dialect: Dialect, path: &str, text: &str) -> Vec<Stri
         }
         _ => Vec::new(),
     }
+}
+
+/// The library files and the gauge and bend tables a part names, as it writes them.
+fn part_files(document: &runmat_cad::model::PartDocument) -> Vec<String> {
+    let mut out = runmat_cad::model::library::files(document);
+    if let Some(defaults) = &document.sheet_metal {
+        out.extend(runmat_cad::model::sheet_metal::tables::files(defaults));
+    }
+    out
 }
 
 /// The design files a document's `import { … } from "<file>"` lines name, as workspace paths
