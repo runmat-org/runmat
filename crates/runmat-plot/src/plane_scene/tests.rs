@@ -1,5 +1,7 @@
 use super::cpu::CpuPainter;
-use super::frame::{Plane, State, View};
+use super::frame::View;
+use super::plane::Plane;
+use super::state::State;
 use super::text::font::PlaneFont;
 use runmat_types::plane::SceneEdit;
 
@@ -60,10 +62,14 @@ fn board() -> String {
     .join(",")
 }
 
+fn painter(plane: &Plane) -> CpuPainter {
+    let mut painter = CpuPainter::default();
+    painter.take_drawing(plane);
+    painter
+}
+
 fn painted(plane: &Plane, view: &View) -> Vec<u8> {
-    CpuPainter::default()
-        .paint(plane, &plane.frame(view), view.size)
-        .to_vec()
+    painter(plane).paint(plane, view).bytes().to_vec()
 }
 
 fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 3] {
@@ -220,7 +226,7 @@ fn a_hosted_line_is_asked_for_and_placed() {
     let mut plane = plane(
         r#"{"kind":"label","layer":"F.SilkS","style":"silktext","shape":{"type":"text","x":2,"y":8,"text":"抵抗","size":2}}"#,
     );
-    let wanted = plane.frame(&VIEW).wanted;
+    let wanted = plane.wanted(&VIEW);
     assert_eq!(
         (wanted.len(), wanted[0].text.as_str(), wanted[0].size),
         (1, "抵抗", 20.0)
@@ -237,8 +243,7 @@ fn a_hosted_line_is_asked_for_and_placed() {
         ink,
     };
     plane.pictures.insert("抵抗".into(), picture);
-    let frame = plane.frame(&VIEW);
-    assert!(frame.wanted.is_empty());
+    assert!(plane.wanted(&VIEW).is_empty());
     let pixels = painted(&plane, &VIEW);
     let silk = [240, 240, 240];
     // The line starts at pixel 20 on the baseline 80.
@@ -248,7 +253,7 @@ fn a_hosted_line_is_asked_for_and_placed() {
     assert_ne!(pixel(&pixels, 19, 70), silk);
     assert_ne!(pixel(&pixels, 25, 84), silk);
     let nearer = View { zoom: 20.0, ..VIEW };
-    assert_eq!(plane.frame(&nearer).wanted[0].size, 40.0);
+    assert_eq!(plane.wanted(&nearer)[0].size, 40.0);
 }
 
 /// An edit keeps the runs it names, and the drawing is as if sent whole.
@@ -274,4 +279,119 @@ fn picks_take_the_smallest_kind_first() {
     // Just past the track's edge, within reach and out of it.
     assert_eq!(plane.at(5.0, 1.55, 0.1), [0]);
     assert!(plane.at(5.0, 1.65, 0.1).is_empty());
+}
+
+fn off(one: &[u8], two: &[u8]) -> u8 {
+    assert_eq!(one.len(), two.len());
+    let steps = one.iter().zip(two).map(|(a, b)| a.abs_diff(*b));
+    steps.max().unwrap_or(0)
+}
+
+/// A drag by whole pixels gives the picture a fresh painting gives, new edges and corners included.
+#[test]
+fn a_dragged_picture_is_the_painted_one() {
+    let plane = plane(&board());
+    let mut painter = painter(&plane);
+    painter.paint(&plane, &VIEW);
+    let mut view = VIEW;
+    for [across, down] in [
+        [3.0, -2.0],
+        [-17.0, 5.0],
+        [0.0, 40.0],
+        [60.0, 0.0],
+        [500.0, 0.0],
+    ] {
+        view.x += across / view.zoom;
+        view.y += down / view.zoom;
+        let moved = painter.moving(&plane, &view).bytes().to_vec();
+        let step = off(&moved, &painted(&plane, &view));
+        assert!(step <= 2, "{step} off after {across}, {down}");
+    }
+}
+
+/// A drag by parts of a pixel stays within half a pixel of its place however long it goes on, and
+/// the picture says which place it shows.
+#[test]
+fn a_long_drag_does_not_drift() {
+    let plane = plane(&board());
+    let mut painter = painter(&plane);
+    painter.paint(&plane, &VIEW);
+    let mut view = VIEW;
+    for step in 0..200 {
+        view.x += 0.037;
+        view.y -= if step % 2 == 0 { 0.021 } else { -0.013 };
+        let shown = painter.moving(&plane, &view).view;
+        let far = [shown.x - view.x, shown.y - view.y].map(|v| (v * view.zoom).abs());
+        assert!(far.iter().all(|v| *v <= 0.501), "{far:?} at step {step}");
+    }
+    let shown = painter.shown().expect("a picture").clone();
+    let step = off(shown.bytes(), &painted(&plane, &shown.view));
+    assert!(step <= 2, "{step} off");
+}
+
+/// Zooming out leaves no edge blank, and what the last picture gives is in its place: a wide shape's
+/// inside has its own color there. Each zoom starts from a painted picture, whose edges blur by one
+/// pixel; a gesture's many steps blur them further.
+#[test]
+fn a_zoomed_picture_fills_the_view() {
+    let plane = plane(&board());
+    for ratio in [1.0, 2.0] {
+        let mut painter = painter(&plane);
+        let full = View {
+            zoom: 10.0 / ratio,
+            ratio,
+            ..VIEW
+        };
+        for zoom in [0.8, 1.0, 1.3] {
+            painter.paint(&plane, &full);
+            let view = View {
+                x: full.x - 1.0,
+                y: full.y + 1.0,
+                zoom: full.zoom * zoom,
+                ..full
+            };
+            let moved = painter.moving(&plane, &view).clone();
+            assert_eq!(moved.view.size, SIZE.map(|v| (f64::from(v) / ratio) as u32));
+            let fresh = painted(&plane, &moved.view);
+            // Only pixels by an edge differ: none is off where its neighbors are all one color.
+            let [w, h] = moved.view.size.map(|v| v as usize);
+            let at = |p: &[u8], x: usize, y: usize| [0, 1, 2].map(|k| p[(y * w + x) * 4 + k]);
+            let mut flat = 0;
+            for (x, y) in (3..h - 3).flat_map(|y| (3..w - 3).map(move |x| (x, y))) {
+                let own = at(&fresh, x, y);
+                let mut near = (y - 3..=y + 3).flat_map(|j| (x - 3..=x + 3).map(move |i| (i, j)));
+                if near.all(|(i, j)| at(&fresh, i, j) == own) {
+                    flat += 1;
+                    assert!(
+                        off(&at(moved.bytes(), x, y), &own) <= 2,
+                        "{x}, {y} at {zoom}: {:?}, {own:?}",
+                        at(moved.bytes(), x, y)
+                    );
+                }
+            }
+            assert!(flat > w * h / 10, "{flat} pixels compared");
+        }
+    }
+}
+
+/// A picture sharpened a few rows at a time is the one painted at once, and an edit starts it over.
+#[test]
+fn a_picture_sharpens_in_steps() {
+    let mut plane = plane(&board());
+    let mut painter = painter(&plane);
+    let whole = painter.paint(&plane, &VIEW).clone();
+    let mut steps = 1;
+    while !painter.sharpen(&plane, &VIEW, 37) {
+        steps += 1;
+    }
+    assert_eq!(steps, 5);
+    let shown = painter.shown().expect("a picture");
+    assert!(off(shown.bytes(), whole.bytes()) <= 2);
+    assert!(!painter.sharpen(&plane, &VIEW, 150));
+    plane.show(state(r#"{"selected":["track:1"]}"#));
+    painter.take_raised(&plane);
+    assert!(!painter.sharpen(&plane, &VIEW, 150));
+    assert!(painter.sharpen(&plane, &VIEW, 10));
+    let shown = painter.shown().expect("a picture").bytes();
+    assert!(off(shown, &painted(&plane, &VIEW)) <= 2);
 }

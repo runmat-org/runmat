@@ -1,7 +1,8 @@
 //! A plane on a host's drawing surface.
 
-use super::frame::{Plane, View};
+use super::frame::View;
 use super::gpu::PlanePainter;
+use super::plane::Plane;
 use crate::context::SharedWgpuContext;
 use crate::web::{pick_alpha_mode, pick_surface_format, WebCanvas, WebRendererError};
 use std::sync::Arc;

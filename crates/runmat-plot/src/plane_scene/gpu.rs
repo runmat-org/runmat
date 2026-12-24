@@ -1,7 +1,8 @@
 //! Draws a frame on the graphics card, in one pass.
 
 use super::batch::{Batches, Capsule, Corner, Letter};
-use super::frame::{Draw, Frame, Plane, Shapes, Source};
+use super::frame::{Draw, Frame, Shapes, Source};
+use super::plane::Plane;
 use super::text::picture::Picture;
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;

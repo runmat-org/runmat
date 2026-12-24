@@ -1,18 +1,24 @@
-//! Draws a frame on the processor, for a machine with no usable graphics card (`cpu_reference`).
+//! Adds up how much of each pixel one draw covers, then colors the pixels once.
 //!
-//! It paints the same draws from the same shapes. Edges are added up as signed areas per pixel, then
-//! summed along each row, so every pixel gets the share of it that is covered.
+//! Edges are added up as signed areas per pixel, then summed along each row, so every pixel gets the
+//! share of it that is covered.
 
-use super::batch::{Batches, Capsule, Run};
-use super::frame::{Draw, Frame, Place, Plane, Shapes, Source};
-use super::text::coverage::{FLATNESS, MAX_CHORDS};
-use super::text::picture::{Picture, Placed};
+use super::outline::Outlines;
+use crate::plane_scene::batch::{Batches, Capsule, Letter, Run};
+use crate::plane_scene::frame::{Draw, Frame, Place, Shapes, Source};
+use crate::plane_scene::plane::Plane;
+use crate::plane_scene::text::coverage::{FLATNESS, MAX_CHORDS};
+use crate::plane_scene::text::picture::{Picture, Placed};
 
-/// Pixels to a block: a block no edge touches is filled or skipped whole.
+/// Pixels to a block: a block no shape touches is filled or skipped whole.
 const BLOCK: usize = 16;
 
-/// Edges of the shapes of one draw.
-struct Sheet {
+/// A picture's pixels, where in it the sheet's corner goes, and how many pixels it is across.
+pub(super) type Out<'a> = (&'a mut [u32], [usize; 2], usize);
+
+/// How much of each pixel the shapes of one draw cover. All zero between draws.
+#[derive(Default)]
+pub(super) struct Sheet {
     width: usize,
     height: usize,
     areas: Vec<f32>,
@@ -22,38 +28,42 @@ struct Sheet {
     rows: std::ops::Range<usize>,
 }
 
-/// Paints frames into red, green, blue and opacity bytes.
-#[derive(Default)]
-pub struct CpuPainter {
-    sheet: Option<Sheet>,
-    pixels: Vec<u8>,
+// `f32::min` and `f32::max` are library calls in the browser build, too slow for every pixel.
+fn least(a: f32, b: f32) -> f32 {
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
-impl CpuPainter {
-    pub fn paint(&mut self, plane: &Plane, frame: &Frame, size: [u32; 2]) -> &[u8] {
-        let [w, h] = size.map(|v| v as usize);
-        let back = frame.background.map(|v| (v * 255.0).round() as u8);
-        self.pixels.clear();
-        self.pixels.extend((0..w * h).flat_map(|_| back));
-        let fits = |s: &Sheet| (s.width, s.height) == (w, h);
-        let mut sheet = self.sheet.take().filter(fits).unwrap_or(Sheet::new(w, h));
-        for draw in &frame.draws {
-            if let Some((text, placed)) = &draw.picture {
-                if let Some(picture) = plane.pictures.get(text) {
-                    ink(&mut self.pixels, [w, h], picture, placed, draw.color);
-                }
-                continue;
-            }
-            let shapes = match draw.source {
-                Source::Raised => &plane.raised,
-                _ => &plane.drawing,
-            };
-            sheet.shapes(plane, shapes, frame, draw);
-            sheet.pour(&mut self.pixels, draw, frame.hatch);
-        }
-        self.sheet = Some(sheet);
-        &self.pixels
+fn most(a: f32, b: f32) -> f32 {
+    if a > b {
+        a
+    } else {
+        b
     }
+}
+
+/// A color as one opaque pixel's bytes.
+pub(super) fn packed(color: [f32; 4]) -> u32 {
+    let [r, g, b, _] = color.map(|v| (v * 255.0).round() as u8);
+    u32::from_ne_bytes([r, g, b, 255])
+}
+
+/// `over` on `under`, covering a share of it from 0 to 1.
+pub(super) fn mix(under: u32, over: u32, share: f32) -> u32 {
+    blend(under, over, (share * 256.0 + 0.5) as u32)
+}
+
+/// The same with the share in 256ths. Two channels are worked out in one multiplication.
+pub(super) fn blend(under: u32, over: u32, share: u32) -> u32 {
+    const PAIR: u32 = 0x00ff_00ff;
+    const HALF: u32 = 0x0080_0080;
+    let rest = 256 - share;
+    let one = (under & PAIR) * rest + (over & PAIR) * share + HALF;
+    let two = ((under >> 8) & PAIR) * rest + ((over >> 8) & PAIR) * share + HALF;
+    ((one >> 8) & PAIR) | (two & !PAIR)
 }
 
 fn on_view(place: &Place, at: [f32; 2]) -> [f32; 2] {
@@ -64,13 +74,19 @@ fn on_view(place: &Place, at: [f32; 2]) -> [f32; 2] {
 }
 
 /// Colors the pixels under a line the host drew.
-fn ink(pixels: &mut [u8], [w, h]: [usize; 2], picture: &Picture, placed: &Placed, color: [f32; 4]) {
+pub(super) fn ink(
+    (pixels, corner, wide): Out,
+    [w, h]: [usize; 2],
+    picture: &Picture,
+    placed: &Placed,
+    color: [f32; 4],
+) {
     let [a, b, c, d] = placed.axes;
     let turn = a * d - b * c;
     if turn == 0.0 {
         return;
     }
-    let [left, low, right, high] = super::gpu::bounds(picture);
+    let [left, low, right, high] = super::super::gpu::bounds(picture);
     let corners = [[left, low], [right, low], [left, high], [right, high]]
         .map(|[u, v]| [placed.at[0] + a * u + c * v, placed.at[1] + b * u + d * v]);
     let span = |k: usize, end: usize| {
@@ -87,6 +103,7 @@ fn ink(pixels: &mut [u8], [w, h]: [usize; 2], picture: &Picture, placed: &Placed
             0.0
         }
     };
+    let paint = packed(color);
     for y in span(1, h) {
         for x in span(0, w) {
             let p = [x as f32 + 0.5 - placed.at[0], y as f32 + 0.5 - placed.at[1]];
@@ -96,36 +113,39 @@ fn ink(pixels: &mut [u8], [w, h]: [usize; 2], picture: &Picture, placed: &Placed
             let (s, t) = (u - i, v - j);
             let row = |j: i64| at(i as i64, j) * (1.0 - s) + at(i as i64 + 1, j) * s;
             let share = (row(j as i64) * (1.0 - t) + row(j as i64 + 1) * t) * color[3];
-            for k in 0..3 {
-                let pixel = &mut pixels[(y * w + x) * 4 + k];
-                let under = f32::from(*pixel);
-                *pixel = (under + (color[k] * 255.0 - under) * share + 0.5) as u8;
-            }
+            let pixel = &mut pixels[(corner[1] + y) * wide + corner[0] + x];
+            *pixel = mix(*pixel, paint, share);
         }
     }
 }
 
 impl Sheet {
-    fn new(width: usize, height: usize) -> Self {
-        Self {
-            width,
-            height,
-            areas: vec![0.0; (width + 2) * height],
-            lines: vec![0.0; width * height],
-            touched: vec![false; (width / BLOCK + 1) * height],
-            rows: height..0,
-        }
+    /// Takes a new size. The sheet is all zero between draws, so only its length changes.
+    pub fn fit(&mut self, [width, height]: [usize; 2]) {
+        (self.width, self.height) = (width, height);
+        let grow = |v: &mut Vec<f32>, size: usize| v.resize(v.len().max(size), 0.0);
+        grow(&mut self.areas, (width + 2) * height);
+        grow(&mut self.lines, width * height);
+        let blocks = (width / BLOCK + 1) * height;
+        self.touched.resize(self.touched.len().max(blocks), false);
+        self.rows = height..0;
     }
 
-    fn shapes(&mut self, plane: &Plane, shapes: &Batches, frame: &Frame, draw: &Draw) {
+    pub fn shapes(
+        &mut self,
+        plane: &Plane,
+        (shapes, outlines): (&Batches, &Outlines),
+        frame: &Frame,
+        draw: &Draw,
+    ) {
         // Runs of neighboring tiles are joined, so each shape names its own tile.
         for Run { range, .. } in &draw.runs {
-            let range = range.start as usize..range.end as usize;
             match draw.shapes {
                 Shapes::Fill | Shapes::Hatch => {
-                    for corners in shapes.corners[range].chunks_exact(3) {
-                        let place = &frame.places[corners[0].tile as usize];
-                        self.ring(&[0, 1, 2].map(|i| on_view(place, corners[i].at)));
+                    for edge in outlines.of(range) {
+                        let place = &frame.places[edge.tile as usize];
+                        let [a, b] = [edge.a, edge.b].map(|p| on_view(place, p));
+                        self.edge(a, b, edge.times);
                     }
                 }
                 Shapes::Line | Shapes::Rim => {
@@ -133,13 +153,13 @@ impl Sheet {
                         Source::Screen => &frame.screen,
                         _ => &shapes.capsules,
                     };
-                    for capsule in &from[range] {
+                    for capsule in &from[range.start as usize..range.end as usize] {
                         self.capsule(capsule, &frame.places[capsule.tile as usize], draw);
                     }
                 }
                 Shapes::Picture => {}
                 Shapes::Letters => {
-                    for letter in &shapes.letters[range] {
+                    for letter in &shapes.letters[range.start as usize..range.end as usize] {
                         let place = &frame.places[letter.tile as usize];
                         let first = letter.curves[0] as usize;
                         let count = letter.curves[1] as usize;
@@ -151,7 +171,7 @@ impl Sheet {
         }
     }
 
-    fn letter(&mut self, letter: &super::batch::Letter, curves: &[[[f32; 2]; 3]], place: &Place) {
+    fn letter(&mut self, letter: &Letter, curves: &[[[f32; 2]; 3]], place: &Place) {
         let [a, b, c, d] = letter.axes.map(|v| v * place.scale);
         let mut at = on_view(place, letter.at);
         if b.abs() < 1e-3 * a.abs() {
@@ -172,9 +192,9 @@ impl Sheet {
                 let s = 1.0 - t;
                 let to = [0, 1].map(|i| s * s * p[i] + 2.0 * s * t * q[i] + t * t * r[i]);
                 if flip {
-                    self.edge(to, from);
+                    self.edge(to, from, 1.0);
                 } else {
-                    self.edge(from, to);
+                    self.edge(from, to, 1.0);
                 }
                 from = to;
             }
@@ -203,7 +223,7 @@ impl Sheet {
                 (at, at + dash[0]),
                 (at + dash[0] + dash[1], at + dash[0] + dash[1] + dash[2]),
             ] {
-                let (from, to) = (from.max(0.0), to.min(long));
+                let (from, to) = (most(from, 0.0), least(to, long));
                 if from < to {
                     let p = |t: f32| [a[0] + way[0] / long * t, a[1] + way[1] / long * t];
                     self.line(p(from), p(to), 0.0, half);
@@ -219,33 +239,37 @@ impl Sheet {
         let reach = half + rim + 0.5;
         let way = [b[0] - a[0], b[1] - a[1]];
         let long = way[0] * way[0] + way[1] * way[1];
-        let (top, end) = (a[1].min(b[1]) - reach, a[1].max(b[1]) + reach);
-        if end <= 0.0 || top >= self.height as f32 {
+        let (top, end) = (least(a[1], b[1]) - reach, most(a[1], b[1]) + reach);
+        let (left, right) = (least(a[0], b[0]) - reach, most(a[0], b[0]) + reach);
+        let (wide, high) = (self.width as f32, self.height as f32);
+        if end <= 0.0 || top >= high || right <= 0.0 || left >= wide {
             return;
         }
-        let rows = top.max(0.0) as usize..(end.ceil() as usize).min(self.height);
+        let rows = most(top, 0.0) as usize..(end.ceil() as usize).min(self.height);
+        // Every pixel whose middle is within this of the line is covered whole.
+        let whole = if rim > 0.0 { 0.0 } else { half - 0.5 };
         for row in rows.clone() {
             let y = row as f32 + 0.5 - a[1];
-            // The stretch of the line within reach of this row.
-            let (mut t0, mut t1) = (0.0_f32, 1.0_f32);
-            if way[1].abs() > 1e-6 {
-                let (p, q) = ((y - reach) / way[1], (y + reach) / way[1]);
-                (t0, t1) = (t0.max(p.min(q)), t1.min(p.max(q)));
-            }
-            if t0 > t1 {
+            let Some([from, to]) = across(way, long, y, reach) else {
+                continue;
+            };
+            let first = most(a[0] + from - 0.5, 0.0) as usize;
+            let last = (most(a[0] + to + 0.5, 0.0) as usize).min(self.width);
+            if first >= last {
                 continue;
             }
-            let (p, q) = (a[0] + way[0] * t0, a[0] + way[0] * t1);
-            let left = (p.min(q) - reach).max(0.0) as usize;
-            let right = ((p.max(q) + reach).ceil().max(0.0) as usize).min(self.width);
-            if left >= right {
-                continue;
+            let inner = Some(whole).filter(|w| *w > 0.0);
+            let inner = inner.and_then(|whole| across(way, long, y, whole));
+            let (mut from, mut to) = (last, last);
+            if let Some([p, q]) = inner {
+                from = (most((a[0] + p - 0.5).ceil(), 0.0) as usize).clamp(first, last);
+                to = (most((a[0] + q + 0.5).floor(), 0.0) as usize).clamp(from, last);
             }
             let blocks = row * (self.width / BLOCK + 1);
-            for block in left / BLOCK..=(right - 1) / BLOCK {
-                self.touched[blocks + block] = true;
-            }
-            for x in left..right {
+            self.touched[blocks + first / BLOCK..=blocks + (last - 1) / BLOCK].fill(true);
+            let held = &mut self.lines[row * self.width..][..self.width];
+            held[from..to].fill(1.0);
+            for x in (first..from).chain(to..last) {
                 let p = [x as f32 + 0.5 - a[0], y];
                 let t = if long > 0.0 {
                     ((p[0] * way[0] + p[1] * way[1]) / long).clamp(0.0, 1.0)
@@ -255,32 +279,21 @@ impl Sheet {
                 let off = [p[0] - way[0] * t, p[1] - way[1] * t];
                 let from = (off[0] * off[0] + off[1] * off[1]).sqrt();
                 let share = (half + 0.5 - (from - rim).abs()).clamp(0.0, 1.0);
-                let held = &mut self.lines[row * self.width + x];
-                *held = held.max(share);
+                held[x] = most(held[x], share);
             }
         }
         self.rows.start = self.rows.start.min(rows.start);
         self.rows.end = self.rows.end.max(rows.end);
     }
 
-    /// A convex ring, whichever way it runs.
-    fn ring(&mut self, ring: &[[f32; 2]; 3]) {
-        let [a, b, c] = ring;
-        let turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        let order = if turn > 0.0 { [a, b, c] } else { [a, c, b] };
-        for k in 0..3 {
-            self.edge(*order[k], *order[(k + 1) % 3]);
-        }
-    }
-
     /// Adds the area to the right of an edge: more where it climbs the view, less where it falls.
-    fn edge(&mut self, a: [f32; 2], b: [f32; 2]) {
+    fn edge(&mut self, a: [f32; 2], b: [f32; 2], times: f32) {
         let (sign, top, end) = if a[1] < b[1] {
-            (-1.0, a, b)
+            (-times, a, b)
         } else {
-            (1.0, b, a)
+            (times, b, a)
         };
-        let (y0, y1) = (top[1].max(0.0), end[1].min(self.height as f32));
+        let (y0, y1) = (most(top[1], 0.0), least(end[1], self.height as f32));
         if y0 >= y1 {
             return;
         }
@@ -292,7 +305,7 @@ impl Sheet {
         self.rows.start = self.rows.start.min(rows.start);
         self.rows.end = self.rows.end.max(rows.end);
         for row in rows {
-            let next = ((row + 1) as f32).min(y1);
+            let next = least((row + 1) as f32, y1);
             let rise = (next - y) * sign;
             let x_next = x + (next - y) * slope;
             let (left, right) = if x < x_next { (x, x_next) } else { (x_next, x) };
@@ -302,12 +315,12 @@ impl Sheet {
             let mut rise = rise;
             if right > left {
                 let per = rise / (right - left);
-                let before = per * (right.min(0.0) - left).max(0.0);
+                let before = per * most(least(right, 0.0) - left, 0.0);
                 if before != 0.0 {
                     self.areas[line] += before;
                     self.touched[row * (self.width / BLOCK + 1)] = true;
                 }
-                rise = per * (right.min(wide) - left.max(0.0)).max(0.0);
+                rise = per * most(least(right, wide) - most(left, 0.0), 0.0);
                 if rise == 0.0 {
                     continue;
                 }
@@ -330,9 +343,9 @@ impl Sheet {
             let mut before = 0.0;
             let mut carried = 0.0;
             for pixel in first..=last {
-                let from = left.max(pixel as f32);
-                let to = right.min((pixel + 1) as f32);
-                let part = per * (to - from).max(0.0);
+                let from = most(left, pixel as f32);
+                let to = least(right, (pixel + 1) as f32);
+                let part = per * most(to - from, 0.0);
                 let inside = 1.0 - ((from + to) / 2.0 - pixel as f32);
                 let covered = before + part * inside;
                 self.areas[line + pixel] += covered - carried;
@@ -343,17 +356,36 @@ impl Sheet {
         }
     }
 
-    /// Colors what the edges enclose and clears them.
-    fn pour(&mut self, pixels: &mut [u8], draw: &Draw, hatch: [f32; 2]) {
-        let [r, g, b, alpha] = draw.color;
-        let color = [r, g, b].map(|v| v * 255.0);
+    /// Colors what the shapes cover and clears them.
+    pub fn pour(&mut self, (pixels, at, wide): Out, draw: &Draw, hatch: [f32; 2]) {
+        let color = packed(draw.color);
+        let alpha = draw.color[3];
         let hatched = draw.shapes == Shapes::Hatch;
+        let lines = matches!(draw.shapes, Shapes::Line | Shapes::Rim);
         let blocks = self.width / BLOCK + 1;
         for row in self.rows.clone() {
-            let line = row * (self.width + 2);
+            let out = &mut pixels[(at[1] + row) * wide + at[0]..][..self.width];
+            let touched = &mut self.touched[row * blocks..][..blocks];
+            if lines {
+                let held = &mut self.lines[row * self.width..][..self.width];
+                for (block, touched) in touched.iter_mut().enumerate() {
+                    if !std::mem::take(touched) {
+                        continue;
+                    }
+                    let span = block * BLOCK..((block + 1) * BLOCK).min(self.width);
+                    for (pixel, share) in out[span.clone()].iter_mut().zip(&mut held[span]) {
+                        if *share > 0.0 {
+                            *pixel = mix(*pixel, color, *share * alpha);
+                            *share = 0.0;
+                        }
+                    }
+                }
+                continue;
+            }
+            let areas = &mut self.areas[row * (self.width + 2)..][..self.width + 2];
             let mut sum = 0.0_f32;
-            for block in 0..blocks {
-                let touched = std::mem::take(&mut self.touched[row * blocks + block]);
+            for (block, touched) in touched.iter_mut().enumerate() {
+                let touched = std::mem::take(touched);
                 let from = block * BLOCK;
                 let to = (from + BLOCK).min(self.width);
                 if !touched && sum < 1e-3 {
@@ -361,30 +393,54 @@ impl Sheet {
                 }
                 for x in from..to {
                     if touched {
-                        sum += std::mem::take(&mut self.areas[line + x]);
+                        sum += std::mem::take(&mut areas[x]);
                     }
-                    let mut share = sum;
-                    if touched {
-                        share = share.max(std::mem::take(&mut self.lines[row * self.width + x]));
+                    if sum < 1e-3 {
+                        continue;
                     }
-                    share = share.clamp(0.0, 1.0) * alpha;
+                    let mut share = least(sum, 1.0) * alpha;
                     if hatched {
                         let step = x as i64 - hatch[0] as i64 + row as i64 - hatch[1] as i64 + 1;
                         share *= [0.914, 0.25, 0.0, 0.0, 0.0, 0.25][step.rem_euclid(6) as usize];
                     }
-                    if share < 1e-3 {
-                        continue;
-                    }
-                    let at = (row * self.width + x) * 4;
-                    for k in 0..3 {
-                        let under = f32::from(pixels[at + k]);
-                        pixels[at + k] = (under + (color[k] - under) * share + 0.5) as u8;
-                    }
+                    out[x] = mix(out[x], color, share);
                 }
             }
-            self.areas[line + self.width] = 0.0;
-            self.areas[line + self.width + 1] = 0.0;
+            areas[self.width] = 0.0;
+            areas[self.width + 1] = 0.0;
         }
         self.rows = self.height..0;
     }
+}
+
+/// Where a row at height `y` from a line's start lies within `reach` of the line, across from that
+/// start: the line runs `way`, `long` is its length squared.
+fn across(way: [f32; 2], long: f32, y: f32, reach: f32) -> Option<[f32; 2]> {
+    let mut span: Option<[f32; 2]> = None;
+    let mut take = |from: f32, to: f32| {
+        span = Some(match span {
+            Some([p, q]) => [least(p, from), most(q, to)],
+            None => [from, to],
+        });
+    };
+    for end in [[0.0, 0.0], way] {
+        let up = y - end[1];
+        let left = reach * reach - up * up;
+        if left >= 0.0 {
+            let half = left.sqrt();
+            take(end[0] - half, end[0] + half);
+        }
+    }
+    if way[1] != 0.0 {
+        // The two sides, where they pass this row.
+        let by = reach / long.sqrt();
+        for side in [[-way[1] * by, way[0] * by], [way[1] * by, -way[0] * by]] {
+            let t = (y - side[1]) / way[1];
+            if (0.0..=1.0).contains(&t) {
+                let x = side[0] + way[0] * t;
+                take(x, x);
+            }
+        }
+    }
+    span
 }
