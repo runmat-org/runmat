@@ -1,4 +1,4 @@
-//! Sparse triangular substitution uses a single pair of column buffers.
+//! Triangular substitution and pivoted LU reuse a single pair of column buffers.
 //! The solution can have a different sparsity pattern from either operand.
 use super::{
     candidate, internal, invalid, map_operator, BuiltinResult, Candidate, ComplexElement,
@@ -20,17 +20,24 @@ pub(super) async fn solve(
             return Err(invalid("matrix dimensions must agree"));
         }
     }
-    let Candidate::Operator(op) = candidate(lhs, context).await? else {
-        return Ok(None);
-    };
+    let candidate = candidate(lhs, context).await?;
+    if matches!(candidate, Candidate::Singular) {
+        return Err(invalid("singular sparse coefficient matrix"));
+    }
     crate::context::host_allocation::require_unbounded_workspace(
         Some(context),
         "mldivide",
-        "sparse triangular solve requires workspace for variable-size CSC output",
+        "sparse solve requires workspace for variable-size CSC output",
     )?;
     let b = Operand::borrow(rhs, Some(context))
         .await
         .map_err(|e| map_operator(e.into(), context))?;
+    let Candidate::Operator(op) = candidate else {
+        let Value::SparseTensor(a) = lhs else {
+            return Ok(None);
+        };
+        return general(a, b, context).await.map(Some);
+    };
     let single = b.single()
         || matches!(
             op,
@@ -54,6 +61,74 @@ async fn columns<T: Element + TriangularScalar>(
     op: &TriangularLinearOperator<'_>,
     b: Operand<'_>,
     context: &RuntimeContext,
+) -> BuiltinResult<Value> {
+    collect::<T>(b, context, async |input, output| {
+        op.solve_converted(
+            input,
+            output,
+            T::convert,
+            ProductOrientation::Normal,
+            context,
+        )
+        .await
+        .map_err(|e| map_operator(e, context))
+    })
+    .await
+}
+
+async fn general(
+    a: &runmat_value::SparseTensor,
+    b: Operand<'_>,
+    context: &RuntimeContext,
+) -> BuiltinResult<Value> {
+    use super::super::general_sparse::factor_error;
+    use crate::builtins::math::linalg::ops::sparse_factor::ManagedSparseLu;
+    // Factor once and stream the RHS by column. The native LU owns its
+    // workspace and validates the same execution context on every solve.
+    macro_rules! solve {
+        ($native:ty, $out:ty, $to:expr, $from:expr) => {{
+            let mut lu = ManagedSparseLu::<$native>::factor(a, context)
+                .await
+                .map_err(|e| factor_error(e, context))?;
+            collect::<$out>(b, context, async |input: &[$out], output: &mut [$out]| {
+                lu.solve_converted_into(input, output, 1, context, $to, $from)
+                    .await
+                    .map_err(|e| factor_error(e, context))
+            })
+            .await
+        }};
+    }
+    use runmat_value::NumericDType::{F32, F64};
+    match (a.numeric_dtype(), a.is_complex(), b.single()) {
+        (Some(F32), true, _) => solve!(
+            faer::c32,
+            ComplexElement<f32>,
+            |v| faer::c32::new(v.0, v.1),
+            |v| Some(ComplexElement(v.re, v.im))
+        ),
+        (Some(F64), true, false) => solve!(
+            faer::c64,
+            ComplexElement<f64>,
+            |v| faer::c64::new(v.0, v.1),
+            |v| Some(ComplexElement(v.re, v.im))
+        ),
+        (Some(F64), true, true) => solve!(
+            faer::c64,
+            ComplexElement<f32>,
+            |v| faer::c64::new(v.0 as f64, v.1 as f64),
+            |v| Some(ComplexElement(v.re as f32, v.im as f32))
+        ),
+        (Some(F32), false, _) if !b.complex() => solve!(f32, f32, std::convert::identity, Some),
+        (Some(F64), false, false) if !b.complex() => solve!(f64, f64, std::convert::identity, Some),
+        (Some(F64), false, true) if !b.complex() => solve!(f64, f32, f64::from, |v| Some(v as f32)),
+        _ => Err(invalid("unsupported sparse operand classes")),
+    }
+}
+
+async fn collect<T: Element + TriangularScalar>(
+    b: Operand<'_>,
+    context: &RuntimeContext,
+    mut solve: impl std::ops::AsyncFnMut(&[T], &mut [T]) -> BuiltinResult<()>,
 ) -> BuiltinResult<Value> {
     let err = |e: crate::builtins::math::linalg::ops::linear_operator::CooperativeOperatorError| {
         map_operator(e.into(), context)
@@ -88,15 +163,7 @@ async fn columns<T: Element + TriangularScalar>(
                 input[row] = T::convert(value).ok_or_else(|| invalid("incompatible sparse RHS"))?;
                 work.tick().await.map_err(err)?;
             }
-            op.solve_converted(
-                &input,
-                &mut output,
-                T::convert,
-                ProductOrientation::Normal,
-                context,
-            )
-            .await
-            .map_err(|e| map_operator(e, context))?;
+            solve(&input, &mut output).await?;
             for (row, &value) in output.iter().enumerate() {
                 input[row] = T::zero();
                 if !value.is_zero() {

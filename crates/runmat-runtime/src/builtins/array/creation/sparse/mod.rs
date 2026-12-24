@@ -567,6 +567,10 @@ fn parse_speye_size_raw(raw: f64, name: &str) -> BuiltinResult<usize> {
     Ok(raw as usize)
 }
 
+pub(crate) fn floating_identity(order: usize, dtype: NumericDType) -> BuiltinResult<SparseTensor> {
+    sparse_identity(order, order, MatrixClass::Floating(dtype))
+}
+
 fn sparse_identity(rows: usize, cols: usize, class: MatrixClass) -> BuiltinResult<SparseTensor> {
     let diagonal = rows.min(cols);
     let mut col_ptrs = Vec::with_capacity(cols.saturating_add(1));

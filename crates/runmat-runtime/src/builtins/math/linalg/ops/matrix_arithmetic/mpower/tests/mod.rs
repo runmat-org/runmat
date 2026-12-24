@@ -15,5 +15,8 @@ mod integer;
 mod provider;
 
 fn mpower_builtin(base: Value, exponent: Value) -> BuiltinResult<Value> {
-    block_on(super::mpower_builtin(base, exponent))
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    block_on(super::mpower_builtin(Some(runtime), base, exponent))
 }

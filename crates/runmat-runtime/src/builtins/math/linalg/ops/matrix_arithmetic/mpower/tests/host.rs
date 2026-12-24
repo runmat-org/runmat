@@ -72,6 +72,17 @@ fn non_integer_exponent_errors() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn negative_matrix_powers_share_inverse_precision_shape_and_errors() {
+    let cycle = runmat_value::SparseTensor::new(3, 3, vec![0, 1, 2, 3], vec![2, 0, 1], vec![1.; 3])
+        .unwrap();
+    for power in [-1., 2., -4.] {
+        let Value::SparseTensor(result) =
+            mpower_builtin(Value::SparseTensor(cycle.clone()), Value::Num(power)).unwrap()
+        else {
+            panic!("expected sparse power")
+        };
+        assert_eq!(result.row_indices.as_ref(), &[1, 2, 0]);
+        assert_eq!(result.as_f64_slice().unwrap(), &[1.; 3]);
+    }
     for dtype in [
         runmat_value::NumericDType::F64,
         runmat_value::NumericDType::F32,

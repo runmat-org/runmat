@@ -18,7 +18,10 @@ fn admission(error: HostAllocationError, context: &RuntimeContext) -> RuntimeErr
     error.gpu_gather_retry = crate::GpuGatherRetry::Never;
     error
 }
-fn factor_error(error: ManagedSparseLuError, context: &RuntimeContext) -> RuntimeError {
+pub(in super::super) fn factor_error(
+    error: ManagedSparseLuError,
+    context: &RuntimeContext,
+) -> RuntimeError {
     let mut result = match error {
         ManagedSparseLuError::Admission(error) => admission(error, context),
         ManagedSparseLuError::Execution(error) => {

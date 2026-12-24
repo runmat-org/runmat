@@ -1,5 +1,6 @@
 //! Shared square native sparse selection; triangular fast path precedes this.
 mod owned;
+pub(super) use owned::factor_error;
 mod rectangular;
 use crate::{context::RuntimeContext, BuiltinResult};
 pub(super) use rectangular::solve as solve_singular;

@@ -15,10 +15,15 @@ pub(super) const NAME: &str = "mpower";
 
 #[runtime_builtin(
     name = "mpower",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::math::linalg::ops::matrix_arithmetic::mpower"
 )]
-async fn mpower_builtin(base: Value, exponent: Value) -> BuiltinResult<Value> {
+async fn mpower_builtin(
+    context: Option<crate::context::RuntimeContext>,
+    base: Value,
+    exponent: Value,
+) -> BuiltinResult<Value> {
     if crate::builtins::common::validation::is_typed_complex_integer(&base)
         || crate::builtins::common::validation::is_typed_complex_integer(&exponent)
     {
@@ -26,11 +31,7 @@ async fn mpower_builtin(base: Value, exponent: Value) -> BuiltinResult<Value> {
             "complex integer arithmetic is not supported",
         ));
     }
-    mpower_eval(&base, &exponent).await
-}
-
-pub(crate) async fn mpower_eval(base: &Value, exponent: &Value) -> BuiltinResult<Value> {
-    evaluate::evaluate(base, exponent).await
+    evaluate::evaluate(&base, &exponent, context.as_ref()).await
 }
 
 #[cfg(test)]
