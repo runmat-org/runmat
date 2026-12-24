@@ -683,19 +683,21 @@ impl ExecutableUnit {
         }
         instruction_revision.validate_bytecode(&bytecode)?;
         instruction_revision.validate_registry(&functions)?;
-        [
-            (Kind::Mir, canonical_json(self.mir())?),
-            (Kind::Analysis, self.analysis().canonical_bytes()?),
-            (Kind::Bytecode, canonical_json(&bytecode)?),
-            (Kind::VmLayout, canonical_json(self.vm_layout())?),
-            (Kind::FunctionRegistry, canonical_json(&functions)?),
-            (Kind::SourceMap, canonical_json(&source_map)?),
-        ]
-        .into_iter()
-        .map(|(kind, bytes)| {
-            ExecutableComponentPayload::new(kind, bytes).map_err(|error| error.to_string())
-        })
-        .collect()
+        // Validate each component before serializing the next one. Report only
+        // the component and size, since the payload can contain source text.
+        let payload = |kind: Kind, bytes: Vec<u8>| {
+            let size = bytes.len();
+            ExecutableComponentPayload::new(kind, bytes)
+                .map_err(|error| format!("{kind:?} ({size} bytes): {error}"))
+        };
+        Ok(vec![
+            payload(Kind::Mir, canonical_json(self.mir())?)?,
+            payload(Kind::Analysis, self.analysis().canonical_bytes()?)?,
+            payload(Kind::Bytecode, canonical_json(&bytecode)?)?,
+            payload(Kind::VmLayout, canonical_json(self.vm_layout())?)?,
+            payload(Kind::FunctionRegistry, canonical_json(&functions)?)?,
+            payload(Kind::SourceMap, canonical_json(&source_map)?)?,
+        ])
     }
 
     fn check_ordered_component_registry(
