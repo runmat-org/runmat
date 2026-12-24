@@ -60,6 +60,7 @@ pub(super) fn initial_result(
             SolverPreconditioner::SparseCholesky
         },
         accelerator_evidence: Vec::new(),
+        direct_fallbacks: Vec::new(),
     })
 }
 
@@ -115,6 +116,10 @@ pub(super) fn append_increment(
         .max_line_search_backtracks_per_increment
         .max(increment.attempted_work.backtracks);
     result.tangent_rebuild_count += increment.attempted_work.tangent_evaluations;
+    crate::contracts::DirectSolveFallback::record(
+        &mut result.direct_fallbacks,
+        increment.attempted_work.direct_fallbacks.iter().copied(),
+    );
     Ok(())
 }
 

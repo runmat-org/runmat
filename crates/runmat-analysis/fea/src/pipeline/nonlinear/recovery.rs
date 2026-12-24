@@ -129,7 +129,7 @@ pub(super) fn recover(
         },
         solver_method: nonlinear.solver_method,
         preconditioner: nonlinear.preconditioner,
-        direct_fallbacks: Vec::new(),
+        direct_fallbacks: nonlinear.direct_fallbacks.clone(),
         solver_host_sync_count: nonlinear.solver_host_sync_count,
         accelerator_evidence: nonlinear.accelerator_evidence.clone(),
         diagnostics,

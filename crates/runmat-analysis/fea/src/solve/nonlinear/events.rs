@@ -376,6 +376,7 @@ mod tests {
             device_apply_k_attempt_count: 0,
             preconditioner: SolverPreconditioner::Jacobi,
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         }
     }
 

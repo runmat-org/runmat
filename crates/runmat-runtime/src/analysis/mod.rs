@@ -3037,10 +3037,7 @@ fn execute_nonlinear_with_options(
     .map_err(|err| map_fea_run_error(AnalysisOperation::Nonlinear, model, &context, err))?;
 
     let (run, nonlinear_run) = nonlinear_result::data(nonlinear_run);
-    let mut fallback_events = Vec::new();
-    if backend == ComputeBackend::Gpu && run.execution_backend != ExecutionBackend::Accelerator {
-        fallback_events.push(FallbackEvent::solver_backend());
-    }
+    let fallback_events = FallbackEvent::solver_fallbacks(backend, &run);
 
     let solver_convergence = if run.diagnostics.iter().any(|item| {
         item.code == "FEA_NONLINEAR_CONVERGENCE"

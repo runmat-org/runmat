@@ -165,7 +165,7 @@ impl SolidNewtonProblem<'_> {
                     iterations: iteration,
                     backtracks,
                     cutbacks: 0,
-                    attempted_work: *work,
+                    attempted_work: work.clone(),
                 });
             }
             if iteration == self.policy.max_iterations {

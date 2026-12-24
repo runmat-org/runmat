@@ -386,3 +386,43 @@ fn cancelled_continuation_does_not_mutate_or_publish_an_accepted_suffix() {
     drop(guard);
     assert_eq!(before, first.continuation.canonical_bytes().unwrap());
 }
+
+/// Every tangent solve of a block that stalls records its fallback once, in the block's result
+/// and in the encoding a later block or study reads.
+#[test]
+fn a_stalled_tangent_solve_records_its_direct_fallback() {
+    let (model, summary, mut options) = uniaxial(ElementOrder::Tet4);
+    options.increment_count = 2;
+    options.max_accepted_increments = 3;
+    let schedule = LoadIncrementSchedule::canonical(&[], &[0.95], 0.0, 1.0).unwrap();
+    let run = || {
+        block(
+            &model,
+            &summary,
+            &options,
+            &schedule,
+            NonlinearLoadBlockStart::Fresh,
+            3,
+        )
+        .unwrap()
+        .result
+    };
+    let direct = run();
+    assert!(direct.direct_fallbacks.is_empty());
+    let stalled = {
+        let _forced = crate::solve::shared_sparse::stall::ForcedStagnation::set(true);
+        run()
+    };
+    assert_eq!(
+        stalled.direct_fallbacks,
+        [crate::DirectSolveFallback {
+            abandoned_method: crate::SolverMethod::AssembledPcg,
+            abandoned_preconditioner: crate::SolverPreconditioner::Amg,
+            stall: crate::IterativeSolveStall::Stagnated,
+        }]
+    );
+    assert_eq!(stalled.total_increments, direct.total_increments);
+    let decoded: NonlinearSolveResult =
+        serde_json::from_value(serde_json::to_value(&stalled).unwrap()).unwrap();
+    assert_eq!(decoded.direct_fallbacks, stalled.direct_fallbacks);
+}

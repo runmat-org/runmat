@@ -38,6 +38,7 @@ pub(super) fn admit(
     );
     let mut history = None;
     let mut terminal = None;
+    let mut direct_fallbacks = Vec::new();
     for ordinal in 0..completed.block_count {
         // Only the final run is returned. Earlier original fields remain in history.
         drop(terminal.take());
@@ -57,6 +58,10 @@ pub(super) fn admit(
             });
         }
         let (run, next) = crate::analysis::nonlinear_result::data(original);
+        runmat_analysis_fea::DirectSolveFallback::record(
+            &mut direct_fallbacks,
+            run.direct_fallbacks.iter().copied(),
+        );
         terminal = Some(run);
         if let Some(history) = &mut history {
             crate::analysis::nonlinear_result::append(history, next)?;
@@ -64,7 +69,9 @@ pub(super) fn admit(
             history = Some(next);
         }
     }
-    let run = terminal.ok_or("nonlinear completion has no original block projections")?;
+    let mut run = terminal.ok_or("nonlinear completion has no original block projections")?;
+    // The returned run is the last block's; its record names the fallbacks of every block.
+    run.direct_fallbacks = direct_fallbacks;
     let history = history.ok_or("nonlinear original history absent")?;
     if history.load_factors.len()
         != completed
@@ -88,7 +95,7 @@ pub(super) fn admit(
         solver_method: run.solver_method,
         preconditioner: run.preconditioner,
         quality_policy: contracts::format_quality_policy(QualityPolicy::Strict),
-        fallback_events: Vec::new(),
+        fallback_events: contracts::FallbackEvent::stalled_solves(&run).collect(),
         effective_memory_ceiling_bytes: None,
         static_solve_path: None,
     };

@@ -132,6 +132,10 @@ impl SolidNewtonProblem<'_> {
                 reason: "physical tangent solve reported no achieved relative residual".into(),
             })?;
         work.record_linear_residual(achieved, factor)?;
+        crate::contracts::DirectSolveFallback::record(
+            &mut work.direct_fallbacks,
+            solved.direct_fallback,
+        );
         self.reduction
             .expand_linear(&solved.solution)
             .map_err(constraint_error)

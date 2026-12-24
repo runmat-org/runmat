@@ -65,7 +65,7 @@ pub struct DirectSolveFallback {
 
 impl DirectSolveFallback {
     /// Adds the fallbacks `solves` recorded to `recorded`, once each, in order.
-    pub(crate) fn record(recorded: &mut Vec<Self>, solves: impl IntoIterator<Item = Self>) {
+    pub fn record(recorded: &mut Vec<Self>, solves: impl IntoIterator<Item = Self>) {
         for fallback in solves {
             if !recorded.contains(&fallback) {
                 recorded.push(fallback);

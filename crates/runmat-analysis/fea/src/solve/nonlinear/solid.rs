@@ -70,7 +70,7 @@ pub(crate) struct AcceptedSolidIncrement {
     pub attempted_work: SolidAttemptWork,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct SolidAttemptWork {
     pub iterations: usize,
     /// Includes the unapplied convergence solve; Newton update caps are unchanged.
@@ -82,6 +82,8 @@ pub(crate) struct SolidAttemptWork {
     /// in the solved reduced equation space. Covers cutback trials too, so it bounds the
     /// algebraic error of every accepted correction.
     pub maximum_linear_relative_residual: f64,
+    /// The distinct direct fallbacks of the tangent solves.
+    pub direct_fallbacks: Vec<crate::contracts::DirectSolveFallback>,
 }
 
 pub(crate) struct SolidNewtonProblem<'a> {
