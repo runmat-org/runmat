@@ -64,6 +64,18 @@ fn between<'a>(line: &'a str, key: &str, end: &str) -> Option<&'a str> {
 const TRACK: &str = "from = [";
 const VIA: &str = "drill = ";
 
+/// A track of via line `i`'s net drawn to that via on `layer`, and the line it goes before.
+fn drawn_to(lines: &[String], i: usize, layer: &str) -> Option<(usize, String)> {
+    let to = between(&lines[i], "at = [", "]")?;
+    let heads = |l: &String| l.starts_with("    ") && !l[4..].starts_with(' ');
+    let route = lines[..i].iter().rposition(heads)?;
+    let k = route + lines[route..i].iter().rposition(|l| l.contains(TRACK))?;
+    let line = fresh(&lines[k]);
+    let line = line.replacen(between(&line, TRACK, "]")?, to, 1);
+    let line = line.replacen(between(&line, "layer = ", ",")?, layer, 1);
+    Some((k, line))
+}
+
 /// One random edit of a layout's text: what it was, and the text after it.
 fn edited(text: &str, random: &mut Random) -> Option<(&'static str, String)> {
     let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
@@ -139,18 +151,9 @@ fn edited(text: &str, random: &mut Random) -> Option<(&'static str, String)> {
             "a package's pad moved"
         }
         13 => {
-            // A track drawn to a via of its net, on some track's layer: the via's barrel connects there now.
             let i = find(random, &via)?;
-            let to = between(&lines[i], "at = [", "]")?.to_owned();
             let layer = between(&lines[find(random, &track)?], "layer = ", ",")?.to_owned();
-            let own = |l: &&usize| track(&lines[**l]);
-            let start = lines[..i]
-                .iter()
-                .rposition(|l| l.starts_with("    ") && !l[4..].starts_with(' '))?;
-            let k = (start..i).collect::<Vec<_>>().iter().rfind(own).copied()?;
-            let line = fresh(&lines[k]);
-            let line = line.replacen(between(&line, TRACK, "]")?, &to, 1);
-            let line = line.replacen(between(&line, "layer = ", ",")?, &layer, 1);
+            let (k, line) = drawn_to(&lines, i, &layer)?;
             lines.insert(k, line);
             "a track drawn to a via"
         }
@@ -317,6 +320,60 @@ fn random_edits_of_matched_nets_with_back_drills_equal_the_whole_check() {
     for seed in [7, 8] {
         run(&mut files, &layout, seed, 40);
     }
+}
+
+/// The board with `text` as its layout, compiled by a session that held the one before it.
+fn step(session: &mut Session, files: &mut Files, layout: &str, text: String, what: &str) {
+    files.insert(layout.to_owned(), text);
+    let options = CompileOptions::default();
+    let out = session.compile(layout, &files[layout], files, &options);
+    assert!(out.diagnostics.is_empty(), "{what}: {:?}", out.diagnostics);
+    assert_eq!(session.timings.whole, what == "opened", "{what}");
+    check(session, what);
+}
+
+#[test]
+fn copper_that_reaches_or_leaves_a_via_works_its_stub_out_again() {
+    let (mut files, layout) = read("tests/projects/ddr", "ddr_lane");
+    with_rules(
+        &mut files,
+        &layout,
+        "    rule stub = { select = via, stub_max = 0.2 mm, backdrill = true }\n",
+    );
+    let first = files[&layout].clone();
+    let lines: Vec<String> = first.split_inclusive('\n').map(str::to_owned).collect();
+    let layers: BTreeSet<&str> = lines
+        .iter()
+        .filter(|l| l.contains(TRACK))
+        .filter_map(|l| between(l, "layer = ", ","))
+        .collect();
+    let vias = (0..lines.len()).filter(|&i| lines[i].contains(VIA) && lines[i].contains("at = ["));
+    let mut session = Session::new();
+    step(&mut session, &mut files, &layout, first.clone(), "opened");
+    let mut stubs = BTreeSet::new();
+    let count = |s: &Session| s.board.as_ref().map(|b| b.drc.via_stubs().count());
+    for i in vias.step_by(5).take(6) {
+        for layer in &layers {
+            let Some((k, line)) = drawn_to(&lines, i, layer) else { continue };
+            let mut now = lines.clone();
+            now.insert(k, line);
+            step(&mut session, &mut files, &layout, now.concat(), "a track drawn to a via");
+            stubs.insert(count(&session));
+            step(&mut session, &mut files, &layout, first.clone(), "the track gone");
+            stubs.insert(count(&session));
+        }
+    }
+    // Each pour cut to the half on one side of its diagonal, then whole again.
+    for i in (0..lines.len()).filter(|&i| lines[i].trim_start().starts_with("pour ")) {
+        let Some(outline) = between(&lines[i], "outline = [", "]]") else { continue };
+        let corners: Vec<&str> = outline.split("], ").collect();
+        let mut now = lines.clone();
+        now[i] = lines[i].replacen(outline, &corners[..3.min(corners.len())].join("], "), 1);
+        step(&mut session, &mut files, &layout, now.concat(), "half a pour");
+        stubs.insert(count(&session));
+        step(&mut session, &mut files, &layout, first.clone(), "the pour whole");
+    }
+    assert!(stubs.len() > 2, "the edits change no stub: {stubs:?}");
 }
 
 #[test]
