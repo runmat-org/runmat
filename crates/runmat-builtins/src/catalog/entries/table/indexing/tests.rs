@@ -46,7 +46,18 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
         CategoryOperation::Merge,
         CategoryOperation::Reorder,
     ];
-    assert_eq!(ENTRIES.len(), 28 + operations.len());
+    let dictionary_configuration = [
+        object_functions::CONFIGURE_ENTRY.identity,
+        object_functions::CONFIGURED_ENTRY.identity,
+        object_functions::TYPES_ENTRY.identity,
+    ];
+    assert_eq!(
+        ENTRIES.len(),
+        28 + operations.len() + dictionary_configuration.len()
+    );
+    for identity in dictionary_configuration {
+        assert_eq!(ENTRIES.iter().filter(|e| e.identity == identity).count(), 1);
+    }
     for op in operations {
         let entry = op.entry();
         assert!(ENTRIES
@@ -74,7 +85,8 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
         );
         assert_eq!(
             entry.descriptor.completion_policy,
-            if entry.identity == nominal::ISLEVEL_ENTRY.identity
+            if entry.identity == object_functions::CONFIGURE_ENTRY.identity
+                || entry.identity == nominal::ISLEVEL_ENTRY.identity
                 || entry.identity == categorical::CATEGORIES_ENTRY.identity
                 || operations
                     .iter()
@@ -87,18 +99,19 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
         );
         // keys, isKey, numEntries and isundefined are documented in their
         // MATLAB function form, e.g. `k = keys(d)`.
-        let function_form = [
-            object_functions::KEYS_ENTRY.identity,
-            object_functions::VALUES_ENTRY.identity,
-            object_functions::LOOKUP_ENTRY.identity,
-            object_functions::INSERT_ENTRY.identity,
-            object_functions::REMOVE_ENTRY.identity,
-            object_functions::ENTRIES_ENTRY.identity,
-            object_functions::ISKEY_ENTRY.identity,
-            object_functions::NUMENTRIES_ENTRY.identity,
-            object_functions::ISUNDEFINED_ENTRY.identity,
-        ]
-        .contains(&entry.identity);
+        let function_form = dictionary_configuration.contains(&entry.identity)
+            || [
+                object_functions::KEYS_ENTRY.identity,
+                object_functions::VALUES_ENTRY.identity,
+                object_functions::LOOKUP_ENTRY.identity,
+                object_functions::INSERT_ENTRY.identity,
+                object_functions::REMOVE_ENTRY.identity,
+                object_functions::ENTRIES_ENTRY.identity,
+                object_functions::ISKEY_ENTRY.identity,
+                object_functions::NUMENTRIES_ENTRY.identity,
+                object_functions::ISUNDEFINED_ENTRY.identity,
+            ]
+            .contains(&entry.identity);
         let expected = if function_form {
             let method = entry.identity.name.rsplit('.').next().unwrap_or_default();
             format!(" {method}(")
