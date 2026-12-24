@@ -236,3 +236,98 @@ fn result_ceiling_covers_real_encodings_as_the_mesh_grows() {
     });
     assert_covers("acoustic modal response", &sizes);
 }
+
+/// The output `analysis.cavity.field.node.acoustic_pressure`.
+fn mode_shapes() -> ObservationRequest {
+    let ObservationRequest::History(spec) = crate::tests::nodal_history_observation(
+        "mode_shapes",
+        ObservationQuantity::AcousticPressure,
+        SamplingPolicy::Final,
+    ) else {
+        unreachable!()
+    };
+    ObservationRequest::Field(spec)
+}
+
+#[test]
+fn a_rigid_box_gives_its_cosine_mode_shapes_for_the_pressure_output() {
+    const SIZE: [f64; 3] = [2.0, 1.4, 0.9];
+    const C: f64 = 343.0;
+    let mesh = runmat_meshing_core::fixtures::elevate_planar_tet4_fixture(
+        runmat_meshing_core::fixtures::layered_box_mesh([6, 4, 3], SIZE, &[(SIZE[1] + 1.0, "air")]),
+    );
+    let mut workload = modal_workload();
+    workload.model.material_assignments[0].target = PropertyRegionTarget::all_solids();
+    workload.model.materials[0].acoustic = Some(MaterialAcousticModel {
+        speed_of_sound_m_per_s: runmat_types::physical::Quantity::new(C),
+        damping_ratio: runmat_types::physical::Quantity::new(0.0),
+    });
+    workload.model.boundaries[0].target = runmat_analysis_core::RegionTarget::boundary(
+        runmat_meshing_core::fixtures::fixture_face("air_x_min"),
+    );
+    let mut step = ProcedureStep::acoustic_modal("cavity", 5);
+    step.observations = vec![mode_shapes()];
+    assert!(runmat_analysis_core::published_as_step_run_field(
+        &step,
+        &step.observations[0]
+    ));
+    workload.model.sequence.steps = vec![step];
+    let result = workload.execute(&mesh).unwrap();
+    let fields = result.published_fields().unwrap();
+    let field = |id: &str| {
+        fields
+            .iter()
+            .find(|field| field.field_id == id)
+            .unwrap()
+            .as_host_f64()
+            .unwrap()
+    };
+    let frequencies = field("modal.frequency_hz");
+    // f = c/2 sqrt((l/Lx)^2 + (m/Ly)^2 + (n/Lz)^2), p = cos(l pi x/Lx) cos(m pi y/Ly) cos(n pi z/Lz).
+    for (mode, orders) in [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 0, 0]]
+        .into_iter()
+        .enumerate()
+    {
+        let wave = |axis: usize| f64::from(orders[axis]) / SIZE[axis];
+        let expected = C / 2.0 * (0..3).map(|axis| wave(axis).powi(2)).sum::<f64>().sqrt();
+        assert!(
+            (frequencies[mode] - expected).abs() < 1e-3 * C,
+            "mode {orders:?}: {} Hz, exact {expected} Hz",
+            frequencies[mode]
+        );
+        let shape = field(&format!("acoustic.mode_shape.{}", mode + 1));
+        let exact = mesh
+            .topology
+            .nodes
+            .iter()
+            .map(|node| {
+                let at = node.coordinates_m.canonical_value();
+                (0..3)
+                    .map(|axis| (std::f64::consts::PI * wave(axis) * at[axis]).cos())
+                    .product::<f64>()
+            })
+            .collect::<Vec<_>>();
+        // A mode shape has a free factor: take the one that fits best, then compare every node.
+        let scale = shape.iter().zip(&exact).map(|(p, e)| p * e).sum::<f64>()
+            / exact.iter().map(|e| e * e).sum::<f64>();
+        for (p, e) in shape.iter().zip(&exact) {
+            assert!(
+                (p / scale - e).abs() < 0.02,
+                "mode {orders:?}: {} vs {e}",
+                p / scale
+            );
+        }
+    }
+}
+
+#[test]
+fn other_cavity_mode_outputs_are_refused_with_what_the_analysis_gives() {
+    let mut workload = modal_workload();
+    let ObservationRequest::Field(mut spec) = mode_shapes() else {
+        unreachable!()
+    };
+    spec.sampling = SamplingPolicy::ModeIndices(vec![2]);
+    workload.model.sequence.steps[0].observations = vec![ObservationRequest::History(spec)];
+    let message = workload.validate().unwrap_err().to_string();
+    assert!(message.contains(CAVITY_MODE_OUTPUTS), "{message}");
+}

@@ -21,7 +21,7 @@ pub use acoustic_response::{
     AcousticResponseDiagnostics, AcousticResponseNumericalReceipt,
     AcousticResponseNumericalReceiptArtifact, AcousticResponseSolver, AcousticResponseSolverResult,
     AcousticResponseWorkload, ACOUSTIC_PRESSURE_FIELD_ID,
-    ACOUSTIC_RESPONSE_RECEIPT_MAX_ENCODED_BYTES,
+    ACOUSTIC_RESPONSE_RECEIPT_MAX_ENCODED_BYTES, CAVITY_MODE_OUTPUTS,
 };
 mod buckling_result;
 mod buckling_workload;

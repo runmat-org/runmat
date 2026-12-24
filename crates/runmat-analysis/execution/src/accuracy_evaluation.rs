@@ -119,21 +119,11 @@ pub fn prepare_accuracy(
         ));
     }
     let source_result = numerical_receipt.source_result();
-    // A sampled source (one frequency of an acoustic sweep) publishes observations only at the
-    // coordinates its authored observations sample; its source context checks that exactly.
-    let sampled_source = matches!(
+    validate_observation_presence(
         preparation.source_kind,
-        runmat_analysis_fea::execution::AccuracySourceKind::AcousticHarmonic
-    );
-    if (preparation.source_observations.is_some() && preparation.step.observations.is_empty())
-        || (!sampled_source
-            && preparation.source_observations.is_none()
-            && !preparation.step.observations.is_empty())
-    {
-        return Err(AnalysisBridgeError::Invalid(
-            "accuracy observation publication presence differs from authored declarations".into(),
-        ));
-    }
+        &preparation.step,
+        preparation.source_observations.is_some(),
+    )?;
     if let Some(observations) = &preparation.source_observations {
         observations.validate_authored_step(&preparation.step)?;
     }
@@ -332,4 +322,23 @@ pub fn import_accuracy(
         artifact,
         objects: imported,
     })
+}
+
+/// A source publishes observations exactly when its step has some to evaluate. Outputs the step
+/// publishes as its own run fields need none.
+pub(crate) fn validate_observation_presence(
+    source_kind: AccuracySourceKind,
+    step: &ProcedureStep,
+    published: bool,
+) -> AnalysisBridgeResult<()> {
+    // A sampled source (one frequency of an acoustic sweep) publishes observations only at the
+    // coordinates its authored observations sample; its source context checks that exactly.
+    let sampled_source = matches!(source_kind, AccuracySourceKind::AcousticHarmonic);
+    let expected = runmat_analysis_core::evaluates_observations(step);
+    if (published && step.observations.is_empty()) || (!sampled_source && !published && expected) {
+        return Err(AnalysisBridgeError::Invalid(
+            "accuracy observation publication presence differs from authored declarations".into(),
+        ));
+    }
+    Ok(())
 }

@@ -100,9 +100,10 @@ pub fn procedure_publishes_location(
             ))
 }
 
-/// Whether `request` on `step` is a mode-located field output that the step publishes as its
-/// own run fields ([`procedure_publishes_location`]). The observation evaluator has nothing to
-/// evaluate for it: the modal pipeline writes the per-mode values directly.
+/// Whether `request` on `step` is a field output that the step publishes as its own run fields:
+/// a mode-located field ([`procedure_publishes_location`]), or the pressure mode shapes of an
+/// acoustic cavity ([`is_cavity_mode_shape`]). The observation evaluator has nothing to evaluate
+/// for it: the modal pipeline writes the per-mode values directly.
 pub fn published_as_step_run_field(
     step: &ProcedureStep,
     request: &crate::ObservationRequest,
@@ -111,6 +112,41 @@ pub fn published_as_step_run_field(
         if spec.source_location == FieldLocation::Mode
             && spec.output_location == FieldLocation::Mode
             && procedure_publishes_location(step.family, step.procedure, FieldLocation::Mode))
+        || (step.family == PhysicsFamily::Acoustic
+            && step.procedure == AnalysisProcedure::ModalExtraction
+            && is_cavity_mode_shape(request))
+}
+
+/// Whether the observation evaluator has anything to evaluate for `step`: an output the step does
+/// not publish as its own run fields ([`published_as_step_run_field`]).
+pub fn evaluates_observations(step: &ProcedureStep) -> bool {
+    !step
+        .observations
+        .iter()
+        .all(|request| published_as_step_run_field(step, request))
+}
+
+/// Whether `request` asks for the whole nodal pressure field, which an acoustic `modal` step
+/// publishes as one mode shape per mode.
+pub fn is_cavity_mode_shape(request: &crate::ObservationRequest) -> bool {
+    use crate::{
+        ComplexRepresentation, ExcitationTarget, ObservationComponent, ObservationTarget,
+        RecoveryPolicy, SamplingPolicy,
+    };
+    matches!(request, crate::ObservationRequest::Field(spec)
+    if spec.quantity == ObservationQuantity::AcousticPressure
+        && spec.source_location == FieldLocation::Node
+        && spec.output_location == FieldLocation::Node
+        && spec.recovery == RecoveryPolicy::Native
+        && spec.component == ObservationComponent::All
+        && spec.complex_representation == ComplexRepresentation::Real
+        && spec.sampling == SamplingPolicy::Final
+        && spec.reduction.is_none()
+        && matches!(
+            spec.target,
+            ObservationTarget::WholeModel
+                | ObservationTarget::Spatial(ExcitationTarget::WholeModel)
+        ))
 }
 
 fn is_structural(quantity: ObservationQuantity) -> bool {

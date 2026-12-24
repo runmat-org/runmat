@@ -5,8 +5,8 @@
 //! `runmat check` and run preparation reject an unbound observation before meshing.
 
 use runmat_analysis_core::{
-    CoupledPhysicsFamily, ElectromagneticDomain, IndependentDomain, PhysicsFamily, ProcedureStep,
-    RealizedStudy,
+    AnalysisProcedure, CoupledPhysicsFamily, ElectromagneticDomain, IndependentDomain,
+    PhysicsFamily, ProcedureStep, RealizedStudy,
 };
 
 use super::study::{AdmissionIssue, AdmittedFamily, OBSERVATION_CODE};
@@ -61,6 +61,26 @@ pub(super) fn admit_observation_bindings(
 ) {
     for step in &realized.sequence.steps {
         if step.observations.is_empty() {
+            continue;
+        }
+        if family == AdmittedFamily::AcousticResponse
+            && step.procedure == AnalysisProcedure::ModalExtraction
+        {
+            // The mode shapes are run fields; an acoustic modal step has nothing else to observe.
+            for request in &step.observations {
+                if !runmat_analysis_core::is_cavity_mode_shape(request) {
+                    issues.push(AdmissionIssue {
+                        code: OBSERVATION_CODE,
+                        pending: None,
+                        message: format!(
+                            "analysis `{}`: output `{}`: {}",
+                            step.step_id.as_str(),
+                            request.observation_id().0,
+                            crate::execution::CAVITY_MODE_OUTPUTS
+                        ),
+                    });
+                }
+            }
             continue;
         }
         let Some(fields) = declared_fields(realized, family, step) else {

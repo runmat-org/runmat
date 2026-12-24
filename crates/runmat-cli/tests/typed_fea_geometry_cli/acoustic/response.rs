@@ -81,7 +81,10 @@ impl AnalysisRunResultView {
 //   not run.
 #[test]
 fn rigid_cube_cavity_modes_match_rectangular_room_frequencies() {
-    let project = project(&study("acoustic modal { modes = 5 }", "").replace(
+    let project = project(&study(
+        "acoustic modal { modes = 5 }",
+        "    output mode_shapes = analysis.sound.field.node.acoustic_pressure\n",
+    ).replace(
         "    constraint drive {\n        acoustic.pressure { target = geometry.part.region.surface; value = signal.pulse }\n    }\n",
         "    load walls {\n        acoustic.rigid_wall { target = geometry.part.region.surface }\n    }\n",
     ));

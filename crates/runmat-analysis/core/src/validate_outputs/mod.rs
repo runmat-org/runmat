@@ -4,8 +4,9 @@ mod sampling;
 pub(crate) mod spec;
 
 pub use family::{
-    family_supports_quantity, procedure_publishes_location, published_as_step_run_field,
-    published_locations, quantity_supported,
+    evaluates_observations, family_supports_quantity, is_cavity_mode_shape,
+    procedure_publishes_location, published_as_step_run_field, published_locations,
+    quantity_supported,
 };
 
 pub use sampling::observation_sampling_matches_domain;

@@ -74,7 +74,7 @@ pub(super) fn validate(
     )?;
     if producer != request.producer
         || request.plan != step.accuracy
-        || observations.is_some() == step.observations.is_empty()
+        || observations.is_some() != runmat_analysis_core::evaluates_observations(step)
     {
         return Err(AnalysisBridgeError::Identity(
             "acoustic response accuracy differs from authored requirements",

@@ -188,7 +188,9 @@ impl AcousticResponseStudyCoordinator {
         )?;
         self.usage = Some(usage);
         self.result = Some(result);
-        if self.preparation.selected_step().observations.is_empty() {
+        // Cavity mode shapes are the solved run fields; only a transient history is evaluated.
+        let step = self.preparation.selected_step();
+        if !runmat_analysis_core::evaluates_observations(step) {
             self.prepare_tail(None)?;
             self.phase = AcousticResponseStudyPhase::ReadyForAccuracy;
         } else {

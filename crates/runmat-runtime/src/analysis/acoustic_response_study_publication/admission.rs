@@ -87,8 +87,9 @@ pub(super) fn validate(
         .numerical_receipt
         .validate_against(&completed.workload, &completed.result, mesh)
         .map_err(|e| e.to_string())?;
+    let evaluated = runmat_analysis_core::evaluates_observations(step);
     match &completed.observation_catalog {
-        Some(catalog) if !step.observations.is_empty() => {
+        Some(catalog) if evaluated => {
             catalog
                 .validate_for(step, ObservationHistorySourceContext::VolumeMesh { mesh })
                 .map_err(|error| error.to_string())?;
@@ -140,7 +141,7 @@ pub(super) fn validate(
                 );
             }
         }
-        None if step.observations.is_empty()
+        None if !evaluated
             && completed.observation_results.is_empty()
             && completed.observation_histories.is_empty()
             && completed.series_reductions.is_empty() => {}

@@ -16,11 +16,11 @@ use crate::{
     },
 };
 use runmat_analysis_core::{
-    validate_model, AnalysisModel, AnalysisProcedure, BoundaryTransferImplementation,
-    ComplexRepresentation, FieldLocation, ObservationComponent, ObservationQuantity,
-    ObservationRequest, ObservationValueShape, PhysicsFamily, ProcedureStep, ProcedureStepId,
-    RecoveryPolicy, RestartPolicy, SamplingPolicy, SolutionSpace, SourceImplementation,
-    StateCompleteness, StateKind, StatePersistence,
+    is_cavity_mode_shape, validate_model, AnalysisModel, AnalysisProcedure,
+    BoundaryTransferImplementation, ComplexRepresentation, FieldLocation, ObservationComponent,
+    ObservationQuantity, ObservationRequest, ObservationValueShape, PhysicsFamily, ProcedureStep,
+    ProcedureStepId, RecoveryPolicy, RestartPolicy, SamplingPolicy, SolutionSpace,
+    SourceImplementation, StateCompleteness, StateKind, StatePersistence,
 };
 use runmat_canonical_codec::{decode_contract, encode_contract, CanonicalLimits};
 use runmat_execution::Digest;
@@ -224,14 +224,19 @@ impl AcousticResponseWorkload {
     }
 }
 
+/// What an acoustic `modal` step gives as an output, for a request that asks for anything else.
+pub const CAVITY_MODE_OUTPUTS: &str = "an acoustic modal analysis gives its mode shapes, `field.node.acoustic_pressure` over the whole model, and its natural frequencies; it has no reduced, probed or sampled outputs";
+
 fn validate_observations(
     solver: AcousticResponseSolver,
     observations: &[ObservationRequest],
 ) -> AnalysisExecutionResult<()> {
-    if matches!(solver, AcousticResponseSolver::Modal { .. }) && !observations.is_empty() {
-        return Err(invalid(
-            "acoustic cavity modes do not admit authored observations",
-        ));
+    if matches!(solver, AcousticResponseSolver::Modal { .. }) {
+        return if observations.iter().all(is_cavity_mode_shape) {
+            Ok(())
+        } else {
+            Err(invalid(CAVITY_MODE_OUTPUTS))
+        };
     }
     for observation in observations {
         let ObservationRequest::History(spec) = observation else {

@@ -145,7 +145,27 @@ fn acoustic_response_accuracy_context_binds_the_authored_accuracy_plan() {
     model.materials[0].mass_density_kg_per_m3 = Some(runmat_types::physical::Quantity::new(3.0));
     model.material_assignments[0].target =
         PropertyRegionTarget::solid(runmat_meshing_core::fixtures::fixture_solid("slab"));
-    model.sequence.steps = vec![ProcedureStep::acoustic_modal("cavity", 4)];
+    // The mode shapes are run fields of the step: a request for them publishes no observations.
+    let mut shapes = super::structural_displacement_observation();
+    let ObservationRequest::Field(spec) = &mut shapes else {
+        unreachable!()
+    };
+    spec.quantity = ObservationQuantity::AcousticPressure;
+    spec.value_shape = spec.quantity.canonical_value_shape();
+    let mut step = ProcedureStep::acoustic_modal("cavity", 4);
+    step.observations = vec![shapes];
+    let presence = |step: &ProcedureStep, published| {
+        crate::accuracy_evaluation::validate_observation_presence(
+            AccuracySourceKind::AcousticResponse,
+            step,
+            published,
+        )
+    };
+    presence(&step, false).unwrap();
+    let mut transient = step.clone();
+    transient.procedure = AnalysisProcedure::TransientResponse;
+    assert!(presence(&transient, false).is_err());
+    model.sequence.steps = vec![step];
     let workload = AcousticResponseWorkload {
         model,
         step_id: ProcedureStepId("cavity".into()),
