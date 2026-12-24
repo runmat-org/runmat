@@ -370,10 +370,11 @@ pub async fn execute_serial_structural_modal_with_capacity<S: CacheImport + Cach
         return Err(AnalysisBridgeError::Invalid("Simulation stopped.".into()));
     }
     if let Some(capacity) = capacity {
-        let work = runmat_analysis_fea::structural_linear_preparation_work_upper_bound(
-            preparation.workload.model(),
-            Some(&preparation.mesh),
-        )?;
+        let work =
+            runmat_analysis_fea::planning::resource::structural_modal_preparation_work_upper_bound(
+                preparation.workload.model(),
+                Some(&preparation.mesh),
+            )?;
         capacity.ensure_capacity(work).await.map_err(|cause| {
             AnalysisBridgeError::FeaRun(runmat_analysis_fea::FeaRunError::Usage(cause))
         })?;

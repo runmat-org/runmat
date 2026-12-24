@@ -56,6 +56,40 @@ pub use sizing::{
     structural_modal_result_payload_bytes_upper_bound,
 };
 
+/// Maximum metered reference work to prepare one modal task, and again to re-derive it in the
+/// kernel. The structural preparation quote covers constraint compilation, one observation
+/// resolution with its connector plan, and one resource-fact derivation. Modal planning adds a
+/// second observation resolution (the planner re-derives the observations it is given) and a
+/// second resource-fact derivation (the result-output facts and the resource plan each derive
+/// their own). The quote does not complete any work.
+pub fn structural_modal_preparation_work_upper_bound(
+    model: &runmat_analysis_core::AnalysisModel,
+    mesh: Option<&SolverMeshArtifact>,
+) -> Result<runmat_simulation_usage::OperationCount, crate::contracts::FeaRunError> {
+    use crate::contracts::FeaRunError;
+    let observations =
+        crate::results::observation::structural_observation_derivation_work_upper_bound(mesh)?;
+    let connectors =
+        crate::assembly::explicit_connectors::connector_plan_projection_work_upper_bound(
+            model, mesh,
+        )
+        .map_err(|error| {
+            FeaRunError::Resource(ResourcePlanningError::from_projection_error(error))
+        })?;
+    let resource_facts = super::structural_resource_derivation_work_upper_bound(model, mesh)
+        .map_err(FeaRunError::Resource)?;
+    [observations, connectors, resource_facts]
+        .into_iter()
+        .try_fold(
+            crate::structural_linear_preparation_work_upper_bound(model, mesh)?,
+            |total, work| {
+                total
+                    .checked_add(work)
+                    .map_err(|cause| FeaRunError::Usage(cause.into()))
+            },
+        )
+}
+
 /// Builds the monolithic resource envelope for one canonical modal-extraction workload.
 pub fn build_structural_modal_resource_plan(
     mesh: Option<&SolverMeshArtifact>,

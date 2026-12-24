@@ -359,3 +359,204 @@ fn browser_modal_frequencies_match_the_native_solve_of_the_same_mesh() {
     // The fallback path converges to the same eigenvalues within the solver's tolerance.
     assert_close("browser LOBPCG", &native_hz, &lobpcg_hz, 1.0e-6);
 }
+
+/// The browser's owned numerical worker: a parent-supervised child that starts with no grant and
+/// grows it only through its asynchronous capacity port. Its parent grows the child's delegated
+/// reservation exactly as the browser parent does. The child has no synchronous renewal: on this
+/// target the parent-supervised scope holds no permit, and in wasm32 its ledger leaves the
+/// renewal port unbound, so a synchronous reserve past the grant fails the same way on both.
+mod owned_worker_grant {
+    use super::*;
+    use runmat_runtime::analysis::fea_run_admission::{
+        ensure_available_capacity, local_fea_run_budget, AsyncFeaRunAdmission, AsyncFeaRunLease,
+        FeaRunBudget, FeaRunDenied, FeaRunKind, FeaRunOutcome, FeaRunRequest, FeaRunScope,
+        FeaRunUsage,
+    };
+    use runmat_runtime::context::{RuntimeContext, RuntimeServiceFuture, RuntimeServicePorts};
+    use runmat_simulation_usage::{
+        AsyncCapacityOwner, DelegatedReservation, LedgerError, OperationCount, UsageContext,
+        UsageLedger,
+    };
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+    /// The browser parent: an unmetered local root that grows the child's delegated reservation.
+    /// `exact` grants only what each request requires, without the headroom the browser parent
+    /// adds, so a synchronous block that did not ask for its own work fails deterministically.
+    struct ParentHost {
+        reservation: Rc<RefCell<DelegatedReservation>>,
+        budget: FeaRunBudget,
+        exact: bool,
+    }
+    impl AsyncFeaRunAdmission for ParentHost {
+        fn request_grant(
+            &self,
+            _: FeaRunRequest,
+            _: FeaRunUsage,
+            required: OperationCount,
+        ) -> RuntimeServiceFuture<Result<FeaRunBudget, FeaRunDenied>> {
+            let mut reservation = self.reservation.borrow_mut();
+            let grown = if self.exact {
+                let target = required.max(reservation.capacity());
+                reservation.increase_capacity(target)
+            } else {
+                reservation.grow_capacity(required)
+            };
+            let grown = grown
+                .map(|()| FeaRunBudget {
+                    granted_ops: reservation.capacity(),
+                    ..self.budget
+                })
+                .map_err(FeaRunDenied::Accounting);
+            Box::pin(async move { grown })
+        }
+        fn admit(
+            &self,
+            _: FeaRunRequest,
+        ) -> RuntimeServiceFuture<Result<Box<dyn AsyncFeaRunLease>, FeaRunDenied>> {
+            Box::pin(async { Err(FeaRunDenied::LicenseInvalid) })
+        }
+    }
+
+    /// Mirrors runmat-wasm `BrowserNumericalCapacity`.
+    struct WorkerCapacity<'a>(&'a RuntimeContext);
+    impl AsyncCapacityOwner for WorkerCapacity<'_> {
+        fn ensure_capacity(
+            &self,
+            additional: OperationCount,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), LedgerError>> + '_>>
+        {
+            Box::pin(async move {
+                let usage = UsageContext::capture().ok_or(LedgerError::GrantUnavailable)?;
+                ensure_available_capacity(&usage, additional, Some(self.0))
+                    .await
+                    .map_err(|denied| match denied {
+                        FeaRunDenied::Accounting(cause) => cause,
+                        _ => LedgerError::GrantUnavailable,
+                    })
+            })
+        }
+    }
+
+    /// Runs the cantilever's modal study in a fresh owned worker; returns the frequencies.
+    fn solve_in_owned_worker(exact: bool) -> Vec<f64> {
+        let (workload, mesh) = cantilever();
+        let parent_budget = local_fea_run_budget();
+        let parent = Arc::new(
+            UsageLedger::new(parent_budget.budget_ops, parent_budget.granted_ops).unwrap(),
+        );
+        let reservation = Rc::new(RefCell::new(parent.delegate(OperationCount::ZERO).unwrap()));
+        let child_budget = FeaRunBudget {
+            granted_ops: OperationCount::ZERO,
+            ..parent_budget
+        };
+        let runtime = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_fea_run_admission(Rc::new(ParentHost {
+                reservation: Rc::clone(&reservation),
+                budget: child_budget,
+                exact,
+            })),
+        );
+        let request = FeaRunRequest::local(
+            FeaRunKind::Solve,
+            1000,
+            Digest::sha256(b"owned-browser-modal-worker"),
+        )
+        .unwrap();
+        let child =
+            FeaRunScope::from_parent_supervised_delegation(request, child_budget, 0).unwrap();
+        let capacity = WorkerCapacity(&runtime);
+        let environment = environment();
+        let host = ExecutionHostInventory {
+            schema_version: EXECUTION_HOST_SCHEMA_VERSION,
+            semantic_schema: environment.semantic_schema,
+            compiler_schema: environment.compiler_schema,
+            runtime_fingerprint: environment.runtime_fingerprint,
+            catalog_fingerprint: environment.catalog_fingerprint,
+            compatibility_modes: BTreeSet::from([
+                LanguageCompatibilityMode::Matlab,
+                LanguageCompatibilityMode::RunMat,
+            ]),
+            target: ExecutionHostTarget::BrowserWasm,
+            capabilities: runmat_types::CapabilitySet(BTreeSet::from([
+                runmat_types::CapabilityRequirement::HostRuntime,
+                runmat_types::CapabilityRequirement::ParallelRuntime,
+            ])),
+            adapters: Vec::new(),
+            process_stack_available: false,
+            host_bridge_available: false,
+            trust_tier: ExecutionTrustTier::CustomerTrusted,
+        };
+        let mut capabilities =
+            analysis_worker_capabilities(std::iter::empty(), std::iter::empty(), false);
+        capabilities.insert(Capability::BrowserWorker);
+        let mut serial = SerialAnalysisHost::new(
+            host,
+            ResourceInventory {
+                cpu_millicores: 1000,
+                memory_bytes: BROWSER_BUDGET_BYTES,
+                scratch_bytes: BROWSER_BUDGET_BYTES,
+                accelerators: Vec::new(),
+                capabilities,
+            },
+            Digest::sha256(b"owned-browser-fea"),
+        )
+        .unwrap();
+        let mut store =
+            MemoryObjectStore::new(ObjectInventoryLimits::admitted(BROWSER_BUDGET_BYTES)).unwrap();
+        let result = futures::executor::block_on(child.run_future(
+            execute_serial_structural_modal_with_capacity(
+                preparation(
+                    &workload,
+                    &mesh,
+                    LocalExecutionPlan::serial(),
+                    ModalSolveSelection::WithinCeiling {
+                        machine_memory_bytes: Some(BROWSER_BUDGET_BYTES),
+                    },
+                ),
+                &mut store,
+                &mut serial,
+                &|| 1,
+                &|| false,
+                Some(&capacity),
+            ),
+        ));
+        let admitted = child.check();
+        let control = child.control();
+        child
+            .settle(if result.is_ok() {
+                FeaRunOutcome::Completed
+            } else {
+                FeaRunOutcome::Failed
+            })
+            .unwrap();
+        let imported = match result {
+            Ok(imported) => imported,
+            Err(error) => panic!("owned browser modal worker failed: {error}"),
+        };
+        assert!(admitted.is_ok(), "{admitted:?}");
+        let usage = control.settled_usage().unwrap().completed_ops;
+        assert!(usage.total().unwrap() > OperationCount::ZERO);
+        assert!(usage.total().unwrap() <= reservation.borrow().capacity());
+        frequencies(&imported)
+    }
+
+    /// The browser parent's growth, with headroom: the tuning-fork example's failure mode.
+    #[test]
+    #[ignore = "the modal solve (assembly, factorization, eigensolve) has no capacity quote yet"]
+    fn a_modal_study_runs_in_an_owned_browser_worker() {
+        assert_eq!(solve_in_owned_worker(false).len(), MODES);
+    }
+
+    /// Exact grants: every synchronous block in the worker asks for its own work first.
+    #[test]
+    #[ignore = "the modal solve (assembly, factorization, eigensolve) has no capacity quote yet"]
+    fn each_synchronous_block_of_an_owned_modal_worker_acquires_its_work_first() {
+        let exact = solve_in_owned_worker(true);
+        let (workload, mesh) = cantilever();
+        let (native, _) = solve_natively(&workload, &mesh);
+        assert_close("owned worker", &frequencies(&native), &exact, 1.0e-9);
+    }
+}

@@ -129,7 +129,11 @@ pub fn prepare_structural_modal_task(
             .resources
             .resident_byte_budget(),
     )
-    .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+    .map_err(|error| {
+        AnalysisBridgeError::LinearAssembly(
+            runmat_analysis_fea::assembly::LinearAssemblyError::ConstraintPlan(error),
+        )
+    })?;
     let constraints = compiled.plan();
     let field_definitions = structural_observable_field_definitions()
         .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
@@ -141,7 +145,7 @@ pub fn prepare_structural_modal_task(
         &field_definitions,
         ObservationLimits::default(),
     )
-    .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+    .map_err(AnalysisBridgeError::from)?;
     let workload_objects = prepare_structural_modal_workload_objects(
         &preparation.workload,
         preparation.chunk_bytes,
@@ -196,7 +200,7 @@ pub fn prepare_structural_modal_task(
         constraints,
         &preparation.workload,
     )
-    .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+    .map_err(AnalysisBridgeError::Resource)?;
     let resource_plan = build_structural_modal_resource_plan_selecting(
         StructuralModalResourcePlanningInput {
             mesh: Some(&preparation.mesh),

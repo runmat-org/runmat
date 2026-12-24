@@ -46,6 +46,14 @@ impl AnalysisKernel for SerialStructuralAnalysisKernel {
                 AnalysisWorkKind::Solve => {
                     structural_linear::execute_with_capacity(invocation, Some(capacity)).await
                 }
+                AnalysisWorkKind::ExtractStructuralModes => {
+                    structural_modal::execute_structural_modal_kernel_with_capacity(
+                        invocation,
+                        |_, solve| Ok(solve()),
+                        Some(capacity),
+                    )
+                    .await
+                }
                 _ => self.execute(invocation),
             }
         })

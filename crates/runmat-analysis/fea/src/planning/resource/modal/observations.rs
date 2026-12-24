@@ -22,5 +22,10 @@ pub(super) fn resolve_modal_observations(
         &fields,
         ObservationLimits::default(),
     )
-    .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))
+    .map_err(|error| match error {
+        crate::results::observation::ObservationError::Accounting(cause) => {
+            ResourcePlanningError::Accounting(cause)
+        }
+        other => ResourcePlanningError::Invalid(other.to_string()),
+    })
 }

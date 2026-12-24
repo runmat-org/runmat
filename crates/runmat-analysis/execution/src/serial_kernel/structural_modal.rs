@@ -19,17 +19,28 @@ pub type StructuralModalSolve<'a> = Box<
         + 'a,
 >;
 
+/// The modal solve's outcome as its host reports it: a host failure, or the solve's own result.
+pub type StructuralModalSolveOutcome =
+    Result<Result<StructuralModalSolverResult, runmat_analysis_fea::FeaRunError>, String>;
+
 /// Runs one admitted modal extraction. `run_solve` receives the plan's thread count and the
 /// solve; a serial host calls the solve directly, the native worker inside its CPU pool.
 pub fn execute_structural_modal_kernel(
     invocation: AnalysisKernelInvocation<'_>,
-    run_solve: impl FnOnce(
-        usize,
-        StructuralModalSolve<'_>,
-    ) -> Result<
-        Result<StructuralModalSolverResult, runmat_analysis_fea::FeaRunError>,
-        String,
-    >,
+    run_solve: impl FnOnce(usize, StructuralModalSolve<'_>) -> StructuralModalSolveOutcome,
+) -> AnalysisBridgeResult<Vec<AnalysisKernelOutput>> {
+    crate::serial::finish_inline(execute_structural_modal_kernel_with_capacity(
+        invocation, run_solve, None,
+    ))
+}
+
+/// Runs one admitted modal extraction whose ledger grows only through `capacity`. Each
+/// synchronous block acquires its quoted work before it starts: the re-derivation of the
+/// admitted inputs, then the solve.
+pub(crate) async fn execute_structural_modal_kernel_with_capacity(
+    invocation: AnalysisKernelInvocation<'_>,
+    run_solve: impl FnOnce(usize, StructuralModalSolve<'_>) -> StructuralModalSolveOutcome,
+    capacity: Option<&dyn AsyncCapacityOwner>,
 ) -> AnalysisBridgeResult<Vec<AnalysisKernelOutput>> {
     let workload_input = unique_input(
         &invocation,
@@ -100,6 +111,16 @@ pub fn execute_structural_modal_kernel(
         ));
     }
 
+    if let Some(capacity) = capacity {
+        let work =
+            runmat_analysis_fea::planning::resource::structural_modal_preparation_work_upper_bound(
+                workload.model(),
+                Some(&mesh),
+            )?;
+        capacity.ensure_capacity(work).await.map_err(|cause| {
+            AnalysisBridgeError::FeaRun(runmat_analysis_fea::FeaRunError::Usage(cause))
+        })?;
+    }
     let original_inputs = prepared_input_resource_facts(invocation.inputs)?;
     let compiler_limit =
         runmat_analysis_fea::planning::resource::constraint_compilation_available_bytes(
@@ -119,7 +140,11 @@ pub fn execute_structural_modal_kernel(
         Some(&mesh),
         compiler_limit,
     )
-    .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+    .map_err(|error| {
+        AnalysisBridgeError::LinearAssembly(
+            runmat_analysis_fea::assembly::LinearAssemblyError::ConstraintPlan(error),
+        )
+    })?;
     if compiled.plan() != &constraints {
         return Err(AnalysisBridgeError::Identity(
             "modal constraint plan differs from original bounded compilation",
@@ -137,10 +162,10 @@ pub fn execute_structural_modal_kernel(
             &fields,
             ObservationLimits::default(),
         )
-        .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+        .map_err(AnalysisBridgeError::from)?;
     let result_output =
         structural_modal_result_output_resource_facts(Some(&mesh), &constraints, &workload)
-            .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+            .map_err(AnalysisBridgeError::Resource)?;
     // The submitted plan records its solve path; the re-derivation reproduces that path and the
     // solver follows it.
     let path = runmat_analysis_fea::planning::resource::recorded_modal_solve_path(&resource_plan)
@@ -207,7 +232,7 @@ pub fn execute_structural_modal_kernel(
     });
     let result = run_solve(cpu_threads, solve)
         .map_err(AnalysisBridgeError::Invalid)?
-        .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
+        .map_err(AnalysisBridgeError::FeaRun)?;
     let receipt = StructuralModalNumericalReceipt::new(invocation.host.workload.identity, &result)?;
     let payload = result.canonical_bytes()?;
     let profiles = crate::structural_state_publication_profiles(
