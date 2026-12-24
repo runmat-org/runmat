@@ -61,6 +61,30 @@ pub(super) fn point_kinematics(
     }
 }
 
+/// Mechanical strain passed to the constitutive update: the kinematic strain less the
+/// prescribed isotropic thermal strain at `load_factor`. The load factor scales the temperature
+/// rise, so `start/end_load_factor` keep their authored meaning. In total Lagrangian kinematics
+/// the thermal strain is subtracted from the Green-Lagrange strain, which assumes a small
+/// thermal strain (`|α ΔT| ≪ 1`), the regime of every engineering metal below melting.
+pub(super) fn mechanical_strain(
+    element: &PreparedElement,
+    strain: [f64; 6],
+    load_factor: f64,
+) -> [f64; 6] {
+    if element.thermal_strain == 0.0 {
+        return strain;
+    }
+    let thermal = load_factor * element.thermal_strain;
+    [
+        strain[0] - thermal,
+        strain[1] - thermal,
+        strain[2] - thermal,
+        strain[3],
+        strain[4],
+        strain[5],
+    ]
+}
+
 const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// Strain-displacement columns of one node: row `k` is `∂E/∂u_k` for that node.
@@ -112,11 +136,69 @@ fn voigt_tensor(s: &[f64; 6]) -> [[f64; 3]; 3] {
 }
 
 impl CanonicalNonlinearSolidBasis {
+    /// Evaluation at unit load factor, for uncoupled solids whose response has no load-factor
+    /// dependent strain.
+    #[cfg(test)]
     pub(crate) fn evaluate(
         &self,
         displacement: &[f64],
         committed: &NonlinearSolidState,
     ) -> Result<NonlinearSolidEvaluation, NonlinearSolidError> {
+        self.evaluate_at(displacement, committed, 1.0)
+    }
+
+    /// Equivalent nodal force of the prescribed thermal strain at unit load factor,
+    /// `∫ Bᵀ C ε_th dV`, with no tangent assembly. At zero displacement and history the
+    /// mechanical strain is the negated isotropic thermal strain, which a J2 law never yields,
+    /// so the constitutive update is elastic and the internal force is exactly the negation.
+    pub(crate) fn thermal_reference_force(&self) -> Result<Vec<f64>, NonlinearSolidError> {
+        let mut force = vec![0.0; self.dof_count];
+        if !self.thermal {
+            return Ok(force);
+        }
+        let virgin = crate::physics::structural::plasticity::PlasticityPointState::default();
+        for element in &self.elements {
+            if crate::progress::is_cancelled() {
+                return Err(NonlinearSolidError::Cancelled);
+            }
+            for point in &element.points {
+                let response = element
+                    .constitutive
+                    .update(mechanical_strain(element, [0.0; 6], 1.0), &virgin)
+                    .map_err(|e| NonlinearSolidError::Constitutive(e.to_string()))?;
+                for (rows, gradient) in element.dofs.iter().zip(&point.gradients) {
+                    for (row, column) in rows.iter().zip(columns(gradient, &IDENTITY)) {
+                        force[*row] -= point.weight_m3
+                            * column
+                                .iter()
+                                .zip(response.stress_pa)
+                                .map(|(b, s)| b * s)
+                                .sum::<f64>();
+                    }
+                }
+            }
+        }
+        if force.iter().any(|v| !v.is_finite()) {
+            return Err(NonlinearSolidError::Constitutive(
+                "nonfinite thermal reference force".into(),
+            ));
+        }
+        Ok(force)
+    }
+
+    /// Residual force, tangent and trial history at `load_factor`. The load factor scales the
+    /// prescribed thermal strain; uncoupled solids do not depend on it.
+    pub(crate) fn evaluate_at(
+        &self,
+        displacement: &[f64],
+        committed: &NonlinearSolidState,
+        load_factor: f64,
+    ) -> Result<NonlinearSolidEvaluation, NonlinearSolidError> {
+        if !load_factor.is_finite() {
+            return Err(NonlinearSolidError::Authority(
+                "nonfinite evaluation load factor".into(),
+            ));
+        }
         if crate::progress::is_cancelled() {
             return Err(NonlinearSolidError::Cancelled);
         }
@@ -200,7 +282,10 @@ impl CanonicalNonlinearSolidBasis {
                 let basis = &point_columns[..column_count];
                 let response = element
                     .constitutive
-                    .update(strain, &committed.points[ordinal])
+                    .update(
+                        mechanical_strain(element, strain, load_factor),
+                        &committed.points[ordinal],
+                    )
                     .map_err(|e| NonlinearSolidError::Constitutive(e.to_string()))?;
                 if response
                     .stress_pa

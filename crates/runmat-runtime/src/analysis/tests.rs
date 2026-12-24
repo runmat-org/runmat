@@ -4282,7 +4282,14 @@ fn analysis_run_nonlinear_rejects_an_unsupported_thermomechanical_envelope() {
     .expect_err("an unsupported envelope must not publish nonlinear snapshots or quality metrics");
     assert_eq!(
         error.error_code,
-        "RM.FEA.RUN_NONLINEAR.FORMULATION_NOT_ADMITTED"
+        "RM.FEA.RUN_NONLINEAR.SOLVER_MODEL_INVALID"
+    );
+    assert!(
+        error
+            .message
+            .contains("requires an authoritative canonical solid mesh"),
+        "{}",
+        error.message
     );
     assert!(!error.retryable);
 }
@@ -4317,10 +4324,17 @@ fn analysis_run_nonlinear_rejects_explicit_connectivity_that_drops_thermo_coupli
 
     assert_eq!(
         error.error_code,
-        "RM.FEA.RUN_NONLINEAR.FORMULATION_NOT_ADMITTED"
+        "RM.FEA.RUN_NONLINEAR.SOLVER_MODEL_INVALID"
     );
-    // This authored nonlinear coupled family has no available formulation.
-    // It must fail before attempting to substitute the structural realization.
+    assert!(
+        error
+            .message
+            .contains("requires an authoritative canonical solid mesh"),
+        "{}",
+        error.message
+    );
+    // The thermal-stress solve takes solid elements only. It must fail before attempting to
+    // substitute the structural realization.
     assert!(!error.retryable);
     assert_eq!(storage::list_run_metadata().unwrap().len(), published);
 }
@@ -5927,7 +5941,14 @@ fn nonlinear_balanced_degrades_when_thermo_mechanical_severity_is_high_rejects_u
     .expect_err("an unsupported envelope must not publish nonlinear snapshots or quality metrics");
     assert_eq!(
         error.error_code,
-        "RM.FEA.RUN_NONLINEAR.FORMULATION_NOT_ADMITTED"
+        "RM.FEA.RUN_NONLINEAR.SOLVER_MODEL_INVALID"
+    );
+    assert!(
+        error
+            .message
+            .contains("requires an authoritative canonical solid mesh"),
+        "{}",
+        error.message
     );
     assert!(!error.retryable);
 }
@@ -5951,7 +5972,14 @@ fn nonlinear_balanced_does_not_report_thermo_stress_below_severity_threshold_rej
     .expect_err("an unsupported envelope must not publish nonlinear snapshots or quality metrics");
     assert_eq!(
         error.error_code,
-        "RM.FEA.RUN_NONLINEAR.FORMULATION_NOT_ADMITTED"
+        "RM.FEA.RUN_NONLINEAR.SOLVER_MODEL_INVALID"
+    );
+    assert!(
+        error
+            .message
+            .contains("requires an authoritative canonical solid mesh"),
+        "{}",
+        error.message
     );
     assert!(!error.retryable);
 }

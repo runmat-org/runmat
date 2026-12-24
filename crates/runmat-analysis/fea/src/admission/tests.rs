@@ -242,21 +242,23 @@ fn thermomechanical_static_procedure_is_available() {
         SolutionSpace::Direct,
     )
     .expect("the implemented static thermomechanical procedure is available");
-    for procedure in [
-        AnalysisProcedure::TransientResponse,
+    // Prescribed-temperature J2 equilibrium registers its own coupled identity.
+    require_available_formulation(
+        PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical),
         AnalysisProcedure::Nonlinear,
-    ] {
-        let rejection = require_available_formulation(
-            PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical),
-            procedure,
-            SolutionSpace::Direct,
-        )
-        .expect_err("unimplemented coupled evolution must not borrow the J2 identity");
-        assert_eq!(
-            rejection.reason,
-            FormulationAdmissionRejectionReason::UnsupportedFamilyProcedure
-        );
-    }
+        SolutionSpace::Direct,
+    )
+    .expect("the prescribed-temperature J2 procedure is available");
+    let rejection = require_available_formulation(
+        PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical),
+        AnalysisProcedure::TransientResponse,
+        SolutionSpace::Direct,
+    )
+    .expect_err("unimplemented coupled evolution is not available");
+    assert_eq!(
+        rejection.reason,
+        FormulationAdmissionRejectionReason::UnsupportedFamilyProcedure
+    );
 }
 
 #[test]

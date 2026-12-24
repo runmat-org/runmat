@@ -1,5 +1,6 @@
 use super::*;
 mod contact;
+mod thermal;
 use crate::{
     assembly::{dofs::StructuralDofKind, nonlinear_solid::tests::fixture},
     constraints::ResolvedConstraintMatrix,
@@ -365,13 +366,13 @@ fn cancelled_point_evaluation_reaches_newton_without_mutating_history() {
         context.cancellation.cancel();
         let guard = crate::progress::replace_fea_progress_context(context);
         assert!(matches!(
-            problem.evaluate(&state.displacement, &state.constitutive),
+            problem.evaluate(&state.displacement, &state.constitutive, 0.0),
             Err(SolidNewtonError::Cancelled)
         ));
         assert_eq!(state, before);
         drop(guard);
         assert!(problem
-            .evaluate(&state.displacement, &state.constitutive)
+            .evaluate(&state.displacement, &state.constitutive, 0.0)
             .is_ok());
     }
 }

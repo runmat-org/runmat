@@ -338,6 +338,7 @@ fn plastic_work_of_many_equal_elements_agrees_with_the_point_history() {
             element_id: source.element_id,
             dofs: source.dofs.clone(),
             constitutive: source.constitutive,
+            thermal_strain: source.thermal_strain,
             points: source
                 .points
                 .iter()
@@ -374,7 +375,7 @@ fn accumulated_work_and_accepted_replay_are_material_owned_both_orders() {
         let u = affine_displacement(&mesh, &initial, [0.08, 0.0, 0.0, 0.01, 0.02, -0.01]);
         let evaluated = basis.evaluate(&u, &basis.zero_state()).unwrap();
         basis
-            .validate_replayed_history(&u, &evaluated.trial_state)
+            .validate_replayed_history(&u, &evaluated.trial_state, 1.0)
             .unwrap();
         let integrated_increment = evaluated
             .element_evidence
@@ -396,11 +397,11 @@ fn accumulated_work_and_accepted_replay_are_material_owned_both_orders() {
         );
         // Zero committed history cannot be relabeled accepted at a plastically active strain.
         assert!(basis
-            .validate_replayed_history(&u, &basis.zero_state())
+            .validate_replayed_history(&u, &basis.zero_state(), 1.0)
             .is_err());
         let cold: NonlinearSolidState =
             serde_json::from_slice(&serde_json::to_vec(&evaluated.trial_state).unwrap()).unwrap();
-        basis.validate_replayed_history(&u, &cold).unwrap();
+        basis.validate_replayed_history(&u, &cold, 1.0).unwrap();
         assert_eq!(cold, evaluated.trial_state);
     }
 }

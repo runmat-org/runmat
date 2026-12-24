@@ -87,12 +87,6 @@ fn has_registered_formulation(
     family: PhysicsFamily,
     procedure: runmat_analysis_core::AnalysisProcedure,
 ) -> bool {
-    if family
-        == PhysicsFamily::Coupled(runmat_analysis_core::CoupledPhysicsFamily::Thermomechanical)
-        && procedure == runmat_analysis_core::AnalysisProcedure::Nonlinear
-    {
-        return false;
-    }
     if matches!(
         family,
         PhysicsFamily::Structural

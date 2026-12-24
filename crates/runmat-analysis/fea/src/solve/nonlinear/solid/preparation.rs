@@ -79,12 +79,35 @@ impl<'a> SolidNewtonProblem<'a> {
         } else {
             None
         };
+        // The thermal strain's equivalent force joins the residual scale.
+        let thermal_reference_norm = if basis.has_thermal_strain() {
+            let reference = basis.thermal_reference_force().map_err(|e| match e {
+                crate::assembly::nonlinear_solid::NonlinearSolidError::Cancelled => {
+                    SolidNewtonError::Cancelled
+                }
+                other => SolidNewtonError::Invalid(other.to_string()),
+            })?;
+            let value = norm(
+                &reduction
+                    .transpose_apply(&reference)
+                    .map_err(constraint_error)?,
+            );
+            if !value.is_finite() {
+                return Err(SolidNewtonError::Invalid(
+                    "thermal reference force overflow".into(),
+                ));
+            }
+            value
+        } else {
+            0.0
+        };
         Ok(Self {
             basis,
             reduction,
             prescribed,
             physical_force: &summary.physical_load,
             scale_force: summary.physical_load.clone(),
+            thermal_reference_norm,
             follower: None,
             scope_identity,
             contact,

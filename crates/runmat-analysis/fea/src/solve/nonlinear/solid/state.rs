@@ -200,12 +200,13 @@ impl SolidNewtonProblem<'_> {
         }
         let evaluation = trial.evaluation;
         let residual = self.residual(&evaluation, state.load_factor)?;
-        let scale = norm(
+        let scale = self.reference_force_norm(
             &self
                 .reduction
                 .transpose_apply(&self.scale_force)
                 .map_err(constraint_error)?,
-        ) * state.load_factor;
+            state.load_factor,
+        );
         let relative_residual = relative_norm(&residual, scale);
         if !scale.is_finite()
             || !relative_residual.is_finite()
@@ -217,7 +218,7 @@ impl SolidNewtonProblem<'_> {
         }
         self.validate_contact_tangent(&evaluation.tangent, state.load_factor, work)?;
         self.basis
-            .validate_replayed_history(&state.displacement, &state.constitutive)
+            .validate_replayed_history(&state.displacement, &state.constitutive, state.load_factor)
             .map_err(|e| SolidNewtonError::Invalid(e.to_string()))?;
         let derived_dissipation = self
             .basis

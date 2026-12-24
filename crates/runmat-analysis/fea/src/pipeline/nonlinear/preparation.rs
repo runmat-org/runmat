@@ -185,6 +185,17 @@ fn prepare_for<'a>(
         LinearAssemblyError::CouplingRealization(_) => FeaRunError::InvalidModel(err.to_string()),
         _ => FeaRunError::Assembly(err.to_string()),
     })?;
+    // The J2 solid carries a prescribed temperature field as an element thermal strain inside
+    // its internal force, so the dead-load vector keeps the mechanical loads only.
+    if let Some(mesh) = options.solver_mesh.as_ref() {
+        crate::assembly::thermoelastic_load::remove_prescribed_temperature_load(
+            model,
+            &dead_loads,
+            mesh,
+            &mut summary,
+        )
+        .map_err(FeaRunError::Assembly)?;
+    }
     if follower_present
         && !summary.structural_sources.contains(
             &runmat_analysis_core::SourceImplementation::CanonicalFollowerBoundaryIntegration,

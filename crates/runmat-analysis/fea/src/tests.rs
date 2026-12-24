@@ -1609,12 +1609,9 @@ fn nonlinear_rejects_explicit_connectivity_that_drops_thermomechanical_coupling(
     .expect_err("explicit connectivity must not silently drop thermomechanical coupling");
 
     let message = error.to_string();
+    // The thermal-stress solve takes solid elements only.
     assert!(
-        matches!(
-            error,
-            crate::FeaRunError::FormulationAvailability(rejection)
-                if rejection.reason == runmat_analysis_core::FormulationAdmissionRejectionReason::UnsupportedFamilyProcedure
-        ),
+        message.contains("requires an authoritative canonical solid mesh"),
         "{message}"
     );
 }
@@ -4675,7 +4672,7 @@ fn nonlinear_contact_reference_is_explicitly_unsupported() {
 }
 
 #[test]
-fn thermo_mechanical_nonlinear_cannot_borrow_the_uncoupled_j2_gate() {
+fn thermo_mechanical_nonlinear_proxy_fixture_does_not_claim_j2_equilibrium() {
     let mut model = fixture_model(FixtureId::NonlinearLoadPathMix);
     configure_thermo_mechanical_excitation(&mut model, 90.0, 1.4e-5);
     model.sequence.steps = vec![ProcedureStep::coupled(
@@ -4688,10 +4685,13 @@ fn thermo_mechanical_nonlinear_cannot_borrow_the_uncoupled_j2_gate() {
         ComputeBackend::Cpu,
         baseline_nonlinear_options(),
     )
-    .expect_err("coupled nonlinear equilibrium is unimplemented");
+    .expect_err("a proxy fixture without a canonical solid mesh cannot run J2");
+    // The identity is available; the proxy envelope is refused before any equilibrium claim.
     assert!(matches!(
         error,
-        crate::FeaRunError::FormulationAvailability(_)
+        crate::FeaRunError::InvalidModel(_)
+            | crate::FeaRunError::Assembly(_)
+            | crate::FeaRunError::FormulationAdmission(_)
     ));
 }
 

@@ -85,7 +85,6 @@ fn quadrature_work(order: runmat_meshing_core::ElementOrder, prescribed: bool) -
     )
 }
 
-#[cfg(test)]
 fn immediate<R>(
     future: impl std::future::Future<
         Output = Result<R, ThermoelasticLoadCapacityError<std::convert::Infallible>>,
@@ -270,7 +269,6 @@ pub(super) fn element_thermal_eigenstrain(
 /// The isotropic hydrostatic stress is E α(T − Tref)/(1−2ν), so each nodal force component is
 /// its volume integral against the corresponding physical shape gradient. No material average or
 /// ordinal DOF distribution enters this load.
-#[cfg(test)]
 pub(super) fn assemble_prescribed_temperature_load(
     mesh: &SolverMeshArtifact,
     properties: &CompiledPropertyMap,
@@ -286,6 +284,39 @@ pub(super) fn assemble_prescribed_temperature_load(
         elastic.as_ref(),
         &mut owner,
     ))
+}
+
+/// Remove the integrated prescribed-temperature load from a physical structural summary.
+///
+/// A nonlinear (J2) solid subtracts the element thermal strain from the strain at every
+/// integration point before its return map, so the thermal action is already inside its
+/// internal force. Its dead-load vector must then hold the mechanical loads alone. The load
+/// removed here is the vector the physical assembly added, so a pure thermal study keeps a zero
+/// mechanical load.
+pub(crate) fn remove_prescribed_temperature_load(
+    model: &runmat_analysis_core::AnalysisModel,
+    excitations: &crate::excitation::RealizedExcitations,
+    mesh: &SolverMeshArtifact,
+    summary: &mut super::AssemblySummary,
+) -> Result<(), String> {
+    if summary.thermo_mechanical.is_none() {
+        return Ok(());
+    }
+    let (context, _) = crate::excitation::realize_coupling_contexts(model, excitations)?;
+    let context =
+        context.ok_or("thermomechanical summary has no prescribed temperature context")?;
+    let properties = crate::properties::compile_structural_property_map(model, Some(mesh))
+        .map_err(|error| error.to_string())?;
+    let load = assemble_prescribed_temperature_load(mesh, &properties, &context)
+        .map_err(|error| error.to_string())?;
+    if load.len() > summary.physical_load.len() {
+        return Err("thermoelastic load exceeds the structural load layout".into());
+    }
+    // The J2 equilibrium reads `physical_load` alone; the reduced `rhs` is not an input to it.
+    for (target, value) in summary.physical_load.iter_mut().zip(load) {
+        *target -= value;
+    }
+    Ok(())
 }
 
 pub(super) async fn assemble_prescribed_temperature_load_with_owner<O, F, A>(

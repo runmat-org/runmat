@@ -103,6 +103,10 @@ pub(crate) struct SolidNewtonProblem<'a> {
     physical_force: &'a [f64],
     /// Dead plus reference-configuration follower force: the scale of a relative residual.
     scale_force: Vec<f64>,
+    /// Reduced norm of the equivalent force of the prescribed thermal strain at unit load
+    /// factor (zero for an uncoupled solid). A heated, restrained solid has no external load,
+    /// so this joins the residual scale.
+    thermal_reference_norm: f64,
     follower: Option<&'a crate::assembly::nonlinear_solid::FollowerLoadOperator>,
     scope_identity: Digest,
     policy: SolidNewtonPolicy,
@@ -114,16 +118,25 @@ pub(crate) struct SolidNewtonProblem<'a> {
 }
 
 impl SolidNewtonProblem<'_> {
+    /// Residual scale at `factor`: the reduced dead/follower force and the thermal equivalent
+    /// force, combined as orthogonal magnitudes so opposing loads cannot cancel the scale.
+    fn reference_force_norm(&self, reduced_force: &[f64], factor: f64) -> f64 {
+        norm(reduced_force).hypot(self.thermal_reference_norm) * factor
+    }
+
     fn evaluate(
         &self,
         u: &[f64],
         committed: &NonlinearSolidState,
+        factor: f64,
     ) -> Result<NonlinearSolidEvaluation, SolidNewtonError> {
-        self.basis.evaluate(u, committed).map_err(|e| match e {
-            NonlinearSolidError::Cancelled => SolidNewtonError::Cancelled,
-            NonlinearSolidError::Accounting(error) => SolidNewtonError::Usage(error),
-            other => SolidNewtonError::Evaluation(other.to_string()),
-        })
+        self.basis
+            .evaluate_at(u, committed, factor)
+            .map_err(|e| match e {
+                NonlinearSolidError::Cancelled => SolidNewtonError::Cancelled,
+                NonlinearSolidError::Accounting(error) => SolidNewtonError::Usage(error),
+                other => SolidNewtonError::Evaluation(other.to_string()),
+            })
     }
 
     fn residual(

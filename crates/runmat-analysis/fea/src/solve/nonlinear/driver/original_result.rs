@@ -26,7 +26,7 @@ pub(crate) fn validate_original_terminal_result(
         .map_err(map_error)?;
     let state = &result.accepted_state;
     let evaluation = basis
-        .evaluate(&state.displacement, &state.constitutive)
+        .evaluate_at(&state.displacement, &state.constitutive, state.load_factor)
         .map_err(|e| FeaRunError::Solve(e.to_string()))?;
     let fields = recovery::recover(&evaluation, &state.constitutive)?;
     let pairs = [

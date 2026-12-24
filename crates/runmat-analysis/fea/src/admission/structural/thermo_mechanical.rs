@@ -15,9 +15,6 @@ use super::{
 pub fn thermomechanical_exact_realization(
     mut input: ThermomechanicalRealizationInput,
 ) -> Result<ExactFormulationRealization, FormulationAdmissionRejectionReason> {
-    if input.structural.procedure == AnalysisProcedure::Nonlinear {
-        return Err(FormulationAdmissionRejectionReason::UnsupportedFamilyProcedure);
-    }
     if input.structural.coupling == CouplingImplementation::OneWaySolvedThermoelasticState {
         return solved_thermal_realization(input);
     }
@@ -45,20 +42,38 @@ pub fn thermomechanical_exact_realization(
         ));
     }
     let procedure = input.structural.procedure;
-    let physical_solid_topology =
-        if procedure == AnalysisProcedure::Static && input.structural.assemblies.len() == 1 {
-            match input.structural.assemblies[0].operator {
-                StructuralOperatorImplementation::Tet4LinearElasticity => {
-                    Some(TopologyImplementation::CanonicalSolverMeshTet4)
-                }
-                StructuralOperatorImplementation::Tet10LinearElasticity => {
-                    Some(TopologyImplementation::CanonicalSolverMeshTet10)
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
+    // A static solid integrates the prescribed thermal strain as a load. A nonlinear (J2) solid
+    // subtracts it from the strain at every integration point before the return map, so the
+    // continuum operators the nonlinear identity names are accepted for the same topology.
+    let physical_solid_topology = if matches!(
+        procedure,
+        AnalysisProcedure::Static | AnalysisProcedure::Nonlinear
+    ) && input.structural.assemblies.len() == 1
+    {
+        match (input.structural.assemblies[0].operator, procedure) {
+            (StructuralOperatorImplementation::Tet4LinearElasticity, _)
+            | (
+                StructuralOperatorImplementation::Tet4SmallStrainContinuum
+                | StructuralOperatorImplementation::Tet4TotalLagrangianContinuum,
+                AnalysisProcedure::Nonlinear,
+            ) => Some(TopologyImplementation::CanonicalSolverMeshTet4),
+            (StructuralOperatorImplementation::Tet10LinearElasticity, _)
+            | (
+                StructuralOperatorImplementation::Tet10SmallStrainContinuum
+                | StructuralOperatorImplementation::Tet10TotalLagrangianContinuum,
+                AnalysisProcedure::Nonlinear,
+            ) => Some(TopologyImplementation::CanonicalSolverMeshTet10),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    // The reduced thermal coefficient profile has no nonlinear solid counterpart.
+    if procedure == AnalysisProcedure::Nonlinear && physical_solid_topology.is_none() {
+        return Err(FormulationAdmissionRejectionReason::IncompatibleAxis(
+            FormulationAxis::Topology,
+        ));
+    }
     let structural_boundaries = input.structural.boundary_transfers.clone();
     let mut realization = structural_exact_realization(StructuralRealizationInput {
         coupling: CouplingImplementation::Uncoupled,
@@ -156,6 +171,66 @@ mod tests {
         BoundaryTransferImplementation, StructuralFormulationRealization,
         StructuralRecoveryImplementation,
     };
+
+    #[test]
+    fn prescribed_thermal_j2_identity_registers_for_both_solid_orders() {
+        for (operator, recovery, topology) in [
+            (
+                StructuralOperatorImplementation::Tet4LinearElasticity,
+                StructuralRecoveryImplementation::Tet4ConstantStrain,
+                TopologyImplementation::CanonicalSolverMeshTet4,
+            ),
+            (
+                StructuralOperatorImplementation::Tet10LinearElasticity,
+                StructuralRecoveryImplementation::Tet10IntegrationPointProjection,
+                TopologyImplementation::CanonicalSolverMeshTet10,
+            ),
+        ] {
+            let input = ThermomechanicalRealizationInput {
+                structural: StructuralRealizationInput {
+                    assemblies: vec![StructuralFormulationRealization::new(
+                        operator,
+                        Some(recovery),
+                    )],
+                    procedure: AnalysisProcedure::Nonlinear,
+                    kinematics: runmat_analysis_core::StructuralKinematics::SmallStrain,
+                    coupling: CouplingImplementation::OnePassPrescribedThermomechanicalProfile,
+                    sources: vec![SourceImplementation::NotApplicable],
+                    boundary_transfers: vec![BoundaryTransferImplementation::NotApplicable],
+                },
+                profile_sources: vec![SourceImplementation::PrescribedTemperatureDeltaProfile],
+            };
+            let realization = thermomechanical_exact_realization(input.clone()).unwrap();
+            assert_eq!(
+                realization.components[0].constitutive,
+                ConstitutiveImplementation::SmallStrainJ2IsotropicHardening
+            );
+            assert_eq!(realization.components[1].topologies, vec![topology]);
+            assert_eq!(
+                realization.temporals,
+                vec![
+                    TemporalImplementation::StructuralQuasistaticNewtonEquilibrium,
+                    TemporalImplementation::PrescribedThermomechanicalProfileApplication
+                ]
+            );
+            crate::admission::admit_formulation(crate::admission::FormulationAdmissionRequest {
+                family: runmat_analysis_core::PhysicsFamily::Coupled(
+                    runmat_analysis_core::CoupledPhysicsFamily::Thermomechanical,
+                ),
+                procedure: AnalysisProcedure::Nonlinear,
+                solution_space: runmat_analysis_core::SolutionSpace::Direct,
+                realization,
+            })
+            .unwrap();
+            // The reduced profile has no nonlinear counterpart.
+            let mut reduced = input;
+            reduced.structural.assemblies[0] = StructuralFormulationRealization::new(
+                StructuralOperatorImplementation::SyntheticDiagonalChain,
+                None,
+            );
+            assert!(thermomechanical_exact_realization(reduced).is_err());
+        }
+    }
 
     #[test]
     fn solved_thermal_identity_requires_static_solid_and_exclusive_retained_field() {

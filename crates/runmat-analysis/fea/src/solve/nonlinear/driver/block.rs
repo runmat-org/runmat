@@ -206,9 +206,10 @@ pub(crate) fn run_nonlinear_load_block(
     // prefix. Output initialization always uses original accepted point history.
     cursor.work.controller_evaluations = add(cursor.work.controller_evaluations, 2)?;
     let initial = basis
-        .evaluate(
+        .evaluate_at(
             &cursor.accepted_state.displacement,
             &cursor.accepted_state.constitutive,
+            cursor.accepted_state.load_factor,
         )
         .map_err(|e| FeaRunError::Solve(e.to_string()))?;
     let mut result = output::initial_result(

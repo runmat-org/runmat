@@ -135,11 +135,16 @@ struct PreparedElement {
     dofs: Vec<[usize; 3]>,
     constitutive: IsotropicConstitutiveModel,
     points: Vec<PreparedPoint>,
+    /// Isotropic thermal strain `α (T − T_ref)` of the prescribed temperature field at unit
+    /// load factor; zero for an uncoupled solid.
+    thermal_strain: f64,
 }
 
 pub(crate) struct CanonicalNonlinearSolidBasis {
     identity: Digest,
     kinematics: StructuralKinematics,
+    /// Whether the elements carry a prescribed thermal strain.
+    thermal: bool,
     integration_identity: Digest,
     mesh_digest: StableDigest,
     property_identity: CompiledPropertyMapIdentity,
@@ -155,6 +160,9 @@ impl CanonicalNonlinearSolidBasis {
     }
     pub(crate) fn dof_count(&self) -> usize {
         self.dof_count
+    }
+    pub(crate) fn has_thermal_strain(&self) -> bool {
+        self.thermal
     }
     pub(crate) fn point_count(&self) -> usize {
         self.elements.iter().map(|e| e.points.len()).sum()

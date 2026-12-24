@@ -1275,7 +1275,7 @@ pub(super) fn manifest_specs() -> Vec<FixtureSpec> {
             description: "unsupported nonlinear envelope rejects without publishing a physical result",
             model: || fixture_model(FixtureId::NonlinearLoadPathMix),
             expect_validate_error: None,
-            expect_run_error: Some("RM.FEA.RUN_NONLINEAR.FORMULATION_NOT_ADMITTED"),
+            expect_run_error: Some("RM.FEA.RUN_NONLINEAR.SOLVER_MODEL_INVALID"),
             expected_numerically_acceptable: None,
             parity_tolerance: None,
             gpu_mode: Some(GpuMode::WithProvider),

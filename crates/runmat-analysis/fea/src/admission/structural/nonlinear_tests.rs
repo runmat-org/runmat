@@ -132,21 +132,40 @@ fn retired_scalar_axes_are_not_wire_compatibility_aliases() {
 
 #[test]
 fn coupled_profiles_cannot_borrow_the_uncoupled_j2_identity() {
-    for coupling in [
-        CouplingImplementation::OnePassPrescribedThermomechanicalProfile,
-        CouplingImplementation::OneWaySolvedThermoelasticState,
-    ] {
-        let mut structural = input(StructuralOperatorImplementation::Tet4LinearElasticity);
-        structural.coupling = coupling;
-        assert_eq!(
-            thermomechanical_exact_realization(ThermomechanicalRealizationInput {
-                structural,
-                profile_sources: vec![SourceImplementation::PrescribedTemperatureDeltaProfile],
-            })
-            .unwrap_err(),
-            FormulationAdmissionRejectionReason::UnsupportedFamilyProcedure
-        );
-    }
+    // A prescribed temperature field realizes its own coupled J2 identity: the uncoupled
+    // continuum component plus the element-owned thermal strain, never the uncoupled identity.
+    let uncoupled = structural_exact_realization(input(
+        StructuralOperatorImplementation::Tet4LinearElasticity,
+    ))
+    .unwrap();
+    let mut prescribed = input(StructuralOperatorImplementation::Tet4LinearElasticity);
+    prescribed.coupling = CouplingImplementation::OnePassPrescribedThermomechanicalProfile;
+    let coupled = thermomechanical_exact_realization(ThermomechanicalRealizationInput {
+        structural: prescribed,
+        profile_sources: vec![SourceImplementation::PrescribedTemperatureDeltaProfile],
+    })
+    .unwrap();
+    assert_ne!(coupled, uncoupled);
+    assert_eq!(coupled.components[0], uncoupled.components[0]);
+    assert_eq!(
+        coupled.components[1].constitutive,
+        ConstitutiveImplementation::ElementOwnedIsotropicThermalExpansion
+    );
+    assert_eq!(
+        coupled.coupling,
+        CouplingImplementation::OnePassPrescribedThermomechanicalProfile
+    );
+    // A solved thermal state feeding a nonlinear step has no registered identity.
+    let mut solved = input(StructuralOperatorImplementation::Tet4LinearElasticity);
+    solved.coupling = CouplingImplementation::OneWaySolvedThermoelasticState;
+    assert_eq!(
+        thermomechanical_exact_realization(ThermomechanicalRealizationInput {
+            structural: solved,
+            profile_sources: vec![SourceImplementation::SolvedThermalStateNodalField],
+        })
+        .unwrap_err(),
+        FormulationAdmissionRejectionReason::UnsupportedFamilyProcedure
+    );
     for registered in crate::admission::registered_formulations(
         PhysicsFamily::Coupled(
             runmat_analysis_core::CoupledPhysicsFamily::FluidStructureInteraction,

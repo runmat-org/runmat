@@ -62,7 +62,7 @@ impl SolidNewtonProblem<'_> {
                     .checked_add(solid_count(1, 1)?)
                     .map_err(LedgerError::from)
             },
-            || Ok(norm(&reduced_force) * factor),
+            || Ok(self.reference_force_norm(&reduced_force, factor)),
         )?;
         let scale = force_norm.max(measured_norm(&residual)?);
         if !scale.is_finite() || !force_norm.is_finite() {

@@ -115,7 +115,7 @@ impl SolidNewtonProblem<'_> {
         contact: Option<&ContactConfigurationState>,
         factor: f64,
     ) -> Result<SolidTrialEvaluation, SolidNewtonError> {
-        let mut evaluation = self.evaluate(u, material)?;
+        let mut evaluation = self.evaluate(u, material, factor)?;
         if let Some(follower) = self.follower {
             self.add_follower_loads(follower, u, factor, &mut evaluation)?;
         }

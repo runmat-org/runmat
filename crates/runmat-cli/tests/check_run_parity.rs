@@ -477,3 +477,71 @@ fn radiation_in_a_flow_study_is_refused_by_check_and_run_alike() {
         assert_check_and_run_agree(source, "fea.admission.boundary", None);
     }
 }
+
+/// The published yielding-solid study turned into a `thermomechanical nonlinear` one: a solid
+/// that yields under a prescribed temperature.
+fn heated_plastic_solid() -> String {
+    let source = example("small-strain-j2.fea");
+    let heated = source
+        .replace(
+            "model pull {",
+            "model pull {\n thermomechanical { reference_temperature = 293.15 K }",
+        )
+        .replace(
+            "load_case pull",
+            "load heating { temperature_field on geometry.part.region.bulk = 303.15 K }\n load_case pull",
+        )
+        .replace("include load.end", "include load.end; include load.heating")
+        .replace("structural nonlinear", "thermomechanical nonlinear")
+        .replace("small-strain-j2.materials.module", "heated.materials.module");
+    assert_eq!(heated.matches("heating").count(), 2, "{heated}");
+    heated
+}
+
+fn heated_material() -> String {
+    example("small-strain-j2.materials.module").replace(
+        "    plastic = {",
+        "    thermal = {
+        reference_temperature = 293.15 K
+        modulus_temperature_coefficient = 0 K^-1
+        conductivity = 45 W/m/K
+        specific_heat = 600 J/kg/K
+        expansion_coefficient = 0.001 K^-1
+    }
+    plastic = {",
+    )
+}
+
+/// A `thermomechanical nonlinear` study checks clean in the form the solver runs. The forms it
+/// can't run are refused by check and run with one code, before meshing.
+#[test]
+fn thermomechanical_nonlinear_check_admits_exactly_what_the_solver_takes() {
+    let admitted = heated_plastic_solid();
+    let module = heated_material();
+    let files = [("heated.materials.module", module.as_str())];
+    let temp = TempDir::new().unwrap();
+    let project = project_with(&temp, "study.fea", &admitted);
+    fs::write(project.join(files[0].0), files[0].1).unwrap();
+    let checked = json(&runmat(&temp, &project, &["check", "study.fea", "--json"]));
+    assert_eq!(checked["status"], "valid", "{checked:#}");
+
+    let without_temperature = admitted
+        .replace(
+            "load heating { temperature_field on geometry.part.region.bulk = 303.15 K }",
+            "",
+        )
+        .replace("; include load.heating", "");
+    let foundation = admitted.replace(
+        "load heating",
+        "connector mount { surface_normal_foundation { target = geometry.part.region.right; modulus = 1 N/m^3 } }\n load heating",
+    );
+    let convection = admitted.replace(
+        "load heating",
+        "load air { thermal.convection { target = geometry.part.region.right; ambient_temperature = 293.15 K; coefficient = 5 W/m^2/K } }\n load heating",
+    );
+    let structural = admitted.replace("thermomechanical nonlinear", "structural nonlinear");
+    for refused in [&without_temperature, &foundation, &convection, &structural] {
+        assert_ne!(refused, &admitted);
+        assert_check_and_run_agree_with(refused, &files, "fea.admission.nonlinear_solid", None);
+    }
+}

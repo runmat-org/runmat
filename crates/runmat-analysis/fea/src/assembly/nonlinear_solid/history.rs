@@ -50,6 +50,7 @@ impl CanonicalNonlinearSolidBasis {
         &self,
         displacement: &[f64],
         state: &NonlinearSolidState,
+        load_factor: f64,
     ) -> Result<(), NonlinearSolidError> {
         self.validate_state(state)?;
         if displacement.len() != self.dof_count || displacement.iter().any(|v| !v.is_finite()) {
@@ -60,9 +61,12 @@ impl CanonicalNonlinearSolidBasis {
         let mut ordinal = 0;
         for element in &self.elements {
             for point in &element.points {
-                let strain =
+                let strain = evaluation::mechanical_strain(
+                    element,
                     evaluation::point_kinematics(self.kinematics, element, point, displacement)
-                        .strain;
+                        .strain,
+                    load_factor,
+                );
                 let committed = &state.points[ordinal];
                 let response = element
                     .constitutive

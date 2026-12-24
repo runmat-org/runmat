@@ -313,7 +313,7 @@ fn public_nonlinear_does_not_silently_omit_boundary_pressure() {
         run_nonlinear_with_options(&model, ComputeBackend::Cpu, options(&mesh, 1)).unwrap_err();
     assert!(
         matches!(error, crate::FeaRunError::InvalidModel(ref message)
-        if message.contains("boundary operators are not realized")),
+        if message.contains("takes no convection, radiation, heat flux or other natural boundary")),
         "{error}"
     );
 }

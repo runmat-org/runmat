@@ -16,15 +16,24 @@ use crate::{
 pub fn require_nonlinear_terminal_field_outputs(
     step: &runmat_analysis_core::ProcedureStep,
 ) -> Result<(), FeaRunError> {
-    if step.observations.iter().any(|request| {
-        !matches!(request,
-        ObservationRequest::Field(spec) if spec.sampling == SamplingPolicy::Final)
-    }) {
+    if step
+        .observations
+        .iter()
+        .any(|request| !is_terminal_field_observation(request))
+    {
         return Err(FeaRunError::Observation(
-            "governed nonlinear blocks currently admit final fields; sampled/history observations require original whole-history evaluation".into(),
+            "governed nonlinear blocks currently admit final fields and their reductions; sampled/history observations require original whole-history evaluation".into(),
         ));
     }
     Ok(())
+}
+
+/// A final field, or a reduction (maximum, minimum, integral, ...) over a final field: both are
+/// evaluated from the terminal recovered fields alone.
+fn is_terminal_field_observation(request: &ObservationRequest) -> bool {
+    matches!(request,
+        ObservationRequest::Field(spec) | ObservationRequest::Reduction(spec)
+            if spec.sampling == SamplingPolicy::Final)
 }
 
 pub(super) fn evaluate(
@@ -42,11 +51,7 @@ pub(super) fn evaluate(
             "nonlinear sampled fields require original whole-history evaluation".into(),
         ));
     }
-    if !step
-        .observations
-        .iter()
-        .any(|request| matches!(request, ObservationRequest::Field(_)))
-    {
+    if !step.observations.iter().any(is_terminal_field_observation) {
         return Ok(());
     }
     // Reuse original source storage by move. Never recover elastic stress from displacement.
@@ -64,10 +69,7 @@ pub(super) fn evaluate(
         .map(|field| field.definition().clone())
         .collect::<Vec<_>>();
     let mut terminal = step.clone();
-    terminal.observations.retain(|request| {
-        matches!(request,
-        ObservationRequest::Field(spec) if spec.sampling == SamplingPolicy::Final)
-    });
+    terminal.observations.retain(is_terminal_field_observation);
     let plan = resolve_structural_observation_plan(
         &terminal,
         model,

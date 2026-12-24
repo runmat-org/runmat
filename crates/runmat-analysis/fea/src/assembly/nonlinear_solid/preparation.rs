@@ -50,16 +50,20 @@ impl CanonicalNonlinearSolidBasis {
         }
         plan.validate(mesh, plan.rule())
             .map_err(|e| NonlinearSolidError::Authority(e.to_string()))?;
+        // A prescribed temperature field enters as an element-owned thermal strain; the model's
+        // thermomechanical coupling and the initial assembly's thermal profile must agree.
+        let thermal = initial.thermo_mechanical.is_some();
         if model.structural.is_some() || !model.connectors.is_empty() || (contact.is_none() && !model.interfaces.is_empty())
-            || model.thermo_mechanical.is_some() || model.electro_thermal.is_some() || model.thermal.is_some()
+            || model.thermo_mechanical.is_some() != thermal || (thermal && contact.is_some())
+            || model.electro_thermal.is_some() || model.thermal.is_some()
             || model.electromagnetic.is_some() || model.cfd.is_some()
-            || initial.thermo_mechanical.is_some() || initial.electro_thermal.is_some()
+            || initial.electro_thermal.is_some()
             || initial.structural_beam_element_count != 0 || initial.structural_shell_element_count != 0
             || initial.structural_connector_stiffness_count != 0 || initial.structural_connector_damping_count != 0
             || initial.structural_dof_layout.has_rotational_dofs()
             || initial.structural_formulations.len() != 1
             || initial.structural_formulations.iter().any(|f| !matches!(f.operator,runmat_analysis_core::StructuralOperatorImplementation::Tet4LinearElasticity|runmat_analysis_core::StructuralOperatorImplementation::Tet10LinearElasticity)) {
-            return Err(NonlinearSolidError::Unsupported("only uncoupled canonical isotropic Tet4/Tet10 solids; no explicit/mixed/contact/connectors or thermal input".into()));
+            return Err(NonlinearSolidError::Unsupported("only canonical isotropic Tet4/Tet10 solids, uncoupled or with a prescribed temperature field; no explicit/mixed/contact/connectors, solved thermal state or thermal contact".into()));
         }
         let projection = AnalysisProjection::derive(mesh).map_err(NonlinearSolidError::from)?;
         if let Some(contact) = contact {
@@ -180,12 +184,18 @@ impl CanonicalNonlinearSolidBasis {
                 .get(id.as_str())
                 .ok_or_else(|| NonlinearSolidError::Authority("initial element missing".into()))?;
             if initial_element.geometry.node_indices() != canonical_indices
-                || initial_element.thermal_eigenstrain.is_some()
+                || initial_element.thermal_eigenstrain.is_some() != thermal
                 || initial_element.solved_thermal_quadrature.is_some()
-                || initial_element.prescribed_temperature_k.is_some()
+                || initial_element.prescribed_temperature_k.is_some() != thermal
             {
                 return Err(NonlinearSolidError::Authority(
                     "initial solid mapping or thermal authority differs".into(),
+                ));
+            }
+            let thermal_strain = initial_element.thermal_eigenstrain.unwrap_or(0.0);
+            if !thermal_strain.is_finite() {
+                return Err(NonlinearSolidError::Authority(
+                    "nonfinite element thermal strain".into(),
                 ));
             }
             let coordinates: &[[f64; 3]] = match &initial_element.geometry {
@@ -257,6 +267,7 @@ impl CanonicalNonlinearSolidBasis {
                 dofs,
                 constitutive,
                 points,
+                thermal_strain,
             });
         }
         let rows = elements
@@ -311,9 +322,27 @@ impl CanonicalNonlinearSolidBasis {
                 .map_err(|e| NonlinearSolidError::Authority(e.to_string()))?,
             ),
         };
+        // The element thermal strains are part of the operator. Uncoupled solids keep their
+        // established identity; a thermal basis binds every element's strain bit pattern.
+        let identity = if thermal {
+            let strains = elements
+                .iter()
+                .map(|e| (e.identity, e.thermal_strain.to_bits()))
+                .collect::<Vec<_>>();
+            crate::contracts::canonical_digest::canonical_contract_digest(
+                b"runmat-fea-nonlinear-solid-basis-thermal-strain/v1\0",
+                "nonlinear-solid-basis-thermal-strain",
+                &(identity, strains),
+                CanonicalLimits::new(0, 0, 4096, 64),
+            )
+            .map_err(|e| NonlinearSolidError::Authority(e.to_string()))?
+        } else {
+            identity
+        };
         Ok(Self {
             identity,
             kinematics,
+            thermal,
             integration_identity: plan.identity(),
             mesh_digest: mesh.canonical_digest,
             property_identity: properties.identity,

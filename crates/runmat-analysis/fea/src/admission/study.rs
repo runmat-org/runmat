@@ -191,6 +191,9 @@ pub fn admit_study(
     admit_initial_conditions(realized, family, &mut issues);
     admit_interfaces(realized, family, &mut issues);
     admit_boundaries(realized, family, &mut issues);
+    if family == AdmittedFamily::Nonlinear {
+        issues.extend(super::nonlinear_solid::authored_refusal(realized).map(StaticRule::issue));
+    }
     admit_observations(realized, family, &mut issues);
     if issues.is_empty() {
         Ok(family)
@@ -662,6 +665,19 @@ fn admit_observations(
             return;
         }
     }
+    if family == AdmittedFamily::Nonlinear {
+        for step in &realized.sequence.steps {
+            if let Err(error) =
+                crate::pipeline::nonlinear::require_nonlinear_terminal_field_outputs(step)
+            {
+                issues.push(AdmissionIssue {
+                    code: OBSERVATION_CODE,
+                    pending: None,
+                    message: format!("analysis `{}`: {error}", step.step_id.as_str()),
+                });
+            }
+        }
+    }
     super::observation::admit_observation_bindings(realized, family, issues);
 }
 
@@ -731,8 +747,17 @@ pub fn select_family(
             }
         }
     }
+    // A thermomechanical nonlinear step solves the same J2 equilibrium with the prescribed
+    // temperature field's thermal strain; a solved thermal state input is not admitted here.
+    let nonlinear_family = |family: PhysicsFamily| {
+        matches!(
+            family,
+            PhysicsFamily::Structural
+                | PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical)
+        )
+    };
     if let [step] = sequence.steps.as_slice() {
-        if step.family == PhysicsFamily::Structural
+        if nonlinear_family(step.family)
             && step.procedure == AnalysisProcedure::Nonlinear
             && step.solution_space == SolutionSpace::Direct
             && step.restart == RestartPolicy::Fresh
@@ -751,13 +776,15 @@ pub fn select_family(
             return Ok(AdmittedFamily::Impact);
         }
     }
-    if sequence.steps.iter().any(|step| {
-        step.family == PhysicsFamily::Structural && step.procedure == AnalysisProcedure::Nonlinear
-    }) {
+    if sequence
+        .steps
+        .iter()
+        .any(|step| nonlinear_family(step.family) && step.procedure == AnalysisProcedure::Nonlinear)
+    {
         return Err(AdmissionIssue {
             code: PROCEDURE_GRAPH_CODE,
             pending: Some("structural.nonlinear.sequence"),
-            message: "a structural nonlinear analysis runs as one fresh direct analysis; nonlinear steps inside procedure graphs are not supported".into(),
+            message: "a structural or thermomechanical nonlinear analysis runs as one fresh direct analysis with a prescribed temperature field; nonlinear steps inside procedure graphs, and solved thermal states feeding them, are not supported".into(),
         });
     }
     if sequence
@@ -988,6 +1015,29 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    #[test]
+    fn thermomechanical_nonlinear_dispatches_to_the_j2_solver_without_state_inputs() {
+        let step = ProcedureStep::coupled(
+            "heating",
+            CoupledPhysicsFamily::Thermomechanical,
+            AnalysisProcedure::Nonlinear,
+        );
+        assert_eq!(
+            super::select_family(
+                &AnalysisSequence::from_steps("heating", vec![step.clone()]),
+                None
+            )
+            .unwrap(),
+            AdmittedFamily::Nonlinear
+        );
+        let thermal = ProcedureStep::thermal_steady("temperature");
+        assert!(super::select_family(
+            &AnalysisSequence::from_steps("heating", vec![thermal, step]),
+            None
+        )
+        .is_err());
     }
 
     #[test]
