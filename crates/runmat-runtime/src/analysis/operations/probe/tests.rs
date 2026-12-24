@@ -80,6 +80,23 @@ fn linear_nodal_field_is_interpolated_exactly_on_tet4_and_tet10() {
 }
 
 #[test]
+fn an_index_reads_tensor_components_in_the_published_order() {
+    let fixture = point_fixture(ElementOrder::Tet4);
+    let names = ["xx", "yy", "zz", "yz", "xz", "xy"];
+    for (index, name) in names.into_iter().enumerate() {
+        let mut raw = request(&fixture, "probe.six_components", at_point(POINTS[0]));
+        raw.component = Some(AnalysisResultsComponent::Index(index));
+        let value =
+            one(
+                analysis_results_probe_op(&fixture.run, raw, OperationContext::new(None, None))
+                    .unwrap()
+                    .data,
+            );
+        assert_eq!(scalar(&value), index as f64 + 1.0, "{name}");
+    }
+}
+
+#[test]
 fn vector_fields_default_to_magnitude_and_return_components_for_all() {
     let fixture = point_fixture(ElementOrder::Tet10);
     let point = [0.1, 0.2, 0.3];

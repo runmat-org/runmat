@@ -75,6 +75,16 @@ pub(super) fn point_fixture(order: ElementOrder) -> PointFixture {
             vec![1.0e6, 0.0, 0.0, 0.0, 0.0, 0.0],
         ),
         AnalysisField::host_f64(
+            "probe.six_components",
+            AnalysisFieldLayout::symmetric_tensor3(
+                ObservationQuantity::Stress,
+                FieldLocation::Element,
+            ),
+            // The published order: xx, yy, zz, yz, xz, xy.
+            vec![1, 6],
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        ),
+        AnalysisField::host_f64(
             "probe.ip_von_mises",
             AnalysisFieldLayout::scalar(
                 ObservationQuantity::VonMisesStress,

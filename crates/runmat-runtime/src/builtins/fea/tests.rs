@@ -791,6 +791,31 @@ fn vector_field_values_have_one_row_per_node_and_one_column_per_component() {
 }
 
 #[test]
+fn symmetric_tensor_field_values_have_one_column_per_component_in_the_published_order() {
+    // Two elements; the published order is xx, yy, zz, yz, xz, xy.
+    let field = AnalysisField {
+        field_id: "structural.stress".into(),
+        layout: runmat_analysis_core::AnalysisFieldLayout::symmetric_tensor3(
+            runmat_analysis_core::ObservationQuantity::Stress,
+            runmat_analysis_core::FieldLocation::Element,
+        ),
+        shape: vec![2, 6],
+        values: AnalysisFieldValues::HostF64(vec![
+            1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0,
+        ]),
+    };
+    let Value::Tensor(values) = field_values_value(&field).expect("stress values") else {
+        panic!("expected values tensor");
+    };
+    assert_eq!(values.shape(), vec![2, 6]);
+    let column_major = values.materialize_f64();
+    let column = |k: usize| column_major[2 * k..2 * (k + 1)].to_vec();
+    assert_eq!(column(3), vec![4.0, 40.0], "s(:,4) is the yz component");
+    assert_eq!(column(4), vec![5.0, 50.0], "s(:,5) is the xz component");
+    assert_eq!(column(5), vec![6.0, 60.0], "s(:,6) is the xy component");
+}
+
+#[test]
 fn fea_field_metadata_remains_exact_in_public_objects() {
     let field = AnalysisField {
         field_id: "stress".into(),
