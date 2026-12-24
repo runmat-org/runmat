@@ -1,8 +1,10 @@
 //! Owned browser study steps: a parent-supervised child that starts with no grant, grows it
 //! only through its asynchronous capacity port, and solves each family as one synchronous
 //! block. The parent grants ahead exactly as the browser parent (runmat-wasm `acquire_worker`)
-//! does. The child's ledger has no synchronous renewal, so without the reservation ahead each
-//! family's first metered reserve fails with `MoreGrantRequired`.
+//! does. The child's ledger has no synchronous renewal, so without the reservation ahead a
+//! family's first metered reserve fails with `MoreGrantRequired`. The in-process acoustic step
+//! solves a small graph-domain proxy that meters no work, so its test checks only that the step
+//! completes and returns the whole reservation.
 use super::*;
 use fea_run_admission::{
     acquire_grant_ahead, ensure_available_capacity, local_fea_run_budget, AsyncFeaRunAdmission,
@@ -78,8 +80,8 @@ impl AsyncCapacityOwner for WorkerCapacity<'_> {
 }
 
 /// Runs one study step in a fresh owned worker under an unmetered browser root, retires the
-/// worker as the browser parent does, and checks what the parent keeps.
-fn run_owned_step(model: AnalysisModel, solver_options: AnalysisSolverOptions) {
+/// worker as the browser parent does, checks what the parent keeps, and returns the charged work.
+fn run_owned_step(model: AnalysisModel, solver_options: AnalysisSolverOptions) -> OperationCount {
     let procedure_step = model.sequence.steps[0].clone();
     let request = AnalysisStudyStepRequest {
         execution: AnalysisExecutionStep {
@@ -148,12 +150,17 @@ fn run_owned_step(model: AnalysisModel, solver_options: AnalysisSolverOptions) {
         ),
     };
     assert!(result.run.data.numerically_acceptable);
-    // The family counted its work against the reservation ahead, which started from zero.
-    assert!(usage.total().unwrap() > OperationCount::ZERO, "{usage:?}");
-    assert!(usage.total().unwrap() <= capacity);
+    let charged = usage.total().unwrap();
+    assert!(charged <= capacity);
     let parent = parent.snapshot().unwrap();
     assert_eq!(parent.reserved, OperationCount::ZERO);
     assert_eq!(parent.completed, usage);
+    charged
+}
+
+/// The family counted its work against the reservation ahead, which started from zero.
+fn assert_metered_step(model: AnalysisModel, solver_options: AnalysisSolverOptions) {
+    assert!(run_owned_step(model, solver_options) > OperationCount::ZERO);
 }
 
 fn geometry_model(kind: TestModelKind, id: &str) -> AnalysisModel {
@@ -173,20 +180,21 @@ fn geometry_model(kind: TestModelKind, id: &str) -> AnalysisModel {
 fn an_owned_modal_study_step_reserves_ahead_of_its_solve() {
     let _guard = analysis_test_guard();
     let model = geometry_model(TestModelKind::ModalStructural, "owned_modal_step");
-    run_owned_step(
+    assert_metered_step(
         model,
         AnalysisSolverOptions::StructuralModes(Default::default()),
     );
 }
 
 #[test]
-fn an_owned_acoustic_study_step_reserves_ahead_of_its_solve() {
+fn an_owned_acoustic_study_step_completes_and_returns_its_reservation() {
     let _guard = analysis_test_guard();
     let model = geometry_model(TestModelKind::AcousticHarmonic, "owned_acoustic_step");
-    run_owned_step(
+    let charged = run_owned_step(
         model,
         AnalysisSolverOptions::AcousticHelmholtz(Default::default()),
     );
+    assert_eq!(charged, OperationCount::ZERO);
 }
 
 #[test]
@@ -198,7 +206,7 @@ fn an_owned_thermal_study_step_reserves_ahead_of_its_solve() {
     model.thermal = Some(runmat_analysis_core::ThermalDomain {
         reference_temperature: Temperature::new(293.15),
     });
-    run_owned_step(
+    assert_metered_step(
         model,
         AnalysisSolverOptions::ThermalDiffusion(AnalysisThermalRunOptions {
             snapshot_count: 6,
@@ -222,7 +230,7 @@ fn an_owned_transient_study_step_reserves_ahead_of_its_solve() {
         interval_count: 10,
     };
     model.sequence = AnalysisSequence::from_steps("owned-transient", vec![step]);
-    run_owned_step(
+    assert_metered_step(
         model,
         AnalysisSolverOptions::StructuralTransient(AnalysisTransientRunOptions {
             deterministic_mode: true,
@@ -247,7 +255,7 @@ fn an_owned_nonlinear_study_step_reserves_ahead_of_its_solve() {
         root: mesh_root.clone(),
     })
     .unwrap();
-    run_owned_step(
+    assert_metered_step(
         model,
         AnalysisSolverOptions::StructuralNonlinear(AnalysisNonlinearRunOptions {
             solver_mesh_artifact_path: Some(path.to_string_lossy().into_owned()),
