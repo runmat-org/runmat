@@ -255,36 +255,46 @@ fn resolve_cell_subscript_components_in_context(
         };
         dims.push(dim);
     }
-    let mut lists: Vec<Vec<usize>> = Vec::with_capacity(rank);
-    for (k, component) in components.iter().enumerate() {
-        let list = match component {
-            ObjectIndexComponent::Colon => (1..=dims[k]).collect(),
-            ObjectIndexComponent::End => vec![dims[k]],
-            ObjectIndexComponent::Value(value) => (0..cell_assignment_index_count(value))
-                .map(|index| cell_assignment_index_at(value, index))
-                .collect::<Result<Vec<_>, _>>()?,
-        };
-        if list.iter().any(|&index| index == 0 || index > dims[k]) {
-            return Err(mex(
-                "CellIndexOutOfBounds",
-                "Cell index out of bounds (multi-subscript brace assignment cannot grow the cell)",
-            ));
+    let count_at = |axis: usize| match &components[axis] {
+        ObjectIndexComponent::Colon => dims[axis],
+        ObjectIndexComponent::End => 1,
+        ObjectIndexComponent::Value(value) => cell_assignment_index_count(value),
+    };
+    let index_at = |axis: usize, pick: usize| match &components[axis] {
+        ObjectIndexComponent::Colon => Ok(pick + 1),
+        ObjectIndexComponent::End => Ok(dims[axis]),
+        ObjectIndexComponent::Value(value) => cell_assignment_index_at(value, pick),
+    };
+    for (axis, component) in components.iter().enumerate() {
+        if matches!(component, ObjectIndexComponent::Colon) {
+            continue;
         }
-        lists.push(list);
+        for pick in 0..count_at(axis) {
+            let index = index_at(axis, pick)?;
+            if index == 0 || index > dims[axis] {
+                return Err(mex(
+                    "CellIndexOutOfBounds",
+                    "Cell index out of bounds (multi-subscript brace assignment cannot grow the cell)",
+                ));
+            }
+        }
     }
-    let count = lists
-        .iter()
-        .try_fold(1usize, |count, list| count.checked_mul(list.len()))
-        .ok_or_else(|| mex("ShapeOverflow", "Cell index selection size overflows usize"))?;
+    let count = if (0..rank).any(|axis| count_at(axis) == 0) {
+        0
+    } else {
+        (0..rank)
+            .try_fold(1usize, |count, axis| count.checked_mul(count_at(axis)))
+            .ok_or_else(|| mex("ShapeOverflow", "Cell index selection size overflows usize"))?
+    };
     crate::context::host_allocation::initialize_host_array(context, count, |ordinal| {
         let mut rest = ordinal;
         let mut linear = 0usize;
         let mut stride = 1usize;
-        for (k, list) in lists.iter().enumerate() {
-            let pick = rest % list.len();
-            rest /= list.len();
-            linear += (list[pick] - 1) * stride;
-            stride *= dims[k];
+        for (axis, &dim) in dims.iter().enumerate() {
+            let axis_count = count_at(axis);
+            linear += (index_at(axis, rest % axis_count)? - 1) * stride;
+            rest /= axis_count;
+            stride *= dim;
         }
         Ok(linear + 1)
     })

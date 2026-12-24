@@ -64,9 +64,9 @@ pub(super) async fn dispatch(
                 "stack underflow",
             ))?;
             let base = match base {
-                Value::Complex(re, im) => {
-                    Value::ComplexTensor(index_value::complex_scalar_tensor(re, im)?)
-                }
+                Value::Complex(re, im) => Value::ComplexTensor(
+                    index_value::complex_scalar_tensor_in_context(Some(runtime), re, im)?,
+                ),
                 Value::Tensor(empty)
                     if !delete
                         && empty.shape() == [0, 0]
@@ -78,10 +78,7 @@ pub(super) async fn dispatch(
                     )?)
                 }
                 Value::Bool(flag) => Value::LogicalArray(
-                    runmat_value::LogicalArray::new(vec![u8::from(flag)], vec![1usize, 1usize])
-                        .map_err(|error| {
-                            crate::interpreter::errors::mex("ShapeMismatch", &error)
-                        })?,
+                    index_value::logical_scalar_array_in_context(Some(runtime), flag)?,
                 ),
                 other => other,
             };

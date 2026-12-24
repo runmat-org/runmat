@@ -1,6 +1,6 @@
 //! Shared runtime dispatch over already-validated indexing plans.
 
-use runmat_value::{ComplexTensor, Tensor, Value};
+use runmat_value::{ComplexTensor, LogicalArray, Tensor, Value};
 
 use super::plan::IndexPlan;
 use crate::runtime_error::semantic_error;
@@ -64,8 +64,26 @@ pub fn numeric_scalar_tensor(value: Value) -> Result<Tensor, RuntimeError> {
 }
 
 /// Canonical 1-by-1 storage for a complex scalar used as an indexing base.
-pub fn complex_scalar_tensor(re: f64, im: f64) -> Result<ComplexTensor, RuntimeError> {
-    ComplexTensor::new(vec![(re, im)], vec![1usize, 1usize]).map_err(shape_error)
+pub fn complex_scalar_tensor_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    re: f64,
+    im: f64,
+) -> Result<ComplexTensor, RuntimeError> {
+    use runmat_value::{NumericDType, NumericScalar};
+    super::read_slice::payload::output::complex(context, NumericDType::F64, &[1, 1], |output| {
+        output.set(0, NumericScalar::F64(re), NumericScalar::F64(im))
+    })
+}
+
+/// Canonical 1-by-1 storage for a logical scalar used as an indexing base.
+pub fn logical_scalar_array_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    value: bool,
+) -> Result<LogicalArray, RuntimeError> {
+    primitive_output::logical(context, &[1, 1], |output| {
+        output[0] = u8::from(value);
+        Ok(())
+    })
 }
 
 pub fn numeric_scalar_tensor_in_context(
@@ -124,7 +142,7 @@ pub fn read_with_plan_in_context(
         ),
         Value::Complex(re, im) => read_with_plan_in_context(
             context,
-            Value::ComplexTensor(complex_scalar_tensor(re, im)?),
+            Value::ComplexTensor(complex_scalar_tensor_in_context(context, re, im)?),
             plan,
         ),
         Value::Bool(value) => logical::read(context, &[u8::from(value)], plan),
@@ -178,7 +196,7 @@ pub async fn assign_with_plan_in_context(
             super::write_slice::assign_tensor_with_plan_in_context(context, value, plan, &rhs).await
         }
         Value::Complex(re, im) => {
-            let value = complex_scalar_tensor(re, im)?;
+            let value = complex_scalar_tensor_in_context(context, re, im)?;
             super::write_slice::assign_complex_with_plan_in_context(context, value, plan, &rhs)
                 .await
         }
@@ -204,9 +222,11 @@ pub async fn mutate_with_plan(
         value @ (Value::Num(_) | Value::Int(_)) => {
             super::write_slice::delete_tensor_with_plan(numeric_scalar_tensor(value)?, plan, &rhs)
         }
-        Value::Complex(re, im) => {
-            super::write_slice::delete_complex_with_plan(complex_scalar_tensor(re, im)?, plan, &rhs)
-        }
+        Value::Complex(re, im) => super::write_slice::delete_complex_with_plan(
+            complex_scalar_tensor_in_context(context, re, im)?,
+            plan,
+            &rhs,
+        ),
         Value::Tensor(value) => super::write_slice::delete_tensor_with_plan(value, plan, &rhs),
         Value::ComplexTensor(value) => {
             super::write_slice::delete_complex_with_plan(value, plan, &rhs)

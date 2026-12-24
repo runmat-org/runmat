@@ -483,3 +483,30 @@ fn expand_cell_indices_supports_end_selectors_for_2d_cells() {
         .expect("col end selector should resolve");
     assert_eq!(col_end, vec![Value::Num(12.0)]);
 }
+
+#[test]
+fn colon_brace_subscripts_over_a_huge_empty_cell_select_nothing() {
+    use crate::object::indexing::ObjectIndexComponent;
+    let cell = CellArray::new_with_shape(Vec::new(), vec![0, 1 << 60]).unwrap();
+    for components in [
+        [ObjectIndexComponent::Colon, ObjectIndexComponent::Colon],
+        [
+            ObjectIndexComponent::Colon,
+            ObjectIndexComponent::Value(Value::Num(2.)),
+        ],
+    ] {
+        let positions =
+            super::resolve_cell_assignment_components_in_context(None, &cell, &components).unwrap();
+        assert!(positions.as_slice().is_empty());
+    }
+    let error = super::resolve_cell_assignment_components_in_context(
+        None,
+        &cell,
+        &[
+            ObjectIndexComponent::Value(Value::Num(1.)),
+            ObjectIndexComponent::Colon,
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:CellIndexOutOfBounds"));
+}
