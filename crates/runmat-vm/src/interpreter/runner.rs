@@ -42,6 +42,8 @@ mod super_constructor;
 mod workspace_execution;
 #[path = "runner/profiler.rs"]
 mod profiler;
+#[path = "runner/resolver_answer.rs"]
+mod resolver_answer;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::future::Future;
@@ -2038,8 +2040,18 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                     }
                 }
             }
-            if let Some(previous) = &previous_semantic_candidates {
-                for candidate in previous(name) {
+            let previous_candidates = previous_semantic_candidates
+                .as_ref()
+                .map(|previous| previous(name));
+            // The outer frame's resolver takes the first of the outer frame's candidates.
+            // Handing it the ones just found keeps a lookup from doubling with every frame.
+            let answered = resolver_answer::provide(
+                previous_semantic_candidates.as_ref(),
+                name,
+                previous_candidates.as_deref(),
+            );
+            if let Some(previous) = previous_candidates {
+                for candidate in previous {
                     if !candidates
                         .iter()
                         .any(|existing| existing.same_definition(&candidate))
@@ -2063,15 +2075,18 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                     });
                 }
             }
+            drop(answered);
             candidates
         });
     let resolver_candidates = Arc::clone(&semantic_candidates);
     let _semantic_resolver_guard =
         user_functions::install_semantic_function_resolver(Some(Arc::new(move |name: &str| {
-            resolver_candidates(name)
-                .into_iter()
-                .next()
-                .map(|candidate| candidate.function)
+            resolver_answer::provided(&resolver_candidates, name).unwrap_or_else(|| {
+                resolver_candidates(name)
+                    .into_iter()
+                    .next()
+                    .map(|candidate| candidate.function)
+            })
         })))?;
     let _semantic_candidates_guard =
         user_functions::install_semantic_name_candidates(Some(semantic_candidates))?;
