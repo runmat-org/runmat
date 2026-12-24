@@ -2,7 +2,7 @@
 //! each placed board a sub-assembly of the board's own products.
 
 use super::board::{board_products, BoardStepOptions};
-use super::{file_name, first_message, regeneration_error, stem, Product};
+use super::{file_name, first_message, regeneration_error, stem, unread_table, Product};
 use crate::configured::regenerate_configured;
 use crate::kernel::DesignKernel;
 use crate::runtime::{parse_part_in_files, resolve_assembly_in, Files};
@@ -198,7 +198,9 @@ pub fn assembly_step_in(
                                     result.diagnostics.attach_spans(&parsed.spans);
                                 }
                             }
-                            if let Some(why) = regeneration_error(&key.0, text, &result) {
+                            let refusal = regeneration_error(&key.0, text, &result)
+                                .or_else(|| unread_table(&key.0, document, files));
+                            if let Some(why) = refusal {
                                 study_refusals.add(named, &instance, why);
                                 continue;
                             }

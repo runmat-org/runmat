@@ -255,7 +255,8 @@ pub fn part_step_in_files(
 }
 
 /// [`part_step_in_files`] for a simulation study: a part whose regeneration reports an error is
-/// refused with that error, so a study never analyzes the bodies its failed features left.
+/// refused with that error, so a study never analyzes the bodies its failed features left, and so
+/// is a part whose gauge or bend table can't be read.
 pub fn part_study_step_in(
     path: &str,
     text: &str,
@@ -265,7 +266,9 @@ pub fn part_study_step_in(
     let part =
         crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
             .map_err(|d| first_message(&d))?;
-    match regeneration_error(path, Some(text), &part.result) {
+    let refusal = regeneration_error(path, Some(text), &part.result)
+        .or_else(|| unread_table(path, &part.document, files));
+    match refusal {
         Some(error) => Err(error),
         None => part_step_of(path, part),
     }
@@ -284,6 +287,18 @@ fn regeneration_error(path: &str, text: Option<&str>, result: &RegenResult) -> O
         file_name(path),
         error.message
     ))
+}
+
+/// Why the part `document` at `path` can't be a study's geometry although it regenerates: a gauge
+/// or bend table it names isn't in `files`, or lacks its gauge, so its sheet would have the
+/// thickness, radius and bends written in its features.
+fn unread_table(
+    path: &str,
+    document: &runmat_cad::model::PartDocument,
+    files: &crate::runtime::Files,
+) -> Option<String> {
+    let problems = crate::runtime::unread_tables(path, document, files);
+    (!problems.is_empty()).then(|| format!("`{}`: {}", file_name(path), problems.join("; ")))
 }
 
 /// The last component of `path`.

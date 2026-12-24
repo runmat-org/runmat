@@ -505,6 +505,15 @@ fn document_problems(document: &PartDocument, tables: Vec<String>, result: &mut 
     }
 }
 
+/// The gauge and bend tables the part `document` at `path` names and `files` doesn't give it, one
+/// message each: a table that isn't there or can't be read, or one without the gauge the part
+/// asks for. Such a part is built from the numbers written in its features. Empty for a part that
+/// names no table.
+pub fn unread_tables(path: &str, document: &PartDocument, files: &Files) -> Vec<String> {
+    let read = |reference: &str| project_file(path, reference, files);
+    runmat_cad::model::sheet_metal::tables::resolve(document, &read).1
+}
+
 pub fn compile_part(path: &str, text: &str) -> Result<CompiledPart, Vec<Diagnostic>> {
     compile_part_in(path, text, None)
 }
