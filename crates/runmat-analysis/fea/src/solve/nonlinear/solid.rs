@@ -54,6 +54,10 @@ pub(crate) enum SolidNewtonError {
         cutbacks: usize,
         reason: String,
     },
+    /// The matrix has the same size and pattern at every load step, so a smaller step can't
+    /// bring its factorization within the planned work: the first refusal ends the solve.
+    #[error("the solve stopped at load factor {factor}: solving the equations of this mesh takes more work than the run planned for it. The study itself is not at fault. Another mesh size may get through: change `target_size` and run it again ({detail})")]
+    WorkExceedsPlan { factor: f64, detail: String },
 }
 
 pub(crate) struct AcceptedSolidIncrement {

@@ -79,6 +79,42 @@ fn anchored_uniaxial_summary(
     summary
 }
 
+/// A factorization that needs more work than planned is refused once, at the first trial load,
+/// with a message that says what to change. Smaller load steps have the same matrix pattern.
+#[test]
+fn a_factorization_beyond_the_planned_work_stops_at_the_first_refusal() {
+    use crate::planning::resource::{ByteCount, Count, SolverAdmissionResourcePolicy};
+    let (model, mesh, summary) = fixture(ElementOrder::Tet10, true);
+    let summary = anchored_uniaxial_summary(&mesh, summary, 5.6);
+    let basis = CanonicalNonlinearSolidBasis::prepare(&model, &mesh, &summary).unwrap();
+    let problem = SolidNewtonProblem::prepare(&basis, &summary, policy()).unwrap();
+    let too_little = SolverAdmissionResourcePolicy {
+        dimension: Count(problem.reduction.reduced_dof_count as u64),
+        factor_nonzero_upper_bound: Count(1),
+        update_count_upper_bound: Count(1),
+        resident_bytes_upper_bound: ByteCount(u64::MAX),
+    };
+    let problem = problem.with_solver_admission(Some(&too_little));
+    let error = problem
+        .advance(&problem.initial_state().unwrap(), 1.0)
+        .err()
+        .unwrap();
+    // The factor is the first trial load, so no cutback was tried.
+    assert!(
+        matches!(error, SolidNewtonError::WorkExceedsPlan { factor: 1.0, .. }),
+        "{error}"
+    );
+    let message = error.to_string();
+    for part in [
+        "more work than the run planned",
+        "The study itself is not at fault",
+        "Another mesh size may get through: change `target_size`",
+        "FEA_SOLVER_WORK_EXCEEDS_ADMISSION",
+    ] {
+        assert!(message.contains(part), "{message}");
+    }
+}
+
 // witness: FEA-NONLINEAR-OPERATOR-001/point_state_constitutive_laws @
 //   small_strain_j2/tet4|tet10/numerical_kernel; coverage: partial;
 //   boundary: Physical Newton matches an independent uniaxial plastic bar and a cold restart for

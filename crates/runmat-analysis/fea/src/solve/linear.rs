@@ -10,6 +10,7 @@ use diagnostics::SuccessfulDiagnostic;
 pub(crate) use diagnostics::{successful_diagnostic_record_count, successful_diagnostics_profile};
 pub(crate) use settings::{accelerator_iteration_limit, ScopedLinearSolveSettings};
 
+pub(crate) use admission::WORK_EXCEEDS_ADMISSION;
 use admission::{incompatible_system_result, invalid_system_result, rejected_system_result};
 
 use crate::{
@@ -375,7 +376,7 @@ where
                 operator,
                 backend_kind,
                 preconditioner_kind,
-                "FEA_SOLVER_WORK_EXCEEDS_ADMISSION",
+                WORK_EXCEEDS_ADMISSION,
                 "exact prepared-solver work exceeds the admitted resource envelope".into(),
             ));
         }
@@ -559,7 +560,7 @@ fn solve_prepared_operator_system(
                 operator,
                 effective_backend_kind,
                 preconditioner_kind,
-                "FEA_SOLVER_WORK_EXCEEDS_ADMISSION",
+                WORK_EXCEEDS_ADMISSION,
                 "exact prepared-solver work exceeds the admitted resource envelope".into(),
             ));
         }

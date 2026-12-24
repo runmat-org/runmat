@@ -8,7 +8,7 @@ use crate::{
     planning::resource::LocalExecutionPlan,
     solve::{
         backend::{cpu_reference::CpuReferenceBackend, kind::LinearAlgebraBackendKind},
-        linear::{solve_operator_system_scoped, ScopedLinearSolveSettings},
+        linear::{solve_operator_system_scoped, ScopedLinearSolveSettings, WORK_EXCEEDS_ADMISSION},
         preconditioner::SpdPreconditionerKind,
     },
 };
@@ -114,6 +114,16 @@ impl SolidNewtonProblem<'_> {
             },
         )
         .map_err(|e| SolidNewtonError::Evaluation(e.to_string()))?;
+        if let Some(refusal) = solved
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == WORK_EXCEEDS_ADMISSION)
+        {
+            return Err(SolidNewtonError::WorkExceedsPlan {
+                factor,
+                detail: format!("{}: {}", refusal.code, refusal.message),
+            });
+        }
         if !solved.converged || solved.solution.iter().any(|v| !v.is_finite()) {
             return Err(SolidNewtonError::NotConverged {
                 factor,

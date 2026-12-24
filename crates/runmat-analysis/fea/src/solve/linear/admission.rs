@@ -7,6 +7,9 @@ use crate::{
 
 use super::LinearSolveResult;
 
+/// Diagnostic code of a solve whose matrix needs more work than was admitted for it.
+pub(crate) const WORK_EXCEEDS_ADMISSION: &str = "FEA_SOLVER_WORK_EXCEEDS_ADMISSION";
+
 pub(super) fn invalid_system_result(
     operator: &AssembledRealSystem,
     backend: LinearAlgebraBackendKind,
@@ -25,7 +28,7 @@ pub(super) fn invalid_system_result(
             operator,
             backend,
             preconditioner,
-            "FEA_SOLVER_WORK_EXCEEDS_ADMISSION",
+            WORK_EXCEEDS_ADMISSION,
             error.to_string(),
         );
     }
