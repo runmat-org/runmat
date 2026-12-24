@@ -64,7 +64,10 @@ fn pattern(matrix: &Value) -> BuiltinResult<(usize, Vec<(usize, usize)>)> {
     Ok((n, edges))
 }
 
-fn order(matrix: &Value, fraction: f64) -> BuiltinResult<(Vec<usize>, [i64; colamd::STATS])> {
+fn order(
+    matrix: &Value,
+    fraction: f64,
+) -> BuiltinResult<(Vec<usize>, [i64; super::ordering::STATS])> {
     let (n, edges) = pattern(matrix)?;
     let mut degrees = vec![0usize; n];
     for &(row, col) in &edges {
@@ -83,57 +86,23 @@ fn order(matrix: &Value, fraction: f64) -> BuiltinResult<(Vec<usize>, [i64; cola
         }
     }
     let m = vertices.len();
-    let mut pointers = vec![0i64; m + 1];
-    let mut rows = Vec::new();
+    // One incidence row per retained edge makes the off-diagonal
+    // pattern of the normal matrix equal to the symmetric graph.
+    let mut incidence = vec![Vec::new(); m];
+    let mut count = 0;
     for (row, col) in edges {
         if let (Some(r), Some(c)) = (local[row], local[col]) {
-            pointers[c + 1] += 1;
-            rows.push(r as i64);
+            incidence[r].push(count);
+            incidence[c].push(count);
+            count += 1;
         }
     }
-    let mut total = 0;
-    for count in &mut pointers {
-        total += *count;
-        *count = total;
-    }
-    let mut stats = [0i64; colamd::STATS];
+    let (perm, mut stats) = super::ordering::order_pattern(count, incidence, [-1., m as f64])
+        .map_err(|e| error(&SYMAMD_ERROR_INTERNAL, e))?;
     let mut result = Vec::with_capacity(n);
-    if rows.is_empty() {
-        result.extend(vertices);
-        stats[0] = m as i64;
-        stats[1] = m as i64;
-    } else {
-        let mut perm = vec![0i64; m + 1];
-        let mut knobs = colamd::default_knobs();
-        // A negative knob would still prune fully connected columns.
-        knobs[colamd::DENSE_ROW] = m as f64;
-        let failed = || error(&SYMAMD_ERROR_INTERNAL, "could not compute a valid ordering");
-        if !colamd::symamd(
-            m as i64,
-            &rows,
-            &pointers,
-            &mut perm,
-            Some(knobs),
-            &mut stats,
-        ) || stats[colamd::STATUS] != colamd::OK
-        {
-            return Err(failed());
-        }
-        let mut seen = vec![false; m];
-        for &index in &perm[..m] {
-            let index = index as usize;
-            if index >= m || seen[index] {
-                return Err(failed());
-            }
-            seen[index] = true;
-            result.push(vertices[index]);
-        }
-    }
-    stats[0] += (n - m) as i64;
+    result.extend(perm.into_iter().map(|i| vertices[i]));
     stats[1] += (n - m) as i64;
-    // COLAMD's missing index sentinel is -1, while public indices start at 1.
-    stats[colamd::INFO1] = 0;
-    stats[colamd::INFO2] = 0;
+    stats[0] = stats[1];
     result.extend((0..n).filter(|&i| degrees[i] == 0));
     result.extend((0..n).filter(|&i| degrees[i] > cutoff));
     Ok((result, stats))
@@ -207,6 +176,19 @@ mod tests {
 
     #[test]
     fn strict_lower_pattern_controls_fill_and_statistics() {
+        // This graph exercises a collision in the supercolumn hash list.
+        let collision = SparseTensor::new(
+            5,
+            5,
+            vec![0, 2, 5, 6, 6, 6],
+            vec![3, 4, 2, 3, 4, 4],
+            vec![1.; 6],
+        )
+        .unwrap();
+        let (mut indices, counts) = order(&Value::SparseTensor(collision), 1.).unwrap();
+        indices.sort_unstable();
+        assert_eq!(indices, [0, 1, 2, 3, 4]);
+        assert_eq!(&counts[..2], &[0, 0]);
         // Eliminating the center of this star first would fill all six leaf pairs.
         let a =
             SparseTensor::new(5, 5, vec![0, 4, 4, 4, 4, 4], vec![1, 2, 3, 4], vec![1.; 4]).unwrap();

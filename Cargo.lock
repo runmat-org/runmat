@@ -1482,12 +1482,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "colamd"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d154256680a4b4440234dca8f8c0ef3d22133ad7b6942c505f291e3ac61f297"
-
-[[package]]
 name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10232,7 +10226,6 @@ dependencies = [
  "bytes",
  "calamine",
  "chrono",
- "colamd",
  "complex-bessel",
  "compression-codecs",
  "cssparser",

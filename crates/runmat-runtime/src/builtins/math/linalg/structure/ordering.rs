@@ -75,69 +75,108 @@ fn minimum_degree(cols: Vec<Vec<usize>>, opts: Option<&Value>) -> BuiltinResult<
     .map_err(|_| invalid("amd", "ordering failed"))?;
     Ok(p)
 }
+pub(super) const STATS: usize = 20;
+
+// Both public orderings use the same COLAMD implementation as sparse LU.
+// faer 0.24.4 multiplies its controls by the dimension directly. Convert
+// the public square-root thresholds before passing them to the kernel.
+pub(super) fn order_pattern(
+    m: usize,
+    cols: Vec<Vec<usize>>,
+    knobs: [f64; 2],
+) -> Result<(Vec<usize>, [i64; STATS]), &'static str> {
+    use faer::sparse::linalg::colamd;
+    let n = cols.len();
+    let mut stats = [0; STATS];
+    if cols.iter().all(Vec::is_empty) {
+        stats[0] = m as i64;
+        stats[1] = n as i64;
+        return Ok(((0..n).collect(), stats));
+    }
+    let scale = |factor: f64, dim: usize| {
+        if factor < 0. {
+            -1.
+        } else {
+            let limit = (factor * (dim as f64).sqrt()).floor();
+            (limit + 0.5) / dim as f64
+        }
+    };
+    let control = colamd::Control {
+        dense_row: scale(knobs[0], n),
+        dense_col: scale(knobs[1], m.min(n)),
+        aggressive: true,
+    };
+    // Count removed columns before computing row degrees, then include
+    // columns made empty by removal of dense rows.
+    let threshold = |factor: f64, dim: usize, full: usize| {
+        if factor < 0. {
+            full - 1
+        } else {
+            16.max((factor * dim as f64) as usize)
+        }
+    };
+    let row_limit = threshold(control.dense_row, n, n);
+    let col_limit = threshold(control.dense_col, m.min(n), m);
+    let mut degrees = vec![0usize; m];
+    let mut ptr = Vec::with_capacity(n + 1);
+    let mut rows = Vec::new();
+    ptr.push(0);
+    for col in cols {
+        if col.len() <= col_limit {
+            for &r in &col {
+                degrees[r] += 1;
+            }
+        }
+        rows.extend(col);
+        ptr.push(rows.len());
+    }
+    stats[0] = degrees.iter().filter(|&&d| d == 0 || d > row_limit).count() as i64;
+    stats[1] = ptr
+        .windows(2)
+        .filter(|p| {
+            p[1] - p[0] > col_limit || rows[p[0]..p[1]].iter().all(|&r| degrees[r] > row_limit)
+        })
+        .count() as i64;
+    let input = SymbolicSparseColMatRef::new_checked(m, n, &ptr, None, &rows);
+    let mut scratch = MemBuffer::new(colamd::order_scratch::<usize>(m, n, rows.len()));
+    let mut perm = vec![0; n];
+    colamd::order(
+        &mut perm,
+        &mut vec![0; n],
+        input,
+        control,
+        MemStack::new(&mut scratch),
+    )
+    .map_err(|_| "ordering failed")?;
+    Ok((perm, stats))
+}
+
 fn column_order(
     m: usize,
     cols: Vec<Vec<usize>>,
     opts: Option<&Value>,
 ) -> BuiltinResult<(Vec<usize>, Vec<f64>)> {
-    let mut knobs = colamd::default_knobs();
+    let mut knobs = [10., 10.];
     let mut verbose = false;
     if let Some(v) = opts {
         let params = vector("colamd", v)?;
         if !(1..=3).contains(&params.len()) {
             return Err(invalid("colamd", "expected one to three knobs"));
         }
-        knobs[colamd::DENSE_ROW] = params[0];
+        knobs[0] = params[0];
         if let Some(&x) = params.get(1) {
-            knobs[colamd::DENSE_COL] = x;
+            knobs[1] = x;
         }
         verbose = params.get(2).is_some_and(|&x| x != 0.);
     }
-    let n = cols.len();
-    let mut ptr = vec![0i64];
-    let mut rows = vec![];
-    for col in cols {
-        rows.extend(col.into_iter().map(|i| i as i64));
-        ptr.push(rows.len() as i64);
-    }
-    let mut stats = [0i64; colamd::STATS];
-    if rows.is_empty() {
-        stats[0] = m as i64;
-        stats[1] = n as i64;
-        for (i, j) in ptr.iter_mut().enumerate() {
-            *j = i as i64;
-        }
-    } else {
-        let size = colamd::recommended(rows.len() as i64, m as i64, n as i64);
-        if size <= 0 {
-            return Err(invalid("colamd", "workspace overflow"));
-        }
-        rows.resize(size as usize, 0);
-        if !colamd::colamd(
-            m as i64,
-            n as i64,
-            size,
-            &mut rows,
-            &mut ptr,
-            Some(knobs),
-            &mut stats,
-        ) || stats[colamd::STATUS] != colamd::OK
-        {
-            return Err(invalid("colamd", "ordering failed"));
-        }
-    }
-    stats[colamd::INFO1] = 0;
-    stats[colamd::INFO2] = 0;
+    let (perm, stats) = order_pattern(m, cols, knobs).map_err(|e| invalid("colamd", e))?;
     if verbose {
         crate::console::record_console_line(
             crate::console::ConsoleStream::Stdout,
             format!("colamd knobs {:?} stats {:?}", &knobs[..2], stats),
         )?;
     }
-    Ok((
-        ptr[..n].iter().map(|&i| i as usize).collect(),
-        stats.into_iter().map(|v| v as f64).collect(),
-    ))
+    Ok((perm, stats.into_iter().map(|v| v as f64).collect()))
 }
 
 async fn order(
