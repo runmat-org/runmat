@@ -422,19 +422,31 @@ fn a_part_whose_output_names_no_body_leaves_its_flat_pattern_out() {
         without > 0.0 && (with_flat - without).abs() < 1e-12,
         "{with_flat} with the flat pattern, {without} without"
     );
-    let solids = |text: &str| {
-        let files = [
+    let pair = |text: &str| -> runmat_cad_wasm::runtime::Files {
+        [
             ("/p/plate_sm.part".to_string(), text.to_string()),
             ("/p/pair.assembly".to_string(), PAIR_ASSEMBLY.to_string()),
         ]
         .into_iter()
-        .collect();
-        let step =
-            runmat_cad_wasm::exchange::study::study_geometry("/p/pair.assembly", &files, None)
-                .expect("a study reads the assembly");
+        .collect()
+    };
+    let solids = |text: &str| {
+        let step = runmat_cad_wasm::exchange::assembly_step(
+            "/p/pair.assembly",
+            PAIR_ASSEMBLY,
+            &pair(text),
+        )
+        .expect("the assembly exports")
+        .expect("OCCT writes STEP")
+        .step;
         String::from_utf8_lossy(&step)
             .matches("MANIFOLD_SOLID_BREP(")
             .count()
     };
     assert_eq!(solids(&part), solids(&folded));
+    // The output that names no body is an error of the part, so a study stops on it.
+    let error =
+        runmat_cad_wasm::exchange::study::study_geometry("/p/pair.assembly", &pair(&part), None)
+            .expect_err("the study stops");
+    assert!(error.contains("`plate_sm.part` doesn't regenerate"), "{error}");
 }

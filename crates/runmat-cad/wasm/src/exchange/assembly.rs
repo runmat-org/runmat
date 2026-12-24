@@ -2,10 +2,10 @@
 //! each placed board a sub-assembly of the board's own products.
 
 use super::board::{board_products, BoardStepOptions};
-use super::{first_message, stem, Product};
+use super::{file_name, first_message, regeneration_error, stem, Product};
 use crate::configured::regenerate_configured;
 use crate::kernel::DesignKernel;
-use crate::runtime::{resolve_assembly_in, Files};
+use crate::runtime::{parse_part_in_files, resolve_assembly_in, Files};
 use runmat_cad::assembly::model::DefinitionKind;
 use runmat_cad::assembly::source::ConfigKey;
 use runmat_cad::display::part_display;
@@ -28,6 +28,53 @@ struct Board {
     first: u32,
 }
 
+/// The most parts a study's refusal names; it counts the rest.
+const REFUSED_PARTS_NAMED: usize = 5;
+
+/// The parts and sub-assemblies a study can't take, each once with the instances that place it.
+/// An export writes the rest and says so in its notes; a study of the rest would be a study of
+/// another product, so it stops.
+#[derive(Default)]
+struct StudyRefusals(Vec<(String, Vec<String>, String)>);
+
+impl StudyRefusals {
+    /// Adds `instance` to the refusal of `key`, when it has one.
+    fn joined(&mut self, key: &str, instance: &str) -> bool {
+        let Some((_, instances, _)) = self.0.iter_mut().find(|(k, ..)| k == key) else {
+            return false;
+        };
+        instances.push(instance.to_owned());
+        true
+    }
+
+    fn add(&mut self, key: String, instance: &str, why: String) {
+        if !self.joined(&key, instance) {
+            self.0.push((key, vec![instance.to_owned()], why));
+        }
+    }
+
+    fn message(&self) -> Option<String> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let named = self.0.iter().take(REFUSED_PARTS_NAMED);
+        let mut out: Vec<String> = named
+            .map(|(_, instances, why)| match &instances[..] {
+                [one] => format!("`{one}`: {why}"),
+                [one, two] => format!("`{one}` and `{two}`: {why}"),
+                all => format!("`{}` and {} more: {why}", all[0], all.len() - 1),
+            })
+            .collect();
+        if let Some(more) = self.0.len().checked_sub(REFUSED_PARTS_NAMED + 1) {
+            out.push(match more {
+                0 => "1 more part has an error".to_owned(),
+                n => format!("{} more parts have errors", n + 1),
+            });
+        }
+        Some(out.join("; "))
+    }
+}
+
 enum Item {
     Part(Box<Product>),
     Board(Board),
@@ -45,7 +92,8 @@ pub fn assembly_step(
 
 /// [`assembly_step`] in the assembly's named configuration `configuration`. `boards` says what
 /// a placed board is written with (its pose is the occurrence's own); `None` writes the parts
-/// alone, for a study, which has no material for a board's solids.
+/// alone, for a study, which has no material for a board's solids. A study also refuses an
+/// assembly when a part it would hold reports an error, or a part or sub-assembly can't be read.
 pub fn assembly_step_in(
     path: &str,
     text: &str,
@@ -67,6 +115,7 @@ pub fn assembly_step_in(
     let mut assemblies: BTreeMap<(String, String), u32> = BTreeMap::new();
     // Boards that can't be written, with the reason, so each is tried once.
     let mut refused: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut study_refusals = StudyRefusals::default();
     let kernel = crate::kernel::make();
     let mut occurrences = Vec::new();
     for (id, node) in resolved.nodes.iter().enumerate() {
@@ -75,6 +124,18 @@ pub fn assembly_step_in(
             continue;
         };
         if !runmat_cad::assembly::representation::exported(resolved, id) {
+            continue;
+        }
+        if node.failed && boards.is_none() {
+            // A study leaves boards out, so one that can't be read changes nothing in it.
+            if node.definition.kind != DefinitionKind::Circuit {
+                let key = node.source_key();
+                let why = match resolution.unbuilt.get(&key) {
+                    Some(reason) => reason.clone(),
+                    None => unread(&key, files),
+                };
+                study_refusals.add(key, &resolved.path(id), why);
+            }
             continue;
         }
         if node.failed {
@@ -109,14 +170,39 @@ pub fn assembly_step_in(
                 let (item, first) = match by_key.get(&key) {
                     Some(i) => *i,
                     None => {
+                        let named = format!("{} {}", key.0, key.1);
+                        let instance = resolved.path(id);
+                        if study_refusals.joined(&named, &instance) {
+                            continue;
+                        }
                         let Some(document) = resolution.documents.get(&key.0) else {
+                            if boards.is_none() {
+                                let why = format!("`{}` can't be read", file_name(&key.0));
+                                study_refusals.add(named, &instance, why);
+                                continue;
+                            }
                             notes.push(format!(
                                 "{} isn't written: {} isn't open or in the workspace",
                                 node.segment, key.0
                             ));
                             continue;
                         };
-                        let (result, kernel) = regenerate_configured(document, &node.configuration);
+                        let (mut result, kernel) =
+                            regenerate_configured(document, &node.configuration);
+                        if boards.is_none() {
+                            // A released revision's text isn't the file's, so it gives no line.
+                            let text = files.get(&key.0).map(String::as_str);
+                            if let Some(text) = text {
+                                if result.diagnostics.errors().next().is_some() {
+                                    let parsed = parse_part_in_files(&key.0, text, files);
+                                    result.diagnostics.attach_spans(&parsed.spans);
+                                }
+                            }
+                            if let Some(why) = regeneration_error(&key.0, text, &result) {
+                                study_refusals.add(named, &instance, why);
+                                continue;
+                            }
+                        }
                         let display =
                             part_display(&result, kernel.as_ref(), &TessellationOptions::default());
                         // A configuration with its own part number (the other hand) is
@@ -226,6 +312,9 @@ pub fn assembly_step_in(
             }
         }
     }
+    if let Some(message) = study_refusals.message() {
+        return Err(message);
+    }
     let mut said = std::collections::BTreeSet::new();
     notes.retain(|n| said.insert(n.clone()));
     if items.is_empty() {
@@ -257,6 +346,17 @@ pub fn assembly_step_in(
     let kernel: &dyn DesignKernel = kernel.as_ref();
     let step = kernel.export(&doc, ExchangeFormat::Ap242).ok();
     Ok(step.map(|step| AssemblyStep { step, notes }))
+}
+
+/// Why the design at `path` can't be read: for a sub-assembly, its own first error.
+fn unread(path: &str, files: &Files) -> String {
+    let reason = files
+        .get(path)
+        .filter(|_| path.ends_with(".assembly"))
+        .and_then(|text| resolve_assembly_in(path, text, files, None).err())
+        .map(|d| format!(": {}", first_message(&d)))
+        .unwrap_or_default();
+    format!("`{}` can't be read{reason}", file_name(path))
 }
 
 /// A board's product name: its file's, with the pose it is placed in.

@@ -265,19 +265,30 @@ pub fn part_study_step_in(
     let part =
         crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
             .map_err(|d| first_message(&d))?;
-    if let Some(error) = part.result.diagnostics.errors().next() {
-        let line = error
-            .span
-            .as_ref()
-            .map(|span| format!(" (line {})", line_of(text, span.start)))
-            .unwrap_or_default();
-        return Err(format!(
-            "`{}` doesn't regenerate{line}: {}",
-            path.rsplit('/').next().unwrap_or(path),
-            error.message
-        ));
+    match regeneration_error(path, Some(text), &part.result) {
+        Some(error) => Err(error),
+        None => part_step_of(path, part),
     }
-    part_step_of(path, part)
+}
+
+/// Why the part at `path` (`text`, when it is at hand) can't be a study's geometry: the first
+/// error its regeneration reports, with the part's file and line.
+fn regeneration_error(path: &str, text: Option<&str>, result: &RegenResult) -> Option<String> {
+    let error = result.diagnostics.errors().next()?;
+    let line = text
+        .zip(error.span.as_ref())
+        .map(|(text, span)| format!(" (line {})", line_of(text, span.start)))
+        .unwrap_or_default();
+    Some(format!(
+        "`{}` doesn't regenerate{line}: {}",
+        file_name(path),
+        error.message
+    ))
+}
+
+/// The last component of `path`.
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// The 1-based line of byte `offset` in `text`.
