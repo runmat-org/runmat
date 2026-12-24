@@ -6,6 +6,8 @@ pub(crate) mod settings;
 #[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod source_check;
 #[cfg(not(feature = "graphics-replay"))]
+pub(crate) mod design_value;
+#[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod project_entrypoints;
 #[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod cluster_program;

@@ -14,6 +14,8 @@ pub use api::cluster_program::{
 #[cfg(not(feature = "graphics-replay"))]
 pub use api::config::{migrate_legacy_runmat_config, patch_runmat_config, resolve_runmat_config};
 #[cfg(not(feature = "graphics-replay"))]
+pub use api::design_value::compute_design_value;
+#[cfg(not(feature = "graphics-replay"))]
 pub use api::execution_artifact::{
     build_execution_bundle, materialize_execution_bundle, BrowserExecutionRecipient,
 };

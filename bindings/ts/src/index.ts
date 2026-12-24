@@ -9,6 +9,8 @@ import { invokeOpenTelemetry } from "./observability.js";
 import { installStudyGeometryProvider, type StudyGeometryNativeExports, type StudyGeometryProvider } from "./study-geometry.js";
 import type { OpenTelemetryNativeExports, OpenTelemetryExportStats, OpenTelemetryStartupHeaders } from "./observability.js";
 export type { OpenTelemetryExportStats, OpenTelemetryStartupHeaders } from "./observability.js";
+import { computeNativeDesignValue } from "./design-value.js";
+import type { DesignValueNativeExports, DesignValueRequest } from "./design-value.js";
 import { checkNativeSource } from "./source-check.js";
 import {
   bindAppGraphicsEditor,
@@ -2117,7 +2119,7 @@ export interface GeometryScenePickResult {
 }
 
 
-interface RunMatNativeModule extends OpenTelemetryNativeExports, StudyGeometryNativeExports, RuntimeSettingsNativeExports, SourceCheckNativeExports, ProjectEntrypointModuleExports {
+interface RunMatNativeModule extends OpenTelemetryNativeExports, StudyGeometryNativeExports, RuntimeSettingsNativeExports, SourceCheckNativeExports, DesignValueNativeExports, ProjectEntrypointModuleExports {
   default: (
     module?:
       | { module_or_path: WasmInitInput | Promise<WasmInitInput> }
@@ -2418,6 +2420,11 @@ export async function editUserRuntimeSettings(source: string, edits: UserRuntime
 /** Check scripts, functions or a project without executing user code. */
 export async function checkSource(request: SourceCheckRequest, wasmModule?: WasmInitInput): Promise<SourceCheckReport> {
   return checkNativeSource(await loadNativeModule(wasmModule), request);
+}
+
+/** Compute one design value in a session of its own, which calculates and reads the project's files. */
+export async function computeDesignValue(request: DesignValueRequest, wasmModule?: WasmInitInput): Promise<number[]> {
+  return computeNativeDesignValue(await loadNativeModule(wasmModule), request);
 }
 
 /** Compile under project-only cluster policy using the selected inputs, when provided. */
