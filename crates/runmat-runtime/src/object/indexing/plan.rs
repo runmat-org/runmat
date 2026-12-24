@@ -109,13 +109,13 @@ pub(crate) fn plan_for_components_with_context<'a, S: AsRef<[usize]> + 'a>(
         },
     )
 }
-/// Explicit subsasgn has a concrete RHS. Use the same open-axis rules as
-/// direct indexed stores, keeping deletion on the original dimensions.
+/// Only stores that infer empty colon lengths supply a right-hand side.
+/// Sparse stores and deletions retain the original colon extent.
 pub(crate) fn plan_for_component_store<'a, S: AsRef<[usize]> + 'a>(
     context: Option<&'a RuntimeContext>,
     shape: S,
     components: &'a [ObjectIndexComponent],
-    rhs: &'a runmat_value::Value,
+    rhs: Option<&'a runmat_value::Value>,
 ) -> impl std::future::Future<Output = Result<crate::indexing::plan::IndexPlan, RuntimeError>> + 'a
 {
     plan_for_mode_with_output(
@@ -124,7 +124,7 @@ pub(crate) fn plan_for_component_store<'a, S: AsRef<[usize]> + 'a>(
         components,
         PlanMode::Assignment,
         move |context, selectors, dims, shape, _| {
-            let rhs_shape = crate::indexing::value::shape_borrowed(rhs);
+            let rhs_shape = rhs.and_then(crate::indexing::value::shape_borrowed);
             crate::indexing::plan::build_assignment_plan_with_context(
                 context,
                 selectors,
@@ -247,13 +247,19 @@ mod tests {
             ObjectIndexComponent::Value(Value::Num(2.)),
             ObjectIndexComponent::Colon,
         ];
+        // Sparse stores keep an empty colon at its existing extent.
+        let sparse =
+            futures::executor::block_on(plan_for_component_store(None, [1, 0], &components, None))
+                .unwrap();
+        assert_eq!(sparse.base_shape, vec![2, 0]);
+        assert!(sparse.indices.is_empty());
         let row = Value::Tensor(runmat_value::Tensor::new(vec![1., 2., 3.], vec![1, 3]).unwrap());
         for (rhs, width) in [(Value::Num(1.), 1), (row, 3)] {
             let plan = futures::executor::block_on(plan_for_component_store(
                 None,
                 [0, 0],
                 &components,
-                &rhs,
+                Some(&rhs),
             ))
             .unwrap();
             assert_eq!(plan.base_shape, vec![2, width]);

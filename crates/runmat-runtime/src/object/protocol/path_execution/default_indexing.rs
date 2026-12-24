@@ -241,11 +241,14 @@ fn write_default_step<'a>(
                 };
                 let shape =
                     crate::indexing::value::shape_borrowed(&base).ok_or_else(invalid_base)?;
+                // Match direct sparse assignment, which grows numeric axes
+                // and materializes colons against the original CSC shape.
+                let infer_extent = !matches!(&base, Value::SparseTensor(_));
                 let plan = crate::object::indexing::plan_for_component_store(
                     runtime,
                     shape,
                     index_values(&step)?,
-                    rhs,
+                    infer_extent.then_some(rhs),
                 )
                 .await?;
                 RootedValue::in_optional_context(
