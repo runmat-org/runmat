@@ -36,12 +36,31 @@ pub(super) fn object(x: ValueFact, options: ValueFact) -> ValueFact {
 }
 pub(super) fn constructor(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !matches!(request.arguments.len(), 2 | 6) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-OPTIMWARMSTART-ARITY",
             "expected x0,options and optionally both memory-limit pairs",
             0,
         ));
+    } else {
+        let mut previous = None;
+        for index in (2..request.arguments.len()).step_by(2) {
+            let Some(name) = request.literals.literal_string_at(index) else {
+                continue;
+            };
+            let property = super::OptimWarmStartProperty::parse_argument(&name);
+            if property.is_none() || property == previous {
+                diagnostics.push(argument_error(
+                    "RM-CATALOG-OPTIMWARMSTART-PROPERTY",
+                    "supply MaxLinearEqualities and MaxLinearInequalities once each",
+                    index,
+                ));
+            }
+            previous = property;
+        }
     }
     let shape = request
         .arguments

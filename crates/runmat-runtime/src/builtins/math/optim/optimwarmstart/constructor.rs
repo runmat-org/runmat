@@ -5,7 +5,10 @@ pub(super) async fn create(
     args: crate::call::FunctionArgumentView<'_>,
     c: &mut ScalarCooperation,
 ) -> BuiltinResult<RootedValue> {
-    if !matches!(args.len(), 2 | 6) {
+    if !OPTIMWARMSTART_CATALOG_ENTRY
+        .descriptor
+        .accepts_input_count(args.len())
+    {
         return Err(policy().invalid(
             "expected x0, active lsqlin or quadprog options, and optionally both memory-limit pairs",
         ));

@@ -1302,10 +1302,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
             }
         }
     }
-    for (name, max) in [("lab2rgb", 3), ("rgb2lab", 5)] {
+    for (name, max) in [("lab2rgb", 3), ("rgb2lab", 5), ("optimwarmstart", 6)] {
         let entry = builtin_catalog_entry_by_name(name).unwrap();
         for inputs in 0..=max + 2 {
-            let valid = inputs <= max && inputs % 2 == 1;
+            let valid = match name {
+                "optimwarmstart" => matches!(inputs, 2 | 6),
+                _ => inputs <= max && inputs % 2 == 1,
+            };
             assert_eq!(entry.descriptor.accepts_input_count(inputs), valid);
             let call = infer_catalog_call(
                 entry,
