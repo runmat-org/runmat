@@ -22,7 +22,7 @@ impl LoweringCtx {
         if matches!(expression, AstExpr::Member(..)) {
             if let Some(qualified) = self
                 .unbound_qualified_member_base(expression)
-                .filter(|qualified| is_builtin(qualified))
+                .filter(|qualified| self.names_package_function(qualified))
             {
                 let span = expression.span();
                 let call = self.call_for_name(

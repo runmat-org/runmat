@@ -3380,7 +3380,7 @@ impl LoweringCtx {
                     let qualified_name = format!("{package}.{name}");
                     if self.lookup_binding(package).is_none()
                         && self.class_id_for_unqualified_name(package).is_none()
-                        && is_builtin(&qualified_name)
+                        && self.names_package_function(&qualified_name)
                     {
                         return Ok(HirExpr {
                             id: self.alloc_expr_id(),
@@ -4201,6 +4201,16 @@ impl LoweringCtx {
         Ok(crate::FunctionHandleTarget::DynamicName(SymbolName(
             name.to_string(),
         )))
+    }
+
+    /// Whether a dotted name is a built-in or project package function, which runs without `()`.
+    fn names_package_function(&self, qualified: &str) -> bool {
+        is_builtin(qualified)
+            || (qualified.contains('.')
+                && (self.external_function_names.contains_key(qualified)
+                    || self.known_project_symbols.contains(qualified))
+                && self.class_id_for_name(qualified).is_none()
+                && self.external_class_declaration(qualified).is_none())
     }
 
     fn unbound_qualified_member_base(&self, expr: &AstExpr) -> Option<String> {
