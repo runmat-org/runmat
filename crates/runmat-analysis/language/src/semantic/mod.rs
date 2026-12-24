@@ -14,6 +14,7 @@ mod pending;
 mod program;
 mod resolution;
 mod scope;
+mod suggestion;
 mod sweep;
 mod type_syntax;
 mod types;

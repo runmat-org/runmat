@@ -27,7 +27,7 @@ use runmat_analysis_core::{
 };
 
 /// The blocks and members an impact step takes.
-const BLOCKS: [(&str, &[&str]); 2] = [
+pub(super) const BLOCKS: [(&str, &[&str]); 2] = [
     ("drop", &["height", "speed", "down", "friction", "gravity"]),
     ("part_contact", &["friction"]),
 ];

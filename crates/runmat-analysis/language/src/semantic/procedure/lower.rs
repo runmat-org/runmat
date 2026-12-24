@@ -97,10 +97,11 @@ pub fn lower_study(
         let Some(mut step) = lowered else {
             continue;
         };
-        reject_unknown_members(
+        super::step_members::reject_unknown(
             declaration,
             &procedure.0,
-            &procedure_statements,
+            statements,
+            procedure.1,
             &read,
             diagnostics,
         );
@@ -217,39 +218,6 @@ pub fn lower_study(
         return None;
     }
     Some(sequence)
-}
-
-/// A procedure member that no lowering rule reads would otherwise be silently ignored
-/// (for example a misspelled `time_step`); report it with its own source span.
-fn reject_unknown_members(
-    declaration: &CheckedFeaDeclaration,
-    header: &ProcedureHeader,
-    statements: &[CheckedFeaStatement],
-    read: &std::collections::BTreeSet<String>,
-    diagnostics: &mut Vec<FeaDiagnostic>,
-) {
-    for statement in statements {
-        let CheckedFeaStatementKind::Assignment { target, .. } = &statement.kind else {
-            continue;
-        };
-        let Some(name) = target.last() else {
-            continue;
-        };
-        if !read.contains(name) {
-            error(
-                declaration,
-                statement.span,
-                crate::semantic::pending::with_pending(
-                    format!(
-                        "`{name}` is not a member of `{} {}`",
-                        header.family, header.procedure
-                    ),
-                    crate::semantic::pending::procedure_member(name),
-                ),
-                diagnostics,
-            );
-        }
-    }
 }
 
 fn procedure_block<'a>(

@@ -155,6 +155,65 @@ fn a_step_refuses_a_repeated_selection_and_an_unknown_name_in_either_place() {
     }
 }
 
+#[test]
+fn a_name_no_rule_reads_is_refused_beside_inside_and_in_the_model() {
+    for (analysis, message) in [
+        (
+            "analysis loaded {\n structural static {}\n banana = 3\n }",
+            "`banana` is not a member of an analysis step",
+        ),
+        (
+            "analysis loaded {\n structural static {}\n load_case = [load_case.service]\n }",
+            "`load_case` is not a member of an analysis step; did you mean `load_cases`?",
+        ),
+        (
+            "analysis loaded {\n structural static {}\n banana { size = 3 }\n }",
+            "`banana` is not a member of an analysis step",
+        ),
+        (
+            "analysis loaded {\n structural static { banana { size = 3 } }\n }",
+            "`banana` is not a member of `structural static`",
+        ),
+        (
+            "analysis loaded {\n structural static { retain kept }\n }",
+            "`retain` belongs beside the `structural static` block, not inside its braces",
+        ),
+        (
+            "analysis loaded {\n structural static { accuracy { algebraic_relative_tolerance = 0.001 } }\n }",
+            "`accuracy` belongs beside the `structural static` block, not inside its braces",
+        ),
+    ] {
+        let checked = check(&with_loaded_step(analysis));
+        assert!(
+            checked
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains(message)),
+            "{analysis}: {:#?}",
+            checked.diagnostics
+        );
+    }
+    let model = SOURCE.replace("model loaded {", "model loaded {\n    banana = 3");
+    assert!(
+        check(&model)
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message == "`banana` is not a member of a model"),
+        "{:#?}",
+        check(&model).diagnostics
+    );
+    // An input written with a block is a member like any other.
+    let model = SOURCE.replace(
+        "model loaded {",
+        "model loaded {\n    input film : heat_transfer_coefficient { default = 35 W/m^2/K }",
+    );
+    assert!(
+        check(&model).diagnostics.is_empty(),
+        "{:#?}",
+        check(&model).diagnostics
+    );
+}
+
 const DISPLACED: &str = "initial displaced { structural.displacement { target = whole_model; uniform = [0 m, 0.001 m, 0 m]; frame = global } }";
 
 /// The third step of `SOURCE` written as `analysis`, in a model that declares a start displacement.
