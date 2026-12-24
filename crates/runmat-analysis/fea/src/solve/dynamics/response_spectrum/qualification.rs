@@ -64,24 +64,14 @@ fn modal_combination_matches_independent_quadratic_form_references() {
 fn ten_percent_boundary_and_directional_rules_match_hand_computed_values() {
     let opposed = [vec![3.0], vec![-4.0]];
     assert_close(
-        combine_modal_responses(
-            &opposed,
-            &[10.0, 10.9],
-            0.05,
-            ModalCombination::TenPercent,
-        )
-        .unwrap()[0],
+        combine_modal_responses(&opposed, &[10.0, 10.9], 0.05, ModalCombination::TenPercent)
+            .unwrap()[0],
         // sqrt(3^2 + 4^2 + 2 |3 * -4|)
         7.0,
     );
     assert_close(
-        combine_modal_responses(
-            &opposed,
-            &[10.0, 11.1],
-            0.05,
-            ModalCombination::TenPercent,
-        )
-        .unwrap()[0],
+        combine_modal_responses(&opposed, &[10.0, 11.1], 0.05, ModalCombination::TenPercent)
+            .unwrap()[0],
         5.0,
     );
 

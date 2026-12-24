@@ -448,5 +448,8 @@ fn a_part_whose_output_names_no_body_leaves_its_flat_pattern_out() {
     let error =
         runmat_cad_wasm::exchange::study::study_geometry("/p/pair.assembly", &pair(&part), None)
             .expect_err("the study stops");
-    assert!(error.contains("`plate_sm.part` doesn't regenerate"), "{error}");
+    assert!(
+        error.contains("`plate_sm.part` doesn't regenerate"),
+        "{error}"
+    );
 }
