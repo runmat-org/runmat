@@ -13,10 +13,11 @@ use runmat_circuit::eco;
 use runmat_circuit::erc::{self, ErcOptions};
 use runmat_circuit::fixture;
 use runmat_circuit::geom::mm;
-use runmat_circuit::index::{add_board, add_eco, build_index, to_json};
+use runmat_circuit::index::{add_board, add_eco, board_scene, build_index, to_json};
 use runmat_circuit::review::{self, ReviewOptions};
 use runmat_circuit::zone::fill_zones;
 use runmat_rules::{SourceKey, SourceOrder};
+use runmat_types::plane::{Scene, SceneEdit};
 use std::path::PathBuf;
 
 fn at(spec: RuleSpec, offset: u32) -> RuleSpec {
@@ -128,6 +129,8 @@ fn circuit_fixture() {
         .any(|t| t.explain.values().any(|line| line.contains("from rule"))));
     let json = to_json(&index);
     assert_eq!(json, to_json(&index.clone()));
+    let flat = SceneEdit::between(&Scene::default(), &board_scene(board_index));
+    let flat = serde_json::to_string(&flat).unwrap();
 
     let dir = std::env::var("RUNMAT_DESKTOP_FIXTURES")
         .map(PathBuf::from)
@@ -141,12 +144,19 @@ fn circuit_fixture() {
     if let Some(dir) = dir {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("io.circuit.json"), &json).unwrap();
+        std::fs::write(dir.join("io.board-scene.json"), &flat).unwrap();
     } else if sibling.exists() {
         let checked_in =
             std::fs::read_to_string(sibling.join("io.circuit.json")).unwrap_or_default();
         assert!(
             checked_in == json,
             "io.circuit.json is stale; regenerate with RUNMAT_DESKTOP_FIXTURES"
+        );
+        let checked_in =
+            std::fs::read_to_string(sibling.join("io.board-scene.json")).unwrap_or_default();
+        assert!(
+            checked_in == flat,
+            "io.board-scene.json is stale; regenerate with RUNMAT_DESKTOP_FIXTURES"
         );
     }
 }

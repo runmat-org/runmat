@@ -6,7 +6,7 @@
 use super::plot::{parse_web_canvas, shared_webgpu_context};
 use crate::wire::errors::js_error;
 use runmat_plot::plane_scene::cpu::CpuPainter;
-use runmat_plot::plane_scene::frame::View;
+use runmat_plot::plane_scene::frame::{zoom_limits, Placed, View};
 use runmat_plot::plane_scene::plane::Plane;
 use runmat_plot::plane_scene::surface::PlaneSurface;
 use runmat_plot::plane_scene::text::font::PlaneFont;
@@ -36,6 +36,42 @@ fn plane() -> Result<Plane, JsValue> {
 #[wasm_bindgen(js_name = planeFont)]
 pub fn plane_font() -> Vec<u8> {
     runmat_plot::ui_font_data::INTER_REGULAR.to_vec()
+}
+
+/// The least and most points per millimeter a view zooms to, for a drawing that fits at `fit`.
+#[wasm_bindgen(js_name = planeZoomLimits)]
+pub fn plane_zoom_limits(fit: f64) -> Vec<f64> {
+    zoom_limits(fit).to_vec()
+}
+
+/// The top left of a view (`x, y, zoom`) once its box on the page went from `from` to `to`, each as
+/// `[top, width, height, window width, window height]`.
+#[wasm_bindgen(js_name = keepPlaneOnPage)]
+pub fn keep_plane_on_page(
+    x: f64,
+    y: f64,
+    zoom: f64,
+    from: &[f64],
+    to: &[f64],
+) -> Result<Vec<f64>, JsValue> {
+    let placed = |b: &[f64]| match *b {
+        [top, width, height, across, down] => Ok(Placed {
+            top,
+            width,
+            height,
+            window: [across, down],
+        }),
+        _ => Err(js_error("A box on the page is five numbers")),
+    };
+    let view = View {
+        x,
+        y,
+        zoom,
+        size: [0, 0],
+        ratio: 1.0,
+    };
+    let kept = view.kept_on_page(&placed(from)?, &placed(to)?);
+    Ok(vec![kept.x, kept.y])
 }
 
 /// Opens a canvas for drawing with the graphics card. The error says why it can't be used; the

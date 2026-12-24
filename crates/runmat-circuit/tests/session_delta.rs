@@ -5,6 +5,7 @@
 
 use runmat_circuit::index::CircuitIndex;
 use runmat_circuit::runtime::{self, CompileOptions, Files, Session, Since};
+use runmat_types::plane::{Scene, SceneEdit, ScenePart};
 
 /// A route record's line without its id: `{ id = 12, layer = … }` reads `{ layer = … }`.
 fn without_id(line: &str) -> String {
@@ -115,4 +116,61 @@ fn recompiles_send_what_changed_since_the_projection_a_client_holds() {
     let out = session.compile(LAYOUT, &broken, &files, &CompileOptions::default());
     assert!(!out.diagnostics.is_empty());
     assert!(session.index().is_none() || session.since(session.generation() - 1) == Since::Whole);
+}
+
+/// The flat drawing a client holds after `edit`.
+fn drawn(held: &Scene, edit: SceneEdit) -> Scene {
+    let items = edit.parts.into_iter().flat_map(|part| match part {
+        ScenePart::Keep(first, count) => held.items[first..first + count].to_vec(),
+        ScenePart::New(items) => items,
+    });
+    Scene {
+        items: items.collect(),
+        layers: edit.layers,
+        bounds: edit.bounds,
+        notes: edit.notes,
+    }
+}
+
+#[test]
+fn a_recompile_sends_the_flat_board_as_an_edit_of_the_one_a_client_holds() {
+    let mut files = files();
+    let mut session = Session::new();
+    let options = CompileOptions::default();
+    let send = |session: &mut Session, files: &Files, since: Option<u64>| {
+        let out = session.compile_since(LAYOUT, &files[LAYOUT], files, &options, since);
+        let out: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let edit = out["scene"].as_str().map(str::to_owned);
+        (out["seq"].as_u64(), edit)
+    };
+    let (seq, edit) = send(&mut session, &files, None);
+    let whole = edit.expect("a board");
+    let first = drawn(&Scene::default(), serde_json::from_str(&whole).unwrap());
+    assert_eq!(Some(&first), session.board_scene().as_ref());
+    // The client has this one.
+    assert_eq!(send(&mut session, &files, seq), (seq, None));
+
+    let moved = change_line(&files[LAYOUT], "footprint", |l| {
+        l.replacen("at = [", "at = [1", 1)
+    });
+    files.insert(LAYOUT.into(), moved);
+    let (next, edit) = send(&mut session, &files, seq);
+    let edit = edit.expect("a changed board");
+    assert!(
+        edit.len() * 3 < whole.len(),
+        "{} of {}",
+        edit.len(),
+        whole.len()
+    );
+    let second = drawn(&first, serde_json::from_str(&edit).unwrap());
+    assert_eq!(Some(&second), session.board_scene().as_ref());
+    assert!(second != first);
+
+    // A client that holds an older one, or none, gets all of it.
+    for since in [seq, None] {
+        let (_, edit) = send(&mut session, &files, since);
+        let edit: SceneEdit = serde_json::from_str(&edit.expect("a board")).unwrap();
+        assert!(edit.parts.iter().all(|p| matches!(p, ScenePart::New(_))));
+    }
+    assert!(next > seq);
 }

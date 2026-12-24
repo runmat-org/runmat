@@ -77,6 +77,8 @@ pub struct Session {
     change: Option<Option<serde_json::Value>>,
     /// The projection a whole recompile replaces, for its delta.
     prev: Option<CircuitIndex>,
+    /// The flat board last sent, and the projection it draws ([`Session::compile_since`]).
+    drawn: Option<(u64, runmat_types::plane::Scene)>,
 }
 
 /// A stopwatch for [`SessionTimings`]; wasm32 has no clock in `std`, so it reads zero there.

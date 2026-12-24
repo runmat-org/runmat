@@ -1,5 +1,5 @@
 use super::cpu::CpuPainter;
-use super::frame::View;
+use super::frame::{zoom_limits, Placed, View};
 use super::plane::Plane;
 use super::state::State;
 use super::text::font::PlaneFont;
@@ -394,4 +394,66 @@ fn a_picture_sharpens_in_steps() {
     assert!(painter.sharpen(&plane, &VIEW, 10));
     let shown = painter.shown().expect("a picture").bytes();
     assert!(off(shown, &painted(&plane, &VIEW)) <= 2);
+}
+
+/// Where a point of the drawing shows on the page: from the middle of the view across, and from the
+/// top of the page down.
+fn on_page(view: &View, at: &Placed, [x, y]: [f64; 2]) -> [f64; 2] {
+    let across = (x - view.x) * view.zoom - at.width / 2.0;
+    [across, at.top + (view.y - y) * view.zoom]
+}
+
+#[test]
+fn what_opens_around_a_view_leaves_the_drawing_on_the_page() {
+    let view = View {
+        x: -3.0,
+        y: 41.5,
+        zoom: 7.3,
+        size: [900, 600],
+        ratio: 2.0,
+    };
+    let from = Placed {
+        top: 100.0,
+        width: 900.0,
+        height: 600.0,
+        window: [1280.0, 800.0],
+    };
+    let point = [12.0, 7.0];
+    let was = on_page(&view, &from, point);
+    let moved = |to: Placed| on_page(&view.kept_on_page(&from, &to), &to, point);
+    let near = |a: [f64; 2], b: [f64; 2]| {
+        assert!(
+            (a[0] - b[0]).abs().max((a[1] - b[1]).abs()) < 1e-9,
+            "{a:?} {b:?}"
+        );
+    };
+    // A strip above, one below, both at once, and a pane beside the view.
+    for (top, height, width) in [
+        (136.0, 564.0, 900.0),
+        (100.0, 560.0, 900.0),
+        (136.0, 524.0, 900.0),
+        (100.0, 600.0, 640.0),
+    ] {
+        near(
+            moved(Placed {
+                top,
+                height,
+                width,
+                ..from
+            }),
+            was,
+        );
+    }
+    // A taller window keeps the point at the middle in the middle.
+    let taller = Placed {
+        height: 700.0,
+        window: [1280.0, 900.0],
+        ..from
+    };
+    near(moved(taller), [was[0], was[1] + 50.0]);
+}
+
+#[test]
+fn a_view_zooms_out_to_a_tenth_of_its_fit_and_far_in() {
+    assert_eq!(zoom_limits(20.0), [2.0, 40000.0]);
 }

@@ -23,7 +23,40 @@ pub struct View {
     pub ratio: f64,
 }
 
+/// Where a view sits on its page, in points from the page's top left, and the window's size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+    pub window: [f64; 2],
+}
+
+/// How far a view zooms, as the least and most points per millimeter, for a drawing that fits at
+/// `fit`.
+pub fn zoom_limits(fit: f64) -> [f64; 2] {
+    [fit / 10.0, fit * 2000.0]
+}
+
 impl View {
+    /// The view that shows in the box `to` what this one showed in `from`, at the same zoom. What
+    /// opens or closes above or below it leaves every point of the drawing at its place on the page.
+    /// A pane beside it keeps the point at the middle in the middle; a resized window, or a box
+    /// elsewhere on the page, does so both ways.
+    pub fn kept_on_page(&self, from: &Placed, to: &Placed) -> Self {
+        let apart = to.top >= from.top + from.height || from.top >= to.top + to.height;
+        let down = if from.window != to.window || apart {
+            (to.height - from.height) / 2.0
+        } else {
+            from.top - to.top
+        };
+        Self {
+            x: self.x - (to.width - from.width) / (2.0 * self.zoom),
+            y: self.y + down / self.zoom,
+            ..*self
+        }
+    }
+
     /// Device pixels per millimeter.
     pub fn scale(&self) -> f64 {
         self.zoom * self.ratio

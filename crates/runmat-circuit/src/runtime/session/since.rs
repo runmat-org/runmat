@@ -7,6 +7,7 @@
 //! keeps no copy of the projection for this: a patch keeps only the rows it rebuilt.
 
 use super::*;
+use runmat_types::plane::{Scene, SceneEdit};
 
 /// What a client holding projection `since` needs.
 #[derive(Debug, PartialEq)]
@@ -38,7 +39,9 @@ impl Session {
 
     /// [`compile`](Self::compile) for a client holding projection `since`, written as JSON:
     /// `{ seq, diagnostics, delta }` when it can be patched, else `{ seq, diagnostics, index? }`.
-    /// `seq` is the new projection's number, for the next call.
+    /// `seq` is the new projection's number, for the next call. A board that changed comes with
+    /// `scene`, its flat drawing as the text of a [`SceneEdit`] from the one last sent, which goes
+    /// to the renderer as it is.
     pub fn compile_since(
         &mut self,
         path: &str,
@@ -67,6 +70,10 @@ impl Session {
         let seq = self.generation;
         let diagnostics = serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".into());
         // Written straight to text: the whole projection is the large case.
+        let scene = self.scene_since(since).map_or(String::new(), |edit| {
+            let edit = serde_json::to_string(&edit).unwrap_or_default();
+            format!(",\"scene\":{}", serde_json::Value::String(edit))
+        });
         let body = match (self.index(), since.map(|s| self.since(s))) {
             (None, _) => String::new(),
             (Some(_), Some(Since::Same)) => ",\"delta\":{\"fields\":{}}".to_owned(),
@@ -76,6 +83,19 @@ impl Session {
                 serde_json::to_string(index).unwrap_or_else(|_| "null".into())
             ),
         };
-        format!("{{\"seq\":{seq},\"diagnostics\":{diagnostics}{body}{pending}}}")
+        format!("{{\"seq\":{seq},\"diagnostics\":{diagnostics}{body}{scene}{pending}}}")
+    }
+
+    /// The flat board, as an edit of the one a client holding projection `since` has. `None` when it
+    /// has this one, or there is no board.
+    fn scene_since(&mut self, since: Option<u64>) -> Option<SceneEdit> {
+        if since == Some(self.generation) {
+            return None;
+        }
+        let last = self.drawn.take().filter(|(seq, _)| Some(*seq) == since);
+        let next = self.board_scene()?;
+        let edit = SceneEdit::between(last.as_ref().map_or(&Scene::default(), |(_, s)| s), &next);
+        self.drawn = Some((self.generation, next));
+        Some(edit)
     }
 }

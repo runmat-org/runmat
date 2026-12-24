@@ -7,7 +7,7 @@
 //! - `dependencies(path, text)` → `["/p/io.circuit", …]`
 //! - `compile(path, text, files, options)` → `{ index?, diagnostics }`; the module keeps the
 //!   last circuit's state, so recompiling after a small edit patches it
-//! - `compile_delta(path, text, files, options, base)` → `{ seq, index? | delta?, diagnostics }`:
+//! - `compile_delta(path, text, files, options, base)` → `{ seq, index? | delta?, scene?, diagnostics }`:
 //!   what changed since projection `base` ([`delta`])
 //! - `review(path, text, files, options)` → `{ eco?, back_annotation?, diagnostics }`
 //! - `edit(path, text, files, request)` → `{ ok: true, files, summary }` or
@@ -25,6 +25,7 @@
 mod delta;
 mod simulate;
 pub use delta::{compile_delta, large_project};
+use runmat_types::plane::{Scene, SceneEdit};
 pub use simulate::{simulate_begin, simulate_end, simulate_step, simulation_setup};
 
 use runmat_circuit::runtime::{self, CompileOptions, EditRequest, Files, Session};
@@ -275,7 +276,7 @@ mod tests {
 }
 
 /// The large fixture design (`runmat_circuit::fixture::large`) with `channels` channels on a
-/// routed, poured 8-layer board, as `{ kind: "circuit", data }`: the Desktop's board scale
+/// routed, poured 8-layer board, as `{ kind: "circuit", data, scene }`: the Desktop's board scale
 /// scene draws it to measure frame times.
 #[wasm_bindgen]
 pub fn large_board(channels: u32) -> String {
@@ -284,8 +285,13 @@ pub fn large_board(channels: u32) -> String {
         ..Default::default()
     };
     let index = runmat_circuit::fixture::large_index(&params);
+    let scene = index.board.as_ref().map(|board| {
+        let scene = runmat_circuit::index::board_scene(board);
+        json(&SceneEdit::between(&Scene::default(), &scene))
+    });
     format!(
-        "{{\"kind\":\"circuit\",\"data\":{}}}",
-        runmat_circuit::index::to_json(&index)
+        "{{\"kind\":\"circuit\",\"data\":{},\"scene\":{}}}",
+        runmat_circuit::index::to_json(&index),
+        json(&scene)
     )
 }

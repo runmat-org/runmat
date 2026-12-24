@@ -9112,6 +9112,7 @@ dependencies = [
  "runmat-circuit-sim",
  "runmat-circuit-spice",
  "runmat-simulation-usage",
+ "runmat-types",
  "serde",
  "serde_json",
  "wasm-bindgen",

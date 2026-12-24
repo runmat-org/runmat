@@ -185,6 +185,8 @@ pub struct SceneEdit {
     /// Layers in draw order, bottom first.
     pub layers: Vec<String>,
     pub bounds: Bounds,
+    #[serde(default)]
+    pub notes: Vec<String>,
     pub parts: Vec<ScenePart>,
 }
 
@@ -199,7 +201,7 @@ pub enum ScenePart {
 impl SceneEdit {
     /// What turns the drawing `last` into `next`. An item that is the same in both is kept wherever
     /// it moved to.
-    pub fn between(last: &Scene, next: Scene) -> Self {
+    pub fn between(last: &Scene, next: &Scene) -> Self {
         let mut places: HashMap<Name, Vec<usize>> = HashMap::new();
         for (i, item) in last.items.iter().enumerate() {
             places.entry(name(item)).or_default().push(i);
@@ -207,10 +209,10 @@ impl SceneEdit {
         let mut parts = Vec::new();
         // An unchanged item usually follows the one before it.
         let mut after = 0;
-        for item in next.items {
-            let is = |i: &usize| last.items.get(*i) == Some(&item);
+        for item in &next.items {
+            let is = |i: &usize| last.items.get(*i) == Some(item);
             let held = Some(after).filter(is).or_else(|| {
-                let same = places.get(&name(&item))?;
+                let same = places.get(&name(item))?;
                 same.iter().copied().find(is)
             });
             match (held, parts.last_mut()) {
@@ -218,14 +220,15 @@ impl SceneEdit {
                     *count += 1;
                 }
                 (Some(i), _) => parts.push(ScenePart::Keep(i, 1)),
-                (None, Some(ScenePart::New(new))) => new.push(item),
-                (None, _) => parts.push(ScenePart::New(vec![item])),
+                (None, Some(ScenePart::New(new))) => new.push(item.clone()),
+                (None, _) => parts.push(ScenePart::New(vec![item.clone()])),
             }
             after = held.map_or(after, |i| i + 1);
         }
         Self {
-            layers: next.layers,
+            layers: next.layers.clone(),
             bounds: next.bounds,
+            notes: next.notes.clone(),
             parts,
         }
     }
@@ -282,7 +285,7 @@ mod tests {
             d.clone(),
             b,
         ];
-        let edit = SceneEdit::between(&last, scene(&next));
+        let edit = SceneEdit::between(&last, &scene(&next));
         let parts = [
             ScenePart::New(vec![moved]),
             ScenePart::Keep(1, 2),
