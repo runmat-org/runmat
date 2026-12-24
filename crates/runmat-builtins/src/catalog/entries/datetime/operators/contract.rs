@@ -73,7 +73,7 @@ const fn entry(
     }
 }
 macro_rules! method {
-    ($arithmetic:literal, $catalog:ident, $descriptor:ident, $argument:ident, $outputs:ident, $name:literal, $label:literal, $argument_id:literal, $output_id:literal, $argument_code:literal, $output_code:literal, $doc:ident, $infer:ident) => {
+    ($catalog:ident, $arithmetic:literal, $descriptor:ident, $argument:ident, $outputs:ident, $name:literal, $label:literal, $argument_id:literal, $output_id:literal, $argument_code:literal, $output_code:literal, $doc:ident, $infer:ident) => {
         pub const $argument: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
             code: $argument_code,
             identifier: Some($argument_id),
@@ -101,8 +101,8 @@ macro_rules! method {
     };
 }
 method!(
-    false,
     DATETIME_EQ_CATALOG_ENTRY,
+    false,
     DATETIME_EQ_DESCRIPTOR,
     DATETIME_EQ_ERROR_INVALID_ARGUMENT,
     DATETIME_EQ_ERROR_TOO_MANY_OUTPUTS,
@@ -116,8 +116,8 @@ method!(
     infer_eq
 );
 method!(
-    false,
     DATETIME_NE_CATALOG_ENTRY,
+    false,
     DATETIME_NE_DESCRIPTOR,
     DATETIME_NE_ERROR_INVALID_ARGUMENT,
     DATETIME_NE_ERROR_TOO_MANY_OUTPUTS,
@@ -131,8 +131,8 @@ method!(
     infer_ne
 );
 method!(
-    false,
     DATETIME_LT_CATALOG_ENTRY,
+    false,
     DATETIME_LT_DESCRIPTOR,
     DATETIME_LT_ERROR_INVALID_ARGUMENT,
     DATETIME_LT_ERROR_TOO_MANY_OUTPUTS,
@@ -146,8 +146,8 @@ method!(
     infer_lt
 );
 method!(
-    false,
     DATETIME_LE_CATALOG_ENTRY,
+    false,
     DATETIME_LE_DESCRIPTOR,
     DATETIME_LE_ERROR_INVALID_ARGUMENT,
     DATETIME_LE_ERROR_TOO_MANY_OUTPUTS,
@@ -161,8 +161,8 @@ method!(
     infer_le
 );
 method!(
-    false,
     DATETIME_GT_CATALOG_ENTRY,
+    false,
     DATETIME_GT_DESCRIPTOR,
     DATETIME_GT_ERROR_INVALID_ARGUMENT,
     DATETIME_GT_ERROR_TOO_MANY_OUTPUTS,
@@ -176,8 +176,8 @@ method!(
     infer_gt
 );
 method!(
-    false,
     DATETIME_GE_CATALOG_ENTRY,
+    false,
     DATETIME_GE_DESCRIPTOR,
     DATETIME_GE_ERROR_INVALID_ARGUMENT,
     DATETIME_GE_ERROR_TOO_MANY_OUTPUTS,
@@ -191,8 +191,8 @@ method!(
     infer_ge
 );
 method!(
-    true,
     DATETIME_PLUS_CATALOG_ENTRY,
+    true,
     DATETIME_PLUS_DESCRIPTOR,
     DATETIME_PLUS_ERROR_INVALID_ARGUMENT,
     DATETIME_PLUS_ERROR_TOO_MANY_OUTPUTS,
@@ -206,8 +206,8 @@ method!(
     infer_plus
 );
 method!(
-    true,
     DATETIME_MINUS_CATALOG_ENTRY,
+    true,
     DATETIME_MINUS_DESCRIPTOR,
     DATETIME_MINUS_ERROR_INVALID_ARGUMENT,
     DATETIME_MINUS_ERROR_TOO_MANY_OUTPUTS,

@@ -16,38 +16,8 @@ use literals::{
     invalid_dimension_literal, invalid_input_extent_literal, invalid_nonnegative_factor_literal,
 };
 
-fn number() -> ValueFact {
-    ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-        class: NumericClass::Double,
-        domain: NumericDomain::Real,
-    }))
-}
-
-fn text() -> ValueFact {
-    ValueFact::scalar(ValueKindFact::String)
-}
-
-fn character_row() -> ValueFact {
-    // The empty character vector may have shape 0x0.
-    ValueFact::proven(
-        ValueKindFact::Character,
-        ShapeFact::from(vec![None, None]),
-        StorageFact::Dense,
-    )
-}
-
-fn dropout_port_name(count: usize) -> ValueFact {
-    let character = ValueFact::proven(
-        ValueKindFact::Character,
-        ShapeFact::from(vec![Some(1), Some(count)]),
-        StorageFact::Dense,
-    );
-    ValueFact::scalar(ValueKindFact::Cell(CellFact {
-        element: Box::new(character.clone()),
-        elements: vec![character],
-        elements_complete: true,
-    }))
-}
+mod properties;
+use properties::{character_row, dropout_port_name, number, text};
 
 fn numeric_possible(value: &ValueFact, scalar: bool) -> bool {
     matches!(
