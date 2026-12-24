@@ -372,7 +372,7 @@ fn sweep_operation_classes_are_exact_and_do_not_inherit_single_run_methods() {
             "study_count",
             "planned_count",
             "failed_count",
-            "study_index",
+            "failure_entries.study_index",
         ],
     )
     .expect("sweep plan object");
@@ -406,7 +406,7 @@ fn sweep_operation_classes_are_exact_and_do_not_inherit_single_run_methods() {
             "study_count",
             "success_count",
             "failed_count",
-            "study_index",
+            "failure_entries.study_index",
         ],
     )
     .expect("sweep run object");
@@ -1024,7 +1024,7 @@ fn fea_structural_serializer_preserves_plan_counts_and_compare_deltas() {
             optional_delta: None,
         },
         &["quality_reason_count_delta", "optional_delta"],
-        &["study_count", "study_index"],
+        &["study_count", "failure_entries.study_index"],
     )
     .expect("structural serializer");
     let Value::Object(object) = value else {

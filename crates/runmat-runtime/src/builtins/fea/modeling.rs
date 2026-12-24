@@ -972,7 +972,7 @@ fn model_to_object(composed: ComposedModel) -> BuiltinResult<Value> {
         FEA_MODEL_CLASS,
         &composed.model,
         &[],
-        &["geometry_revision", "revision"],
+        &["geometry_revision"],
     )?;
     let Value::Object(object) = &mut value else {
         unreachable!("model serialization always returns an object")

@@ -15,6 +15,8 @@ use crate::analysis::{
 use serde_json::Value;
 use std::fs;
 
+mod scripts;
+
 struct Study {
     release: String,
     name: String,

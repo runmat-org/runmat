@@ -442,34 +442,40 @@ fn create_persisted_results_object(
         &public_data,
         &[],
         &[
-            "shape",
-            "element_count",
-            "component_count",
-            "size_bytes",
-            "solver_host_sync_count",
-            "field_count",
-            "total_elements",
-            "mode_count",
-            "available_mode_indices",
-            "frequency_sample_count",
-            "snapshot_count",
-            "increment_count",
-            "failed_increment_count",
-            "max_nonlinear_iteration_count",
-            "nonlinear_line_search_backtracks",
-            "nonlinear_max_backtracks_per_increment",
-            "nonlinear_tangent_rebuild_count",
-            "nonlinear_iteration_spike_count",
-            "nonlinear_convergence_stall_count",
-            "nonlinear_backtrack_burst_count",
-            "iteration_counts",
-            "failed_increments",
-            "line_search_backtracks",
-            "max_line_search_backtracks_per_increment",
-            "tangent_rebuild_count",
-            "iteration_spike_count",
-            "convergence_stall_count",
-            "backtrack_burst_count",
+            "field_descriptors.shape",
+            "field_descriptors.element_count",
+            "field_descriptors.component_count",
+            "field_descriptors.size_bytes",
+            "fields.shape",
+            "modal_results.*.shape",
+            "buckling_results.*.shape",
+            "thermal_results.*.shape",
+            "transient_results.*.shape",
+            "nonlinear_results.*.shape",
+            "provenance.solver_host_sync_count",
+            "summary.field_count",
+            "summary.total_elements",
+            "summary.mode_count",
+            "summary.available_mode_indices",
+            "summary.frequency_sample_count",
+            "summary.snapshot_count",
+            "summary.increment_count",
+            "summary.failed_increment_count",
+            "summary.max_nonlinear_iteration_count",
+            "summary.nonlinear_line_search_backtracks",
+            "summary.nonlinear_max_backtracks_per_increment",
+            "summary.nonlinear_tangent_rebuild_count",
+            "summary.nonlinear_iteration_spike_count",
+            "summary.nonlinear_convergence_stall_count",
+            "summary.nonlinear_backtrack_burst_count",
+            "nonlinear_results.iteration_counts",
+            "nonlinear_results.failed_increments",
+            "nonlinear_results.line_search_backtracks",
+            "nonlinear_results.max_line_search_backtracks_per_increment",
+            "nonlinear_results.tangent_rebuild_count",
+            "nonlinear_results.iteration_spike_count",
+            "nonlinear_results.convergence_stall_count",
+            "nonlinear_results.backtrack_burst_count",
         ],
     )?;
     let Value::Object(mut object) = value else {
@@ -1149,7 +1155,8 @@ fn field_object(
             &ERROR_INTERNAL,
             &sample,
             &[],
-            &["coordinate"],
+            // A mode index is a JSON integer and keeps that type; a load factor is a number.
+            &[],
         )?,
         None => empty_double_value(),
     };
@@ -1815,7 +1822,7 @@ fn sweep_plan_result_to_object(
             "study_count",
             "planned_count",
             "failed_count",
-            "study_index",
+            "failure_entries.study_index",
         ],
     )
 }
@@ -1836,7 +1843,7 @@ fn sweep_run_result_to_object(
             "study_count",
             "success_count",
             "failed_count",
-            "study_index",
+            "failure_entries.study_index",
         ],
     )
 }
@@ -1900,7 +1907,7 @@ fn serializable_to_object_preserving_integers<T: Serialize>(
         .map_err(|err| builtin_error_with_source(builtin, error, err.to_string(), err))?;
     let object = serializable_to_object_value(builtin, error, class_name, value)?;
     let mut wrapped = Value::Object(object);
-    promote_named_integer_fields(
+    promote_integers_at(
         builtin,
         error,
         &mut wrapped,
@@ -1911,14 +1918,34 @@ fn serializable_to_object_preserving_integers<T: Serialize>(
     Ok(wrapped)
 }
 
-fn promote_named_integer_fields(
+/// Gives the integers at `signed` and `unsigned` places their exact type. A place is the path of
+/// member names from the converted value, such as `summary.mode_count`; `*` stands for any one
+/// member and lists are passed through. Every value at a place must be an integer. A member of the
+/// same name anywhere else keeps its own meaning, such as the `shape` of an input signal in the
+/// solved model.
+fn promote_integers_at(
     builtin: &'static str,
     error: &'static BuiltinErrorDescriptor,
     value: &mut Value,
     json: &serde_json::Value,
-    signed_fields: &[&str],
-    unsigned_fields: &[&str],
+    signed: &[&str],
+    unsigned: &[&str],
 ) -> BuiltinResult<()> {
+    if signed.is_empty() && unsigned.is_empty() {
+        return Ok(());
+    }
+    let promote = |target: &mut Value, name: &str, child: &serde_json::Value| {
+        let signed = places_below(signed, name);
+        let unsigned = places_below(unsigned, name);
+        let is_signed = signed.contains(&"");
+        if is_signed || unsigned.contains(&"") {
+            if let Some(exact) = exact_integer_json_value(builtin, error, child, is_signed)? {
+                *target = exact;
+            }
+            return Ok(());
+        }
+        promote_integers_at(builtin, error, target, child, &signed, &unsigned)
+    };
     match (value, json) {
         (Value::Object(object), serde_json::Value::Object(map)) => {
             for (name, child) in map {
@@ -1932,24 +1959,7 @@ fn promote_named_integer_fields(
                         "FEA integer promotion requires a unique object generation",
                     )
                 })?;
-                if signed_fields.contains(&name.as_str()) {
-                    if let Some(exact) = exact_integer_json_value(builtin, error, child, true)? {
-                        *target = exact;
-                    }
-                } else if unsigned_fields.contains(&name.as_str()) {
-                    if let Some(exact) = exact_integer_json_value(builtin, error, child, false)? {
-                        *target = exact;
-                    }
-                } else {
-                    promote_named_integer_fields(
-                        builtin,
-                        error,
-                        target,
-                        child,
-                        signed_fields,
-                        unsigned_fields,
-                    )?;
-                }
+                promote(target, name, child)?;
             }
         }
         (Value::Struct(value), serde_json::Value::Object(map)) => {
@@ -1964,24 +1974,7 @@ fn promote_named_integer_fields(
                         "FEA integer promotion requires a unique struct generation",
                     )
                 })?;
-                if signed_fields.contains(&name.as_str()) {
-                    if let Some(exact) = exact_integer_json_value(builtin, error, child, true)? {
-                        *target = exact;
-                    }
-                } else if unsigned_fields.contains(&name.as_str()) {
-                    if let Some(exact) = exact_integer_json_value(builtin, error, child, false)? {
-                        *target = exact;
-                    }
-                } else {
-                    promote_named_integer_fields(
-                        builtin,
-                        error,
-                        target,
-                        child,
-                        signed_fields,
-                        unsigned_fields,
-                    )?;
-                }
+                promote(target, name, child)?;
             }
         }
         (Value::Cell(cell), serde_json::Value::Array(items)) => {
@@ -1993,19 +1986,23 @@ fn promote_named_integer_fields(
                 )
             })?;
             for (target, child) in values.iter_mut().zip(items) {
-                promote_named_integer_fields(
-                    builtin,
-                    error,
-                    target,
-                    child,
-                    signed_fields,
-                    unsigned_fields,
-                )?;
+                promote_integers_at(builtin, error, target, child, signed, unsigned)?;
             }
         }
         _ => {}
     }
     Ok(())
+}
+
+/// The rest of each place that continues through the member `name`; empty at the place itself.
+fn places_below<'a>(places: &[&'a str], name: &str) -> Vec<&'a str> {
+    places
+        .iter()
+        .filter_map(|place| {
+            let (member, rest) = place.split_once('.').unwrap_or((place, ""));
+            (member == name || member == "*").then_some(rest)
+        })
+        .collect()
 }
 
 fn exact_integer_json_value(
@@ -2087,7 +2084,7 @@ fn serializable_to_value_preserving_integers<T: Serialize>(
     let json = serde_json::to_value(value)
         .map_err(|err| builtin_error_with_source(builtin, error, err.to_string(), err))?;
     let mut converted = value_from_json_preserving_integer_kinds(builtin, error, &json)?;
-    promote_named_integer_fields(
+    promote_integers_at(
         builtin,
         error,
         &mut converted,
