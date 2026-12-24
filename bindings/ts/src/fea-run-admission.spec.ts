@@ -192,6 +192,38 @@ describe("page-owned FEA lease supervision", () => {
     await hook.settle(request, { outcome: "completed", usage: measured("23") });
   });
 
+  it.each(["cancelled", "failed"] as const)("starts the next root after a %s root's running worker is terminated without a final report", async (outcome) => {
+    const { hook, host } = fixture();
+    await hook.start(request);
+    const delegated = await hook.delegate(request, numerical);
+    const context = { request, preparedStudyIdentity: payload, workClass: "numerical" as const, ...delegated };
+    await hook.validateWorker(context, workerReport("start"));
+    await hook.acquireWorkerGrant(context, { requiredOps: count("23"), usage: measured() });
+    const next = { ...request, runId: `run_${"4".repeat(32)}` };
+    await expect(hook.settle(request, { outcome, usage: measured() }))
+      .rejects.toMatchObject({ denied: { reason: "accountingInvalid", cause: "OutstandingWork" }, workersRetired: true });
+    expect(host.stopOwnedWork).toHaveBeenCalledWith(request, { reason: "cancelled" }, context.delegationId);
+    // The usage is unknown, so it is never settled as final.
+    expect(host.settle).not.toHaveBeenCalled();
+    await hook.start(next);
+    await hook.settle(next, { outcome: "completed", usage: measured() });
+    expect(host.settle).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a terminated root owned until physical retirement is proven", async () => {
+    const { hook, host } = fixture();
+    await hook.start(request);
+    const delegated = await hook.delegate(request, numerical);
+    const context = { request, preparedStudyIdentity: payload, workClass: "numerical" as const, ...delegated };
+    await hook.validateWorker(context, workerReport("start"));
+    vi.mocked(host.stopOwnedWork).mockResolvedValueOnce(retirement(request, "another-generation"));
+    const report = { outcome: "cancelled" as const, usage: measured() };
+    await expect(hook.settle(request, report)).rejects.toMatchObject({ code: "RM.FEA.LeaseInvalid" });
+    await expect(hook.start({ ...request, runId: `run_${"4".repeat(32)}` })).rejects.toMatchObject({ code: "RM.FEA.LeaseInvalid" });
+    await expect(hook.settle(request, report)).rejects.toMatchObject({ workersRetired: true });
+    await hook.start({ ...request, runId: `run_${"5".repeat(32)}` });
+  });
+
   it("retains an ambiguous settlement for an exact retry", async () => {
     const { hook, host } = fixture();
     await hook.start(request);

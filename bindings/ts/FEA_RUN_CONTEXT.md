@@ -75,6 +75,12 @@ and successful root. Cancellation, expiry or failed renewal stops owned
 work before settlement. The parent checks its current
 admission again before publishing results.
 
+A numerical worker that is terminated during a solve cannot send its final
+usage report. After `stopOwnedWork` returns its retirement receipt, the hook
+releases the root without calling `settle`, because the final usage is unknown,
+and the next run can start. A host that meters runs keeps its hold until the
+lease expires. The rejected settlement carries `workersRetired: true`.
+
 Use the same supervised boundary for the OCCT worker. Geometry profile queries
 do not mesh and need no FEA lease. Mesh generation uses the canonical imported
 source and meshing settings; its result returns to the parent for validation

@@ -135,6 +135,8 @@ interface ActiveLease extends FeaRunLeaseState {
   stopped?: Promise<void>;
   settlement?: Promise<void>;
   finalReport?: FeaRunSettlement;
+  /** A numerical worker was terminated before its final report, so the root's usage is unknown. */
+  unreported?: boolean;
   generation: number;
   worker?: { id: string; payload: string; phase: "delegating" | "available" | "running" | "finishing" | "retiring"; context: import("./fea-run-context.js").LocalFeaWorkerContext; lease: FeaRunLease; completed: CompletedSimulationUsage; retirement?: Promise<void> };
 }
@@ -193,6 +195,13 @@ export function createFeaRunAdmissionHook(host: FeaRunAdmission, cancelExecution
       worker.completed = zero;
       reportUsage(run, authoritative);
       worker.phase = "finishing";
+    }
+    if (worker.phase === "running") {
+      // The receipt proves that the worker is gone, and it made no final report. What it completed
+      // after its last report is unknown, so its hold stays in this root's ledger and the root is
+      // released without a settlement.
+      run.unreported = true;
+      return;
     }
     await owner.retire(worker.context, receipt);
   };
@@ -415,7 +424,7 @@ export function createFeaRunAdmissionHook(host: FeaRunAdmission, cancelExecution
         // A root cannot retire its hold while a claimed worker still runs.
         void stop(run, new FeaRunAdmissionError({ reason: "licenseInvalid" }));
       }
-      let settledRemote = false;
+      let released = false;
       const attempt = (async () => {
         if ((outcome === "cancelled" || (outcome === "failed" && run.worker?.phase === "running")) && !run.stopped) {
           try { cancelExecution(); } catch { /* Still retire the physical worker. */ }
@@ -433,15 +442,19 @@ export function createFeaRunAdmissionHook(host: FeaRunAdmission, cancelExecution
         if (run.stopped) await run.stopped;
         else await retireFinished(run);
         clear(run);
-        await host.settle(run.lease.leaseId, run.denial ? "cancelled" : outcome, run.finalReport!.usage);
-        settledRemote = true;
+        // Usage without a final report is never presented to the host as final: a host that meters
+        // keeps its hold until the lease expires. The next root can start, because no worker of
+        // this one is left.
+        if (!run.unreported) await host.settle(run.lease.leaseId, run.denial ? "cancelled" : outcome, run.finalReport!.usage);
+        released = true;
         active.delete(request.runId);
         if (run.denial) throw run.denial;
+        if (run.unreported) throw new FeaRunAdmissionError({ reason: "accountingInvalid", cause: "OutstandingWork" });
       })();
       run.settlement = attempt.catch(error => {
         if (active.get(request.runId) === run) delete run.settlement;
         const failure = feaRunAdmissionError(error);
-        if (settledRemote) failure.workersRetired = true;
+        if (released) failure.workersRetired = true;
         throw failure;
       });
       return run.settlement;

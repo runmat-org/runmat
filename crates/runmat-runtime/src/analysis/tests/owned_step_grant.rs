@@ -144,7 +144,7 @@ fn run_owned_step(model: AnalysisModel, solver_options: AnalysisSolverOptions) {
         Ok(result) => result,
         Err(error) => panic!(
             "owned step failed: {} {}: {:?}",
-            error.error_code, error.message, error.details
+            error.error_code, error.message, error.context
         ),
     };
     assert!(result.run.data.numerically_acceptable);

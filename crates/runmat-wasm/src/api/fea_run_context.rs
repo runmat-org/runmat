@@ -410,6 +410,30 @@ impl LocalFeaRunContext {
             }
         }
         let control = self.scope.control();
+        // A stopped or failed run can still hold a worker that never sent its final report. This
+        // ledger cannot close over that hold, so the host's settlement comes first: it terminates
+        // the worker, and retires the hold when the worker's usage is known. When it is unknown,
+        // the host releases the root without a settlement and says so with `workersRetired`.
+        if let Some(host) = &self.host {
+            let running = self
+                .worker
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .is_some();
+            if running {
+                let reported = control.usage().map_err(denied_to_js)?;
+                settle_host(host, &self.request, outcome, reported.completed_ops).await?;
+                let closed = self
+                    .scope
+                    .settle(outcome)
+                    .and_then(|()| control.settled_usage().map(|_| ()))
+                    .map_err(denied_to_js);
+                if let Err(error) = &closed {
+                    mark_workers_retired(error);
+                }
+                return closed;
+            }
+        }
         let checked = self.scope.settle(outcome).map_err(denied_to_js);
         // A live child or numerical reservation cannot be presented to the
         // host as final usage. Preserve the hold instead of settling a guess.
@@ -441,23 +465,13 @@ impl LocalFeaRunContext {
             }
             state.lease.budget()?;
         }
-        if let Some(host) = self.host {
-            let request = crate::wire::json_contract_to_js(&self.request)
-                .map_err(|error| js_error(&error.to_string()))?;
-            let outcome = crate::wire::json_contract_to_js(&SettlementReport {
-                outcome: if checked.is_err() && outcome == FeaRunOutcome::Completed {
-                    FeaRunOutcome::Failed
-                } else {
-                    outcome
-                },
-                usage: UsageReport {
-                    completed_ops: usage.completed_ops,
-                },
-            })
-            .map_err(|error| js_error(&error.to_string()))?;
-            let settled = call_host(&host, "settle", &request, &outcome)
-                .await
-                .map(|_| ());
+        if let Some(host) = &self.host {
+            let outcome = if checked.is_err() && outcome == FeaRunOutcome::Completed {
+                FeaRunOutcome::Failed
+            } else {
+                outcome
+            };
+            let settled = settle_host(host, &self.request, outcome, usage.completed_ops).await;
             let retired = settled
                 .as_ref()
                 .err()
@@ -465,7 +479,7 @@ impl LocalFeaRunContext {
             let result = super::fea_lease::merge_js_lease_error(checked, settled.err());
             if retired {
                 if let Err(error) = &result {
-                    let _ = js_sys::Reflect::set(error, &"workersRetired".into(), &JsValue::TRUE);
+                    mark_workers_retired(error);
                 }
             }
             result
@@ -473,6 +487,30 @@ impl LocalFeaRunContext {
             checked
         }
     }
+}
+
+/// Report one root's outcome and usage to its host, which first retires any worker it still owns.
+async fn settle_host(
+    host: &JsValue,
+    request: &FeaRunRequest,
+    outcome: FeaRunOutcome,
+    completed_ops: CompletedUsage,
+) -> Result<(), JsValue> {
+    let request =
+        crate::wire::json_contract_to_js(request).map_err(|error| js_error(&error.to_string()))?;
+    let report = crate::wire::json_contract_to_js(&SettlementReport {
+        outcome,
+        usage: UsageReport { completed_ops },
+    })
+    .map_err(|error| js_error(&error.to_string()))?;
+    call_host(host, "settle", &request, &report)
+        .await
+        .map(|_| ())
+}
+
+/// Tell the session that this root's host released it and none of its workers is left.
+fn mark_workers_retired(error: &JsValue) {
+    let _ = js_sys::Reflect::set(error, &"workersRetired".into(), &JsValue::TRUE);
 }
 
 impl ActiveFeaLease {
@@ -913,5 +951,113 @@ mod tests {
         let mut excluded = context();
         excluded.work_class = WorkerWorkClass::OcctPreparation;
         assert!(LocalFeaRunContext::validate_worker(&excluded, "prepared", identity).is_err());
+    }
+
+    /// An admitted root whose host records settlements, with one started worker.
+    #[cfg(target_arch = "wasm32")]
+    async fn root_with_running_worker(
+        work_class: WorkerWorkClass,
+        settle: &str,
+    ) -> (LocalFeaRunContext, JsValue, JsValue) {
+        let identity = Digest::sha256(b"authored-study");
+        let host = js_sys::Function::new_no_args(&format!(
+            "const lease = {{ leaseId: 'fealease-original', state: 'active', budgetOps: '1000', \
+             grantedOps: '1000', expiresAt: '2099-01-01T00:00:00Z', heartbeatSeconds: 30 }}; \
+             const host = {{ settlements: [], \
+             start: async () => ({{ lease, rootStartedAtUnixMillis: Date.now() }}), \
+             retireFinished: async () => {{}}, \
+             settle: async (request, report) => {{ host.settlements.push(report); {settle} }} }}; \
+             return host;"
+        ))
+        .call0(&JsValue::NULL)
+        .unwrap();
+        let request = FeaRunRequest::local(FeaRunKind::MeshAndSolve, 1000, identity).unwrap();
+        let root = LocalFeaRunContext::admit_request(request.clone(), Some(host.clone()))
+            .await
+            .unwrap();
+        let context = crate::wire::json_contract_to_js(&WorkerContext {
+            request,
+            prepared_study_identity: Digest::sha256(b"prepared").to_string(),
+            lease: Lease {
+                granted_ops: OperationCount::ZERO,
+                ..serde_json::from_value(serde_json::to_value(&root.lease).unwrap()).unwrap()
+            },
+            root_started_at_unix_millis: root.root_started_at_unix_millis,
+            delegation_id: "run-original:worker:1".into(),
+            work_class,
+        })
+        .unwrap();
+        let lease = root.active_lease();
+        lease.delegate_worker(context.clone()).unwrap();
+        lease.start_worker(context.clone()).unwrap();
+        (root, host, context)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn settlements(host: &JsValue) -> u32 {
+        js_sys::Array::from(&js_sys::Reflect::get(host, &"settlements".into()).unwrap()).length()
+    }
+
+    /// Stop terminates a numerical worker before its final report. The host must still be asked
+    /// to close the root; otherwise it keeps the root and refuses the session's next run.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    async fn stopping_a_running_worker_releases_the_root_without_final_usage() {
+        let (root, host, _) = root_with_running_worker(
+            WorkerWorkClass::Numerical,
+            "throw Object.assign(new Error('unreported'), { workersRetired: true, \
+             denied: { reason: 'accountingInvalid', cause: 'OutstandingWork' } });",
+        )
+        .await;
+        let error = root.settle(FeaRunOutcome::Cancelled).await.unwrap_err();
+        assert!(super::super::fea_lease::workers_retired(&error));
+        assert_eq!(
+            super::super::fea_lease::denial_from_js(error),
+            FeaRunDenied::Accounting(LedgerError::OutstandingWork)
+        );
+        assert_eq!(settlements(&host), 1);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    async fn a_root_whose_worker_retirement_is_unproven_stays_owned() {
+        let (root, _, _) = root_with_running_worker(
+            WorkerWorkClass::Numerical,
+            "throw Object.assign(new Error('unproven'), { denied: { reason: 'licenseInvalid' } });",
+        )
+        .await;
+        let error = root.settle(FeaRunOutcome::Cancelled).await.unwrap_err();
+        assert!(!super::super::fea_lease::workers_retired(&error));
+    }
+
+    /// Geometry preparation does no metered work, so its terminated worker has a known final
+    /// usage: the host retires it during settlement and the root closes normally.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    async fn stopping_geometry_preparation_settles_the_root_once() {
+        let (root, host, context) = root_with_running_worker(
+            WorkerWorkClass::OcctPreparation,
+            "host.retireWorker(request.runId);",
+        )
+        .await;
+        let lease = root.active_lease();
+        let retire = wasm_bindgen::closure::Closure::<dyn Fn(String)>::new(move |run_id| {
+            let usage = crate::wire::json_contract_to_js(&UsageReport {
+                completed_ops: CompletedUsage::default(),
+            })
+            .unwrap();
+            lease.report_worker(context.clone(), usage, true).unwrap();
+            let receipt = crate::wire::json_contract_to_js(&serde_json::json!({
+                "runId": run_id,
+                "delegationId": "run-original:worker:1",
+                "workerId": "worker-1",
+                "retired": true,
+            }))
+            .unwrap();
+            lease.retire_worker(context.clone(), receipt).unwrap();
+        });
+        js_sys::Reflect::set(&host, &"retireWorker".into(), retire.as_ref()).unwrap();
+        root.settle(FeaRunOutcome::Cancelled).await.unwrap();
+        assert_eq!(settlements(&host), 1);
     }
 }
