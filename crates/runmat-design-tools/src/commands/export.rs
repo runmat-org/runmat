@@ -7,7 +7,7 @@
 //!
 //! The answer is `{ ok: true, name, mime, text | base64, files }`: `files` lists every file
 //! written (`{ name, mime, text | base64 }`), and the first one's fields stand at the top for
-//! callers that write one file.
+//! callers that write one file. `notes` names each part that has an error and what isn't written.
 
 use super::{failed, mark_unhandled, RunRequest};
 use crate::exchange::{ExportFormat, ExportInput, ExportedFile};
@@ -30,6 +30,15 @@ fn answer(files: Vec<Value>) -> Value {
     let mut out = first;
     out["ok"] = true.into();
     out["files"] = Value::Array(files);
+    out
+}
+
+/// [`answer`] with `notes`: what is missing from the files or may be wrong in them.
+fn noted(files: Vec<Value>, notes: Vec<String>) -> Value {
+    let mut out = answer(files);
+    if !notes.is_empty() && out["ok"] == true {
+        out["notes"] = notes.into();
+    }
     out
 }
 
@@ -178,20 +187,14 @@ fn drawing(path: &str, text: &str, files: &Files, request: &RunRequest) -> Value
             .unwrap_or_default()
     };
     let configuration = configuration(request);
-    let one = |sheet: Option<&str>| -> Result<ExportedFile, String> {
-        let mut input = input(path, format);
-        input.sheet = sheet.map(str::to_owned);
-        input.configuration = configuration.clone();
-        let out = crate::exchange::export(&input, files).map_err(|e| e.message)?;
-        out.files
-            .into_iter()
-            .next()
-            .ok_or_else(|| "the export wrote no file".to_owned())
+    let one = |sheet: Option<&str>| {
+        let configuration = configuration.as_deref();
+        crate::exchange::drawing_sheet_file(path, text, files, sheet, configuration, format)
     };
     if sheets.len() <= 1 {
         return match one(sheets.first().map(String::as_str)) {
-            Ok(f) => answer(vec![file_json(&f)]),
-            Err(message) => failed(message),
+            Ok((f, problems)) => noted(vec![file_json(&f)], problems),
+            Err(e) => failed(e.message),
         };
     }
     if format == ExportFormat::Pdf {
@@ -203,16 +206,21 @@ fn drawing(path: &str, text: &str, files: &Files, request: &RunRequest) -> Value
             &sheets,
             configuration.as_deref(),
         ) {
-            Ok(f) => answer(vec![file_json(&f)]),
+            Ok((f, problems)) => noted(vec![file_json(&f)], problems),
             Err(e) => failed(e.message),
         };
     }
     let mut out = Vec::new();
+    // Every sheet's compile finds the same problems: they are the drawing's.
+    let mut found = Vec::new();
     for sheet in &sheets {
         match one(Some(sheet)) {
-            Ok(f) => out.push(file_json(&f)),
-            Err(message) => return failed(message),
+            Ok((f, problems)) => {
+                out.push(file_json(&f));
+                found = problems;
+            }
+            Err(e) => return failed(e.message),
         }
     }
-    answer(out)
+    noted(out, found)
 }

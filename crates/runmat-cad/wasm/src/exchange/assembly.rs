@@ -139,11 +139,9 @@ pub fn assembly_step_in(
             continue;
         }
         if node.failed {
-            notes.push(format!(
-                "{} isn't written: {} doesn't resolve",
-                node.segment,
-                node.definition.file.as_str()
-            ));
+            let file = node.definition.file.as_str();
+            let unbuilt = resolution.unbuilt.get(&node.source_key());
+            notes.push(super::notes::left_out(&node.segment, file, unbuilt));
             continue;
         }
         let parent = match resolved.node(parent).parent {
@@ -204,6 +202,15 @@ pub fn assembly_step_in(
                                 study_refusals.add(named, &instance, why);
                                 continue;
                             }
+                        } else {
+                            notes.extend(super::notes::part_note(
+                                &key.0,
+                                files.get(&key.0).map(String::as_str),
+                                node.configuration.name.as_ref().map(|n| n.as_str()),
+                                document,
+                                &result,
+                                files,
+                            ));
                         }
                         let display =
                             part_display(&result, kernel.as_ref(), &TessellationOptions::default());

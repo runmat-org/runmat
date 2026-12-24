@@ -29,6 +29,7 @@ pub mod board;
 pub mod export;
 pub mod flat;
 pub mod meshes;
+pub mod notes;
 pub mod pmi;
 pub mod study;
 
@@ -254,6 +255,44 @@ pub fn part_step_in_files(
     part_step_of(path, part)
 }
 
+/// A part as one exported file: its bytes, and what they may lack and why ([`notes`]).
+#[derive(Clone, Debug)]
+pub struct PartFile {
+    pub bytes: Vec<u8>,
+    pub notes: Vec<String>,
+}
+
+/// [`part_step_in_files`] for the Export command: refuses a part with no shape, and notes an
+/// error of the part.
+pub fn part_export(
+    path: &str,
+    text: &str,
+    files: &crate::runtime::Files,
+    configuration: Option<&str>,
+    format: ExchangeFormat,
+) -> Result<Option<PartFile>, String> {
+    let part =
+        crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
+            .map_err(|d| first_message(&d))?;
+    notes::has_shape(path, Some(text), &part.result)?;
+    let note = notes::part_note(
+        path,
+        Some(text),
+        configuration,
+        &part.document,
+        &part.result,
+        files,
+    );
+    let bytes = match format {
+        ExchangeFormat::Iges => part_iges_of(path, part),
+        _ => part_step_of(path, part)?,
+    };
+    Ok(bytes.map(|bytes| PartFile {
+        bytes,
+        notes: Vec::from_iter(note),
+    }))
+}
+
 /// [`part_step_in_files`] for a simulation study: a part whose regeneration reports an error is
 /// refused with that error, so a study never analyzes the bodies its failed features left, and so
 /// is a part whose gauge or bend table can't be read.
@@ -277,7 +316,12 @@ pub fn part_study_step_in(
 /// Why the part at `path` (`text`, when it is at hand) can't be a study's geometry: the first
 /// error its regeneration reports, with the part's file and line.
 fn regeneration_error(path: &str, text: Option<&str>, result: &RegenResult) -> Option<String> {
-    let error = result.diagnostics.errors().next()?;
+    let mut report = result.diagnostics.clone();
+    // A part regenerated for an assembly has no places in its file yet.
+    if let Some(text) = text.filter(|_| report.errors().next().is_some_and(|e| e.span.is_none())) {
+        report.attach_spans(&runmat_cad::syntax::parse_part(path, text).spans);
+    }
+    let error = report.errors().next()?;
     let line = text
         .zip(error.span.as_ref())
         .map(|(text, span)| format!(" (line {})", line_of(text, span.start)))
@@ -307,7 +351,7 @@ fn file_name(path: &str) -> &str {
 }
 
 /// The 1-based line of byte `offset` in `text`.
-fn line_of(text: &str, offset: u32) -> usize {
+pub(crate) fn line_of(text: &str, offset: u32) -> usize {
     let end = (offset as usize).min(text.len());
     text.as_bytes()[..end]
         .iter()
@@ -354,22 +398,13 @@ fn part_step_of(
     Ok(Some(text.into_bytes()))
 }
 
-/// The part at `path` as IGES 5.3 (the exact B-rep as trimmed surfaces, with the part's and its
-/// faces' names), in the named configuration; `None` when the kernel writes no IGES. IGES has no
-/// semantic PMI, so the part's tolerances stay in STEP AP242. `files` is the workspace its
-/// module imports resolve in.
-pub fn part_iges_in(
-    path: &str,
-    text: &str,
-    files: &crate::runtime::Files,
-    configuration: Option<&str>,
-) -> Result<Option<Vec<u8>>, String> {
-    let part =
-        crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
-            .map_err(|d| first_message(&d))?;
+/// `part` as IGES 5.3 (the exact B-rep as trimmed surfaces, with the part's and its faces'
+/// names); `None` when the kernel writes no IGES. IGES has no semantic PMI, so the part's
+/// tolerances stay in STEP AP242.
+fn part_iges_of(path: &str, part: crate::runtime::RegeneratedPart) -> Option<Vec<u8>> {
     let product = Product::new(
         &stem(path),
-        part.document.clone(),
+        part.document,
         part.result,
         part.display,
         part.kernel,
@@ -379,5 +414,5 @@ pub fn part_iges_in(
         parts: product.parts(),
         occurrences: Vec::new(),
     };
-    Ok(product.kernel.export(&doc, ExchangeFormat::Iges).ok())
+    product.kernel.export(&doc, ExchangeFormat::Iges).ok()
 }

@@ -15,9 +15,10 @@ use crate::formats::sheet::{
 use crate::{Files, ToolError};
 use runmat_cad::drawing::flat_pattern::{FlatPatternSheet, SheetCurve};
 use runmat_cad::model::sheet_metal::BendDirection;
+use runmat_cad_wasm::exchange::notes::part_note;
 use serde_json::Value;
 
-use super::floats;
+use super::{binary_file, floats, text_file, ExportFormat, ExportedFile};
 
 fn layer(name: &str, color: i16, linetype: &str) -> Layer {
     Layer {
@@ -119,19 +120,67 @@ fn shapes_of(p: &Value) -> Vec<Shape> {
     }
 }
 
+/// A drawing sheet ready to write.
+pub struct LaidSheet {
+    /// Its position in the drawing, which names the exported files.
+    pub number: String,
+    pub sheet: Sheet,
+    /// What is missing from it or may be wrong in it: a model that has an error or can't be
+    /// read, a dimension that measures nothing.
+    pub problems: Vec<String>,
+    /// The layout's own notes and findings.
+    pub findings: Vec<String>,
+}
+
+impl LaidSheet {
+    pub fn notes(&self) -> impl Iterator<Item = String> + '_ {
+        self.problems.iter().chain(&self.findings).cloned()
+    }
+
+    /// The sheet as a file of the drawing `name`, in a sheet format.
+    pub fn file(&self, name: &str, format: ExportFormat) -> ExportedFile {
+        let file = |extension: &str| format!("{name}-{}.{extension}", self.number);
+        match format {
+            ExportFormat::Dwg => {
+                let bytes = crate::formats::dwg::write(&self.sheet);
+                binary_file(file("dwg"), "image/vnd.dwg", &bytes)
+            }
+            ExportFormat::Svg => {
+                let text = crate::formats::svg::write(&self.sheet);
+                text_file(file("svg"), "image/svg+xml", text)
+            }
+            ExportFormat::Dxf => {
+                let text = super::dxf::write(&self.sheet);
+                text_file(file("dxf"), "image/vnd.dxf", text)
+            }
+            _ => {
+                let bytes = crate::formats::pdf::write(&self.sheet);
+                binary_file(file("pdf"), "application/pdf", &bytes)
+            }
+        }
+    }
+}
+
+/// Whether a drawing's diagnostic says that something is missing from its sheets: an error, or
+/// a model that isn't in the workspace or doesn't compile.
+fn is_problem(d: &Value) -> bool {
+    d["severity"] == "error"
+        || d["code"]
+            .as_str()
+            .is_some_and(|code| code.starts_with("cad.xref."))
+}
+
 /// One drawing sheet, as the compile laid it out (`layouts`: the same primitives the Desktop's
 /// sheet draws). The title block is one block inserted at the sheet origin; each linear
 /// dimension is a native dimension entity whose block holds the lines, arrows and figure the
-/// layout drew for it; everything else draws on its layer. `sheet` is a name or a number. Returns
-/// the sheet's number (its position, which names the exported files), the sheet
-/// and notes (the layout's findings among them).
+/// layout drew for it; everything else draws on its layer. `sheet` is a name or a number.
 pub(super) fn drawing_sheet(
     path: &str,
     text: &str,
     files: &Files,
     sheet: Option<&str>,
     configuration: Option<&str>,
-) -> Result<(String, Sheet, Vec<String>), ToolError> {
+) -> Result<LaidSheet, ToolError> {
     let compiled: Value = serde_json::from_str(&runmat_cad_wasm::drawing::compile_json_in(
         path,
         text,
@@ -193,13 +242,20 @@ pub(super) fn drawing_sheet(
         linetypes: standard_linetypes(),
         ..Sheet::default()
     };
-    let mut notes: Vec<String> = layout["notes"]
+    let problems = compiled["diagnostics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| is_problem(d))
+        .filter_map(|d| d["message"].as_str().map(str::to_owned))
+        .collect();
+    let mut findings: Vec<String> = layout["notes"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|n| n.as_str().map(str::to_owned))
         .collect();
-    notes.extend(
+    findings.extend(
         layout["findings"]
             .as_array()
             .into_iter()
@@ -295,13 +351,31 @@ pub(super) fn drawing_sheet(
             }),
         );
     }
-    Ok((sheet_name, out, notes))
+    Ok(LaidSheet {
+        number: sheet_name,
+        sheet: out,
+        problems,
+        findings,
+    })
 }
 
-/// A part's flat pattern as a sheet at 1:1, when it has one.
-pub(super) fn flat_pattern(path: &str, text: &str, files: &Files) -> Result<Sheet, ToolError> {
+/// A part's flat pattern as a sheet at 1:1, when it has one; an error of the part goes to `notes`.
+pub(super) fn flat_pattern(
+    path: &str,
+    text: &str,
+    files: &Files,
+    notes: &mut Vec<String>,
+) -> Result<Sheet, ToolError> {
     let part = runmat_cad_wasm::runtime::regenerate_part_in_files(path, text, files)
         .map_err(|_| ToolError::new("not_compiled", format!("{path} has syntax errors")))?;
+    notes.extend(part_note(
+        path,
+        Some(text),
+        None,
+        &part.document,
+        &part.result,
+        files,
+    ));
     // The outline as cut: from the flat body (holes and cuts in the flats included).
     if let Some((_, layout)) = runmat_cad_wasm::exchange::flat::flat_layout(&part) {
         return Ok(flat_pattern_sheet(

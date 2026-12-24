@@ -3,6 +3,14 @@
 use super::*;
 
 const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part");
+
+/// [`BRACKET`] without `round_missing`, the fillet it has on an edge that isn't there: a part
+/// that regenerates with no error.
+pub(crate) fn sound_bracket() -> String {
+    let at = |text: &str| BRACKET.find(text).expect("the bracket's text");
+    let (from, to) = (at("    feature round_missing"), at("    output bracket"));
+    format!("{}{}", &BRACKET[..from], &BRACKET[to..])
+}
 pub(crate) const DRAWING: &str = "import { bracket } from \"./bracket.part\"\n\ndrawing bracket {\n    format a3 = {\n        size = iso(name = A3)\n        title_block = [\n            { label = \"Part number\", source = property(name = part_number) },\n        ]\n    }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(\n            orientation = front,\n            model = bracket,\n            at = [100, 100] mm,\n            display = hidden_lines,\n        )\n        view top = projected(\n            from = front,\n            direction = up,\n            model = bracket,\n            at = [100, 200] mm,\n            display = hidden_lines,\n        )\n    }\n}\n";
 
 /// Export compiled fixture data only when the caller selects a destination.
@@ -35,7 +43,7 @@ fn a_drawing_compiles_from_its_text_with_the_displays_of_its_models() {
     let deps = dependencies("/p/bracket.drawing", DRAWING);
     // The model is imported from its file, so the host reads that file.
     assert_eq!(deps, vec!["/p/bracket.part".to_owned()]);
-    let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files: Files = [("/p/bracket.part".to_owned(), sound_bracket())].into();
     let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/bracket.drawing", DRAWING, &files)).unwrap();
@@ -53,6 +61,27 @@ fn a_drawing_compiles_from_its_text_with_the_displays_of_its_models() {
         Some(0),
         "{out}"
     );
+}
+
+/// A part's error is the drawing's too: the views leave out what the failed feature makes.
+#[test]
+fn a_drawing_names_the_error_of_the_part_it_draws() {
+    let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files = crate::test_materials::with(files);
+    let out: Value =
+        serde_json::from_str(&compile_json("/p/bracket.drawing", DRAWING, &files)).unwrap();
+    let problems = out["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0]["code"], "cad.xref.publisher_broken");
+    assert_eq!(problems[0]["severity"], "error");
+    let message = problems[0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("/p/bracket.part has 1 error,") && message.contains("on line 35:"),
+        "{message}"
+    );
+    // It still draws what built.
+    let lines = &out["projection"]["data"]["hlr"]["front"]["visible"];
+    assert!(lines.as_array().is_some_and(|l| !l.is_empty()));
 }
 
 /// A standard drawing of the public bracket fixture: three views at 2:1, section
@@ -369,7 +398,7 @@ fn a_parts_list_groups_one_part_number_and_fills_its_description() {
 /// says what a section takes.
 #[test]
 fn a_section_cuts_through_an_origin_plane() {
-    let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files: Files = [("/p/bracket.part".to_owned(), sound_bracket())].into();
     let files = crate::test_materials::with(files);
     let with = |plane: &str| {
         let text = DRAWING.replacen(

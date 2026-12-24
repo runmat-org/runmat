@@ -5,6 +5,7 @@
 
 use crate::formats::sheet::{standard_linetypes, Layer, Shape, Sheet};
 use crate::ToolError;
+use runmat_cad_wasm::exchange::notes::part_note;
 use std::collections::BTreeMap;
 
 fn fail(message: String) -> ToolError {
@@ -19,7 +20,7 @@ pub fn face_dxf(
     files: &runmat_cad_wasm::runtime::Files,
     pick: &str,
     configuration: Option<&str>,
-) -> Result<String, ToolError> {
+) -> Result<(String, Option<String>), ToolError> {
     let part = runmat_cad_wasm::runtime::regenerate_part_configured_in_files(
         path,
         text,
@@ -105,7 +106,15 @@ pub fn face_dxf(
         }
     }
     sheet.paper = [hi[0] - lo[0], hi[1] - lo[1]];
-    Ok(super::dxf::write(&sheet))
+    let note = part_note(
+        path,
+        Some(text),
+        configuration,
+        &part.document,
+        &part.result,
+        files,
+    );
+    Ok((super::dxf::write(&sheet), note))
 }
 
 /// The closed boundary loops of a triangulated face, vertices welded by position (1e-9 m).

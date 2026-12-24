@@ -11,8 +11,10 @@
 //! `values.copper` and `values.mask`, counts its components written from STEP models and as body
 //! boxes in `components`, and lists what it couldn't write in `notes`. An assembly takes the same
 //! two values for the boards it places, and its `notes` say what of it isn't written and why.
+//! `notes` also name each part, on its own or in an assembly, that has an error.
 
 use crate::runtime::Files;
+use runmat_cad::regen::kernel::ExchangeFormat;
 use serde_json::{json, Value};
 
 fn stem(path: &str) -> &str {
@@ -39,9 +41,9 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
         if !path.ends_with(".part") {
             return failed("IGES export writes a part");
         }
-        return match super::part_iges_in(path, text, files, configuration) {
-            Ok(Some(bytes)) => match String::from_utf8(bytes) {
-                Ok(text) => json!({ "ok": true, "name": format!("{}.igs", stem(path)), "mime": "model/iges", "text": text }).to_string(),
+        return match super::part_export(path, text, files, configuration, ExchangeFormat::Iges) {
+            Ok(Some(file)) => match String::from_utf8(file.bytes) {
+                Ok(text) => json!({ "ok": true, "name": format!("{}.igs", stem(path)), "mime": "model/iges", "text": text, "notes": file.notes }).to_string(),
                 Err(_) => failed("the kernel's IGES file is not text"),
             },
             Ok(None) => failed("this build's geometry kernel doesn't write IGES"),
@@ -74,8 +76,8 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
         };
     }
     let step = if path.ends_with(".part") {
-        super::part_step_in_files(path, text, files, configuration)
-            .map(|step| step.map(|step| (step, Vec::new())))
+        super::part_export(path, text, files, configuration, ExchangeFormat::Ap242)
+            .map(|file| file.map(|file| (file.bytes, file.notes)))
     } else if path.ends_with(".assembly") {
         super::assembly_step_in(path, text, files, configuration, Some(&options))
             .map(|out| out.map(|out| (out.step, out.notes)))

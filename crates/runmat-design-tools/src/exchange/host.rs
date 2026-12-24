@@ -1,8 +1,9 @@
 //! The CAD host's Export call (`export(path, text, files, request)`, `request` `{ command, values }`)
 //! for a part or an assembly. STEP AP242 goes to `runmat_cad_wasm::exchange::export`; STL, 3MF,
 //! glTF and USD are the same files `design.export` writes ([`super::model_export`]), from the host kernel's
-//! exact tessellation; DXF of a face is [`super::face_dxf`]. The answer is `{ ok: true, name, mime, text }` for a text file,
-//! `{ ok: true, name, mime, base64 }` for a binary one, or `{ ok: false, message }`.
+//! exact tessellation; DXF of a face is [`super::face_dxf`]. The answer is `{ ok: true, name, mime, text, notes }` for a text file,
+//! `{ ok: true, name, mime, base64, notes }` for a binary one, or `{ ok: false, message }`; `notes`
+//! names each part that has an error and what isn't written.
 
 use super::{model_export, stem, ExportFormat, ModelOptions};
 use crate::Files;
@@ -37,9 +38,9 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
     match model_export(path, &files, format, configuration, &stem(path), &mut notes, &options) {
         Ok(out) => match out.into_iter().next() {
             Some(file) if file.encoding == "base64" => {
-                json!({ "ok": true, "name": file.name, "mime": file.mime_type, "base64": file.content }).to_string()
+                json!({ "ok": true, "name": file.name, "mime": file.mime_type, "base64": file.content, "notes": notes }).to_string()
             }
-            Some(file) => json!({ "ok": true, "name": file.name, "mime": file.mime_type, "text": file.content }).to_string(),
+            Some(file) => json!({ "ok": true, "name": file.name, "mime": file.mime_type, "text": file.content, "notes": notes }).to_string(),
             None => json!({ "ok": false, "message": "the export wrote no file" }).to_string(),
         },
         Err(e) => json!({ "ok": false, "message": e.message }).to_string(),
@@ -81,7 +82,7 @@ fn face_export(path: &str, text: &str, files: &Files, values: &Value) -> String 
         .as_str()
         .filter(|c| !c.is_empty() && *c != "default");
     match super::face_dxf::face_dxf(path, text, files, pick, configuration) {
-        Ok(dxf) => json!({ "ok": true, "name": format!("{}-face.dxf", stem(path)), "mime": "image/vnd.dxf", "text": dxf }).to_string(),
+        Ok((dxf, note)) => json!({ "ok": true, "name": format!("{}-face.dxf", stem(path)), "mime": "image/vnd.dxf", "text": dxf, "notes": Vec::from_iter(note) }).to_string(),
         Err(e) => json!({ "ok": false, "message": e.message }).to_string(),
     }
 }

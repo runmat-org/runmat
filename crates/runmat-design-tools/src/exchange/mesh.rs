@@ -2,6 +2,7 @@
 //! `three_mf.rs`).
 
 use crate::{kind_of, text_of, DesignKind, Files, ToolError};
+use runmat_cad_wasm::exchange::notes;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -36,6 +37,8 @@ pub struct Placed {
 pub struct Scene3d {
     pub shapes: Vec<Shape>,
     pub placed: Vec<Placed>,
+    /// Which parts have an error, and what isn't here and why.
+    pub notes: Vec<String>,
 }
 
 impl Scene3d {
@@ -206,6 +209,7 @@ pub fn model_scene_with(
     let mut scene = Scene3d {
         shapes: Vec::new(),
         placed: Vec::new(),
+        notes: Vec::new(),
     };
     match kind_of(path)? {
         DesignKind::Part => {
@@ -216,6 +220,16 @@ pub fn model_scene_with(
                 configuration,
             )
             .map_err(not_compiled)?;
+            notes::has_shape(path, Some(text), &part.result)
+                .map_err(|why| ToolError::new("not_compiled", why))?;
+            scene.notes.extend(notes::part_note(
+                path,
+                Some(text),
+                configuration,
+                &part.document,
+                &part.result,
+                files,
+            ));
             let output = part.document.parts.first();
             let material = output
                 .and_then(|o| o.material.as_ref())
@@ -306,6 +320,7 @@ pub fn model_scene_with(
                     bodies,
                 });
             }
+            scene.notes = exact.notes;
             for occ in exact.occurrences {
                 scene.placed.push(Placed {
                     name: occ.path,

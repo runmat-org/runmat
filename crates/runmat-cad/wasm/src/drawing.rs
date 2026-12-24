@@ -453,6 +453,23 @@ pub fn compile_json_in(
         );
         match progress::regenerated_part(&at, source, configuration, files) {
             Ok(part) => {
+                // A part's errors leave its views without what its failed features make: the
+                // drawing says so, as it does for an assembly.
+                let found = crate::runtime::regen_diagnostics(&at, &part);
+                let errors: Vec<&Diagnostic> =
+                    found.iter().filter(|d| d.severity == "error").collect();
+                if let Some(first) = errors.first() {
+                    let line = crate::exchange::line_of(source, first.start as u32);
+                    problems.push(fail(
+                        "cad.xref.publisher_broken",
+                        format!(
+                            "{file} has {} error{}, so its views leave out what didn't build; the first, on line {line}: {}",
+                            errors.len(),
+                            if errors.len() == 1 { "" } else { "s" },
+                            first.message
+                        ),
+                    ));
+                }
                 let mut names = BTreeSet::new();
                 for body in &part.index.bodies {
                     for name in body.names.iter().chain(body.faces.iter().flatten()) {
@@ -1560,7 +1577,7 @@ fn section_entry(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Whether `view` is a flat pattern's view, or a detail of one.
 fn shows_flat_pattern(views: &Value, view: &Value) -> bool {

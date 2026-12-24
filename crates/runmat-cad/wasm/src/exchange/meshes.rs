@@ -33,6 +33,8 @@ pub struct MeshOccurrence {
 pub struct AssemblyMeshes {
     pub prototypes: Vec<MeshPrototype>,
     pub occurrences: Vec<MeshOccurrence>,
+    /// Which of its parts have an error, and what of it isn't here and why, each once.
+    pub notes: Vec<String>,
 }
 
 /// A board display's faces as kernel meshes (the board model has no kernel bodies).
@@ -92,6 +94,12 @@ pub fn assembly_meshes_with(
     let mut out = AssemblyMeshes {
         prototypes: Vec::new(),
         occurrences: Vec::new(),
+        notes: Vec::new(),
+    };
+    let note = |notes: &mut Vec<String>, said: String| {
+        if !notes.contains(&said) {
+            notes.push(said);
+        }
     };
     let mut prototype_of: BTreeMap<
         (
@@ -102,10 +110,21 @@ pub fn assembly_meshes_with(
         usize,
     > = BTreeMap::new();
     for (id, node) in resolved.nodes.iter().enumerate() {
-        if node.failed || !runmat_cad::assembly::representation::exported(resolved, id as u32) {
+        if node.parent.is_none()
+            || !runmat_cad::assembly::representation::exported(resolved, id as u32)
+        {
             continue;
         }
         let file = node.source_key();
+        if node.failed {
+            let unbuilt = resolution.unbuilt.get(&file);
+            let from = node.definition.file.as_str();
+            note(
+                &mut out.notes,
+                super::notes::left_out(&node.segment, from, unbuilt),
+            );
+            continue;
+        }
         // One prototype per file, configuration and material declaration: occurrences whose
         // materials differ export in their own colors.
         let key = (
@@ -119,9 +138,21 @@ pub fn assembly_meshes_with(
                 let (bodies, document_material, part_number, looks) = match node.definition.kind {
                     DefinitionKind::Part => {
                         let Some(document) = resolution.documents.get(&file) else {
+                            let unbuilt = resolution.unbuilt.get(&file);
+                            note(
+                                &mut out.notes,
+                                super::notes::left_out(&node.segment, &file, unbuilt),
+                            );
                             continue;
                         };
                         let (result, kernel) = regenerate_configured(document, &node.configuration);
+                        let name = node.configuration.name.as_ref().map(|n| n.as_str());
+                        let text = files.get(&file).map(String::as_str);
+                        if let Some(said) =
+                            super::notes::part_note(&file, text, name, document, &result, files)
+                        {
+                            note(&mut out.notes, said);
+                        }
                         let bodies = runmat_cad::display::model_bodies(&result)
                             .iter()
                             .filter_map(|(_, b)| kernel.tessellate(&b.handle, options).ok())
@@ -142,7 +173,13 @@ pub fn assembly_meshes_with(
                             Ok(display) => {
                                 (display_bodies(&display), None, None, Default::default())
                             }
-                            Err(_) => continue,
+                            Err(why) => {
+                                note(
+                                    &mut out.notes,
+                                    format!("{} isn't written: {why}", node.segment),
+                                );
+                                continue;
+                            }
                         }
                     }
                     _ => continue,

@@ -3,7 +3,7 @@
 //! documents come from one model in one call.
 
 use super::sheet::drawing_sheet;
-use super::{binary_file, model_export, stem, text_file, ExportFormat, ExportedFile, ModelOptions};
+use super::{model_export, stem, text_file, ExportFormat, ExportedFile, ModelOptions};
 use crate::{kind_of, text_of, DesignKind, Files, ToolError};
 use serde_json::Value;
 
@@ -114,21 +114,14 @@ pub fn drawing_family(
     let mut out = Vec::new();
     for c in family(configs) {
         for sheet in &sheets {
-            let (sheet, laid, n) = drawing_sheet(path, text, files, Some(sheet), c.as_deref())?;
-            notes.extend(n);
-            out.push(if dwg {
-                binary_file(
-                    format!("{name}{}-{sheet}.dwg", suffix(&c)),
-                    "image/vnd.dwg",
-                    &crate::formats::dwg::write(&laid),
-                )
+            let laid = drawing_sheet(path, text, files, Some(sheet), c.as_deref())?;
+            notes.extend(laid.notes());
+            let format = if dwg {
+                ExportFormat::Dwg
             } else {
-                text_file(
-                    format!("{name}{}-{sheet}.dxf", suffix(&c)),
-                    "image/vnd.dxf",
-                    super::dxf::write(&laid),
-                )
-            });
+                ExportFormat::Dxf
+            };
+            out.push(laid.file(&format!("{name}{}", suffix(&c)), format));
         }
     }
     Ok(out)

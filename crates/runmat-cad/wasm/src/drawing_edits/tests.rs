@@ -4,7 +4,6 @@
 use super::*;
 use serde_json::json;
 
-const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part");
 const PART: &str = "/p/bracket.part";
 const PATH: &str = "/p/bracket.drawing";
 
@@ -18,7 +17,7 @@ struct Bench {
 impl Bench {
     fn new() -> Self {
         Bench {
-            files: [(PART.to_owned(), BRACKET.to_owned())].into(),
+            files: [(PART.to_owned(), crate::drawing::tests::sound_bracket())].into(),
             text: EMPTY.to_owned(),
         }
     }

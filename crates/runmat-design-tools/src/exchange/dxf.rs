@@ -6,7 +6,7 @@ use crate::formats::sheet::{Block, Dimension, DimensionKind, Entity, Shape, Shee
 use crate::{Files, ToolError};
 use std::fmt::Write;
 
-use super::sheet::{drawing_sheet, flat_pattern};
+use super::sheet::flat_pattern;
 
 /// DXF text: `%%d`, `%%c` and `%%p` for degree, diameter and plus-minus, `\U+XXXX` for any
 /// other character outside ASCII.
@@ -434,19 +434,12 @@ pub fn read(text: &str) -> Result<Sheet, String> {
     Ok(sheet)
 }
 
-/// A drawing sheet as DXF: (sheet name, DXF text, notes).
-pub(super) fn drawing_dxf(
+/// The DXF of a part's flat pattern, when it has one.
+pub(super) fn flat_pattern_dxf(
     path: &str,
     text: &str,
     files: &Files,
-    sheet: Option<&str>,
-    configuration: Option<&str>,
-) -> Result<(String, String, Vec<String>), ToolError> {
-    let (name, sheet, notes) = drawing_sheet(path, text, files, sheet, configuration)?;
-    Ok((name, write(&sheet), notes))
-}
-
-/// The DXF of a part's flat pattern, when it has one.
-pub(super) fn flat_pattern_dxf(path: &str, text: &str, files: &Files) -> Result<String, ToolError> {
-    Ok(write(&flat_pattern(path, text, files)?))
+    notes: &mut Vec<String>,
+) -> Result<String, ToolError> {
+    Ok(write(&flat_pattern(path, text, files, notes)?))
 }

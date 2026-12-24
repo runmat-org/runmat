@@ -37,7 +37,7 @@ mod step;
 mod three_mf;
 mod usd;
 
-use dxf::{drawing_dxf, flat_pattern_dxf};
+use dxf::flat_pattern_dxf;
 use mesh::floats;
 pub use mesh::{
     glb, model_meshes, model_scene, model_scene_in, model_scene_with, stl, Mesh, Placed, Scene3d,
@@ -423,6 +423,10 @@ pub(crate) fn model_export(
             notes.push(n.to_owned());
         }
     };
+    // The exact STEP writer says the same of the parts it writes, and more of the boards.
+    if format != ExportFormat::Step {
+        scene.notes.iter().for_each(|n| note(n));
+    }
     Ok(match format {
         ExportFormat::Step => {
             match exact_step::exact_step_in(path, files, configuration, &options.boards, &mut said)?
@@ -438,6 +442,7 @@ pub(crate) fn model_export(
                 }
                 None => {
                     note("STEP AP214 faceted B-rep (the grid test kernel has no exact STEP writer), millimetres");
+                    scene.notes.iter().for_each(|n| note(n));
                     vec![text_file(
                         format!("{file_stem}.step"),
                         "model/step",
@@ -483,24 +488,43 @@ pub(crate) fn model_export(
     })
 }
 
-/// The drawing `path`'s sheets `sheets`, each one page of one vector PDF at true size.
+/// One sheet of the drawing `path` in `format`, and what is missing from it
+/// ([`sheet::LaidSheet::problems`]).
+pub fn drawing_sheet_file(
+    path: &str,
+    text: &str,
+    files: &Files,
+    sheet: Option<&str>,
+    configuration: Option<&str>,
+    format: ExportFormat,
+) -> Result<(ExportedFile, Vec<String>), ToolError> {
+    let laid = sheet::drawing_sheet(path, text, files, sheet, configuration)?;
+    Ok((laid.file(&stem(path), format), laid.problems))
+}
+
+/// The drawing `path`'s sheets `sheets`, each one page of one vector PDF at true size, and what
+/// is missing from them ([`sheet::LaidSheet::problems`]).
 pub fn drawing_sheets_pdf(
     path: &str,
     text: &str,
     files: &Files,
     sheets: &[String],
     configuration: Option<&str>,
-) -> Result<ExportedFile, ToolError> {
+) -> Result<(ExportedFile, Vec<String>), ToolError> {
     let mut pages = Vec::new();
+    let mut problems = Vec::new();
     for name in sheets {
-        let (_, page, _) = sheet::drawing_sheet(path, text, files, Some(name), configuration)?;
-        pages.push(page);
+        let laid = sheet::drawing_sheet(path, text, files, Some(name), configuration)?;
+        // Every sheet's compile finds the same ones: they are the drawing's.
+        problems = laid.problems;
+        pages.push(laid.sheet);
     }
-    Ok(binary_file(
+    let file = binary_file(
         format!("{}.pdf", stem(path)),
         "application/pdf",
         &crate::formats::pdf::write_pages(&pages),
-    ))
+    );
+    Ok((file, problems))
 }
 
 pub fn export(input: &ExportInput, files: &Files) -> Result<ExportOutput, ToolError> {
@@ -596,19 +620,15 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
         )?,
         ExportFormat::Dxf => match kind {
             DesignKind::Drawing => {
-                let (sheet, dxf, n) =
-                    drawing_dxf(&input.path, text, files, input.sheet.as_deref(), config)?;
-                notes.extend(n);
-                vec![text_file(
-                    format!("{name}-{sheet}.dxf"),
-                    "image/vnd.dxf",
-                    dxf,
-                )]
+                let sheet = input.sheet.as_deref();
+                let laid = sheet::drawing_sheet(&input.path, text, files, sheet, config)?;
+                notes.extend(laid.notes());
+                vec![laid.file(&name, input.format)]
             }
             DesignKind::Part => vec![text_file(
                 format!("{name}-flat.dxf"),
                 "image/vnd.dxf",
-                flat_pattern_dxf(&input.path, text, files)?,
+                flat_pattern_dxf(&input.path, text, files, &mut notes)?,
             )],
             other => {
                 return Err(ToolError::new(
@@ -622,19 +642,20 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
         },
         ExportFormat::Dwg => match kind {
             DesignKind::Drawing => {
-                let (sheet_name, sheet, n) =
-                    sheet::drawing_sheet(&input.path, text, files, input.sheet.as_deref(), config)?;
-                notes.extend(n);
-                vec![binary_file(
-                    format!("{name}-{sheet_name}.dwg"),
-                    "image/vnd.dwg",
-                    &crate::formats::dwg::write(&sheet),
-                )]
+                let sheet = input.sheet.as_deref();
+                let laid = sheet::drawing_sheet(&input.path, text, files, sheet, config)?;
+                notes.extend(laid.notes());
+                vec![laid.file(&name, input.format)]
             }
             DesignKind::Part => vec![binary_file(
                 format!("{name}-flat.dwg"),
                 "image/vnd.dwg",
-                &crate::formats::dwg::write(&sheet::flat_pattern(&input.path, text, files)?),
+                &crate::formats::dwg::write(&sheet::flat_pattern(
+                    &input.path,
+                    text,
+                    files,
+                    &mut notes,
+                )?),
             )],
             other => {
                 return Err(ToolError::new(
@@ -648,14 +669,10 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
         },
         ExportFormat::Svg => match kind {
             DesignKind::Drawing => {
-                let (sheet_name, sheet, n) =
-                    sheet::drawing_sheet(&input.path, text, files, input.sheet.as_deref(), config)?;
-                notes.extend(n);
-                vec![text_file(
-                    format!("{name}-{sheet_name}.svg"),
-                    "image/svg+xml",
-                    crate::formats::svg::write(&sheet),
-                )]
+                let sheet = input.sheet.as_deref();
+                let laid = sheet::drawing_sheet(&input.path, text, files, sheet, config)?;
+                notes.extend(laid.notes());
+                vec![laid.file(&name, input.format)]
             }
             other => {
                 return Err(ToolError::new(
@@ -669,14 +686,10 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
         },
         ExportFormat::Pdf => match kind {
             DesignKind::Drawing => {
-                let (sheet_name, sheet, n) =
-                    sheet::drawing_sheet(&input.path, text, files, input.sheet.as_deref(), config)?;
-                notes.extend(n);
-                vec![binary_file(
-                    format!("{name}-{sheet_name}.pdf"),
-                    "application/pdf",
-                    &crate::formats::pdf::write(&sheet),
-                )]
+                let sheet = input.sheet.as_deref();
+                let laid = sheet::drawing_sheet(&input.path, text, files, sheet, config)?;
+                notes.extend(laid.notes());
+                vec![laid.file(&name, input.format)]
             }
             k if k.is_circuit() => {
                 let options = crate::circuit_values::circuit_options(&input.path, text, files);
