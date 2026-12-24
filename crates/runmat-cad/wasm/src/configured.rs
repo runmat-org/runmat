@@ -75,10 +75,11 @@ fn regenerate_configured_watched(
 
 /// Displays of every non-default part configuration `resolved` places, keyed as
 /// `assembly_display_configured` reads them, and of every pose it places a flex board in.
-/// `documents` holds each part file's document.
+/// `documents` holds each part file's document and `reads` what it reads.
 pub fn configured_displays(
     resolved: &ResolvedAssembly,
     documents: &BTreeMap<String, PartDocument>,
+    reads: &BTreeMap<String, String>,
     files: &Files,
 ) -> BTreeMap<(String, String), PartDisplay> {
     let mut out = BTreeMap::new();
@@ -108,8 +109,9 @@ pub fn configured_displays(
         let Some(document) = documents.get(&key.0) else {
             continue;
         };
-        // Kept across compiles by the part's document and the configuration ([`part_cache`]).
-        let cache_key = part_cache::configured_key(&key.0, document, &node.configuration);
+        // Kept across compiles by the part's document, the configuration and the files the part
+        // reads ([`part_cache`]).
+        let cache_key = part_cache::configured_key(&key.0, document, &node.configuration, reads);
         if part_cache::skip(&cache_key) {
             continue;
         }

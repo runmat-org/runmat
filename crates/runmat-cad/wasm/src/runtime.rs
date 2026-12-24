@@ -31,7 +31,9 @@ use runmat_cad::value::NoDynamicValues;
 use runmat_language::semantic::workspace_path::{host_root_len, normalize};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// Workspace path → file text.
 pub type Files = BTreeMap<String, String>;
@@ -622,6 +624,9 @@ pub struct AssemblyResolution {
     pub problems: Vec<Diagnostic>,
     /// Each regenerated part file's digest ([`part_cache::digest`] of its cache key), by file.
     pub digests: BTreeMap<String, String>,
+    /// What each part file that reads others reads ([`read_files`]), by file: part of the key of
+    /// everything regenerated from its document.
+    pub reads: BTreeMap<String, String>,
     /// The definitions placed without their model, by file, with the reason (a file not in the
     /// workspace, a board whose layout doesn't compile). Their occurrences draw as their box,
     /// and their Outline rows carry the reason ([`unbuilt::mark_rows`]).
@@ -668,10 +673,10 @@ fn assembly_part_entry(
     })
 }
 
-/// The cache key of part `path` at `text` regenerated for an assembly: its text, and the text
-/// of every module it imports ([`module_closure`]), so an edit to a material's color or density
-/// regenerates the parts that import it.
-pub(crate) fn assembly_part_key(path: &str, text: &str, files: &Files) -> String {
+/// The cache key of part `path` at `text` regenerated for an assembly: its text, the text of
+/// every module it imports ([`module_closure`]), so an edit to a material's color or density
+/// regenerates the parts that import it, and the other files it `reads` ([`read_files`]).
+pub(crate) fn assembly_part_key(path: &str, text: &str, files: &Files, reads: &str) -> String {
     let mut key = part_cache::assembly_key(path, text, &ASSEMBLY_TESSELLATION);
     for (module, module_text) in module_closure(path, text, files) {
         key.push('\0');
@@ -679,7 +684,78 @@ pub(crate) fn assembly_part_key(path: &str, text: &str, files: &Files) -> String
         key.push('\0');
         key.push_str(module_text);
     }
+    key.push_str(reads);
     key
+}
+
+/// The STEP files, library files and gauge and bend tables the part file `path` reads among
+/// `files`, each by its path and the digest of its content, as the end of a cache key: empty for
+/// a part that reads none. The files a library file reads count too.
+pub(crate) fn read_files(path: &str, text: &str, files: &Files) -> String {
+    use sha2::{Digest, Sha256};
+    let name = |path: &str| path.rsplit('/').next().map(str::to_owned);
+    let mut read: BTreeMap<&str, String> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![(path.to_owned(), text)];
+    while let Some((at, text)) = queue.pop() {
+        for file in part_dependencies(&at, text).iter() {
+            if file == path
+                || file.ends_with('/')
+                || file.ends_with(".module")
+                || file.contains(runmat_cad::refs::release_store::STORE_FOLDER)
+                || !seen.insert(file.clone())
+            {
+                continue;
+            }
+            // The kernel's host finds a STEP file by the end of its path, so any file of that
+            // name can be the one it reads.
+            let lower = file.to_ascii_lowercase();
+            let step = lower.ends_with(".step") || lower.ends_with(".stp");
+            let resolved = resolve_path(&at, file, files);
+            for (found, content) in files
+                .iter()
+                .filter(|(p, _)| *p == file || **p == resolved || (step && name(p) == name(file)))
+            {
+                read.entry(found)
+                    .or_insert_with(|| hex::encode(Sha256::digest(content.as_bytes())));
+                if found.ends_with(".part") {
+                    queue.push((found.clone(), content));
+                }
+            }
+        }
+    }
+    read.into_iter()
+        .map(|(file, digest)| format!("\0{file}\0{digest}"))
+        .collect()
+}
+
+/// The part `path`'s [`dependencies`], kept by its path and text: an assembly asks for every part
+/// it places each time it is checked, and listing them parses the part.
+fn part_dependencies(path: &str, text: &str) -> Rc<Vec<String>> {
+    use sha2::{Digest, Sha256};
+    /// Texts whose lists are held before the lists start again.
+    const HELD: usize = 1024;
+    thread_local! {
+        static LISTS: RefCell<BTreeMap<[u8; 32], Rc<Vec<String>>>> =
+            const { RefCell::new(BTreeMap::new()) };
+    }
+    let mut hash = Sha256::new();
+    hash.update((path.len() as u64).to_le_bytes());
+    hash.update(path.as_bytes());
+    hash.update(text.as_bytes());
+    let key: [u8; 32] = hash.finalize().into();
+    if let Some(list) = LISTS.with(|l| l.borrow().get(&key).cloned()) {
+        return list;
+    }
+    let list = Rc::new(dependencies(path, text));
+    LISTS.with(|l| {
+        let mut lists = l.borrow_mut();
+        if lists.len() >= HELD {
+            lists.clear();
+        }
+        lists.insert(key, list.clone());
+    });
+    list
 }
 
 /// The `.module` files `path` imports, in turn (a module's own imports too), with their texts
@@ -747,6 +823,7 @@ pub fn resolve_assembly_in(
     let mut documents: BTreeMap<String, PartDocument> = BTreeMap::new();
     let mut problems = Vec::new();
     let mut digests: BTreeMap<String, String> = BTreeMap::new();
+    let mut reads: BTreeMap<String, String> = BTreeMap::new();
     let mut unbuilt: BTreeMap<String, String> = BTreeMap::new();
     // Part files that failed to compile: reported as such, instead of "not in the project".
     let mut failed_parts: Vec<FailedPart> = Vec::new();
@@ -768,6 +845,7 @@ pub fn resolve_assembly_in(
                 displays: &mut displays,
                 documents: &mut documents,
                 digests: &mut digests,
+                reads: &mut reads,
                 problems: &mut problems,
                 queue: &mut queue,
             },
@@ -851,7 +929,11 @@ pub fn resolve_assembly_in(
                     }),
                 },
                 _ => {
-                    let cache_key = assembly_part_key(&key, text, files);
+                    let read = read_files(&file, text, files);
+                    let cache_key = assembly_part_key(&key, text, files, &read);
+                    if !read.is_empty() {
+                        reads.insert(key.clone(), read);
+                    }
                     digests.insert(key.clone(), part_cache::digest(&cache_key));
                     // A probe leaves a part the cache doesn't hold for its caller to find.
                     if part_cache::skip(&cache_key) {
@@ -994,6 +1076,7 @@ pub fn resolve_assembly_in(
         resolved,
         problems,
         digests,
+        reads,
         unbuilt,
     })
 }
@@ -1071,11 +1154,12 @@ fn compile_assembly_with(
         resolved,
         problems,
         digests,
+        reads,
         unbuilt,
     } = resolve_assembly_in(path, text, files, configuration)?;
     also(&resolved, &source);
     let index = build_assembly_index(&resolved, Some(&source));
-    let configured = crate::configured::configured_displays(&resolved, &documents, files);
+    let configured = crate::configured::configured_displays(&resolved, &documents, &reads, files);
     // Assembly features (cuts, holes, weld beads) change the components they affect.
     let assembly = runmat_cad::syntax::parse_assembly_in(
         path,
@@ -1085,13 +1169,18 @@ fn compile_assembly_with(
     .document;
     let mut operated = match &assembly {
         Some(doc) if !doc.operations.is_empty() => {
-            crate::operated::operated_displays(&resolved, doc, &documents)
+            crate::operated::operated_displays(&resolved, doc, &documents, &reads)
         }
         _ => Default::default(),
     };
     // Components at a part's analysis representation draw that representation.
-    let represented =
-        crate::representation::assembly_displays(&resolved, &documents, files, &mut operated);
+    let represented = crate::representation::assembly_displays(
+        &resolved,
+        &documents,
+        &digests,
+        files,
+        &mut operated,
+    );
     let mut problems = problems;
     problems.extend(represented.into_iter().map(|(name, why)| Diagnostic {
         code: "cad.asm.representation_unavailable".into(),
@@ -1126,6 +1215,7 @@ fn compile_assembly_with(
         &documents,
         &digests,
         &operated.digests,
+        &reads,
         files,
     );
     let reused = prototype_reuse::omit_known(&mut display, &prototype_digests, known);

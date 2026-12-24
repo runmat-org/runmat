@@ -3,7 +3,8 @@
 //!
 //! An assembly compile regenerates every part file it places. A part's regeneration depends on
 //! its path (diagnostics name it), its text, the configuration it is regenerated in (a name and
-//! the input values an occurrence sets) and the tessellation; a part reads no other file. Each
+//! the input values an occurrence sets), the tessellation and the files it reads (its modules,
+//! STEP files, library files and tables: [`super::read_files`]). Each
 //! entry is keyed on exactly those, so an unchanged part reuses its document, display and
 //! published datums, and any change to them is a new key. A part whose regeneration asked for a
 //! dynamic value (an `.m` function, a published value of another file, a snapshot) depends on
@@ -251,11 +252,18 @@ pub fn assembly_key(path: &str, text: &str, tessellation: &TessellationOptions) 
     )
 }
 
-/// The key of part `path` (whose document is `document`) regenerated in configuration `key`.
-pub fn configured_key(path: &str, document: &PartDocument, key: &ConfigKey) -> String {
+/// The key of part `path` (whose document is `document`) regenerated in configuration `key`, with
+/// what the part reads (`reads`, by file: [`super::AssemblyResolution::reads`]).
+pub fn configured_key(
+    path: &str,
+    document: &PartDocument,
+    key: &ConfigKey,
+    reads: &BTreeMap<String, String>,
+) -> String {
+    let reads = reads.get(path).map_or("", String::as_str);
     let document = serde_json::to_string(document).unwrap_or_default();
     let config = serde_json::to_string(key).unwrap_or_default();
-    format!("configured\0{path}\0{config}\0{document}")
+    format!("configured\0{path}\0{config}\0{document}{reads}")
 }
 
 /// The key of circuit board `file`'s 3D model: its layout's text and every circuit file the

@@ -230,11 +230,12 @@ fn apply(
 }
 
 /// The displays of the components `document`'s features change, regenerated with the features
-/// applied. `documents` holds each part file's document.
+/// applied. `documents` holds each part file's document and `reads` what it reads.
 pub fn operated_displays(
     resolved: &ResolvedAssembly,
     document: &AssemblyDocument,
     documents: &BTreeMap<String, PartDocument>,
+    reads: &BTreeMap<String, String>,
 ) -> Operated {
     let (tools, problems) = node_tools(resolved, document);
     let mut out = Operated {
@@ -249,7 +250,7 @@ pub fn operated_displays(
         };
         let key = format!(
             "{}\0operated\0{:?}",
-            part_cache::configured_key(&file, part, &node.configuration),
+            part_cache::configured_key(&file, part, &node.configuration, reads),
             tools
         );
         let mut failed = None;

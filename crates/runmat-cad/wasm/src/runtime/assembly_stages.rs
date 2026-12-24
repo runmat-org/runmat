@@ -57,6 +57,7 @@ pub fn compile_parts(path: &str, text: &str, files: &Files) -> String {
             let _ = crate::configured::configured_displays(
                 &resolution.resolved,
                 &resolution.documents,
+                &resolution.reads,
                 files,
             );
             let components = resolution

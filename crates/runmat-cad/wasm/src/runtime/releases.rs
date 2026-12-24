@@ -47,6 +47,7 @@ pub(super) struct Sink<'a> {
     pub displays: &'a mut BTreeMap<String, PartDisplay>,
     pub documents: &'a mut BTreeMap<String, PartDocument>,
     pub digests: &'a mut BTreeMap<String, String>,
+    pub reads: &'a mut BTreeMap<String, String>,
     pub problems: &'a mut Vec<Diagnostic>,
     pub queue: &'a mut Vec<(String, AssemblyDocument)>,
 }
@@ -118,7 +119,11 @@ fn load_revision(
                 .push(failed(file, key, revision, "has errors")),
         },
         DefinitionKind::Part => {
-            let cache_key = super::assembly_part_key(&held, text, files);
+            let read = super::read_files(file, text, files);
+            let cache_key = super::assembly_part_key(&held, text, files, &read);
+            if !read.is_empty() {
+                sink.reads.insert(held.clone(), read);
+            }
             sink.digests
                 .insert(held.clone(), part_cache::digest(&cache_key));
             match assembly_part_entry(key, text, files, cache_key) {

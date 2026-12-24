@@ -1,7 +1,8 @@
 //! Assembly prototypes a caller already holds.
 //!
 //! Every mesh prototype of an assembly display carries the `digest` of the part regeneration it
-//! draws ([`super::part_cache::digest`]: the part's path, text, configuration and tessellation).
+//! draws ([`super::part_cache::digest`]: the part's path, text, configuration, tessellation and
+//! the files it reads).
 //! A caller that keeps part displays by digest passes the digests it holds (`known` in the
 //! compile options), and those prototypes come back `reused`, without their `part` display: a
 //! recompile after an edit sends only the parts that changed. A board's prototype carries the
@@ -34,6 +35,7 @@ pub fn prototype_digests(
     documents: &BTreeMap<String, PartDocument>,
     digests: &BTreeMap<String, String>,
     operated: &BTreeMap<u32, String>,
+    reads: &BTreeMap<String, String>,
     files: &Files,
 ) -> Vec<Option<String>> {
     let mut seen = BTreeSet::new();
@@ -63,6 +65,7 @@ pub fn prototype_digests(
                 file,
                 document,
                 &node.configuration,
+                reads,
             ))),
             _ if crate::board_pose::is_posed(node) => crate::board_pose::posed_digest(
                 file,

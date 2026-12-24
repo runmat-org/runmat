@@ -903,6 +903,7 @@ pub fn apply(
 pub fn assembly_displays(
     resolved: &runmat_cad::assembly::resolve::ResolvedAssembly,
     documents: &std::collections::BTreeMap<String, PartDocument>,
+    digests: &std::collections::BTreeMap<String, String>,
     files: &crate::runtime::Files,
     operated: &mut crate::operated::Operated,
 ) -> Vec<(String, String)> {
@@ -953,7 +954,12 @@ pub fn assembly_displays(
                 operated.displays.insert(id as u32, built.display);
                 operated.digests.insert(
                     id as u32,
-                    format!("representation:{}:{}:{}", key, rep.name, text.len()),
+                    crate::runtime::part_cache::digest(&format!(
+                        "representation\0{}\0{}\0{}",
+                        digests.get(&key).map_or("", String::as_str),
+                        node.configuration.digest(),
+                        rep.name
+                    )),
                 );
             }
             Err(why) => problems.push((node.segment.name.to_string(), why)),
