@@ -1,4 +1,3 @@
-#[cfg(test)]
 use runmat_builtins::SET_DESCRIPTOR;
 use runmat_builtins::{BuiltinErrorDescriptor, SET_ERROR_INTERNAL, SET_ERROR_INVALID_ARGUMENT};
 use runmat_macros::runtime_builtin;
@@ -73,7 +72,7 @@ async fn set_builtin_with_runtime(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<String> {
-    if args.len() < 3 || args.len().is_multiple_of(2) {
+    if !SET_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(set_error_with_detail(
             &SET_ERROR_INVALID_ARGUMENT,
             "expected a plotting handle followed by property/value pairs",

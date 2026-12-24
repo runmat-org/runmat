@@ -28,7 +28,7 @@ pub const UIFIGURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "fig = uifigure(Name, Value, ...)",
             inputs: &[BuiltinParamDescriptor {
                 name: "properties",
-                ty: BuiltinParamType::PropertyName,
+                ty: BuiltinParamType::NameValuePairs,
                 arity: BuiltinParamArity::Variadic,
                 default: None,
                 description: "Figure property names and their values.",
@@ -103,7 +103,10 @@ pub(super) const UIFIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEnt
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !request.arguments.len().is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-UIFIGURE-PAIRS",
             "property arguments must be name/value pairs",

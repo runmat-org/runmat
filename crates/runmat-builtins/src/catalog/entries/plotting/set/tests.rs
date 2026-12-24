@@ -12,9 +12,23 @@ fn set_inference_preserves_effects_and_status_without_proving_invalid_calls() {
         class: NumericClass::Double,
         domain: NumericDomain::Real,
     }));
+    for count in 0..=8 {
+        assert_eq!(
+            SET_DESCRIPTOR.accepts_input_count(count),
+            matches!(count, 3 | 5 | 7)
+        );
+    }
+    let mut handles = handle.clone();
+    handles.shape = ShapeFact::from(vec![Some(1), Some(2)]);
     let valid = inference::infer(
         &CallRequest {
-            arguments: vec![handle.clone(), name.clone(), value.clone()],
+            arguments: vec![
+                handles,
+                name.clone(),
+                value.clone(),
+                name.clone(),
+                value.clone(),
+            ],
             literals: LiteralContext::default(),
             outputs: OutputSelection::default(),
         },

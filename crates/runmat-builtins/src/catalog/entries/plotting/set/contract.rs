@@ -7,7 +7,7 @@ const OUTPUT_STATUS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Returns `ok` when property updates succeed.",
 }];
-const INPUTS: [BuiltinParamDescriptor; 2] = [
+const INPUTS: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
         name: "h",
         ty: BuiltinParamType::Any,
@@ -16,11 +16,25 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         description: "Live figure, axes, plot, text, or legend handle.",
     },
     BuiltinParamDescriptor {
-        name: "pairs",
+        name: "property",
+        ty: BuiltinParamType::PropertyName,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Property name.",
+    },
+    BuiltinParamDescriptor {
+        name: "value",
         ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "New property value.",
+    },
+    BuiltinParamDescriptor {
+        name: "pairs",
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "One or more property/value pairs.",
+        description: "Additional property/value pairs.",
     },
 ];
 const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [

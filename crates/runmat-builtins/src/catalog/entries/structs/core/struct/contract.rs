@@ -32,7 +32,7 @@ const PAIRS: [BuiltinParamDescriptor; 3] = [
     },
     BuiltinParamDescriptor {
         name: "name_value_pairs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Additional field/value pairs.",

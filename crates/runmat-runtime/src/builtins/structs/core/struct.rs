@@ -173,7 +173,9 @@ async fn struct_builtin(rest: crate::call::BuiltinArguments) -> BuiltinResult<Va
                 &STRUCT_ERROR_INVALID_SINGLE_INPUT,
             )),
         },
-        len if len % 2 == 0 => build_from_pairs(rest),
+        len if runmat_builtins::STRUCT_DESCRIPTOR.accepts_input_count(len) => {
+            build_from_pairs(rest)
+        }
         _ => Err(struct_error(&STRUCT_ERROR_NAME_VALUE_PAIRS)),
     }
 }

@@ -398,7 +398,7 @@ pub(crate) fn prepare_app_figure(
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
 ) -> BuiltinResult<(Figure, String, super::super::state::AppFigureLanguage)> {
-    if !args.len().is_multiple_of(2) {
+    if !runmat_builtins::UIFIGURE_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(plotting_error(
             builtin,
             format!("{builtin}: property/value arguments must come in pairs"),

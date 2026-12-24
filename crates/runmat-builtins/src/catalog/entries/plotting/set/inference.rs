@@ -7,7 +7,7 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
-    if count < 3 || count.is_multiple_of(2) {
+    if !entry.descriptor.accepts_input_count(count) {
         diagnostics.push(argument_error(
             "RM-CATALOG-SET-PAIRS",
             "set expects a handle and one or more property/value pairs",
@@ -18,7 +18,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         if matches!(
             handle.residency,
             ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
-        ) || handle.shape.element_count().is_some_and(|n| n != 1)
+        ) || handle.shape.element_count() == Some(0)
             || match &handle.kind {
                 ValueKindFact::Unknown => false,
                 ValueKindFact::Numeric(number) => {
@@ -39,7 +39,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         {
             diagnostics.push(argument_error(
                 "RM-CATALOG-SET-HANDLE",
-                "graphics handle must be a host scalar identity",
+                "expected a nonempty array of host graphics handles",
                 0,
             ));
         }

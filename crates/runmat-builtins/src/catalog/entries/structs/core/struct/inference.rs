@@ -44,7 +44,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 ValueFact::unknown(DynamicReason::UnsupportedRepresentation)
             }
         },
-        arguments if arguments.len() % 2 == 0 => pairs(request, &mut diagnostics),
+        arguments if entry.descriptor.accepts_input_count(arguments.len()) => {
+            pairs(request, &mut diagnostics)
+        }
         _ => {
             diagnostics.push(argument_error(
                 "RM-CATALOG-STRUCT-PAIRS",
