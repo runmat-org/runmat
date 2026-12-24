@@ -185,7 +185,8 @@ impl WebCanvas {
             }
             #[cfg(target_arch = "wasm32")]
             WebCanvas::Offscreen(element) => {
-                Ok(instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(element.clone()))?)
+                Ok(instance
+                    .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(element.clone()))?)
             }
             WebCanvas::Native(native) => {
                 let target = native
@@ -3667,7 +3668,9 @@ fn pick_present_mode(
     }
 }
 
-pub(crate) fn pick_alpha_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::CompositeAlphaMode {
+pub(crate) fn pick_alpha_mode(
+    capabilities: &wgpu::SurfaceCapabilities,
+) -> wgpu::CompositeAlphaMode {
     capabilities
         .alpha_modes
         .iter()
