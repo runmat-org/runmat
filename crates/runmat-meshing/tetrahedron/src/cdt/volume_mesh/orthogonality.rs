@@ -6,8 +6,10 @@
 //! cap, worst face first, each to the position that lowers the worst face angle of its star. Every
 //! move keeps each star cell's orientation, the dihedral floor and the vertex's longest incident
 //! edge. The relocated mesh then gets a complete quality evaluation: a cell that would break a
-//! size or shape bound reverts its relocated vertices, so the published mesh satisfies every
-//! bound shape convergence admitted. Each kept move is recorded as a relocation in the mutation
+//! size or shape bound reverts its relocated vertices, and the neighbours that would then leave a
+//! cell inside out, so the published mesh satisfies every bound shape convergence admitted.
+//! Vertices only ever go back after the sweeps. If the relocated cells still do not form a valid
+//! mesh, the converged mesh is returned. Each kept move is recorded as a relocation in the mutation
 //! log, so identity replay validates the result as it validates any sliver relocation.
 //!
 //! Without a cap the converged mesh is returned untouched.
@@ -21,7 +23,9 @@ use super::{
     error, quality_error, DelaunayVolumeMeshError, DelaunayVolumeMeshErrorKind,
     DelaunayVolumeMeshOptions, DelaunayVolumeMeshStage, DelaunayVolumeQualityMutation,
 };
-use crate::cdt::topology::build_delaunay_volume_topology_with_regions;
+use crate::cdt::topology::{
+    build_delaunay_volume_topology_with_regions, DelaunayTopologyErrorKind, DelaunayTopologyOptions,
+};
 use crate::cdt::{
     DelaunayVolumeNode, DelaunayVolumeSliverMutation, DelaunayVolumeSliverRelocation,
     DelaunayVolumeTopology,
@@ -108,8 +112,16 @@ pub(super) fn repair_non_orthogonality(
             );
             return Ok(result);
         }
-        let (topology, mutations) =
-            relocated_topology(&result.topology, &mesh, &moved, options, cancellation)?;
+        let Some((topology, mutations)) = valid_relocation(
+            &result.topology,
+            &mesh,
+            &moved,
+            options.sliver.insertion.topology,
+            cancellation,
+        )?
+        else {
+            return Ok(result);
+        };
         let quality =
             crate::cdt::volume_quality::evaluate_delaunay_volume_quality_from_admitted_input(
                 &topology,
@@ -144,18 +156,19 @@ pub(super) fn repair_non_orthogonality(
             );
             return Ok(result);
         }
-        // Revert every relocated vertex of a violating cell; the converged positions satisfied
-        // every bound, so reverting all of them always terminates in an admissible mesh.
-        let mut reverted = 0;
-        for index in &moved {
-            let replacement = crate::cdt::volume_sliver::relocation_replacement_identity(
-                result.topology.nodes[*index].identity,
-            );
-            if violating.contains(&replacement) {
-                mesh.points[*index] = original[*index];
-                reverted += 1;
-            }
-        }
+        // Move every relocated vertex of a violating cell back, with the neighbours whose cells
+        // would otherwise turn inside out. The converged positions satisfied every bound, so
+        // moving all of them back always ends in an admissible mesh.
+        let violating = moved
+            .iter()
+            .filter(|index| {
+                violating.contains(&crate::cdt::volume_sliver::relocation_replacement_identity(
+                    result.topology.nodes[**index].identity,
+                ))
+            })
+            .map(|index| *index as u32)
+            .collect::<Vec<_>>();
+        let reverted = mesh.revert(&original, violating);
         if reverted == 0 {
             break;
         }
@@ -219,6 +232,31 @@ fn movable_vertices(
     movable
 }
 
+type Relocated = (DelaunayVolumeTopology, Vec<DelaunayVolumeSliverMutation>);
+
+/// The relocated mesh, or `None` when its cells do not form a valid mesh. The converged mesh is
+/// valid without the repair, which only improves face angles, so the caller keeps it.
+fn valid_relocation(
+    topology: &DelaunayVolumeTopology,
+    mesh: &RepairMesh,
+    moved: &[usize],
+    options: DelaunayTopologyOptions,
+    cancellation: &dyn MeshingCancellationSignal,
+) -> Result<Option<Relocated>, DelaunayVolumeMeshError> {
+    match relocated_topology(topology, mesh, moved, options, cancellation) {
+        Ok(relocated) => Ok(Some(relocated)),
+        Err(failure) if failure.kind == DelaunayVolumeMeshErrorKind::Cancelled => Err(failure),
+        Err(failure) => {
+            tracing::warn!(
+                relocated_vertices = moved.len(),
+                reason = %failure,
+                "non-orthogonality repair kept the converged mesh: relocated cells are invalid"
+            );
+            Ok(None)
+        }
+    }
+}
+
 /// The converged topology with the relocated vertices, in canonical node order, and the
 /// relocation records that replay it. Records follow node order; each names one incident cell
 /// with the identities current at its step.
@@ -226,9 +264,9 @@ fn relocated_topology(
     topology: &DelaunayVolumeTopology,
     mesh: &RepairMesh,
     moved: &[usize],
-    options: DelaunayVolumeMeshOptions,
+    options: DelaunayTopologyOptions,
     cancellation: &dyn MeshingCancellationSignal,
-) -> Result<(DelaunayVolumeTopology, Vec<DelaunayVolumeSliverMutation>), DelaunayVolumeMeshError> {
+) -> Result<Relocated, DelaunayVolumeMeshError> {
     let mut identities = topology
         .nodes
         .iter()
@@ -283,13 +321,12 @@ fn relocated_topology(
             )
         })
         .collect::<Vec<_>>();
-    let rebuilt = build_delaunay_volume_topology_with_regions(
-        nodes,
-        tetrahedra,
-        options.sliver.insertion.topology,
-        cancellation,
-    )
-    .map_err(|failure| invalid(failure.to_string()))?;
+    let rebuilt =
+        build_delaunay_volume_topology_with_regions(nodes, tetrahedra, options, cancellation)
+            .map_err(|failure| match failure.kind {
+                DelaunayTopologyErrorKind::Cancelled => cancelled(),
+                _ => invalid(failure.to_string()),
+            })?;
     Ok((rebuilt, mutations))
 }
 

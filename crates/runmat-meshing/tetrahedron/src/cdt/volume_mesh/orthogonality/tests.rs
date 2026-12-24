@@ -1,4 +1,8 @@
 use super::search::RepairMesh;
+use super::{valid_relocation, DelaunayVolumeMeshErrorKind};
+use crate::cdt::topology::{build_delaunay_volume_topology, DelaunayTopologyOptions};
+use crate::cdt::{DelaunayVolumeNode, DelaunayVolumeTopology};
+use runmat_meshing_core::{MeshingCancellationSignal, NeverCancelled, StableDigest};
 use std::collections::HashMap;
 
 /// A unit cube fanned from one interior vertex (index 8) over its twelve surface triangles.
@@ -82,4 +86,100 @@ fn relaxation_is_deterministic() {
     first.relax_vertex(8, 45.0, 5.0);
     second.relax_vertex(8, 45.0, 5.0);
     assert_eq!(first.points, second.points);
+}
+
+/// Six cells around the edge between two interior vertices, `5` below and `6` above, inside a
+/// ring of three. Only the cells of the pair matter here, so no cell has neighbours.
+fn stacked_pair(lower: f64, upper: f64) -> RepairMesh {
+    let points = vec![
+        [1.0, 0.0, 0.0],
+        [-0.5, 0.8, 0.0],
+        [-0.5, -0.8, 0.0],
+        [0.0, 0.0, -2.0],
+        [0.0, 0.0, 2.0],
+        [0.0, 0.0, lower],
+        [0.0, 0.0, upper],
+    ];
+    let cells = vec![[0, 1, 5, 6], [1, 2, 5, 6], [2, 0, 5, 6]];
+    let neighbors = vec![[None; 4]; cells.len()];
+    RepairMesh::new(cells, neighbors, points)
+}
+
+#[test]
+fn reverting_a_vertex_also_reverts_a_neighbour_it_would_turn_inside_out() {
+    let original = stacked_pair(-0.1, 0.1).points;
+    // Both vertices moved up, past the old position of the upper one: valid together, inside out
+    // when only the upper one goes back.
+    let mut mesh = stacked_pair(0.3, 0.6);
+    assert_eq!(mesh.revert(&original, vec![6]), 2);
+    assert_eq!(mesh.points, original);
+}
+
+#[test]
+fn reverting_a_vertex_keeps_a_neighbour_that_stays_valid() {
+    let original = stacked_pair(-0.1, 0.1).points;
+    let mut mesh = stacked_pair(-0.3, 0.6);
+    assert_eq!(mesh.revert(&original, vec![6]), 1);
+    assert_eq!(mesh.points[5], [0.0, 0.0, -0.3]);
+    assert_eq!(mesh.points[6], original[6]);
+}
+
+struct Cancelled;
+
+impl MeshingCancellationSignal for Cancelled {
+    fn is_cancelled(&self) -> bool {
+        true
+    }
+}
+
+fn topology_of(mesh: &RepairMesh) -> DelaunayVolumeTopology {
+    let nodes = mesh
+        .points
+        .iter()
+        .enumerate()
+        .map(|(index, point)| {
+            DelaunayVolumeNode::explicit(StableDigest::from_bytes([index as u8 + 1; 32]), *point)
+        })
+        .collect();
+    build_delaunay_volume_topology(
+        nodes,
+        mesh.cells.clone(),
+        DelaunayTopologyOptions::default(),
+        &NeverCancelled,
+    )
+    .unwrap()
+}
+
+#[test]
+fn relocated_cells_that_overlap_are_not_a_mesh() {
+    let topology = topology_of(&fanned_cube([0.5, 0.5, 0.5]));
+    let relocate = |center| {
+        valid_relocation(
+            &topology,
+            &fanned_cube(center),
+            &[8],
+            DelaunayTopologyOptions::default(),
+            &NeverCancelled,
+        )
+        .unwrap()
+    };
+    let (moved, mutations) = relocate([0.6, 0.5, 0.4]).unwrap();
+    assert_eq!(moved.tetrahedra.len(), topology.tetrahedra.len());
+    assert_eq!(mutations.len(), 1);
+    // Outside the cube, the cells of the far faces cover those of the near face.
+    assert!(relocate([1.5, 0.5, 0.4]).is_none());
+}
+
+#[test]
+fn a_cancelled_relocation_stays_cancelled() {
+    let mesh = fanned_cube([0.5, 0.5, 0.5]);
+    let failure = valid_relocation(
+        &topology_of(&mesh),
+        &fanned_cube([0.6, 0.5, 0.4]),
+        &[8],
+        DelaunayTopologyOptions::default(),
+        &Cancelled,
+    )
+    .unwrap_err();
+    assert_eq!(failure.kind, DelaunayVolumeMeshErrorKind::Cancelled);
 }

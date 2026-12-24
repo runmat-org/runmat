@@ -193,8 +193,7 @@ impl RepairMesh {
             .all(|(cell, (volume, dihedral))| {
                 let corners = self.corners(*cell);
                 let moved = signed_volume(&corners);
-                moved.signum() == volume.signum()
-                    && moved.abs() > 1.0e-3 * volume.abs()
+                keeps_orientation(moved, *volume)
                     && crate::cdt::volume_quality::euclidean_minimum_dihedral_degrees(corners, 0)
                         >= dihedral_floor.min(*dihedral)
             })
@@ -259,6 +258,30 @@ impl RepairMesh {
         current != start
     }
 
+    /// Moves `vertices` back to their `original` positions. A cell between a vertex that goes
+    /// back and one that stays moved can turn inside out or flatten; every moved vertex of such a
+    /// cell goes back too, until no cell does. Returns the number of vertices moved back.
+    pub(super) fn revert(&mut self, original: &[[f64; 3]], vertices: Vec<u32>) -> usize {
+        let mut pending = vertices;
+        let mut reverted = 0;
+        while let Some(vertex) = pending.pop() {
+            let index = vertex as usize;
+            if self.points[index] == original[index] {
+                continue;
+            }
+            self.points[index] = original[index];
+            reverted += 1;
+            for cell in self.star(vertex) {
+                let vertices = self.cells[*cell as usize];
+                let converged = signed_volume(&vertices.map(|corner| original[corner as usize]));
+                if !keeps_orientation(signed_volume(&self.corners(*cell)), converged) {
+                    pending.extend(vertices);
+                }
+            }
+        }
+        reverted
+    }
+
     fn star_centroid(&self, vertex: u32) -> Option<[f64; 3]> {
         let mut sum = [0.0; 3];
         let mut weight = 0.0;
@@ -273,6 +296,12 @@ impl RepairMesh {
         }
         (weight > 0.0).then(|| sum.map(|value| value / weight))
     }
+}
+
+/// Whether a cell keeps the orientation of its `reference` signed volume and more than a
+/// thousandth of its size.
+fn keeps_orientation(volume: f64, reference: f64) -> bool {
+    volume.signum() == reference.signum() && volume.abs() > 1.0e-3 * reference.abs()
 }
 
 fn lerp(from: [f64; 3], to: [f64; 3], fraction: f64) -> [f64; 3] {
