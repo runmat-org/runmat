@@ -3,7 +3,7 @@
 //! [`plane::Plane`] holds a drawing and what the host shows about it, and answers what lies under a
 //! point. [`plane::Plane::frame`] works out what one view draws; [`gpu::PlanePainter`] and
 //! [`cpu::CpuPainter`] both paint that. Nothing here names a canvas, a page or a style sheet, so
-//! every host (browser, desktop window, phone) calls it the same way.
+//! every host (browser, desktop window) calls it the same way.
 
 pub mod batch;
 pub mod cpu;
