@@ -503,7 +503,8 @@ impl Drc {
                 if j == i {
                     continue;
                 }
-                let o = &holes[j];
+                // The same finding whichever of the two holes an edit reached.
+                let (h, o) = (&holes[i.min(j)], &holes[i.max(j)]);
                 // Pads of one footprint (connectors) still need hole spacing.
                 let gap = h.1.dist(o.1) - (h.2 + o.2) as f64;
                 let need = |at: Point| {
@@ -522,7 +523,7 @@ impl Drc {
                         severity: Severity::Error,
                         items: key_items(vec![h.0, o.0]),
                         layer: None,
-                        at: h.1,
+                        at: h.1.min(o.1),
                         actual: Some(gap.max(0.0)),
                         required: Some(req as f64),
                         rule,
