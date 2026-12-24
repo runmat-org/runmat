@@ -126,6 +126,14 @@ pub(in crate::builtins::array::shape::cat) fn assemble(
             .replace(size[1 - axis])
             .is_some_and(|old| old != size[1 - axis])
         {
+            if !omit_empty {
+                // Match dense concatenation when all operands are empty and
+                // their non-concatenated dimensions disagree.
+                return sparse_output::build_class(context, class, 0, 0, 0, |out| {
+                    out.pointer(0, 0)
+                })
+                .map(Value::SparseTensor);
+            }
             return Err(cat_err(
                 "cat: dimensions of arrays being concatenated are not consistent",
             ));

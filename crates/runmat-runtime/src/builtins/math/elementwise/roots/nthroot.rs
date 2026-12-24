@@ -3,7 +3,10 @@ use crate::builtins::common::{
     binary::BinaryInputPlan, broadcast::BroadcastPlan, gpu_helpers, map_control_flow_with_builtin,
     tensor,
 };
-use crate::builtins::{math::resident_real_unary, table};
+use crate::builtins::{
+    math::{elementwise::sparse, resident_real_unary},
+    table,
+};
 use crate::execution::{RootedValue, RootedValueLease, RootedValuesBuilder};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_accelerate_api::GpuTensorHandle;
@@ -88,9 +91,21 @@ async fn operand(value: Value) -> BuiltinResult<Tensor> {
         Value::Tensor(t) if matches!(t.numeric_dtype(), NumericDType::F32 | NumericDType::F64) => {
             Ok(t)
         }
+        Value::SparseTensor(s) if real_float(&s) => {
+            sparse::checked_sparse_result_len(&s.shape(), "nthroot")?;
+            s.to_dense().map_err(|e| error(4, e))
+        }
         Value::Num(_) => tensor::value_into_tensor_for("nthroot", value).map_err(|e| error(0, e)),
         _ => Err(error(0, "expected real single or double data")),
     }
+}
+
+fn real_float(s: &runmat_value::SparseTensor) -> bool {
+    !s.is_complex()
+        && matches!(
+            s.numeric_dtype(),
+            Some(NumericDType::F32 | NumericDType::F64)
+        )
 }
 
 async fn evaluate(x: Value, n: Value, protected: &[GpuTensorHandle]) -> BuiltinResult<Value> {
@@ -98,9 +113,24 @@ async fn evaluate(x: Value, n: Value, protected: &[GpuTensorHandle]) -> BuiltinR
         error(0, "GPU operands must share a provider")
     })?;
     let inputs = [handle(&x).cloned(), handle(&n).cloned()];
-    let x = operand(x).await?;
+    let has_sparse = matches!(&x, Value::SparseTensor(_)) || matches!(&n, Value::SparseTensor(_));
     let n = operand(n).await?;
+    if let Value::SparseTensor(base) = &x {
+        if real_float(base)
+            && n.shape() == [1, 1]
+            && inputs[1].is_none()
+            && (n.numeric_dtype() == NumericDType::F64
+                || base.numeric_dtype() == Some(NumericDType::F32))
+        {
+            let degree = tensor::tensor_into_values_f64(n)[0];
+            return sparse::map_sparse_real_values(base, "nthroot", |v| scalar(v, degree));
+        }
+    }
+    let x = operand(x).await?;
     let plan = BroadcastPlan::new(x.shape(), n.shape()).map_err(|e| error(2, e))?;
+    if has_sparse {
+        sparse::checked_sparse_result_len(plan.output_shape(), "nthroot")?;
+    }
     let dtype = if x.numeric_dtype() == NumericDType::F32 || n.numeric_dtype() == NumericDType::F32
     {
         NumericDType::F32
@@ -180,6 +210,22 @@ mod tests {
         ] {
             assert!((scalar(x, n).unwrap() / expected - 1.).abs() < 1e-14);
         }
+        let base = Value::SparseTensor(
+            runmat_value::SparseTensor::new(2, 1, vec![0, 1], vec![1], vec![-27.]).unwrap(),
+        );
+        let Value::SparseTensor(roots) =
+            futures::executor::block_on(evaluate(base.clone(), Value::Num(3.), &[])).unwrap()
+        else {
+            panic!("expected sparse roots")
+        };
+        assert_eq!(&roots.row_indices[..], &[1]);
+        assert_eq!(roots.materialize_f64(), vec![-3.]);
+        let Value::Tensor(inverse) =
+            futures::executor::block_on(evaluate(base, Value::Num(-3.), &[])).unwrap()
+        else {
+            panic!("expected dense reciprocal roots")
+        };
+        assert_eq!(inverse.materialize_f64(), vec![f64::INFINITY, -1. / 3.]);
         assert_eq!(scalar(0., -3.).unwrap(), f64::INFINITY);
         assert!(scalar(f64::NAN, 3.).unwrap().is_nan());
         for n in [0., 2., -2., 1.5, f64::INFINITY] {

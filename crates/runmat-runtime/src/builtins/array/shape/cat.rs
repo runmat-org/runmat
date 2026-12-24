@@ -1901,6 +1901,16 @@ pub(crate) mod tests {
         );
         assert!(cat_builtin(Value::Num(2.), vec![left.clone(), Value::Num(1.)]).is_err());
         assert!(cat_builtin(Value::Num(3.), vec![left.clone(), left]).is_err());
+        for (axis, rows, cols) in [(1., 0, 2), (2., 2, 0)] {
+            let shaped = Value::SparseTensor(SparseTensor::zeros(rows, cols));
+            let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
+            for inputs in [vec![empty.clone(), shaped.clone()], vec![shaped, empty]] {
+                assert_eq!(
+                    cat_builtin(Value::Num(axis), inputs).unwrap(),
+                    Value::SparseTensor(SparseTensor::zeros(0, 0))
+                );
+            }
+        }
         let row = Value::SparseTensor(SparseTensor::zeros_logical(0, 2));
         assert_eq!(
             cat_builtin(Value::Num(1.), vec![row.clone(), row.clone()]).unwrap(),
