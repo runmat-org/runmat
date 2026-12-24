@@ -66,7 +66,7 @@ const ISMEMBERTOL_INPUTS_AB_OPTIONS: [BuiltinParamDescriptor; 4] = [
     },
     BuiltinParamDescriptor {
         name: "Name,Value",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Name-value options: ByRows, DataScale, OutputAllIndices.",

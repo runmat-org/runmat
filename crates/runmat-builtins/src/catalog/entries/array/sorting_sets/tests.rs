@@ -122,6 +122,40 @@ fn known_controls_diagnose_invalid_values_and_preserve_data_dependent_extents() 
         1,
     );
     assert!(!bad_dimension.diagnostics.is_empty());
+    let deferred = call(
+        &ISMEMBERTOL_CATALOG_ENTRY,
+        vec![
+            data.clone(),
+            data.clone(),
+            ValueFact::unknown(DynamicReason::RuntimeValue),
+            control.clone(),
+        ],
+        vec![],
+        2,
+    );
+    assert!(deferred.diagnostics.is_empty());
+    assert_eq!(deferred.outputs[0].shape, ShapeFact::Unknown);
+    let by_rows = call(
+        &ISMEMBERTOL_CATALOG_ENTRY,
+        vec![
+            data.clone(),
+            data.clone(),
+            ValueFact::scalar(ValueKindFact::String),
+            control.clone(),
+        ],
+        vec![
+            LiteralValue::Unknown,
+            LiteralValue::Unknown,
+            LiteralValue::Character("ByRows".into()),
+            LiteralValue::Number(1.0),
+        ],
+        2,
+    );
+    assert!(by_rows.diagnostics.is_empty());
+    assert_eq!(
+        by_rows.outputs[0].shape,
+        ShapeFact::from(vec![Some(3), Some(1)])
+    );
     let bad_tolerance = call(
         &ISMEMBERTOL_CATALOG_ENTRY,
         vec![data.clone(), data.clone(), control],

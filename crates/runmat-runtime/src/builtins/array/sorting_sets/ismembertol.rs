@@ -276,7 +276,10 @@ fn parse_options_view(rest: FunctionArgumentView<'_>) -> BuiltinResult<IsMemberT
     }
 
     let remaining = rest.range(idx..)?;
-    if !remaining.len().is_multiple_of(2) {
+    if ISMEMBERTOL_DESCRIPTOR
+        .option_offsets(2 + idx, remaining.len())
+        .is_none()
+    {
         return Err(error_with(
             &ERROR_INVALID_ARGUMENT,
             "ismembertol: name-value arguments must appear in pairs",

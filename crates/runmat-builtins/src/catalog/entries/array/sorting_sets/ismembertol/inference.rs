@@ -69,7 +69,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut all = Some(false);
     let mut index = 2;
     if let Some(value) = request.arguments.get(index) {
-        if !matches!(value.kind, ValueKindFact::String | ValueKindFact::Character) {
+        // With complete option pairs only odd input counts include a tolerance.
+        if !matches!(value.kind, ValueKindFact::String | ValueKindFact::Character)
+            && !(matches!(value.kind, ValueKindFact::Unknown)
+                && entry
+                    .descriptor
+                    .option_names(index, request.arguments.len())
+                    .is_some())
+        {
             if value.shape.is_definitely_nonscalar()
                 || !matches!(
                     value.kind,
@@ -94,15 +101,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             index += 1;
         }
     }
-    if !(request.arguments.len().saturating_sub(index)).is_multiple_of(2) {
+    let names = entry
+        .descriptor
+        .option_names(index, request.arguments.len());
+    if names.is_none() && request.arguments.len() >= 2 {
         diagnostics.push(argument_error(
             "RM-ISMEMBERTOL-PAIRS",
             "name-value options must appear in pairs",
             index,
         ));
     }
-    while index + 1 < request.arguments.len() {
-        match text_option(request, index, &mut diagnostics).as_deref() {
+    for index in names.into_iter().flatten() {
+        match text_option(request, index, &mut diagnostics)
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref()
+        {
             Some("byrows") => by_rows = boolean(request, index + 1, &mut diagnostics),
             Some("outputallindices") => all = boolean(request, index + 1, &mut diagnostics),
             Some("datascale") => {
@@ -137,7 +150,6 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 all = None;
             }
         }
-        index += 2;
     }
     let shape = match by_rows {
         Some(true) => {
