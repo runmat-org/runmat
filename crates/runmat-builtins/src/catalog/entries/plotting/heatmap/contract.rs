@@ -361,7 +361,7 @@ const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Normalization, Title, XLabel, YLabel and FontSize.",
+    description: "Parent, Normalization, Title, XLabel, YLabel and FontSize.",
 };
 const COUNTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "m",
@@ -380,6 +380,11 @@ const CHART: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     description: "Confusion matrix chart.",
     ..HEATMAP_OUTPUT_HANDLE[0]
 }];
+const FIGURE_PARENT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "parent",
+    description: "Live figure containing the chart.",
+    ..LABELS
+};
 pub const CONFUSIONCHART_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
@@ -395,6 +400,34 @@ pub const CONFUSIONCHART_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinSignatureDescriptor {
             label: "cm = confusionchart(trueLabels,predictedLabels,Name,Value,...)",
             inputs: &[
+                BuiltinParamDescriptor {
+                    name: "trueLabels",
+                    description: "Observed classes.",
+                    ..LABELS
+                },
+                BuiltinParamDescriptor {
+                    name: "predictedLabels",
+                    description: "Predicted classes.",
+                    ..LABELS
+                },
+                OPTIONS,
+            ],
+            outputs: CHART,
+        },
+        BuiltinSignatureDescriptor {
+            label: "cm = confusionchart(parent,m,Name,Value,...)",
+            inputs: &[FIGURE_PARENT, COUNTS, OPTIONS],
+            outputs: CHART,
+        },
+        BuiltinSignatureDescriptor {
+            label: "cm = confusionchart(parent,m,classLabels,Name,Value,...)",
+            inputs: &[FIGURE_PARENT, COUNTS, LABELS, OPTIONS],
+            outputs: CHART,
+        },
+        BuiltinSignatureDescriptor {
+            label: "cm = confusionchart(parent,trueLabels,predictedLabels,Name,Value,...)",
+            inputs: &[
+                FIGURE_PARENT,
                 BuiltinParamDescriptor {
                     name: "trueLabels",
                     description: "Observed classes.",

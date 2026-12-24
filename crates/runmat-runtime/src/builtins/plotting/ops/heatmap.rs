@@ -62,7 +62,7 @@ pub async fn heatmap_builtin(args: crate::call::BuiltinArguments) -> crate::Buil
     let parsed = parse_heatmap_args(args)
         .await
         .map_err(map_heatmap_invalid)?;
-    render_chart(parsed, None).await
+    render_chart(parsed, None, None, None).await
 }
 
 #[runtime_builtin(
@@ -76,7 +76,7 @@ pub async fn confusionchart_builtin(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     let _roots = args.fork();
-    let id = confusion::chart(args).await?;
+    let id = confusion::chart(runtime.as_ref(), args).await?;
     super::state::chart_objects(
         runmat_types::standard::GRAPHICS_CONFUSION_MATRIX,
         "confusionchart",
@@ -94,6 +94,8 @@ pub(crate) use confusion::{normalization_name, normalize_counts};
 async fn render_chart(
     parsed: ParsedHeatmap,
     confusion: Option<super::state::ConfusionData>,
+    target: Option<super::state::ResolvedAxesTarget>,
+    runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<f64> {
     let ParsedHeatmap {
         x_labels,
@@ -121,7 +123,14 @@ async fn render_chart(
     let color_limits = if integer_color_data {
         Some((0.0, 1.0))
     } else {
-        color_limits_snapshot()
+        if let Some(t) = &target {
+            let (handle, axes) = t.coordinates();
+            super::state::axes_metadata_snapshot_for_property(t.authority(), handle, axes)
+                .map_err(|e| super::properties::map_figure_error("confusionchart", e))?
+                .color_limits
+        } else {
+            color_limits_snapshot()
+        }
     };
     let mut surface = super::image::build_indexed_image_surface(
         &SurfaceDataInput::Host(render_data),
@@ -156,29 +165,33 @@ async fn render_chart(
     let plot_index_slot = Rc::clone(&plot_index_out);
     let render_x_labels = x_labels.clone();
     let render_y_labels: Vec<String> = y_labels.iter().rev().cloned().collect();
-    let figure_handle = crate::builtins::plotting::current_figure_handle();
-    let render_result = render_active_plot(
-        BUILTIN_NAME,
-        PlotRenderOptions {
-            // Heatmap cells fill the chart area, as in MATLAB; they are not kept square.
-            axis_equal: Some(false),
-            ..Default::default()
-        },
-        move |figure, axes| {
-            let plot_index = figure.add_surface_plot_on_axes(
-                surface.take().expect("heatmap plot consumed once"),
-                axes,
-            );
-            figure.set_axes_colorbar_enabled(axes, true);
-            figure.set_axes_tick_labels(
-                axes,
-                Some(render_x_labels.clone()),
-                Some(render_y_labels.clone()),
-            );
-            *plot_index_slot.borrow_mut() = Some((axes, plot_index));
-            Ok(())
-        },
-    );
+    let figure_handle = target
+        .as_ref()
+        .map(|t| t.coordinates().0)
+        .unwrap_or_else(crate::builtins::plotting::current_figure_handle);
+    let options = PlotRenderOptions {
+        // Heatmap cells fill the chart area, as in MATLAB; they are not kept square.
+        axis_equal: Some(false),
+        ..Default::default()
+    };
+    let draw = move |figure: &mut runmat_plot::plots::Figure, axes: usize| {
+        let plot_index = figure
+            .add_surface_plot_on_axes(surface.take().expect("heatmap plot consumed once"), axes);
+        figure.set_axes_colorbar_enabled(axes, true);
+        figure.set_axes_tick_labels(
+            axes,
+            Some(render_x_labels.clone()),
+            Some(render_y_labels.clone()),
+        );
+        *plot_index_slot.borrow_mut() = Some((axes, plot_index));
+        Ok(())
+    };
+    let render_result = match target {
+        Some(t) => super::state::PreparedPlotTarget::prepare(t, false)
+            .map_err(|e| super::properties::map_figure_error("confusionchart", e))?
+            .render(runtime, "confusionchart", options, draw),
+        None => render_active_plot(BUILTIN_NAME, options, draw),
+    };
     let Some((axes, plot_index)) = *plot_index_out.borrow() else {
         return render_result.map(|_| f64::NAN);
     };
@@ -837,7 +850,7 @@ mod tests {
         let _guard = setup();
         let draw = |values: &[Value]| {
             let args = crate::call::BuiltinArguments::from_borrowed(values, None).unwrap();
-            futures::executor::block_on(super::confusion::chart(args))
+            futures::executor::block_on(super::confusion::chart(None, args))
         };
         let id = draw(&[
             Value::Tensor(tensor(vec![1., 1., 1., 2.], 1, 4)),
@@ -873,6 +886,38 @@ mod tests {
             surface.z_data.as_deref().unwrap(),
             &[vec![0., 0.5], vec![0.25, 0.25]]
         );
+        let (parent, receiver) = crate::builtins::plotting::state::new_figure_identity();
+        let object = crate::builtins::plotting::state::retain_figure_object(
+            receiver.unwrap(),
+            None,
+            "figure",
+        )
+        .unwrap();
+        let other = crate::builtins::plotting::state::new_figure_handle();
+        let counts = Value::Tensor(tensor(vec![3., 0., 1., 4.], 2, 2));
+        assert!(draw(&[object.clone()]).is_err());
+        let chart = draw(&[object.clone(), counts.clone()]).unwrap();
+        assert_eq!(clone_figure(parent).unwrap().plots().count(), 1);
+        assert_eq!(clone_figure(other).unwrap().plots().count(), 0);
+        assert_eq!(
+            get_builtin(vec![Value::Num(chart), Value::from("Parent")]).unwrap(),
+            Value::Num(f64::from(parent.as_u32()))
+        );
+        assert!(draw(&[
+            object.clone(),
+            counts.clone(),
+            Value::from("Parent"),
+            object.clone()
+        ])
+        .is_err());
+        let named = draw(&[counts.clone(), Value::from("Parent"), object.clone()]).unwrap();
+        assert_eq!(
+            get_builtin(vec![Value::Num(named), Value::from("Parent")]).unwrap(),
+            Value::Num(f64::from(parent.as_u32()))
+        );
+        crate::builtins::plotting::state::close_figure(Some(parent)).unwrap();
+        assert!(draw(&[object, counts]).is_err());
+        assert_eq!(clone_figure(other).unwrap().plots().count(), 0);
     }
 
     #[test]

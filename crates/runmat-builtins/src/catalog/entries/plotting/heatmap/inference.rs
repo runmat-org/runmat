@@ -4,9 +4,11 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     if entry.identity.name == "confusionchart" {
         let mut errors = Vec::new();
+        let has_parent = matches!(request.arguments.first().map(|a| &a.kind),
+            Some(ValueKindFact::Object(object)) if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::FIGURE)));
         if !entry
             .descriptor
-            .accepts_input_count(request.arguments.len())
+            .accepts_input_count(request.arguments.len() - usize::from(has_parent))
         {
             errors.push(crate::catalog::inference::argument_error(
                 "RM-CATALOG-CONFUSIONCHART-ARITY",

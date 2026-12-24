@@ -5005,6 +5005,14 @@ fn get_heatmap_property(
     let meta = figure
         .axes_metadata(heatmap_handle.axes_index)
         .ok_or_else(|| plotting_error(builtin, format!("{builtin}: invalid heatmap axes")))?;
+    let parent = if heatmap_handle.confusion.is_some() {
+        Value::Num(f64::from(heatmap_handle.figure.as_u32()))
+    } else {
+        Value::Num(super::state::encode_axes_handle(
+            heatmap_handle.figure,
+            heatmap_handle.axes_index,
+        ))
+    };
     let chart_type = if heatmap_handle.confusion.is_some() {
         "confusionmatrixchart"
     } else {
@@ -5025,13 +5033,7 @@ fn get_heatmap_property(
                     string_array_from_vec(heatmap_handle.x_labels.clone())?,
                 );
             }
-            st.insert(
-                "Parent",
-                Value::Num(super::state::encode_axes_handle(
-                    heatmap_handle.figure,
-                    heatmap_handle.axes_index,
-                )),
-            );
+            st.insert("Parent", parent);
             st.insert("Children", handles_value(Vec::new()));
             st.insert(
                 "Title",
@@ -5089,10 +5091,7 @@ fn get_heatmap_property(
         Some("classlabels") if heatmap_handle.confusion.is_some() => {
             string_array_from_vec(heatmap_handle.x_labels.clone())
         }
-        Some("parent") => Ok(Value::Num(super::state::encode_axes_handle(
-            heatmap_handle.figure,
-            heatmap_handle.axes_index,
-        ))),
+        Some("parent") => Ok(parent),
         Some("children") => Ok(handles_value(Vec::new())),
         Some("title") => Ok(Value::string(meta.title.clone().unwrap_or_default())),
         Some("xlabel") => Ok(Value::string(meta.x_label.clone().unwrap_or_default())),

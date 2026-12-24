@@ -49,21 +49,42 @@ pub(crate) fn normalize_counts(counts: &Tensor, mode: &str) -> BuiltinResult<Ten
     Tensor::new(cells, vec![n, n]).map_err(invalid)
 }
 
-pub(super) async fn chart(args: crate::call::BuiltinArguments) -> BuiltinResult<f64> {
+pub(super) async fn chart(
+    runtime: Option<&crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<f64> {
     if crate::output_count::current_output_count().is_some_and(|n| n > 1) {
         return Err(invalid("confusionchart returns one chart"));
     }
+    use crate::builtins::plotting::{
+        op_common::axes_target::prepare_graphics_target, properties::PlotHandle,
+    };
+    let builtin = "confusionchart";
+    // A scalar count can coincide with a numeric figure alias. Only an
+    // object in the first position selects a container.
+    let mut parent = match args.first() {
+        Some(value @ Value::HandleObject(_)) => Some(
+            prepare_graphics_target(runtime, builtin, value)?
+                .ok_or_else(|| invalid("expected a live figure"))?,
+        ),
+        _ => None,
+    };
+    let offset = usize::from(parent.is_some());
     let total = args.len();
-    let prefix = if total.is_multiple_of(2) { 2 } else { 1 };
+    let prefix = if (total - offset).is_multiple_of(2) {
+        2
+    } else {
+        1
+    };
     if runmat_builtins::CONFUSIONCHART_DESCRIPTOR
-        .option_names(prefix, total)
+        .option_names(prefix + offset, total)
         .is_none()
     {
         return Err(invalid(
             "provide counts or two label vectors followed by property pairs",
         ));
     }
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().skip(offset);
     let first = args.next().expect("checked prefix");
     let second = if prefix == 2 { args.next() } else { None };
     let mut mode = "absolute";
@@ -71,11 +92,28 @@ pub(super) async fn chart(args: crate::call::BuiltinArguments) -> BuiltinResult<
     while let Some(name) = args.next() {
         let value = args.next().expect("checked pair");
         match text(&name)?.to_ascii_lowercase().as_str() {
+            "parent" => {
+                if parent.is_some() {
+                    return Err(invalid("specify the parent only once"));
+                }
+                parent = Some(
+                    prepare_graphics_target(runtime, builtin, &value)?
+                        .ok_or_else(|| invalid("expected a live figure"))?,
+                );
+            }
             "normalization" => mode = normalization_name(&value)?,
             "title" | "xlabel" | "ylabel" | "fontsize" => rest.extend([name, value]),
             _ => return Err(invalid("unsupported confusion chart property")),
         }
     }
+    let target = parent
+        .map(|p| {
+            if !matches!(p.handle(), PlotHandle::Figure(_)) {
+                return Err(invalid("expected a figure parent"));
+            }
+            p.resolve_axes(builtin)
+        })
+        .transpose()?;
     let matrix = matches!(&first,Value::Tensor(t) if t.rows()>1 && t.cols()>1);
     let (counts, labels) = match second {
         Some(predicted) if !matrix => chart_counts(first, predicted).await?,
@@ -134,6 +172,8 @@ pub(super) async fn chart(args: crate::call::BuiltinArguments) -> BuiltinResult<
             counts,
             normalization: mode,
         }),
+        target,
+        runtime,
     )
     .await
 }

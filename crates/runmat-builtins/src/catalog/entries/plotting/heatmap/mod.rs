@@ -68,7 +68,7 @@ pub const CONFUSIONCHART_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntr
     "Rows represent true classes. Columns represent predictions. ",
     "Set Normalization to absolute, row-normalized, column-normalized or total-normalized. ",
     "Read NormalizedValues to inspect the displayed matrix. ",
-    "Parent selection and summary panels are unavailable.",
+    "Pass a figure first or set Parent when creating the chart. Summary panels are unavailable.",
  ),
         examples: &[BuiltinExample::checked(
             "Compare counts with row fractions",
