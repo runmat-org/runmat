@@ -31,7 +31,9 @@
 //!   the layout runs on everything and only the drawing of these items is held back, so nothing
 //!   moves when a view arrives. A note with no leader stands on the sheet and shows at once.
 
-use crate::runtime::{regenerate_part_in, Diagnostic, Files, RegeneratedPart};
+use crate::runtime::{
+    part_sources, regenerate_part_configured_in_files, Diagnostic, Files, RegeneratedPart,
+};
 use runmat_cad::drawing::{AnnotationKind, DrawingDocument, TableKind};
 use runmat_cad::ids::ConfigurationName;
 use runmat_cad::syntax::parse_part;
@@ -111,8 +113,8 @@ pub fn stage() -> Stage {
     STAGE.with(|s| s.borrow().clone())
 }
 
-/// The input a model's projections read: a part's path, text and configuration; an assembly's
-/// path and every file the compile reads.
+/// The input a model's projections read: a part's path, text and configuration ([`part_key`] adds
+/// the files it reads); an assembly's path and every file the compile reads.
 pub fn model_key(
     path: &str,
     text: &str,
@@ -178,14 +180,22 @@ pub fn balloon_key(view: &str, components: &[String]) -> String {
     format!("{view}\0balloons\0{}", components.join("\0"))
 }
 
-/// Part `path` regenerated in `configuration`, from the parts kept for the stages when its text
-/// is unchanged. A part that read a dynamic value isn't kept.
+/// [`model_key`] of the part `path`: its path, text and configuration, and the modules, tables,
+/// library files and STEP files among `files` it is built from.
+pub fn part_key(path: &str, text: &str, configuration: Option<&str>, files: &Files) -> String {
+    model_key(path, text, configuration, None) + &part_sources(path, text, files)
+}
+
+/// Part `path` regenerated in `configuration` in the workspace `files`, from the parts kept for
+/// the stages when its text and the files it reads are unchanged. A part that read a dynamic value
+/// isn't kept.
 pub fn regenerated_part(
     path: &str,
     text: &str,
     configuration: Option<&str>,
+    files: &Files,
 ) -> Result<Rc<RegeneratedPart>, Vec<Diagnostic>> {
-    let key = model_key(path, text, configuration, None);
+    let key = part_key(path, text, configuration, files);
     if let Some(part) = PARTS.with(|p| {
         p.borrow()
             .iter()
@@ -194,11 +204,11 @@ pub fn regenerated_part(
     }) {
         return Ok(part);
     }
-    let part = Rc::new(regenerate_part_in(
+    let part = Rc::new(regenerate_part_configured_in_files(
         path,
         text,
+        files,
         configuration,
-        &Default::default(),
     )?);
     if !part.dynamic {
         PARTS.with(|p| {

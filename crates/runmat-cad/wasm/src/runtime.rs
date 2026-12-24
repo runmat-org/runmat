@@ -701,13 +701,26 @@ fn assembly_part_entry(
 /// regenerates the parts that import it, and the other files it `reads` ([`read_files`]).
 pub(crate) fn assembly_part_key(path: &str, text: &str, files: &Files, reads: &str) -> String {
     let mut key = part_cache::assembly_key(path, text, &ASSEMBLY_TESSELLATION);
+    key.push_str(&imported_modules(path, text, files));
+    key.push_str(reads);
+    key
+}
+
+/// Everything among `files` that the part file `path` is built from besides its own text, as the
+/// end of a cache key: the modules it imports and the files it reads ([`read_files`]).
+pub(crate) fn part_sources(path: &str, text: &str, files: &Files) -> String {
+    imported_modules(path, text, files) + &read_files(path, text, files)
+}
+
+/// The texts of the modules `path` imports ([`module_closure`]), as a part of a cache key.
+fn imported_modules(path: &str, text: &str, files: &Files) -> String {
+    let mut key = String::new();
     for (module, module_text) in module_closure(path, text, files) {
         key.push('\0');
         key.push_str(&module);
         key.push('\0');
         key.push_str(module_text);
     }
-    key.push_str(reads);
     key
 }
 

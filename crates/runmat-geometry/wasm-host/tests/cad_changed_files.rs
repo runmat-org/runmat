@@ -1,7 +1,8 @@
 //! A host that stays open draws an assembly from the files as they are now. After a STEP file, a
 //! library file or a gauge table that a part reads changes, the assembly has the new part: placed
 //! as it is, in a configuration of its own, cut by an assembly feature, or pinned to a released
-//! revision. A page that holds the old display is sent the new one.
+//! revision. A page that holds the old display is sent the new one. A part's drawing follows the
+//! same files, and those of the modules and bend tables it reads.
 //!
 //! Each case compares the open host with a thread that has built nothing.
 
@@ -225,4 +226,102 @@ fn a_represented_part_shows_an_edit_of_the_same_length() {
         ])
     };
     shows_the_change("a represented part", &bar("300 mm"), &bar("340 mm"));
+}
+
+const VIEWS: &str = "import { block } from \"./block.part\"\n\ndrawing views {\n    format a3 = {\n        size = iso(name = A3)\n        title_block = []\n    }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = block, at = [120, 120] mm, display = visible_lines)\n        view iso = standard(orientation = isometric, model = block, at = [280, 120] mm, display = visible_lines)\n    }\n}\n";
+const FLAT_VIEW: &str = "        view flat = flat_pattern(feature = flat, model = block, at = [280, 120] mm, display = visible_lines)\n";
+const BENDS: &str = "thickness_mm,radius_mm,angle_deg,allowance_mm\n2,2,90,3.6\n";
+
+/// The lines of the part's drawing over `files`.
+fn drawing(files: &Files) -> Value {
+    runmat_geometry_wasm_host::cad::install_occt();
+    let path = "/p/views.drawing";
+    let out = call(
+        "compile",
+        &[path, &files[path], &json!(files).to_string(), "{}"],
+    );
+    out["projection"]["data"]["hlr"].clone()
+}
+
+/// One host draws the part before and after `file` changes, with the file gone, and with the
+/// first file put back.
+fn the_drawing_follows(file: &str, [mut before, mut after]: [Files; 2]) {
+    for files in [&mut before, &mut after] {
+        let mut views = VIEWS.to_owned();
+        if files["/p/block.part"].contains("flat_pattern") {
+            let iso = views.find("        view iso").unwrap();
+            let end = iso + views[iso..].find('\n').unwrap() + 1;
+            views.replace_range(iso..end, FLAT_VIEW);
+        }
+        files.insert("/p/views.drawing".to_owned(), views);
+    }
+    let mut gone = before.clone();
+    gone.remove(file).expect("the part reads the file");
+    let fresh = |files: &Files| std::thread::scope(|s| s.spawn(|| drawing(files)).join().unwrap());
+    let (old, new, without) = (fresh(&before), fresh(&after), fresh(&gone));
+    assert!(old.is_object() && new.is_object(), "{file}: it has views");
+    assert!(old != new, "{file}: the change shows");
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            assert!(drawing(&before) == old, "{file}: the first drawing");
+            assert!(drawing(&after) == new, "{file}: the old part is drawn");
+            assert!(drawing(&gone) == without, "{file}: drawn after it is gone");
+            assert!(drawing(&before) == old, "{file}: the file put back");
+        })
+        .join()
+        .unwrap();
+    });
+}
+
+#[test]
+fn a_drawing_follows_a_step_file() {
+    the_drawing_follows("/p/vendor/body.step", step(PLACED));
+}
+
+#[test]
+fn a_drawing_follows_a_library_file() {
+    the_drawing_follows("/p/library/pin.part", library(PLACED));
+}
+
+#[test]
+fn a_drawing_follows_a_gauge_table() {
+    the_drawing_follows("/p/tables/g.csv", table(PLACED));
+}
+
+#[test]
+fn a_drawing_follows_a_bend_table() {
+    let flat = "    feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(base, ordinal = 0))\n}\n";
+    let sheet = SHEET
+        .replace(
+            "part block {\n",
+            "part block {\n    sheet_metal = { bend_table = \"tables/b.csv\" }\n",
+        )
+        .trim_end_matches("}\n")
+        .to_owned()
+        + flat;
+    let bends = ["3.6", "4.1"].map(|allowance| {
+        files(&[
+            ("/p/block.part", &sheet),
+            ("/p/tables/b.csv", &BENDS.replace("3.6", allowance)),
+        ])
+    });
+    the_drawing_follows("/p/tables/b.csv", bends);
+}
+
+#[test]
+fn a_drawing_follows_a_module() {
+    let part = SHEET.replace(
+        "part block {\n",
+        "import { shop } from \"./shop.module\"\n\npart block {\n    sheet_metal = { gauges = shop, gauge = \"16\" }\n",
+    );
+    let gauges = ["3 mm", "5 mm"].map(|thickness| {
+        files(&[
+            ("/p/block.part", &part),
+            (
+                "/p/shop.module",
+                &format!("table shop : gauge = {{ rows = [{{ gauge = 16, thickness = {thickness}, bend_radius = 4 mm, k = 0.4 }}] }}\n"),
+            ),
+        ])
+    });
+    the_drawing_follows("/p/shop.module", gauges);
 }

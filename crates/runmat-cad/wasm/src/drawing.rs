@@ -449,9 +449,9 @@ pub fn compile_json_in(
         }
         model_keys.insert(
             file.clone(),
-            progress::model_key(&at, source, configuration, None),
+            progress::part_key(&at, source, configuration, files),
         );
-        match progress::regenerated_part(&at, source, configuration) {
+        match progress::regenerated_part(&at, source, configuration, files) {
             Ok(part) => {
                 let mut names = BTreeSet::new();
                 for body in &part.index.bodies {
