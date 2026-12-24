@@ -133,6 +133,33 @@ interface finite_resistance {
 Resistance $R''$ is the reciprocal of conductance when both describe the same linear interface:
 $q_n=(T_p-T_s)/R''$. Use one representation, not both, and verify area normalization.
 
+The two bodies must share the joint face, so set `interfaces = shared` in the study's `geometry`
+block.
+
+## How do I read the temperature on each side of a thermal joint?
+
+A conductance or resistance makes the temperature jump by $q_n/h_c$, so the joint has two
+temperatures. Take the output over a body to read that body's side:
+
+```fea
+output temperature = analysis.warm_up.field.node.temperature
+output block_coolest = min(output.temperature, over = geometry.assembly.region.block)
+output spreader_hottest = max(output.temperature, over = geometry.assembly.region.spreader)
+```
+
+Outputs over a face or at a point of one body also read that body's side. In a heat study, an
+output over the joint face, at a point on it, or over bodies on both sides has two possible values.
+The run stops before the solve and names the output and the bodies.
+
+In a conjugate study, an output over a fluid–solid wall reads the solid. The run warns with
+`FEA_THERMAL_JOINT_SIDE`, which names the bodies on each side and gives the largest temperature
+difference between them. To read the fluid, take the output over a face that only the coolant has,
+such as the outlet.
+
+The whole temperature field holds one value per mesh node. The `FEA_THERMAL_JOINT_SIDE` diagnostic
+of a heat study names the body whose temperature the field shows at the joint. In a conjugate study
+the field shows the solid at a fluid–solid wall.
+
 ## Should I use contact or a tie?
 
 Use a tie when the surfaces remain bonded and share compatible kinematics for the whole analysis.
