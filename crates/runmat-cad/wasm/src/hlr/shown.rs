@@ -248,9 +248,9 @@ pub fn shown(
     };
     type Reach = ([f64; 2], [f64; 2]);
     let grow = |b: &mut Reach, p: P3| {
-        for k in 0..2 {
-            b.0[k] = b.0[k].min(p[k]);
-            b.1[k] = b.1[k].max(p[k]);
+        for (k, at) in p.into_iter().take(2).enumerate() {
+            b.0[k] = b.0[k].min(at);
+            b.1[k] = b.1[k].max(at);
         }
     };
     let nothing: Reach = ([f64::MAX; 2], [f64::MIN; 2]);
