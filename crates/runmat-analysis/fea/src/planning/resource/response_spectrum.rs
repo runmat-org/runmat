@@ -71,7 +71,7 @@ pub struct StructuralModalResponseSpectrumResourceProjection {
     operator_digest: runmat_execution::Digest,
     physical_dof_count: u64,
     mode_count: u64,
-    linear_field_value_count_upper_bound: u64,
+    field_value_count_upper_bound: u64,
     nodal_field_value_count_upper_bound: u64,
     missing_mass_reduced_dof_count: u64,
     missing_mass_system_workspace_bytes_upper_bound: u64,
@@ -205,8 +205,8 @@ impl StructuralModalResponseSpectrumResourceProjection {
                 facts.recovery_solid_element_count,
                 "response-spectrum solid recovery elements",
             )?,
-            12,
-            "response-spectrum solid strain and stress values",
+            13,
+            "response-spectrum solid strain, stress and von Mises values",
         )?;
         let shell_values = multiply(
             count(
@@ -216,14 +216,14 @@ impl StructuralModalResponseSpectrumResourceProjection {
             8,
             "response-spectrum shell resultant values",
         )?;
-        let linear_field_value_count_upper_bound = add(
+        let field_value_count_upper_bound = add(
             add(
                 nodal_values,
                 solid_values,
                 "response-spectrum nodal and solid fields",
             )?,
             shell_values,
-            "response-spectrum linear field values",
+            "response-spectrum field values",
         )?;
         let sparse = super::SparseResourceFacts::from_patterns([
             facts.symbolic.stiffness_upper_bound(),
@@ -267,7 +267,7 @@ impl StructuralModalResponseSpectrumResourceProjection {
             operator_digest: basis.operator_digest(),
             physical_dof_count,
             mode_count,
-            linear_field_value_count_upper_bound,
+            field_value_count_upper_bound,
             nodal_field_value_count_upper_bound: nodal_values,
             missing_mass_reduced_dof_count,
             missing_mass_system_workspace_bytes_upper_bound,
@@ -469,7 +469,7 @@ impl StructuralModalResponseSpectrumResourceProjection {
         )?;
         let field_recovery_workspace = multiply(
             multiply(
-                self.linear_field_value_count_upper_bound,
+                self.field_value_count_upper_bound,
                 self.mode_count,
                 "response-spectrum modal field values",
             )?,
@@ -558,19 +558,19 @@ impl StructuralModalResponseSpectrumResourceProjection {
     }
 
     /// Canonical payload ceiling of the recovered fields. Nodal values are written twice: once
-    /// in the nodal envelope (the response quantity) and once among the linear deformation
+    /// in the nodal envelope (the response quantity) and once among the deformation
     /// fields (displacement and rotation).
     pub fn field_recovery_payload_bytes_upper_bound(&self) -> Result<u64, ResourcePlanningError> {
         add(
             FIELD_RECOVERY_FIXED_PAYLOAD_BYTES,
             multiply(
                 add(
-                    self.linear_field_value_count_upper_bound,
+                    self.field_value_count_upper_bound,
                     self.nodal_field_value_count_upper_bound,
-                    "response-spectrum nodal envelope and linear field values",
+                    "response-spectrum nodal envelope and field values",
                 )?,
                 super::CANONICAL_F64_BYTES_UPPER_BOUND,
-                "response-spectrum linear field payload",
+                "response-spectrum field payload",
             )?,
             "response-spectrum field recovery payload",
         )

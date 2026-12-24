@@ -1,8 +1,9 @@
 //! Native recovered fields of statistical structural procedures on the canonical solver mesh.
 //!
 //! A random-response step's node displacement is its root-mean-square displacement, and its
-//! element strain and stress are their root-mean-square values; a response-spectrum step's are
-//! its combined peak (envelope) values. These are the fields authored outputs of those steps
+//! element strain, stress and von Mises stress are their root-mean-square values; a
+//! response-spectrum step's are its combined peak (envelope) values, estimated by the study's
+//! modal and directional combination rules. These are the fields authored outputs of those steps
 //! observe. They are recovered once, from the step's own solver result, into the family-neutral
 //! volume-mesh catalog that the shared observation engine evaluates.
 
@@ -14,7 +15,7 @@ use super::{
     FieldRecoveryRequest, FieldRecoveryRequirement, FieldRecoverySource, FieldTopologyIdentity,
     SolverResultIdentity, StepIdentity,
 };
-use crate::post::StructuralLinearFieldQuantity;
+use crate::post::StatisticalFieldQuantity;
 use crate::results::field::{
     RecoveredField, RecoveredFieldArtifact, RecoveredFieldDefinition, RecoveredFieldEntityCounts,
     RecoveredFieldEntityDomain, RecoveredFieldNumericRepresentation, RecoveredFieldSample,
@@ -23,7 +24,7 @@ use crate::topology::AnalysisProjection;
 
 /// One statistic field of a statistical step, in canonical mesh order.
 pub struct StatisticalFieldValues<'a> {
-    pub quantity: StructuralLinearFieldQuantity,
+    pub quantity: StatisticalFieldQuantity,
     pub field_id: String,
     pub shape: &'a [usize],
     pub values: &'a [f64],
@@ -33,7 +34,7 @@ pub struct StatisticalFieldValues<'a> {
 /// [`STATISTICAL_STEP_FIELDS`]: rotations and shell or beam resultants have no solid-mesh
 /// observation domain here.
 pub(super) fn definition(
-    quantity: StructuralLinearFieldQuantity,
+    quantity: StatisticalFieldQuantity,
     field_id: &str,
 ) -> AnalysisExecutionResult<Option<RecoveredFieldDefinition>> {
     let observed = quantity.observation_quantity();
@@ -212,7 +213,7 @@ pub enum StatisticalProcedure {
 }
 
 impl StatisticalProcedure {
-    pub fn field_id(self, quantity: StructuralLinearFieldQuantity) -> String {
+    pub fn field_id(self, quantity: StatisticalFieldQuantity) -> String {
         match self {
             Self::RandomResponse => {
                 crate::contracts::RandomResponseFieldSelector::root_mean_square(quantity).field_id()
@@ -236,7 +237,7 @@ pub fn statistical_field_definitions(
         .requirements
         .iter()
         .map(|requirement| {
-            let quantity = StructuralLinearFieldQuantity::ALL
+            let quantity = StatisticalFieldQuantity::ALL
                 .into_iter()
                 .find(|quantity| quantity.observation_quantity() == requirement.quantity)
                 .ok_or_else(|| invalid("statistical recovery quantity is unsupported"))?;
@@ -247,7 +248,9 @@ pub fn statistical_field_definitions(
 }
 
 /// The combined-peak deformation fields of a response-spectrum recovery. A response that is not
-/// convertible to displacement has none, so its authored field outputs fail closed.
+/// convertible to displacement has none; [`ResponseSpectrumDeformationRecovery`] says why.
+///
+/// [`ResponseSpectrumDeformationRecovery`]: crate::solve::dynamics::ResponseSpectrumDeformationRecovery
 pub fn response_spectrum_statistical_fields(
     recovery: &crate::solve::dynamics::ResponseSpectrumFieldRecovery,
 ) -> Vec<StatisticalFieldValues<'_>> {

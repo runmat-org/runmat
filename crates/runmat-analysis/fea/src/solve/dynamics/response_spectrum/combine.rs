@@ -1,6 +1,9 @@
 use runmat_analysis_core::{DirectionalCombination, ModalCombination};
 
-use crate::contracts::FeaRunError;
+use crate::{
+    contracts::FeaRunError,
+    post::fields::{von_mises_product, TENSOR_COMPONENT_COUNT},
+};
 
 pub(super) fn combine_modal_responses(
     modal_vectors: &[Vec<f64>],
@@ -38,25 +41,13 @@ pub(super) fn combine_modal_responses(
         ModalCombination::TenPercent | ModalCombination::CompleteQuadraticCombination => {
             for (left_index, left) in modal_vectors.iter().enumerate() {
                 for (right_index, right) in modal_vectors.iter().enumerate() {
-                    let coefficient = match policy {
-                        ModalCombination::TenPercent => {
-                            // Eq. 6 of the guide: spacing relative to the lower frequency,
-                            // with the ten percent boundary counted as closely spaced.
-                            let lower = frequencies_hz[left_index].min(frequencies_hz[right_index]);
-                            let upper = frequencies_hz[left_index].max(frequencies_hz[right_index]);
-                            if upper <= 1.1 * lower {
-                                1.0
-                            } else {
-                                0.0
-                            }
-                        }
-                        ModalCombination::CompleteQuadraticCombination => cqc_coefficient(
-                            frequencies_hz[left_index],
-                            frequencies_hz[right_index],
-                            damping_ratio,
-                        ),
-                        ModalCombination::Srss | ModalCombination::AbsoluteSum => unreachable!(),
-                    };
+                    let coefficient = pair_correlation(
+                        policy,
+                        frequencies_hz[left_index],
+                        frequencies_hz[right_index],
+                        damping_ratio,
+                        left_index == right_index,
+                    );
                     let absolute = policy == ModalCombination::TenPercent;
                     for ((combined, left), right) in combined.iter_mut().zip(left).zip(right) {
                         let term = coefficient * left * right;
@@ -97,14 +88,7 @@ pub(super) fn combine_periodic_and_rigid_responses(
             "rigid-response coefficients do not match the modal inventory".into(),
         ));
     }
-    let periodic_vectors = modal_vectors
-        .iter()
-        .zip(rigid_coefficients)
-        .map(|(vector, coefficient)| {
-            let scale = (1.0 - coefficient * coefficient).max(0.0).sqrt();
-            vector.iter().map(|value| scale * value).collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
+    let periodic_vectors = periodic_parts(modal_vectors, rigid_coefficients);
     let periodic =
         combine_modal_responses(&periodic_vectors, frequencies_hz, damping_ratio, policy)?;
     let width = validate_vectors(modal_vectors)?;
@@ -115,6 +99,21 @@ pub(super) fn combine_periodic_and_rigid_responses(
         }
     }
     Ok((periodic, rigid))
+}
+
+/// The part of each modal response that a rigid-response policy leaves to modal combination.
+pub(super) fn periodic_parts(
+    modal_vectors: &[Vec<f64>],
+    rigid_coefficients: &[f64],
+) -> Vec<Vec<f64>> {
+    modal_vectors
+        .iter()
+        .zip(rigid_coefficients)
+        .map(|(vector, coefficient)| {
+            let scale = (1.0 - coefficient * coefficient).max(0.0).sqrt();
+            vector.iter().map(|value| scale * value).collect()
+        })
+        .collect()
 }
 
 pub(super) fn combine_directional_responses(
@@ -162,6 +161,96 @@ pub(super) fn combine_directional_responses(
         }
     }
     Ok(combined)
+}
+
+/// Combines the von Mises stress of signed modal stress tensors.
+///
+/// The study's modal rule is applied to the quadratic form of von Mises stress, so the result is
+/// `sqrt(sum_ij rho_ij B(s_i, s_j))` with the correlations `rho_ij` of the rule and the signed
+/// modal tensors `s_i`. The ten percent rule adds the magnitude of each close pair, and the
+/// absolute sum adds the von Mises stress of the modes. Like the combined components, the value
+/// is an estimate of the peak by that rule. Only the absolute sum bounds the peak of the modes.
+pub(super) fn combine_modal_von_mises(
+    modal_stress: &[Vec<f64>],
+    frequencies_hz: &[f64],
+    damping_ratio: f64,
+    policy: ModalCombination,
+) -> Result<Vec<f64>, FeaRunError> {
+    let width = validate_vectors(modal_stress)?;
+    if width % TENSOR_COMPONENT_COUNT != 0 || modal_stress.len() != frequencies_hz.len() {
+        return Err(FeaRunError::Solve(
+            "modal stress is not one symmetric tensor per element and mode".into(),
+        ));
+    }
+    let mode_count = modal_stress.len();
+    let mut correlated_pairs = Vec::with_capacity(mode_count * mode_count);
+    for left in 0..mode_count {
+        for right in 0..mode_count {
+            let correlation = pair_correlation(
+                policy,
+                frequencies_hz[left],
+                frequencies_hz[right],
+                damping_ratio,
+                left == right,
+            );
+            if correlation != 0.0 {
+                correlated_pairs.push((left, right, correlation));
+            }
+        }
+    }
+    (0..width / TENSOR_COMPONENT_COUNT)
+        .map(|element| {
+            let stress = |mode: usize| {
+                &modal_stress[mode][element * TENSOR_COMPONENT_COUNT..][..TENSOR_COMPONENT_COUNT]
+            };
+            if policy == ModalCombination::AbsoluteSum {
+                return Ok((0..mode_count)
+                    .map(|mode| von_mises_product(stress(mode), stress(mode)).sqrt())
+                    .sum());
+            }
+            let mut value = 0.0;
+            let mut scale = 0.0;
+            for &(left, right, correlation) in &correlated_pairs {
+                let term = correlation * von_mises_product(stress(left), stress(right));
+                value += if policy == ModalCombination::TenPercent {
+                    term.abs()
+                } else {
+                    term
+                };
+                scale += term.abs();
+            }
+            if value < -256.0 * f64::EPSILON * scale {
+                return Err(FeaRunError::Solve(
+                    "modal correlation produced a negative squared von Mises stress".into(),
+                ));
+            }
+            Ok(value.max(0.0).sqrt())
+        })
+        .collect()
+}
+
+/// Correlation of two modal peaks under a rule that combines pairs of modes.
+fn pair_correlation(
+    policy: ModalCombination,
+    left_hz: f64,
+    right_hz: f64,
+    damping_ratio: f64,
+    same_mode: bool,
+) -> f64 {
+    match policy {
+        ModalCombination::Srss => f64::from(u8::from(same_mode)),
+        ModalCombination::TenPercent => {
+            // Regulatory Guide 1.92, Revision 1, Eq. 6: spacing relative to the lower
+            // frequency, with the ten percent boundary counted as closely spaced.
+            let lower = left_hz.min(right_hz);
+            let upper = left_hz.max(right_hz);
+            f64::from(u8::from(upper <= 1.1 * lower))
+        }
+        ModalCombination::CompleteQuadraticCombination => {
+            cqc_coefficient(left_hz, right_hz, damping_ratio)
+        }
+        ModalCombination::AbsoluteSum => 1.0,
+    }
 }
 
 fn cqc_coefficient(left_hz: f64, right_hz: f64, damping: f64) -> f64 {

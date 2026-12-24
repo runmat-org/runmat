@@ -190,9 +190,7 @@ fn physical_random_response_matches_independent_dense_reference_and_round_trips(
     dense *= step;
     let relative_error = (result.dof_variance()[dof] - dense).abs() / dense;
     assert!(relative_error < 2.0e-5, "relative error={relative_error:e}");
-    assert!(result
-        .field(StructuralLinearFieldQuantity::Stress)
-        .is_some());
+    assert!(result.field(StatisticalFieldQuantity::Stress).is_some());
     assert_eq!(
         ModalRandomResponseResult::from_canonical_bytes(&result.canonical_bytes().unwrap())
             .unwrap(),
@@ -279,4 +277,20 @@ fn insufficient_directional_mass_is_rejected() {
     demanding.minimum_cumulative_mass_ratio = 1.0;
     let error = solve_modal_random_response(&summary, &basis, &excitation, demanding).unwrap_err();
     assert!(error.to_string().contains("does not capture"));
+}
+
+/// Modes `s_1 = (1, -1, 0)` and `s_2 = -(1, -1, 0)` with coordinate variances 4 and 9 and
+/// covariance 1. The amplitude `q_1 - q_2` has the mean square 4 + 9 - 2 = 11, and the state
+/// `a (1, -1, 0)` has the squared von Mises stress `3 a^2`, so the mean square is 33. The RMS
+/// components, `sqrt(11)` each, would give 11.
+#[test]
+fn von_mises_mean_square_of_opposite_normal_stresses_is_the_hand_value() {
+    let modal = [
+        [1.0, -1.0, 0.0, 0.0, 0.0, 0.0],
+        [-1.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+    ];
+    let mean_square =
+        super::recovery::von_mises_mean_square(&[4.0, 1.0, 1.0, 9.0], 2, |mode| &modal[mode])
+            .unwrap();
+    assert!((mean_square - 33.0).abs() <= 1.0e-13);
 }

@@ -19,7 +19,7 @@ pub(super) fn validate_spec(
     validate_target(model, request, &spec.target)?;
     crate::validate_authored::validate_coordinate_frame(&spec.frame)
         .map_err(|_| invalid_observation(request, "coordinate frame is invalid"))?;
-    validate_component(request, spec)?;
+    validate_component(step, request, spec)?;
     validate_sign(request, spec)?;
     validate_complex(step, request, spec)?;
     validate_target_location(request, spec)?;
@@ -40,7 +40,7 @@ pub(super) fn validate_authored_spec(
     validate_shape(request, spec)?;
     crate::validate_authored::validate_coordinate_frame(&spec.frame)
         .map_err(|_| invalid_observation(request, "coordinate frame is invalid"))?;
-    validate_component(request, spec)?;
+    validate_component(step, request, spec)?;
     validate_sign(request, spec)?;
     validate_complex(step, request, spec)?;
     validate_target_location(request, spec)?;
@@ -280,10 +280,22 @@ fn validate_target(
 }
 
 fn validate_component(
+    step: &ProcedureStep,
     request: &ObservationRequest,
     spec: &ObservationSpec,
 ) -> Result<(), AnalysisValidationError> {
     use ObservationComponent as C;
+    if spec.component == C::VonMises
+        && matches!(
+            step.procedure,
+            AnalysisProcedure::ModalResponseSpectrum | AnalysisProcedure::RandomResponse
+        )
+    {
+        return observation_error(
+            request,
+            "von Mises stress can't be taken from the combined stress of a response-spectrum or random-response step; request the step's von Mises stress field instead",
+        );
+    }
     let boundary_component = matches!(spec.component, C::Normal | C::Tangent1 | C::Tangent2);
     if boundary_component && !matches!(&spec.frame, CoordinateFrame::BoundaryNormalTangent) {
         return observation_error(

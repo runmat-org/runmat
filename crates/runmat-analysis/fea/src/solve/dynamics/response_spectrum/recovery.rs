@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     assembly::AssemblySummary, contracts::FeaRunError, pipeline::modal_basis::ModalBasisArtifact,
-    post::fields::StructuralLinearFieldQuantity, solve::preconditioner::SpdPreconditionerKind,
+    post::StatisticalFieldQuantity, solve::preconditioner::SpdPreconditionerKind,
 };
 
 use super::{
@@ -57,7 +57,7 @@ pub enum ResponseSpectrumDeformationRecovery {
         /// Preconditioner prepared for missing-mass correction; an all-zero
         /// correction can bypass the solve while retaining this selection.
         missing_mass_static_preconditioner: Option<SpdPreconditionerKind>,
-        fields: Vec<ResponseSpectrumLinearField>,
+        fields: Vec<ResponseSpectrumEnvelopeField>,
     },
     Unavailable {
         reason: ResponseSpectrumDeformationRecoveryUnavailability,
@@ -82,7 +82,7 @@ impl ResponseSpectrumDeformationRecovery {
         }
     }
 
-    pub fn fields(&self) -> Option<&[ResponseSpectrumLinearField]> {
+    pub fn fields(&self) -> Option<&[ResponseSpectrumEnvelopeField]> {
         match self {
             Self::Recovered { fields, .. } => Some(fields),
             Self::Unavailable { .. } => None,
@@ -91,8 +91,9 @@ impl ResponseSpectrumDeformationRecovery {
 
     pub fn field(
         &self,
-        quantity: StructuralLinearFieldQuantity,
-    ) -> Option<&ResponseSpectrumLinearField> {
+        quantity: impl Into<StatisticalFieldQuantity>,
+    ) -> Option<&ResponseSpectrumEnvelopeField> {
+        let quantity = quantity.into();
         self.fields()?
             .iter()
             .find(|field| field.quantity == quantity)
@@ -108,20 +109,23 @@ impl ResponseSpectrumDeformationRecovery {
     }
 }
 
-/// One statistically combined component envelope of a signed linear recovery quantity.
+/// One quantity combined over modes and directions by the study's combination rules.
 ///
-/// `values` are nonnegative component magnitudes. They do not describe a simultaneous signed
-/// state and therefore cannot be fed back into ordinary deformation recovery.
+/// `values` are nonnegative. Linear quantities hold component magnitudes, which do not describe
+/// a simultaneous signed state and therefore cannot be fed back into ordinary deformation
+/// recovery. Von Mises stress applies the same rules to its quadratic form in the signed modal
+/// stresses. Every value estimates the peak by the study's combination rule and is not a strict
+/// bound on it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ResponseSpectrumLinearField {
-    quantity: StructuralLinearFieldQuantity,
+pub struct ResponseSpectrumEnvelopeField {
+    quantity: StatisticalFieldQuantity,
     shape: Vec<usize>,
     values: Vec<f64>,
 }
 
-impl ResponseSpectrumLinearField {
-    pub const fn quantity(&self) -> StructuralLinearFieldQuantity {
+impl ResponseSpectrumEnvelopeField {
+    pub const fn quantity(&self) -> StatisticalFieldQuantity {
         self.quantity
     }
 
@@ -250,14 +254,14 @@ impl ResponseSpectrumFieldRecovery {
         &self.deformation
     }
 
-    pub fn fields(&self) -> Option<&[ResponseSpectrumLinearField]> {
+    pub fn fields(&self) -> Option<&[ResponseSpectrumEnvelopeField]> {
         self.deformation.fields()
     }
 
     pub fn field(
         &self,
-        quantity: StructuralLinearFieldQuantity,
-    ) -> Option<&ResponseSpectrumLinearField> {
+        quantity: impl Into<StatisticalFieldQuantity>,
+    ) -> Option<&ResponseSpectrumEnvelopeField> {
         self.deformation.field(quantity)
     }
 

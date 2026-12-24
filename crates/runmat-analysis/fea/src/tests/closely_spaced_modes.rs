@@ -106,7 +106,7 @@ pub(super) fn constant_spectrum(
     }
 }
 
-/// Signed peak stress of every element in each mode, `[element][xx, yy, zz, xy, yz, xz]`:
+/// Signed peak stress of every element in each mode, `[element][xx, yy, zz, yz, xz, xy]`:
 /// the mode shape scaled by `Γ Sa / ω²`, recovered as an ordinary static displacement.
 pub(super) fn signed_modal_stress(
     summary: &AssemblySummary,

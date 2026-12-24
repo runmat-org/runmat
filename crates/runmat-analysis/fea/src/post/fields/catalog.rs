@@ -104,6 +104,88 @@ impl StructuralLinearFieldQuantity {
     }
 }
 
+/// Element or node quantity a statistical modal procedure publishes.
+///
+/// Linear quantities are combined component by component. Von Mises stress is the square root of
+/// a quadratic form in the stress components, so a procedure combines that form over pairs of
+/// signed modal stresses. It is never evaluated from combined components, which have lost the
+/// signs and correlations the form depends on.
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum StatisticalFieldQuantity {
+    Displacement,
+    Rotation,
+    Strain,
+    Stress,
+    ShellMembraneForce,
+    ShellBendingMoment,
+    ShellTransverseShear,
+    VonMisesStress,
+}
+
+impl From<StructuralLinearFieldQuantity> for StatisticalFieldQuantity {
+    fn from(quantity: StructuralLinearFieldQuantity) -> Self {
+        use StructuralLinearFieldQuantity as Linear;
+        match quantity {
+            Linear::Displacement => Self::Displacement,
+            Linear::Rotation => Self::Rotation,
+            Linear::Strain => Self::Strain,
+            Linear::Stress => Self::Stress,
+            Linear::ShellMembraneForce => Self::ShellMembraneForce,
+            Linear::ShellBendingMoment => Self::ShellBendingMoment,
+            Linear::ShellTransverseShear => Self::ShellTransverseShear,
+        }
+    }
+}
+
+impl StatisticalFieldQuantity {
+    pub const ALL: [Self; 8] = [
+        Self::Displacement,
+        Self::Rotation,
+        Self::Strain,
+        Self::Stress,
+        Self::ShellMembraneForce,
+        Self::ShellBendingMoment,
+        Self::ShellTransverseShear,
+        Self::VonMisesStress,
+    ];
+
+    /// The modal field this quantity is combined from.
+    pub const fn modal_source(self) -> StructuralLinearFieldQuantity {
+        use StructuralLinearFieldQuantity as Linear;
+        match self {
+            Self::Displacement => Linear::Displacement,
+            Self::Rotation => Linear::Rotation,
+            Self::Strain => Linear::Strain,
+            Self::Stress | Self::VonMisesStress => Linear::Stress,
+            Self::ShellMembraneForce => Linear::ShellMembraneForce,
+            Self::ShellBendingMoment => Linear::ShellBendingMoment,
+            Self::ShellTransverseShear => Linear::ShellTransverseShear,
+        }
+    }
+
+    pub const fn observation_quantity(self) -> ObservationQuantity {
+        match self {
+            Self::VonMisesStress => ObservationQuantity::VonMisesStress,
+            _ => self.modal_source().observation_quantity(),
+        }
+    }
+
+    /// Topology location of the published quantity, which is that of its modal source.
+    pub const fn location(self) -> FieldLocation {
+        self.modal_source().location()
+    }
+
+    pub fn layout(self) -> runmat_analysis_core::AnalysisFieldLayout {
+        runmat_analysis_core::AnalysisFieldLayout::canonical(
+            self.observation_quantity(),
+            self.location(),
+        )
+    }
+}
+
 pub fn take_structural_observable_fields(
     fields: &mut Vec<AnalysisField>,
 ) -> Result<Vec<RecoveredField>, RecoveredFieldError> {

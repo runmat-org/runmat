@@ -47,7 +47,8 @@ pub use response_spectrum::{
     ModalResponseSpectrumResult, ModalResponseSpectrumResultIdentity,
     ModalResponseSpectrumTruncationEvidence, ResponseSpectrumDeformationRecovery,
     ResponseSpectrumDeformationRecoveryUnavailability, ResponseSpectrumDisplacementConversion,
-    ResponseSpectrumFieldRecovery, ResponseSpectrumFieldRecoveryIdentity,
-    ResponseSpectrumLinearField, ResponseSpectrumNodalEnvelope, ResponseSpectrumNodalField,
-    ResponseSpectrumNodalQuantity, ResponseSpectrumResultSemantics, StructuralLinearFieldQuantity,
+    ResponseSpectrumEnvelopeField, ResponseSpectrumFieldRecovery,
+    ResponseSpectrumFieldRecoveryIdentity, ResponseSpectrumNodalEnvelope,
+    ResponseSpectrumNodalField, ResponseSpectrumNodalQuantity, ResponseSpectrumResultSemantics,
+    StructuralLinearFieldQuantity,
 };

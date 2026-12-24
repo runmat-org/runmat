@@ -56,7 +56,7 @@ pub(super) fn complete_physical_basis() -> (AssemblySummary, ModalBasisArtifact)
     (summary, modal.basis)
 }
 
-pub(super) fn channel(id: &str, direction: [f64; 3]) -> RandomExcitationChannel {
+pub(in crate::tests) fn channel(id: &str, direction: [f64; 3]) -> RandomExcitationChannel {
     RandomExcitationChannel {
         channel_id: RandomExcitationChannelId(id.into()),
         quantity: RandomExcitationQuantity::BaseAcceleration,
@@ -67,7 +67,7 @@ pub(super) fn channel(id: &str, direction: [f64; 3]) -> RandomExcitationChannel 
     }
 }
 
-pub(super) fn constant_spectrum(
+pub(in crate::tests) fn constant_spectrum(
     bounds_hz: [f64; 2],
     channels: Vec<RandomExcitationChannel>,
     matrix: CrossPowerSpectralDensity,

@@ -16,6 +16,7 @@ use crate::{
 };
 
 use super::*;
+use crate::post::StatisticalFieldQuantity;
 
 // witness: FEA-SHARED-EXCITATION-001/distinct_modal_response_procedures @
 //   shared_infrastructure/canonical_mixed_topology/numerical_kernel; coverage: partial;
@@ -462,6 +463,35 @@ fn pseudo_acceleration_missing_mass_recovers_the_independent_static_field() {
             .iter()
             .zip(&expected)
             .all(|(left, right)| (left - right).abs() <= 1.0e-9 * right.abs().max(1.0)));
+        // Without rigid response the static correction joins the modal part by SRSS. With it,
+        // the two tensors act in phase and add before their von Mises stress is taken.
+        let von_mises = |stress: &[f64]| {
+            let mean = (stress[0] + stress[1] + stress[2]) / 3.0;
+            (1.5 * stress[..3]
+                .iter()
+                .map(|value| (value - mean).powi(2))
+                .sum::<f64>()
+                + 3.0 * stress[3..].iter().map(|value| value.powi(2)).sum::<f64>())
+            .sqrt()
+        };
+        let expected_von_mises = match rigid_response {
+            runmat_analysis_core::RigidResponsePolicy::Disabled => {
+                von_mises(modal_stress).hypot(von_mises(correction_stress))
+            }
+            _ => von_mises(
+                &modal_stress
+                    .iter()
+                    .zip(correction_stress)
+                    .map(|(modal, correction)| modal + correction)
+                    .collect::<Vec<_>>(),
+            ),
+        };
+        assert!(von_mises(correction_stress) > 1.0e-3 * von_mises(modal_stress));
+        let recovered = recovery
+            .field(StatisticalFieldQuantity::VonMisesStress)
+            .unwrap();
+        assert_eq!(recovered.shape(), [1]);
+        assert!((recovered.values()[0] - expected_von_mises).abs() <= 1.0e-9 * expected_von_mises);
         assert!(correction_displacement
             .iter()
             .enumerate()
@@ -590,6 +620,55 @@ fn rigid_response_separates_periodic_and_in_phase_components() {
     );
 }
 
+/// Two modes with equal and opposite normal stresses, `s_1 = 3 (1, -1, 0)` and
+/// `s_2 = -4 (1, -1, 0)`, at 10 Hz and 10.5 Hz. The state `a (1, -1, 0)` has the von Mises stress
+/// `sqrt(3) |a|`, so each expected value is `sqrt(3)` times the rule applied to 3 and -4. The
+/// combined components are equal, and the stress formed from them would lack the `sqrt(3)`.
+#[test]
+fn von_mises_of_opposite_normal_stresses_follows_each_rule_by_hand() {
+    let state = |a: f64| vec![a, -a, 0.0, 0.0, 0.0, 0.0];
+    let modal = [state(3.0), state(-4.0)];
+    let frequencies_hz = [10.0, 10.5];
+    // 8 z^2 (1 + r) r^1.5 / ((1 - r^2)^2 + 4 z^2 r (1 + r)^2) with z = 0.05 and r = 1.05.
+    let correlation = 0.807_452_f64;
+    let root_three = 3.0_f64.sqrt();
+    for (rule, amplitude) in [
+        (ModalCombination::Srss, 5.0),
+        (ModalCombination::AbsoluteSum, 7.0),
+        // 9 + 16 + 2 * |3 * -4| = 49.
+        (ModalCombination::TenPercent, 7.0),
+        // 9 + 16 - 2 * 12 * correlation.
+        (
+            ModalCombination::CompleteQuadraticCombination,
+            (25.0 - 24.0 * correlation).sqrt(),
+        ),
+    ] {
+        let value = combine_modal_von_mises(&modal, &frequencies_hz, 0.05, rule).unwrap()[0];
+        assert!(
+            (value - root_three * amplitude).abs() <= 1.0e-5 * value,
+            "{rule:?}: {value} differs from {}",
+            root_three * amplitude
+        );
+        let components = combine_modal_responses(&modal, &frequencies_hz, 0.05, rule).unwrap();
+        assert!((components[0] - amplitude).abs() <= 1.0e-5 * amplitude);
+        assert_eq!(components[0], components[1]);
+    }
+
+    // Rigid coefficients 0.6 and 0.8 leave the periodic parts 0.8 * 3 = 2.4 and
+    // 0.6 * -4 = -2.4 to CQC. The rigid parts add with their signs: 1.8 - 3.2 = -1.4.
+    let rigid = [0.6, 0.8];
+    let cqc = ModalCombination::CompleteQuadraticCombination;
+    let periodic =
+        combine_modal_von_mises(&periodic_parts(&modal, &rigid), &frequencies_hz, 0.05, cqc)
+            .unwrap()[0];
+    let (_, in_phase) =
+        combine_periodic_and_rigid_responses(&modal, &frequencies_hz, &rigid, 0.05, cqc).unwrap();
+    let in_phase_square = crate::post::fields::von_mises_product(&in_phase, &in_phase);
+    let expected = root_three * (2.0 * 2.4 * 2.4 * (1.0 - correlation) + 1.4 * 1.4_f64).sqrt();
+    let value = (periodic * periodic + in_phase_square).sqrt();
+    assert!((value - expected).abs() <= 1.0e-5 * expected);
+}
+
 #[test]
 fn linear_field_envelope_recovers_signed_mode_before_statistical_combination() {
     let truncation = EigenspaceTruncationPolicy::requested(2);
@@ -688,9 +767,9 @@ fn linear_field_envelope_recovers_signed_mode_before_statistical_combination() {
         .is_some());
     assert!(fields.fields().unwrap().iter().all(|field| !matches!(
         field.quantity(),
-        StructuralLinearFieldQuantity::ShellMembraneForce
-            | StructuralLinearFieldQuantity::ShellBendingMoment
-            | StructuralLinearFieldQuantity::ShellTransverseShear
+        StatisticalFieldQuantity::ShellMembraneForce
+            | StatisticalFieldQuantity::ShellBendingMoment
+            | StatisticalFieldQuantity::ShellTransverseShear
     )));
     fields
         .validate_exact_for(&summary, &run.basis, &result)

@@ -26,7 +26,7 @@ use crate::{
     pipeline::transient::transient_field_definition_inventory,
     post::{
         complex_structural_field_layout, fields::structural_static_observable_field_definitions,
-        ComplexStructuralFieldCardinality, StructuralLinearFieldQuantity,
+        ComplexStructuralFieldCardinality, StatisticalFieldQuantity,
     },
     results::field::RecoveredFieldDefinition,
 };
@@ -351,7 +351,7 @@ fn structural_declarations(procedure: AnalysisProcedure) -> Vec<RecoveredFieldDe
 }
 
 fn statistical_declarations(procedure: StatisticalProcedure) -> Vec<RecoveredFieldDefinition> {
-    StructuralLinearFieldQuantity::ALL
+    StatisticalFieldQuantity::ALL
         .into_iter()
         .filter_map(|quantity| {
             super::statistical_fields::definition(quantity, &procedure.field_id(quantity)).unwrap()

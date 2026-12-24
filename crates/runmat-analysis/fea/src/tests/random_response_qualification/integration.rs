@@ -1,11 +1,23 @@
 use super::{
-    dense_reference::{integrate_dense_response, maximum_relative_error},
+    dense_reference::{
+        integrate_dense_response, integrate_dense_von_mises, maximum_relative_error,
+    },
     fixture::{
         channel, complete_physical_basis, constant_spectrum, converged_policy,
         full_frequency_bounds, hermitian_density,
     },
 };
-use crate::solve::dynamics::solve_modal_random_response;
+use crate::{
+    post::StatisticalFieldQuantity,
+    solve::dynamics::{solve_modal_random_response, ModalRandomResponseResult},
+};
+
+fn mean_square_von_mises(result: &ModalRandomResponseResult) -> &[f64] {
+    result
+        .field(StatisticalFieldQuantity::VonMisesStress)
+        .unwrap()
+        .variance()
+}
 
 #[test]
 fn physical_mdof_response_matches_dense_dynamic_stiffness_reference() {
@@ -27,6 +39,18 @@ fn physical_mdof_response_matches_dense_dynamic_stiffness_reference() {
         &excitation,
         policy.modal_damping_ratio,
         120_000,
+    );
+    let von_mises = integrate_dense_von_mises(
+        &summary,
+        &basis,
+        &excitation,
+        policy.modal_damping_ratio,
+        120_000,
+    );
+    let von_mises_error = maximum_relative_error(mean_square_von_mises(&result), &von_mises);
+    assert!(
+        von_mises_error < 3.0e-5,
+        "dense mean square von Mises error={von_mises_error:e}"
     );
     let error = maximum_relative_error(result.dof_variance(), &reference);
     assert!(
@@ -73,6 +97,15 @@ fn complex_cpsd_phase_and_correlation_match_dense_reference() {
             error < 3.0e-5,
             "complex CPSD relative variance error={error:e}"
         );
+        let von_mises = integrate_dense_von_mises(
+            &summary,
+            &basis,
+            excitation,
+            policy.modal_damping_ratio,
+            120_000,
+        );
+        let error = maximum_relative_error(mean_square_von_mises(result), &von_mises);
+        assert!(error < 3.0e-5, "complex CPSD von Mises error={error:e}");
     }
     let phase_effect = positive_result
         .dof_variance()

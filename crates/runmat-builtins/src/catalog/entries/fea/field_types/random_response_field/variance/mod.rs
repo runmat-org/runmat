@@ -48,7 +48,8 @@ pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEn
         sections: &[
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
                 "The result selects field id `structural.random_response.variance.<quantity>`, for example `structural.random_response.variance.stress`. Shape and location are those of the wrapped quantity; units are the square of the wrapped quantity's units (for stress, Pa^2).",
-                "The quantity must be one of `fea.StructuralField.displacement()`, `.rotation()`, `.strain()`, `.stress()`, `.shellMembraneForce()`, `.shellBendingMoment()`, or `.shellTransverseShear()`; derived quantities such as von Mises stress or strain energy are rejected because they are not linear in the response.",
+                "The quantity must be one of `fea.StructuralField.displacement()`, `.rotation()`, `.strain()`, `.stress()`, `.shellMembraneForce()`, `.shellBendingMoment()`, or `.shellTransverseShear()`; other quantities, such as strain energy, are rejected.",
+                "Von Mises stress has no variance field: it is never negative, so its mean is not zero and its mean square is not its variance. Use `fea.RandomResponseField.rms(fea.StructuralField.vonMises())` for its root mean square.",
                 "The variance is computed per component from the modal transfer of the excitation spectrum, before any nonlinear transform. It is a statistic of each component, not a simultaneous state; equivalent stresses must not be formed from these components.",
                 "Produced by modal random-response steps that follow a modal extraction in the study's sequence.",
             ] },

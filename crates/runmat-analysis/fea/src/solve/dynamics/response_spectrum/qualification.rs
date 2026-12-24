@@ -1,6 +1,8 @@
 use runmat_analysis_core::{DirectionalCombination, ModalCombination};
 
-use super::combine::{combine_directional_responses, combine_modal_responses};
+use super::combine::{
+    combine_directional_responses, combine_modal_responses, combine_modal_von_mises,
+};
 
 const RELATIVE_TOLERANCE: f64 = 2.0e-13;
 
@@ -96,6 +98,38 @@ fn ten_percent_boundary_and_directional_rules_match_hand_computed_values() {
     .unwrap();
     assert_close(percentage[0], 14.8);
     assert_close(percentage[1], 10.8);
+}
+
+#[test]
+fn uniaxial_and_shear_von_mises_follow_the_component_rule() {
+    let frequencies = [10.0, 10.6, 23.0];
+    let peaks = [3.0e6, -4.0e6, 1.5e6];
+    for policy in [
+        ModalCombination::Srss,
+        ModalCombination::TenPercent,
+        ModalCombination::CompleteQuadraticCombination,
+        ModalCombination::AbsoluteSum,
+    ] {
+        let component =
+            combine_modal_responses(&peaks.map(|peak| vec![peak]), &frequencies, 0.05, policy)
+                .unwrap()[0];
+        for (position, factor) in [(0, 1.0), (2, 1.0), (4, 3.0_f64.sqrt())] {
+            let tensors = peaks.map(|peak| {
+                let mut tensor = vec![0.0; 6];
+                tensor[position] = peak;
+                tensor
+            });
+            let von_mises =
+                combine_modal_von_mises(&tensors, &frequencies, 0.05, policy).unwrap()[0];
+            assert_close(von_mises, factor * component);
+        }
+        // Equal normal stresses carry no von Mises stress.
+        let pressure = peaks.map(|peak| vec![peak, peak, peak, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            combine_modal_von_mises(&pressure, &frequencies, 0.05, policy).unwrap(),
+            [0.0]
+        );
+    }
 }
 
 #[test]

@@ -26,17 +26,17 @@ mod state;
 pub use catalog::{
     structural_observable_field_definitions, structural_retained_field_inventory,
     structural_static_observable_field_definitions, take_structural_observable_fields,
-    StructuralLinearFieldQuantity,
+    StatisticalFieldQuantity, StructuralLinearFieldQuantity,
 };
 use edge::edge_strain_tensor;
 use scalars::recover_von_mises;
+pub(crate) use scalars::{von_mises_product, TENSOR_COMPONENT_COUNT};
 use state::{
     recover_displacement, recover_reaction_force, recover_reaction_moment, recover_rotation,
     rotation_shape, structural_displacement_node_count,
 };
 
 const VECTOR_COMPONENT_COUNT: usize = 3;
-const TENSOR_COMPONENT_COUNT: usize = 6;
 
 fn immediate<T>(
     future: impl std::future::Future<

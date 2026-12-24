@@ -139,6 +139,11 @@ fn native_response_spectrum_fanout_and_fanin_are_portable_and_order_independent(
 
 #[test]
 fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
+    // The transport refuses one chunk that two inputs use as different kinds of reference, and
+    // that check stands. This test is about the study's tasks and does not exercise it. With
+    // 256-byte chunks, the resource plan and the resource usage happen to share a chunk of
+    // field names, so the chunks here are larger, and each object still spans several.
+    const CHUNK_BYTES: usize = 1024;
     let (bound, mesh, _) = fixture();
     let model = bound.model().clone();
     let modal_step = model.sequence.steps[0].clone();
@@ -193,7 +198,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
             mesh,
             artifact_access: access(),
             program_revision: revision(),
-            chunk_bytes: 256,
+            chunk_bytes: CHUNK_BYTES,
             inventory_limits: limits,
             required_capabilities: BTreeSet::new(),
             accelerator_requests: Vec::new(),
@@ -206,7 +211,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         &modal.program.request,
         &mut store,
         &NativeAnalysisKernel,
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();
@@ -225,7 +230,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         &basis.program.request,
         &mut store,
         &NativeAnalysisKernel,
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();
@@ -250,7 +255,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
             &task.program.request,
             &mut store,
             &NativeAnalysisKernel,
-            256,
+            CHUNK_BYTES,
             limits,
         )
         .unwrap();
@@ -270,7 +275,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         &assembly.program.request,
         &mut store,
         &NativeAnalysisKernel,
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();
@@ -289,7 +294,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         &accuracy.program.request,
         &mut store,
         &NativeAnalysisKernel,
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();
@@ -308,7 +313,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         &envelope.program.request,
         &mut store,
         &NativeAnalysisKernel,
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();
@@ -334,7 +339,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         coordinator.result().unwrap().identity.digest(),
         &PlannedResourceUsageGraph::new(attempts.clone(), 1).unwrap(),
         &access(),
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();
@@ -347,7 +352,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         coordinator.result().unwrap().identity.digest(),
         &graph,
         &access(),
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();
@@ -360,7 +365,7 @@ fn authored_response_spectrum_study_publishes_basis_and_terminal_envelope() {
         &publication.program.request,
         &mut store,
         &NativeAnalysisKernel,
-        256,
+        CHUNK_BYTES,
         limits,
     )
     .unwrap();

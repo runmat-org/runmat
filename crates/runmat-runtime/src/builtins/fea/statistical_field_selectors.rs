@@ -1,6 +1,5 @@
 use runmat_analysis_fea::contracts::{
-    structural_linear_quantity_for_selector, RandomResponseFieldSelector,
-    ResponseSpectrumFieldSelector,
+    statistical_quantity_for_selector, RandomResponseFieldSelector, ResponseSpectrumFieldSelector,
 };
 use runmat_analysis_fea::solve::dynamics::ResponseSpectrumNodalQuantity;
 
@@ -85,16 +84,16 @@ response_spectrum_nodal_selector!(
     PseudoAngularAcceleration
 );
 
-fn linear_quantity(
+fn statistical_quantity(
     builtin: &'static str,
     selector: Value,
-) -> BuiltinResult<runmat_analysis_fea::post::fields::StructuralLinearFieldQuantity> {
+) -> BuiltinResult<runmat_analysis_fea::post::StatisticalFieldQuantity> {
     let selector = from_typed_value(builtin, field_selectors::STRUCTURAL_FIELD_CLASS, &selector)?;
-    structural_linear_quantity_for_selector(selector).ok_or_else(|| {
+    statistical_quantity_for_selector(selector).ok_or_else(|| {
         builtin_error(
             builtin,
             &ERROR_INPUT,
-            "statistical recovery requires displacement, rotation, strain, stress, or a linear shell-resultant selector",
+            "statistical recovery requires displacement, rotation, strain, stress, von Mises stress, or a linear shell-resultant selector",
         )
     })
 }
@@ -105,7 +104,7 @@ fn linear_quantity(
     builtin_path = "crate::builtins::fea::statistical_field_selectors"
 )]
 pub async fn response_spectrum_envelope(quantity: Value) -> BuiltinResult<Value> {
-    let quantity = linear_quantity("fea.ResponseSpectrumField.envelope", quantity)?;
+    let quantity = statistical_quantity("fea.ResponseSpectrumField.envelope", quantity)?;
     to_typed_value(
         "fea.ResponseSpectrumField.envelope",
         field_selectors::RESPONSE_SPECTRUM_FIELD_CLASS,
@@ -113,31 +112,37 @@ pub async fn response_spectrum_envelope(quantity: Value) -> BuiltinResult<Value>
     )
 }
 
-macro_rules! random_response_selector {
-    ($function:ident, $builtin:literal, $constructor:ident) => {
-        #[runtime_builtin(
-                            name = $builtin,
-                            binding_variant = "default",
-                            builtin_path = "crate::builtins::fea::statistical_field_selectors"
-                        )]
-        pub async fn $function(quantity: Value) -> BuiltinResult<Value> {
-            let quantity = linear_quantity($builtin, quantity)?;
-            to_typed_value(
-                $builtin,
-                field_selectors::RANDOM_RESPONSE_FIELD_CLASS,
-                RandomResponseFieldSelector::$constructor(quantity),
-            )
-        }
-    };
+#[runtime_builtin(
+    name = "fea.RandomResponseField.rms",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::fea::statistical_field_selectors"
+)]
+pub async fn random_response_rms(quantity: Value) -> BuiltinResult<Value> {
+    let quantity = statistical_quantity("fea.RandomResponseField.rms", quantity)?;
+    to_typed_value(
+        "fea.RandomResponseField.rms",
+        field_selectors::RANDOM_RESPONSE_FIELD_CLASS,
+        RandomResponseFieldSelector::root_mean_square(quantity),
+    )
 }
 
-random_response_selector!(
-    random_response_rms,
-    "fea.RandomResponseField.rms",
-    root_mean_square
-);
-random_response_selector!(
-    random_response_variance,
-    "fea.RandomResponseField.variance",
-    variance
-);
+#[runtime_builtin(
+    name = "fea.RandomResponseField.variance",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::fea::statistical_field_selectors"
+)]
+pub async fn random_response_variance(quantity: Value) -> BuiltinResult<Value> {
+    let quantity = statistical_quantity("fea.RandomResponseField.variance", quantity)?;
+    let selector = RandomResponseFieldSelector::variance(quantity).ok_or_else(|| {
+        builtin_error(
+            "fea.RandomResponseField.variance",
+            &ERROR_INPUT,
+            "von Mises stress has a nonzero mean, so random response publishes its root mean square; use fea.RandomResponseField.rms",
+        )
+    })?;
+    to_typed_value(
+        "fea.RandomResponseField.variance",
+        field_selectors::RANDOM_RESPONSE_FIELD_CLASS,
+        selector,
+    )
+}

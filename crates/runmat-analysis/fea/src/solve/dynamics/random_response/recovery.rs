@@ -7,7 +7,10 @@ use crate::{
     assembly::AssemblySummary,
     contracts::FeaRunError,
     pipeline::modal_basis::ModalBasisMode,
-    post::{fields::recover_deformation_result_fields, StructuralLinearFieldQuantity},
+    post::{
+        fields::{recover_deformation_result_fields, von_mises_product, TENSOR_COMPONENT_COUNT},
+        StatisticalFieldQuantity, StructuralLinearFieldQuantity,
+    },
 };
 
 use super::{
@@ -19,7 +22,7 @@ type ModalFieldInventory = BTreeMap<StructuralLinearFieldQuantity, (Vec<usize>, 
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct FieldLayout {
-    pub quantity: StructuralLinearFieldQuantity,
+    pub quantity: StatisticalFieldQuantity,
     pub shape: Vec<usize>,
     pub offset: usize,
     pub length: usize,
@@ -65,12 +68,26 @@ impl<'a> FrequencyResponse<'a> {
         let mut fields = Vec::with_capacity(first.len());
         for (quantity, (shape, values)) in first {
             fields.push(FieldLayout {
-                quantity: *quantity,
+                quantity: (*quantity).into(),
                 shape: shape.clone(),
                 offset,
                 length: values.len(),
             });
             offset += values.len();
+        }
+        if let Some((shape, _)) = first.get(&StructuralLinearFieldQuantity::Stress) {
+            let [elements, TENSOR_COMPONENT_COUNT] = shape[..] else {
+                return Err(FeaRunError::Solve(
+                    "random-response modal stress is not one symmetric tensor per element".into(),
+                ));
+            };
+            fields.push(FieldLayout {
+                quantity: StatisticalFieldQuantity::VonMisesStress,
+                shape: vec![elements],
+                offset,
+                length: elements,
+            });
+            offset += elements;
         }
         for inventory in modal_fields.iter().skip(1) {
             if inventory.len() != first.len()
@@ -164,7 +181,12 @@ impl<'a> FrequencyResponse<'a> {
         Ok(density)
     }
 
-    /// Projects an integrated modal covariance onto every DOF and recovered field component.
+    /// Projects an integrated modal covariance `C` onto every DOF and recovered field value.
+    ///
+    /// A linear component `x = sum_i q_i x_i` has the variance `sum_ij C_ij x_i x_j`. For von
+    /// Mises stress the projection is the mean square `sum_ij C_ij B(s_i, s_j)`, where `s_i` is
+    /// the signed stress tensor of mode `i` and `B` is [`von_mises_product`]. Both are linear in
+    /// `C`, so the contributions of separate frequency intervals add.
     pub(super) fn project(&self, covariance: &[f64]) -> Result<Vec<f64>, FeaRunError> {
         let mode_count = self.modes.len();
         if covariance.len() != mode_count * mode_count
@@ -176,22 +198,10 @@ impl<'a> FrequencyResponse<'a> {
         }
         let mut variances = Vec::with_capacity(self.layout.total_length);
         let mut shape = vec![0.0; mode_count];
-        let quadratic = |shape: &[f64]| -> Result<f64, FeaRunError> {
-            let mut value = 0.0;
-            let mut scale = 0.0;
-            for row in 0..mode_count {
-                for column in 0..mode_count {
-                    let term = shape[row] * covariance[row * mode_count + column] * shape[column];
-                    value += term;
-                    scale += term.abs();
-                }
-            }
-            if value < -(64.0 * f64::EPSILON * mode_count as f64 * scale) {
-                return Err(FeaRunError::Solve(
-                    "random-response modal covariance projects to a negative variance".into(),
-                ));
-            }
-            Ok(value.max(0.0))
+        let quadratic = |shape: &[f64]| {
+            covariance_sum(covariance, mode_count, |row, column, covariance| {
+                shape[row] * covariance * shape[column]
+            })
         };
         for dof in 0..self.layout.dof_count {
             for (slot, mode) in shape.iter_mut().zip(self.modes) {
@@ -208,7 +218,7 @@ impl<'a> FrequencyResponse<'a> {
                     .iter()
                     .map(|inventory| {
                         inventory
-                            .get(&field.quantity)
+                            .get(&field.quantity.modal_source())
                             .map(|(_, values)| values.as_slice())
                             .ok_or_else(|| {
                                 FeaRunError::Solve(
@@ -220,6 +230,15 @@ impl<'a> FrequencyResponse<'a> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         for (field, modal_values) in self.layout.fields.iter().zip(&field_values) {
+            if field.quantity == StatisticalFieldQuantity::VonMisesStress {
+                for element in 0..field.length {
+                    variances.push(von_mises_mean_square(covariance, mode_count, |mode| {
+                        &modal_values[mode][element * TENSOR_COMPONENT_COUNT..]
+                            [..TENSOR_COMPONENT_COUNT]
+                    })?);
+                }
+                continue;
+            }
             for component in 0..field.length {
                 for (slot, values) in shape.iter_mut().zip(modal_values) {
                     *slot = values[component];
@@ -265,6 +284,42 @@ impl<'a> FrequencyResponse<'a> {
             })
             .collect()
     }
+}
+
+/// Sums `term(row, column, covariance)` over the pairs of modes. The sum is a mean square, so a
+/// negative value beyond round-off is an error.
+fn covariance_sum(
+    covariance: &[f64],
+    mode_count: usize,
+    term: impl Fn(usize, usize, f64) -> f64,
+) -> Result<f64, FeaRunError> {
+    let mut value = 0.0;
+    let mut scale = 0.0;
+    for row in 0..mode_count {
+        for column in 0..mode_count {
+            let term = term(row, column, covariance[row * mode_count + column]);
+            value += term;
+            scale += term.abs();
+        }
+    }
+    if value < -(64.0 * f64::EPSILON * mode_count as f64 * scale) {
+        return Err(FeaRunError::Solve(
+            "random-response modal covariance projects to a negative variance".into(),
+        ));
+    }
+    Ok(value.max(0.0))
+}
+
+/// The mean square of the von Mises stress of `sum_i q_i s_i`, where the modal coordinates `q_i`
+/// have the given covariance and `stress(i)` is the signed stress tensor of mode `i`.
+pub(super) fn von_mises_mean_square<'s>(
+    covariance: &[f64],
+    mode_count: usize,
+    stress: impl Fn(usize) -> &'s [f64],
+) -> Result<f64, FeaRunError> {
+    covariance_sum(covariance, mode_count, |row, column, covariance| {
+        covariance * von_mises_product(stress(row), stress(column))
+    })
 }
 
 fn recover_mode_fields(

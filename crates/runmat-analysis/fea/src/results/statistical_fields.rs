@@ -54,27 +54,22 @@ pub fn random_response_fields(result: &ModalRandomResponseResult) -> Vec<Analysi
         .fields()
         .iter()
         .flat_map(|field| {
-            let shape = field.shape().to_vec();
-            [
+            let quantity = field.quantity();
+            let rms = AnalysisField::host_f64(
+                RandomResponseFieldSelector::root_mean_square(quantity).field_id(),
+                quantity.layout().statistic(FieldStatistic::RootMeanSquare),
+                field.shape().to_vec(),
+                field.rms().to_vec(),
+            );
+            let variance = RandomResponseFieldSelector::variance(quantity).map(|selector| {
                 AnalysisField::host_f64(
-                    RandomResponseFieldSelector::root_mean_square(field.quantity()).field_id(),
-                    field
-                        .quantity()
-                        .layout()
-                        .statistic(FieldStatistic::RootMeanSquare),
-                    shape.clone(),
-                    field.rms().to_vec(),
-                ),
-                AnalysisField::host_f64(
-                    RandomResponseFieldSelector::variance(field.quantity()).field_id(),
-                    field
-                        .quantity()
-                        .layout()
-                        .statistic(FieldStatistic::Variance),
-                    shape,
+                    selector.field_id(),
+                    quantity.layout().statistic(FieldStatistic::Variance),
+                    field.shape().to_vec(),
                     field.variance().to_vec(),
-                ),
-            ]
+                )
+            });
+            std::iter::once(rms).chain(variance)
         })
         .collect()
 }
@@ -83,30 +78,38 @@ pub fn random_response_fields(result: &ModalRandomResponseResult) -> Vec<Analysi
 mod tests {
     use super::*;
     use crate::{
-        contracts::structural_linear_quantity_for_selector,
-        post::fields::StructuralLinearFieldQuantity, StructuralFieldSelector,
+        contracts::statistical_quantity_for_selector, post::StatisticalFieldQuantity,
+        StructuralFieldSelector,
     };
 
     #[test]
     fn statistical_field_ids_are_procedure_and_statistic_specific() {
         assert_eq!(
-            ResponseSpectrumFieldSelector::Deformation(StructuralLinearFieldQuantity::Stress)
-                .field_id(),
+            ResponseSpectrumFieldSelector::Deformation(StatisticalFieldQuantity::Stress).field_id(),
             "structural.response_spectrum.envelope.stress"
         );
         assert_eq!(
-            RandomResponseFieldSelector::root_mean_square(
-                StructuralLinearFieldQuantity::Displacement
-            )
-            .field_id(),
+            RandomResponseFieldSelector::root_mean_square(StatisticalFieldQuantity::Displacement)
+                .field_id(),
             "structural.random_response.rms.displacement"
         );
         assert_eq!(
-            RandomResponseFieldSelector::variance(StructuralLinearFieldQuantity::Stress).field_id(),
+            RandomResponseFieldSelector::variance(StatisticalFieldQuantity::Stress)
+                .unwrap()
+                .field_id(),
             "structural.random_response.variance.stress"
         );
         assert_eq!(
-            structural_linear_quantity_for_selector(StructuralFieldSelector::VonMises),
+            statistical_quantity_for_selector(StructuralFieldSelector::VonMises),
+            Some(StatisticalFieldQuantity::VonMisesStress)
+        );
+        assert_eq!(
+            RandomResponseFieldSelector::root_mean_square(StatisticalFieldQuantity::VonMisesStress)
+                .field_id(),
+            "structural.random_response.rms.von_mises_stress"
+        );
+        assert_eq!(
+            RandomResponseFieldSelector::variance(StatisticalFieldQuantity::VonMisesStress),
             None
         );
     }

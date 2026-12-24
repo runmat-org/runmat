@@ -292,14 +292,20 @@ fn a_statistic_of_a_tensor_has_components_but_no_invariants() {
                 assert_eq!(refused.message, message(asked));
             }
         }
-        for (index, value) in [5.0e6, 5.0e6, 1.0e6, 2.0e6, 3.0e6, 4.0e6]
-            .into_iter()
-            .enumerate()
+        // The published order of the six entries.
+        for (index, (entry, value)) in [
+            ("xx", 5.0e6),
+            ("yy", 5.0e6),
+            ("zz", 1.0e6),
+            ("yz", 2.0e6),
+            ("xz", 3.0e6),
+            ("xy", 4.0e6),
+        ]
+        .into_iter()
+        .enumerate()
         {
-            assert_eq!(
-                maximum(&fixture, "probe.stress", Some(Index(index))).unwrap(),
-                value
-            );
+            let read = maximum(&fixture, "probe.stress", Some(Index(index))).unwrap();
+            assert_eq!(read, value, "{entry}");
         }
     }
 }

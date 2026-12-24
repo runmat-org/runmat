@@ -270,6 +270,11 @@ pub fn decode_statistical_recovery_source(
             recovery
                 .validate_for_result(result.numerical())
                 .map_err(invalid)?;
+            if let Some(reason) = recovery.deformation().unavailability() {
+                return Err(invalid(format!(
+                    "response-spectrum displacement, strain and stress outputs are unavailable: {reason}"
+                )));
+            }
             StatisticalValues::Spectrum(Box::new(recovery))
         }
     };

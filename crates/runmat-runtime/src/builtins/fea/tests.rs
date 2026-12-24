@@ -961,7 +961,34 @@ fn statistical_field_selectors_are_typed_composable_and_portable() {
         );
     }
     let von_mises = block_on(field_selectors::von_mises()).expect("typed derived field");
-    assert!(block_on(statistical_field_selectors::random_response_rms(von_mises)).is_err());
+    let rms = block_on(statistical_field_selectors::random_response_rms(
+        von_mises.clone(),
+    ))
+    .expect("typed random von Mises RMS");
+    assert_eq!(
+        field_selectors::from_value("test", &rms)
+            .unwrap()
+            .field_id(),
+        "structural.random_response.rms.von_mises_stress"
+    );
+    let envelope = block_on(statistical_field_selectors::response_spectrum_envelope(
+        von_mises.clone(),
+    ))
+    .expect("typed von Mises envelope");
+    assert_eq!(
+        field_selectors::from_value("test", &envelope)
+            .unwrap()
+            .field_id(),
+        "structural.response_spectrum.envelope.von_mises_stress"
+    );
+    assert!(
+        block_on(statistical_field_selectors::random_response_variance(
+            von_mises
+        ))
+        .is_err()
+    );
+    let energy = block_on(field_selectors::strain_energy_density()).expect("typed derived field");
+    assert!(block_on(statistical_field_selectors::random_response_rms(energy)).is_err());
 }
 
 #[test]

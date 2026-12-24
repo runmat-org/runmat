@@ -1,18 +1,20 @@
-const TENSOR_COMPONENT_COUNT: usize = 6;
+pub(crate) const TENSOR_COMPONENT_COUNT: usize = 6;
 
 pub(super) fn recover_von_mises(stress: &[f64]) -> Vec<f64> {
     stress
         .chunks_exact(TENSOR_COMPONENT_COUNT)
-        .map(|tensor| {
-            let sxx = tensor[0];
-            let syy = tensor[1];
-            let szz = tensor[2];
-            let txy = tensor[3];
-            let tyz = tensor[4];
-            let txz = tensor[5];
-            (0.5 * ((sxx - syy).powi(2) + (syy - szz).powi(2) + (szz - sxx).powi(2))
-                + 3.0 * (txy.powi(2) + tyz.powi(2) + txz.powi(2)))
-            .sqrt()
-        })
+        .map(|tensor| von_mises_product(tensor, tensor).sqrt())
         .collect()
+}
+
+/// Bilinear form of von Mises stress for two stress tensors `[xx, yy, zz, yz, xz, xy]`.
+///
+/// `von_mises_product(s, s)` is the squared von Mises stress of `s`. The product is linear in
+/// each argument, so the squared von Mises stress of a sum of tensors is the sum of this product
+/// over all pairs of its terms.
+pub(crate) fn von_mises_product(left: &[f64], right: &[f64]) -> f64 {
+    let difference =
+        |first: usize, second: usize| (left[first] - left[second]) * (right[first] - right[second]);
+    0.5 * (difference(0, 1) + difference(1, 2) + difference(2, 0))
+        + 3.0 * (left[3] * right[3] + left[4] * right[4] + left[5] * right[5])
 }

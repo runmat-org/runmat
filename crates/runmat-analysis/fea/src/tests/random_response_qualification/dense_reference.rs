@@ -70,10 +70,99 @@ pub(super) fn integrate_dense_response(
 ) -> Vec<f64> {
     assert_eq!(panel_count % 2, 0, "composite Simpson panels must be even");
     let system = DenseReferenceSystem::new(summary, basis, excitation, damping_ratio);
+    integrate_simpson(excitation, panel_count, summary.dof_count, |frequency| {
+        system.density(frequency)
+    })
+}
+
+/// Mean square von Mises stress of every element, from the same dense dynamic-stiffness solves.
+///
+/// The complex stress transfer of each excitation channel is contracted at every frequency as
+/// `3/2 dev(s_a) : dev(s_b)*`, so neither modal superposition nor the solver's von Mises product
+/// takes part.
+pub(super) fn integrate_dense_von_mises(
+    summary: &AssemblySummary,
+    basis: &ModalBasisArtifact,
+    excitation: &RandomExcitationSpectrum,
+    damping_ratio: f64,
+    panel_count: usize,
+) -> Vec<f64> {
+    assert_eq!(panel_count % 2, 0, "composite Simpson panels must be even");
+    let system = DenseReferenceSystem::new(summary, basis, excitation, damping_ratio);
+    let stress_of_unit_dof = (0..summary.dof_count)
+        .map(|dof| {
+            let mut displacement = vec![0.0; summary.dof_count];
+            displacement[dof] = 1.0;
+            crate::post::fields::recover_deformation_result_fields(summary, &displacement)
+                .unwrap()
+                .iter()
+                .find(|field| field.field_id == crate::FEA_FIELD_STRUCTURAL_STRESS)
+                .unwrap()
+                .as_host_f64()
+                .unwrap()
+                .to_vec()
+        })
+        .collect::<Vec<_>>();
+    let element_count = stress_of_unit_dof[0].len() / 6;
+    integrate_simpson(excitation, panel_count, element_count, |frequency| {
+        let transfers = system.transfers(frequency);
+        let stress = transfers
+            .iter()
+            .map(|transfer| {
+                let mut stress = vec![Complex::default(); element_count * 6];
+                for (value, unit) in transfer.iter().zip(&stress_of_unit_dof) {
+                    for (stress, unit) in stress.iter_mut().zip(unit) {
+                        *stress = *stress + *value * Complex::new(*unit, 0.0);
+                    }
+                }
+                stress
+            })
+            .collect::<Vec<_>>();
+        (0..element_count)
+            .map(|element| {
+                let mut density = Complex::default();
+                for row in 0..stress.len() {
+                    for column in 0..stress.len() {
+                        let left = deviator(&stress[row][element * 6..][..6]);
+                        let right = deviator(&stress[column][element * 6..][..6]);
+                        let mut contraction = Complex::default();
+                        for (component, (left, right)) in left.iter().zip(&right).enumerate() {
+                            let weight = if component < 3 { 1.5 } else { 3.0 };
+                            contraction =
+                                contraction + Complex::new(weight, 0.0) * *left * right.conjugate();
+                        }
+                        density = density
+                            + system.spectral_density[row * stress.len() + column] * contraction;
+                    }
+                }
+                density.real
+            })
+            .collect()
+    })
+}
+
+fn deviator(stress: &[Complex]) -> [Complex; 6] {
+    let mean = (stress[0] + stress[1] + stress[2]) * Complex::new(1.0 / 3.0, 0.0);
+    [
+        stress[0] - mean,
+        stress[1] - mean,
+        stress[2] - mean,
+        stress[3],
+        stress[4],
+        stress[5],
+    ]
+}
+
+fn integrate_simpson(
+    excitation: &RandomExcitationSpectrum,
+    panel_count: usize,
+    width: usize,
+    density_at: impl Fn(f64) -> Vec<f64>,
+) -> Vec<f64> {
     let lower = excitation.frequencies_hz.canonical_values()[0];
     let upper = *excitation.frequencies_hz.canonical_values().last().unwrap();
     let step = (upper - lower) / panel_count as f64;
-    let mut integral = vec![0.0; summary.dof_count];
+    let mut integral = vec![0.0; width];
     for panel in 0..=panel_count {
         let frequency = lower + panel as f64 * step;
         let weight = if panel == 0 || panel == panel_count {
@@ -83,7 +172,7 @@ pub(super) fn integrate_dense_response(
         } else {
             4.0
         };
-        for (sum, density) in integral.iter_mut().zip(system.density(frequency)) {
+        for (sum, density) in integral.iter_mut().zip(density_at(frequency)) {
             *sum += weight * density;
         }
     }
@@ -172,7 +261,8 @@ impl DenseReferenceSystem {
         }
     }
 
-    fn density(&self, frequency_hz: f64) -> Vec<f64> {
+    /// Complex displacement transfer of every excitation channel.
+    fn transfers(&self, frequency_hz: f64) -> Vec<Vec<Complex>> {
         let omega = std::f64::consts::TAU * frequency_hz;
         let dynamic = self
             .stiffness
@@ -183,8 +273,7 @@ impl DenseReferenceSystem {
                 Complex::new(stiffness - omega * omega * mass, omega * damping)
             })
             .collect::<Vec<_>>();
-        let transfers = self
-            .loads
+        self.loads
             .iter()
             .map(|load| {
                 let reduced = solve_complex(
@@ -199,7 +288,11 @@ impl DenseReferenceSystem {
                     self.reduced_dof_count,
                 )
             })
-            .collect::<Vec<_>>();
+            .collect()
+    }
+
+    fn density(&self, frequency_hz: f64) -> Vec<f64> {
+        let transfers = self.transfers(frequency_hz);
         (0..self.full_dof_count)
             .map(|dof| {
                 let mut density = Complex::default();

@@ -256,10 +256,8 @@ model invalid {
     );
 }
 
-#[test]
-fn procedures_resolve_model_owned_spectra_and_realization_carries_them() {
-    let program = check(
-        r#"
+/// Response-spectrum and random-response steps on one modal basis.
+const SPECTRAL_STUDY: &str = r#"
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -313,8 +311,11 @@ study qualification {
         }
     }
 }
-"#,
-    );
+"#;
+
+#[test]
+fn procedures_resolve_model_owned_spectra_and_realization_carries_them() {
+    let program = check(SPECTRAL_STUDY);
     assert!(program.is_valid(), "{:#?}", program.diagnostics);
     let resolved = program
         .resolve_study("project/main.fea", "qualification")
@@ -337,4 +338,69 @@ study qualification {
     assert_eq!(realized.model.response_spectra.len(), 1);
     assert_eq!(realized.model.random_excitations.len(), 1);
     assert_eq!(realized.model.sequence.steps.len(), 3);
+}
+
+/// Checks [`SPECTRAL_STUDY`] with one more output declaration in its study.
+fn check_with_output(output: &str) -> CheckedFeaProgram {
+    let body = SPECTRAL_STUDY.trim_end().strip_suffix('}').unwrap();
+    check(&format!("{body}    {output}\n}}\n"))
+}
+
+#[test]
+fn spectral_steps_publish_von_mises_and_refuse_it_from_combined_stress() {
+    for step in ["spectrum", "random"] {
+        let native = check_with_output(&format!(
+            "output equivalent = analysis.{step}.field.element.von_mises_stress"
+        ));
+        assert!(native.is_valid(), "{step}: {:#?}", native.diagnostics);
+
+        let projected = check_with_output(&format!(
+            "output equivalent = von_mises(analysis.{step}.field.element.stress)"
+        ));
+        assert!(!projected.is_valid(), "{step}");
+        assert!(
+            projected.diagnostics.iter().any(|diagnostic| diagnostic
+                .message
+                .contains("`field.element.von_mises_stress`")),
+            "{step}: {:#?}",
+            projected.diagnostics
+        );
+    }
+}
+
+#[test]
+fn a_stress_request_on_a_spectral_step_refuses_the_von_mises_component() {
+    use runmat_analysis_core::{
+        validate_authored_observation_request, ObservationComponent, ObservationRequest,
+    };
+    for name in ["spectrum", "random"] {
+        let program = check_with_output(&format!(
+            "output tensor = analysis.{name}.field.element.stress"
+        ));
+        let resolved = program
+            .resolve_study("project/main.fea", "qualification")
+            .unwrap();
+        let study = resolved
+            .study
+            .realize_with_models(&resolved.models, &resolved.geometry, &[])
+            .unwrap();
+        let mut step = study
+            .sequence
+            .steps
+            .iter()
+            .find(|step| !step.observations.is_empty())
+            .unwrap()
+            .clone();
+        let mut request = step.observations.remove(0);
+        validate_authored_observation_request(&step, &request).unwrap();
+        let ObservationRequest::Field(spec) = &mut request else {
+            panic!("a field output is a field request");
+        };
+        spec.component = ObservationComponent::VonMises;
+        let error = validate_authored_observation_request(&step, &request).unwrap_err();
+        assert!(
+            error.to_string().contains("von Mises stress field"),
+            "{error}"
+        );
+    }
 }

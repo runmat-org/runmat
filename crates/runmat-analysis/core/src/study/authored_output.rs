@@ -218,6 +218,12 @@ impl AuthoredOutputExpression {
                             location,
                         })
                     }
+                    AuthoredFieldProjection::VonMises
+                        if value == AuthoredOutputValue::Physical(ObservationQuantity::Stress)
+                            && domain == AuthoredFieldDomain::Statistical =>
+                    {
+                        Err(AuthoredOutputError::VonMisesOfCombinedStress)
+                    }
                     AuthoredFieldProjection::VonMises => {
                         Err(AuthoredOutputError::VonMisesRequiresRealStress)
                     }
@@ -679,6 +685,10 @@ pub enum AuthoredOutputError {
     ComplexProjectionRequiresComplex,
     #[error("von_mises requires a real symmetric stress field")]
     VonMisesRequiresRealStress,
+    #[error(
+        "von_mises can't be taken from the combined stress of a response-spectrum or random-response step, because combining the modes removes the signs and correlations of its components; output `field.element.von_mises_stress` of the step instead"
+    )]
+    VonMisesOfCombinedStress,
     #[error("principal requires a real symmetric stress or strain field")]
     PrincipalRequiresRealTensor,
     #[error("spatial reduction requires a field source")]

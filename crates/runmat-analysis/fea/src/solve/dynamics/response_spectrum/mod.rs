@@ -27,7 +27,10 @@ use crate::{contracts::FeaRunError, ModalBasisArtifact, ModalBasisIdentity};
 pub use crate::post::StructuralLinearFieldQuantity;
 use combine::combine_directional_responses;
 #[cfg(test)]
-use combine::{combine_modal_responses, combine_periodic_and_rigid_responses};
+use combine::{
+    combine_modal_responses, combine_modal_von_mises, combine_periodic_and_rigid_responses,
+    periodic_parts,
+};
 pub use direction_result::{
     ModalResponseSpectrumDirectionResult, ModalResponseSpectrumDirectionResultIdentity,
 };
@@ -37,9 +40,9 @@ use interpolate::interpolate_spectrum;
 pub use recovery::{
     recover_modal_response_spectrum_fields, response_spectrum_deformation_recovery_unavailability,
     ResponseSpectrumDeformationRecovery, ResponseSpectrumDeformationRecoveryUnavailability,
-    ResponseSpectrumFieldRecovery, ResponseSpectrumFieldRecoveryIdentity,
-    ResponseSpectrumLinearField, ResponseSpectrumNodalEnvelope, ResponseSpectrumNodalField,
-    ResponseSpectrumNodalQuantity,
+    ResponseSpectrumEnvelopeField, ResponseSpectrumFieldRecovery,
+    ResponseSpectrumFieldRecoveryIdentity, ResponseSpectrumNodalEnvelope,
+    ResponseSpectrumNodalField, ResponseSpectrumNodalQuantity,
 };
 use validation::{contribution_is_valid, vectors_close};
 

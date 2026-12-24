@@ -30,7 +30,7 @@ pub const LINEAR_QUANTITY_INPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDesc
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "A linear fea.StructuralField quantity.",
+    description: "A fea.StructuralField quantity that the step combines.",
 }];
 pub const OUTPUT_NAME_INPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "name",

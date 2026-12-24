@@ -112,13 +112,14 @@ impl StructuralFieldSelector {
 /// Closed selector for a response-spectrum statistical field.
 ///
 /// Nodal quantities preserve the configured spectrum ordinate. Deformation quantities are
-/// component-magnitude envelopes recovered from a displacement-convertible response and must not
-/// be confused with a simultaneous signed structural state.
+/// recovered from a displacement-convertible response. Each value estimates the peak of that
+/// quantity by the study's modal and directional combination rules, is not a strict bound on it,
+/// and must not be confused with a simultaneous signed structural state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResponseSpectrumFieldSelector {
     Nodal(crate::solve::dynamics::ResponseSpectrumNodalQuantity),
-    Deformation(crate::post::fields::StructuralLinearFieldQuantity),
+    Deformation(crate::post::StatisticalFieldQuantity),
 }
 
 impl ResponseSpectrumFieldSelector {
@@ -130,7 +131,7 @@ impl ResponseSpectrumFieldSelector {
             ),
             Self::Deformation(quantity) => format!(
                 "{FEA_FIELD_RESPONSE_SPECTRUM_PREFIX}.envelope.{}",
-                structural_linear_quantity_name(quantity)
+                statistical_quantity_name(quantity)
             ),
         }
     }
@@ -148,23 +149,26 @@ pub enum RandomResponseStatistic {
 #[serde(rename_all = "snake_case")]
 pub struct RandomResponseFieldSelector {
     statistic: RandomResponseStatistic,
-    quantity: crate::post::fields::StructuralLinearFieldQuantity,
+    quantity: crate::post::StatisticalFieldQuantity,
 }
 
 impl RandomResponseFieldSelector {
-    pub const fn root_mean_square(
-        quantity: crate::post::fields::StructuralLinearFieldQuantity,
-    ) -> Self {
+    pub const fn root_mean_square(quantity: crate::post::StatisticalFieldQuantity) -> Self {
         Self {
             statistic: RandomResponseStatistic::RootMeanSquare,
             quantity,
         }
     }
 
-    pub const fn variance(quantity: crate::post::fields::StructuralLinearFieldQuantity) -> Self {
-        Self {
-            statistic: RandomResponseStatistic::Variance,
-            quantity,
+    /// The variance of `quantity`. Von Mises stress has none here: it is never negative, so its
+    /// mean is not zero, and its mean square is published through the root mean square only.
+    pub const fn variance(quantity: crate::post::StatisticalFieldQuantity) -> Option<Self> {
+        match quantity {
+            crate::post::StatisticalFieldQuantity::VonMisesStress => None,
+            _ => Some(Self {
+                statistic: RandomResponseStatistic::Variance,
+                quantity,
+            }),
         }
     }
 
@@ -172,7 +176,7 @@ impl RandomResponseFieldSelector {
         self.statistic
     }
 
-    pub const fn quantity(self) -> crate::post::fields::StructuralLinearFieldQuantity {
+    pub const fn quantity(self) -> crate::post::StatisticalFieldQuantity {
         self.quantity
     }
 
@@ -183,20 +187,21 @@ impl RandomResponseFieldSelector {
         };
         format!(
             "{FEA_FIELD_RANDOM_RESPONSE_PREFIX}.{statistic}.{}",
-            structural_linear_quantity_name(self.quantity)
+            statistical_quantity_name(self.quantity)
         )
     }
 }
 
-pub const fn structural_linear_quantity_for_selector(
+pub const fn statistical_quantity_for_selector(
     selector: StructuralFieldSelector,
-) -> Option<crate::post::fields::StructuralLinearFieldQuantity> {
-    use crate::post::fields::StructuralLinearFieldQuantity as Quantity;
+) -> Option<crate::post::StatisticalFieldQuantity> {
+    use crate::post::StatisticalFieldQuantity as Quantity;
     match selector {
         StructuralFieldSelector::Displacement => Some(Quantity::Displacement),
         StructuralFieldSelector::Rotation => Some(Quantity::Rotation),
         StructuralFieldSelector::Strain => Some(Quantity::Strain),
         StructuralFieldSelector::Stress => Some(Quantity::Stress),
+        StructuralFieldSelector::VonMises => Some(Quantity::VonMisesStress),
         StructuralFieldSelector::ShellMembraneForce => Some(Quantity::ShellMembraneForce),
         StructuralFieldSelector::ShellBendingMoment => Some(Quantity::ShellBendingMoment),
         StructuralFieldSelector::ShellTransverseShear => Some(Quantity::ShellTransverseShear),
@@ -204,15 +209,16 @@ pub const fn structural_linear_quantity_for_selector(
     }
 }
 
-pub const fn structural_linear_quantity_name(
-    quantity: crate::post::fields::StructuralLinearFieldQuantity,
+pub const fn statistical_quantity_name(
+    quantity: crate::post::StatisticalFieldQuantity,
 ) -> &'static str {
-    use crate::post::fields::StructuralLinearFieldQuantity as Quantity;
+    use crate::post::StatisticalFieldQuantity as Quantity;
     match quantity {
         Quantity::Displacement => "displacement",
         Quantity::Rotation => "rotation",
         Quantity::Strain => "strain",
         Quantity::Stress => "stress",
+        Quantity::VonMisesStress => "von_mises_stress",
         Quantity::ShellMembraneForce => "shell_membrane_force",
         Quantity::ShellBendingMoment => "shell_bending_moment",
         Quantity::ShellTransverseShear => "shell_transverse_shear",

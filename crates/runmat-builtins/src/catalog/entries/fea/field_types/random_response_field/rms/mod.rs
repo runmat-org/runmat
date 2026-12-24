@@ -29,7 +29,7 @@ pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEn
     documentation: catalog_entry::documentation(ConstructorDocumentationDefinition {
         title: "fea.RandomResponseField.rms",
         summary: "Select the random-vibration root-mean-square (RMS) of a structural field such as stress or displacement.",
-        description: "`field = fea.RandomResponseField.rms(quantity)` returns a `fea.RandomResponseField` selector for the root-mean-square (RMS) response of a linear structural quantity under random (PSD) excitation, for example `fea.RandomResponseField.rms(fea.StructuralField.stress())`.",
+        description: "`field = fea.RandomResponseField.rms(quantity)` returns a `fea.RandomResponseField` selector for the root-mean-square (RMS) response of a structural quantity under random (PSD) excitation, for example `fea.RandomResponseField.rms(fea.StructuralField.stress())`.",
         keywords: &[
                 "fea",
                 "random vibration",
@@ -47,15 +47,16 @@ pub(super) const ENTRY: BuiltinCatalogEntry = catalog_entry::entry(ConstructorEn
         sections: &[
         BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
                 "The result selects field id `structural.random_response.rms.<quantity>`, for example `structural.random_response.rms.stress`. Shape and location are those of the wrapped quantity; units are the same units as the wrapped quantity (for stress, pascals).",
-                "The quantity must be one of `fea.StructuralField.displacement()`, `.rotation()`, `.strain()`, `.stress()`, `.shellMembraneForce()`, `.shellBendingMoment()`, or `.shellTransverseShear()`; derived quantities such as von Mises stress or strain energy are rejected because they are not linear in the response.",
-                "The RMS is computed per component from the modal transfer of the excitation spectrum, before any nonlinear transform. It is a statistic of each component, not a simultaneous state; equivalent stresses must not be formed from these components.",
+                "The quantity must be one of `fea.StructuralField.displacement()`, `.rotation()`, `.strain()`, `.stress()`, `.vonMises()`, `.shellMembraneForce()`, `.shellBendingMoment()`, or `.shellTransverseShear()`. Other derived quantities, such as strain energy, are rejected.",
+                "The RMS is computed per component from the modal transfer of the excitation spectrum, before any nonlinear transform. It is a statistic of each component, not a simultaneous state; equivalent stresses must not be formed from these components. Select `fea.StructuralField.vonMises()` instead.",
+                "The von Mises RMS is the root mean square of the instantaneous von Mises stress, computed from the modal covariance and the signed modal stresses. Von Mises stress is not normally distributed, so three times its RMS is a design level and not exactly the 99.73 percent level.",
                 "Produced by modal random-response steps that follow a modal extraction in the study's sequence.",
             ] },
         BuiltinDocumentationSection { heading: "Use in a study", paragraphs: &[
                 "Pass the selector to `fea.field` with the random-response step result, for example `fea.field(run.step(\"random\"), selector)`, then page or plot the field.",
             ] },
         BuiltinDocumentationSection { heading: "Errors", paragraphs: &[
-                "`RunMat:fea:InvalidInput` reports a missing argument, an argument that is not a `fea.StructuralField`, or a structural quantity that is not linear in the response.",
+                "`RunMat:fea:InvalidInput` reports a missing argument, an argument that is not a `fea.StructuralField`, or a structural quantity the step does not provide.",
             ] },
         ],
         examples: RMS_EXAMPLES,

@@ -6,7 +6,7 @@
 //! ([`runmat_analysis_core::family_produces_observation_quantity`]), and that physics publishes it
 //! at the location ([`runmat_analysis_core::published_locations`]) for the step's procedure
 //! ([`runmat_analysis_core::procedure_publishes_field`]: a response-spectrum step publishes no
-//! von Mises stress, and mode-located fields come from `modal` and `prestressed_modal` steps).
+//! nodal reactions, and mode-located fields come from `modal` and `prestressed_modal` steps).
 use runmat_analysis_core::{AnalysisProcedure, FieldLocation, PhysicsFamily};
 
 use super::fields::{location_name, FIELD_LOCATIONS};

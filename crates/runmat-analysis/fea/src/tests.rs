@@ -85,6 +85,7 @@ mod solid_static_awaited_capacity;
 mod solid_static_curved_pressure;
 mod solid_static_patch;
 mod solid_static_pressure_patch;
+mod statistical_von_mises;
 mod structural_static_surface;
 mod thick_cylinder_pressure;
 mod transient_final_outputs;

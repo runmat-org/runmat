@@ -18,7 +18,7 @@ use crate::{
     assembly::AssemblySummary,
     contracts::FeaRunError,
     pipeline::modal_basis::{ModalBasisArtifact, ModalBasisIdentity},
-    post::StructuralLinearFieldQuantity,
+    post::StatisticalFieldQuantity,
 };
 
 pub use integrate::solve_modal_random_response;
@@ -84,14 +84,14 @@ impl RandomResponseIntegrationPolicy {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RandomResponseFieldStatistics {
-    quantity: StructuralLinearFieldQuantity,
+    quantity: StatisticalFieldQuantity,
     shape: Vec<usize>,
     variance: Vec<f64>,
     rms: Vec<f64>,
 }
 
 impl RandomResponseFieldStatistics {
-    pub const fn quantity(&self) -> StructuralLinearFieldQuantity {
+    pub const fn quantity(&self) -> StatisticalFieldQuantity {
         self.quantity
     }
 
@@ -99,6 +99,8 @@ impl RandomResponseFieldStatistics {
         &self.shape
     }
 
+    /// Integrated spectral density: the variance of a linear quantity, whose mean is zero, and
+    /// the mean square of von Mises stress.
     pub fn variance(&self) -> &[f64] {
         &self.variance
     }
@@ -304,8 +306,9 @@ impl ModalRandomResponseResult {
 
     pub fn field(
         &self,
-        quantity: StructuralLinearFieldQuantity,
+        quantity: impl Into<StatisticalFieldQuantity>,
     ) -> Option<&RandomResponseFieldStatistics> {
+        let quantity = quantity.into();
         self.fields.iter().find(|field| field.quantity == quantity)
     }
 

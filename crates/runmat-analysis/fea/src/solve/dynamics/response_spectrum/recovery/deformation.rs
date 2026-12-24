@@ -9,7 +9,10 @@ use crate::{
     assembly::AssemblySummary,
     contracts::FeaRunError,
     pipeline::{homogeneous_static::HomogeneousStaticSolver, modal_basis::ModalBasisArtifact},
-    post::fields::{recover_deformation_result_fields, StructuralLinearFieldQuantity},
+    post::{
+        fields::{recover_deformation_result_fields, von_mises_product, TENSOR_COMPONENT_COUNT},
+        StatisticalFieldQuantity, StructuralLinearFieldQuantity,
+    },
     solve::preconditioner::SpdPreconditionerKind,
 };
 
@@ -17,16 +20,25 @@ use super::has_missing_mass_correction;
 use super::{
     super::{
         combine::{
-            combine_directional_responses, combine_modal_responses,
-            combine_periodic_and_rigid_responses,
+            combine_directional_responses, combine_modal_responses, combine_modal_von_mises,
+            combine_periodic_and_rigid_responses, periodic_parts,
         },
         validation::vectors_close,
         ModalResponseSpectrumContribution, ModalResponseSpectrumModeContribution,
         ModalResponseSpectrumModeKind, ModalResponseSpectrumResult,
         ResponseSpectrumDisplacementConversion,
     },
-    ResponseSpectrumLinearField,
+    ResponseSpectrumEnvelopeField,
 };
+
+type LinearFields = BTreeMap<StructuralLinearFieldQuantity, LinearField>;
+type EnvelopeFields = BTreeMap<StatisticalFieldQuantity, ResponseSpectrumEnvelopeField>;
+
+/// Signed values of one linear quantity for a single mode or static correction.
+struct LinearField {
+    shape: Vec<usize>,
+    values: Vec<f64>,
+}
 
 pub(super) fn recover_deformation_fields(
     summary: &AssemblySummary,
@@ -35,7 +47,7 @@ pub(super) fn recover_deformation_fields(
     conversion: ResponseSpectrumDisplacementConversion,
 ) -> Result<
     (
-        Vec<ResponseSpectrumLinearField>,
+        Vec<ResponseSpectrumEnvelopeField>,
         Option<SpdPreconditionerKind>,
     ),
     FeaRunError,
@@ -60,24 +72,20 @@ pub(super) fn recover_deformation_fields(
         FeaRunError::Solve("response-spectrum field recovery has no directions".into())
     })?;
     let mut fields = Vec::with_capacity(first.len());
-    for quantity in StructuralLinearFieldQuantity::ALL {
-        let Some(reference) = first.get(&quantity) else {
-            continue;
-        };
+    for (&quantity, reference) in first {
         let entries = directional
             .iter()
             .map(|direction| {
                 direction.get(&quantity).ok_or_else(|| {
                     FeaRunError::Solve(
-                        "response-spectrum directions produced different linear field inventories"
-                            .into(),
+                        "response-spectrum directions produced different field inventories".into(),
                     )
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
         if entries.iter().any(|field| field.shape != reference.shape) {
             return Err(FeaRunError::Solve(
-                "response-spectrum directions produced incompatible linear field shapes".into(),
+                "response-spectrum directions produced incompatible field shapes".into(),
             ));
         }
         let values = combine_directional_responses(
@@ -87,7 +95,7 @@ pub(super) fn recover_deformation_fields(
                 .collect::<Vec<_>>(),
             result.directional_combination(),
         )?;
-        fields.push(ResponseSpectrumLinearField {
+        fields.push(ResponseSpectrumEnvelopeField {
             quantity,
             shape: reference.shape.clone(),
             values,
@@ -98,7 +106,7 @@ pub(super) fn recover_deformation_fields(
         .any(|direction| direction.len() != fields.len())
     {
         return Err(FeaRunError::Solve(
-            "response-spectrum directions produced different linear field inventories".into(),
+            "response-spectrum directions produced different field inventories".into(),
         ));
     }
     Ok((
@@ -115,7 +123,7 @@ fn recover_direction(
     contribution: &ModalResponseSpectrumContribution,
     conversion: ResponseSpectrumDisplacementConversion,
     static_solver: Option<&HomogeneousStaticSolver>,
-) -> Result<BTreeMap<StructuralLinearFieldQuantity, ResponseSpectrumLinearField>, FeaRunError> {
+) -> Result<EnvelopeFields, FeaRunError> {
     let mode_fields = contribution
         .modes
         .iter()
@@ -200,31 +208,54 @@ fn recover_direction(
         let correction = correction
             .map(|field| field.values.as_slice())
             .unwrap_or(&[]);
+        let in_phase = rigid
+            .iter()
+            .enumerate()
+            .map(|(index, rigid)| rigid + correction.get(index).copied().unwrap_or(0.0))
+            .collect::<Vec<_>>();
+        let join =
+            |periodic: f64, in_phase: f64| (periodic * periodic + in_phase * in_phase).sqrt();
         let values = periodic
             .iter()
-            .zip(rigid)
-            .enumerate()
-            .map(|(index, (periodic, rigid))| {
-                let correction = correction.get(index).copied().unwrap_or(0.0);
-                let in_phase = rigid + correction;
-                (periodic * periodic + in_phase * in_phase).sqrt()
-            })
+            .zip(&in_phase)
+            .map(|(periodic, in_phase)| join(*periodic, *in_phase))
             .collect();
         combined.insert(
-            quantity,
-            ResponseSpectrumLinearField {
-                quantity,
+            quantity.into(),
+            ResponseSpectrumEnvelopeField {
+                quantity: quantity.into(),
                 shape: reference.shape.clone(),
                 values,
             },
         );
+        if quantity == StructuralLinearFieldQuantity::Stress {
+            // The rigid and missing-mass parts act in phase, so their signed tensors add
+            // before the von Mises stress of the sum is taken.
+            let periodic = combine_modal_von_mises(
+                &periodic_parts(&vectors, &contribution.rigid_coefficients),
+                &frequencies,
+                contribution.damping_ratio.canonical_value(),
+                contribution.modal_combination,
+            )?;
+            let values = periodic
+                .iter()
+                .zip(in_phase.chunks_exact(TENSOR_COMPONENT_COUNT))
+                .map(|(periodic, stress)| join(*periodic, von_mises_product(stress, stress).sqrt()))
+                .collect::<Vec<_>>();
+            combined.insert(
+                StatisticalFieldQuantity::VonMisesStress,
+                ResponseSpectrumEnvelopeField {
+                    quantity: StatisticalFieldQuantity::VonMisesStress,
+                    shape: vec![values.len()],
+                    values,
+                },
+            );
+        }
     }
     if mode_fields
         .iter()
-        .any(|fields| fields.len() != combined.len())
-        || correction_fields
-            .as_ref()
-            .is_some_and(|fields| fields.len() != combined.len())
+        .chain(&correction_fields)
+        .any(|fields| !fields.keys().eq(first.keys()))
     {
         return Err(FeaRunError::Solve(
             "modal or missing-mass contributions produced different linear field inventories"
@@ -239,8 +270,7 @@ fn recover_missing_mass_correction_fields(
     contribution: &ModalResponseSpectrumContribution,
     conversion: ResponseSpectrumDisplacementConversion,
     static_solver: Option<&HomogeneousStaticSolver>,
-) -> Result<Option<BTreeMap<StructuralLinearFieldQuantity, ResponseSpectrumLinearField>>, FeaRunError>
-{
+) -> Result<Option<LinearFields>, FeaRunError> {
     if !matches!(
         contribution.truncation.correction,
         ModalTruncationCorrection::MissingMass { .. }
@@ -320,7 +350,7 @@ fn mode_shape<'a>(
 fn recover_linear_fields(
     summary: &AssemblySummary,
     displacement: &[f64],
-) -> Result<BTreeMap<StructuralLinearFieldQuantity, ResponseSpectrumLinearField>, FeaRunError> {
+) -> Result<LinearFields, FeaRunError> {
     let recovered = recover_deformation_result_fields(summary, displacement)
         .map_err(|error| FeaRunError::Assembly(error.to_string()))?;
     let mut fields = BTreeMap::new();
@@ -334,8 +364,7 @@ fn recover_linear_fields(
         let values = host_values(field)?;
         fields.insert(
             quantity,
-            ResponseSpectrumLinearField {
-                quantity,
+            LinearField {
                 shape: field.shape.clone(),
                 values,
             },

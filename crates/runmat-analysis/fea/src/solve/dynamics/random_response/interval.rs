@@ -7,7 +7,7 @@ use crate::{
     assembly::AssemblySummary,
     contracts::FeaRunError,
     pipeline::modal_basis::{ModalBasisArtifact, ModalBasisIdentity},
-    post::StructuralLinearFieldQuantity,
+    post::StatisticalFieldQuantity,
 };
 
 use super::{
@@ -28,13 +28,13 @@ const INTERVAL_LIMITS: CanonicalLimits =
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RandomResponseFieldLayout {
-    quantity: StructuralLinearFieldQuantity,
+    quantity: StatisticalFieldQuantity,
     shape: Vec<usize>,
     component_count: usize,
 }
 
 impl RandomResponseFieldLayout {
-    pub const fn quantity(&self) -> StructuralLinearFieldQuantity {
+    pub const fn quantity(&self) -> StatisticalFieldQuantity {
         self.quantity
     }
 
@@ -161,13 +161,13 @@ impl RandomResponsePlanDescription {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RandomResponseFieldVariance {
-    quantity: StructuralLinearFieldQuantity,
+    quantity: StatisticalFieldQuantity,
     shape: Vec<usize>,
     variance: Vec<f64>,
 }
 
 impl RandomResponseFieldVariance {
-    pub const fn quantity(&self) -> StructuralLinearFieldQuantity {
+    pub const fn quantity(&self) -> StatisticalFieldQuantity {
         self.quantity
     }
 

@@ -8,6 +8,7 @@ pub const STATISTICAL_STEP_FIELDS: &[(ObservationQuantity, FieldLocation)] = &[
     (ObservationQuantity::Displacement, FieldLocation::Node),
     (ObservationQuantity::Strain, FieldLocation::Element),
     (ObservationQuantity::Stress, FieldLocation::Element),
+    (ObservationQuantity::VonMisesStress, FieldLocation::Element),
 ];
 
 /// Fields an impact step publishes at each of its output times.
