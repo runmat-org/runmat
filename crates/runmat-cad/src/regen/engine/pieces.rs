@@ -145,16 +145,22 @@ fn body_features(names: &BodyNames) -> Vec<String> {
     features.into_iter().collect()
 }
 
-/// A warning when feature `id` adds material that touches none of the bodies it joins: the
-/// operation then returns more solids than it was given (`operands` in, `outputs` out), and
-/// the part falls apart into pieces. Each piece is named by the features that made it.
-pub(super) fn report_detached_add(
+/// A feature that added material touching none of the bodies it joined, and each piece it left,
+/// by the features that made it. A later feature can still join them (two lugs, then the block
+/// between them), so [`report_detached_adds`] judges it on the finished part.
+pub(super) struct DetachedAdd {
+    feature: FeatureId,
+    pieces: Vec<Vec<String>>,
+}
+
+/// Feature `id` as a [`DetachedAdd`], when it adds material that touches none of the bodies it
+/// joins: the operation then returns more solids than it was given (`operands` in, `outputs` out).
+pub(super) fn detached_add(
     id: &FeatureId,
     op: &KernelOp,
     operands: usize,
     outputs: &[BodyNames],
-    diags: &mut DiagnosticReport,
-) {
+) -> Option<DetachedAdd> {
     let adds = match op {
         KernelOp::Tool(t) => t.combine == Combine::Add,
         KernelOp::Boolean {
@@ -164,30 +170,94 @@ pub(super) fn report_detached_add(
         } => *combine == Combine::Add && !keep_tools,
         _ => false,
     };
-    if !adds || operands == 0 || outputs.len() <= operands {
+    (adds && operands > 0 && outputs.len() > operands).then(|| DetachedAdd {
+        feature: id.clone(),
+        pieces: outputs.iter().map(body_features).collect(),
+    })
+}
+
+/// The features that made each connected piece of each body in `state`.
+fn finished_pieces(state: &PartState) -> Vec<BTreeSet<String>> {
+    let mut out = Vec::new();
+    for body in &state.bodies {
+        for piece in pieces(&body.topology) {
+            let features = piece
+                .faces
+                .iter()
+                .filter_map(|f| body.names.faces.get(*f))
+                .flat_map(|names| names.iter().filter_map(feature_of))
+                .map(|f| f.0.clone());
+            out.push(features.collect());
+        }
+    }
+    out
+}
+
+impl DetachedAdd {
+    /// Whether two of the pieces are still apart in the `finished` part. A piece is found by the
+    /// features that made it and no other piece; one that later features removed is not apart.
+    fn still_apart(&self, finished: &[BTreeSet<String>]) -> bool {
+        let homes: Vec<BTreeSet<usize>> = self
+            .pieces
+            .iter()
+            .enumerate()
+            .map(|(i, features)| {
+                let mut own: Vec<&String> = features
+                    .iter()
+                    .filter(|f| {
+                        let shared = |(j, p): (usize, &Vec<String>)| j != i && p.contains(f);
+                        !self.pieces.iter().enumerate().any(shared)
+                    })
+                    .collect();
+                if own.is_empty() {
+                    own = features.iter().collect();
+                }
+                (0..finished.len())
+                    .filter(|k| own.iter().any(|f| finished[*k].contains(*f)))
+                    .collect()
+            })
+            .filter(|home: &BTreeSet<usize>| !home.is_empty())
+            .collect();
+        homes
+            .iter()
+            .enumerate()
+            .any(|(i, a)| homes[i + 1..].iter().any(|b| a.is_disjoint(b)))
+    }
+}
+
+/// A warning for each of the `adds` whose pieces no later feature joined: the finished part falls
+/// apart. Each piece is named by the features that made it.
+pub(super) fn report_detached_adds(
+    adds: &[DetachedAdd],
+    state: &PartState,
+    diags: &mut DiagnosticReport,
+) {
+    if adds.is_empty() {
         return;
     }
-    let list: Vec<String> = outputs
-        .iter()
-        .enumerate()
-        .map(|(i, names)| {
-            let made: Vec<String> = body_features(names)
-                .iter()
-                .map(|f| format!("`{f}`"))
-                .collect();
-            format!("piece {} from {}", i + 1, made.join(", "))
-        })
-        .collect();
-    diags.push(
-        DiagCode::BodyDisconnected,
-        Severity::Warning,
-        Site::feature(id, None),
-        format!(
-            "`{id}` adds material that doesn't touch the body it joins, so the part is {} separate solids: {}; overlap the new material with the body, or make it its own body",
-            outputs.len(),
-            list.join("; ")
-        ),
-        Cause::Root,
-        Vec::new(),
-    );
+    let finished = finished_pieces(state);
+    for add in adds.iter().filter(|a| a.still_apart(&finished)) {
+        let id = &add.feature;
+        let list: Vec<String> = add
+            .pieces
+            .iter()
+            .enumerate()
+            .map(|(i, features)| {
+                let made: Vec<String> = features.iter().map(|f| format!("`{f}`")).collect();
+                format!("piece {} from {}", i + 1, made.join(", "))
+            })
+            .collect();
+        diags.push(
+            DiagCode::BodyDisconnected,
+            Severity::Warning,
+            Site::feature(id, None),
+            format!(
+                "`{id}` adds material that doesn't touch the body it joins, so the part is {} separate solids: {}; overlap the new material with the body, or make it its own body",
+                add.pieces.len(),
+                list.join("; ")
+            ),
+            Cause::Root,
+            Vec::new(),
+        );
+    }
 }

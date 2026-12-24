@@ -299,6 +299,8 @@ struct Run<'a, 'b> {
     /// A record the feature being compiled makes alongside its operation (a hole feature's
     /// holes), stored when the operation succeeds.
     pending_record: Option<crate::regen::records::FeatureRecord>,
+    /// Features that left the part in pieces, judged again on the finished part.
+    detached: Vec<pieces::DetachedAdd>,
     records: Vec<ReferenceRecord>,
     ref_ids: Vec<(String, Vec<Vec<EntityName>>)>,
     meter: &'a dyn UsageMeter,
@@ -505,6 +507,7 @@ fn regenerate_unexpanded(
         stats: ResolutionStats::default(),
         failure_diag,
         pending_record: None,
+        detached: Vec::new(),
         records: Vec::new(),
         ref_ids: Vec::new(),
         meter,
@@ -621,6 +624,7 @@ fn regenerate_unexpanded(
         failed: count(FeatureWork::Failed),
         duration_nanos: whole.elapsed(meter),
     });
+    pieces::report_detached_adds(&run.detached, &run.st, &mut run.diags);
     pieces::report_split_bodies(&run.st, &mut run.diags);
     let mut result = RegenResult {
         configuration: req.configuration.clone(),

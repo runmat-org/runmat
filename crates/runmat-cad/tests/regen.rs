@@ -988,4 +988,19 @@ fn detached_add_reports_the_part_in_pieces() {
 
     // Flush against the block's end face, the pad joins it: one solid, no warning.
     assert!(!has(&env.regen(&pad(80.0)), DiagCode::BodyDisconnected));
+
+    // A later feature that reaches both joins them, so the finished part is one solid: two lugs,
+    // then the block between them. One that reaches neither changes nothing.
+    let then = |x0: f64, x1: f64| {
+        let mut d = pad(100.0);
+        d.features.push(sketch(
+            "s_bridge",
+            rect(PlaneRef::origin_xy(), mm(x0), mm(0.0), mm(x1), mm(20.0)),
+        ));
+        d.features
+            .push(extrude("bridge", "s_bridge", mm(10.0), BodyMode::add()));
+        env.regen(&d)
+    };
+    assert!(!has(&then(80.0, 100.0), DiagCode::BodyDisconnected));
+    assert!(has(&then(105.0, 130.0), DiagCode::BodyDisconnected));
 }
