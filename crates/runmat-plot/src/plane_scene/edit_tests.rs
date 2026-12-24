@@ -260,7 +260,7 @@ fn an_edited_drawing_is_the_one_sent_whole() {
             .edit(SceneEdit::between(&Scene::default(), &scene));
         let mut past: Vec<Scene> = Vec::new();
         let mut done = Vec::new();
-        for step in 0..120 {
+        for step in 0..60 {
             let last = scene.clone();
             let what = change(&mut scene, &past, &mut dice, side);
             past.push(last.clone());

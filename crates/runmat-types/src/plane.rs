@@ -4,7 +4,9 @@
 //! carries the ID it picks as, so neither side needs the other's types.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Borrow;
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// One thing drawn: a pad, a track, a line of text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -202,36 +204,74 @@ impl SceneEdit {
     /// What turns the drawing `last` into `next`. An item that is the same in both is kept wherever
     /// it moved to.
     pub fn between(last: &Scene, next: &Scene) -> Self {
-        let mut places: HashMap<Name, Vec<usize>> = HashMap::new();
-        for (i, item) in last.items.iter().enumerate() {
-            places.entry(name(item)).or_default().push(i);
+        Self {
+            layers: next.layers.clone(),
+            bounds: next.bounds,
+            notes: next.notes.clone(),
+            parts: scene_parts(&last.items, &[Step::Items(&next.items)]),
         }
-        let mut parts = Vec::new();
-        // An unchanged item usually follows the one before it.
-        let mut after = 0;
-        for item in &next.items {
-            let is = |i: &usize| last.items.get(*i) == Some(item);
+    }
+}
+
+/// A stretch of the next drawing's items.
+pub enum Step<'a, I> {
+    /// Known to be these of the last drawing.
+    Kept(Range<usize>),
+    /// To be looked for among the rest of the last drawing.
+    Items(&'a [I]),
+}
+
+/// The next drawing as parts of an edit of `last`.
+pub fn scene_parts<I: Borrow<Item>>(last: &[I], steps: &[Step<I>]) -> Vec<ScenePart> {
+    let mut known: Vec<&Range<usize>> = Vec::new();
+    for step in steps {
+        if let Step::Kept(range) = step {
+            known.push(range);
+        }
+    }
+    known.sort_unstable_by_key(|range| range.start);
+    let mut places: HashMap<Name, Vec<usize>> = HashMap::new();
+    let mut from = 0;
+    for range in known.into_iter().chain([&(last.len()..last.len())]) {
+        for (i, item) in last.iter().enumerate().take(range.start).skip(from) {
+            places.entry(name(item.borrow())).or_default().push(i);
+        }
+        from = from.max(range.end);
+    }
+    let mut parts = Vec::new();
+    let keep = |parts: &mut Vec<ScenePart>, range: Range<usize>| match parts.last_mut() {
+        Some(ScenePart::Keep(first, count)) if *first + *count == range.start => {
+            *count += range.len();
+        }
+        _ if range.is_empty() => {}
+        _ => parts.push(ScenePart::Keep(range.start, range.len())),
+    };
+    // An unchanged item usually follows the one before it.
+    let mut after = 0;
+    for step in steps {
+        let items = match step {
+            Step::Kept(range) => {
+                keep(&mut parts, range.clone());
+                after = range.end;
+                continue;
+            }
+            Step::Items(items) => items.iter().map(Borrow::borrow),
+        };
+        for item in items {
+            let is = |i: &usize| last.get(*i).is_some_and(|l| l.borrow() == item);
             let held = Some(after).filter(is).or_else(|| {
                 let same = places.get(&name(item))?;
                 same.iter().copied().find(is)
             });
             match (held, parts.last_mut()) {
-                (Some(i), Some(ScenePart::Keep(first, count))) if *first + *count == i => {
-                    *count += 1;
-                }
-                (Some(i), _) => parts.push(ScenePart::Keep(i, 1)),
+                (Some(i), _) => keep(&mut parts, i..i + 1),
                 (None, Some(ScenePart::New(new))) => new.push(item.clone()),
                 (None, _) => parts.push(ScenePart::New(vec![item.clone()])),
             }
             after = held.map_or(after, |i| i + 1);
         }
-        Self {
-            layers: next.layers.clone(),
-            bounds: next.bounds,
-            notes: next.notes.clone(),
-            parts,
-        }
     }
+    parts
 }
 
 /// What an item is looked up by: its ID, kind, layer and first point. Items with one name are few.

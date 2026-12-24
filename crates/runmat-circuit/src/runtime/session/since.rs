@@ -7,7 +7,8 @@
 //! keeps no copy of the projection for this: a patch keeps only the rows it rebuilt.
 
 use super::*;
-use runmat_types::plane::{Scene, SceneEdit};
+use crate::index::HeldScene;
+use runmat_types::plane::SceneEdit;
 
 /// What a client holding projection `since` needs.
 #[derive(Debug, PartialEq)]
@@ -93,8 +94,11 @@ impl Session {
             return None;
         }
         let last = self.drawn.take().filter(|(seq, _)| Some(*seq) == since);
-        let next = self.board_scene()?;
-        let edit = SceneEdit::between(last.as_ref().map_or(&Scene::default(), |(_, s)| s), &next);
+        let board = self.index()?.board.as_ref()?;
+        // What the last sync rebuilt says nothing about the syncs before it.
+        let one_on = since.is_some_and(|seq| seq + 1 == self.generation);
+        let rebuilt = self.rebuilt.as_ref().filter(|_| one_on);
+        let (next, edit) = HeldScene::next(last.as_ref().map(|(_, held)| held), rebuilt, board);
         self.drawn = Some((self.generation, next));
         Some(edit)
     }

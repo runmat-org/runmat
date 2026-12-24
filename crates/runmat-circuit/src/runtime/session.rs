@@ -78,7 +78,9 @@ pub struct Session {
     /// The projection a whole recompile replaces, for its delta.
     prev: Option<CircuitIndex>,
     /// The flat board last sent, and the projection it draws ([`Session::compile_since`]).
-    drawn: Option<(u64, runmat_types::plane::Scene)>,
+    drawn: Option<(u64, crate::index::HeldScene)>,
+    /// The board rows the last sync rebuilt, when it kept the others.
+    rebuilt: Option<crate::index::Rebuilt>,
 }
 
 /// A stopwatch for [`SessionTimings`]; wasm32 has no clock in `std`, so it reads zero there.
@@ -224,6 +226,7 @@ impl Session {
         options: &CompileOptions,
     ) -> Result<(), Vec<Diagnostic>> {
         self.change = None;
+        self.rebuilt = None;
         let out = self.sync_inner(path, text, files, options);
         self.prev = None;
         if out.is_err() {
@@ -604,6 +607,9 @@ impl Session {
         crate::index::add_board_reusing(&mut index, board, &rules, &drc, reuse);
         add_eco(&mut index, &plans.0, &plans.1, board);
         self.change = Some(base.map(|b| super::delta::patched_delta(&b, &index)));
+        let parts = items.iter().filter_map(|id| board.footprints.get(id));
+        let parts = parts.map(|f| f.reference.clone()).collect();
+        self.rebuilt = Some(crate::index::Rebuilt { items, parts });
         self.timings.index = t.elapsed();
         self.board = Some(BoardState {
             path,

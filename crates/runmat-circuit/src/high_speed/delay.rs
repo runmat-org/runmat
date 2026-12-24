@@ -123,11 +123,16 @@ pub fn net_timing(board: &Board, rules: &BoardRules, g: &BoardGraph) -> BTreeMap
         return out;
     }
     let connections = super::connections::ViaConnections::new(board);
-    let stubs: BTreeMap<_, _> =
-        super::stubs::via_stubs_with_connections(board, rules, g, &connections)
-            .into_iter()
-            .map(|s| (s.via, s))
-            .collect();
+    let stubs: BTreeMap<_, _> = super::stubs::via_stubs_with_connections(
+        board,
+        board.vias.values(),
+        rules,
+        g,
+        &connections,
+    )
+    .into_iter()
+    .map(|s| (s.via, s))
+    .collect();
     for v in board.vias.values() {
         let Some(n) = v.net else { continue };
         let on = connections.connected_layers(v);

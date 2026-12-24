@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 
 fn line(size: f64, rotation: f64, mirrored: bool) -> TextGeometry {
     TextGeometry {

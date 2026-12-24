@@ -166,6 +166,40 @@ fn a_recompile_sends_the_flat_board_as_an_edit_of_the_one_a_client_holds() {
     assert_eq!(Some(&second), session.board_scene().as_ref());
     assert!(second != first);
 
+    // Each change draws only the rows it rebuilt again, and the client still has the whole board.
+    let (mut held, mut at) = (second, next);
+    let text = files[LAYOUT].clone();
+    let without = |word: &str| change_line(&text, word, |_| String::new());
+    let steps = [
+        (
+            "a wider track",
+            change_line(&text, "{ layer = ", |l| {
+                l.replacen("width = ", "width = 1", 1)
+            }),
+        ),
+        ("the track as it was", text.clone()),
+        ("a via less", without("{ at = ")),
+        ("the via back", text.clone()),
+        ("a track less", without("{ layer = ")),
+        ("a part moved and a track less", {
+            change_line(&without("{ layer = "), "footprint", |l| {
+                l.replacen("at = [1", "at = [2", 1)
+            })
+        }),
+        ("all as it was", text.clone()),
+    ];
+    for (what, text) in steps {
+        assert_ne!(files[LAYOUT], text, "{what} changes the board");
+        files.insert(LAYOUT.into(), text);
+        let (seq, edit) = send(&mut session, &files, at);
+        let edit = edit.unwrap_or_else(|| panic!("{what}: no edit"));
+        assert!(edit.len() * 2 < whole.len(), "{what}: {}", edit.len());
+        held = drawn(&held, serde_json::from_str(&edit).unwrap());
+        assert_eq!(Some(&held), session.board_scene().as_ref(), "{what}");
+        at = seq;
+    }
+    let next = at;
+
     // A client that holds an older one, or none, gets all of it.
     for since in [seq, None] {
         let (_, edit) = send(&mut session, &files, since);

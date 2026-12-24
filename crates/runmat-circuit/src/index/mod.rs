@@ -24,6 +24,7 @@ pub use high_speed::{
 
 pub use board::*;
 pub use scene::board_scene;
+pub(crate) use scene::held::{HeldScene, Rebuilt};
 pub use eco::*;
 
 /// The projection's format version. This release's shape is version 1; a later release that

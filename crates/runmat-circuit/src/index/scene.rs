@@ -6,8 +6,12 @@
 use super::board::{BoardIndex, CopperRow, FootprintRow, PadRow};
 use super::flex::{BendRow, FlexIndex};
 use crate::display::{DimensionRow, TextGeometry, Xy};
+use held::{Row, Stretch};
 use runmat_types::plane::{Bounds, Item, Scene, Shape, SmallText, Text, TextAnchor};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Range;
+
+pub mod held;
 
 /// The longest pad-to-via stub drawn as a plane connection, in millimeters.
 const PLANE_STUB: f64 = 2.0;
@@ -17,118 +21,39 @@ const CORNER_STEPS: u32 = 6;
 
 /// The board's drawing.
 pub fn board_scene(board: &BoardIndex) -> Scene {
-    let copper: Vec<&str> = (board.layers.iter())
-        .filter(|l| l.kind == "copper")
-        .map(|l| l.name.as_str())
-        .collect();
-    let mut out = Drawn {
-        items: Vec::new(),
-        top: copper.first().copied().unwrap_or("F.Cu"),
-        bottom: copper.last().copied().unwrap_or("B.Cu"),
-        copper: &copper,
-    };
-    for (i, ring) in board.outline.polygons.iter().enumerate() {
-        let kind = if i == 0 { "outline" } else { "cutout" };
-        out.ring("board:outline", kind, "Edge.Cuts", "outline", ring);
+    let copper = copper_layers(board);
+    let Drawn {
+        items, outlined, ..
+    } = Drawn::board(board, &copper, &poured(board), None);
+    let framed = items.iter().filter(|i| !outlined || i.layer == "Edge.Cuts");
+    Scene {
+        bounds: Bounds::of(framed),
+        layers: order(&copper),
+        items,
+        notes: notes(board, outlined),
     }
-    let outlined = !out.items.is_empty();
-    out.pours(&board.zones);
-    out.tracks(board);
-    for pad in &board.pads {
-        out.pad(pad);
-    }
-    for via in &board.vias {
-        out.via(via);
-    }
-    let mut pads: HashMap<&str, Vec<&PadRow>> = HashMap::new();
-    for pad in &board.pads {
-        pads.entry(&pad.component).or_default().push(pad);
-    }
-    for part in &board.footprints {
-        let own = pads.get(part.reference.as_str());
-        out.part(part, own.map_or(&[], Vec::as_slice));
-    }
-    for k in &board.keepouts {
-        for ring in std::iter::once(&k.outline).chain(&k.holes) {
-            let id = format!("keepout:{}", k.id);
-            out.ring(&id, "keepout", "Keepout", "keepout", ring);
-            out.last().layers.clone_from(&k.layers);
+}
+
+fn copper_layers(board: &BoardIndex) -> Vec<&str> {
+    let copper = board.layers.iter().filter(|l| l.kind == "copper");
+    copper.map(|l| l.name.as_str()).collect()
+}
+
+/// The layers each net is poured on.
+type Poured = BTreeMap<String, BTreeSet<String>>;
+
+fn poured(board: &BoardIndex) -> Poured {
+    let mut poured = Poured::new();
+    for zone in &board.zones {
+        if let Some(net) = zone.net.as_ref().filter(|n| !n.is_empty()) {
+            let layers = zone.polygons.iter().map(|p| p.layer.clone());
+            poured.entry(net.clone()).or_default().extend(layers);
         }
     }
-    if let Some(flex) = &board.flex {
-        out.flex(flex);
-    }
-    for room in &board.rooms {
-        let (x, y) = (room.x_mm, room.y_mm);
-        let (right, top) = (x + room.width_mm, y + room.height_mm);
-        let square = vec![[x, y], [right, y], [right, top], [x, top]];
-        let ring = if room.outline.is_empty() {
-            &square
-        } else {
-            &room.outline
-        };
-        let id = format!("room:{}", room.name);
-        out.ring(&id, "room", "Rooms", "room", ring);
-        // The name sits outside the room, over its top left corner, clear of the pads inside.
-        let name = text([x, top + 0.5], &room.name, 1.1, TextAnchor::Start);
-        out.put("", "label", "Rooms", "label", name);
-    }
-    for t in &board.texts {
-        let id = t.id.map_or(String::new(), |id| format!("text:{id}"));
-        let style = if t.layer.ends_with(".Cu") {
-            "track"
-        } else {
-            "silktext"
-        };
-        let shape = Shape::Text(legend(t, t.text.clone(), false));
-        out.put(&id, "text", &t.layer, style, shape);
-    }
-    for g in &board.graphics {
-        let style = if g.layer == "Edge.Cuts" {
-            "outline"
-        } else {
-            "silk"
-        };
-        let id = format!("graphic:{}", g.id);
-        let line = path(&g.stroke.points, false);
-        out.put(&id, "graphic", &g.layer, style, line);
-        out.last().width = Some(g.stroke.width_mm);
-    }
-    for f in &board.fiducials {
-        let layer = if f.side == "bottom" {
-            out.bottom
-        } else {
-            out.top
-        };
-        let (x, y, r) = (f.x_mm, f.y_mm, f.diameter_mm / 2.0);
-        let id = format!("fiducial:{}", f.name);
-        out.put(&id, "fiducial", layer, "pad", Shape::Circle { x, y, r });
-    }
-    for d in &board.dimensions {
-        out.dimension(d);
-    }
-    for (n, row) in board.drc.iter().enumerate() {
-        let Some([x, y]) = row.at else {
-            continue;
-        };
-        let id = format!("drc:{n}");
-        let style = if row.severity == "error" {
-            "drc"
-        } else {
-            "drc-warning"
-        };
-        // One circle to a finding: what picks, and where its mark is drawn.
-        out.put(&id, "drc", "DRC", style, Shape::Circle { x, y, r: 0.55 });
-        if let Some(ends) = row.gap {
-            out.gap(&id, ends, &row.message);
-        }
-    }
-    for a in &board.unrouted {
-        let id = format!("net:{}", a.net);
-        let line = path(&[a.from, a.to], false);
-        out.put(&id, "net", "Ratsnest", "ratsnest", line);
-        out.last().net = Some(a.net.clone());
-    }
+    poured
+}
+
+fn notes(board: &BoardIndex, outlined: bool) -> Vec<String> {
     let mut notes = Vec::new();
     if !outlined {
         notes.push("The board has no outline yet: draw one with Outline".to_owned());
@@ -138,13 +63,135 @@ pub fn board_scene(board: &BoardIndex) -> Scene {
         1 => notes.push("1 unrouted connection".to_owned()),
         n => notes.push(format!("{n} unrouted connections")),
     }
-    let items = out.items;
-    let framed = items.iter().filter(|i| !outlined || i.layer == "Edge.Cuts");
-    Scene {
-        bounds: Bounds::of(framed),
-        layers: order(&copper),
-        items,
-        notes,
+    notes
+}
+
+impl<'a> Drawn<'a> {
+    /// Draws the board, but for the rows `reuse` takes from the last drawing.
+    fn board(
+        board: &BoardIndex,
+        copper: &'a [&'a str],
+        poured: &Poured,
+        reuse: Option<held::Reuse<'a>>,
+    ) -> Self {
+        let mut out = Drawn {
+            items: Vec::new(),
+            stretches: Vec::new(),
+            rows: Vec::new(),
+            count: 0,
+            reuse,
+            outlined: false,
+            top: copper.first().copied().unwrap_or("F.Cu"),
+            bottom: copper.last().copied().unwrap_or("B.Cu"),
+            copper,
+        };
+        for (i, ring) in board.outline.polygons.iter().enumerate() {
+            let kind = if i == 0 { "outline" } else { "cutout" };
+            out.ring("board:outline", kind, "Edge.Cuts", "outline", ring);
+        }
+        out.outlined = !out.items.is_empty();
+        out.pours(&board.zones);
+        out.tracks(board, poured);
+        for pad in &board.pads {
+            let with_part = (out.reuse.as_ref()).is_some_and(|r| r.has_part(&pad.component));
+            out.row(Row::Pad(pad.id.clone()), with_part, |out| out.pad(pad));
+        }
+        for via in &board.vias {
+            out.row(Row::Via(via.id), true, |out| out.via(via));
+        }
+        let mut pads: HashMap<&str, Vec<&PadRow>> = HashMap::new();
+        for pad in &board.pads {
+            pads.entry(&pad.component).or_default().push(pad);
+        }
+        for part in &board.footprints {
+            let own = pads.get(part.reference.as_str());
+            let own = own.map_or(&[][..], Vec::as_slice);
+            let row = Row::Part(part.reference.clone());
+            out.row(row, true, |out| out.part(part, own));
+        }
+        for k in &board.keepouts {
+            for ring in std::iter::once(&k.outline).chain(&k.holes) {
+                let id = format!("keepout:{}", k.id);
+                out.ring(&id, "keepout", "Keepout", "keepout", ring);
+                out.last().layers.clone_from(&k.layers);
+            }
+        }
+        if let Some(flex) = &board.flex {
+            out.flex(flex);
+        }
+        for room in &board.rooms {
+            let (x, y) = (room.x_mm, room.y_mm);
+            let (right, top) = (x + room.width_mm, y + room.height_mm);
+            let square = vec![[x, y], [right, y], [right, top], [x, top]];
+            let ring = if room.outline.is_empty() {
+                &square
+            } else {
+                &room.outline
+            };
+            let id = format!("room:{}", room.name);
+            out.ring(&id, "room", "Rooms", "room", ring);
+            // The name sits outside the room, over its top left corner, clear of the pads inside.
+            let name = text([x, top + 0.5], &room.name, 1.1, TextAnchor::Start);
+            out.put("", "label", "Rooms", "label", name);
+        }
+        for t in &board.texts {
+            let id = t.id.map_or(String::new(), |id| format!("text:{id}"));
+            let style = if t.layer.ends_with(".Cu") {
+                "track"
+            } else {
+                "silktext"
+            };
+            let shape = Shape::Text(legend(t, t.text.clone(), false));
+            out.put(&id, "text", &t.layer, style, shape);
+        }
+        for g in &board.graphics {
+            let style = if g.layer == "Edge.Cuts" {
+                "outline"
+            } else {
+                "silk"
+            };
+            let id = format!("graphic:{}", g.id);
+            let line = path(&g.stroke.points, false);
+            out.put(&id, "graphic", &g.layer, style, line);
+            out.last().width = Some(g.stroke.width_mm);
+        }
+        for f in &board.fiducials {
+            let layer = if f.side == "bottom" {
+                out.bottom
+            } else {
+                out.top
+            };
+            let (x, y, r) = (f.x_mm, f.y_mm, f.diameter_mm / 2.0);
+            let id = format!("fiducial:{}", f.name);
+            out.put(&id, "fiducial", layer, "pad", Shape::Circle { x, y, r });
+        }
+        for d in &board.dimensions {
+            out.dimension(d);
+        }
+        for (n, row) in board.drc.iter().enumerate() {
+            let Some([x, y]) = row.at else {
+                continue;
+            };
+            let id = format!("drc:{n}");
+            let style = if row.severity == "error" {
+                "drc"
+            } else {
+                "drc-warning"
+            };
+            // One circle to a finding: what picks, and where its mark is drawn.
+            out.put(&id, "drc", "DRC", style, Shape::Circle { x, y, r: 0.55 });
+            if let Some(ends) = row.gap {
+                out.gap(&id, ends, &row.message);
+            }
+        }
+        for a in &board.unrouted {
+            let id = format!("net:{}", a.net);
+            let line = path(&[a.from, a.to], false);
+            out.put(&id, "net", "Ratsnest", "ratsnest", line);
+            out.last().net = Some(a.net.clone());
+        }
+        out.close();
+        out
     }
 }
 
@@ -174,7 +221,14 @@ fn order(copper: &[&str]) -> Vec<String> {
 }
 
 struct Drawn<'a> {
+    /// The items drawn, without those of the last drawing.
     items: Vec<Item>,
+    stretches: Vec<Stretch>,
+    rows: Vec<(Row, Range<usize>)>,
+    /// How many items the stretches have.
+    count: usize,
+    reuse: Option<held::Reuse<'a>>,
+    outlined: bool,
     copper: &'a [&'a str],
     top: &'a str,
     bottom: &'a str,
@@ -246,6 +300,43 @@ fn legend(t: &TextGeometry, text: String, placed: bool) -> Text {
 }
 
 impl Drawn<'_> {
+    /// The row's items: the last drawing's when it has them and `may` they be reused, else drawn.
+    fn row(&mut self, row: Row, may: bool, draw: impl FnOnce(&mut Self)) {
+        self.close();
+        let start = self.count;
+        let held = self
+            .reuse
+            .as_mut()
+            .filter(|_| may)
+            .and_then(|r| r.take(&row));
+        if let Some(items) = held {
+            self.count += items.len();
+            match self.stretches.last_mut() {
+                Some(Stretch::Kept(last)) if last.end == items.start => last.end = items.end,
+                _ => self.stretches.push(Stretch::Kept(items)),
+            }
+        } else {
+            draw(self);
+            self.close();
+        }
+        self.rows.push((row, start..self.count));
+    }
+
+    /// Lists the items drawn since the last stretch.
+    fn close(&mut self) {
+        let listed = self.stretches.iter().rev().find_map(|s| match s {
+            Stretch::Drawn(range) => Some(range.end),
+            Stretch::Kept(_) => None,
+        });
+        let range = listed.unwrap_or(0)..self.items.len();
+        self.count += range.len();
+        match self.stretches.last_mut() {
+            _ if range.is_empty() => {}
+            Some(Stretch::Drawn(last)) => last.end = range.end,
+            _ => self.stretches.push(Stretch::Drawn(range)),
+        }
+    }
+
     fn put(&mut self, id: &str, kind: &str, layer: &str, style: &str, shape: Shape) {
         self.items.push(Item {
             id: id.to_owned(),
@@ -271,49 +362,50 @@ impl Drawn<'_> {
     /// Copper left after clearances, then each pour's own outline over it.
     fn pours(&mut self, zones: &[CopperRow]) {
         for zone in zones {
-            let id = format!("zone:{}", zone.id);
-            let net = Some(zone.net.clone().unwrap_or_default());
-            for pour in &zone.polygons {
-                for filled in &pour.filled {
-                    let rings = filled.iter().map(|r| flat(r)).collect();
-                    self.put(&id, "zone", &pour.layer, "fill", Shape::Polygon { rings });
-                    self.last().net.clone_from(&net);
-                }
-                self.ring(&id, "zone", &pour.layer, "zone", &pour.outline);
+            self.row(Row::Zone(zone.id), true, |out| out.pour(zone));
+        }
+    }
+
+    fn pour(&mut self, zone: &CopperRow) {
+        let id = format!("zone:{}", zone.id);
+        let net = Some(zone.net.clone().unwrap_or_default());
+        for pour in &zone.polygons {
+            for filled in &pour.filled {
+                let rings = filled.iter().map(|r| flat(r)).collect();
+                self.put(&id, "zone", &pour.layer, "fill", Shape::Polygon { rings });
                 self.last().net.clone_from(&net);
             }
+            self.ring(&id, "zone", &pour.layer, "zone", &pour.outline);
+            self.last().net.clone_from(&net);
         }
     }
 
     /// Tracks at their widths. A short stub on a net poured on another layer joins a pad to its via
     /// (a ball grid's power and ground fanout) and has a style of its own.
-    fn tracks(&mut self, board: &BoardIndex) {
-        let mut poured: HashMap<&str, HashSet<&str>> = HashMap::new();
-        for zone in &board.zones {
-            if let Some(net) = zone.net.as_deref().filter(|n| !n.is_empty()) {
-                let layers = zone.polygons.iter().map(|p| p.layer.as_str());
-                poured.entry(net).or_default().extend(layers);
-            }
-        }
+    fn tracks(&mut self, board: &BoardIndex, poured: &Poured) {
         for track in board.tracks.iter().filter(|t| !t.points.is_empty()) {
-            let elsewhere = |l: &HashSet<&str>| l.iter().any(|l| *l != track.layer);
-            let planes = track.net.as_deref().and_then(|n| poured.get(n));
-            let legs = track.points.windows(2);
-            let length: f64 = legs
-                .map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]))
-                .sum();
-            let style = if planes.is_some_and(elsewhere) && length <= PLANE_STUB {
-                "planetrack"
-            } else {
-                "track"
-            };
-            let id = format!("track:{}", track.id);
-            let line = path(&track.points, false);
-            self.put(&id, "track", &track.layer, style, line);
-            let item = self.last();
-            item.net = Some(track.net.clone().unwrap_or_default());
-            item.width = Some(track.values.get("width").copied().unwrap_or(0.2));
+            self.row(Row::Track(track.id), true, |out| out.track(track, poured));
         }
+    }
+
+    fn track(&mut self, track: &CopperRow, poured: &Poured) {
+        let elsewhere = |l: &BTreeSet<String>| l.iter().any(|l| *l != track.layer);
+        let planes = track.net.as_ref().and_then(|n| poured.get(n));
+        let legs = track.points.windows(2);
+        let length: f64 = legs
+            .map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]))
+            .sum();
+        let style = if planes.is_some_and(elsewhere) && length <= PLANE_STUB {
+            "planetrack"
+        } else {
+            "track"
+        };
+        let id = format!("track:{}", track.id);
+        let line = path(&track.points, false);
+        self.put(&id, "track", &track.layer, style, line);
+        let item = self.last();
+        item.net = Some(track.net.clone().unwrap_or_default());
+        item.width = Some(track.values.get("width").copied().unwrap_or(0.2));
     }
 
     /// A pad with its mask openings, the paste of a surface pad, and its hole.

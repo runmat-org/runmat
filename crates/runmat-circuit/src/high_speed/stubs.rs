@@ -106,14 +106,28 @@ fn len_rule(rules: &BoardRules, g: &BoardGraph, it: BItem, prop: &str, default: 
 
 /// Every via on the board with a stub, with its back-drill where the rules ask for one.
 pub fn via_stubs(board: &Board, rules: &BoardRules, g: &BoardGraph) -> Vec<ViaStub> {
-    if board.vias.is_empty() {
-        return vec![];
-    }
-    via_stubs_with_connections(board, rules, g, &ViaConnections::new(board))
+    stubs_of(board, rules, g, |_| true)
 }
 
-pub(super) fn via_stubs_with_connections(
+/// The same for the vias `of` takes.
+pub fn stubs_of(
     board: &Board,
+    rules: &BoardRules,
+    g: &BoardGraph,
+    of: impl Fn(&Via) -> bool,
+) -> Vec<ViaStub> {
+    let vias: Vec<&Via> = board.vias.values().filter(|v| of(v)).collect();
+    if vias.is_empty() {
+        return vec![];
+    }
+    let nets = vias.iter().filter_map(|v| v.net).collect();
+    let connections = ViaConnections::of_nets(board, &nets);
+    via_stubs_with_connections(board, vias.into_iter(), rules, g, &connections)
+}
+
+pub(super) fn via_stubs_with_connections<'a>(
+    board: &Board,
+    vias: impl Iterator<Item = &'a Via>,
     rules: &BoardRules,
     g: &BoardGraph,
     connections: &ViaConnections<'_>,
@@ -137,7 +151,7 @@ pub(super) fn via_stubs_with_connections(
         return vec![];
     };
     let mut out = vec![];
-    for v in board.vias.values() {
+    for v in vias {
         let Some(net) = v.net else { continue };
         let on = connections.connected_layers(v);
         let (Some(&lo), Some(&hi)) = (on.first(), on.last()) else {

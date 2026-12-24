@@ -4,7 +4,7 @@ use crate::geom::{mm, shape::Prim};
 use crate::layer_set::{CopperIndex, LayerSet};
 use crate::layout::{Board, NetId, Via, Zone};
 use crate::spatial::Grid;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 struct Contact {
     net: NetId,
@@ -20,14 +20,23 @@ pub(super) struct ViaConnections<'a> {
 }
 
 impl<'a> ViaConnections<'a> {
+    /// For any via of the board.
     pub fn new(board: &'a Board) -> Self {
+        Self::of_nets(board, &board.vias.values().filter_map(|v| v.net).collect())
+    }
+
+    /// For the vias of these nets.
+    pub fn of_nets(board: &'a Board, nets: &HashSet<NetId>) -> Self {
+        let wanted = |net: Option<NetId>| net.filter(|n| nets.contains(n));
         let mut index = Self {
             contacts: Vec::new(),
             grid: Grid::new(mm(2.0)),
             zones: BTreeMap::new(),
         };
         for track in board.tracks.values() {
-            let Some(net) = track.net else { continue };
+            let Some(net) = wanted(track.net) else {
+                continue;
+            };
             for prim in track.prims() {
                 index.insert(Contact {
                     net,
@@ -38,8 +47,13 @@ impl<'a> ViaConnections<'a> {
         }
         let layers = board.stackup.copper_count();
         for footprint in board.footprints.values() {
+            if !footprint.pad_nets.values().any(|n| nets.contains(n)) {
+                continue;
+            }
             for pad in footprint.pads(layers) {
-                let Some(net) = pad.net else { continue };
+                let Some(net) = wanted(pad.net) else {
+                    continue;
+                };
                 index.insert(Contact {
                     net,
                     layers: pad.layers.into_iter().collect(),
@@ -50,7 +64,7 @@ impl<'a> ViaConnections<'a> {
         // Pours remain outline-containment queries; their large interiors do
         // not belong in the small-contact spatial grid.
         for zone in board.zones.values() {
-            if let Some(net) = zone.net {
+            if let Some(net) = wanted(zone.net) {
                 index.zones.entry(net).or_default().push(zone);
             }
         }
