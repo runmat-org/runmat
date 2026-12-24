@@ -314,8 +314,9 @@ pub(super) async fn parse_options(
             WelchKeyword::Mean => trace = WelchTrace::Mean,
             WelchKeyword::MaxHold => trace = WelchTrace::MaxHold,
             WelchKeyword::MinHold => trace = WelchTrace::MinHold,
-            WelchKeyword::Parent => return Err(pwelch_error(&PWELCH_ERROR_INVALID_RANGE)),
-            WelchKeyword::Unknown(_) => return Err(pwelch_error(&PWELCH_ERROR_INVALID_RANGE)),
+            WelchKeyword::Parent | WelchKeyword::ConfidenceLevel | WelchKeyword::Unknown(_) => {
+                return Err(pwelch_error(&PWELCH_ERROR_INVALID_RANGE));
+            }
         }
     }
 
