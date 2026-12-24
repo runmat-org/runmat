@@ -146,6 +146,11 @@ pub struct AssessedResult<'a> {
     pub location: Option<&'a str>,
     /// The result is a peak the mesh has not settled, so the line says "not settled" after it.
     pub unsettled_peak: bool,
+    /// The run warns that a part moves as one block, so the line says "moves as a block".
+    pub moves_as_block: bool,
+    /// The run warns that its movement is too large for a linear study, so the line says "large
+    /// movement".
+    pub large_movement: bool,
 }
 
 /// The legend's assessment line, result first: "Peak 17.7 MPa · limit 184 MPa · factor 10.4",
@@ -153,7 +158,8 @@ pub struct AssessedResult<'a> {
 /// "Lowest 2.10 mm · limit 1 mm · factor 2.10", or with a temperature "Peak 63.4 °C · limit
 /// 85 °C · margin 21.6 K" ("… · 5.00 K over" when the result breaks the limit). A peak the mesh
 /// has not settled is marked before the limit: "Peak 14.9 MPa (element), not settled · limit
-/// 55 MPa · factor 3.68". Without a result, "Limit 184 MPa".
+/// 55 MPa · factor 3.68". The run's movement warnings are marked in the same place: "Peak
+/// 5.03 mm, moves as a block · limit 6 mm · factor 1.19". Without a result, "Limit 184 MPa".
 pub fn assessment_line(result: &AssessedResult<'_>) -> String {
     let limit = with_unit(format_stated(result.limit), result.unit);
     let Some(measured) = result.measured.filter(|value| value.is_finite()) else {
@@ -165,8 +171,14 @@ pub fn assessment_line(result: &AssessedResult<'_>) -> String {
         shown = format!("{shown} ({location})");
     }
     // Before the factor, so a line cut short never shows the factor without it.
-    if result.unsettled_peak {
-        shown.push_str(", not settled");
+    for (applies, mark) in [
+        (result.unsettled_peak, ", not settled"),
+        (result.moves_as_block, ", moves as a block"),
+        (result.large_movement, ", large movement"),
+    ] {
+        if applies {
+            shown.push_str(mark);
+        }
     }
     let (numerator, denominator) = if result.maximum {
         (result.limit, measured)
@@ -289,6 +301,8 @@ mod tests {
             digits: 3,
             location: None,
             unsettled_peak: false,
+            moves_as_block: false,
+            large_movement: false,
         };
         assert_eq!(
             assessment_line(&stress),
@@ -312,6 +326,16 @@ mod tests {
         assert_eq!(
             assessment_line(&unsettled),
             "Peak 76.3 MPa (element), not settled · limit 184 MPa · factor 2.41"
+        );
+        let moving = AssessedResult {
+            moves_as_block: true,
+            large_movement: true,
+            ..unsettled
+        };
+        assert_eq!(
+            assessment_line(&moving),
+            "Peak 76.3 MPa (element), not settled, moves as a block, large movement · limit \
+             184 MPa · factor 2.41"
         );
         let broken = AssessedResult {
             measured: Some(200.0),
@@ -341,6 +365,8 @@ mod tests {
             digits: 3,
             location: None,
             unsettled_peak: false,
+            moves_as_block: false,
+            large_movement: false,
         };
         assert_eq!(
             assessment_line(&busbar),

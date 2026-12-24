@@ -35,6 +35,12 @@ pub struct PublishedStudyAssessment {
     /// no claim: the peak passed the check, or the check does not apply to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsettled_peak: Option<UnsettledPeak>,
+    /// The run's movement warnings: a part moves as one block on soft supports
+    /// (`FEA_STRUCTURAL_BLOCK_MOTION`), or the movement is too large for a linear study
+    /// (`FEA_STRUCTURAL_LARGE_MOVEMENT`). They concern every result of the run, and `summary_line`
+    /// marks them. The result, its factor and the verdict do not change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub movement_warnings: Vec<MovementWarning>,
 }
 
 /// Sweep case attribution is retained outside the immutable per-study report.
@@ -65,6 +71,8 @@ pub struct FeaReassessmentRequest {
     pub result_manifest_path: String,
 }
 
+pub(in crate::analysis) mod movement;
+pub use movement::MovementWarning;
 pub(crate) mod summary_line;
 mod unsettled_peak;
 pub use unsettled_peak::UnsettledPeak;
@@ -385,6 +393,9 @@ pub(in crate::analysis) fn evaluate_with_source(
                 }
             }
         }
+        let movement_warnings = step
+            .and_then(|step| metadata_by_run.get(step.run_id.as_str())?.as_ref())
+            .map(|metadata| &metadata.movement_warnings);
         // Definition plus result identifiers may both be copied into the report. Use the
         // shared structural profile before growth; existing reports/cache remain charged.
         workspace.admit(&(
@@ -396,6 +407,7 @@ pub(in crate::analysis) fn evaluate_with_source(
             definition,
             &evidence,
             step.map(|step| &step.run_id),
+            movement_warnings,
         ))?;
         let mut report = PublishedStudyAssessment {
             definition: definition.clone(),
@@ -407,6 +419,7 @@ pub(in crate::analysis) fn evaluate_with_source(
             function_execution_diagnostic: None,
             summary_line: None,
             unsettled_peak: None,
+            movement_warnings: movement_warnings.cloned().unwrap_or_default(),
         };
         report.unsettled_peak = unsettled_peak::of(&report, producer);
         report.summary_line =

@@ -34,6 +34,7 @@ fn assessment(rule: AssessmentRule, measured: f64) -> PublishedStudyAssessment {
         function_execution_diagnostic: None,
         summary_line: None,
         unsettled_peak: None,
+        movement_warnings: Vec::new(),
     }
 }
 
@@ -258,6 +259,24 @@ fn a_peak_that_is_not_settled_is_marked_on_the_figure() {
     assert_eq!(
         legend.note.as_deref(),
         Some("Peak 76.3 MPa (element), not settled · limit 184 MPa · factor 2.41")
+    );
+}
+
+#[test]
+fn a_movement_warning_is_marked_on_the_figure() {
+    let mut stress = yaw_arm_stress();
+    stress.movement_warnings = vec![crate::analysis::assessment::MovementWarning {
+        code: runmat_analysis_fea::LARGE_MOVEMENT_CODE.into(),
+        message: "The largest movement is 124 mm.".into(),
+    }];
+    let legend = yaw_arm_legend_of(
+        stress,
+        "structural.von_mises",
+        AnalysisFieldLocation::Element,
+    );
+    assert_eq!(
+        legend.note.as_deref(),
+        Some("Peak 76.3 MPa (element), large movement · limit 184 MPa · factor 2.41")
     );
 }
 

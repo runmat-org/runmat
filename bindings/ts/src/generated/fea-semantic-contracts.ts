@@ -2681,6 +2681,11 @@ export type MonitorStopCondition = { less_than: {
   consecutive: WireU64;
 } };
 
+export interface MovementWarning {
+  code: string;
+  message: string;
+}
+
 export type NumericalDataSource<T> = { authored: {
   values: T;
   provenance_digest: string;
@@ -3097,6 +3102,7 @@ export interface PublishedStudyAssessment {
   function_execution_diagnostic?: string;
   summary_line?: string;
   unsettled_peak?: UnsettledPeak;
+  movement_warnings?: MovementWarning[];
 }
 
 export interface PublishedStudyReassessment {

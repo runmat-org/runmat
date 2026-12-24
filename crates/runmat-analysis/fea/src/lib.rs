@@ -41,7 +41,7 @@ pub use pipeline::linear_static::{
     run_linear_static_with_prepared_constraint_plan_tet4_owned,
     structural_linear_preparation_work_upper_bound, LinearStaticExecution,
     PreparedThermoelasticStaticInput, StaticLinearizationInput, StaticResourceAdmission,
-    ThermoelasticStaticResult,
+    ThermoelasticStaticResult, BLOCK_MOTION_CODE, LARGE_MOVEMENT_CODE,
 };
 pub use pipeline::modal::{
     execute_structural_modal_workload, execute_structural_modal_workload_on_path,

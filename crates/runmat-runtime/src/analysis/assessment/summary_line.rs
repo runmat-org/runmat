@@ -24,6 +24,10 @@ pub(crate) struct Bound<'a> {
     pub source_field_id: Option<&'a str>,
     /// The result is a peak stress the mesh has not settled.
     pub unsettled_peak: bool,
+    /// The run warns that a part moves as one block.
+    pub moves_as_block: bool,
+    /// The run warns that its movement is too large for a linear study.
+    pub large_movement: bool,
 }
 
 impl Bound<'_> {
@@ -54,6 +58,14 @@ pub(crate) fn bounds_of(
         .measured
         .filter(|_| assessment.result.status != AssessmentStatus::Indeterminate)
         .map(|value| *value.canonical_values());
+    let warns = |code: &str| {
+        assessment
+            .movement_warnings
+            .iter()
+            .any(|warning| warning.code == code)
+    };
+    let moves_as_block = warns(runmat_analysis_fea::BLOCK_MOTION_CODE);
+    let large_movement = warns(runmat_analysis_fea::LARGE_MOVEMENT_CODE);
     let (minimum, maximum) = match &assessment.definition.rule {
         AssessmentRule::Function { .. } => return Vec::new(),
         rule => rule.bounds(),
@@ -68,6 +80,8 @@ pub(crate) fn bounds_of(
                 measured,
                 source_field_id,
                 unsettled_peak: assessment.unsettled_peak.is_some(),
+                moves_as_block,
+                large_movement,
             })
         })
         .collect()
@@ -114,6 +128,8 @@ pub(crate) fn bound_line(
         digits,
         location,
         unsettled_peak: bound.unsettled_peak,
+        moves_as_block: bound.moves_as_block,
+        large_movement: bound.large_movement,
     });
     Ok((limit, line))
 }

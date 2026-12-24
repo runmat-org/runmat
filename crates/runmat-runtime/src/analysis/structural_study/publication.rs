@@ -175,6 +175,8 @@ pub(in crate::analysis) fn complete_study_run_prepared(
     let mut entry_scoped_state_steps = BTreeSet::new();
     let mut solver_results = BTreeMap::new();
     let mut original_sources = BTreeMap::new();
+    let several_steps = authored_steps.len() > 1;
+    let mut movement_warnings = Vec::new();
     // Loaded once, at the first frequency sweep step: the render topology its record saves.
     let mut frequency_render_topology = None;
     for (ordinal, authored) in authored_steps.into_iter().enumerate() {
@@ -224,6 +226,18 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             }
         };
         if let Some(standard) = run.standard_persistence.clone() {
+            movement_warnings.extend(
+                crate::analysis::assessment::movement::diagnostics(&standard.run.diagnostics).map(
+                    |warning| {
+                        let mut warning = warning.clone();
+                        if several_steps {
+                            let step = authored.procedure_step.step_id.as_str();
+                            warning.message = format!("Step `{step}`: {}", warning.message);
+                        }
+                        warning
+                    },
+                ),
+            );
             runs_to_persist.push(standard);
         }
         let actual_identity = &run.identity;
@@ -465,7 +479,7 @@ pub(in crate::analysis) fn complete_study_run_prepared(
             result_quality,
             evidence_artifact_path,
             result_manifest_artifact_path: None,
-            diagnostics: Vec::new(),
+            diagnostics: movement_warnings,
         },
     );
     Ok(DeferredStudyRun {

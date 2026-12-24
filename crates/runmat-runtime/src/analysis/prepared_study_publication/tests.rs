@@ -66,6 +66,7 @@ fn fixture() -> (
         function_execution_diagnostic: None,
         summary_line: None,
         unsettled_peak: None,
+        movement_warnings: Vec::new(),
     }];
     let store = Arc::new(super::super::storage::InMemoryAnalysisArtifactStore::new());
     let mut run = super::super::analysis_run_linear_static_with_options(

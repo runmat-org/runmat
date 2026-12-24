@@ -1,4 +1,6 @@
 mod load_balance;
+mod motion;
+pub use motion::{BLOCK_MOTION_CODE, LARGE_MOVEMENT_CODE};
 mod original_fields;
 pub use original_fields::original_static_displacement_source;
 use runmat_analysis_core::{
@@ -816,6 +818,14 @@ where
         crate::contracts::StructuralStaticConvergence::from_solve(&solve_result, operator_proof);
     diagnostics.extend(solve_result.diagnostics);
     diagnostics.extend(admission.fallback);
+    diagnostics.extend(motion::diagnostics(
+        model,
+        options.solver_mesh.as_ref(),
+        &summary,
+        executed_constraint_plan,
+        &structural_connector_result.plan,
+        &solve_result.solution,
+    ));
 
     emit_phase(
         "fea.run_linear_static",

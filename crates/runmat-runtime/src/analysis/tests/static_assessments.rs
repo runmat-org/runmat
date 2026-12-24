@@ -207,6 +207,45 @@ fn static_peak_stress_evidence_names_the_element_von_mises_field_and_leads_the_f
     assert_eq!(read.summary_line, assessed[0].summary_line);
     assert_eq!(assess_with(0.05).unsettled_peak, None);
 
+    // The same run with a movement warning: the assessment carries it and its line marks it
+    // before the limit. The result, the verdict and the factor stay as they were.
+    for (code, mark) in [
+        (runmat_analysis_fea::BLOCK_MOTION_CODE, "moves as a block"),
+        (runmat_analysis_fea::LARGE_MOVEMENT_CODE, "large movement"),
+    ] {
+        let warning = runmat_analysis_fea::diagnostics::FeaDiagnostic {
+            code: code.into(),
+            severity: runmat_analysis_fea::diagnostics::FeaDiagnosticSeverity::Warning,
+            message: "The part moves.".into(),
+        };
+        let mut moving = run.clone();
+        moving.run.diagnostics.push(warning);
+        let store: Arc<dyn storage::AnalysisArtifactStore> =
+            Arc::new(storage::InMemoryAnalysisArtifactStore::new());
+        store.persist_run(&moving).unwrap();
+        storage::set_artifact_store_for_tests(store);
+        let marked = assessment::assess_study_results(&compiled, &publication)
+            .unwrap()
+            .remove(0);
+        assert_eq!(
+            marked.movement_warnings,
+            [assessment::MovementWarning {
+                code: code.into(),
+                message: "The part moves.".into(),
+            }]
+        );
+        assert_eq!(marked.result, assessed[0].result);
+        assert_eq!(
+            marked.summary_line,
+            Some(line.replace(" (element) ·", &format!(" (element), {mark} ·")))
+        );
+    }
+    assert_eq!(assessed[0].movement_warnings, []);
+    assert!(serde_json::to_value(&assessed[0])
+        .unwrap()
+        .get("movement_warnings")
+        .is_none());
+
     // The run lists declared outputs' fields first, in output order.
     let results = analysis_results_by_run_id_op(
         &run.run_id,

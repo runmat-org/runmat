@@ -329,6 +329,7 @@ fn only_a_maximum_above_the_threshold_is_reported_as_not_settled() {
         function_execution_diagnostic: None,
         summary_line: None,
         unsettled_peak: None,
+        movement_warnings: Vec::new(),
     };
     let above = unsettled_peak::UNSETTLED_DIFFERENCE + 0.01;
     let maximum = producer(AuthoredSpatialReduction::Maximum);

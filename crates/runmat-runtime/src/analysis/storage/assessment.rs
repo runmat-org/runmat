@@ -12,6 +12,8 @@ pub struct AssessmentRunEvidence {
     pub numerically_acceptable: bool,
     pub observation_scalars:
         Vec<runmat_analysis_fea::results::assessment::ScalarObservationEvidence>,
+    /// The run's movement warnings, as its diagnostics state them.
+    pub movement_warnings: Vec<crate::analysis::assessment::MovementWarning>,
 }
 
 impl From<&super::AnalysisRunResult> for AssessmentRunEvidence {
@@ -20,6 +22,7 @@ impl From<&super::AnalysisRunResult> for AssessmentRunEvidence {
             identity: run.run.identity.clone(),
             numerically_acceptable: run.numerically_acceptable,
             observation_scalars: run.observation_scalars.clone(),
+            movement_warnings: crate::analysis::assessment::movement::of(&run.run.diagnostics),
         }
     }
 }

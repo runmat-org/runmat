@@ -123,6 +123,16 @@ pub async fn reassess(
     if json {
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
+        let mut warned = std::collections::BTreeSet::new();
+        for warning in result
+            .assessments
+            .iter()
+            .flat_map(|assessment| &assessment.movement_warnings)
+        {
+            if warned.insert(warning.message.as_str()) {
+                println!("warning: {}", warning.message);
+            }
+        }
         for assessment in &result.assessments {
             println!(
                 "{}: {:?}",

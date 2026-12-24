@@ -191,6 +191,9 @@ struct AssessmentSummary {
     run_status: runmat_runtime::analysis::RunStatus,
     numerically_acceptable: bool,
     assessments: Vec<runmat_runtime::analysis::assessment::PublishedStudyAssessment>,
+    /// The study's diagnostics, such as a part that moves as one block.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    diagnostics: Vec<runmat_analysis_fea::diagnostics::FeaDiagnostic>,
 }
 
 #[derive(Serialize)]
@@ -226,6 +229,7 @@ impl From<&AnalysisStudyRunData> for AssessmentSummary {
             run_status: publication.run_status,
             numerically_acceptable: publication.numerically_acceptable,
             assessments: publication.assessments.clone(),
+            diagnostics: publication.diagnostics.clone(),
         }
     }
 }
@@ -364,6 +368,9 @@ fn print_summary(
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+    }
+    for diagnostic in &summary.assessment_summary.diagnostics {
+        println!("  {} {}", styles.label("warning:"), diagnostic.message);
     }
     for assessment in &summary.assessment_summary.assessments {
         println!(
@@ -507,12 +514,19 @@ pub(crate) fn print_fea_sweep_result(
         let id = case["case_id"].as_str().unwrap_or("unknown");
         let status = case["status"].as_str().unwrap_or("unknown");
         match case.get("result") {
-            Some(summary) => println!(
-                "  {}: {} tetrahedra, {}",
-                id,
-                summary["elements"],
-                summary["procedure"].as_str().unwrap_or("unknown")
-            ),
+            Some(summary) => {
+                println!(
+                    "  {}: {} tetrahedra, {}",
+                    id,
+                    summary["elements"],
+                    summary["procedure"].as_str().unwrap_or("unknown")
+                );
+                for diagnostic in summary["diagnostics"].as_array().into_iter().flatten() {
+                    if let Some(message) = diagnostic["message"].as_str() {
+                        println!("    {} {message}", styles.label("warning:"));
+                    }
+                }
+            }
             None => match case["message"].as_str() {
                 Some(message) => println!("  {id}: {status}: {message}"),
                 None => println!("  {id}: {status}"),

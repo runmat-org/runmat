@@ -478,6 +478,7 @@ pub(super) fn assessment_evidence(
         identity: artifact.step.identity.clone(),
         numerically_acceptable: artifact.step.numerically_acceptable,
         observation_scalars: scalars,
+        movement_warnings: Vec::new(),
     })
 }
 

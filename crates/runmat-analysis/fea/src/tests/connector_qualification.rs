@@ -210,3 +210,87 @@ fn solid_face_foundation_matches_an_independent_quadrature_sum() {
     assert_relative(*stored_energy_joules, expected_energy, 1.0e-12);
     assert!(*stored_energy_joules > 0.0);
 }
+
+/// A stiff solid that only a foundation holds along y moves as one block and is reported; the
+/// same solid on a stiff foundation is not.
+#[test]
+fn a_solid_on_a_soft_foundation_reports_that_it_moves_as_a_block() {
+    use runmat_analysis_core::{
+        AnalysisConstraint, CoordinateFrame, Displacement, FoundationModulus,
+        PrescribedStructuralDofs, PrescribedValue, StructuralConstraint, StructuralConstraintKind,
+        StructuralTranslationDof, TranslationDofValue,
+    };
+    let solve = |modulus: f64| {
+        let mut model = fixture_model(FixtureId::CantileverLinearStatic);
+        model.constraints = (1..=4)
+            .map(|node| {
+                AnalysisConstraint::Structural(StructuralConstraint {
+                    constraint_id: format!("guide_{node}"),
+                    frame: CoordinateFrame::Global,
+                    kind: StructuralConstraintKind::Prescribed(PrescribedStructuralDofs {
+                        target: runmat_analysis_core::RegionTarget::point(format!("node:{node}")),
+                        translations: [StructuralTranslationDof::Ux, StructuralTranslationDof::Uz]
+                            .map(|dof| TranslationDofValue {
+                                dof,
+                                value: PrescribedValue::Constant(Displacement::new(0.0)),
+                            })
+                            .into(),
+                        rotations: Vec::new(),
+                    }),
+                })
+            })
+            .collect();
+        replace_fixture_excitations(
+            &mut model,
+            vec![FixtureExcitation {
+                id: "push".into(),
+                region_id: "tip".into(),
+                kind: FixtureExcitationKind::Force([0.0, 1.0e5, 0.0]),
+            }],
+        );
+        model.connectors = vec![runmat_analysis_core::AnalysisConnector {
+            connector_id: "seat".into(),
+            kind: runmat_analysis_core::ConnectorKind::SurfaceNormalFoundation {
+                target: runmat_analysis_core::RegionTarget::boundary(
+                    runmat_meshing_core::fixtures::fixture_face("tip"),
+                ),
+                modulus: FoundationModulus::new(modulus),
+            },
+        }];
+        let mesh = single_tetrahedron_solver_mesh_for_model(&model);
+        crate::run_linear_static_with_options(
+            &model,
+            ComputeBackend::Cpu,
+            LinearStaticSolveOptions {
+                solver_mesh: Some(mesh),
+                solver_mesh_artifact_path: Some("solid-foundation-block.rmmesh".into()),
+                ..baseline_linear_static_options()
+            },
+        )
+        .expect("a guided solid on a foundation must solve")
+    };
+    let movement = |result: &crate::FeaRunResult| {
+        result
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| {
+                [crate::BLOCK_MOTION_CODE, crate::LARGE_MOVEMENT_CODE]
+                    .contains(&diagnostic.code.as_str())
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let soft = solve(1.0e6);
+    let warnings = movement(&soft);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].code, crate::BLOCK_MOTION_CODE);
+    assert!(
+        warnings[0]
+            .message
+            .contains("as one block, sliding along y"),
+        "{}",
+        warnings[0].message
+    );
+    let firm = solve(1.0e10);
+    assert_eq!(movement(&firm), []);
+}
