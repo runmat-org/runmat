@@ -55,6 +55,12 @@ fn fresh(line: &str) -> String {
     }
 }
 
+/// The text of `line` after `key`, up to `end`.
+fn between<'a>(line: &'a str, key: &str, end: &str) -> Option<&'a str> {
+    let at = line.find(key)? + key.len();
+    Some(&line[at..at + line[at..].find(end)?])
+}
+
 const TRACK: &str = "from = [";
 const VIA: &str = "drill = ";
 
@@ -69,7 +75,7 @@ fn edited(text: &str, random: &mut Random) -> Option<(&'static str, String)> {
     let track = |l: &str| l.contains("layer = ") && l.contains(TRACK);
     let via = |l: &str| l.trim_start().starts_with('{') && l.contains("at = [") && l.contains(VIA);
     let pour = |l: &str| l.trim_start().starts_with("pour ");
-    let what = match random.below(14) {
+    let what = match random.below(15) {
         0..=2 => {
             let i = find(random, &part)?;
             lines[i] = moved(&lines[i], "at = [", random)?;
@@ -131,6 +137,22 @@ fn edited(text: &str, random: &mut Random) -> Option<(&'static str, String)> {
             let i = find(random, &|l| l.contains("{ number = "))?;
             lines[i] = moved(&lines[i], "at = [", random)?;
             "a package's pad moved"
+        }
+        13 => {
+            // A track drawn to a via of its net, on some track's layer: the via's barrel connects there now.
+            let i = find(random, &via)?;
+            let to = between(&lines[i], "at = [", "]")?.to_owned();
+            let layer = between(&lines[find(random, &track)?], "layer = ", ",")?.to_owned();
+            let own = |l: &&usize| track(&lines[**l]);
+            let start = lines[..i]
+                .iter()
+                .rposition(|l| l.starts_with("    ") && !l[4..].starts_with(' '))?;
+            let k = (start..i).collect::<Vec<_>>().iter().rfind(own).copied()?;
+            let line = fresh(&lines[k]);
+            let line = line.replacen(between(&line, TRACK, "]")?, &to, 1);
+            let line = line.replacen(between(&line, "layer = ", ",")?, &layer, 1);
+            lines.insert(k, line);
+            "a track drawn to a via"
         }
         _ => {
             let i = find(random, &part)?;
