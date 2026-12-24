@@ -217,6 +217,11 @@ fn a_refusal_names_what_sizes_the_mesh() {
             .message()
     };
     let deviation = refused(MeshSizeDriver::MaximumDeviation);
+    // The estimate can miss in either direction, and the refusal says so.
+    assert!(
+        deviation.contains("about half as many elements, or several times more"),
+        "{deviation}"
+    );
     assert!(
         deviation.contains("maximum_deviation sets the size")
             && deviation.contains("with a larger maximum_deviation"),

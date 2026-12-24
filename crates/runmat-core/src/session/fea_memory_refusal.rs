@@ -286,7 +286,7 @@ impl FeaMemoryRefusal {
             String::new()
         };
         format!(
-            "This study's estimated {what} needs {} of memory for about {} elements, {} nodes and {} degrees of freedom. These counts are estimated before meshing and can be up to about twice the real mesh. {} {target} memory budget is {}: {}.{authored} {}",
+            "This study's estimated {what} needs {} of memory for about {} elements, {} nodes and {} degrees of freedom. These counts are estimated before meshing: the real mesh can have about half as many elements, or several times more. {} {target} memory budget is {}: {}.{authored} {}",
             gb(required),
             self.estimate.element_count,
             self.estimate.node_count,
