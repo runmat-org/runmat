@@ -8,6 +8,11 @@
 //! (`integrated_edge_length`), so a cell next to a fine feature is measured by the sizes at its
 //! own corners rather than by one tensor for the whole cell. Anisotropic sizing (for example
 //! proximity across a thin section) keeps its directions all the way into the interior.
+//!
+//! A face sizes only the body it bounds. Regions joined by shared faces form one body, which is
+//! meshed as one volume; bodies that touch or lie close without sharing a face are meshed apart,
+//! each against its own faces. The assembled mesh is measured by the same field its bodies were
+//! meshed with, so a thin cover next to a thick frame does not ask the frame for the cover's size.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -28,6 +33,60 @@ struct FaceScope {
     constant: MetricTensor3,
 }
 
+/// The face-supported sources of one body.
+#[derive(Default)]
+struct BodySurfaces {
+    all: Vec<SurfaceMetricSource>,
+    /// The wall-layer sources among `all`, which boundary nodes also take.
+    walls: Vec<SurfaceMetricSource>,
+}
+
+/// The body of each region: regions that bound a common facet belong to one body.
+#[derive(Default)]
+struct Bodies {
+    by_region: BTreeMap<PersistentEntityId, usize>,
+    count: usize,
+}
+
+impl Bodies {
+    fn new(provenance: &DelaunayVolumeProvenance) -> Self {
+        let mut bodies = Self::default();
+        for facet in &provenance.facets {
+            let joined = facet
+                .region_ids
+                .iter()
+                .filter_map(|region| bodies.by_region.get(region).copied())
+                .collect::<BTreeSet<_>>();
+            let body = joined.first().copied().unwrap_or_else(|| {
+                bodies.count += 1;
+                bodies.count - 1
+            });
+            if joined.len() > 1 {
+                for assigned in bodies.by_region.values_mut() {
+                    if joined.contains(assigned) {
+                        *assigned = body;
+                    }
+                }
+            }
+            for region in &facet.region_ids {
+                if !bodies.by_region.contains_key(region) {
+                    bodies.by_region.insert(region.clone(), body);
+                }
+            }
+        }
+        bodies
+    }
+
+    fn of_region(&self, region: &PersistentEntityId) -> Option<usize> {
+        self.by_region.get(region).copied()
+    }
+
+    /// The body a face bounds, from the regions among its incident entities.
+    fn of_face(&self, incident: &BTreeSet<PersistentEntityId>) -> Option<usize> {
+        incident.iter().find_map(|entity| self.of_region(entity))
+    }
+}
+
 type NodeMetricKey = (StableDigest, [u64; 3], Option<PersistentEntityId>);
 
 pub(in crate::cdt) struct NodeSizeField {
@@ -37,9 +96,9 @@ pub(in crate::cdt) struct NodeSizeField {
     face_incidence: BTreeMap<PersistentEntityId, BTreeSet<PersistentEntityId>>,
     face_triangles: BTreeMap<PersistentEntityId, Vec<[StableDigest; 3]>>,
     node_faces: BTreeMap<StableDigest, Vec<PersistentEntityId>>,
-    surfaces: RefCell<Option<Vec<SurfaceMetricSource>>>,
-    /// The wall-layer sources among `surfaces`, which boundary nodes also take.
-    walls: RefCell<Vec<SurfaceMetricSource>>,
+    bodies: Bodies,
+    /// Face-supported sources, by the body their faces bound.
+    surfaces: RefCell<Option<BTreeMap<usize, BodySurfaces>>>,
     regions: RefCell<BTreeMap<PersistentEntityId, MetricTensor3>>,
     cache: RefCell<HashMap<NodeMetricKey, MetricTensor3>>,
 }
@@ -61,14 +120,15 @@ impl NodeSizeField {
             face_incidence: BTreeMap::new(),
             face_triangles: BTreeMap::new(),
             node_faces: BTreeMap::new(),
+            bodies: Bodies::default(),
             surfaces: RefCell::new(None),
-            walls: RefCell::new(Vec::new()),
             regions: RefCell::new(BTreeMap::new()),
             cache: RefCell::new(HashMap::new()),
         };
         if node.uniform.is_some() {
             return Ok(node);
         }
+        node.bodies = Bodies::new(provenance);
         // Face incidence from the protected provenance: the face (and contact scopes), its
         // regions, the exact edges of its facet edges and the exact vertices of its nodes.
         let node_entities = provenance
@@ -156,8 +216,20 @@ impl NodeSizeField {
         let constant = self.region_constant(region)?;
         let surfaces = self.surfaces.borrow();
         self.field
-            .evaluate_at_with_surfaces(constant, surfaces.as_deref().unwrap_or_default(), point)
+            .evaluate_at_with_surfaces(constant, self.body_sources(&surfaces, region), point)
             .map_err(metric_error)
+    }
+
+    /// The face-supported sources of the body `region` belongs to.
+    fn body_sources<'a>(
+        &self,
+        surfaces: &'a Option<BTreeMap<usize, BodySurfaces>>,
+        region: &PersistentEntityId,
+    ) -> &'a [SurfaceMetricSource] {
+        self.bodies
+            .of_region(region)
+            .and_then(|body| surfaces.as_ref()?.get(&body))
+            .map_or(&[], |body| body.all.as_slice())
     }
 
     fn node_metric(
@@ -207,8 +279,15 @@ impl NodeSizeField {
                     // A boundary node near a layered wall (an inlet face meeting it) carries
                     // the layers' graded sizing, as an interior node there would.
                     self.prepare_surfaces(nodes)?;
+                    let surfaces = self.surfaces.borrow();
+                    let walls = faces
+                        .iter()
+                        .filter_map(|face| self.bodies.of_face(self.face_incidence.get(face)?))
+                        .next()
+                        .and_then(|body| surfaces.as_ref()?.get(&body))
+                        .map_or(&[][..], |body| body.walls.as_slice());
                     self.field
-                        .evaluate_wall_layers(metric, &self.walls.borrow(), point)
+                        .evaluate_wall_layers(metric, walls, point)
                         .map_err(metric_error)?
                 } else {
                     metric
@@ -221,7 +300,7 @@ impl NodeSizeField {
                 self.field
                     .evaluate_at_with_surfaces(
                         constant,
-                        surfaces.as_deref().unwrap_or_default(),
+                        self.body_sources(&surfaces, region),
                         point,
                     )
                     .map_err(metric_error)?
@@ -267,9 +346,13 @@ impl NodeSizeField {
             .resolve_constant(&BTreeSet::new())
             .map_err(metric_error)?
             .metric;
-        let mut surfaces = Vec::new();
-        let mut walls = Vec::new();
+        let mut surfaces = BTreeMap::<usize, BodySurfaces>::new();
         for (face, incident) in &self.face_incidence {
+            // A facet always names the region it bounds, so its face has a body.
+            let Some(body) = self.bodies.of_face(incident) else {
+                continue;
+            };
+            let sources = surfaces.entry(body).or_default();
             let triangles = self.face_triangles[face]
                 .iter()
                 .filter_map(|triangle| {
@@ -293,7 +376,7 @@ impl NodeSizeField {
                     .wall_layer_source(face, triangles.clone())
                     .map_err(metric_error)?
                 {
-                    walls.push(wall);
+                    sources.walls.push(wall);
                 }
             }
             if let Some(source) = self
@@ -301,11 +384,12 @@ impl NodeSizeField {
                 .surface_source(&scope, baseline, triangles)
                 .map_err(metric_error)?
             {
-                surfaces.push(source);
+                sources.all.push(source);
             }
         }
-        surfaces.extend(walls.iter().cloned());
-        *self.walls.borrow_mut() = walls;
+        for sources in surfaces.values_mut() {
+            sources.all.extend(sources.walls.iter().cloned());
+        }
         *self.surfaces.borrow_mut() = Some(surfaces);
         Ok(())
     }
@@ -335,3 +419,7 @@ fn intersect(
 ) -> Result<MetricTensor3, DelaunayVolumeQualityError> {
     runmat_meshing_size::metric::intersect_metrics(left, right).map_err(metric_error)
 }
+
+#[cfg(test)]
+#[path = "node_size/tests.rs"]
+mod tests;
