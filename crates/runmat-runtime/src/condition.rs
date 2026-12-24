@@ -128,6 +128,13 @@ fn scalar_truth_from_host_value(value: &Value, label: &str) -> Result<bool, Runt
             label,
             format!("numeric array with {} elements", tensor_element_len(tensor)),
         )),
+        Value::SparseTensor(tensor)
+            if tensor.rows == 1 && tensor.cols == 1 && !tensor.is_complex() =>
+        {
+            Ok(tensor
+                .numeric_value_at(0)
+                .is_some_and(|value| !value.is_zero()))
+        }
         other => Err(invalid_condition(label, crate::value_text!(other))),
     }
 }

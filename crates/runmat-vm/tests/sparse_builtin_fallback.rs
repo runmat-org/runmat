@@ -65,6 +65,9 @@ fn expanding_builtins_do_not_densify_past_the_element_limit() {
         "repmat(sparse(1,1,1,1000,1), 1, 100000)",
         "repmat(sparse(1,1,1,100,1), 1000)",
         "sparse(1,1,1,10000,1) + sparse(1,1,1,1,10000)",
+        "repelem(sparse([1 0]), 34000000)",
+        "repelem(sparse([1 0]), [35000000 35000000])",
+        "repelem(sparse([1 0; 0 1]), 4200, 4200)",
     ] {
         assert!(run(&format!("x = {call};")).is_err(), "{call}");
     }
@@ -102,4 +105,37 @@ fn forwarding_builtins_keep_the_compatibility_error_of_the_callee() {
         );
     }
     assert_all_true("ok = [issparse(builtin('floor', sparse([1.5 0]))), true];");
+}
+
+#[test]
+fn repelem_of_a_small_sparse_matrix_uses_the_full_copy() {
+    assert_all_true(
+        "ok = [isequal(full(repelem(sparse([1 0]), 2)), [1 1 0 0]), ...
+isequal(full(repelem(sparse([1 0]), [1 2])), [1 0 0]), isequal(full(repelem(sparse([1 2]), 2, 1)), [1 2; 1 2])];",
+    );
+}
+
+#[test]
+fn validateattributes_keeps_the_nonsparse_failure() {
+    let error = run("validateattributes(sparse(eye(2)), {'double'}, {'nonsparse'});").unwrap_err();
+    assert_eq!(error.identifier(), Some("MATLAB:expectedNonsparse"));
+    run("validateattributes(sparse(eye(2)), {'double'}, {'nonempty', 'nonnegative', 'size', [2 2]});")
+        .unwrap();
+}
+
+#[test]
+fn a_sparse_control_argument_does_not_make_full_data_sparse() {
+    assert_all_true(
+        "A = [1 2; 3 4]; B = reshape(A, sparse([1 4])); C = sum(A, sparse(2));
+ok = [~issparse(B), isequal(B, [1 3 2 4]), ~issparse(C), isequal(C, [3; 7]), ...
+issparse(reshape(sparse(A), sparse([1 4]))), issparse(A .^ sparse(A))];",
+    );
+}
+
+#[test]
+fn one_element_sparse_operands_keep_a_sparse_result() {
+    assert_all_true(
+        "S = sparse(2.5); F = floor(S); N = isnan(S); t = false; if F && ~N; t = true; end
+ok = [issparse(F), full(F) == 2, issparse(sqrt(sparse(-4))), issparse(N), islogical(N), t];",
+    );
 }

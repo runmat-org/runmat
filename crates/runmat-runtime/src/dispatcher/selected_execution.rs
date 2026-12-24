@@ -235,6 +235,12 @@ const SPARSE_RESULT_BUILTINS: &[&str] = &[
     "xor",
 ];
 
+/// Builtins in `SPARSE_RESULT_BUILTINS` whose first two arguments are both data.
+const SPARSE_BINARY_BUILTINS: &[&str] = &[
+    "and", "kron", "ldivide", "max", "min", "minus", "mod", "or", "plus", "power", "rdivide",
+    "rem", "times", "xor",
+];
+
 /// Largest full operand or result, in elements, that the fallback creates.
 const SPARSE_DENSIFY_MAX_ELEMENTS: usize = 1 << 26;
 
@@ -259,6 +265,7 @@ const SPARSE_NATIVE_BUILTINS: &[&str] = &[
     "builtin",
     "feval",
     "mustBeNonsparse",
+    "validateattributes",
 ];
 
 fn should_retry_with_sparse_densify(
@@ -357,6 +364,30 @@ fn full_result_elements(name: &str, args: &BuiltinArguments) -> usize {
             };
             element_count(&shapes[0]).saturating_mul(copies)
         }
+        "repelem" => {
+            let total = |counts: &[usize], extent: usize| match counts {
+                [count] => extent.saturating_mul(*count),
+                counts => counts
+                    .iter()
+                    .fold(0usize, |sum, count| sum.saturating_add(*count)),
+            };
+            let counts = args
+                .iter()
+                .skip(1)
+                .map(control_magnitudes)
+                .collect::<Vec<_>>();
+            match counts.as_slice() {
+                [counts] => total(counts, element_count(&shapes[0])),
+                counts => (0..counts.len().max(shapes[0].len()))
+                    .map(|axis| {
+                        let extent = shapes[0].get(axis).copied().unwrap_or(1);
+                        counts
+                            .get(axis)
+                            .map_or(extent, |count| total(count, extent))
+                    })
+                    .fold(1, usize::saturating_mul),
+            }
+        }
         _ => {
             let rank = shapes.iter().map(Vec::len).max().unwrap_or(0);
             let mut result = vec![1usize; rank];
@@ -372,6 +403,29 @@ fn full_result_elements(name: &str, args: &BuiltinArguments) -> usize {
             element_count(&result)
         }
     }
+}
+
+/// Whether MATLAB keeps the first result sparse: a data operand, not only a control, must be sparse.
+fn keeps_sparse_result(name: &str, args: &BuiltinArguments) -> bool {
+    let data = if SPARSE_BINARY_BUILTINS.contains(&name) {
+        2
+    } else {
+        1
+    };
+    SPARSE_RESULT_BUILTINS.contains(&name)
+        && args
+            .iter()
+            .take(data)
+            .any(|value| matches!(value, Value::SparseTensor(_)))
+}
+
+/// Whether a scalar result comes from one-element sparse data; a sum with a full operand is full.
+fn keeps_sparse_scalar(name: &str, args: &BuiltinArguments) -> bool {
+    let sparse = |value: &Value| matches!(value, Value::SparseTensor(_));
+    args.iter()
+        .filter(|value| sparse(value))
+        .all(|value| element_count(&numeric_shape(value)) == 1)
+        && (!matches!(name, "plus" | "minus") || args.iter().take(2).all(sparse))
 }
 
 fn densify_sparse_value(value: &Value) -> Result<Value, RuntimeError> {
@@ -410,6 +464,8 @@ async fn sparse_retry(
         && execution
             .iter()
             .all(|value| numeric_shape(value).len() <= 2);
+    let sparse_result = keeps_sparse_result(name, &execution);
+    let sparse_scalar = keeps_sparse_scalar(name, &execution);
     let dense = match &context {
         Some(context) => context.scope(preparation).await?,
         None => preparation.await?,
@@ -417,7 +473,7 @@ async fn sparse_retry(
     let result = implementation
         .invoke_retained(dense, context, requested_outputs, None)
         .await?;
-    if !SPARSE_RESULT_BUILTINS.contains(&name) {
+    if !sparse_result {
         return Ok(result);
     }
     result.try_map_owned(
@@ -428,7 +484,11 @@ async fn sparse_retry(
                     let numeric = matches!(
                         value,
                         Value::Tensor(_) | Value::ComplexTensor(_) | Value::LogicalArray(_)
-                    );
+                    ) || sparse_scalar
+                        && matches!(
+                            value,
+                            Value::Num(_) | Value::Int(_) | Value::Complex(..) | Value::Bool(_)
+                        );
                     let convert = std::mem::take(&mut first) && numeric;
                     let matrix = numeric_shape(&value).len() <= 2;
                     if convert && !matrix && matrix_operation {
