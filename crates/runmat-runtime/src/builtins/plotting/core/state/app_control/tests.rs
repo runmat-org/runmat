@@ -1307,16 +1307,26 @@ impl RuntimeGraphicsPresentationService for Host {
             self.callback_flush.get() || request.callbacks == GraphicsCallbackPolicy::Defer,
             "unexpected conventional Figure flush"
         );
-        let runtime = runtime.clone();
-        let queue = runtime
-            .service_ports()
-            .graphics_callback_queue()
-            .unwrap()
-            .upgrade()
-            .unwrap();
+        // Builds without a host callback driver have nothing to drain.
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
+        let (runtime, queue) = {
+            let queue = runtime
+                .service_ports()
+                .graphics_callback_queue()
+                .unwrap()
+                .upgrade()
+                .unwrap();
+            (runtime.clone(), queue)
+        };
+        #[cfg(not(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)))]
+        let _ = runtime;
         let completion = Box::pin(async move {
             let callbacks = match request.callbacks {
                 GraphicsCallbackPolicy::Process => {
+                    #[cfg(any(
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        runmat_surface_host
+                    ))]
                     queue
                         .process_selected_drawnow(&runtime)
                         .await
