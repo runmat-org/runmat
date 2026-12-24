@@ -96,6 +96,30 @@ fn sequence_provider_error(
     crate::runtime_error::with_provider_execution_source(result, error)
 }
 
+// Convert only a single sparse coordinate before selecting the arithmetic
+// class. In particular, an implicit zero retains its storage class.
+fn range_operand(value: Value) -> crate::BuiltinResult<Value> {
+    let Value::SparseTensor(s) = value else {
+        return Ok(value);
+    };
+    if s.rows != 1 || s.cols != 1 {
+        return Err(colon_error(&COLON_ERROR_NON_SCALAR_INPUT));
+    }
+    if s.is_logical() {
+        return Ok(Value::Bool(s.logical_at(0, 0).unwrap_or(false)));
+    }
+    if s.is_complex() {
+        let (re, im) = s.complex_at(0, 0).unwrap_or_default();
+        return Ok(Value::Complex(re, im));
+    }
+    if s.numeric_dtype() == Some(NumericDType::F64) {
+        return Ok(Value::Num(s.get(0, 0).unwrap_or(0.0)));
+    }
+    s.to_dense()
+        .map(Value::Tensor)
+        .map_err(|e| colon_error_with_message(e, &COLON_ERROR_INTERNAL))
+}
+
 #[runtime_builtin(
     name = "colon",
     binding_variant = "default",
@@ -110,6 +134,13 @@ async fn colon_builtin(
         return Err(colon_error(&COLON_ERROR_ARG_COUNT));
     }
 
+    let start = range_operand(start)?;
+    let step_or_end = range_operand(step_or_end)?;
+    let rest = if matches!(rest.first(), Some(Value::SparseTensor(_))) {
+        rest.try_map_preserving_roots(1, None, |_, args| range_operand(args[0].clone()))?
+    } else {
+        rest
+    };
     ensure_colon_extensions(&start, &step_or_end, rest.view())?;
 
     if [&start, &step_or_end].into_iter().chain(rest.iter()).any(|value| matches!(value, Value::GpuTensor(handle) if runmat_accelerate_api::handle_integer_type(handle).is_some())) {
@@ -1527,6 +1558,23 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn colon_accepts_scalar_tensors() {
+        let sparse = |v| {
+            Value::SparseTensor(
+                runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![v]).unwrap(),
+            )
+        };
+        let zero = Value::SparseTensor(runmat_value::SparseTensor::zeros(1, 1));
+        let result = colon_builtin(zero, sparse(2.0), vec![sparse(4.0)]).unwrap();
+        let Value::Tensor(values) = result else {
+            panic!("expected numeric row")
+        };
+        assert_eq!(values.materialize_f64(), vec![0.0, 2.0, 4.0]);
+        assert!(colon_builtin(
+            sparse(1.0),
+            Value::SparseTensor(runmat_value::SparseTensor::zeros(1, 2)),
+            vec![]
+        )
+        .is_err());
         let start = Tensor::new(vec![1.0], vec![1, 1]).unwrap();
         let stop = Tensor::new(vec![3.0], vec![1, 1]).unwrap();
         let result =
