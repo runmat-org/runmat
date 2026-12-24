@@ -112,6 +112,99 @@ pub fn output_path(root: &Path, relative: &Path) -> io::Result<PathBuf> {
     Ok(root.join(relative))
 }
 
+/// Writes `bytes` to `relative` under `folder` and returns the file's path.
+///
+/// The file is written whole beside its place and then moved into it, so a reader sees the old
+/// file or the new one. The write stays under `folder`: a link in the way, as the file or as a
+/// folder on the way to it, is refused. A file already there is replaced.
+pub fn write_under(folder: &Path, relative: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let target = output_path(folder, relative)?;
+    std::fs::create_dir_all(folder)?;
+    let mut at = folder.to_path_buf();
+    for part in relative.parent().into_iter().flat_map(Path::components) {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(found) if found.is_dir() => {}
+            Ok(_) => return Err(in_the_way(&at)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::create_dir(&at)?,
+            Err(e) => return Err(e),
+        }
+    }
+    let existing = match std::fs::symlink_metadata(&target) {
+        Ok(found) if found.is_file() => Some(found.permissions()),
+        Ok(_) => return Err(in_the_way(&target)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let (mut file, temporary) = temporary_in(&at)?;
+    let written = io::Write::write_all(&mut file, bytes)
+        .and_then(|()| match existing {
+            Some(permissions) => file.set_permissions(permissions),
+            None => Ok(()),
+        })
+        .and_then(|()| file.sync_all());
+    drop(file);
+    let moved = written.and_then(|()| std::fs::rename(&temporary, &target));
+    if moved.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    moved.map(|()| target)
+}
+
+/// Writes a design file of the workspace at `root` by its logical path. A link inside the
+/// workspace is followed; one that leaves it is refused.
+pub fn write_source(root: &Path, source: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let path = physical_path(root, source)?;
+    let folder = std::fs::canonicalize(root)?;
+    let resolved = match std::fs::canonicalize(&path) {
+        Ok(resolved) => resolved,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            folder.join(path.strip_prefix(root).unwrap_or(&path))
+        }
+        Err(e) => return Err(e),
+    };
+    let relative = resolved.strip_prefix(&folder).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "this file is a link that leaves the workspace",
+        )
+    })?;
+    write_under(&folder, relative, bytes)?;
+    Ok(path)
+}
+
+/// A new file in `folder` that nothing else has.
+fn temporary_in(folder: &Path) -> io::Result<(std::fs::File, PathBuf)> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let path = folder.join(format!(
+            ".runmat-write-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => return Ok((file, path)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn in_the_way(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!(
+            "{} is a link or not a plain file, so it was left as it is. Remove it or choose another folder",
+            path.display()
+        ),
+    )
+}
+
 /// A `.circuit` or `.circuit.layout` path: the files the circuit checks run on.
 pub fn is_circuit_file(path: &Path) -> bool {
     let name = path
@@ -156,6 +249,72 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_stays_in_its_folder_and_replaces_whole_files() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let place = std::env::temp_dir().join(format!("runmat-write-under-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&place);
+        let out = place.join("out");
+        std::fs::create_dir_all(place.join("other")).unwrap();
+        std::fs::write(place.join("keep.step"), "keep").unwrap();
+        let names = |dir: &Path| {
+            let mut names: Vec<_> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+
+        let file = write_under(&out, Path::new("gerber/a.gbr"), b"one").unwrap();
+        assert_eq!(file, out.join("gerber/a.gbr"));
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write_under(&out, Path::new("gerber/a.gbr"), b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(names(&out.join("gerber")), ["a.gbr"]);
+
+        symlink("../keep.step", out.join("a.step")).unwrap();
+        symlink("../new.step", out.join("b.step")).unwrap();
+        symlink("../other", out.join("folder")).unwrap();
+        for name in [
+            "a.step",
+            "b.step",
+            "folder/c.step",
+            "folder",
+            "gerber",
+            "a.step/x",
+        ] {
+            assert!(write_under(&out, Path::new(name), b"x").is_err(), "{name}");
+        }
+        assert_eq!(std::fs::read(place.join("keep.step")).unwrap(), b"keep");
+        assert!(!place.join("new.step").exists());
+        assert!(names(&place.join("other")).is_empty());
+
+        // A design file may be a link inside its workspace, not one that leaves it.
+        symlink("gerber/a.gbr", out.join("inside.part")).unwrap();
+        let source = |name: &str| source_path(&out.join(name));
+        write_source(&out, &source("inside.part"), b"three").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"three");
+        write_source(&out, &source("new.part"), b"new").unwrap();
+        assert!(write_source(&out, &source("a.step"), b"x").is_err());
+        assert!(write_source(&out, &source("b.step"), b"x").is_err());
+        assert_eq!(std::fs::read(place.join("keep.step")).unwrap(), b"keep");
+
+        // Another name for the same file keeps its content.
+        std::fs::hard_link(place.join("keep.step"), out.join("d.step")).unwrap();
+        write_under(&out, Path::new("d.step"), b"x").unwrap();
+        assert_eq!(std::fs::read(place.join("keep.step")).unwrap(), b"keep");
+
+        // The folder itself may be a link: the person named it.
+        symlink("other", place.join("chosen")).unwrap();
+        write_under(&place.join("chosen"), Path::new("e.step"), b"x").unwrap();
+        assert_eq!(names(&place.join("other")), ["e.step"]);
+        std::fs::remove_dir_all(&place).unwrap();
     }
 
     #[test]

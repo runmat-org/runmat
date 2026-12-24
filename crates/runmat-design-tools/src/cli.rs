@@ -56,7 +56,7 @@
 //! folder) and listed on stdout.
 
 use crate::call;
-use crate::workspace::{output_path, physical_path, source_path};
+use crate::workspace::{source_path, write_source, write_under};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::io::Write;
@@ -503,17 +503,13 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
                 if dry {
                     say!(io, "--- {p}\n{t}");
                 } else {
-                    let target = match physical_path(&base, p) {
+                    let target = match write_source(&base, p, t.as_bytes()) {
                         Ok(target) => target,
                         Err(e) => {
                             tell!(io, "{p}: {e}");
                             return ExitCode::FAILURE;
                         }
                     };
-                    if let Err(e) = std::fs::write(&target, t) {
-                        tell!(io, "{}: {e}", target.display());
-                        return ExitCode::FAILURE;
-                    }
                     if !json_out {
                         say!(io, "wrote {}", target.display());
                     }
@@ -574,23 +570,13 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
                     tell!(io, "{command}: output has no filename");
                     return ExitCode::FAILURE;
                 };
-                let target = match output_path(&dir, Path::new(name)) {
+                let target = match write_under(&dir, Path::new(name), &bytes) {
                     Ok(target) => target,
                     Err(e) => {
-                        tell!(io, "export: {e}");
+                        tell!(io, "export: {name}: {e}");
                         return ExitCode::FAILURE;
                     }
                 };
-                if let Some(parent) = target.parent() {
-                    if let Err(e) = std::fs::create_dir_all(parent) {
-                        tell!(io, "{}: {e}", parent.display());
-                        return ExitCode::FAILURE;
-                    }
-                }
-                if let Err(e) = std::fs::write(&target, bytes) {
-                    tell!(io, "{}: {e}", target.display());
-                    return ExitCode::FAILURE;
-                }
                 if !json_out {
                     say!(io, "{}", target.display());
                 }
@@ -767,14 +753,7 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
             update["path"].as_str().unwrap_or(""),
             update["text"].as_str().unwrap_or(""),
         );
-        let physical = match physical_path(&root, path) {
-            Ok(path) => path,
-            Err(e) => {
-                tell!(io, "{path}: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
-        if let Err(e) = std::fs::write(physical, text) {
+        if let Err(e) = write_source(&root, path, text.as_bytes()) {
             tell!(io, "{path}: {e}");
             return ExitCode::FAILURE;
         }
@@ -794,20 +773,13 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
         } else {
             content.as_bytes().to_vec()
         };
-        let path = match output_path(&out, Path::new(name)) {
+        let path = match write_under(&out, Path::new(name), &bytes) {
             Ok(path) => path,
             Err(e) => {
                 tell!(io, "{name}: {e}");
                 return ExitCode::FAILURE;
             }
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(e) = std::fs::write(&path, bytes) {
-            tell!(io, "{}: {e}", path.display());
-            return ExitCode::FAILURE;
-        }
         say!(io, "{}", path.display());
     }
     for n in result["notes"].as_array().into_iter().flatten() {
