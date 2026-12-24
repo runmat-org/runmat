@@ -21,6 +21,8 @@ enum CommandArgKind {
         optional: bool,
     },
     Any,
+    /// One word that the command itself checks when it runs.
+    Word,
     StringifyWords,
     CharacterWords,
     PathWords {
@@ -63,12 +65,7 @@ const COMMAND_VERBS: &[CommandVerb] = &[
     },
     CommandVerb {
         name: "axis",
-        arg_kind: CommandArgKind::Keyword {
-            allowed: &[
-                "auto", "manual", "tight", "equal", "image", "ij", "xy", "on", "off",
-            ],
-            optional: false,
-        },
+        arg_kind: CommandArgKind::Word,
     },
     CommandVerb {
         name: "shading",
@@ -897,6 +894,17 @@ impl Parser {
                         "'{}' command syntax does not support '{}'",
                         command.name, keyword
                     )));
+                }
+            }
+            CommandArgKind::Word => {
+                let [arg] = args else {
+                    return Err(self.error(&format!(
+                        "'{}' command syntax needs exactly one argument",
+                        command.name
+                    )));
+                };
+                if let Some(word) = extract_keyword(arg) {
+                    *arg = Expr::String(quote_command_string(&word), arg.span());
                 }
             }
             CommandArgKind::Any => {}

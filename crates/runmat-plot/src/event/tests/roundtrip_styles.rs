@@ -538,6 +538,7 @@ fn figure_scene_roundtrip_preserves_axes_local_limits_and_colormap_state() {
     figure.set_axes_box_enabled(1, false);
     figure.set_axes_axis_equal(1, true);
     figure.set_axes_data_aspect_ratio(1, [1.0, 2.0, 3.0], "manual");
+    figure.set_axes_axis_square(0, true);
     figure.set_axes_kind(1, AxesKind::Polar);
     figure.set_axes_colorbar_enabled(1, true);
     figure.set_axes_colormap(1, ColorMap::Hot);
@@ -555,7 +556,9 @@ fn figure_scene_roundtrip_preserves_axes_local_limits_and_colormap_state() {
     let rebuilt = FigureScene::capture(&figure)
         .into_figure()
         .expect("scene restore should succeed");
+    assert!(rebuilt.axes_metadata(0).unwrap().axis_square);
     let meta = rebuilt.axes_metadata(1).unwrap();
+    assert!(!meta.axis_square);
     assert_eq!(meta.x_limits, Some((1.0, 2.0)));
     assert_eq!(meta.y_limits, Some((3.0, 4.0)));
     assert_eq!(meta.z_limits, Some((5.0, 6.0)));

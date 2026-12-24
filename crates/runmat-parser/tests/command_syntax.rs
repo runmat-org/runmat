@@ -436,6 +436,10 @@ fn axis_command_modes_rewrite_to_string_args() {
         "axis xy",
         "axis on",
         "axis off",
+        "axis square",
+        "axis normal",
+        "axis vis3d",
+        "axis unknownword",
     ] {
         let program = parse_with_options(src, ParserOptions::new(CompatMode::Matlab)).unwrap();
         match &program.body[0] {

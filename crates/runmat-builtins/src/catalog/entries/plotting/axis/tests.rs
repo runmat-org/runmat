@@ -85,3 +85,22 @@ fn axis_unknown_input_stays_conservative_and_dense_text_is_rejected() {
             .is_empty()
     );
 }
+
+#[test]
+fn axis_shape_modes_are_known_and_other_words_are_not() {
+    for (mode, known) in [
+        ("square", true),
+        ("normal", true),
+        ("vis3d", true),
+        ("oblong", false),
+    ] {
+        let text = ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::from(vec![Some(1), Some(mode.len())]),
+            StorageFact::Dense,
+        );
+        let literal = LiteralValue::String(mode.into());
+        let result = inference::infer(&request(vec![text], vec![literal], 0), &AXIS_CATALOG_ENTRY);
+        assert_eq!(result.diagnostics.is_empty(), known, "{mode}");
+    }
+}

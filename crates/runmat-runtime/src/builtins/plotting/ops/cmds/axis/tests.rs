@@ -351,7 +351,8 @@ fn axis_rejects_resident_limits_before_provider_access() {
 fn axis_accepts_common_command_modes() {
     let _guard = setup();
     for mode in [
-        "equal", "auto", "tight", "image", "manual", "ij", "xy", "on", "off",
+        "equal", "square", "normal", "vis3d", "auto", "tight", "image", "manual", "ij", "xy", "on",
+        "off",
     ] {
         axis_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::String(mode.into())],
@@ -386,4 +387,25 @@ fn axis_image_enables_equal_aspect_and_data_fitted_limits() {
     let ylim = Tensor::try_from(&ylim).unwrap();
     assert_eq!(xlim.materialize_f64(), vec![0.0, 1.0]);
     assert_eq!(ylim.materialize_f64(), vec![0.0, 1.0]);
+}
+
+#[test]
+fn axis_square_replaces_equal_and_ends_with_normal_or_equal() {
+    let _guard = setup();
+    let axis = |mode: &str| {
+        axis_builtin(crate::builtins::common::test_support::builtin_arguments(
+            vec![Value::String(mode.into())],
+        ))
+        .unwrap();
+        let state = current_axes_state();
+        let meta = axes_metadata_snapshot(state.handle, state.active_index).unwrap();
+        (meta.axis_square, meta.axis_equal)
+    };
+    assert_eq!(axis("equal"), (false, true));
+    assert_eq!(axis("square"), (true, false));
+    assert_eq!(axis("tight"), (true, false));
+    assert_eq!(axis("auto"), (true, false));
+    assert_eq!(axis("normal"), (false, false));
+    axis("square");
+    assert_eq!(axis("equal"), (false, true));
 }

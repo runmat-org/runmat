@@ -68,7 +68,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         if let Some(text) = request.literals.literal_string_at(offset) {
             if !matches!(
                 text.trim().to_ascii_lowercase().as_str(),
-                "equal" | "auto" | "tight" | "image" | "on" | "off" | "manual" | "ij" | "xy"
+                "equal"
+                    | "square"
+                    | "normal"
+                    | "vis3d"
+                    | "auto"
+                    | "tight"
+                    | "image"
+                    | "on"
+                    | "off"
+                    | "manual"
+                    | "ij"
+                    | "xy"
             ) {
                 diagnostics.push(argument_error(
                     "RM-CATALOG-AXIS-MODE",

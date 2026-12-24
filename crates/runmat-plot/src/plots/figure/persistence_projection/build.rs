@@ -252,6 +252,7 @@ fn project_axes_metadata(
         hidden_line_removal: source.hidden_line_removal,
         box_enabled: source.box_enabled,
         axis_equal: source.axis_equal,
+        axis_square: source.axis_square,
         data_aspect_ratio: source.data_aspect_ratio,
         data_aspect_ratio_mode: source.data_aspect_ratio_mode.clone(),
         legend_enabled: selected(FigureDecoration::Legend) && source.legend_enabled,

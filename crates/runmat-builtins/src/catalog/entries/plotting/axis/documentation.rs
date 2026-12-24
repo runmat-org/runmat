@@ -15,6 +15,7 @@ BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
 "Limit vectors accept all eight integer classes. Authoritative integer storage is validated before one deliberate conversion into host double graphics state, and later limit queries return double.",
 "`axis('on')`, `axis('off')`, logical scalars, and numeric zero or one control axes visibility. Numeric visibility accepts all eight integer classes.",
 "`axis equal` enables equal aspect behavior on the current axes.",
+"`axis square` makes the plot box of 2-D axes square and releases an equal aspect; 3-D axes already use a cube. `axis normal` removes both settings. `axis vis3d` is accepted and changes nothing, because rotation does not stretch the axes.",
 "`axis image` enables equal aspect behavior and returns limits to data-fitted bounds, matching MATLAB's `axis equal` plus `axis tight` behavior.",
 "`axis auto` clears explicit limits and returns to automatic fitting.",
 "`axis tight` uses data-driven fitting behavior while leaving figure-local plot contents unchanged.",

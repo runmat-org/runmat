@@ -224,9 +224,12 @@ impl PlotRenderer {
         self.figure_x_log
     }
     /// Width over height of the 2-D plot box when the axes fix their data aspect
-    /// (`axis equal`, `daspect`); `None` when the box stretches to fill.
+    /// (`axis equal`, `daspect`) or are square; `None` when the box stretches to fill.
     pub fn overlay_plot_box_aspect_for_axes(&self, axes_index: usize) -> Option<f64> {
         let meta = self.last_figure.as_ref()?.axes_metadata(axes_index)?;
+        if meta.axis_square {
+            return Some(1.0);
+        }
         if !(meta.axis_equal || meta.data_aspect_ratio_mode == "manual") || meta.x_log || meta.y_log
         {
             return None;

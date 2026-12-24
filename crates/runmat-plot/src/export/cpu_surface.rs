@@ -467,6 +467,13 @@ fn compute_plot_rect(
     (px, py, pw.max(1), ph.max(1))
 }
 
+fn plot_box_is_square(figure: &Figure, axes_index: usize) -> bool {
+    figure.axes_kind(axes_index) == AxesKind::Polar
+        || figure
+            .axes_metadata(axes_index)
+            .is_some_and(|meta| meta.axis_square)
+}
+
 fn square_plot_rect(rect: (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
     let (x, y, w, h) = rect;
     let size = w.min(h).max(1);
@@ -1765,7 +1772,7 @@ pub async fn render_figure_rgba_bytes(
                 meta.and_then(|m| m.x_tick_label_rotation).unwrap_or(0.0),
                 meta.and_then(|m| m.y_tick_label_rotation).unwrap_or(0.0),
             );
-            if !has_3d && figure.axes_kind(axes_index) == AxesKind::Polar {
+            if !has_3d && plot_box_is_square(&figure, axes_index) {
                 rect = square_plot_rect(rect);
             }
             (rect.2.max(1), rect.3.max(1))
@@ -1785,7 +1792,7 @@ pub async fn render_figure_rgba_bytes(
             meta.and_then(|m| m.x_tick_label_rotation).unwrap_or(0.0),
             meta.and_then(|m| m.y_tick_label_rotation).unwrap_or(0.0),
         );
-        if !has_3d && figure.axes_kind(axes_index) == AxesKind::Polar {
+        if !has_3d && plot_box_is_square(&figure, axes_index) {
             plot_rect = square_plot_rect(plot_rect);
         }
         let bounds_2d = choose_axes_bounds(&figure, axes_index, prepared.bounds[axes_index]);

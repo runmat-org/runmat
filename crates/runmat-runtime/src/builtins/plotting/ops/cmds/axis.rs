@@ -6,8 +6,8 @@ use crate::builtins::plotting::state::{
     axes_metadata_snapshot, axis_color_limits_snapshot_for_axes,
     axis_display_bounds_snapshot_for_axes, axis_z_limits_snapshot_for_axes, current_axes_state,
     current_axes_target_before_mutation, current_figure_handle_if_exists, set_axes_style_for_axes,
-    set_axis_equal, set_axis_equal_and_limits, set_axis_limits, set_color_limits_runtime,
-    set_z_limits, FigureHandle,
+    set_axis_equal, set_axis_equal_and_limits, set_axis_limits, set_axis_square,
+    set_color_limits_runtime, set_z_limits, FigureHandle,
 };
 use crate::RuntimeError;
 use runmat_builtins::{
@@ -131,6 +131,17 @@ pub fn axis_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
             set_axis_equal(true);
             Ok(Value::Bool(true))
         }
+        "square" => {
+            set_axis_square(true);
+            Ok(Value::Bool(true))
+        }
+        "normal" => {
+            set_axis_equal(false);
+            set_axis_square(false);
+            Ok(Value::Bool(true))
+        }
+        // Rotation never stretches the axes here, so there is no shape to freeze.
+        "vis3d" => Ok(Value::Bool(true)),
         "auto" => {
             set_axis_equal_and_limits(false, None, None);
             set_z_limits(None);
