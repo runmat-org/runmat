@@ -325,6 +325,47 @@ fn foreign_history_and_changed_material_authority_are_rejected() {
     assert!(basis.evaluate(&[0.0; 1], &basis.zero_state()).is_err());
 }
 
+/// A mesh of many equal elements: the plastic work summed over elements and over material points
+/// agrees within the accepted-state bound, which plain running sums exceed.
+#[test]
+fn plastic_work_of_many_equal_elements_agrees_with_the_point_history() {
+    let (model, mesh, initial) = fixture(ElementOrder::Tet10, true);
+    let mut basis = CanonicalNonlinearSolidBasis::prepare(&model, &mesh, &initial).unwrap();
+    let source = basis.elements.pop().unwrap();
+    basis.elements = (0..20_000)
+        .map(|_| PreparedElement {
+            identity: source.identity,
+            element_id: source.element_id,
+            dofs: source.dofs.clone(),
+            constitutive: source.constitutive,
+            points: source
+                .points
+                .iter()
+                .map(|point| PreparedPoint {
+                    identity: point.identity.clone(),
+                    position_m: point.position_m,
+                    weight_m3: point.weight_m3,
+                    gradients: point.gradients.clone(),
+                })
+                .collect(),
+        })
+        .collect();
+    let u = affine_displacement(&mesh, &initial, [0.08, 0.0, 0.0, 0.01, 0.02, -0.01]);
+    let evaluated = basis.evaluate(&u, &basis.zero_state()).unwrap();
+    let history = basis
+        .accumulated_plastic_dissipation_j(&evaluated.trial_state)
+        .unwrap();
+    let bound = 512.0 * f64::EPSILON * history;
+    let plain = evaluated
+        .element_evidence
+        .iter()
+        .map(|evidence| evidence.plastic_dissipation_increment_j)
+        .sum::<f64>();
+    assert!((plain - history).abs() > bound, "{plain} {history}");
+    let work = evaluated.plastic_dissipation_increment_j();
+    assert!((work - history).abs() <= bound, "{work} {history}");
+}
+
 #[test]
 fn accumulated_work_and_accepted_replay_are_material_owned_both_orders() {
     for order in [ElementOrder::Tet4, ElementOrder::Tet10] {

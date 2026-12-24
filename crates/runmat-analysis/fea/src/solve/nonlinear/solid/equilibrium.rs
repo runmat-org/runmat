@@ -99,25 +99,10 @@ impl SolidNewtonProblem<'_> {
             if relative_residual <= self.policy.relative_residual_tolerance
                 && relative_increment <= self.policy.relative_residual_tolerance
             {
+                // Each element adds one term with three correction operations.
                 let dissipation = measured_solid(
-                    || {
-                        solid_count(
-                            evaluation
-                                .evaluation
-                                .element_evidence
-                                .len()
-                                .saturating_sub(1),
-                            1,
-                        )
-                    },
-                    || {
-                        Ok(evaluation
-                            .evaluation
-                            .element_evidence
-                            .iter()
-                            .map(|e| e.plastic_dissipation_increment_j)
-                            .sum::<f64>())
-                    },
+                    || solid_count(evaluation.evaluation.element_evidence.len(), 4),
+                    || Ok(evaluation.evaluation.plastic_dissipation_increment_j()),
                 )?;
                 if !dissipation.is_finite() || dissipation < 0.0 {
                     return Err(SolidNewtonError::Evaluation(

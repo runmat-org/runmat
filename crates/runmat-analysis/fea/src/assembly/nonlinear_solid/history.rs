@@ -1,5 +1,18 @@
 //! Material-owned irreversible work and physically scaled accepted-history replay.
 use super::*;
+use crate::algebra::CompensatedSum;
+
+impl NonlinearSolidEvaluation {
+    /// Plastic work of this evaluation over the whole solid. A mesh repeats element volumes, so
+    /// the rounding of a plain running sum has one sign and grows with the element count.
+    pub(crate) fn plastic_dissipation_increment_j(&self) -> f64 {
+        let mut total = CompensatedSum::default();
+        for evidence in &self.element_evidence {
+            total.add(evidence.plastic_dissipation_increment_j);
+        }
+        total.total()
+    }
+}
 
 impl CanonicalNonlinearSolidBasis {
     /// For this closed linear-isotropic-hardening law the irreversible accumulated work
@@ -10,17 +23,18 @@ impl CanonicalNonlinearSolidBasis {
     ) -> Result<f64, NonlinearSolidError> {
         self.validate_state(state)?;
         let mut ordinal = 0;
-        let mut total = 0.0;
+        let mut total = CompensatedSum::default();
         for element in &self.elements {
             for point in &element.points {
                 let density = element
                     .constitutive
                     .committed_plastic_dissipation_density_pa(&state.points[ordinal])
                     .map_err(|e| NonlinearSolidError::History(e.to_string()))?;
-                total += point.weight_m3 * density;
+                total.add(point.weight_m3 * density);
                 ordinal += 1;
             }
         }
+        let total = total.total();
         if !total.is_finite() || total < 0.0 {
             return Err(NonlinearSolidError::History(
                 "invalid accumulated irreversible work".into(),
