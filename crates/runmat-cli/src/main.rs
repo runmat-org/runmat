@@ -1,4 +1,4 @@
-use clap::{CommandFactory, FromArgMatches};
+use clap::FromArgMatches;
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -175,7 +175,7 @@ async fn run(
         }
     }
     let requested_color = runmat::presentation::requested_color_mode(&args).unwrap_or_default();
-    let parser = runmat::Cli::command()
+    let parser = runmat::cli::command_for(args.first().map(|a| a.as_os_str()))
         .color(runmat::presentation::clap_color_choice(requested_color))
         .styles(runmat::presentation::clap_styles());
     let matches = startup_matches(parser, args).unwrap_or_else(|error| error.exit());

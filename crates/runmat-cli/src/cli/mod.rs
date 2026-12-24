@@ -1,5 +1,6 @@
 mod batch;
 mod cluster;
+mod command_name;
 mod execution_target;
 mod fea;
 mod job;
@@ -17,6 +18,7 @@ pub use cluster::{
     ClusterCommand, ClusterJoinArgs, ClusterStateArg, NodeArgs, NodeCommand, NodeOptions,
     NodeServiceCommand, NodeStateArg, NodeTrustTier,
 };
+pub use command_name::command_for;
 pub(crate) use execution_target::resolve_endpoint_trust;
 pub use execution_target::{ExecutionTarget, ExecutionTargetArgs, RemoteExecutionTarget};
 pub use fea::{FeaRootArgs, SnapshotPresentationArgs};
