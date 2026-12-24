@@ -140,6 +140,8 @@ pub(super) struct SelectedField {
     pub components: usize,
     pub entity_count: usize,
     pub complex: bool,
+    /// The statistic the values are; `None` when they are one state of the solution.
+    pub statistic: Option<runmat_analysis_core::FieldStatistic>,
     values: FieldValues,
 }
 
@@ -256,6 +258,7 @@ impl SelectedField {
             components: descriptor.component_count.unwrap_or(1).max(1),
             entity_count: descriptor.entity_count,
             complex,
+            statistic: descriptor.layout.statistic,
             values: FieldValues::Saved {
                 run_id: run_id.to_string(),
                 selection,
@@ -331,6 +334,7 @@ impl SelectedField {
             components: descriptor.component_count.unwrap_or(1).max(1),
             entity_count: descriptor.entity_count,
             complex,
+            statistic: descriptor.layout.statistic,
             values: FieldValues::Session(pairs),
         })
     }
@@ -477,7 +481,8 @@ pub(super) enum Reduction {
 
 /// The reduction a request's `component` asks for: a vector defaults to its magnitude, a
 /// symmetric tensor to von Mises, and a scalar ignores the component. `allow_all` admits `all`
-/// on a vector (the probe returns its three components).
+/// on a vector (the probe returns its three components). A field of statistics has no
+/// combination that needs its components at one moment (see [`undefined_combination`]).
 pub(super) fn reduction(
     field: &SelectedField,
     component: Option<AnalysisResultsComponent>,
@@ -505,6 +510,21 @@ pub(super) fn reduction(
     }
     let vector = count == 3;
     let symmetric = count == 6 && field.value_shape == Shape::SymmetricTensor3;
+    let asked = match component {
+        None if vector => Some(C::Magnitude),
+        None if symmetric => Some(C::VonMises),
+        Some(Named(named)) => Some(named),
+        _ => None,
+    };
+    if let Some(message) = asked.and_then(|asked| undefined_combination(field, asked)) {
+        let code = match component {
+            None => "COMPONENT_REQUIRED",
+            Some(_) => "COMPONENT_INVALID",
+        };
+        return Err(PointError::input(code, message)
+            .with("requested_field", &field.field_id)
+            .with("component_count", count));
+    }
     match component {
         None if vector => Ok(Reduction::Magnitude),
         None if symmetric && !field.complex => Ok(Reduction::Tensor(C::VonMises)),
@@ -533,6 +553,46 @@ pub(super) fn reduction(
         )) if symmetric && !field.complex => Ok(Reduction::Tensor(component)),
         Some(Named(component)) => Err(invalid(named(component))),
     }
+}
+
+/// Why `component` cannot be formed from a field of statistics, or `None` when it can.
+///
+/// Each component of a statistic is combined over the modes or the spectrum on its own and is
+/// never negative, so the six components of a tensor are not a tensor at one moment and have no
+/// invariants. A root-mean-square or envelope vector keeps its magnitude: the root of the sum
+/// of its squared components is the statistic of the magnitude, or bounds it. The components of
+/// a variance are squares already, so the root of the sum of their squares means nothing.
+fn undefined_combination(
+    field: &SelectedField,
+    component: runmat_analysis_core::ObservationComponent,
+) -> Option<String> {
+    use runmat_analysis_core::{
+        FieldStatistic, ObservationComponent as C, ObservationQuantity, ObservationValueShape,
+    };
+    let statistic = field.statistic?;
+    if field.value_shape == ObservationValueShape::SymmetricTensor3 {
+        let strain = field.quantity == ObservationQuantity::Strain;
+        let of = if strain { "strain" } else { "stress" };
+        let asked = match component {
+            C::VonMises if strain => "equivalent strain".to_string(),
+            C::VonMises => "von Mises stress".to_string(),
+            C::MaximumPrincipal => format!("maximum principal {of}"),
+            C::MinimumPrincipal => format!("minimum principal {of}"),
+            C::Trace => format!("the trace of the {of}"),
+            C::Hydrostatic => format!("hydrostatic {of}"),
+            _ => return None,
+        };
+        return Some(format!(
+            "RunMat can't work out {asked} from this field, because its components were combined \
+             separately and have no signs. Choose one of the six components."
+        ));
+    }
+    (component == C::Magnitude && field.components == 3 && statistic == FieldStatistic::Variance)
+        .then(|| {
+            "RunMat can't work out a magnitude from this field, because its values are variances. \
+             Choose one of the three components."
+                .to_string()
+        })
 }
 
 impl SelectedField {

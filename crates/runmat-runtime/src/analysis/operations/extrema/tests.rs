@@ -191,3 +191,163 @@ fn saved_run_extrema_match_the_session_after_reopening() {
     .data;
     assert_eq!(reopened, session);
 }
+
+/// One element's stored stress, strain and a node vector as `statistic` (`None`: a state).
+fn statistic_fixture(statistic: Option<runmat_analysis_core::FieldStatistic>) -> PointFixture {
+    use runmat_analysis_core::{AnalysisFieldLayout, FieldLocation, ObservationQuantity};
+    let mut fixture = point_fixture(ElementOrder::Tet4);
+    let field = |id: &str, mut layout: AnalysisFieldLayout, shape: Vec<usize>, values| {
+        layout.statistic = statistic;
+        AnalysisField::host_f64(id, layout, shape, values)
+    };
+    let tensor =
+        |quantity| AnalysisFieldLayout::symmetric_tensor3(quantity, FieldLocation::Element);
+    let nodes = fixture.nodes.len();
+    fixture.run.run.fields = vec![
+        field(
+            "probe.stress",
+            tensor(ObservationQuantity::Stress),
+            vec![1, 6],
+            vec![5.0e6, 5.0e6, 1.0e6, 2.0e6, 3.0e6, 4.0e6],
+        ),
+        field(
+            "probe.strain",
+            tensor(ObservationQuantity::Strain),
+            vec![1, 6],
+            vec![5.0e-5, 5.0e-5, 1.0e-5, 2.0e-5, 3.0e-5, 4.0e-5],
+        ),
+        field(
+            "probe.displacement",
+            AnalysisFieldLayout::vector3(ObservationQuantity::Displacement, FieldLocation::Node),
+            vec![nodes, 3],
+            [3.0, 4.0, 12.0].repeat(nodes),
+        ),
+    ];
+    fixture
+}
+
+fn maximum(
+    fixture: &PointFixture,
+    field_id: &str,
+    component: Option<AnalysisResultsComponent>,
+) -> Result<f64, OperationErrorEnvelope> {
+    let mut request = request(fixture, field_id);
+    request.component = component;
+    analysis_results_extrema_op(&fixture.run, request, OperationContext::new(None, None))
+        .map(|found| found.data.max.value)
+}
+
+#[test]
+fn a_statistic_of_a_tensor_has_components_but_no_invariants() {
+    use runmat_analysis_core::{FieldStatistic, ObservationComponent as C};
+    use AnalysisResultsComponent::{Index, Named};
+    let invariants = [
+        (C::VonMises, "von Mises stress", "equivalent strain"),
+        (
+            C::MaximumPrincipal,
+            "maximum principal stress",
+            "maximum principal strain",
+        ),
+        (
+            C::MinimumPrincipal,
+            "minimum principal stress",
+            "minimum principal strain",
+        ),
+        (
+            C::Trace,
+            "the trace of the stress",
+            "the trace of the strain",
+        ),
+        (C::Hydrostatic, "hydrostatic stress", "hydrostatic strain"),
+    ];
+    let message = |asked: &str| {
+        format!(
+            "RunMat can't work out {asked} from this field, because its components were combined separately and have no signs. Choose one of the six components."
+        )
+    };
+    for statistic in [
+        FieldStatistic::ComponentMagnitudeEnvelope,
+        FieldStatistic::RootMeanSquare,
+        FieldStatistic::Variance,
+    ] {
+        let fixture = statistic_fixture(Some(statistic));
+        for (field, default) in [
+            ("probe.stress", "von Mises stress"),
+            ("probe.strain", "equivalent strain"),
+        ] {
+            let refused = maximum(&fixture, field, None).unwrap_err();
+            assert_eq!(
+                refused.error_code,
+                "RM.FEA.RESULTS_EXTREMA.COMPONENT_REQUIRED"
+            );
+            assert_eq!(refused.message, message(default));
+        }
+        for (component, stress, strain) in invariants {
+            for (field, asked) in [("probe.stress", stress), ("probe.strain", strain)] {
+                let refused = maximum(&fixture, field, Some(Named(component))).unwrap_err();
+                assert_eq!(
+                    refused.error_code,
+                    "RM.FEA.RESULTS_EXTREMA.COMPONENT_INVALID"
+                );
+                assert_eq!(refused.message, message(asked));
+            }
+        }
+        for (index, value) in [5.0e6, 5.0e6, 1.0e6, 2.0e6, 3.0e6, 4.0e6]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(
+                maximum(&fixture, "probe.stress", Some(Index(index))).unwrap(),
+                value
+            );
+        }
+    }
+}
+
+#[test]
+fn a_variance_vector_has_no_magnitude_and_the_other_statistics_keep_theirs() {
+    use runmat_analysis_core::{FieldStatistic, ObservationComponent as C};
+    use AnalysisResultsComponent::Named;
+    for statistic in [
+        None,
+        Some(FieldStatistic::ComponentMagnitudeEnvelope),
+        Some(FieldStatistic::RootMeanSquare),
+    ] {
+        let fixture = statistic_fixture(statistic);
+        for component in [None, Some(Named(C::Magnitude))] {
+            assert_eq!(
+                maximum(&fixture, "probe.displacement", component).unwrap(),
+                13.0
+            );
+        }
+    }
+    let fixture = statistic_fixture(Some(FieldStatistic::Variance));
+    for component in [None, Some(Named(C::Magnitude))] {
+        assert_eq!(
+            maximum(&fixture, "probe.displacement", component).unwrap_err().message,
+            "RunMat can't work out a magnitude from this field, because its values are variances. Choose one of the three components."
+        );
+    }
+    for (component, value) in [(C::X, 3.0), (C::Y, 4.0), (C::Z, 12.0)] {
+        assert_eq!(
+            maximum(&fixture, "probe.displacement", Some(Named(component))).unwrap(),
+            value
+        );
+    }
+}
+
+#[test]
+fn a_stress_state_keeps_its_invariants() {
+    use runmat_analysis_core::ObservationComponent as C;
+    use AnalysisResultsComponent::Named;
+    let fixture = statistic_fixture(None);
+    // ((5-5)^2 + (5-1)^2 + (1-5)^2) / 2 + 3 (2^2 + 3^2 + 4^2) = 103.
+    for component in [None, Some(Named(C::VonMises))] {
+        let value = maximum(&fixture, "probe.stress", component).unwrap();
+        assert!((value - 103.0_f64.sqrt() * 1.0e6).abs() <= 1.0e-6);
+    }
+    assert_eq!(
+        maximum(&fixture, "probe.stress", Some(Named(C::Trace))).unwrap(),
+        11.0e6
+    );
+}

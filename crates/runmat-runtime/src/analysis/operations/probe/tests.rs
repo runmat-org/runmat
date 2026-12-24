@@ -456,3 +456,33 @@ fn request_without_a_solver_mesh_is_refused_with_mesh_required() {
         "RM.FEA.RESULTS_PROBE.MESH_REQUIRED"
     );
 }
+
+#[test]
+fn a_probe_refuses_an_invariant_of_a_statistic_and_returns_its_components() {
+    let mut fixture = point_fixture(ElementOrder::Tet4);
+    for field in &mut fixture.run.run.fields {
+        if field.field_id == "probe.stress" {
+            field.layout.statistic = Some(runmat_analysis_core::FieldStatistic::RootMeanSquare);
+        }
+    }
+    let read = |component| {
+        let mut probe = request(&fixture, "probe.stress", at_point([0.2, 0.2, 0.2]));
+        probe.component = component;
+        analysis_results_probe_op(&fixture.run, probe, OperationContext::new(None, None))
+    };
+    for (component, code) in [
+        (None, "RM.FEA.RESULTS_PROBE.COMPONENT_REQUIRED"),
+        (
+            Some(AnalysisResultsComponent::Named(
+                ObservationComponent::VonMises,
+            )),
+            "RM.FEA.RESULTS_PROBE.COMPONENT_INVALID",
+        ),
+    ] {
+        let refused = read(component).unwrap_err();
+        assert_eq!(refused.error_code, code);
+        assert!(refused.message.contains("von Mises stress from this field"));
+    }
+    let component = read(Some(AnalysisResultsComponent::Index(0))).unwrap();
+    assert_eq!(scalar(&one(component.data)), 1.0e6);
+}
