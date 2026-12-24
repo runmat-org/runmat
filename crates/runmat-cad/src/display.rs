@@ -16,11 +16,12 @@
 use crate::assembly::model::DefinitionKind;
 use crate::assembly::resolve::ResolvedAssembly;
 use crate::assembly::source::DesignSource;
+use crate::diagnostics::Severity;
 use crate::model::sketch::SketchGeometry;
 use crate::model::{FeatureKind, OriginPlane, PartDocument};
 use crate::refs::name::{EntityName, NameTable, TopoKind};
 use crate::refs::Reference;
-use crate::regen::engine::{LiveBody, RegenResult};
+use crate::regen::engine::{FeatureStatus, LiveBody, RegenResult};
 use crate::regen::kernel::{BodyMesh, KernelError, TessellationOptions, Tessellator};
 use crate::syntax::refs::print_reference;
 use serde::{Deserialize, Serialize};
@@ -171,6 +172,52 @@ pub struct PartDisplay {
     /// The part's 3D annotations as the view draws them (see [`AnnotationDisplay`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<AnnotationDisplay>,
+    /// Why the part has no body to draw; absent when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty: Option<EmptyReason>,
+}
+
+/// Why a part has no body to draw.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "reason")]
+pub enum EmptyReason {
+    /// The part makes no body: it holds only sketches, planes, axes and frames, or its features
+    /// are suppressed.
+    ByDesign,
+    /// The part didn't build, or no body it made could be drawn: `message` says why.
+    Failed { message: String },
+}
+
+/// Why `result` has no body to draw, given what `problems` says of the bodies it has.
+fn empty_reason(result: &RegenResult, problems: &[DisplayProblem]) -> EmptyReason {
+    let failed = |message: &str| EmptyReason::Failed {
+        message: message.to_owned(),
+    };
+    let diagnostics = &result.diagnostics.diagnostics;
+    if let Some(problem) = problems.first() {
+        return failed(&problem.message);
+    }
+    if let Some(error) = diagnostics.iter().find(|d| d.severity == Severity::Error) {
+        return failed(&error.message);
+    }
+    // A feature that didn't run left the part without its body even when no error says so.
+    let stopped = result.features.iter().find_map(|f| match &f.status {
+        FeatureStatus::Failed { diagnostic } | FeatureStatus::Blocked { diagnostic, .. } => {
+            Some((f, Some(*diagnostic)))
+        }
+        FeatureStatus::Waiting { .. } => Some((f, None)),
+        _ => None,
+    });
+    match stopped {
+        Some((feature, diagnostic)) => {
+            let said = diagnostics.iter().find(|d| Some(d.id) == diagnostic);
+            match said {
+                Some(d) => failed(&d.message),
+                None => failed(&format!("feature `{}` didn't build", feature.id)),
+            }
+        }
+        None => EmptyReason::ByDesign,
+    }
 }
 
 /// One 3D annotation as the model view draws it: a leader from the point it is attached to
@@ -684,6 +731,9 @@ pub fn part_display(
     }
     if out.bounds.is_none() {
         out.bounds = flat_bounds;
+    }
+    if out.bodies.is_empty() {
+        out.empty = Some(empty_reason(result, &out.problems));
     }
     out
 }

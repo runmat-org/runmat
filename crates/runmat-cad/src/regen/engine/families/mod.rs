@@ -125,17 +125,14 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Emboss(e) => self.emboss(i, id, e)?,
             FeatureKind::Rib(r) => self.rib(i, id, r)?,
             FeatureKind::FluidVolume(f) => self.fluid_volume(i, id, f)?,
-            FeatureKind::Library(_) => {
-                return Err(self.error(
-                    id,
-                    None,
-                    DiagCode::RegenInvalid,
-                    "library features are expanded before regeneration; this one was not \
-                     (its definition is missing)"
-                        .into(),
-                    Vec::new(),
-                ))
-            }
+            FeatureKind::Library(_) => return Err(self.error(
+                id,
+                None,
+                DiagCode::RegenInvalid,
+                "its library file isn't in the project, or doesn't hold the definition it names"
+                    .into(),
+                Vec::new(),
+            )),
             _ => return Ok(None),
         }))
     }

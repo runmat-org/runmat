@@ -161,3 +161,74 @@ fn stored_part_entries_seed_the_host_and_its_probe_finds_nothing_missing() {
     assert!(misses().is_empty());
     assert_eq!(answer, first);
 }
+
+const DISC: &str = "    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n";
+
+/// A part with no body says why, on its own and placed in an assembly, in the framed answer the
+/// app reads: one that holds only planes and sketches (or whose features are suppressed) is so by
+/// design, one that didn't build has the reason. A part with a body says nothing.
+#[test]
+fn a_part_with_no_body_says_whether_it_failed_or_is_made_that_way() {
+    cad::install_occt();
+    let parts = [
+        ("good", format!("{DISC}    feature body = extrude(profile = sketch.s, distance = 5 mm)\n"), None),
+        ("frames", format!("    feature top = plane.offset(base = origin.xy, distance = 5 mm)\n{DISC}"), Some("by_design")),
+        ("off", format!("{DISC}    feature body = extrude(profile = sketch.s, distance = 5 mm, suppressed = true)\n"), Some("by_design")),
+        ("broken", "    feature body = extrude(profile = sketch.gone, distance = 5 mm)\n".to_owned(), Some("gone")),
+        ("borrowed", "    feature pin = library(def = \"library/pin.part\")\n".to_owned(), Some("library file")),
+    ];
+    let mut files = serde_json::Map::new();
+    let mut rig = String::new();
+    let mut placed = String::new();
+    for (name, body, _) in &parts {
+        files.insert(
+            format!("/p/{name}.part"),
+            format!("part {name} {{\n{body}}}\n").into(),
+        );
+        rig += &format!("import {{ {name} }} from \"./{name}.part\"\n");
+        placed += &format!("    instance i_{name} : {name}\n");
+    }
+    rig += &format!("\nassembly rig {{\n{placed}}}\n");
+    files.insert("/p/rig.assembly".into(), rig.into());
+    let compile = |path: &str| -> Value {
+        let text = files[path].as_str().unwrap();
+        let project = Value::Object(files.clone()).to_string();
+        let request = serde_json::json!({ "fn": "compile", "args": [path, text, project, "{}"] });
+        serde_json::from_str(&cad::call_framed(&request.to_string()).0).unwrap()
+    };
+    let says = |part: &Value, name: &str, want: Option<&str>| {
+        let empty = &part["empty"];
+        match want {
+            None => assert!(part.get("empty").is_none(), "{name}: {empty}"),
+            Some("by_design") => assert_eq!(
+                empty,
+                &serde_json::json!({ "reason": "by_design" }),
+                "{name}"
+            ),
+            Some(why) => {
+                assert_eq!(empty["reason"], "failed", "{name}: {empty}");
+                assert!(
+                    empty["message"].as_str().unwrap().contains(why),
+                    "{name}: {empty}"
+                );
+            }
+        }
+    };
+    for (name, _, want) in &parts {
+        says(
+            &compile(&format!("/p/{name}.part"))["display"]["data"],
+            name,
+            *want,
+        );
+    }
+    let out = compile("/p/rig.assembly");
+    let prototypes = out["display"]["data"]["prototypes"].as_array().unwrap();
+    for (name, _, want) in &parts {
+        let file = format!("{name}.part");
+        let prototype = prototypes
+            .iter()
+            .find(|p| p["file"].as_str().unwrap().ends_with(&file))
+            .unwrap_or_else(|| panic!("{name} is a prototype"));
+        says(&prototype["part"], name, *want);
+    }
+}
