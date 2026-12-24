@@ -1102,6 +1102,7 @@ impl<F: Future> DrivenInvocation<F> {
     }
     fn retire_subtree(&mut self, id: CallId, task: QueuedCall, publish: bool) {
         task.deactivate();
+        let depth = task.depth;
         {
             let mut state = self.state.borrow_mut();
             state.retiring = true;
@@ -1116,7 +1117,14 @@ impl<F: Future> DrivenInvocation<F> {
                 state
                     .tasks
                     .ids()
-                    .filter(|candidate| task_descends_from(&state.tasks, *candidate, id))
+                    // A call made inside another is deeper than it, so most need no walk.
+                    .filter(|candidate| {
+                        state
+                            .tasks
+                            .get(candidate)
+                            .is_some_and(|task| task.depth > depth)
+                            && task_descends_from(&state.tasks, *candidate, id)
+                    })
                     .max_by_key(|candidate| state.tasks.get(candidate).map_or(0, |task| task.depth))
             };
             let Some(descendant) = descendant else {
