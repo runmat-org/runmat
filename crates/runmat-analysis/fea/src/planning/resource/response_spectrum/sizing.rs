@@ -4,7 +4,8 @@ use crate::execution::{
 
 use super::{add, count, invalid, invalid_error, multiply};
 use crate::planning::resource::{
-    PreparedOutputResourceFacts, ResourcePlanningError, CANONICAL_F64_BYTES_UPPER_BOUND,
+    ByteCount, Count, PhaseResourcePolicy, PreparedOutputResourceFacts, ResourcePlanningError,
+    SolveResourcePolicy, CANONICAL_F64_BYTES_UPPER_BOUND,
 };
 use crate::solve::dynamics::{
     ModalResponseSpectrumModeContribution, ModalResponseSpectrumModeKind,
@@ -63,6 +64,50 @@ pub(super) fn missing_mass_static_system_workspace_bytes(
     )
 }
 
+/// Response values one direction result holds: the periodic, rigid, combined and truncation
+/// correction vectors.
+fn direction_result_value_count(dofs: u64) -> Result<u64, ResourcePlanningError> {
+    multiply(dofs, 4, "direction response vectors")
+}
+
+/// Memory policies of one direction task, whose two phases run one after the other. The solve
+/// holds the work vectors (one per combined mode plus the combination vectors), correlation
+/// pairs and interpolation values as workspace. Afterwards only the result remains, and the
+/// output budget covers its construction.
+pub(super) fn direction_phase_policies(
+    dofs: u64,
+    response_vector_count: u64,
+    correlation_pairs: u64,
+    point_count: u64,
+    result_bytes: u64,
+    output: &PreparedOutputResourceFacts,
+) -> Result<(SolveResourcePolicy, PhaseResourcePolicy), ResourcePlanningError> {
+    let workspace_values = [
+        multiply(dofs, response_vector_count, "response work vector values")?,
+        correlation_pairs,
+        multiply(point_count, 2, "interpolation values")?,
+    ]
+    .into_iter()
+    .try_fold(0, |total, values| {
+        add(total, values, "response-spectrum workspace values")
+    })?;
+    Ok((
+        SolveResourcePolicy::NoSolve {
+            workspace_bytes_upper_bound: ByteCount(multiply(
+                workspace_values,
+                8,
+                "response-spectrum workspace bytes",
+            )?),
+        },
+        PhaseResourcePolicy {
+            resident_value_count: Count(direction_result_value_count(dofs)?),
+            resident_bytes_upper_bound: output.construction_resident_bytes_admission_budget,
+            scratch_bytes: ByteCount(0),
+            retained_bytes: ByteCount(result_bytes),
+        },
+    ))
+}
+
 /// Canonical payload ceiling of one direction result: the embedded request, the numerical
 /// copy of its spectrum, four response vectors (periodic, rigid, combined and truncation
 /// correction), and one contribution record and rigid coefficient per combined mode.
@@ -79,7 +124,7 @@ pub(super) fn direction_payload_bytes_upper_bound(
     [
         multiply(request_bytes, 2, "request and numerical spectrum copies")?,
         multiply(
-            multiply(dofs, 4, "direction response vectors")?,
+            direction_result_value_count(dofs)?,
             CANONICAL_F64_BYTES_UPPER_BOUND,
             "direction value bytes",
         )?,

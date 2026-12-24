@@ -22,9 +22,8 @@ use super::{
     structural_facts::derive_structural_resource_facts,
     AccuracyResourceDemand, AssemblyResourcePolicy, ByteCount, CheckpointArtifactPolicy, Count,
     FeaResourceDemand, FeaResourcePhase, FeaResourcePlan, FeaResourcePlanningInput,
-    LocalExecutionPlan, ObservationResourceFacts, PartitioningPolicy, PhaseResourcePolicy,
-    PreparedInputResourceFacts, PreparedOutputResourceFacts, PreparedOutputSetResourceFacts,
-    ResourcePlanningError, SolveResourcePolicy,
+    LocalExecutionPlan, ObservationResourceFacts, PartitioningPolicy, PreparedInputResourceFacts,
+    PreparedOutputResourceFacts, PreparedOutputSetResourceFacts, ResourcePlanningError,
     StructuralModalResponseSpectrumAssemblyResourceDemand,
     StructuralModalResponseSpectrumDirectionResourceDemand, StructuralOperatorResourceDemand,
     WorkerResourcePolicy, RESOURCE_ESTIMATION_MODEL_REVISION,
@@ -35,10 +34,12 @@ const FIXED_WORKER_SCRATCH_BYTES: u64 = 8 * 1024 * 1024;
 const FIELD_RECOVERY_FIXED_PAYLOAD_BYTES: u64 = 256 * 1024;
 
 mod sizing;
+#[cfg(test)]
+mod tests;
 
 use sizing::{
-    direction_payload_bytes_upper_bound, missing_mass_static_system_workspace_bytes,
-    validate_output,
+    direction_payload_bytes_upper_bound, direction_phase_policies,
+    missing_mass_static_system_workspace_bytes, validate_output,
 };
 pub use sizing::{
     structural_modal_response_spectrum_assembly_payload_bytes_upper_bound,
@@ -306,22 +307,16 @@ impl StructuralModalResponseSpectrumResourceProjection {
             self.mode_count
         };
         let response_vector_count = add(self.mode_count, 8, "response work vectors")?;
-        let workspace_values = add(
-            multiply(
-                self.physical_dof_count,
-                response_vector_count,
-                "response work vector values",
-            )?,
-            add(
-                correlation_pairs,
-                multiply(point_count, 2, "interpolation values")?,
-                "correlation and interpolation",
-            )?,
-            "response-spectrum workspace values",
-        )?;
-        let workspace_bytes = multiply(workspace_values, 8, "response-spectrum workspace bytes")?;
         let result_bytes = self.direction_payload_bytes_upper_bound(request)?;
         validate_output(&output, result_bytes, "response-spectrum direction")?;
+        let (solve, phase_resources) = direction_phase_policies(
+            self.physical_dof_count,
+            response_vector_count,
+            correlation_pairs,
+            point_count,
+            result_bytes,
+            &output,
+        )?;
         let artifact_overhead = output
             .transport_closure_bytes_upper_bound
             .0
@@ -340,16 +335,8 @@ impl StructuralModalResponseSpectrumResourceProjection {
                         sparse: self.sparse.clone(),
                         constraints: self.constraints.clone(),
                         assembly: self.assembly.clone(),
-                        solve: SolveResourcePolicy::NoSolve {
-                            workspace_bytes_upper_bound: ByteCount(workspace_bytes),
-                        },
-                        phase_resources: PhaseResourcePolicy {
-                            resident_value_count: Count(workspace_values),
-                            resident_bytes_upper_bound: output
-                                .construction_resident_bytes_admission_budget,
-                            scratch_bytes: ByteCount(0),
-                            retained_bytes: ByteCount(result_bytes),
-                        },
+                        solve,
+                        phase_resources,
                         field_recovery: Default::default(),
                         observations: empty_observations(),
                         publication: CheckpointArtifactPolicy {

@@ -348,7 +348,7 @@ fn publication_output(
     )
 }
 
-fn prepared_response(
+pub(crate) fn prepared_response(
     spectra: Vec<ResponseSpectrum>,
 ) -> (
     StructuralModalResponseSpectrumWorkload,
@@ -444,7 +444,7 @@ fn prepared_response(
     (workload, prepared)
 }
 
-fn prepared_inputs() -> PreparedInputResourceFacts {
+pub(crate) fn prepared_inputs() -> PreparedInputResourceFacts {
     PreparedInputResourceFacts {
         encoded_payload_bytes: ByteCount(1024),
         transport_closure_bytes: ByteCount(2048),
@@ -460,7 +460,7 @@ fn prepared_output(payload: u64) -> PreparedOutputResourceFacts {
     }
 }
 
-fn prepared_output_set() -> PreparedOutputSetResourceFacts {
+pub(crate) fn prepared_output_set() -> PreparedOutputSetResourceFacts {
     PreparedOutputSetResourceFacts {
         encoded_bytes_upper_bound: ByteCount(4096),
     }
