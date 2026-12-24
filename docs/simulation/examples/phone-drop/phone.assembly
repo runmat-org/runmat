@@ -4,6 +4,10 @@ import { frame } from "./frame.part"
 
 assembly phone {
     instance frame : frame
-    instance battery : battery = { placement = offset(translation = [-20 mm, 0 mm, 1.6 mm]) }
-    instance cover : cover = { placement = offset(translation = [0 mm, 0 mm, 7.6 mm]) }
+    instance battery : battery = {
+        placement = offset(translation = [-20 mm, 0 mm, 1.6 mm])
+    }
+    instance cover : cover = {
+        placement = offset(translation = [0 mm, 0 mm, 7.6 mm])
+    }
 }
