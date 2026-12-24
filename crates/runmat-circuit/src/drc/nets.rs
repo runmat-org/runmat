@@ -364,22 +364,30 @@ impl Drc {
         let tn: Vec<_> = board.tracks.values().filter(|t| t.net == Some(n)).collect();
         let mut coupled = 0.0;
         let total: f64 = tp.iter().map(|t| t.length()).sum();
-        let mut worst_gap: Option<(
-            f64,
-            f64,
-            Point,
-            crate::layout::ItemId,
-            crate::layout::ItemId,
-            CopperIndex,
-        )> = None;
+        struct WorstGap {
+            gap: f64,
+            rule: f64,
+            at: Point,
+            tracks: (crate::layout::ItemId, crate::layout::ItemId),
+            layer: CopperIndex,
+            /// The rule of the place it is in, when that isn't the pair's own.
+            origin: Option<(String, SourceKey)>,
+        }
+        let mut worst_gap: Option<WorstGap> = None;
         // Coupled runs by layer, width and gap (1 µm), for the differential impedance check.
         type CoupledRunKey = (CopperIndex, crate::geom::Coord, i64);
         type CoupledRunWitness = (crate::layout::ItemId, crate::layout::ItemId, Point);
         let mut runs: BTreeMap<CoupledRunKey, Vec<CoupledRunWitness>> = BTreeMap::new();
         for a in &tp {
-            // A class's per-layer impedance gap applies on the track's own layer.
-            let gap_rule = rules
-                .len(g, BItem::Track(a.id), props::DIFF_GAP)
+            // A class's per-layer impedance gap applies on the track's own layer, and a
+            // region's gap on the part of the track inside it.
+            let own = BItem::Track(a.id);
+            let split = rules.split(g, own);
+            // The widest gap asked for along the track decides what counts as coupled.
+            let widest = split
+                .iter()
+                .filter_map(|k| Some(rules.len_in(g, *k, own, props::DIFF_GAP)?.value))
+                .max()
                 .or(gap_rule);
             let (a0, a1) = a.endpoints();
             let (ax, ay) = ((a1.x - a0.x) as f64, (a1.y - a0.y) as f64);
@@ -402,7 +410,7 @@ impl Drc {
                 // Perpendicular distance between centrelines and the overlap of projections.
                 let d = ((b0.x - a0.x) as f64 * -uy + (b0.y - a0.y) as f64 * ux).abs();
                 let gap = d - (a.width + b.width) as f64 / 2.0;
-                let reference = gap_rule.map(|x| x as f64).unwrap_or(a.width as f64);
+                let reference = widest.map(|x| x as f64).unwrap_or(a.width as f64);
                 // Coupled within half again the pair's gap; farther apart (a breakout to the
                 // pads) the run counts as uncoupled length, not a gap or impedance error.
                 if gap > reference * 1.5 || gap < 0.0 {
@@ -418,19 +426,43 @@ impl Drc {
                 runs.entry((a.layer, a.width, (gap / 1000.0).round() as i64))
                     .or_default()
                     .push((a.id, b.id, a0));
-                if let Some(r) = gap_rule {
+                let along = |s: f64| Point::from_f(a0.x as f64 + ux * s, a0.y as f64 + uy * s);
+                let parts: Vec<(Option<usize>, Point)> = if split.len() > 1 {
+                    let cut = g.places().pieces(along(lo), along(hi));
+                    cut.into_iter().map(|(k, p, _)| (Some(k), p)).collect()
+                } else {
+                    vec![(None, a0)]
+                };
+                for (place, at) in parts {
+                    let set = rules.len_in(g, place, own, props::DIFF_GAP);
+                    let Some(r) = set.as_ref().map(|s| s.value).or(gap_rule) else {
+                        continue;
+                    };
                     let dev = (gap - r as f64).abs();
                     if dev > 0.1 * r as f64 + 1.0
-                        && worst_gap.is_none_or(|w| dev > (w.0 - w.1).abs())
+                        && worst_gap
+                            .as_ref()
+                            .is_none_or(|w| dev > (w.gap - w.rule).abs())
                     {
-                        worst_gap = Some((gap, r as f64, a0, a.id, b.id, a.layer));
+                        let origin = set.filter(|_| place.is_some()).map(|s| (s.rule, s.source));
+                        worst_gap = Some(WorstGap {
+                            gap,
+                            rule: r as f64,
+                            at,
+                            tracks: (a.id, b.id),
+                            layer: a.layer,
+                            origin,
+                        });
                     }
                 }
             }
             coupled += best.min(la);
         }
-        if let Some((gap, r, at, ta, tb, layer)) = worst_gap {
-            let (rule, source) = rules.single_origin(g, pi, props::DIFF_GAP);
+        if let Some(w) = worst_gap {
+            let (gap, r, at, layer, (ta, tb)) = (w.gap, w.rule, w.at, w.layer, w.tracks);
+            let (rule, source) = w
+                .origin
+                .unwrap_or_else(|| rules.single_origin(g, pi, props::DIFF_GAP));
             self.put(DrcFinding {
                 code: "diff-pair-gap".into(),
                 severity: Severity::Error,

@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 fn outlined(body: &str) -> bool {
     !matches!(
         body,
-        "Copper" | "Pads" | "Silkscreen" | "Terminals" | "Leads" | "Pins"
+        "Copper" | "Copper under coverlay" | "Pads" | "Silkscreen" | "Terminals" | "Leads" | "Pins"
     )
 }
 
@@ -160,7 +160,9 @@ pub(crate) fn compiled_board(
     compile_inputs(&board_inputs(file, files)?)
 }
 
-fn compile_inputs(inputs: &BoardInputs) -> Result<runmat_circuit::runtime::Session, String> {
+pub(crate) fn compile_inputs(
+    inputs: &BoardInputs,
+) -> Result<runmat_circuit::runtime::Session, String> {
     let BoardInputs {
         layout,
         text,
@@ -186,45 +188,24 @@ fn compile_inputs(inputs: &BoardInputs) -> Result<runmat_circuit::runtime::Sessi
 /// by everything its compile reads ([`crate::runtime::part_cache::board_key`]), so an assembly
 /// recompile reuses an unchanged board.
 pub fn board_display(file: &str, files: &Files) -> Result<PartDisplay, String> {
-    let inputs = board_inputs(file, files)?;
-    let key = crate::runtime::part_cache::board_key(
-        file,
-        &inputs.layout,
-        &inputs.text,
-        &inputs.circuit_files,
-    );
-    crate::runtime::part_cache::board_part(key, || board_display_of(&inputs))
+    crate::board_pose::posed_display(file, files, "")
 }
 
 /// Whether a compile running as a probe ([`crate::runtime::part_cache::probe`]) leaves board
 /// `file` out: the cache doesn't hold its model and the probe may not make it. The probe lists
 /// its digest for the caller to fetch or make, as it does a part's; the board isn't a failure.
 pub fn left_out(file: &str, files: &Files) -> bool {
-    board_inputs(file, files).is_ok_and(|inputs| {
-        crate::runtime::part_cache::skip(&crate::runtime::part_cache::board_key(
-            file,
-            &inputs.layout,
-            &inputs.text,
-            &inputs.circuit_files,
-        ))
-    })
+    crate::board_pose::left_out(file, files, "")
 }
 
 /// The digest board `file`'s model is kept by ([`crate::runtime::part_cache::digest`] of its
 /// key), so an assembly can mark its prototype and a caller that holds it isn't sent it again.
 pub fn board_digest(file: &str, files: &Files) -> Option<String> {
-    let inputs = board_inputs(file, files).ok()?;
-    let key = crate::runtime::part_cache::board_key(
-        file,
-        &inputs.layout,
-        &inputs.text,
-        &inputs.circuit_files,
-    );
-    Some(crate::runtime::part_cache::digest(&key))
+    crate::board_pose::posed_digest(file, files, "")
 }
 
-fn board_display_of(inputs: &BoardInputs) -> Result<PartDisplay, String> {
-    let model = compile_inputs(inputs)?.board_model().ok_or("no board")?;
+/// A board's 3D model (`runmat_circuit::board3d`) as a part display.
+pub(crate) fn display_of(model: &runmat_circuit::board3d::BoardModel) -> PartDisplay {
     let mm = |v: f64| (v * 1e-3) as f32;
     let bodies = model
         .bodies
@@ -281,14 +262,14 @@ fn board_display_of(inputs: &BoardInputs) -> Result<PartDisplay, String> {
             bend_lines: Vec::new(),
         })
         .collect();
-    Ok(PartDisplay {
+    PartDisplay {
         bodies,
         bounds: Some(Bounds {
             min: model.bounds.min.map(mm),
             max: model.bounds.max.map(mm),
         }),
         ..Default::default()
-    })
+    }
 }
 
 /// How a parts list describes a circuit board: its name as words, then its outline size,
@@ -328,7 +309,7 @@ pub struct BoardPart {
 }
 
 pub fn board_part(file: &str, files: &Files) -> BoardPart {
-    use runmat_circuit::layout::StackKind;
+    use runmat_circuit::layout::{DielectricRole, StackKind};
     let layout = layout_path(file);
     let Some(board) = files
         .get(&layout)
@@ -339,7 +320,7 @@ pub fn board_part(file: &str, files: &Files) -> BoardPart {
     let layers = &board.stackup.layers;
     let core = layers
         .iter()
-        .find(|l| matches!(l.kind, StackKind::Dielectric { core: true }))
+        .find(|l| l.role() == Some(DielectricRole::Core))
         .or_else(|| {
             layers
                 .iter()

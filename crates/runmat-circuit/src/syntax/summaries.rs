@@ -47,7 +47,20 @@ pub fn summary(word: &str) -> Option<&'static str> {
         "stackup" => "The board's layer stack: copper, dielectric and their thicknesses.",
         "layer" => "One layer of the stackup.",
         "finish" => "The board's surface finish.",
-        "region" => "A board area with its own rules.",
+        "flexible" => "Marks a stackup whose every layer can bend.",
+        "lamination" => "The pressing order: each press lists the bonding layers it cures.",
+        "region" => "A board area with its own stackup, such as a flex tail.",
+        "bend" => {
+            "A fold across the board: its line, inside radius and angle. Positive folds the moving side toward the top."
+        }
+        "folding" => "What stays still while the board folds, and the order its bends fold in.",
+        "fold_state" => "A named pose of the folded board: flat, assembly or service.",
+        "coverlay" => "The coverlay film on one face, with its windows.",
+        "stiffener" => "A stiff plate bonded to one face of the board.",
+        "tape" => "Adhesive tape on one face of the board.",
+        "flex_limits" => {
+            "The fabricator's limits for flex: bend ratios, setbacks, coverlay and stiffeners."
+        }
         "outline" => "The board outline.",
         "cutout" => "A hole cut through the board.",
         "limits" => "Fabrication limits the design rules check.",

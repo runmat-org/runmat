@@ -118,27 +118,27 @@ fn read_stackup(setup: Option<&SExpr>, n_copper: CopperIndex, thickness: Coord) 
             "copper" => StackKind::Copper {
                 weight_oz: t as f64 / 34_790.0,
             },
-            "core" => StackKind::Dielectric { core: true },
-            "prepreg" => StackKind::Dielectric { core: false },
+            "prepreg" => StackKind::Dielectric {
+                role: DielectricRole::Prepreg,
+            },
             t if t.contains("Mask") => StackKind::SolderMask,
             t if t.contains("Silk") => StackKind::Silkscreen,
             t if t.contains("Paste") => StackKind::Paste,
-            _ => StackKind::Dielectric { core: true },
+            _ => StackKind::Dielectric {
+                role: DielectricRole::Core,
+            },
         };
         if matches!(kind, StackKind::Silkscreen | StackKind::Paste) {
             continue;
         }
-        layers.push(StackLayer {
-            name,
-            kind,
-            thickness: t,
-            material: m,
-        });
+        layers.push(StackLayer::new(&name, kind, t, m));
     }
     Stackup {
         name: "rigid".into(),
         layers,
         finish: st.child_arg("copper_finish").unwrap_or("None").to_string(),
+        flexible: false,
+        lamination: Vec::new(),
     }
 }
 
@@ -148,9 +148,9 @@ fn write_stackup(s: &Stackup) -> SExpr {
         let mut v = vec![SExpr::str(&l.name)];
         let ty = match l.kind {
             StackKind::Copper { .. } => "copper".to_string(),
-            StackKind::Dielectric { core: true } => "core".into(),
-            StackKind::Dielectric { core: false } => "prepreg".into(),
-            StackKind::SolderMask => if l.name.starts_with('B') {
+            StackKind::Dielectric { role } if role.bonds() => "prepreg".into(),
+            StackKind::Dielectric { .. } => "core".into(),
+            StackKind::SolderMask | StackKind::Coverlay => if l.name.starts_with('B') {
                 "Bottom Solder Mask"
             } else {
                 "Top Solder Mask"
@@ -315,6 +315,7 @@ pub fn read(text: &str) -> Result<KicadPcb, String> {
                         at: f.at,
                         rotation: f.rotation,
                         side: f.side,
+                        land: None,
                         locked: f.locked,
                         pad_nets,
                         fitted: true,
@@ -582,4 +583,42 @@ pub fn check_copper_count(board: &Board) -> Result<(), String> {
 pub fn write_board(board: &Board) -> Result<String, String> {
     check_copper_count(board)?;
     Ok(KicadPcb::from_board(board).write())
+}
+
+/// What of a board with flex data this format has no place for.
+pub fn left_out(board: &Board) -> Vec<String> {
+    let flex = &board.flex;
+    let names = |names: Vec<&str>| names.join(", ");
+    let mut out = Vec::new();
+    if !board.regions.is_empty() {
+        out.push(format!(
+            "regions with their own stackups ({})",
+            names(board.regions.iter().map(|r| r.name.as_str()).collect())
+        ));
+    }
+    if !flex.coverlays.is_empty() {
+        out.push(format!(
+            "coverlay ({})",
+            names(flex.coverlays.iter().map(|c| c.name.as_str()).collect())
+        ));
+    }
+    if !flex.stiffeners.is_empty() {
+        out.push(format!(
+            "stiffeners and tapes ({})",
+            names(flex.stiffeners.iter().map(|s| s.name.as_str()).collect())
+        ));
+    }
+    if !flex.bends.is_empty() {
+        out.push(format!(
+            "bends ({})",
+            names(flex.bends.iter().map(|b| b.name.as_str()).collect())
+        ));
+    }
+    if out.is_empty() {
+        return out;
+    }
+    vec![format!(
+        "KiCad's board format holds one stackup. Not written: {}.",
+        out.join("; ")
+    )]
 }

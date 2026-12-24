@@ -8,14 +8,14 @@ use SelectKind as K;
 /// The enclosure part Outline (From = Enclosure part) reads when its Part field is empty.
 pub const ENCLOSURE_PART: &str = "enclosure.part";
 
-fn brd(id: &str, label: &str, icon: &str, desc: &str) -> CommandDescriptor {
+pub(super) fn brd(id: &str, label: &str, icon: &str, desc: &str) -> CommandDescriptor {
     cmd(id, label, icon, CIRCUIT)
         .desc(desc)
         .kw(&["board", "pcb"])
         .when(has(Facet::Board))
 }
 
-fn add_to(item: &str, section: Section) -> ModelEdit {
+pub(super) fn add_to(item: &str, section: Section) -> ModelEdit {
     edit(EditOp::Add, section).item(item)
 }
 
@@ -52,7 +52,7 @@ const CAPABILITIES: &[(&str, &str)] = &[
 ];
 
 /// Points clicked in the board view (`point:x,y` picks), in click order.
-fn points(label: &str, help: &str) -> Field {
+pub(super) fn points(label: &str, help: &str) -> Field {
     picks("points", label, &[K::Point])
         .drag(Manipulator::Point)
         .help(help)
@@ -248,7 +248,7 @@ pub(super) fn add(c: &mut Catalog) {
             .edit(export("fabrication")),
         brd("board.export", "Export STEP", "export", "Export the board and its components as a STEP model for mechanical design.")
             .kw(&["step", "3d model", "mcad", "enclosure", "mechanical", "ap242"])
-            .inputs(vec![flag("copper", "Copper layers", false), flag("mask", "Solder mask", true)])
+            .inputs(vec![flag("copper", "Copper layers", false), flag("mask", "Solder mask", true), suggested_text("pose", "Pose", None, Suggest::Poses).optional().help("A flex board's fold state, or folded for every bend at its full angle. Empty: flat.")])
             .edit(export("step")),
         brd("board.to-enclosure", "To enclosure", "to-enclosure", "Place the board in an assembly and check its clearance.")
             .inputs(vec![text("assembly", "Assembly", Some("enclosure.assembly")), qty("clearance", "Minimum clearance", "length", Some(1.0))])
@@ -438,6 +438,8 @@ pub(super) fn tab() -> DomainTab {
                 "Outputs",
                 vec![c("board.fab-outputs"), c("board.export")],
             ),
+            super::flex::construction(),
+            super::flex::folding(),
             group("mechanical", "Mechanical", vec![c("board.to-enclosure")]),
             group(
                 "analysis",
@@ -464,7 +466,11 @@ pub(super) fn tab_3d() -> DomainTab {
         "3d",
         "3D",
         vec![
-            group("check", "Check", vec![c("board.clearance-3d")]),
+            group(
+                "check",
+                "Check",
+                vec![c("board.fold-check"), c("board.clearance-3d")],
+            ),
             group("outputs", "Outputs", vec![c("board.export")]),
         ],
     )

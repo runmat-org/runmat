@@ -790,3 +790,43 @@ fn deterministic_and_grouped_projection() {
     let text = eco::report(&pa, &checks, "io");
     assert!(text.contains("Pin connections (") && text.contains("[error] Change designator R60"));
 }
+
+#[test]
+fn a_renamed_part_stays_the_one_the_board_folds_around() {
+    use runmat_circuit::eco::Op;
+    use runmat_circuit::flex::{FixedAt, Folding};
+    let sc = eco_scenario();
+    let mut board = sc.board.clone();
+    let plan = eco::compare(&schematic(&sc), &board, &ComparatorOptions::default());
+    let (id, from, to) = plan
+        .changes
+        .iter()
+        .find_map(|c| match &c.op {
+            Op::SetDesignator { reference, to, .. } => {
+                Some((c.id.clone(), reference.clone(), to.clone()))
+            }
+            _ => None,
+        })
+        .unwrap();
+    board.flex.folding = Some(Folding {
+        fixed: FixedAt::Footprint(from),
+        steps: Vec::new(),
+    });
+    let mut selected = std::collections::BTreeSet::from([id.clone()]);
+    selected.extend(
+        plan.changes
+            .iter()
+            .filter(|c| c.id == id)
+            .flat_map(|c| c.requires.clone()),
+    );
+    eco::apply(
+        &mut board,
+        &plan,
+        &selected,
+        &sc.pool,
+        &ApplyOptions::default(),
+    )
+    .unwrap();
+    assert!(board.footprint_by_ref(&to).is_some());
+    assert_eq!(board.flex.folding.unwrap().fixed, FixedAt::Footprint(to));
+}

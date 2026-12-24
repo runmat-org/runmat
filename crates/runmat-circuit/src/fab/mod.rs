@@ -10,6 +10,9 @@
 //!   `G85`.
 //! - [`drawing`]: the drill map and the fabrication drawing (drill table, layer and stackup
 //!   table, notes) as vector drawings, written as Gerber or laid out on a sheet.
+//! - [`flex`]: what a board with regions or flex statements adds: coverlay as it is cut,
+//!   stiffeners and their adhesive, the outline of each construction and the bend lines.
+//! - [`regions`]: the list that ties each region to its layers, files and drill spans.
 //! - [`odb`]: the ODB++ job tree, drawn by the same layer images as the Gerber files.
 //! - [`ipc356`]: an IPC-D-356A netlist (fixed-column `317`/`327` test records, metric units).
 //! - [`bom`]: grouped, variant-aware bill of materials (CSV).
@@ -24,11 +27,13 @@
 pub mod assembly;
 pub mod drawing;
 pub mod drill;
+pub mod flex;
 pub mod job;
 pub mod odb;
 pub mod plan;
 pub mod preview;
 pub mod progress;
+pub mod regions;
 pub mod set;
 pub mod settings;
 pub mod assembly_drawing;
@@ -277,6 +282,15 @@ pub enum GerberLayer {
     /// Footprint courtyards, for review (not part of the default set).
     Courtyard(Side),
     Profile,
+    /// The coverlay film as it is cut: its profile less its windows.
+    Coverlay(Side),
+    /// A stiffener's plate, by its place in the board's list, and its adhesive.
+    Stiffener(u16),
+    Adhesive(u16),
+    /// The outline of one construction, by its place in [`crate::flex::construction`].
+    Region(u16),
+    /// The bend lines.
+    Bends,
 }
 
 /// The X2 file attributes; the project's revision is `rev?` when none is given, as the
@@ -342,6 +356,7 @@ pub fn gerber_in(
 /// The layer's X2 file function and polarity.
 pub(crate) fn file_function(board: &Board, layer: GerberLayer) -> (String, &'static str) {
     let n = board.copper_count();
+    let face = |s: Side| if s == Side::Top { "Top" } else { "Bot" };
     let function = match layer {
         GerberLayer::Copper(i) => {
             let pos = if i == 0 {
@@ -363,6 +378,17 @@ pub(crate) fn file_function(board: &Board, layer: GerberLayer) -> (String, &'sta
             if s == Side::Top { "Top" } else { "Bot" }
         ),
         GerberLayer::Profile => "Profile,NP".into(),
+        GerberLayer::Coverlay(s) => format!("Other,Coverlay,{}", face(s)),
+        GerberLayer::Stiffener(k) | GerberLayer::Adhesive(k) => {
+            let word = match layer {
+                GerberLayer::Stiffener(_) => "Stiffener",
+                _ => "Adhesive",
+            };
+            let s = board.flex.stiffeners.get(k as usize);
+            format!("Other,{word},{}", s.map_or("Top", |s| face(s.side)))
+        }
+        GerberLayer::Region(_) => "Other,Region".into(),
+        GerberLayer::Bends => "Other,Bends".into(),
     };
     let polarity = if matches!(layer, GerberLayer::Mask(_)) {
         "Negative"
@@ -470,6 +496,10 @@ pub(crate) fn image<S: Sink>(board: &Board, layer: GerberLayer, w: &mut S) {
         GerberLayer::Mask(side) | GerberLayer::Paste(side) => {
             let mask = matches!(layer, GerberLayer::Mask(_));
             let cl = side_layer(side);
+            let flex = flex::flex_model(board);
+            if let (true, Some(flex)) = (mask, &flex) {
+                flex::open_unmasked(board, flex, side, w);
+            }
             // `mask_expansion` rules, when the board writes any.
             let expansion = (mask
                 && board.rules.iter().any(|r| {
@@ -486,7 +516,16 @@ pub(crate) fn image<S: Sink>(board: &Board, layer: GerberLayer, w: &mut S) {
             });
             for f in board.footprints.values() {
                 for (k, (pd, pp)) in f.package.pads.iter().zip(f.pads(n)).enumerate() {
-                    let on_side = pp.layers.contains(&cl) || (pd.kind == PadKind::Npth && mask);
+                    // On a flex board a land is on the face where its own foil comes out.
+                    let on_face = match &flex {
+                        Some(x) => x
+                            .construction
+                            .area_at(pp.center)
+                            .and_then(|a| a.open_foil(side))
+                            .is_some_and(|l| pp.layers.contains(&l)),
+                        None => pp.layers.contains(&cl),
+                    };
+                    let on_side = on_face || (pd.kind == PadKind::Npth && mask);
                     if !on_side
                         || (mask && !pd.mask)
                         || (!mask && (!pd.paste || pd.kind != PadKind::Smd))
@@ -574,6 +613,11 @@ pub(crate) fn image<S: Sink>(board: &Board, layer: GerberLayer, w: &mut S) {
                 w.draw(ap, &pts);
             }
         }
+        GerberLayer::Coverlay(_)
+        | GerberLayer::Stiffener(_)
+        | GerberLayer::Adhesive(_)
+        | GerberLayer::Region(_)
+        | GerberLayer::Bends => flex::flex_image(board, layer, w),
     }
 }
 

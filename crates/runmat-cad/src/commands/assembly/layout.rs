@@ -255,6 +255,24 @@ pub(super) fn layout() -> Vec<CommandDescriptor> {
         .on(&[K::MotionStudy])
         .edit(edit(EditOp::Analyze, Section::Motion).item("collision")),
         asm(
+            "assembly.fold-check",
+            "Folding check",
+            "fold",
+            "Fold a flex board from flat to its pose and find what it touches on the way.",
+        )
+        .inputs(vec![
+            pick("component", "Board", &[K::Occurrence])
+                .optional()
+                .help("Leave empty when the assembly has one board that folds."),
+            suggested_text("pose", "Pose", None, Suggest::Poses)
+                .optional()
+                .help("A fold state, or folded for every bend at its full angle. Empty: the pose the component is placed in."),
+            qty("clearance", "Minimum clearance", "length", Some(0.0))
+                .min(0.0)
+                .help("Parts that come closer than this are listed too."),
+        ])
+        .edit(edit(EditOp::Analyze, Section::Motion).item("fold")),
+        asm(
             "motion.mate-controller",
             "Mate controller",
             "controller",

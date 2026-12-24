@@ -370,8 +370,16 @@ impl<V: Clone, Id: Copy + Ord + fmt::Debug> PairCascade<V, Id> {
                 return v.clone();
             }
         }
-        let sy = &self.sig_list[self.class_of(y) as usize];
-        self.candidates_sig(&p.sig, sy, property)
+        self.resolve_sigs(&p.sig, &self.sig_list[self.class_of(y) as usize], property)
+    }
+
+    /// The effective value of `property` between two probed items.
+    pub fn resolve_probes(&self, x: &Probe, y: &Probe, property: &str) -> Option<PairResolved<V>> {
+        self.resolve_sigs(&x.sig, &y.sig, property)
+    }
+
+    fn resolve_sigs(&self, x: &Sig, y: &Sig, property: &str) -> Option<PairResolved<V>> {
+        self.candidates_sig(x, y, property)
             .into_iter()
             .next()
             .map(|(w, v)| PairResolved {

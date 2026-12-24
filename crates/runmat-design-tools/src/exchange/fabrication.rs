@@ -3,12 +3,12 @@
 //! The circuit runtime makes the text outputs (Gerber X2 and the job file, Excellon, the drill
 //! map and fabrication drawing as Gerber, pick-and-place and BOM per variant, IPC-2581C,
 //! IPC-D-356A and the ODB++ tree). This module adds the drill map and the fabrication
-//! drawing as PDF sheets and archives the ODB++ tree as `odb/<board>-odb.tgz`.
+//! drawing (with a flex board's fold drawing) as PDF sheets and archives the ODB++ tree as `odb/<board>-odb.tgz`.
 
 use super::{binary_file, text_file, ExportedFile};
 use crate::formats::sheet::{Layer, Shape, Sheet};
 use crate::{Files, ToolError};
-use runmat_circuit::fab::drawing::{drill_map, fabrication_drawing, Drawing, Mark};
+use runmat_circuit::fab::drawing::{drill_map, fabrication_drawing, fold_drawing, Drawing, Mark};
 use runmat_circuit::fab::set::FabRequest;
 use runmat_circuit::geom::to_mm;
 use schemars::JsonSchema;
@@ -92,8 +92,8 @@ pub struct FabricationSummary {
     /// The board's layout with the settings saved into it (`remember`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<LayoutUpdate>,
-    /// The layer `previewLayer` named, drawn as SVG (or the fabrication drawing, for
-    /// [`FABRICATION_DRAWING`]).
+    /// The layer `previewLayer` named, drawn as SVG (or a drawing, for
+    /// [`FABRICATION_DRAWING`] and [`FOLD_DRAWING`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<LayerPreview>,
 }
@@ -101,6 +101,9 @@ pub struct FabricationSummary {
 /// The `previewLayer` that draws the fabrication drawing (its layer and stackup table, drill
 /// map, notes and title block with the revision) in place of a layer.
 pub const FABRICATION_DRAWING: &str = "Fabrication drawing";
+
+/// The `previewLayer` that draws the fold drawing of a board with bends.
+pub const FOLD_DRAWING: &str = "Fold drawing";
 
 /// One layer drawn as its Gerber makes it: the image in `currentColor`, mm with y up.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -246,12 +249,16 @@ pub fn fabrication(
         ));
     }
     if request.drawing {
-        let sheet = drawing_sheet(&fabrication_drawing(board, request.revision.as_deref()));
-        result.push(binary_file(
-            format!("drawing/{}-fab-drawing.pdf", out.board),
-            "application/pdf",
-            &crate::formats::pdf::write(&sheet),
-        ));
+        let fold = fold_drawing(board, &request.sheet());
+        let sheets = std::iter::once(("fab", fabrication_drawing(board, &request.sheet())))
+            .chain(fold.map(|d| ("fold", d)));
+        for (which, d) in sheets {
+            result.push(binary_file(
+                format!("drawing/{}-{which}-drawing.pdf", out.board),
+                "application/pdf",
+                &crate::formats::pdf::write(&drawing_sheet(&d)),
+            ));
+        }
     }
     if request.assembly_drawing {
         for (side, d) in runmat_circuit::fab::assembly_drawing::assembly_drawings(board) {
@@ -283,6 +290,7 @@ pub fn fabrication(
             named.join(", ")
         ));
     }
+    notes.extend(runmat_circuit::fab::flex::left_out(board, &request));
     let rows = runmat_circuit::fab::plan::layer_rows(board);
     let chosen: Vec<String> = runmat_circuit::fab::plan::included(&rows, settings.layers.as_ref())
         .into_iter()
@@ -296,9 +304,13 @@ pub fn fabrication(
         })
         .transpose()?;
     let preview = match &opts.preview_layer {
-        // The fabrication drawing, with the revision its title block names.
-        Some(name) if name == FABRICATION_DRAWING => {
-            let drawing = fabrication_drawing(board, request.revision.as_deref());
+        // A drawing, with the revision its title names.
+        Some(name) if name == FABRICATION_DRAWING || name == FOLD_DRAWING => {
+            let drawing = match name == FOLD_DRAWING {
+                false => fabrication_drawing(board, &request.sheet()),
+                true => fold_drawing(board, &request.sheet())
+                    .ok_or_else(|| ToolError::invalid("the board has no bends to draw"))?,
+            };
             Some(LayerPreview {
                 layer: name.clone(),
                 svg: runmat_circuit::fab::preview::drawing_svg(&drawing),

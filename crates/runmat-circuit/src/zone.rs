@@ -3,7 +3,7 @@
 //! For each zone and each of its copper layers, highest priority first:
 //!
 //! 1. **Area:** the zone outline intersected with the board outline shrunk by the zone's
-//!    edge clearance (cutouts included).
+//!    edge clearance (cutouts included), without the regions whose stackup lacks the layer.
 //! 2. **Cutters:** every copper object on the layer of another net, grown by the clearance
 //!    the rules give for the pair (or the zone's own clearance when larger); every hole grown
 //!    by the same clearance; same-net pads with thermal reliefs grown by the thermal gap;
@@ -89,6 +89,8 @@ struct LayerCache {
     /// fill) and the area it may fill.
     zone: crate::layout::Zone,
     area: PolySet,
+    /// Where the board has no such layer: the part of the outline the pour stays out of.
+    missing: Option<PolySet>,
     tiles: BTreeMap<(i64, i64), PolySet>,
     merged: PolySet,
     report: FillReport,
@@ -242,25 +244,40 @@ pub fn fill_zones_cached(
         // Tiles refilled so far per layer: lower-priority zones there refill too.
         let mut refilled: BTreeMap<CopperIndex, Vec<Rect>> = BTreeMap::new();
         let max_clr = rules.max_clearance();
+        let foils = (!board.regions.is_empty()).then(|| g.construction());
         for &(_, zid) in &order {
             let z = &board.zones[&zid];
             let zkey = BItem::Zone(zid);
-            let edge = rules.pair_len(zkey, BItem::Edge, props::EDGE_CLEARANCE);
+            let edge = rules.pair_len_near(
+                &g,
+                zkey,
+                BItem::Edge,
+                props::EDGE_CLEARANCE,
+                &z.outline.bbox(),
+            );
             let mut bare = z.clone();
             bare.fill.clear();
             for &layer in &z.layers {
                 let spoke = spoke_reach(z, extent.get(&layer).copied().unwrap_or(0));
                 let ck = (zid, layer);
-                let stale = cache.layers.get(&ck).is_none_or(|c| c.zone != bare);
+                let missing = foils.and_then(|c| c.missing.get(&layer));
+                let stale = cache
+                    .layers
+                    .get(&ck)
+                    .is_none_or(|c| c.zone != bare || c.missing.as_ref() != missing);
                 if stale {
-                    let area = deflate(&board_area, edge, FILL_TOL).intersection(&PolySet {
+                    let mut area = deflate(&board_area, edge, FILL_TOL).intersection(&PolySet {
                         polys: vec![z.outline.clone()],
                     });
+                    if let Some(missing) = missing {
+                        area = area.difference(missing);
+                    }
                     cache.layers.insert(
                         ck,
                         LayerCache {
                             zone: bare.clone(),
                             area,
+                            missing: missing.cloned(),
                             tiles: BTreeMap::new(),
                             merged: PolySet::default(),
                             report: FillReport::default(),
@@ -302,7 +319,7 @@ pub fn fill_zones_cached(
                 let higher = if redo.is_empty() {
                     HigherFills { pieces: Vec::new() }
                 } else {
-                    fills_cut(cache, rules, board, z, layer, &fills)
+                    fills_cut(cache, rules, &g, z, layer, &fills)
                 };
                 // What the refilled tiles' cutters can come from (fill_tile's `near`).
                 let near = |t: (i64, i64)| {
@@ -385,7 +402,7 @@ struct HigherFills {
 fn fills_cut(
     cache: &FillCache,
     rules: &BoardRules,
-    board: &Board,
+    g: &BoardGraph,
     z: &crate::layout::Zone,
     layer: CopperIndex,
     done: &BTreeMap<(ItemId, CopperIndex), PolySet>,
@@ -395,12 +412,18 @@ fn fills_cut(
         if ol != layer {
             continue;
         }
-        let other = &board.zones[&oz];
+        let other = &g.board.zones[&oz];
         if other.net == z.net && z.net.is_some() {
             continue;
         }
         let clr = rules
-            .pair_len(BItem::Zone(z.id), BItem::Zone(oz), props::CLEARANCE)
+            .pair_len_near(
+                g,
+                BItem::Zone(z.id),
+                BItem::Zone(oz),
+                props::CLEARANCE,
+                &z.outline.bbox(),
+            )
             .max(z.clearance.unwrap_or(0))
             + FILL_MARGIN;
         if let Some(c) = cache.layers.get(&(oz, ol)) {
@@ -454,7 +477,11 @@ fn fill_tile(
     let mut thermal: Vec<(&PlacedPad, Coord, Coord)> = Vec::new();
     for it in li.near(&near) {
         let same = z.net.is_some() && it.net == z.net;
-        let clr = rules.pair_len(zkey, it.key, props::CLEARANCE).max(zclr) + FILL_MARGIN;
+        let around = it.prim.bbox().inflate(rules.max_clearance());
+        let clr = rules
+            .pair_len_near(g, zkey, it.key, props::CLEARANCE, &around)
+            .max(zclr)
+            + FILL_MARGIN;
         if !same {
             if touches(it.prim.bbox(), clr) {
                 let rings = it.prim.outline(clr, FILL_TOL);

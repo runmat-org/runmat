@@ -2,11 +2,11 @@
   "format": "runmat-action-matrix 1",
   "occt": "7.8.1",
   "designs": 55,
-  "commands": 192,
+  "commands": 193,
   "entities": 9783,
   "unnamed_entities": 0,
-  "matrix_cells": 671437,
-  "cells": 144630,
+  "matrix_cells": 671471,
+  "cells": 144664,
   "pass": 33473,
   "causes": {
     "crash": 14,
@@ -14,7 +14,7 @@
     "invalid_result": 1422,
     "kernel_error": 10538,
     "not_offered": 36455,
-    "refused": 51629,
+    "refused": 51663,
     "timeout": 74
   },
   "groups": [
@@ -423,6 +423,15 @@
       "pass": 22,
       "causes": {
         "refused": 12
+      }
+    },
+    {
+      "command": "assembly.fold-check",
+      "kind": "component",
+      "cells": 34,
+      "pass": 0,
+      "causes": {
+        "refused": 34
       }
     },
     {
@@ -4093,6 +4102,7 @@
     "assembly.feature[type=weld]|component|refused": "pick the sketch the feature uses — /drone/mechanical/arm/arm_station.assembly|assembly.feature[type=weld]|component|occurrence:0aa359591908973bf53446603001d987",
     "assembly.feature|component|refused": "pick the sketch the feature uses — /drone/mechanical/arm/arm_station.assembly|assembly.feature|component|occurrence:0aa359591908973bf53446603001d987",
     "assembly.fix|component|refused": "`unit/motor/blade_a` is inside a sub-assembly; open that assembly to change it — /drone/mechanical/arm/arm_station.assembly|assembly.fix|component|occurrence:0aa359591908973bf53446603001d987",
+    "assembly.fold-check|component|refused": "the picked component isn't a board that folds — /drone/mechanical/arm/arm_station.assembly|assembly.fold-check|component|occurrence:0aa359591908973bf53446603001d987",
     "assembly.interface-check|file|not_offered": "Add a mate first — /drone/mechanical/arm/arm_station.assembly|assembly.interface-check|file|-",
     "assembly.mate[type=angle]|component|refused": "`unit/motor/blade_a` is inside a sub-assembly; open that assembly to change it — /drone/mechanical/arm/arm_station.assembly|assembly.mate[type=angle]|component|occurrence:0aa359591908973bf53446603001d987",
     "assembly.mate[type=ball]|component|refused": "`unit/motor/blade_a` is inside a sub-assembly; open that assembly to change it — /drone/mechanical/arm/arm_station.assembly|assembly.mate[type=ball]|component|occurrence:0aa359591908973bf53446603001d987",
@@ -6776,6 +6786,7 @@
     "/drone/mechanical/arm/arm_station.assembly|assembly.feature[type=weld]|component": "rrrrrrrrrr",
     "/drone/mechanical/arm/arm_station.assembly|assembly.feature|component": "rrrrrrrrrr",
     "/drone/mechanical/arm/arm_station.assembly|assembly.fix|component": "...rrrrrrr",
+    "/drone/mechanical/arm/arm_station.assembly|assembly.fold-check|component": "rrrrrrrrrr",
     "/drone/mechanical/arm/arm_station.assembly|assembly.hole-alignment|component": "..........",
     "/drone/mechanical/arm/arm_station.assembly|assembly.hole-check|component": "..........",
     "/drone/mechanical/arm/arm_station.assembly|assembly.interface-check|file": "-",
@@ -6863,6 +6874,7 @@
     "/drone/mechanical/arm/arm_unit.assembly|assembly.feature[type=weld]|component": "rrrrrrr",
     "/drone/mechanical/arm/arm_unit.assembly|assembly.feature|component": "rrrrrrr",
     "/drone/mechanical/arm/arm_unit.assembly|assembly.fix|component": "..rrrrr",
+    "/drone/mechanical/arm/arm_unit.assembly|assembly.fold-check|component": "rrrrrrr",
     "/drone/mechanical/arm/arm_unit.assembly|assembly.hole-alignment|component": ".......",
     "/drone/mechanical/arm/arm_unit.assembly|assembly.hole-check|component": ".......",
     "/drone/mechanical/arm/arm_unit.assembly|assembly.interface-check|file": "-",
@@ -10181,6 +10193,7 @@
     "/drone/mechanical/gimbal/gimbal.assembly|assembly.feature[type=weld]|component": "rrrrrrr",
     "/drone/mechanical/gimbal/gimbal.assembly|assembly.feature|component": "rrrrrrr",
     "/drone/mechanical/gimbal/gimbal.assembly|assembly.fix|component": ".......",
+    "/drone/mechanical/gimbal/gimbal.assembly|assembly.fold-check|component": "rrrrrrr",
     "/drone/mechanical/gimbal/gimbal.assembly|assembly.hole-alignment|component": ".......",
     "/drone/mechanical/gimbal/gimbal.assembly|assembly.hole-check|component": ".......",
     "/drone/mechanical/gimbal/gimbal.assembly|assembly.interface-check|file": "-",
@@ -12781,6 +12794,7 @@
     "/drone/mechanical/propulsion/motor_station.assembly|assembly.feature[type=weld]|component": "rrrrr",
     "/drone/mechanical/propulsion/motor_station.assembly|assembly.feature|component": "rrrrr",
     "/drone/mechanical/propulsion/motor_station.assembly|assembly.fix|component": ".....",
+    "/drone/mechanical/propulsion/motor_station.assembly|assembly.fold-check|component": "rrrrr",
     "/drone/mechanical/propulsion/motor_station.assembly|assembly.hole-alignment|component": ".....",
     "/drone/mechanical/propulsion/motor_station.assembly|assembly.hole-check|component": ".....",
     "/drone/mechanical/propulsion/motor_station.assembly|assembly.interface-check|file": "-",
@@ -13586,6 +13600,7 @@
     "/drone/simulation/arm_study.assembly|assembly.feature[type=weld]|component": "rr",
     "/drone/simulation/arm_study.assembly|assembly.feature|component": "rr",
     "/drone/simulation/arm_study.assembly|assembly.fix|component": "..",
+    "/drone/simulation/arm_study.assembly|assembly.fold-check|component": "rr",
     "/drone/simulation/arm_study.assembly|assembly.hole-alignment|component": "..",
     "/drone/simulation/arm_study.assembly|assembly.hole-check|component": "..",
     "/drone/simulation/arm_study.assembly|assembly.interface-check|file": "-",
@@ -14032,6 +14047,7 @@
     "/drone/simulation/esc_thermal.assembly|assembly.feature[type=weld]|component": "rrr",
     "/drone/simulation/esc_thermal.assembly|assembly.feature|component": "rrr",
     "/drone/simulation/esc_thermal.assembly|assembly.fix|component": "...",
+    "/drone/simulation/esc_thermal.assembly|assembly.fold-check|component": "rrr",
     "/drone/simulation/esc_thermal.assembly|assembly.hole-alignment|component": "...",
     "/drone/simulation/esc_thermal.assembly|assembly.hole-check|component": "...",
     "/drone/simulation/esc_thermal.assembly|assembly.interface-check|file": "-",

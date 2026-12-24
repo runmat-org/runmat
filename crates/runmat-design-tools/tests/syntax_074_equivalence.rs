@@ -33,6 +33,10 @@
 //!   (`material.aluminum_6061`, `material.aluminum_6061_t6`) and declares it with the label as
 //!   its `///` comment.
 //!
+//! The board layouts' digests were recorded again when the board model gained flex construction.
+//! Their model texts differ only in the new fields, each at its default, in the property ranges
+//! of the named materials, and in a dielectric's `core` flag, which reads as its `role`.
+//!
 //! Footprint texts read in the board exchange spelling (`${REFERENCE}`), which 0.7.2 files held
 //! and rule `placeholders` writes as `{reference}`.
 //!

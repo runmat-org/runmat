@@ -341,7 +341,8 @@ fn the_study_assemblies_export_with_their_region_names() {
         let path = format!("/p/drone/simulation/{file}.assembly");
         let step = runmat_cad_wasm::exchange::assembly_step(&path, &all[&path], &all)
             .unwrap_or_else(|e| panic!("{file}: {e}"))
-            .expect("OCCT writes STEP");
+            .expect("OCCT writes STEP")
+            .step;
         let text = String::from_utf8(step).expect("STEP is text");
         if let Ok(dir) = std::env::var("RUNMAT_DRONE_STEP_DIR") {
             std::fs::create_dir_all(&dir).unwrap();

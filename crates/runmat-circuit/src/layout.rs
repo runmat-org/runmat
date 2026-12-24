@@ -2,10 +2,10 @@
 //!
 //! - **Outline:** a board outline polygon with cutouts (holes), in nanometres, y up.
 //! - **Stackup:** ordered top-to-bottom layers (mask, copper, dielectric, ...) with thickness,
-//!   copper weight, material (Dk, Df, conductivity, in-plane and through-plane thermal
-//!   conductivity, density, heat capacity, CTE). Named stackups plus **regions** give
-//!   rigid-flex: each region of the outline uses one stackup (a subset of the rigid copper
-//!   layers), and flex regions carry **bend lines** with radius and angle.
+//!   copper weight and [`Material`]. Named stackups plus **regions** give rigid-flex: each
+//!   region of the outline uses one stackup, whose foils are a subset of the primary
+//!   stackup's. Bends, coverlay and stiffeners are in [`FlexDesign`]; [`crate::flex`] derives
+//!   the construction and the folded shape.
 //! - **Placement:** footprints with side (top/bottom), rotation, lock flag, pad nets and an
 //!   embedded package copy (embed-on-use, so a project is self-contained).
 //! - **Copper:** track segments and arcs, vias (through, blind, buried, micro) by layer span,
@@ -17,11 +17,19 @@
 //! Every item has an [`ItemId`] unique within the board, which the DRC kernel and the
 //! spatial index key on.
 
+pub use crate::flex::{
+    Attach, Bend, BendException, CoverWindow, Coverlay, Duty, Finished, FixedAt, FlexDesign,
+    FlexLimits, FoldKind, FoldState, FoldStep, Folding, Motion, Plate, StackRegion, Stiffener,
+};
 use crate::geom::poly::{Polygon, Ring};
 use crate::geom::shape::Prim;
 use crate::geom::{mm, Coord, Point, Rect, Transform};
 pub use crate::layer_set::{CopperIndex, LayerSet};
 use crate::library::{CopperSpan, Graphic, Package, PadDef, PadKind, PadShape};
+pub use crate::stack::{
+    copper_name, DielectricRole, Foil, FoilProcess, LossPoint, Material, StackKind, StackLayer,
+    Stackup,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,283 +65,6 @@ impl Side {
             Side::Bottom => Side::Top,
         }
     }
-}
-
-/// Material properties, SI units.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Material {
-    pub name: String,
-    /// Relative permittivity (Dk).
-    pub dk: f64,
-    /// Loss tangent (Df).
-    pub df: f64,
-    /// Electrical conductivity, S/m (copper ≈ 5.8e7).
-    pub conductivity: f64,
-    /// In-plane thermal conductivity, W/(m·K).
-    pub k_inplane: f64,
-    /// Through-plane thermal conductivity, W/(m·K).
-    pub k_through: f64,
-    /// Density, kg/m³.
-    pub density: f64,
-    /// Specific heat capacity, J/(kg·K).
-    pub cp: f64,
-    /// Coefficient of thermal expansion, ppm/K (in-plane).
-    pub cte_ppm: f64,
-}
-
-impl Material {
-    pub fn copper() -> Self {
-        Material {
-            name: "Copper".into(),
-            dk: 1.0,
-            df: 0.0,
-            conductivity: 5.8e7,
-            k_inplane: 385.0,
-            k_through: 385.0,
-            density: 8960.0,
-            cp: 385.0,
-            cte_ppm: 17.0,
-        }
-    }
-    pub fn fr4() -> Self {
-        Material {
-            name: "FR-4".into(),
-            dk: 4.3,
-            df: 0.02,
-            conductivity: 0.0,
-            k_inplane: 0.8,
-            k_through: 0.3,
-            density: 1850.0,
-            cp: 1100.0,
-            cte_ppm: 14.0,
-        }
-    }
-    pub fn polyimide() -> Self {
-        Material {
-            name: "Polyimide".into(),
-            dk: 3.4,
-            df: 0.004,
-            conductivity: 0.0,
-            k_inplane: 0.2,
-            k_through: 0.12,
-            density: 1420.0,
-            cp: 1090.0,
-            cte_ppm: 20.0,
-        }
-    }
-    pub fn solder_mask() -> Self {
-        Material {
-            name: "LPI solder mask".into(),
-            dk: 3.8,
-            df: 0.025,
-            conductivity: 0.0,
-            k_inplane: 0.25,
-            k_through: 0.25,
-            density: 1500.0,
-            cp: 1000.0,
-            cte_ppm: 60.0,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum StackKind {
-    /// Copper with its weight in oz/ft² (thickness is authoritative; weight is informative).
-    Copper {
-        weight_oz: f64,
-    },
-    Dielectric {
-        core: bool,
-    },
-    SolderMask,
-    Silkscreen,
-    Paste,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct StackLayer {
-    pub name: String,
-    pub kind: StackKind,
-    pub thickness: Coord,
-    pub material: Material,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Stackup {
-    pub name: String,
-    /// Top to bottom.
-    pub layers: Vec<StackLayer>,
-    pub finish: String,
-}
-
-/// Copper layer names in KiCad convention: `F.Cu`, `In1.Cu` … `B.Cu`.
-pub fn copper_name(i: CopperIndex, count: CopperIndex) -> String {
-    if i == 0 {
-        "F.Cu".into()
-    } else if i + 1 == count {
-        "B.Cu".into()
-    } else {
-        format!("In{i}.Cu")
-    }
-}
-
-impl Stackup {
-    /// A symmetric FR-4 stack of `n` copper layers (n even, ≥ 2) of `total` thickness, with
-    /// `outer_oz` / `inner_oz` copper, alternating core and prepreg, 20 µm mask.
-    pub fn standard(n: CopperIndex, total: Coord, outer_oz: f64, inner_oz: f64) -> Stackup {
-        let oz = |w: f64| (w * 34.79e3) as Coord;
-        let mask = mm(0.02);
-        let mut copper_total = 0;
-        for i in 0..n {
-            copper_total += oz(if i == 0 || i + 1 == n {
-                outer_oz
-            } else {
-                inner_oz
-            });
-        }
-        let gaps = n.saturating_sub(1).max(1) as Coord;
-        // The dielectrics share what the copper and mask leave, whole nanometres each; the
-        // leftover nanometres go one each to the first gaps, so the stack is exactly `total`.
-        let room = total - copper_total - 2 * mask;
-        let diel = (room / gaps).max(mm(0.05));
-        let extra = if room / gaps >= mm(0.05) {
-            room - diel * gaps
-        } else {
-            0
-        };
-        let mut layers = vec![StackLayer {
-            name: "F.Mask".into(),
-            kind: StackKind::SolderMask,
-            thickness: mask,
-            material: Material::solder_mask(),
-        }];
-        for i in 0..n {
-            let w = if i == 0 || i + 1 == n {
-                outer_oz
-            } else {
-                inner_oz
-            };
-            layers.push(StackLayer {
-                name: copper_name(i, n),
-                kind: StackKind::Copper { weight_oz: w },
-                thickness: oz(w),
-                material: Material::copper(),
-            });
-            if i + 1 < n {
-                let core = i % 2 == 1 || n == 2;
-                let mut m = Material::fr4();
-                if !core {
-                    m.name = "FR-4 prepreg".into();
-                    m.dk = 4.1;
-                }
-                layers.push(StackLayer {
-                    name: format!("dielectric {}", i + 1),
-                    kind: StackKind::Dielectric { core },
-                    thickness: diel + Coord::from((i as Coord) < extra),
-                    material: m,
-                });
-            }
-        }
-        layers.push(StackLayer {
-            name: "B.Mask".into(),
-            kind: StackKind::SolderMask,
-            thickness: mask,
-            material: Material::solder_mask(),
-        });
-        Stackup {
-            name: "rigid".into(),
-            layers,
-            finish: "ENIG".into(),
-        }
-    }
-
-    /// A flex stack: `n` copper layers on polyimide with coverlay.
-    pub fn flex(n: CopperIndex, copper_oz: f64, core: Coord) -> Stackup {
-        let mut s = Stackup::standard(n.max(1), core * n as Coord, copper_oz, copper_oz);
-        s.name = "flex".into();
-        for l in &mut s.layers {
-            match l.kind {
-                StackKind::Dielectric { .. } => {
-                    l.material = Material::polyimide();
-                    l.thickness = core;
-                }
-                StackKind::SolderMask => {
-                    l.name = l.name.replace("Mask", "Coverlay");
-                    l.material = Material::polyimide();
-                    l.thickness = mm(0.025);
-                }
-                _ => {}
-            }
-        }
-        s
-    }
-
-    pub fn copper_count(&self) -> CopperIndex {
-        self.layers
-            .iter()
-            .filter(|l| matches!(l.kind, StackKind::Copper { .. }))
-            .count() as CopperIndex
-    }
-    pub fn copper_names(&self) -> Vec<String> {
-        self.layers
-            .iter()
-            .filter(|l| matches!(l.kind, StackKind::Copper { .. }))
-            .map(|l| l.name.clone())
-            .collect()
-    }
-    pub fn thickness(&self) -> Coord {
-        self.layers.iter().map(|l| l.thickness).sum()
-    }
-    /// Index into `layers` of copper layer `i`.
-    pub fn copper_index(&self, i: CopperIndex) -> Option<usize> {
-        self.layers
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| matches!(l.kind, StackKind::Copper { .. }))
-            .nth(i as usize)
-            .map(|(k, _)| k)
-    }
-    /// Depth from the top surface to the middle of copper layer `i`.
-    pub fn copper_z(&self, i: CopperIndex) -> Option<Coord> {
-        let k = self.copper_index(i)?;
-        let above: Coord = self.layers[..k].iter().map(|l| l.thickness).sum();
-        Some(above + self.layers[k].thickness / 2)
-    }
-    /// Vertical distance a via travels between copper layers `a` and `b` (centre to centre).
-    pub fn span_length(&self, a: CopperIndex, b: CopperIndex) -> Coord {
-        match (self.copper_z(a), self.copper_z(b)) {
-            (Some(x), Some(y)) => (x - y).abs(),
-            _ => 0,
-        }
-    }
-    /// Dielectric directly between adjacent copper layers `i` and `i + 1`.
-    pub fn dielectric_below(&self, i: CopperIndex) -> Option<&StackLayer> {
-        let k = self.copper_index(i)?;
-        self.layers[k + 1..]
-            .iter()
-            .take_while(|l| !matches!(l.kind, StackKind::Copper { .. }))
-            .find(|l| matches!(l.kind, StackKind::Dielectric { .. }))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Bend {
-    pub a: Point,
-    pub b: Point,
-    pub radius: Coord,
-    /// Fold angle in degrees (positive folds the far side toward the top).
-    pub angle: f64,
-    /// Width of the bend area each side of the line where vias and pads are not allowed.
-    pub keepout: Coord,
-}
-
-/// A region of the board using one stackup (rigid-flex).
-#[derive(Clone, Debug, PartialEq)]
-pub struct StackRegion {
-    pub name: String,
-    pub outline: Polygon,
-    pub stackup: String,
-    pub bends: Vec<Bend>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -590,6 +321,9 @@ pub struct Footprint {
     pub at: Point,
     pub rotation: f64,
     pub side: Side,
+    /// The foil its surface lands are on, when that isn't the board's outer foil on its side:
+    /// a tail thinner than the rigid stack leaves an inner foil outermost.
+    pub land: Option<CopperIndex>,
     pub locked: bool,
     /// Net of each pad by pad name.
     pub pad_nets: BTreeMap<String, NetId>,
@@ -749,11 +483,15 @@ impl Footprint {
     fn placed(&self, i: usize, copper_count: CopperIndex, t: &Transform) -> PlacedPad {
         let p = &self.package.pads[i];
         let last = copper_count.saturating_sub(1);
-        let layers: BTreeSet<CopperIndex> = match (p.copper, self.side) {
-            (CopperSpan::All, _) if p.kind != PadKind::Npth => (0..copper_count).collect(),
-            (CopperSpan::All, _) => BTreeSet::new(),
-            (CopperSpan::Front, Side::Top) | (CopperSpan::Back, Side::Bottom) => [0].into(),
-            (CopperSpan::Front, Side::Bottom) | (CopperSpan::Back, Side::Top) => [last].into(),
+        let (near, far) = match self.side {
+            Side::Top => (0, last),
+            Side::Bottom => (last, 0),
+        };
+        let layers: BTreeSet<CopperIndex> = match p.copper {
+            CopperSpan::All if p.kind != PadKind::Npth => (0..copper_count).collect(),
+            CopperSpan::All => BTreeSet::new(),
+            CopperSpan::Front => [self.land.unwrap_or(near)].into(),
+            CopperSpan::Back => [far].into(),
         };
         PlacedPad {
             footprint: self.id,
@@ -862,6 +600,8 @@ pub struct Board {
     /// Additional stackups for rigid-flex regions, by name.
     pub stackups: BTreeMap<String, Stackup>,
     pub regions: Vec<StackRegion>,
+    /// Bends, folding, coverlay, stiffeners and flex limits.
+    pub flex: FlexDesign,
     pub nets: Vec<BoardNet>,
     pub footprints: BTreeMap<ItemId, Footprint>,
     pub tracks: BTreeMap<ItemId, Track>,
@@ -904,6 +644,7 @@ impl Board {
             stackup,
             stackups: BTreeMap::new(),
             regions: Vec::new(),
+            flex: FlexDesign::default(),
             nets: Vec::new(),
             footprints: BTreeMap::new(),
             tracks: BTreeMap::new(),
@@ -1018,6 +759,7 @@ impl Board {
                 at,
                 rotation,
                 side,
+                land: None,
                 locked: false,
                 pad_nets: BTreeMap::new(),
                 fitted: true,
@@ -1109,26 +851,6 @@ impl Board {
     pub fn all_pads(&self) -> Vec<PlacedPad> {
         let n = self.copper_count();
         self.footprints.values().flat_map(|f| f.pads(n)).collect()
-    }
-    /// The stackup in force at `p` (a region's, else the rigid one).
-    pub fn stackup_at(&self, p: Point) -> &Stackup {
-        for r in &self.regions {
-            if r.outline.contains(p) != Some(false) {
-                if let Some(s) = self.stackups.get(&r.stackup) {
-                    return s;
-                }
-            }
-        }
-        &self.stackup
-    }
-    /// Copper layer indices (of the rigid stack) present at `p`.
-    pub fn copper_at(&self, p: Point) -> BTreeSet<CopperIndex> {
-        let s = self.stackup_at(p);
-        let names = s.copper_names();
-        let all = self.stackup.copper_names();
-        (0..all.len() as CopperIndex)
-            .filter(|i| names.contains(&all[*i as usize]))
-            .collect()
     }
     /// Assigns pad nets from an elaborated netlist by designator and pad name.
     pub fn assign_nets(&mut self, nl: &crate::elab::Netlist) {

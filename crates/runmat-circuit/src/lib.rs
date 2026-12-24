@@ -18,6 +18,8 @@
 //! - [`geom`]: integer-nanometre geometry, exact polygon booleans and offsets, primitives.
 //! - [`layout`]: outline, stackup and rigid-flex regions, placement, tracks, vias, zones,
 //!   keepouts, rooms, text, dimensions.
+//! - [`stack`]: materials and the layer stack; [`flex`]: flex and rigid-flex regions, bends,
+//!   coverlay and stiffeners, and the construction, fold and thickness they give.
 //! - [`board_rules`]: the board as a `runmat-rules` item graph; rule properties.
 //! - [`zone`]: copper pour fill (clearances, thermal spokes, minimum width, islands).
 //! - [`spatial`]: grid index; [`connectivity`]: physical copper islands.
@@ -68,6 +70,7 @@ pub mod erc;
 pub mod fab;
 pub mod fea;
 pub mod fixture;
+pub mod flex;
 pub mod font;
 pub mod geom;
 pub mod high_speed;
@@ -93,6 +96,7 @@ pub mod simulation;
 pub mod route;
 pub mod router;
 pub mod spatial;
+pub mod stack;
 pub mod syntax;
 pub mod units;
 pub mod zone;

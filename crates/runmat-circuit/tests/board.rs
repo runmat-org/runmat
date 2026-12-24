@@ -334,13 +334,17 @@ fn rigid_flex_region_and_bend() {
         name: "tail".into(),
         outline: rect_outline(Rect::new(Point::mm(30.0, 0.0), Point::mm(40.0, 30.0))),
         stackup: "flex".into(),
-        bends: vec![Bend {
-            a: Point::mm(35.0, 0.0),
-            b: Point::mm(35.0, 30.0),
-            radius: mm(1.0),
-            angle: 90.0,
-            keepout: mm(1.0),
-        }],
+    });
+    b.flex.bends.push(Bend {
+        name: "fold".into(),
+        a: Point::mm(35.0, 0.0),
+        b: Point::mm(35.0, 30.0),
+        radius: mm(1.0),
+        angle: 90.0,
+        keepout: mm(1.0),
+        neutral: None,
+        duty: Some(Duty::Install),
+        exception: None,
     });
     // An inner-layer track in the flex tail (the flex stack has only F.Cu and B.Cu).
     let t = b.add_track(sig, 1, mm(0.2), Point::mm(32.0, 5.0), Point::mm(33.0, 5.0));
@@ -358,7 +362,8 @@ fn rigid_flex_region_and_bend() {
         drc.digest()
     );
     assert!(has("via-in-bend", BItem::Via(v)));
-    assert!(has("layer-not-in-region", BItem::Via(v)));
+    // Drilled through every foil of the tail, so it is a through via there.
+    assert!(!has("layer-not-in-region", BItem::Via(v)));
 }
 
 #[test]

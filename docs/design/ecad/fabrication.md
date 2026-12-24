@@ -10,10 +10,10 @@ A board's fabrication set is written in one step from its `.circuit.layout`: cop
 
 | Output | Word | Writes |
 |---|---|---|
-| Gerber | `gerber` | Gerber X2, one file per layer, and the `.gbrjob` job file with the stackup |
+| Gerber | `gerber` | Gerber X2, one file per layer, and the `.gbrjob` job file with the stackup; for a flex board, also `<board>-regions.json` with each region's layers |
 | Drill | `drill` | Excellon drill files, plated per drill span and non-plated |
 | Drill map | `drill_map` | the drill symbols and table, as Gerber and PDF |
-| Fabrication drawing | `drawing` | drill table, board size, the layer and stackup table and notes, as Gerber and PDF |
+| Fabrication drawing | `drawing` | drill table, board size, the layer and stackup table and notes, as Gerber and PDF. A flex board's drawing has a stackup table for each construction, and a board with bends also gets a [fold drawing](/docs/ecad/flex#fabrication-and-fold-drawings) |
 | Test netlist | `ipc356` | IPC-D-356A, for bare-board electrical test |
 | Pick and place | `pick_place` | the centroid file of each variant |
 | BOM | `bom` | the bill of materials of each variant |
@@ -36,7 +36,9 @@ The assembly drawings mark pin 1 and the polarity of polarized parts [not yet in
 
 The layer table lists the board top to bottom: paste, legend, mask, the stackup's copper layers with their weight and the dielectrics between them, the bottom's layers, the courtyards and the outline. Each row gives its material, its thickness, the Gerber file it makes and whether it is on by default; the courtyards are off. A request names the layers to write, and the job file lists exactly those.
 
-`design.export` with `previewLayer` draws one layer as its Gerber makes it (flashes, strokes and regions, the mask as its openings) and writes nothing; the panel shows it when a layer row is selected.
+A [flex board](/docs/ecad/flex#fabrication-outputs) adds rows for its coverlay, stiffeners, adhesives, regions and bends. They are on by default. A saved `layers` list writes only the rows it names, so add them to it.
+
+`design.export` with `previewLayer` draws one layer as its Gerber makes it (flashes, strokes and regions, the mask as its openings) and writes nothing. `Fabrication drawing` and `Fold drawing` draw those sheets; the panel shows it when a layer row is selected.
 
 ## Settings saved with the board
 
@@ -57,7 +59,8 @@ fabrication = { preset = custom, outputs = [gerber, drill, drill_map, drawing, i
 | `gerber = { units, decimals }` | `mm` with 5 or 6 decimals (4.5 or 4.6 coordinates), or `inch` with 5 or 6 (2.5 or 2.6), for the layers, the drill map and the drawings |
 | `pick_place = { sides, units }` | `both` sides in one file, `separate` files, or `top` or `bottom` only; `mm` or `inch` |
 | `bom = { columns, group_by_value }` | the columns (`designators`, `quantity`, `value`, `package`, `mpn`, `manufacturer`), and one line per value or, with `group_by_value = false`, one line per designator |
-| `revision` | the board revision, written into the Gerber and job files' project attribute and the fabrication drawing |
+| `revision` | the board revision, written into the Gerber and job files' project attribute and the drawings |
+| `notes` | notes for the fabricator, such as the performance class or the coupons, printed on the fabrication and fold drawings: `notes = ["Performance class 3"]` |
 
 ## Pre-flight
 
@@ -99,7 +102,7 @@ Values print with engineering prefixes (`12 pF`, `10 kΩ`) in BOMs and netlists.
 
 ## KiCad projects
 
-`design.export` with format `kicad` writes a circuit as a KiCad project: a `.kicad_sch` per sheet and, with a board, a `.kicad_pcb`. KiCad holds at most 32 copper layers, so the export refuses a board with more, names the board's layer count and writes no files; ODB++, IPC-2581 and Gerber write every layer of a board with any number of copper layers.
+`design.export` with format `kicad` writes a circuit as a KiCad project: a `.kicad_sch` per sheet and, with a board, a `.kicad_pcb`. KiCad holds at most 32 copper layers, so the export refuses a board with more, names the board's layer count and writes no files; ODB++, IPC-2581 and Gerber write every layer of a board with any number of copper layers. A KiCad board has one stackup, so the regions, coverlay, stiffeners and bends of a flex board aren't written, and the export lists them.
 
 ## Read next
 

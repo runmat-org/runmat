@@ -3,6 +3,7 @@
 pub mod assembly_stages;
 pub mod memory_capacity;
 pub mod part_cache;
+mod offered;
 mod prototype_reuse;
 mod releases;
 pub use releases::store as release_store;
@@ -753,6 +754,7 @@ pub fn resolve_assembly_in(
     // Breadth-first over sub-assemblies, each definition once.
     let mut queue: Vec<(String, AssemblyDocument)> = vec![(path.to_owned(), top)];
     let mut done: BTreeSet<String> = BTreeSet::new();
+    let mut refused_poses = crate::board_pose::Refused::new();
     let mut pins = releases::PinnedLoads::default();
     while let Some((at, doc)) = queue.pop() {
         // Released revisions: each file's store, and the pinned revisions' texts.
@@ -799,7 +801,14 @@ pub fn resolve_assembly_in(
                         let part = crate::board::board_part(&file, files);
                         summary.part_number = part.part_number;
                         summary.material = part.material.map(runmat_cad::ids::MaterialRef::new);
-                        source.add_part(summary, configured);
+                        crate::board_pose::add_board(
+                            &mut source,
+                            summary,
+                            configured,
+                            &file,
+                            files,
+                            &mut refused_poses,
+                        );
                         displays.insert(key.clone(), display);
                         if let Some(d) = crate::board::board_digest(&file, files) {
                             digests.insert(key.clone(), d);
@@ -951,6 +960,16 @@ pub fn resolve_assembly_in(
             });
         }
     }
+    for message in crate::board_pose::refusals(&resolved, &refused_poses) {
+        problems.push(Diagnostic {
+            code: "cad.asm.board_pose".into(),
+            path: path.to_owned(),
+            start: 0,
+            end: 0,
+            severity: "error".into(),
+            message,
+        });
+    }
     // What resolution could not do (a placement whose frame is missing, a pattern that does
     // not expand) is shown on the assembly, not dropped.
     for d in &resolved.diagnostics.diagnostics {
@@ -1056,7 +1075,7 @@ fn compile_assembly_with(
     } = resolve_assembly_in(path, text, files, configuration)?;
     also(&resolved, &source);
     let index = build_assembly_index(&resolved, Some(&source));
-    let configured = crate::configured::configured_displays(&resolved, &documents);
+    let configured = crate::configured::configured_displays(&resolved, &documents, files);
     // Assembly features (cuts, holes, weld beads) change the components they affect.
     let assembly = runmat_cad::syntax::parse_assembly_in(
         path,
@@ -1102,13 +1121,19 @@ fn compile_assembly_with(
         &configured,
         &operated.displays,
     );
-    let prototype_digests =
-        prototype_reuse::prototype_digests(&resolved, &documents, &digests, &operated.digests);
+    let prototype_digests = prototype_reuse::prototype_digests(
+        &resolved,
+        &documents,
+        &digests,
+        &operated.digests,
+        files,
+    );
     let reused = prototype_reuse::omit_known(&mut display, &prototype_digests, known);
     let mut display = serde_json::to_value(&display).unwrap_or(Value::Null);
     prototype_reuse::mark(&mut display, &prototype_digests, &reused);
     let mut index = serde_json::to_value(&index).unwrap_or(Value::Null);
     unbuilt::mark_rows(&mut index, &unbuilt);
+    offered::mark_rows(&mut index, &resolved, &documents, files);
     if let Some(row) = index.as_object_mut() {
         row.insert(
             "exploded".into(),
@@ -1145,6 +1170,7 @@ pub fn assembly_index(
     let mut index =
         serde_json::to_value(build_assembly_index(&resolved, Some(&source))).unwrap_or(Value::Null);
     unbuilt::mark_rows(&mut index, &unbuilt);
+    offered::mark_rows(&mut index, &resolved, &documents, files);
     if let Some(row) = index.as_object_mut() {
         row.insert(
             "exploded".into(),

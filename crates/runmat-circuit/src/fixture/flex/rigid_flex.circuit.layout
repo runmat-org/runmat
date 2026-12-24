@@ -1,0 +1,74 @@
+layout camera_tail {
+    stackup rigid {
+        finish = ENIG
+        lamination = [["bond 1", "bond 2"]]
+        layer "F.Mask" = { kind = mask, thickness = 0.02 mm, material = solder_mask }
+        layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 0.5, plating = 0.017 mm, material = copper }
+        layer "bond 1" = { kind = low_flow, thickness = 0.2 mm, tolerance = 0.02 mm, material = fr4 }
+        layer "In1.Cu" = { kind = copper, thickness = 0.018 mm, weight = 0.5, foil = rolled_annealed, material = copper }
+        layer base = { kind = core, thickness = 0.025 mm, material = polyimide }
+        layer "In2.Cu" = { kind = copper, thickness = 0.018 mm, weight = 0.5, foil = rolled_annealed, material = copper }
+        layer "bond 2" = { kind = low_flow, thickness = 0.2 mm, tolerance = 0.02 mm, material = fr4 }
+        layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 0.5, plating = 0.017 mm, material = copper }
+        layer "B.Mask" = { kind = mask, thickness = 0.02 mm, material = solder_mask }
+    }
+    stackup tail {
+        finish = ENIG
+        flexible = true
+        layer "F.Coverlay" = { kind = coverlay, thickness = 0.0125 mm, material = polyimide }
+        layer "F.Coverlay adhesive" = { kind = adhesive, thickness = 0.015 mm, material = acrylic_adhesive }
+        layer "In1.Cu" = { kind = copper, thickness = 0.018 mm, weight = 0.5, foil = rolled_annealed, material = copper }
+        layer base = { kind = core, thickness = 0.025 mm, material = polyimide }
+        layer "In2.Cu" = { kind = copper, thickness = 0.018 mm, weight = 0.5, foil = rolled_annealed, material = copper }
+        layer "B.Coverlay adhesive" = { kind = adhesive, thickness = 0.015 mm, material = acrylic_adhesive }
+        layer "B.Coverlay" = { kind = coverlay, thickness = 0.0125 mm, material = polyimide }
+    }
+    region link = { stackup = tail, outline = [[20, 7], [50, 7], [50, 13], [20, 13]] mm }
+    region plug = { stackup = tail, outline = [[70, 6], [80, 6], [80, 14], [70, 14]] mm }
+    bend first = { from = [28, 7] mm, to = [28, 13] mm, radius = 1.2 mm, angle = 90 deg, duty = install }
+    bend second = { from = [42, 7] mm, to = [42, 13] mm, radius = 1.2 mm, angle = -90 deg, duty = install }
+    folding = { fixed = J1, steps = [{ name = lift, bends = [first] }, { name = level, bends = [second] }] }
+    fold_state flat = { kind = flat }
+    fold_state half = { kind = assembly, angles = { first = 45 deg, second = 0 deg } }
+    fold_state installed = { kind = service }
+    coverlay top = { side = top, overlap = 0.5 mm, windows = [{ outline = [[75.5, 6.5], [80, 6.5], [80, 13.5], [75.5, 13.5]] mm, exposure = 1 mm, exposure_length = 3 mm }] }
+    coverlay bottom = { side = bottom, overlap = 0.5 mm }
+    stiffener backing = { side = bottom, outline = [[74, 6], [80, 6], [80, 14], [74, 14]] mm, material = polyimide, thickness = 0.175 mm, attach = { kind = bonded, material = acrylic_adhesive, thickness = 0.025 mm }, finished = { thickness = 0.3 mm, tolerance = 0.03 mm } }
+    outline = [[0, 0], [20, 0], [20, 7], [50, 7], [50, 0], [70, 0], [70, 6], [80, 6], [80, 14], [70, 14], [70, 20], [50, 20], [50, 13], [20, 13], [20, 20], [0, 20]] mm
+    limits = { clearance = 0.1 mm, track = 0.1 mm, copper_to_edge = 0.2 mm }
+    flex_limits = { inside_radius = 0 mm }
+    net GND
+    net VBAT
+    net CAM_P
+    net CAM_N
+    net SDA
+    footprint J1 = { package = header, at = [5, 10] mm, pads = { "1" = VBAT, "2" = SDA } }
+    footprint U1 = { package = header, at = [60, 10] mm, pads = { "1" = VBAT, "2" = SDA } }
+    footprint P1 = { package = fingers, at = [77.5, 10] mm, land = In1.Cu, pads = { "1" = VBAT, "2" = SDA } }
+    route VBAT = {
+        tracks = [
+            { layer = In1.Cu, width = 1.2 mm, from = [10, 8.2] mm, to = [60, 8.2] mm }
+        ]
+        vias = [{ at = [10, 8.2] mm, size = 0.6 mm, drill = 0.3 mm }]
+    }
+    route CAM_P = {
+        tracks = [{ layer = In1.Cu, width = 0.15 mm, from = [10, 11] mm, to = [60, 11] mm }]
+    }
+    route CAM_N = {
+        tracks = [{ layer = In1.Cu, width = 0.15 mm, from = [10, 11.3] mm, to = [60, 11.3] mm }]
+    }
+    pour GND = { name = shield, layers = [F.Cu, In2.Cu], outline = [[0, 0], [80, 0], [80, 20], [0, 20]] mm, islands = keep }
+    package header = {
+        pads = [
+            { number = "1", shape = rect, size = [1, 1] mm, at = [0, -1.8] mm, layers = smd },
+            { number = "2", shape = rect, size = [1, 1] mm, at = [0, 1.8] mm, layers = smd }
+        ],
+        courtyard = rect([-1, -3] mm, [1, 3] mm)
+    }
+    package fingers = {
+        pads = [
+            { number = "1", shape = rect, size = [4, 1] mm, at = [0, -1.5] mm, layers = smd },
+            { number = "2", shape = rect, size = [4, 1] mm, at = [0, 1.5] mm, layers = smd }
+        ]
+    }
+}

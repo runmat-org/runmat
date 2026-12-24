@@ -480,3 +480,68 @@ fn the_job_file_carries_the_date_it_is_given() {
     );
     assert!(format!("{:?}", bad.unwrap_err()).contains("isn't ISO 8601"));
 }
+
+/// A board with bends gets the fold drawing beside the fabrication drawing, both with the notes
+/// the call gives, and the layout keeps those notes. A rigid board has no fold drawing.
+#[test]
+fn a_flex_board_s_drawings_carry_its_folds_and_the_given_notes() {
+    let path = "/p/camera_tail.circuit.layout";
+    let layout = runmat_circuit::fixture::RIGID_FLEX_LAYOUT.replacen(
+        "layout camera_tail {\n",
+        "import { camera_tail } from \"./camera_tail.circuit\"\n\nlayout camera_tail {\n    circuit = camera_tail\n",
+        1,
+    );
+    let circuit = "circuit camera_tail {\n    root = main\n    sheet main {\n    }\n}\n";
+    let files: Files = [
+        (path.to_owned(), layout),
+        ("/p/camera_tail.circuit".to_owned(), circuit.to_owned()),
+    ]
+    .into_iter()
+    .collect();
+    let run = |files: &Files, fabrication: Value| {
+        let input = json!({ "path": path, "format": "fabrication", "fabrication": fabrication });
+        call("design.export", input, files)
+    };
+    let out = run(
+        &files,
+        json!({ "notes": ["Performance class 3", " "], "remember": true }),
+    )
+    .unwrap();
+    let text = |name: &str| String::from_utf8_lossy(&bytes(&out, name)).into_owned();
+    let fab = text("drawing/camera_tail-fab-drawing.pdf");
+    assert!(fab.contains("(STACKUP tail, flexible") && fab.contains("(STACKUP rigid, rigid"));
+    let fold = text("drawing/camera_tail-fold-drawing.pdf");
+    assert!(fold.contains("(FOLD OPERATIONS, IN ORDER"));
+    for sheet in [&fab, &fold] {
+        assert!(sheet.contains("(1. Performance class 3)"));
+        assert!(!sheet.contains("(2. )"), "a blank note is dropped");
+    }
+    let all = names(&out);
+    assert!(all.contains(&"drawing/camera_tail-fold-drawing.gbr".to_owned()));
+    let notes = out["notes"].to_string();
+    assert!(!notes.contains("stackup table"), "{notes}");
+
+    // The saved notes print again, and an empty list clears them.
+    let saved = out["fabrication"]["layout"]["text"].as_str().unwrap();
+    assert!(saved.contains(r#"notes = ["Performance class 3"]"#));
+    let mut files = files;
+    files.insert(path.to_owned(), saved.to_owned());
+    let preview = |options: Value| run(&files, options).unwrap()["fabrication"].clone();
+    let kept = preview(json!({ "previewLayer": "Fold drawing" }));
+    assert_eq!(kept["settings"]["notes"], json!(["Performance class 3"]));
+    assert!(kept["preview"]["svg"]
+        .as_str()
+        .unwrap()
+        .contains(r#"data-layer="camera_tail fold drawing""#));
+    assert_eq!(
+        preview(json!({ "notes": [] }))["settings"]["notes"],
+        json!([])
+    );
+
+    let rigid = call(
+        "design.export",
+        json!({ "path": "/p/flight_controller.circuit.layout", "format": "fabrication", "fabrication": { "previewLayer": "Fold drawing" } }),
+        &self::files(),
+    );
+    assert!(format!("{:?}", rigid.unwrap_err()).contains("no bends to draw"));
+}

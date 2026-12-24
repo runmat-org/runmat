@@ -9593,6 +9593,7 @@ dependencies = [
  "runmat-analysis-fea",
  "runmat-cad",
  "runmat-cad-wasm",
+ "runmat-circuit",
  "runmat-design-tools",
  "runmat-execution",
  "runmat-execution-artifact",

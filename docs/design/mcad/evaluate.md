@@ -11,6 +11,7 @@ Evaluate measures a part or an assembly in its active configuration. The Desktop
 | `evaluate.mass-properties` | a part or an assembly | mass, center of gravity and inertia about it |
 | `evaluate.interference` | an assembly | pairs of occurrences whose solids overlap, with the overlap volume |
 | `evaluate.clearance` | an assembly | pairs closer than a gap you set |
+| `assembly.fold-check` | an assembly with a flex board | what the board touches while it folds from flat to its pose; see [Folding and collisions](/docs/ecad/flex#folding-and-collisions) |
 | `assembly.interface-check` | an assembly | each mate's connectors, attachments and publishes, checked against what the parts publish now |
 | `assembly.hole-alignment` | an assembly | holes in different parts that meet, and how far apart their axes are |
 | `assembly.hole-check` | an assembly | hole alignment, plus each fastener's hole fit and grip against the stack it passes through |

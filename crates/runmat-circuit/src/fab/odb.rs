@@ -20,6 +20,11 @@
 //!   (`SNT VIA`) and the copper features that carry it (`FID`), and the packages with their pins.
 //! - `steps/pcb/netlists/cadnet/netlist`: net names and the points of each net.
 //!
+//! A board with regions or flex statements also has ([`rigid_flex`]): a matrix row per physical
+//! layer with an `ID`, the coverlay (`SOLDER_MASK`/`COVERLAY`, features are its clearances), the
+//! stiffeners and adhesives, the bend, flex and rigid areas, the `steps/pcb/zones` file that
+//! gives each region its layers, and the region list under `user/`.
+//!
 //! Units are millimetres throughout (`UNITS=MM`). Output is deterministic.
 
 use super::drill::{holes, Span};
@@ -30,6 +35,8 @@ use crate::layer_set::CopperIndex;
 use crate::layout::{Board, Side};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+mod rigid_flex;
 
 fn n(v: Coord) -> String {
     let s = format!("{:.6}", to_mm(v));
@@ -180,16 +187,34 @@ struct Row {
     span: Option<(String, String)>,
     image: Option<GerberLayer>,
     drill: Option<Span>,
+    /// Matrix fields past the common ones, in the format's order (`ADD_TYPE`, `FORM`).
+    fields: Vec<(&'static str, String)>,
+    /// The layer's attributes, with their dots.
+    attributes: Vec<(&'static str, String)>,
+    /// Surfaces to draw when the layer has no image of its own.
+    shapes: crate::geom::poly::PolySet,
+}
+
+impl Row {
+    fn new(name: String, kind: &'static str) -> Row {
+        Row {
+            name,
+            kind,
+            span: None,
+            image: None,
+            drill: None,
+            fields: Vec::new(),
+            attributes: Vec::new(),
+            shapes: Default::default(),
+        }
+    }
 }
 
 fn rows(board: &Board) -> Vec<Row> {
     let c = board.copper_count();
     let layer = |name: &str, kind, image| Row {
-        name: name.into(),
-        kind,
-        span: None,
         image: Some(image),
-        drill: None,
+        ..Row::new(name.into(), kind)
     };
     let mut v = vec![
         layer("top_legend", "SILK_SCREEN", GerberLayer::Legend(Side::Top)),
@@ -221,11 +246,9 @@ fn rows(board: &Board) -> Vec<Row> {
             "drill_npth".into()
         };
         v.push(Row {
-            name,
-            kind: "DRILL",
             span: Some((odb_copper(span.from, c), odb_copper(span.to, c))),
-            image: None,
             drill: Some(*span),
+            ..Row::new(name, "DRILL")
         });
     }
     v
@@ -259,7 +282,16 @@ pub fn odb(board: &Board, parts: &BTreeMap<String, String>) -> BTreeMap<String, 
     let root = format!("{job}/");
     let step = format!("{root}steps/pcb/");
     let mut out = BTreeMap::new();
-    let rows = rows(board);
+    let mut rows = rows(board);
+    let flex = super::flex::flex_model(board);
+    if let Some(flex) = &flex {
+        let zones = rigid_flex::extend(board, flex, &mut rows);
+        out.insert(format!("{step}zones"), zones);
+        out.insert(
+            format!("{root}user/regions.json"),
+            super::regions::region_list(board, flex, &[], false),
+        );
+    }
 
     // Matrix.
     let mut m = String::from("STEP {\n   COL=1\n   NAME=PCB\n}\n\n");
@@ -268,9 +300,13 @@ pub fn odb(board: &Board, parts: &BTreeMap<String, String>) -> BTreeMap<String, 
     let mut matrix_row = |m: &mut String,
                           name: &str,
                           kind: &str,
-                          span: Option<&(String, String)>| {
+                          span: Option<&(String, String)>,
+                          fields: &[(&'static str, String)]| {
         row_no += 1;
         let _ = writeln!(m, "LAYER {{\n   ROW={row_no}\n   CONTEXT=BOARD\n   TYPE={kind}\n   NAME={}\n   POLARITY=POSITIVE", name.to_uppercase());
+        for (field, value) in fields {
+            let _ = writeln!(m, "   {field}={value}");
+        }
         if let Some((a, b)) = span {
             let _ = writeln!(
                 m,
@@ -281,11 +317,11 @@ pub fn odb(board: &Board, parts: &BTreeMap<String, String>) -> BTreeMap<String, 
         }
         m.push_str("}\n\n");
     };
-    matrix_row(&mut m, comp_rows[0].0, "COMPONENT", None);
+    matrix_row(&mut m, comp_rows[0].0, "COMPONENT", None, &[]);
     for r in &rows {
-        matrix_row(&mut m, &r.name, r.kind, r.span.as_ref());
+        matrix_row(&mut m, &r.name, r.kind, r.span.as_ref(), &r.fields);
     }
-    matrix_row(&mut m, comp_rows[1].0, "COMPONENT", None);
+    matrix_row(&mut m, comp_rows[1].0, "COMPONENT", None, &[]);
     out.insert(format!("{root}matrix/matrix"), m);
     out.insert(
         format!("{root}misc/info"),
@@ -310,6 +346,16 @@ pub fn odb(board: &Board, parts: &BTreeMap<String, String>) -> BTreeMap<String, 
         let mut f = Features::default();
         if let Some(img) = r.image {
             image(board, img, &mut f);
+        }
+        for p in &r.shapes.polys {
+            f.surface(&p.rings().cloned().collect::<Vec<_>>());
+        }
+        if !r.attributes.is_empty() {
+            let mut s = String::from("UNITS=MM\n");
+            for (name, value) in &r.attributes {
+                let _ = writeln!(s, "{name}={value}");
+            }
+            out.insert(format!("{step}layers/{}/attrlist", r.name), s);
         }
         if let Some(span) = r.drill {
             for h in all_holes.get(&span).into_iter().flatten() {

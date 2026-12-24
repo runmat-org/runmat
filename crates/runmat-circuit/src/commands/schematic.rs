@@ -8,6 +8,40 @@ fn sch(id: &str, label: &str, icon: &str, desc: &str) -> CommandDescriptor {
     cmd(id, label, icon, CIRCUIT).desc(desc).kw(&["schematic"])
 }
 
+/// What Delete removes.
+const DELETABLE: &[SelectKind] = &[
+    K::Component,
+    K::SheetSymbol,
+    K::Wire,
+    K::Track,
+    K::Via,
+    K::Zone,
+    K::Keepout,
+    K::Room,
+    K::Rule,
+    K::BoardOutline,
+    K::Analysis,
+    K::Probe,
+    K::Dimension,
+    K::Annotation,
+    K::Pad,
+    K::Port,
+    K::NoErc,
+    K::PowerPort,
+    K::Directive,
+    K::Bus,
+    K::Harness,
+    K::NetLabel,
+    K::BoardArea,
+    K::Stackup,
+    K::Bend,
+    K::Folding,
+    K::FoldState,
+    K::Coverlay,
+    K::Stiffener,
+    K::Tape,
+];
+
 /// Update board's inputs: the change list, the comparator's ignore setting per difference type
 /// (saved with the board when the update is applied) and orphan
 /// copper removal.
@@ -573,54 +607,8 @@ pub(super) fn add(c: &mut Catalog) {
             .edit(view_action("cross_probe")),
         cmd("circuit.delete", "Delete", "delete", CIRCUIT)
             .desc("Delete the selected items.")
-            .when(selected(&[
-                K::Component,
-                K::SheetSymbol,
-                K::Wire,
-                K::Track,
-                K::Via,
-                K::Zone,
-                K::Keepout,
-                K::Room,
-                K::Rule,
-                K::BoardOutline,
-                K::Analysis,
-                K::Probe,
-                K::Dimension,
-                K::Annotation,
-                K::Pad,
-                K::Port,
-                K::NoErc,
-                K::PowerPort,
-                K::Directive,
-                K::Bus,
-                K::Harness,
-                K::NetLabel,
-            ]))
-            .on(&[
-                K::Component,
-                K::SheetSymbol,
-                K::Wire,
-                K::Track,
-                K::Via,
-                K::Zone,
-                K::Keepout,
-                K::Room,
-                K::Rule,
-                K::BoardOutline,
-                K::Analysis,
-                K::Probe,
-                K::Dimension,
-                K::Annotation,
-                K::Pad,
-                K::Port,
-                K::NoErc,
-                K::PowerPort,
-                K::Directive,
-                K::Bus,
-                K::Harness,
-                K::NetLabel,
-            ])
+            .when(selected(DELETABLE))
+            .on(DELETABLE)
             .edit(edit(EditOp::Remove, Section::Components)),
     ]);
 }

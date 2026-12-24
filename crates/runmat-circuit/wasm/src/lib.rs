@@ -14,6 +14,8 @@
 //!   `{ ok: false, message, diagnostics }`; the open file's change has `text: null` when its
 //!   edits give the new text (applied from the last to the first to `text`)
 //! - `board_model()` → the last compiled board in 3D as a part display, or `null`
+//! - `board_pose(pose)` → `{ ok: true, model }`, the last compiled board folded into a pose, or
+//!   `{ ok: false, message }` saying why it can't fold into it
 //!
 //! A file whose text is `null` in `files` is the text the module last received for that path:
 //! the caller sends a large file's text once, not on every call ([`files`]).
@@ -220,6 +222,27 @@ pub fn board_model() -> String {
         Some(m) => json(&m),
         None => "null".into(),
     })
+}
+
+/// The last compiled board in 3D in the pose `pose` (`runmat_circuit::flex::pose::PoseRequest`:
+/// `{ "kind": "state", "name": "installed" }`).
+#[wasm_bindgen]
+pub fn board_pose(pose: &str) -> String {
+    let pose = match parse(pose, "pose") {
+        Ok(p) => p,
+        Err(m) => return error_json(&m),
+    };
+    match SESSION.with(|s| s.borrow().posed_model(&pose)) {
+        Ok(model) => {
+            #[derive(Serialize)]
+            struct Out {
+                ok: bool,
+                model: runmat_circuit::board3d::BoardModel,
+            }
+            json(&Out { ok: true, model })
+        }
+        Err(m) => error_json(&m),
+    }
 }
 
 #[cfg(test)]

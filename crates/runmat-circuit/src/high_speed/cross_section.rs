@@ -22,7 +22,7 @@ use crate::geom::Coord;
 use crate::ids::Uuid;
 use crate::impedance::TraceGeometry;
 use crate::layer_set::CopperIndex;
-use crate::layout::{copper_name, Board, NetId, StackKind, Stackup};
+use crate::layout::{copper_name, Board, NetId, StackKind, StackLayer, Stackup};
 use std::collections::BTreeMap;
 
 /// One stack row of a cross-section, top to bottom: m and Dk.
@@ -93,18 +93,16 @@ fn section_stack(
     let at = copper[layer as usize];
     let above = layer.checked_sub(1).map(|i| copper[i as usize]);
     let below = copper.get(layer as usize + 1).copied();
+    let covers = |l: &StackLayer| matches!(l.kind, StackKind::SolderMask | StackKind::Coverlay);
     let start = match above {
         Some(a) => a,
-        None => stackup.layers[..at]
-            .iter()
-            .rposition(|l| l.kind == StackKind::SolderMask)
-            .unwrap_or(at),
+        None => stackup.layers[..at].iter().position(covers).unwrap_or(at),
     };
     let end = match below {
         Some(b) => b,
         None => stackup.layers[at..]
             .iter()
-            .position(|l| l.kind == StackKind::SolderMask)
+            .rposition(covers)
             .map_or(at, |k| at + k),
     };
     let mut z = 0.0;
@@ -114,12 +112,15 @@ fn section_stack(
         if i >= start && i <= end {
             let kind = match l.kind {
                 StackKind::Copper { .. } => "copper",
-                StackKind::SolderMask => "mask",
+                StackKind::SolderMask | StackKind::Coverlay => "mask",
                 _ => "dielectric",
             };
             if matches!(
                 l.kind,
-                StackKind::Copper { .. } | StackKind::Dielectric { .. } | StackKind::SolderMask
+                StackKind::Copper { .. }
+                    | StackKind::Dielectric { .. }
+                    | StackKind::SolderMask
+                    | StackKind::Coverlay
             ) {
                 rows.push(SectionLayer {
                     name: l.name.clone(),

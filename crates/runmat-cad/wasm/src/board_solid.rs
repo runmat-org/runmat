@@ -2,7 +2,12 @@
 //! treat it as they treat a part: the outline (with its cut-outs and drilled holes) extruded to
 //! the board's thickness, joined with each fitted component's body as a prism of its outline and height
 //! (`runmat_circuit::board3d::board_solid`). Copper, mask and silkscreen are surface art and
-//! add no volume. The solid is in the board's 3D frame, in metres, z = 0 at the bottom face.
+//! add no volume.
+//!
+//! A board with regions or flex statements is several solids, each named: the board at its
+//! local thickness in the pose asked for, every stiffener and tape, and every component
+//! (`runmat_circuit::board3d::folded_solid`). They are left unjoined, so a check can say which
+//! of them it found. The solids are in the board's 3D frame, in metres, z = 0 at the bottom face.
 
 use crate::kernel::DesignKernel;
 use crate::runtime::Files;
@@ -12,20 +17,36 @@ use runmat_cad::model::datum::Frame;
 use runmat_cad::regen::kernel::{
     BodyHandle, CanonicalProfile, Combine, KernelOp, ProfileSegment, SegmentKind, ToolOp, ToolShape,
 };
+use runmat_circuit::board3d::{BoardPiece, PieceFrame, PieceShape};
 
-/// A board's exact body, the kernel that made it, and its box (m).
+/// A board's exact bodies and the kernel that made them.
 pub(crate) struct BoardBody {
     pub kernel: Box<dyn DesignKernel>,
-    pub body: BodyHandle,
-    pub bbox: Aabb,
-    /// Component bodies the kernel could not join, with its message.
+    /// Each solid with its box (m) and its reference.
+    pub solids: Vec<(BodyHandle, Aabb, String)>,
+    /// Bodies the kernel could not make or join, with its message.
     pub problems: Vec<String>,
 }
 
-/// A closed ring (mm) as one profile loop (m) of line segments.
+/// The shortest side a profile keeps, m. The kernel takes points nearer than 0.1 µm as one, and
+/// a pour's filled outline has a few sides that short.
+const SHORTEST: f64 = 2e-7;
+
+/// A closed ring (mm) as one profile loop (m) of line segments. Points nearer to the one before
+/// than [`SHORTEST`] are left out.
 pub(crate) fn ring_loop(ring: &[(f64, f64)], name: &str) -> Vec<ProfileSegment> {
     let id = SketchEntityId::new(name);
-    let pts: Vec<[f64; 2]> = ring.iter().map(|&(x, y)| [x * 1e-3, y * 1e-3]).collect();
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < SHORTEST;
+    let mut pts: Vec<[f64; 2]> = Vec::with_capacity(ring.len());
+    for &(x, y) in ring {
+        let p = [x * 1e-3, y * 1e-3];
+        if pts.last().is_none_or(|q| !near(*q, p)) {
+            pts.push(p);
+        }
+    }
+    while pts.len() > 1 && near(pts[0], pts[pts.len() - 1]) {
+        pts.pop();
+    }
     (0..pts.len())
         .filter_map(|i| {
             let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
@@ -69,9 +90,90 @@ pub(crate) fn prism(
         .ok_or_else(|| "the kernel made no body".into())
 }
 
-/// The exact body of the board that `file` (a `.circuit` or its `.circuit.layout`) lays out.
-pub(crate) fn board_body(file: &str, files: &Files) -> Result<BoardBody, String> {
+fn frame(f: &PieceFrame) -> Frame {
+    Frame {
+        origin: f.origin.map(|v| v * 1e-3),
+        x: f.x,
+        y: f.y,
+        z: f.normal(),
+    }
+}
+
+/// The box a piece of a board fills, m.
+pub(crate) fn piece_box(piece: &BoardPiece) -> Aabb {
+    let (min, max) = piece.bounds();
+    Aabb {
+        min: min.map(|v| v * 1e-3),
+        max: max.map(|v| v * 1e-3),
+    }
+}
+
+/// One piece of a board as a solid.
+pub(crate) fn piece_body(
+    kernel: &dyn DesignKernel,
+    piece: &BoardPiece,
+) -> Result<BodyHandle, String> {
+    let profile = |f: &PieceFrame, rings: &[Vec<(f64, f64)>]| CanonicalProfile {
+        frame: frame(f),
+        loops: rings
+            .iter()
+            .enumerate()
+            .map(|(i, r)| ring_loop(r, &format!("{}{i}", piece.reference)))
+            .collect(),
+        merge_collinear: false,
+    };
+    let shape = match &piece.shape {
+        PieceShape::Prism {
+            frame,
+            loops,
+            height,
+        } => ToolShape::prism(profile(frame, loops), 0.0, height * 1e-3),
+        PieceShape::Sector {
+            frame,
+            ring,
+            point,
+            axis,
+            angle,
+        } => ToolShape::Revolve {
+            profile: profile(frame, std::slice::from_ref(ring)),
+            axis_point: point.map(|v| v * 1e-3),
+            // The kernel turns by a positive angle.
+            axis_direction: axis.map(|v| v * angle.signum()),
+            angle: angle.abs(),
+        },
+    };
+    let op = KernelOp::Tool(ToolOp::new(shape, Combine::New));
+    let out = kernel.execute(&op, &[]).map_err(|e| e.to_string())?;
+    out.bodies
+        .into_iter()
+        .next()
+        .map(|b| b.handle)
+        .ok_or_else(|| "the kernel made no body".into())
+}
+
+/// The exact bodies of the board that `file` (a `.circuit` or its `.circuit.layout`) lays out,
+/// in `pose` (empty for flat).
+pub(crate) fn board_body(file: &str, files: &Files, pose: &str) -> Result<BoardBody, String> {
     let session = crate::board::compiled_board(file, files)?;
+    if let Some(pieces) = session.folded_solid(pose) {
+        let kernel = crate::kernel::make();
+        let mut problems = Vec::new();
+        let mut solids = Vec::new();
+        for piece in pieces? {
+            match piece_body(kernel.as_ref(), &piece) {
+                Ok(body) => solids.push((body, piece_box(&piece), piece.reference)),
+                Err(e) => problems.push(format!("{}: {e}", piece.reference)),
+            }
+        }
+        return Ok(BoardBody {
+            kernel,
+            solids,
+            problems,
+        });
+    }
+    if !pose.is_empty() {
+        return Err(format!("its board has no pose `{pose}`"));
+    }
     let solid = session.board_solid().ok_or("no board")?;
     let kernel = crate::kernel::make();
     let outline: Vec<Vec<ProfileSegment>> = solid
@@ -142,8 +244,7 @@ pub(crate) fn board_body(file: &str, files: &Files) -> Result<BoardBody, String>
     }
     Ok(BoardBody {
         kernel,
-        body,
-        bbox: Aabb { min, max },
+        solids: vec![(body, Aabb { min, max }, "board".into())],
         problems,
     })
 }

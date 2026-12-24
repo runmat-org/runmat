@@ -200,6 +200,17 @@ pub enum SelectKind {
     Zone,
     Keepout,
     Room,
+    /// A part of a board built with its own stackup (`region:<name>`).
+    BoardArea,
+    /// A stackup of the board (`stackup:<name>`).
+    Stackup,
+    Bend,
+    /// A board's folding order (`folding:`).
+    Folding,
+    FoldState,
+    Coverlay,
+    Stiffener,
+    Tape,
     Layer,
     /// A design rule (clearance, width, via…), in the circuit's Rules folder.
     Rule,
@@ -285,6 +296,14 @@ impl SelectKind {
             Zone => "pour",
             Keepout => "keepout",
             Room => "room",
+            BoardArea => "board region",
+            Stackup => "stackup",
+            Bend => "bend",
+            Folding => "folding order",
+            FoldState => "fold state",
+            Coverlay => "coverlay",
+            Stiffener => "stiffener",
+            Tape => "tape",
             Layer => "layer",
             Rule => "rule",
             BoardOutline => "board outline",
@@ -330,6 +349,12 @@ pub enum Suggest {
     Library,
     /// The board's copper layers, top to bottom (`F.Cu`, `In1.Cu`, …).
     Layers,
+    /// The stackups a region of the board can use.
+    Stackups,
+    /// The fold states of the board, and `folded`.
+    Poses,
+    /// The configurations the selected component's file offers; a flex board offers its poses.
+    Configurations,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

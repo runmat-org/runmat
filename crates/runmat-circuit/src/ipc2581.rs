@@ -8,145 +8,31 @@
 //! `Ecad` with the layer list, the stackup, and one `Step` holding the profile, packages
 //! (pins with their pad primitives), components, logical nets and per-layer features
 //! (tracks as lines, pads, vias, zone fills as contours with cutouts, legend graphics and text
-//! strokes, drill holes per span).
+//! strokes, solder mask and paste openings, drilled holes and slots per span).
+//!
+//! A board with regions or flex statements also has ([`rigid_flex`]) a `Stackup` for each
+//! construction, a `StackupZone` for each region with its layers, the coverlay, stiffeners and
+//! adhesives as layers with their artwork, and a `BendArea` for each bend.
 //!
 //! Units are millimetres; coordinates are the board's (y up). Output is deterministic.
 //! The file has not been validated against the consortium's XSD inside this crate (no XML
 //! schema dependency); element order follows the standard's sequences.
 
-use crate::geom::poly::{Polygon, Ring};
+use crate::fab::flex::{flex_model, layer_shapes};
+use crate::fab::GerberLayer;
+use crate::geom::poly::PolySet;
 use crate::geom::shape::Core;
-use crate::geom::{to_mm, Coord, Point};
+use crate::geom::{Coord, Point};
 use crate::layer_set::CopperIndex;
 use crate::layout::{copper_name, Board, Layer, Side, TrackGeom};
-use crate::library::{Graphic, PadKind, PadShape};
+use crate::library::{PadKind, PadShape};
+use crate::stack::DielectricRole;
+use draw::{contour, esc, graphic_lines, n, polygon, text_lines, Dict};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-fn n(v: Coord) -> String {
-    let s = format!("{:.6}", to_mm(v));
-    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
-    if s == "-0" {
-        "0".into()
-    } else {
-        s
-    }
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-fn polygon(out: &mut String, tag: &str, r: &Ring, ind: &str) {
-    if r.len() < 3 {
-        return;
-    }
-    let _ = writeln!(out, "{ind}<{tag}>");
-    let _ = writeln!(
-        out,
-        "{ind}  <PolyBegin x=\"{}\" y=\"{}\"/>",
-        n(r[0].x),
-        n(r[0].y)
-    );
-    for p in r.iter().skip(1).chain(std::iter::once(&r[0])) {
-        let _ = writeln!(
-            out,
-            "{ind}  <PolyStepSegment x=\"{}\" y=\"{}\"/>",
-            n(p.x),
-            n(p.y)
-        );
-    }
-    let _ = writeln!(out, "{ind}</{tag}>");
-}
-
-fn contour(out: &mut String, p: &Polygon, ind: &str) {
-    let _ = writeln!(out, "{ind}<Contour>");
-    polygon(out, "Polygon", &p.outer, &format!("{ind}  "));
-    for h in &p.holes {
-        let mut h = h.clone();
-        h.reverse();
-        polygon(out, "Cutout", &h, &format!("{ind}  "));
-    }
-    let _ = writeln!(out, "{ind}</Contour>");
-}
-
-/// Standard-primitive dictionary entries, keyed by their XML body.
-#[derive(Default)]
-struct Dict {
-    shapes: BTreeMap<String, String>,
-    lines: BTreeMap<Coord, String>,
-}
-
-impl Dict {
-    fn shape(&mut self, body: String) -> String {
-        let k = self.shapes.len();
-        self.shapes
-            .entry(body)
-            .or_insert_with(|| format!("PRIM_{k}"))
-            .clone()
-    }
-    fn line(&mut self, w: Coord) -> String {
-        let k = self.lines.len();
-        self.lines
-            .entry(w)
-            .or_insert_with(|| format!("LINE_{k}"))
-            .clone()
-    }
-    /// A pad shape as a standard primitive (local frame, unrotated).
-    fn pad(&mut self, s: &PadShape) -> String {
-        let body = match s {
-            PadShape::Circle { d } => format!("<Circle diameter=\"{}\"/>", n(*d)),
-            PadShape::Rect { w, h } => {
-                format!("<RectCenter width=\"{}\" height=\"{}\"/>", n(*w), n(*h))
-            }
-            PadShape::Oval { w, h } => format!("<Oval width=\"{}\" height=\"{}\"/>", n(*w), n(*h)),
-            PadShape::RoundRect { w, h, ratio } => format!(
-                "<RectRound width=\"{}\" height=\"{}\" radius=\"{}\" upperRight=\"true\" upperLeft=\"true\" lowerRight=\"true\" lowerLeft=\"true\"/>",
-                n(*w),
-                n(*h),
-                n(((*w).min(*h) as f64 * ratio.clamp(0.0, 0.5)) as Coord)
-            ),
-            PadShape::Chamfered { w, h, chamfer, corners } => format!(
-                "<RectCham width=\"{}\" height=\"{}\" chamfer=\"{}\" upperRight=\"{}\" upperLeft=\"{}\" lowerRight=\"{}\" lowerLeft=\"{}\"/>",
-                n(*w),
-                n(*h),
-                n(*chamfer),
-                corners & 2 != 0,
-                corners & 1 != 0,
-                corners & 8 != 0,
-                corners & 4 != 0
-            ),
-            PadShape::Trapezoid { w, h, delta } => {
-                let (hw, hh, hd) = (w / 2, h / 2, delta / 2);
-                let r = vec![
-                    Point::new(-hw + hd, -hh),
-                    Point::new(hw - hd, -hh),
-                    Point::new(hw + hd, hh),
-                    Point::new(-hw - hd, hh),
-                ];
-                let mut s = String::new();
-                contour(&mut s, &Polygon { outer: r, holes: vec![] }, "");
-                s
-            }
-            PadShape::Custom { points, holes } => {
-                let mut s = String::new();
-                contour(
-                    &mut s,
-                    &Polygon {
-                        outer: points.clone(),
-                        holes: holes.clone(),
-                    },
-                    "",
-                );
-                s
-            }
-        };
-        self.shape(body)
-    }
-}
+mod draw;
+mod rigid_flex;
 
 fn layer_names(board: &Board) -> Vec<(String, &'static str, &'static str)> {
     let c = board.copper_count();
@@ -256,18 +142,12 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
         }
         let _ = writeln!(step, "{ind}</Package>");
     }
+    let part_of = part_names(board, bom_parts);
     // Components.
     for f in board.footprints.values() {
-        let side = if f.side == Side::Top {
-            copper_name(0, c)
-        } else {
-            copper_name(c - 1, c)
-        };
+        let side = land_layer(board, f);
         let mount = if f.package.smd { "SMT" } else { "THMT" };
-        let part = bom_parts
-            .get(&f.reference)
-            .cloned()
-            .unwrap_or_else(|| f.value.clone());
+        let part = part_of(f);
         let _ = writeln!(
             step,
             "{ind}<Component refDes=\"{}\" packageRef=\"{}\" layerRef=\"{}\" mountType=\"{mount}\" part=\"{}\">",
@@ -422,6 +302,26 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
         }
         write_layer(&mut step, lname, &BTreeMap::from([(None, s)]), ind);
     }
+    // Solder mask openings and paste, as their Gerber files have them.
+    for (name, layer) in [
+        ("MASK_TOP", GerberLayer::Mask(Side::Top)),
+        ("PASTE_TOP", GerberLayer::Paste(Side::Top)),
+        ("PASTE_BOTTOM", GerberLayer::Paste(Side::Bottom)),
+        ("MASK_BOTTOM", GerberLayer::Mask(Side::Bottom)),
+    ] {
+        let set = layer_shapes(board, layer);
+        write_layer(
+            &mut step,
+            name,
+            &BTreeMap::from([(None, area_features(&set, ind))]),
+            ind,
+        );
+    }
+    let flex = flex_model(board);
+    let extra = flex.as_ref().map(|f| rigid_flex::Extra::of(board, f));
+    if let Some(x) = &extra {
+        step.push_str(&x.artwork(ind));
+    }
     // Drills per span.
     let mut spans: BTreeMap<(CopperIndex, CopperIndex, bool), String> = BTreeMap::new();
     for v in board.vias.values() {
@@ -432,9 +332,35 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
             v.id.0, n(v.drill), n(v.at.x), n(v.at.y)
         );
     }
+    let slots: Vec<Point> = crate::fab::drill::footprint_holes(board)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(k, (plated, h))| {
+            let (a, b) = h.slot?;
+            let s = spans.entry((0, c - 1, plated)).or_default();
+            let (dx, dy) = ((b.x - a.x) as f64, (b.y - a.y) as f64);
+            let shape = dict.pad(&PadShape::Oval {
+                w: a.dist(b).round() as Coord + h.dia,
+                h: h.dia,
+            });
+            let _ = writeln!(
+                s,
+                "{ind}    <SlotCavity name=\"S{}\" platingStatus=\"{}\" plusTol=\"0\" minusTol=\"0\"><Location x=\"{}\" y=\"{}\"/><Xform rotation=\"{}\"/><StandardPrimitiveRef id=\"{shape}\"/></SlotCavity>",
+                k + 1,
+                if plated { "PLATED" } else { "NONPLATED" },
+                n(h.at.x),
+                n(h.at.y),
+                crate::geom::normalize_deg(dy.atan2(dx).to_degrees())
+            );
+            Some(h.at)
+        })
+        .collect();
     for p in board.all_pads() {
         if let Some(d) = p.drill {
             let s = spans.entry((0, c - 1, p.plated)).or_default();
+            if slots.contains(&p.center) {
+                continue;
+            }
             let _ = writeln!(
                 s,
                 "{ind}    <Hole name=\"{}\" diameter=\"{}\" platingStatus=\"{}\" plusTol=\"0\" minusTol=\"0\" x=\"{}\" y=\"{}\"/>",
@@ -457,8 +383,15 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
         let _ = writeln!(step, "{ind}</LayerFeature>");
     }
 
+    if let Some(x) = &extra {
+        step.push_str(&x.areas(&mut dict, ind));
+    }
+
     // Assemble.
-    let layers = layer_names(board);
+    let mut layers = layer_names(board);
+    if let Some(x) = &extra {
+        layers = x.layers.clone();
+    }
     let mut x = String::new();
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     x.push_str("<IPC-2581 revision=\"C\" xmlns=\"http://webstds.ipc.org/2581\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n");
@@ -507,10 +440,7 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
     // BOM: one item per part, with its designators.
     let mut items: BTreeMap<(String, String), Vec<&crate::layout::Footprint>> = BTreeMap::new();
     for f in board.footprints.values().filter(|f| f.fitted) {
-        let part = bom_parts
-            .get(&f.reference)
-            .cloned()
-            .unwrap_or_else(|| f.value.clone());
+        let part = part_of(f);
         items
             .entry((part, f.package.name.clone()))
             .or_default()
@@ -526,11 +456,7 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
             fs[0].package.pads.len()
         );
         for f in fs {
-            let side = if f.side == Side::Top {
-                copper_name(0, c)
-            } else {
-                copper_name(c - 1, c)
-            };
+            let side = land_layer(board, f);
             let _ = writeln!(
                 x,
                 "      <RefDes name=\"{}\" packageRef=\"{}\" populate=\"true\" layerRef=\"{}\"/>",
@@ -544,8 +470,9 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
     x.push_str("  </Bom>\n");
     let _ = writeln!(
         x,
-        "  <Ecad name=\"{}\">\n    <CadHeader units=\"MILLIMETER\"/>\n    <CadData>",
-        esc(&board.name)
+        "  <Ecad name=\"{}\">\n    <CadHeader units=\"MILLIMETER\">{}</CadHeader>\n    <CadData>",
+        esc(&board.name),
+        extra.as_ref().map(|x| x.specs()).unwrap_or_default()
     );
     for (l, func, side) in &layers {
         let _ = writeln!(
@@ -555,12 +482,13 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
         );
     }
     for (k, sl) in board.stackup.layers.iter().enumerate() {
-        if let crate::layout::StackKind::Dielectric { core } = sl.kind {
+        // A flex board's dielectrics are in its layer list.
+        if let (Some(role), None) = (sl.role(), &extra) {
             let _ = writeln!(
                 x,
                 "      <Layer name=\"{}\" layerFunction=\"{}\" side=\"INTERNAL\" polarity=\"POSITIVE\"/>",
                 stack_layer_name(board, k),
-                if core { "DIELCORE" } else { "DIELPREG" }
+                dielectric_function(role)
             );
         }
     }
@@ -574,6 +502,39 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
         );
     }
     // Stackup.
+    if let Some(extra) = &extra {
+        x.push_str(&extra.stackups());
+    } else {
+        primary_stackup(board, &mut x);
+    }
+    let _ = writeln!(x, "      <Step name=\"{}\">", esc(&board.name));
+    x.push_str(&step);
+    x.push_str("      </Step>\n    </CadData>\n  </Ecad>\n</IPC-2581>\n");
+    x
+}
+
+fn dielectric_function(role: DielectricRole) -> &'static str {
+    match role {
+        DielectricRole::Core | DielectricRole::Air => "DIELCORE",
+        DielectricRole::Adhesive => "DIELADHV",
+        DielectricRole::Bondply => "DIELBONDPLY",
+        DielectricRole::Prepreg | DielectricRole::LowFlow => "DIELPREG",
+    }
+}
+
+/// One `Features` per polygon of `set`.
+fn area_features(set: &PolySet, ind: &str) -> String {
+    let mut s = String::new();
+    for p in &set.polys {
+        let _ = writeln!(s, "{ind}    <Features>");
+        contour(&mut s, p, &format!("{ind}      "));
+        let _ = writeln!(s, "{ind}    </Features>");
+    }
+    s
+}
+
+fn primary_stackup(board: &Board, x: &mut String) {
+    let c = board.copper_count();
     let total = board.stackup.thickness();
     let _ = writeln!(
         x,
@@ -604,10 +565,44 @@ pub fn export(board: &Board, bom_parts: &BTreeMap<String, String>) -> String {
         seq += 1;
     }
     x.push_str("        </StackupGroup>\n      </Stackup>\n");
-    let _ = writeln!(x, "      <Step name=\"{}\">", esc(&board.name));
-    x.push_str(&step);
-    x.push_str("      </Step>\n    </CadData>\n  </Ecad>\n</IPC-2581>\n");
-    x
+}
+
+/// Each component's part in the bill of materials: its part number, else its value. The file
+/// allows one item per part, so a value on two packages, or none at all, takes the package's
+/// name too.
+fn part_names<'a>(
+    board: &'a Board,
+    bom_parts: &'a BTreeMap<String, String>,
+) -> impl Fn(&crate::layout::Footprint) -> String + 'a {
+    let own = move |f: &crate::layout::Footprint| {
+        let known = bom_parts.get(&f.reference);
+        known.cloned().unwrap_or_else(|| f.value.clone())
+    };
+    let mut packages: BTreeMap<String, std::collections::BTreeSet<&str>> = BTreeMap::new();
+    for f in board.footprints.values() {
+        packages.entry(own(f)).or_default().insert(&f.package.name);
+    }
+    move |f| {
+        let part = own(f);
+        match packages.get(&part).map_or(0, |p| p.len()) {
+            _ if part.is_empty() => f.package.name.clone(),
+            0 | 1 => part,
+            _ => format!("{part} {}", f.package.name),
+        }
+    }
+}
+
+/// The copper layer a component stands on: its lands' own foil, which on a flex tail is not
+/// the outer layer of the rigid board.
+fn land_layer(board: &Board, f: &crate::layout::Footprint) -> String {
+    let c = board.copper_count();
+    let outer = if f.side == Side::Top { 0 } else { c - 1 };
+    let own = f
+        .pads(c)
+        .iter()
+        .find(|p| p.drill.is_none() && p.layers.len() == 1)
+        .and_then(|p| p.layers.first().copied());
+    copper_name(own.unwrap_or(outer), c)
 }
 
 fn write_layer(out: &mut String, layer: &str, sets: &BTreeMap<Option<String>, String>, ind: &str) {
@@ -633,109 +628,6 @@ fn write_layer(out: &mut String, layer: &str, sets: &BTreeMap<Option<String>, St
     let _ = writeln!(out, "{ind}</LayerFeature>");
 }
 
-fn polyline(out: &mut String, dict: &mut Dict, pts: &[Point], w: Coord, ind: &str) {
-    let lid = dict.line(w.max(1));
-    if pts.len() == 1 {
-        let prim = dict.pad(&PadShape::Circle { d: w.max(1) });
-        let _ = writeln!(
-            out,
-            "{ind}<Pad><Location x=\"{}\" y=\"{}\"/><StandardPrimitiveRef id=\"{prim}\"/></Pad>",
-            n(pts[0].x),
-            n(pts[0].y)
-        );
-        return;
-    }
-    let _ = writeln!(out, "{ind}<Features><Polyline>");
-    let _ = writeln!(
-        out,
-        "{ind}  <PolyBegin x=\"{}\" y=\"{}\"/>",
-        n(pts[0].x),
-        n(pts[0].y)
-    );
-    for p in &pts[1..] {
-        let _ = writeln!(
-            out,
-            "{ind}  <PolyStepSegment x=\"{}\" y=\"{}\"/>",
-            n(p.x),
-            n(p.y)
-        );
-    }
-    let _ = writeln!(
-        out,
-        "{ind}  <LineDescRef id=\"{lid}\"/>\n{ind}</Polyline></Features>"
-    );
-}
-
-fn text_lines(out: &mut String, dict: &mut Dict, t: &crate::layout::BoardText, ind: &str) {
-    let th = if t.thickness > 0 {
-        t.thickness
-    } else {
-        crate::font::default_thickness(t.size)
-    };
-    for pl in crate::font::strokes(&t.text, t.at, t.size, t.angle, t.mirrored) {
-        polyline(out, dict, &pl, th, ind);
-    }
-}
-
-fn graphic_lines(
-    out: &mut String,
-    dict: &mut Dict,
-    g: &Graphic,
-    t: &crate::geom::Transform,
-    ind: &str,
-) {
-    let tf = |ps: &[Point]| ps.iter().map(|p| t.apply(*p)).collect::<Vec<_>>();
-    match g {
-        Graphic::Line { points, width } => polyline(out, dict, &tf(points), *width, ind),
-        Graphic::Rect { a, b, width, .. } => {
-            let c = [*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y), *a];
-            polyline(out, dict, &tf(&c), *width, ind);
-        }
-        Graphic::Polygon { points, width, .. } => {
-            let mut p = points.clone();
-            if let Some(f) = p.first().copied() {
-                p.push(f);
-            }
-            polyline(out, dict, &tf(&p), *width, ind);
-        }
-        Graphic::Circle {
-            center,
-            radius,
-            width,
-            ..
-        } => {
-            let mut r = crate::geom::poly::circle_ring(*center, *radius, crate::geom::mm(0.01));
-            r.push(r[0]);
-            polyline(out, dict, &tf(&r), *width, ind);
-        }
-        Graphic::Arc {
-            start,
-            mid,
-            end,
-            width,
-        } => {
-            if let Some((c, sw)) = crate::geom::shape::arc_from_three(*start, *mid, *end) {
-                let p = crate::geom::shape::arc_points(c, *start, sw, crate::geom::mm(0.01));
-                polyline(out, dict, &tf(&p), *width, ind);
-            }
-        }
-        Graphic::Text {
-            at,
-            text,
-            size,
-            angle,
-        } => {
-            if !runmat_language::template::fields(text).is_empty() {
-                return;
-            }
-            let ang = t.apply_angle(*angle) - if t.mirror { 180.0 } else { 0.0 };
-            for pl in crate::font::strokes(text, t.apply(*at), *size, ang, t.mirror) {
-                polyline(out, dict, &pl, crate::font::default_thickness(*size), ind);
-            }
-        }
-    }
-}
-
 /// The name of non-copper stackup layer `k`: the mask, paste and legend layers by side (above
 /// the first copper layer is the top), dielectrics as `DIELECTRIC_<k>`.
 fn stack_layer_name(board: &Board, k: usize) -> String {
@@ -748,7 +640,7 @@ fn stack_layer_name(board: &Board, k: usize) -> String {
         .unwrap_or(0);
     let side = if k < first_cu { "TOP" } else { "BOTTOM" };
     match board.stackup.layers[k].kind {
-        StackKind::SolderMask => format!("MASK_{side}"),
+        StackKind::SolderMask | StackKind::Coverlay => format!("MASK_{side}"),
         StackKind::Paste => format!("PASTE_{side}"),
         StackKind::Silkscreen => format!("SILK_{side}"),
         _ => format!("DIELECTRIC_{k}"),

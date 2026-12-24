@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 
 mod board;
 mod eco;
+pub mod flex;
 mod high_speed;
 pub use high_speed::{
     stub_rows, BackdrillRow, ControlledClassRow, ControlledLayerRow, LengthGroupRow,

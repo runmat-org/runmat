@@ -6,6 +6,7 @@
 mod board;
 pub use board::ENCLOSURE_PART;
 mod context;
+mod flex;
 mod items;
 mod layers;
 mod schematic;
@@ -17,6 +18,7 @@ pub fn catalog() -> Catalog {
     let mut c = runmat_design_commands::common();
     schematic::add(&mut c);
     board::add(&mut c);
+    flex::add(&mut c);
     layers::add(&mut c);
     items::add(&mut c);
     context::add(&mut c);

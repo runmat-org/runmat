@@ -7,7 +7,7 @@
 //! and `option <name> = <value>`.
 //! Printing is in [`super::simulation_print`].
 
-use super::values::{diagnostic, val, Val, V};
+use super::values::{celsius, diagnostic, val, Val, V};
 use super::{Read, Reader};
 use crate::simulation::{
     MeasureKind, SimAnalysis, SimMeasure, SimModel, SimProbe, SimSource, SimTolerance, SimWave,
@@ -454,31 +454,6 @@ fn read_model(v: &Val, span: Span) -> Read<SimModel> {
         name: word(req(&f, "subckt", span, "a model")?)?,
         pins,
     })
-}
-
-/// A temperature in °C: `85 degC`, or a plain number of degrees Celsius.
-fn celsius(v: &Val) -> Read<f64> {
-    match &v.v {
-        V::Num(t) => t.parse().map_err(|_| {
-            diagnostic(
-                "circuit.simulation.invalid",
-                v.span,
-                "expected a temperature",
-            )
-        }),
-        V::Qty(t, u) if u == "degC" || u == "°C" => t.parse().map_err(|_| {
-            diagnostic(
-                "circuit.simulation.invalid",
-                v.span,
-                "expected a temperature",
-            )
-        }),
-        _ => Err(diagnostic(
-            "circuit.simulation.invalid",
-            v.span,
-            "a temperature is in degC (`85 degC`)",
-        )),
-    }
 }
 
 fn read_analysis((callee, arg): (Option<String>, Option<Val>), span: Span) -> Read<SimAnalysis> {

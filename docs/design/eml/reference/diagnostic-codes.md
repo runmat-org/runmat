@@ -9,7 +9,7 @@ keywords: [EML diagnostic codes, error codes, lang.syntax, fea.semantic, cad.ref
 
 Every diagnostic an Engineering Model Language (EML) check reports carries a stable code. The editor, `runmat check --json`, the agent and CI read the same code, so a script can match on it. The first segment names the checker: `lang.*` for rules every file kind shares, `fea.*` for `.fea` studies, `cad.*` for parts, assemblies and drawings, `circuit.*` for circuits and boards, and `design.*` for values computed by `.m` functions. [Checks and diagnostics](/docs/eml/checks-and-diagnostics) explains what a diagnostic holds and how root causes and cascades are reported.
 
-This page lists 274 codes. Electrical (ERC) and design rule (DRC) findings carry their rule's name as their code, such as `pin-unconnected`; [Rules and checks](/docs/ecad/circuit/rules-and-checks) lists them.
+This page lists 275 codes. Electrical (ERC) and design rule (DRC) findings carry their rule's name as their code, such as `pin-unconnected`; [Rules and checks](/docs/ecad/circuit/rules-and-checks) lists them.
 
 ## Every file kind (`lang.*`)
 
@@ -250,7 +250,7 @@ Board layout files.
 
 Board items, the stackup and design rules.
 
-`circuit.board.invalid`, `circuit.board.rules`, `circuit.board.stackup`
+`circuit.board.flex`, `circuit.board.invalid`, `circuit.board.rules`, `circuit.board.stackup`
 
 ### circuit.footprint
 

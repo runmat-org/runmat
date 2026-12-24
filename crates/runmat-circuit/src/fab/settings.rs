@@ -23,7 +23,8 @@ pub enum FabOutput {
     /// Excellon drill files, plated per span and non-plated.
     Drill,
     DrillMap,
-    /// The fabrication drawing with the layer and stackup table.
+    /// The fabrication drawing with the layer and stackup tables, and a flex board's fold
+    /// drawing.
     Drawing,
     /// IPC-D-356A bare-board test netlist.
     Ipc356,
@@ -153,6 +154,8 @@ pub struct FabSettings {
     pub revision: Option<String>,
     /// The board's part number: an assembly's parts list names the board by it.
     pub part_number: Option<String>,
+    /// Notes for the fabricator, printed on the fabrication and fold drawings.
+    pub notes: Vec<String>,
 }
 
 impl Default for FabSettings {
@@ -170,6 +173,7 @@ impl Default for FabSettings {
             bom: BomFormat::default(),
             revision: None,
             part_number: None,
+            notes: Vec::new(),
         }
     }
 }
@@ -196,6 +200,7 @@ impl FabSettings {
             pick_place_format: self.pick_place,
             bom_format: self.bom.clone(),
             revision: self.revision.clone(),
+            notes: self.notes.clone(),
         }
     }
     /// The folder the set goes to, relative to the board's folder: `fab/<board>-<revision>`

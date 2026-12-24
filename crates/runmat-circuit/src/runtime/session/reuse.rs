@@ -33,6 +33,7 @@ pub(super) fn whole_dirty(
         && ob.stackup == nb.stackup
         && ob.stackups == nb.stackups
         && ob.regions == nb.regions
+        && ob.flex == nb.flex
         && ob.limits == nb.limits
         && ob.rules == nb.rules
         && ob.net_class_rules == nb.net_class_rules

@@ -841,6 +841,7 @@ pub fn read(records: &[Record], name: &str, report: &mut Report) -> Result<Board
                 at: pl.at,
                 rotation: pl.rotation,
                 side: pl.side,
+                land: None,
                 locked: pl.locked,
                 pad_nets: pl.pad_nets,
                 fitted: true,

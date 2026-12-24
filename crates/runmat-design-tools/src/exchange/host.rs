@@ -4,7 +4,7 @@
 //! exact tessellation; DXF of a face is [`super::face_dxf`]. The answer is `{ ok: true, name, mime, text }` for a text file,
 //! `{ ok: true, name, mime, base64 }` for a binary one, or `{ ok: false, message }`.
 
-use super::{model_export, stem, ExportFormat};
+use super::{model_export, stem, ExportFormat, ModelOptions};
 use crate::Files;
 use runmat_cad::regen::kernel::TessellationOptions;
 use serde_json::{json, Value};
@@ -27,7 +27,10 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
     let mut files = files.clone();
     files.insert(path.to_owned(), text.to_owned());
     let options = match resolution(values["resolution"].as_str().unwrap_or("standard")) {
-        Ok(options) => options,
+        Ok(mesh) => ModelOptions {
+            mesh,
+            ..Default::default()
+        },
         Err(message) => return json!({ "ok": false, "message": message }).to_string(),
     };
     let mut notes = Vec::new();

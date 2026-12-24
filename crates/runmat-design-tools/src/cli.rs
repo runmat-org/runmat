@@ -7,7 +7,7 @@
 //!     [--preset <fab_house|assembly|full|custom>]
 //!     [--outputs <gerber,drill,drill-map,drawing,ipc356,pick-place,bom,assembly-drawing,ipc2581,odb>]
 //!     [--layers <F.Cu,B.Cu,…>] [--variant <name>]... [--include-through-hole] [--zip|--no-zip]
-//!     [--remember] [--copper] [--no-mask]
+//!     [--remember] [--copper] [--no-mask] [--pose <name>]
 //! runmat design run <file> <command> [--values <json>] [--select <outline id>]... [--root <dir>]
 //!     [--out <dir>] [--dry-run] [--json]
 //! ```
@@ -94,7 +94,7 @@ fn usage(io: &mut Io) -> ExitCode {
         "usage: runmat check <file>... [--json] [--no-simulate] [--interference] [--root <dir>]"
     );
     tell!(io, "usage: runmat design run <file> <command> [--values <json>] [--select <outline id>]... [--root <dir>] [--out <dir>] [--dry-run] [--json]");
-    tell!(io, "usage: runmat design export <file> --format <step|3mf|stl|gltf|dxf|dwg|pdf|svg|bom|kicad|fabrication> [--all-configurations] [--configuration <name>] [--sheet <name>] [--root <dir>] [--out <dir>] [--preset <name>] [--outputs <list>] [--layers <list>] [--variant <name>]... [--include-through-hole] [--zip|--no-zip] [--gerber-units mm|inch] [--gerber-decimals 5|6] [--pick-place-sides both|separate|top|bottom] [--pick-place-units mm|inch] [--bom-columns <list>] [--bom-ungrouped] [--revision <text>] [--remember] [--copper] [--no-mask]");
+    tell!(io, "usage: runmat design export <file> --format <step|3mf|stl|gltf|dxf|dwg|pdf|svg|bom|kicad|fabrication> [--all-configurations] [--configuration <name>] [--sheet <name>] [--root <dir>] [--out <dir>] [--preset <name>] [--outputs <list>] [--layers <list>] [--variant <name>]... [--include-through-hole] [--zip|--no-zip] [--gerber-units mm|inch] [--gerber-decimals 5|6] [--pick-place-sides both|separate|top|bottom] [--pick-place-units mm|inch] [--bom-columns <list>] [--bom-ungrouped] [--revision <text>] [--remember] [--copper] [--no-mask] [--pose <name>]");
     ExitCode::from(2)
 }
 
@@ -663,6 +663,10 @@ fn export(args: &[String], io: &mut Io) -> ExitCode {
             "--remember" => remember = true,
             "--copper" => drop(board.insert("copper".into(), Value::Bool(true))),
             "--no-mask" => drop(board.insert("mask".into(), Value::Bool(false))),
+            "--pose" => match it.next() {
+                Some(name) => drop(board.insert("pose".into(), Value::String(name.clone()))),
+                None => return usage(io),
+            },
             _ => return usage(io),
         }
     }

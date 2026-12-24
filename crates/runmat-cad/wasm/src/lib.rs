@@ -34,6 +34,7 @@
 pub mod analyze;
 pub mod annotate;
 pub mod board;
+mod board_pose;
 mod board_solid;
 mod direct_edits;
 mod drawing_views;
@@ -49,6 +50,7 @@ pub mod exploded;
 pub mod exchange;
 pub mod feature_form;
 pub mod features;
+mod fold_sweep;
 pub mod hlr;
 pub mod kernel;
 pub mod mass;

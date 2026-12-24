@@ -74,7 +74,7 @@ This file is generated from the command catalog.
   - Runs on the `selection`: `envelope`
 - `assembly.export`: Export as a STEP assembly, glTF or USD.
   - Required: `format` (one of `step`, `gltf`, `usd`, default `step`)
-  - Optional: `hidden` (true or false, default false)
+  - Optional: `hidden` (true or false, default false); `copper` (true or false, default false) when `format` is step; `mask` (true or false, default true) when `format` is step
 - `assembly.feature`: Cut, drill across parts or add a weld bead at the assembly level.
   - Required: `type` (one of `cut`, `hole`, `weld`, default `cut`); `profile` (pick: sketch or sketch entity or sketch point); `end` (one of `through_all`, `through_all_both`, `blind`, `symmetric`, default `through_all`) when `type` is cut or hole; `distance` (number in mm, default 10) when `end` is blind or symmetric; `hole_type` (one of `simple`, `counterbore`, `countersink`, default `simple`) when `type` is hole; `fit` (one of `normal`, `close`, `loose`, default `normal`) when `type` is hole; `weld_size` (number in mm, default 5) when `type` is weld
   - Optional: `name` (text); `reverse` (true or false, default false) when `type` is cut or hole; `size` (text) when `type` is hole; `diameter` (number in mm) when `type` is hole; `cbore_diameter` (number in mm) when `hole_type` is counterbore; `cbore_depth` (number in mm) when `hole_type` is counterbore; `csk_diameter` (number in mm) when `hole_type` is countersink; `csk_angle` (number in deg, default 90) when `hole_type` is countersink; `flip` (true or false, default false) when `type` is weld; `components` (picks: component)
@@ -84,6 +84,9 @@ This file is generated from the command catalog.
   - Runs on the `selection`: `occurrence`
 - `assembly.flip-mate`: Flip the mate's alignment.
   - Runs on the `selection`: `mate`
+- `assembly.fold-check`: Fold a flex board from flat to its pose and find what it touches on the way.
+  - Required: `clearance` (number in mm, default 0)
+  - Optional: `component` (pick: component); `pose` (text)
 - `assembly.hole-alignment`: Find holes across parts that don't line up.
   - Required: `tolerance` (number in mm, default 0.1)
   - Optional: `components` (picks: component)
@@ -164,12 +167,24 @@ This file is generated from the command catalog.
 - `board.autoroute`: Route the unrouted connections of the picked nets, or of every net not on a plane.
   - Required: `width` (number in mm, default 0.2); `via` (text)
   - Optional: `nets` (picks: net); `layers` (text)
+- `board.bend`: Draw a bend line across the board, with its inside radius, angle and direction.
+  - Required: `points` (picks: point); `radius` (number in mm, default 1); `angle` (number in deg, default 90); `direction` (one of `top`, `bottom`, default `top`); `duty` (one of `install`, `repeated`, default `install`); `cycles` (whole number, default 10000) when `duty` is repeated
+  - Optional: `keepout` (number in mm); `name` (text)
+  - Runs on the `selection`: `bend`
 - `board.capability`: Load a board-house capability set: the fabrication limits every design rule falls back to.
   - Required: `capability` (one of `standard`, `advanced`, `hdi`, default `standard`)
 - `board.copy-room-formats`: Copy one channel room's placement and routing into the other channels' rooms.
   - Required: `source` (pick: room)
   - Optional: `targets` (picks: room); `placement` (true or false, default true); `routing` (true or false, default true); `pours` (true or false, default true); `room_shape` (true or false, default true); `rotate` (true or false, default false)
   - Runs on the `selection`: `room`
+- `board.coverlay`: Cover one side of the flex with film.
+  - Required: `side` (one of `top`, `bottom`, default `top`); `overlap` (number in mm, default 0.5)
+  - Optional: `points` (picks: point); `pad_windows` (number in mm); `name` (text)
+  - Runs on the `selection`: `coverlay`
+- `board.coverlay-window`: Open the coverlay over contacts.
+  - Required: `side` (one of `top`, `bottom`, default `top`); `points` (picks: point)
+  - Optional: `exposure` (number in mm); `exposure_length` (number in mm)
+  - Runs on the `selection`: `coverlay`
 - `board.diff-pair`: Route a differential pair together, at its gap from pad to pad.
   - Required: `pair` (pick: net)
   - Optional: `width` (number in mm); `gap` (number in mm); `layer` (text)
@@ -185,7 +200,7 @@ This file is generated from the command catalog.
   - Required: `clearance` (number in mm, default 0.25); `connect` (one of `relief`, `relief_tht`, `solid`, `none`, default `relief`); `priority` (whole number, default 0)
   - Optional: `net` (text); `layer` (text)
 - `board.export`: Export the board and its components as a STEP model for mechanical design.
-  - Optional: `copper` (true or false, default false); `mask` (true or false, default true)
+  - Optional: `copper` (true or false, default false); `mask` (true or false, default true); `pose` (text)
 - `board.fab-outputs`: Make the fabrication and assembly files for the board.
   - Required: `preset` (one of `fab_house`, `assembly`, `full`, `custom`, default `fab_house`)
 - `board.fanout`: Fan out a component's pads to vias: BGA balls to the diagonals, other pads past their outer end.
@@ -194,8 +209,22 @@ This file is generated from the command catalog.
 - `board.fill`: Draw a solid copper fill.
   - Required: `points` (picks: point)
   - Optional: `net` (pick: net); `layer` (text)
+- `board.flex-stack`: Make a flexible stackup, for a region or for the whole board.
+  - Required: `use` (one of `region`, `board`, default `region`); `construction` (one of `one_layer`, `two_layer`, default `one_layer`); `foil` (one of `rolled_annealed`, `electrodeposited`, default `rolled_annealed`); `copper` (number in mm, default 0.018); `base` (number in mm, default 0.025); `film` (number in mm, default 0.0125); `adhesive` (number in mm, default 0.015)
+  - Optional: `name` (text) when `use` is region; `foils` (text)
 - `board.flip`: Move components to the other side of the board, mirrored where they stand.
   - Required: `components` (picks: component)
+- `board.fold-check`: Fold the board from flat to a pose and find where it touches itself on the way.
+  - Required: `clearance` (number in mm, default 0)
+  - Optional: `pose` (text)
+- `board.fold-state`: Name a pose of the folded board.
+  - Required: `kind` (one of `service`, `assembly`, `flat`, default `service`)
+  - Optional: `name` (text); `angles` (text)
+  - Runs on the `selection`: `fold_state`
+- `board.folding`: Choose the part of the board that stays still and the order the bends fold in.
+  - Required: `fixed` (pick: component or point)
+  - Optional: `order` (text)
+  - Runs on the `selection`: `folding`
 - `board.keepout`: Draw an area where copper, vias or components may not go.
   - Required: `points` (picks: point)
   - Optional: `tracks` (true or false, default true); `vias` (true or false, default true); `pads` (true or false, default true); `pours` (true or false, default true); `components` (true or false, default true); `layer` (text)
@@ -204,6 +233,8 @@ This file is generated from the command catalog.
   - Optional: `target_z` (number in ohm, default 50)
 - `board.lock`: Lock components or copper so they don't move.
   - Runs on the `selection`: `component`, `track`, `via`, `zone`
+- `board.merge-regions`: Make touching regions with one stackup into one region.
+  - Required: `regions` (picks: board region)
 - `board.move`: Move components or copper; tracks follow where they can.
   - Required: `items` (picks: component or track or via or pour); `dx` (number in mm, default 0); `dy` (number in mm, default 0); `rotation` (number in deg, default 0)
 - `board.outline`: Draw the board outline, or take it from an enclosure part.
@@ -217,6 +248,13 @@ This file is generated from the command catalog.
 - `board.pour`: Draw a copper pour, repour, shelve or split a plane.
   - Required: `action` (one of `draw`, `repour`, `shelve`, `split_plane`, default `draw`); `net` (pick: net) when `action` is draw or split_plane; `points` (picks: point) when `action` is draw or split_plane; `clearance` (number in mm, default 0.25) when `action` is draw or split_plane; `connect` (one of `relief`, `relief-tht`, `solid`, `none`, default `relief`) when `action` is draw; `priority` (whole number, default 0) when `action` is draw
   - Optional: `layer` (text) when `action` is draw or split_plane
+- `board.region`: Draw a part of the board that has its own stackup.
+  - Required: `stackup` (text); `points` (picks: point)
+  - Optional: `name` (text)
+  - Runs on the `selection`: `board_area`, `stackup`
+- `board.reverse-bend`: Fold a bend the other way. The part that stays still and the folding order don't change.
+  - Required: `bends` (picks: bend)
+  - Runs on the `selection`: `bend`
 - `board.room`: Define a room that keeps a group of components together.
   - Required: `name` (text); `components` (picks: component)
   - Optional: `points` (picks: point); `keep_inside` (true or false, default true)
@@ -229,8 +267,20 @@ This file is generated from the command catalog.
   - Required: `kind` (one of `clearance`, `width`, `via`, `diff_pair`, `length`, `impedance`, `plane`, `mask`, `silk`, default `clearance`); `applies` (text); `value` (text); `priority` (whole number, default 1)
   - Optional: `name` (text)
   - Runs on the `selection`: `rule`
+- `board.split-region`: Cut a region in two along a line.
+  - Required: `region` (pick: board region); `points` (picks: point)
+  - Optional: `name` (text)
+  - Runs on the `selection`: `board_area`
+- `board.stiffener`: Bond a stiff plate to the board, behind a connector or parts.
+  - Required: `side` (one of `top`, `bottom`, default `top`); `points` (picks: point); `material` (one of `polyimide`, `fr4`, `stainless_steel`, default `polyimide`); `thickness` (number in mm, default 0.2); `attach` (one of `bonded`, `psa`, default `bonded`); `adhesive` (number in mm, default 0.025); `finished_tolerance` (number in mm, default 0.03)
+  - Optional: `finished` (number in mm); `name` (text)
+  - Runs on the `selection`: `stiffener`
 - `board.stitch`: Stitch a pour with vias, or shield a net with a row of them.
   - Required: `mode` (one of `stitch`, `shield`, default `stitch`); `target` (pick: pour or net); `shield_net` (text) when `mode` is shield; `pitch` (number in mm, default 1.5); `via` (text)
+- `board.tape`: Put adhesive tape on the board, to hold it in its housing.
+  - Required: `side` (one of `top`, `bottom`, default `top`); `points` (picks: point); `thickness` (number in mm, default 0.05)
+  - Optional: `name` (text)
+  - Runs on the `selection`: `tape`
 - `board.teardrops`: Add or remove teardrops at pads and vias.
   - Required: `action` (one of `add`, `remove`, default `add`)
   - Optional: `all` (true or false, default true)
@@ -251,7 +301,7 @@ This file is generated from the command catalog.
   - Required: `part` (text)
   - Runs on the `selection`: `component`
 - `circuit.delete`: Delete the selected items.
-  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`, `annotation`, `pad`, `port`, `no_erc`, `power_port`, `directive`, `bus`, `harness`, `net_label`
+  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`, `annotation`, `pad`, `port`, `no_erc`, `power_port`, `directive`, `bus`, `harness`, `net_label`, `board_area`, `stackup`, `bend`, `folding`, `fold_state`, `coverlay`, `stiffener`, `tape`
 - `circuit.edit-net`: Rename the net or put it in another net class.
   - Required: `name` (text)
   - Optional: `class` (text)

@@ -202,6 +202,7 @@ pub(super) fn add_rows(catalog: &mut Catalog) {
                         vec![
                             c("assembly.interference"),
                             c("assembly.clearance"),
+                            c("assembly.fold-check"),
                             c("assembly.hole-alignment"),
                         ],
                     ),

@@ -17,6 +17,7 @@
 use crate::edit::{stage, StagedChange};
 use crate::{kind_of, text_of, DesignKind, Files, ToolError};
 use base64::Engine;
+use runmat_cad_wasm::exchange::board::BoardStepOptions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -92,7 +93,8 @@ pub struct FabricationOptions {
     pub drill: Option<bool>,
     /// The drill map (Gerber and PDF).
     pub drill_map: Option<bool>,
-    /// The fabrication drawing with the layer and stackup table (Gerber and PDF).
+    /// The fabrication drawing with the layer and stackup tables, and the fold drawing of a
+    /// board with bends (Gerber and PDF).
     pub drawing: Option<bool>,
     /// Pick-and-place (centroid) CSV per variant.
     pub pick_place: Option<bool>,
@@ -119,6 +121,9 @@ pub struct FabricationOptions {
     /// The board revision: named in the Gerber and job files and the default folder
     /// (`fab/<board>-<revision>`); an empty text clears it.
     pub revision: Option<String>,
+    /// Notes for the fabricator, printed on the fabrication and fold drawings; an empty list
+    /// clears them.
+    pub notes: Option<Vec<String>>,
     /// The Gerber files' unit: `mm` or `inch`.
     pub gerber_units: Option<String>,
     /// The Gerber coordinates' decimals: 5 or 6.
@@ -132,7 +137,8 @@ pub struct FabricationOptions {
     /// Parts with the same part number, value and package share a BOM line (else a line per designator).
     pub bom_group_by_value: Option<bool>,
     /// Also answer this layer of the table (`F.Mask`, `B.Paste`) drawn as SVG, as its Gerber
-    /// makes it, for a preview; `Fabrication drawing` draws the fabrication drawing.
+    /// makes it, for a preview; `Fabrication drawing` draws the fabrication drawing
+    /// and `Fold drawing` the fold drawing of a board with bends.
     pub preview_layer: Option<String>,
     /// Report the pre-flight checks (DRC, ERC, unrouted connections, pending schematic changes).
     #[serde(default)]
@@ -226,6 +232,10 @@ impl FabricationOptions {
         if let Some(r) = &self.revision {
             s.revision = Some(r.trim().to_string()).filter(|r| !r.is_empty());
         }
+        if let Some(n) = &self.notes {
+            let given = n.iter().map(|n| n.trim().to_owned());
+            s.notes = given.filter(|n| !n.is_empty()).collect();
+        }
         let unit = |u: &str| {
             runmat_circuit::fab::LengthUnit::from_word(u).ok_or_else(|| {
                 ToolError::invalid(format!("`{u}` is not a unit; expected mm or inch"))
@@ -293,7 +303,8 @@ pub struct ExportInput {
     /// Fabrication: which outputs to make (all by default).
     #[serde(default)]
     pub fabrication: Option<FabricationOptions>,
-    /// A board's STEP: what it writes beside the substrate and the component bodies.
+    /// A board's STEP, and the boards an assembly's STEP places: what is written beside the
+    /// substrate and the component bodies.
     #[serde(default)]
     pub board: Option<BoardStepInput>,
 }
@@ -308,6 +319,19 @@ pub struct BoardStepInput {
     pub copper: Option<bool>,
     /// The solder mask's extent on each face (default on).
     pub mask: Option<bool>,
+    /// The pose of a flex board: a fold state's name, `folded`, or `flat` (the default). In an
+    /// assembly each board has the pose its occurrence names.
+    pub pose: Option<String>,
+}
+
+fn board_options(input: &ExportInput) -> BoardStepOptions {
+    let defaults = BoardStepOptions::default();
+    let given = input.board.clone().unwrap_or_default();
+    BoardStepOptions {
+        copper: given.copper.unwrap_or(defaults.copper),
+        mask: given.mask.unwrap_or(defaults.mask),
+        pose: given.pose.unwrap_or(defaults.pose),
+    }
 }
 
 /// One exported file.
@@ -371,6 +395,14 @@ pub(crate) fn binary_file(name: String, mime: &str, bytes: &[u8]) -> ExportedFil
     }
 }
 
+/// How a 3D file is written: how finely curves are meshed, and which layers of placed boards
+/// STEP has.
+#[derive(Default)]
+pub(crate) struct ModelOptions {
+    pub mesh: runmat_cad::regen::kernel::TessellationOptions,
+    pub boards: BoardStepOptions,
+}
+
 /// A part or assembly (in its named configuration `configuration`) as one 3D file named
 /// `file_stem` plus the format's extension.
 pub(crate) fn model_export(
@@ -380,35 +412,40 @@ pub(crate) fn model_export(
     configuration: Option<&str>,
     file_stem: &str,
     notes: &mut Vec<String>,
-    options: &runmat_cad::regen::kernel::TessellationOptions,
+    options: &ModelOptions,
 ) -> Result<Vec<ExportedFile>, ToolError> {
     let name = stem(path);
-    let scene = model_scene_with(path, files, configuration, options)?;
+    let scene = model_scene_with(path, files, configuration, &options.mesh)?;
     let meshes = scene.world_meshes();
+    let mut said = Vec::new();
     let mut note = |n: &str| {
         if !notes.iter().any(|x| x == n) {
             notes.push(n.to_owned());
         }
     };
     Ok(match format {
-        ExportFormat::Step => match exact_step::exact_step_in(path, files, configuration)? {
-            Some(bytes) => {
-                note("STEP AP242: the exact B-rep of the regenerated bodies, with the part's semantic PMI");
-                vec![text_file(
-                    format!("{file_stem}.step"),
-                    "model/step",
-                    String::from_utf8_lossy(&bytes).into_owned(),
-                )]
+        ExportFormat::Step => {
+            match exact_step::exact_step_in(path, files, configuration, &options.boards, &mut said)?
+            {
+                Some(bytes) => {
+                    note("STEP AP242: the exact B-rep of the regenerated bodies, with the part's semantic PMI");
+                    said.iter().for_each(|n| note(n));
+                    vec![text_file(
+                        format!("{file_stem}.step"),
+                        "model/step",
+                        String::from_utf8_lossy(&bytes).into_owned(),
+                    )]
+                }
+                None => {
+                    note("STEP AP214 faceted B-rep (the grid test kernel has no exact STEP writer), millimetres");
+                    vec![text_file(
+                        format!("{file_stem}.step"),
+                        "model/step",
+                        step(&meshes, &name),
+                    )]
+                }
             }
-            None => {
-                note("STEP AP214 faceted B-rep (the grid test kernel has no exact STEP writer), millimetres");
-                vec![text_file(
-                    format!("{file_stem}.step"),
-                    "model/step",
-                    step(&meshes, &name),
-                )]
-            }
-        },
+        }
         ExportFormat::Stl => vec![binary_file(
             format!("{file_stem}.stl"),
             "model/stl",
@@ -491,7 +528,16 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
         | ExportFormat::Usd
             if input.all_configurations =>
         {
-            family::model_family(&input.path, files, input.format, &mut notes)?
+            family::model_family(
+                &input.path,
+                files,
+                input.format,
+                &ModelOptions {
+                    boards: board_options(input),
+                    ..Default::default()
+                },
+                &mut notes,
+            )?
         }
         ExportFormat::Dxf | ExportFormat::Dwg
             if input.all_configurations && kind == DesignKind::Drawing =>
@@ -505,17 +551,16 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
         }
         ExportFormat::Bom => vec![family::bom_csv(&input.path, files)?],
         ExportFormat::Step if matches!(kind, DesignKind::Circuit | DesignKind::Layout) => {
-            let defaults = runmat_cad_wasm::exchange::board::BoardStepOptions::default();
-            let given = input.board.clone().unwrap_or_default();
-            let options = runmat_cad_wasm::exchange::board::BoardStepOptions {
-                copper: given.copper.unwrap_or(defaults.copper),
-                mask: given.mask.unwrap_or(defaults.mask),
-            };
+            let options = board_options(input);
             match runmat_cad_wasm::exchange::board::board_step(&input.path, files, options)
                 .map_err(|m| ToolError::new("not_compiled", format!("{}: {m}", input.path)))?
             {
                 Some(out) => {
-                    notes.push("STEP AP242: the board, its solder mask, each component (its package's STEP model, else its body box) and, when asked, the outer copper, each a product under its name".into());
+                    let layers = match out.layers.as_slice() {
+                        [] => String::new(),
+                        some => format!(" With: {}.", some.join(", ")),
+                    };
+                    notes.push(format!("STEP AP242: the board and each component (its package's STEP model, else its body box), each a product under its name.{layers}"));
                     notes.push(format!(
                         "components: {} from their package's STEP model, {} as body boxes",
                         out.models, out.boxes
@@ -544,7 +589,10 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
             config,
             &name,
             &mut notes,
-            &Default::default(),
+            &ModelOptions {
+                boards: board_options(input),
+                ..Default::default()
+            },
         )?,
         ExportFormat::Dxf => match kind {
             DesignKind::Drawing => {
@@ -717,7 +765,7 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
                 ));
             }
             let project = input.project_name.clone().unwrap_or_else(|| name.clone());
-            let out = runmat_circuit::runtime::export_kicad(
+            let (out, left_out) = runmat_circuit::runtime::export_kicad(
                 &input.path,
                 text,
                 files,
@@ -737,6 +785,7 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
                     ToolError::new("unsupported", why)
                 }
             })?;
+            notes.extend(left_out);
             out.into_iter()
                 .map(|(n, t)| text_file(n, "application/x-kicad", t))
                 .collect()

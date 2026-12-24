@@ -103,6 +103,7 @@ impl Ctx<'_> {
             at,
             rotation,
             side: f.or("side", Side::Top, side_of)?,
+            land: f.opt("land", |v| self.layers.copper(v))?,
             locked: f.or("locked", false, boolean)?,
             pad_nets,
             fitted: f.or("fitted", true, boolean)?,

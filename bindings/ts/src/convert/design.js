@@ -16,10 +16,11 @@ export const DIALECTS = ['part', 'assembly', 'drawing', 'circuit', 'circuit.layo
 
 /**
  * Notes for changes that only lay a file out the way the printer writes it: a list or call
- * written over several lines gains a comma after its last item. Current-format files can be
- * written either way, so a file these alone change is not in an older format.
+ * written over several lines gains a comma after its last item, and a record written over
+ * several lines loses the commas at the ends of its lines. Current-format files can be written
+ * either way, so a file these alone change is not in an older format.
  */
-export const LAYOUT_ONLY = new Set(['list_commas']);
+export const LAYOUT_ONLY = new Set(['list_commas', 'records']);
 
 /** Whether a conversion's `rules` include a format change (a rule other than layout). */
 export function changesFormat(rules) {

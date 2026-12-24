@@ -63,6 +63,16 @@ pub mod words {
     pub const LAYER: &str = "layer";
     pub const FINISH: &str = "finish";
     pub const REGION: &str = "region";
+    /// `flexible = true` in a stackup, and its pressing order.
+    pub const FLEXIBLE: &str = "flexible";
+    pub const LAMINATION: &str = "lamination";
+    pub const BEND: &str = "bend";
+    pub const FOLDING: &str = "folding";
+    pub const FOLD_STATE: &str = "fold_state";
+    pub const COVERLAY: &str = "coverlay";
+    pub const STIFFENER: &str = "stiffener";
+    pub const TAPE: &str = "tape";
+    pub const FLEX_LIMITS: &str = "flex_limits";
     pub const OUTLINE: &str = "outline";
     pub const CUTOUT: &str = "cutout";
     pub const LIMITS: &str = "limits";
@@ -100,7 +110,16 @@ pub mod words {
         STACKUP,
         LAYER,
         FINISH,
+        FLEXIBLE,
+        LAMINATION,
         REGION,
+        BEND,
+        FOLDING,
+        FOLD_STATE,
+        COVERLAY,
+        STIFFENER,
+        TAPE,
+        FLEX_LIMITS,
         OUTLINE,
         CUTOUT,
         LIMITS,

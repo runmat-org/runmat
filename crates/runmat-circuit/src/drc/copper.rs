@@ -2,9 +2,10 @@
 //! board regions and bend radii, and the hole checks.
 
 use super::*;
+use crate::board_rules::regional::Set;
 use crate::board_rules::{props, BItem, BoardGraph, BoardRules, RuleValue};
 use crate::elab::Severity;
-use crate::geom::shape::{point_segment_distance, Prim};
+use crate::geom::shape::Prim;
 use crate::geom::{Coord, Point, Rect};
 use crate::layer_set::CopperIndex;
 use crate::layout::{Board, ViaKind};
@@ -13,7 +14,14 @@ use std::collections::BTreeSet;
 impl Drc {
     /// Item-to-item clearance from owner `o`. With `one_sided`, only pairs with a larger
     /// owner are checked (a full run visits both sides, so each pair is measured once).
-    pub(super) fn clearance_pairs(&mut self, rules: &BoardRules, o: BItem, one_sided: bool) {
+    pub(super) fn clearance_pairs(
+        &mut self,
+        board: &Board,
+        rules: &BoardRules,
+        g: &BoardGraph,
+        o: BItem,
+        one_sided: bool,
+    ) {
         let radius = rules.max_clearance();
         let pid = rules.pair.prop_id(props::CLEARANCE);
         let keys = self.owners.get(&o).cloned().unwrap_or_default();
@@ -30,6 +38,10 @@ impl Drc {
                     return;
                 };
                 if p.net.is_some() && p.net == np.net {
+                    return;
+                }
+                if rules.differs_along(g, o, np.owner) {
+                    found.extend(self.clearance_along(rules, g, p, np, shared));
                     return;
                 }
                 let mut req = rules.pair_len_id(o, np.owner, pid);
@@ -85,7 +97,7 @@ impl Drc {
                 continue;
             }
             for z in &self.zones {
-                self.zone_probe(rules, p, z, &mut found);
+                self.zone_probe(board, rules, g, p, z, &mut found);
             }
         }
         for f in found {
@@ -97,12 +109,18 @@ impl Drc {
     /// containment when no edge crosses it.
     pub(super) fn zone_probe(
         &self,
+        board: &Board,
         rules: &BoardRules,
+        g: &BoardGraph,
         p: &CPrim,
         z: &ZoneFill,
         found: &mut Vec<DrcFinding>,
     ) {
         if !p.layers.contains(z.layer) || (p.net.is_some() && p.net == z.net) {
+            return;
+        }
+        if rules.differs_along(g, p.owner, z.zone) {
+            found.extend(self.pour_clearance_along(board, rules, g, p, z));
             return;
         }
         let pb = p.prim.bbox();
@@ -141,7 +159,13 @@ impl Drc {
 
     /// Every item near the fills of `zones` against those fills, plus their zone-to-zone
     /// clearance (after an edit to a zone).
-    pub(super) fn check_zone_items(&mut self, rules: &BoardRules, zones: &BTreeSet<BItem>) {
+    pub(super) fn check_zone_items(
+        &mut self,
+        board: &Board,
+        rules: &BoardRules,
+        g: &BoardGraph,
+        zones: &BTreeSet<BItem>,
+    ) {
         let mut found = Vec::new();
         for z in self.zones.iter().filter(|z| zones.contains(&z.zone)) {
             let mut seen = BTreeSet::new();
@@ -150,18 +174,23 @@ impl Drc {
                     seen.insert(s);
                 });
             for s in seen {
-                self.zone_probe(rules, self.slot(s), z, &mut found);
+                self.zone_probe(board, rules, g, self.slot(s), z, &mut found);
             }
         }
         for f in found {
             self.put(f);
         }
-        self.check_zone_pairs(rules, Some(zones));
+        self.check_zone_pairs(rules, g, Some(zones));
     }
 
     /// Clearance between fills of different nets on one layer. With `only`, pairs involving
     /// those zones; otherwise every pair once.
-    pub(super) fn check_zone_pairs(&mut self, rules: &BoardRules, only: Option<&BTreeSet<BItem>>) {
+    pub(super) fn check_zone_pairs(
+        &mut self,
+        rules: &BoardRules,
+        g: &BoardGraph,
+        only: Option<&BTreeSet<BItem>>,
+    ) {
         let pid = rules.pair.prop_id(props::CLEARANCE);
         let mut found = Vec::new();
         for (i, a) in self.zones.iter().enumerate() {
@@ -170,6 +199,10 @@ impl Drc {
                     continue;
                 }
                 if only.is_some_and(|o| !o.contains(&a.zone) && !o.contains(&b.zone)) {
+                    continue;
+                }
+                if rules.differs_along(g, a.zone, b.zone) {
+                    found.extend(self.pours_along(rules, g, a, b));
                     continue;
                 }
                 let req = rules.pair_len_id(a.zone, b.zone, pid);
@@ -216,29 +249,39 @@ impl Drc {
             // Zones are checked from the item side in a full run; after an edit to a zone,
             // every item near its fill is re-probed against it.
             if !full {
-                self.check_zone_items(rules, &BTreeSet::from([o]));
+                self.check_zone_items(board, rules, g, &BTreeSet::from([o]));
             }
             return;
         }
-        self.clearance_pairs(rules, o, full);
+        self.clearance_pairs(board, rules, g, o, full);
         // Edge clearance and outside-board.
         if let Some(keys) = self.owners.get(&o).cloned() {
-            let req = rules.pair_len(o, BItem::Edge, props::EDGE_CLEARANCE);
-            let mut worst: Option<(f64, Point)> = None;
-            for k in &keys {
-                let p = &self.slot(*k).prim;
-                let pr = self.outline.probe(p, req);
-                let gap = if pr.inside == Some(false) {
-                    -1.0
-                } else {
-                    pr.gap
-                };
-                if super::short_of(gap, req) && worst.is_none_or(|w| gap < w.0) {
-                    worst = Some((gap, p.anchor()));
+            let mut worst: Option<(f64, Point, Set<Coord>)> = None;
+            for place in rules.split(g, o) {
+                let set = rules.pair_len_in(g, place, o, BItem::Edge, props::EDGE_CLEARANCE);
+                for k in &keys {
+                    let whole = &self.slot(*k).prim;
+                    let Some(p) = part_in(g, place, whole) else {
+                        continue;
+                    };
+                    let pr = self.outline.probe(&p, set.value);
+                    let gap = if pr.inside == Some(false) {
+                        -1.0
+                    } else {
+                        pr.gap
+                    };
+                    let short = set.value as f64 - gap;
+                    if super::short_of(gap, set.value)
+                        && worst
+                            .as_ref()
+                            .is_none_or(|w| short > w.2.value as f64 - w.0)
+                    {
+                        worst = Some((gap, p.anchor(), set.clone()));
+                    }
                 }
             }
-            if let Some((gap, at)) = worst {
-                let (rule, source) = rules.pair_origin(o, BItem::Edge, props::EDGE_CLEARANCE);
+            if let Some((gap, at, set)) = worst {
+                let (req, rule, source) = (set.value, set.rule, set.source);
                 self.put(DrcFinding {
                     code: "edge-clearance".into(),
                     severity: Severity::Error,
@@ -260,41 +303,23 @@ impl Drc {
         match o {
             BItem::Track(t) => {
                 let tr = &board.tracks[&t];
-                let min = rules.len(g, o, props::TRACK_WIDTH_MIN).unwrap_or(0);
-                let max = rules.len(g, o, props::TRACK_WIDTH_MAX);
-                if tr.width < min || max.is_some_and(|m| tr.width > m) {
-                    let (rule, source) = rules.single_origin(
-                        g,
-                        o,
-                        if tr.width < min {
-                            props::TRACK_WIDTH_MIN
-                        } else {
-                            props::TRACK_WIDTH_MAX
-                        },
-                    );
-                    self.put(DrcFinding {
-                        code: "track-width".into(),
-                        severity: Severity::Error,
-                        items: vec![o],
-                        layer: Some(tr.layer),
-                        at: tr.endpoints().0,
-                        actual: Some(tr.width as f64),
-                        required: Some(if tr.width < min { min } else { max.unwrap() } as f64),
-                        rule,
-                        source,
-                        message: format!("track width {:.4} mm", tr.width as f64 * 1e-6),
-                    });
+                for place in rules.split(g, o) {
+                    self.track_width(rules, g, tr, place);
                 }
                 self.keepout_check(board, o, &[tr.layer], "tracks");
-                self.region_check(board, o, &[tr.layer]);
             }
             BItem::Via(v) => {
                 let via = &board.vias[&v];
                 self.ring_and_hole(rules, g, o, via.diameter, via.drill, via.at, via.micro);
-                let kind = via.kind(n);
-                if let Some(RuleValue::ViaKinds(ks)) = rules.value(g, o, props::VIA_TYPES) {
+                let kind = g.via_kind(via);
+                let place = rules.place_at(g, via.at);
+                if let Some(Set {
+                    value: RuleValue::ViaKinds(ks),
+                    rule,
+                    source,
+                }) = rules.value_in(g, place, o, props::VIA_TYPES)
+                {
                     if !ks.contains(&kind) {
-                        let (rule, source) = rules.single_origin(g, o, props::VIA_TYPES);
                         self.put(DrcFinding {
                             code: "via-type".into(),
                             severity: Severity::Error,
@@ -328,8 +353,6 @@ impl Drc {
                 }
                 let layers: Vec<CopperIndex> = via.layers().collect();
                 self.keepout_check(board, o, &layers, "vias");
-                self.region_check(board, o, &layers);
-                self.bend_check(board, o, via.at, via.diameter / 2);
             }
             BItem::Pad(f, k) => {
                 let fp = &board.footprints[&f];
@@ -341,18 +364,13 @@ impl Drc {
                     let size = b.width().min(b.height());
                     self.ring_and_hole(rules, g, o, size, d, p.center, false);
                 } else if let Some(d) = p.drill {
-                    let min = rules.len(g, o, props::HOLE_MIN).unwrap_or(0);
-                    if d < min {
-                        self.hole_finding(rules, g, o, d, min, p.center);
+                    let min = hole_min(rules, g, o, p.center);
+                    if d < min.value {
+                        self.hole_finding(o, d, min, p.center);
                     }
                 }
                 let layers: Vec<CopperIndex> = p.layers.iter().copied().collect();
                 self.keepout_check(board, o, &layers, "pads");
-                self.region_check(board, o, &layers);
-                if p.drill.is_some() {
-                    let b = p.prim.bbox();
-                    self.bend_check(board, o, p.center, b.width().max(b.height()) / 2);
-                }
             }
             _ => {}
         }
@@ -370,9 +388,16 @@ impl Drc {
         micro: bool,
     ) {
         let ring = (dia - drill) / 2;
-        let amin = rules.len(g, o, props::ANNULAR_MIN).unwrap_or(0);
-        if ring < amin {
-            let (rule, source) = rules.single_origin(g, o, props::ANNULAR_MIN);
+        let place = rules.place_at(g, at);
+        let amin = rules
+            .len_in(g, place, o, props::ANNULAR_MIN)
+            .unwrap_or_default();
+        if ring < amin.value {
+            let Set {
+                value: amin,
+                rule,
+                source,
+            } = amin;
             self.put(DrcFinding {
                 code: "annular-ring".into(),
                 severity: Severity::Error,
@@ -386,29 +411,16 @@ impl Drc {
                 message: format!("annular ring {:.4} mm", ring as f64 * 1e-6),
             });
         }
-        let hmin = if micro {
-            rules
-                .len(g, o, props::HOLE_MIN)
-                .unwrap_or(0)
-                .min(crate::geom::mm(0.1))
-        } else {
-            rules.len(g, o, props::HOLE_MIN).unwrap_or(0)
-        };
-        if drill < hmin {
-            self.hole_finding(rules, g, o, drill, hmin, at);
+        let mut hmin = hole_min(rules, g, o, at);
+        if micro {
+            hmin.value = hmin.value.min(crate::geom::mm(0.1));
+        }
+        if drill < hmin.value {
+            self.hole_finding(o, drill, hmin, at);
         }
     }
 
-    pub(super) fn hole_finding(
-        &mut self,
-        rules: &BoardRules,
-        g: &BoardGraph,
-        o: BItem,
-        d: Coord,
-        min: Coord,
-        at: Point,
-    ) {
-        let (rule, source) = rules.single_origin(g, o, props::HOLE_MIN);
+    pub(super) fn hole_finding(&mut self, o: BItem, d: Coord, min: Set<Coord>, at: Point) {
         self.put(DrcFinding {
             code: "hole-size".into(),
             severity: Severity::Error,
@@ -416,9 +428,9 @@ impl Drc {
             layer: None,
             at,
             actual: Some(d as f64),
-            required: Some(min as f64),
-            rule,
-            source,
+            required: Some(min.value as f64),
+            rule: min.rule,
+            source: min.source,
             message: format!("drill {:.4} mm", d as f64 * 1e-6),
         });
     }
@@ -459,69 +471,11 @@ impl Drc {
         }
     }
 
-    pub(super) fn region_check(&mut self, board: &Board, o: BItem, layers: &[CopperIndex]) {
-        if board.regions.is_empty() {
-            return;
-        }
-        let Some(k) = self.owners.get(&o).and_then(|v| v.first()) else {
-            return;
-        };
-        let at = self.slot(*k).prim.anchor();
-        let present = board.copper_at(at);
-        let missing: Vec<CopperIndex> = layers
-            .iter()
-            .copied()
-            .filter(|l| !present.contains(l))
-            .collect();
-        if !missing.is_empty() {
-            self.put(DrcFinding {
-                code: "layer-not-in-region".into(),
-                severity: Severity::Error,
-                items: vec![o],
-                layer: Some(missing[0]),
-                at,
-                actual: None,
-                required: None,
-                rule: board.stackup_at(at).name.clone(),
-                source: SourceKey::default(),
-                message: format!(
-                    "copper on {} where the `{}` stackup has no such layer",
-                    crate::layout::copper_name(missing[0], board.copper_count()),
-                    board.stackup_at(at).name
-                ),
-            });
-        }
-    }
-
-    pub(super) fn bend_check(&mut self, board: &Board, o: BItem, at: Point, r: Coord) {
-        for reg in &board.regions {
-            for b in &reg.bends {
-                let d = point_segment_distance(at, b.a, b.b);
-                if super::short_of(d, b.keepout + r) {
-                    self.put(DrcFinding {
-                        code: "via-in-bend".into(),
-                        severity: Severity::Error,
-                        items: vec![o],
-                        layer: None,
-                        at,
-                        actual: Some(d),
-                        required: Some((b.keepout + r) as f64),
-                        rule: reg.name.clone(),
-                        source: SourceKey::default(),
-                        message: format!(
-                            "plated hole inside the bend area of region `{}`",
-                            reg.name
-                        ),
-                    });
-                }
-            }
-        }
-    }
-
     pub(super) fn check_holes(
         &mut self,
         board: &Board,
         rules: &BoardRules,
+        g: &BoardGraph,
         only: Option<&BTreeSet<BItem>>,
     ) {
         let mut holes: Vec<(BItem, Point, Coord)> = Vec::new();
@@ -552,9 +506,17 @@ impl Drc {
                 let o = &holes[j];
                 // Pads of one footprint (connectors) still need hole spacing.
                 let gap = h.1.dist(o.1) - (h.2 + o.2) as f64;
-                let req = rules.pair_len(h.0, o.0, props::HOLE_TO_HOLE);
+                let need = |at: Point| {
+                    let place = rules.place_at(g, at);
+                    rules.pair_len_in(g, place, h.0, o.0, props::HOLE_TO_HOLE)
+                };
+                let (a, b) = (need(h.1), need(o.1));
+                let Set {
+                    value: req,
+                    rule,
+                    source,
+                } = if b.value > a.value { b } else { a };
                 if super::short_of(gap, req) {
-                    let (rule, source) = rules.pair_origin(h.0, o.0, props::HOLE_TO_HOLE);
                     self.put(DrcFinding {
                         code: "hole-to-hole".into(),
                         severity: Severity::Error,
@@ -570,6 +532,21 @@ impl Drc {
                 }
             }
         }
+    }
+}
+
+/// The smallest drill allowed for `o`, by the rules where it is drilled.
+fn hole_min(rules: &BoardRules, g: &BoardGraph, o: BItem, at: Point) -> Set<Coord> {
+    rules
+        .len_in(g, rules.place_at(g, at), o, props::HOLE_MIN)
+        .unwrap_or_default()
+}
+
+/// The part of `prim` in `place`, or all of it.
+pub(super) fn part_in(g: &BoardGraph, place: Option<usize>, prim: &Prim) -> Option<Prim> {
+    match place {
+        None => Some(prim.clone()),
+        Some(k) => g.places().part(k, prim),
     }
 }
 

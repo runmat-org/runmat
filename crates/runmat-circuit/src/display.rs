@@ -596,6 +596,7 @@ mod tests {
             at: Point::ORIGIN,
             rotation: 0.0,
             side: Side::Top,
+            land: None,
             locked: false,
             pad_nets: Default::default(),
             fitted: true,

@@ -704,10 +704,54 @@ impl Session {
         state.parsed.board.as_ref().map(crate::board3d::board_model)
     }
 
+    /// The last compiled board in 3D in a pose, or why it can't fold into it.
+    pub fn posed_model(
+        &self,
+        pose: &crate::flex::pose::PoseRequest,
+    ) -> Result<crate::board3d::BoardModel, String> {
+        crate::board3d::posed_model(self.compiled_board().ok_or("no board")?, pose)
+    }
+
+    /// The last compiled board.
+    pub fn compiled_board(&self) -> Option<&crate::layout::Board> {
+        self.board.as_ref()?.parsed.board.as_ref()
+    }
+
     /// The last compiled board as an exact solid's input ([`crate::board3d::board_solid`]).
     pub fn board_solid(&self) -> Option<crate::board3d::BoardSolid> {
         let state = self.board.as_ref()?;
         state.parsed.board.as_ref().map(crate::board3d::board_solid)
+    }
+
+    /// The poses the last compiled board offers beside flat ([`PoseRequest::offered`]).
+    pub fn poses(&self) -> Vec<String> {
+        self.compiled_board()
+            .map(crate::flex::pose::PoseRequest::offered)
+            .unwrap_or_default()
+    }
+
+    /// The last compiled board in a pose as exact solids ([`crate::board3d::folded_solid`]).
+    /// `None` for a board with no regions or flex statements, which is one
+    /// [`Self::board_solid`].
+    pub fn folded_solid(
+        &self,
+        pose: &str,
+    ) -> Option<Result<Vec<crate::board3d::BoardPiece>, String>> {
+        self.folded_layers(pose, Default::default())
+    }
+
+    /// [`Self::folded_solid`] with the outer `layers` as pieces of their own
+    /// ([`crate::board3d::folded_layers`]). Pours are filled when the copper is asked for.
+    pub fn folded_layers(
+        &self,
+        pose: &str,
+        layers: crate::board3d::SkinLayers,
+    ) -> Option<Result<Vec<crate::board3d::BoardPiece>, String>> {
+        let board = self.compiled_board().filter(|b| b.has_flex())?;
+        let pose = crate::flex::pose::PoseRequest::named(board, pose);
+        let filled = layers.copper.then(|| poured(board));
+        let board = filled.as_ref().unwrap_or(board);
+        Some(crate::board3d::folded_layers(board, &pose, layers))
     }
 
     /// The last compiled board's outer copper as thin solids ([`crate::board3d::outer_copper`])
@@ -715,7 +759,7 @@ impl Session {
     pub fn board_surfaces(&self) -> Option<crate::board3d::BoardSurfaces> {
         let board = self.board.as_ref()?.parsed.board.as_ref()?;
         Some((
-            crate::board3d::outer_copper(board),
+            crate::board3d::outer_copper(&poured(board)),
             crate::board3d::mask_extent(board),
         ))
     }
@@ -723,12 +767,18 @@ impl Session {
     /// The board's mass properties ([`crate::mass::board_mass`]), with the library parts' masses
     /// when the schematic compiled.
     pub fn board_mass(&self) -> Option<crate::mass::BoardMass> {
-        let board = self.board.as_ref()?.parsed.board.as_ref()?;
+        self.posed_mass("").and_then(Result::ok)
+    }
+
+    /// [`Self::board_mass`] in the pose of that name, or why the board can't fold into it.
+    pub fn posed_mass(&self, pose: &str) -> Option<Result<crate::mass::BoardMass, String>> {
+        let board = self.compiled_board()?;
         let project = self.schematic.as_ref().map(|s| &s.project);
-        Some(crate::mass::board_mass(
+        Some(crate::mass::posed_mass(
             board,
             project.map(|p| &p.netlist),
             project.map(|p| &p.pool),
+            &crate::flex::pose::PoseRequest::named(board, pose),
         ))
     }
 
@@ -805,4 +855,13 @@ impl Session {
         }
         result
     }
+}
+
+/// `board` with its pours filled, as a fabrication export fills them.
+pub(super) fn poured(board: &crate::layout::Board) -> crate::layout::Board {
+    let mut board = board.clone();
+    let (mut rules, _) = crate::board_rules::BoardRules::for_board(&board);
+    rules.rebuild(&crate::board_rules::BoardGraph::new(&board, &[]));
+    crate::zone::fill_zones(&mut board, &rules, &[]);
+    board
 }

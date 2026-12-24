@@ -177,7 +177,7 @@ fn via_size(s: &str) -> Result<(Coord, Coord), String> {
 }
 
 /// A closed outline from three or more points, counter-clockwise.
-fn polygon(points: &[Point], what: &str) -> Result<Polygon, String> {
+pub(crate) fn polygon(points: &[Point], what: &str) -> Result<Polygon, String> {
     let mut ring: Vec<Point> = points.to_vec();
     if ring.len() > 1 && ring.first() == ring.last() {
         ring.pop();

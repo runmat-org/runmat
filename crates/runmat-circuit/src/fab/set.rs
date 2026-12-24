@@ -3,9 +3,11 @@
 //! | Output | Paths |
 //! |---|---|
 //! | Gerber X2 | `gerber/<board>-<layer>.gbr`, `gerber/<board>.gbrjob` |
+//! | Regions of a flex board | `gerber/<board>-regions.json` |
 //! | Drill | `drill/<board>-<span>.drl` (plated per span, `NPTH`) |
 //! | Drill map | `drill/<board>-drill-map.gbr` |
 //! | Fabrication drawing | `drawing/<board>-fab-drawing.gbr` |
+//! | Fold drawing of a board with bends | `drawing/<board>-fold-drawing.gbr` |
 //! | Pick-and-place | `assembly/<board>[-<variant>]-pos[-top\|-bottom].csv` |
 //! | BOM | `assembly/<board>[-<variant>]-bom.csv` |
 //! | Assembly drawing | `assembly/<board>-assembly-top.gbr`, `-bottom.gbr` |
@@ -50,6 +52,18 @@ pub struct FabRequest {
     pub bom_format: assembly::BomFormat,
     /// The board revision the Gerber files and the job file name (`rev?` when none).
     pub revision: Option<String>,
+    /// The layout's notes, printed on the fabrication and fold drawings.
+    pub notes: Vec<String>,
+}
+
+impl FabRequest {
+    /// What the drawings say besides the board.
+    pub fn sheet(&self) -> drawing::SheetText<'_> {
+        drawing::SheetText {
+            revision: self.revision.as_deref(),
+            notes: &self.notes,
+        }
+    }
 }
 
 impl Default for FabRequest {
@@ -72,6 +86,7 @@ impl Default for FabRequest {
             pick_place_format: Default::default(),
             bom_format: Default::default(),
             revision: None,
+            notes: Vec::new(),
         }
     }
 }
@@ -131,6 +146,12 @@ pub fn fabrication(
             format!("gerber/{name}.gbrjob"),
             job::gerber_job(board, &layers, &drill_functions, req.date.as_deref(), rev),
         );
+        if let Some(flex) = super::flex::flex_model(board) {
+            out.insert(
+                format!("gerber/{name}-regions.json"),
+                super::regions::region_list(board, &flex, &layers, req.drill),
+            );
+        }
     }
     if req.drill {
         step("drill");
@@ -149,13 +170,19 @@ pub fn fabrication(
         step("drawing");
         out.insert(
             format!("drawing/{name}-fab-drawing.gbr"),
-            drawing::fabrication_drawing(board, rev).gerber_in(
+            drawing::fabrication_drawing(board, &req.sheet()).gerber_in(
                 board,
                 "FabricationDrawing",
                 req.gerber_format,
                 rev,
             ),
         );
+        if let Some(d) = drawing::fold_drawing(board, &req.sheet()) {
+            out.insert(
+                format!("drawing/{name}-fold-drawing.gbr"),
+                d.gerber_in(board, "Other,FoldDrawing", req.gerber_format, rev),
+            );
+        }
     }
     if req.assembly_drawing {
         step("assembly_drawing");

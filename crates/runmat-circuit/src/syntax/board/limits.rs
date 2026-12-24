@@ -1,23 +1,10 @@
-//! Reading the layout's values that aren't items: flex bends, fabrication limits, via kinds
+//! Reading the layout's values that aren't items: fabrication limits, via kinds
 //! and design rules, and printing a rule's value back.
 
 use super::*;
 use crate::board_rules::{RuleSpec, RuleValue};
 use crate::geom::Coord;
 use runmat_language::json::quote;
-
-pub(super) fn read_bend(v: &Val) -> Read<Bend> {
-    let mut f = Fields::of(v, "bend")?;
-    let b = Bend {
-        a: point(f.need("from")?)?,
-        b: point(f.need("to")?)?,
-        radius: len(f.need("radius")?)?,
-        angle: angle(f.need("angle")?)?,
-        keepout: f.or("keepout", 0, len)?,
-    };
-    f.finish()?;
-    Ok(b)
-}
 
 /// The `limits` key that names a board-house capability set.
 pub(super) const CAPABILITY: &str = "capability";
@@ -199,7 +186,7 @@ pub(super) fn read_rule(id: &str, v: &Val) -> Read<RuleSpec> {
     Ok(spec)
 }
 
-/// `fabrication = { preset = fab_house, outputs = [gerber, drill], layers = ["F.Cu"], variants = [""], folder = "fab/x", revision = "A", part_number = "CD-310", zip = true, through_hole = false }`.
+/// `fabrication = { preset = fab_house, outputs = [gerber, drill], layers = ["F.Cu"], variants = [""], folder = "fab/x", revision = "A", part_number = "CD-310", notes = ["Class 3"], zip = true, through_hole = false }`.
 pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSettings> {
     use crate::fab::assembly::{BomColumn, PlaceSides};
     use crate::fab::settings::{FabOutput, FabPreset, FabSettings};
@@ -240,6 +227,9 @@ pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSetting
     out.folder = f.opt("folder", text)?;
     out.revision = f.opt("revision", text)?;
     out.part_number = f.opt("part_number", text)?;
+    if let Some(l) = f.get("notes") {
+        out.notes = list(l)?.iter().map(text).collect::<Read<_>>()?;
+    }
     out.zip = f.or("zip", false, boolean)?;
     out.include_through_hole = f.or("through_hole", false, boolean)?;
     if let Some(g) = f.get("gerber") {
@@ -332,6 +322,9 @@ pub(super) fn fabrication_text(s: &crate::fab::settings::FabSettings) -> String 
     }
     if let Some(pn) = &s.part_number {
         r.put("part_number", quote(pn));
+    }
+    if !s.notes.is_empty() {
+        r.put("notes", names(&mut s.notes.iter()));
     }
     if let Some(folder) = &s.folder {
         r.put("folder", quote(folder));

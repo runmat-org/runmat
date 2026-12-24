@@ -36,7 +36,7 @@ pub fn study_geometry(
         .get(path)
         .ok_or_else(|| format!("`{path}` is not among the design files read"))?;
     let step = if path.ends_with(".assembly") {
-        super::assembly_step_in(path, text, files, configuration)?
+        super::assembly_step_in(path, text, files, configuration, None)?.map(|out| out.step)
     } else if path.ends_with(".part") {
         super::part_study_step_in(path, text, files, configuration)?
     } else {
