@@ -138,6 +138,24 @@ pub(crate) struct ConstructorDimensions {
     pub is_column_vector: bool,
 }
 
+/// A reduction may return a sparse scalar. Read only its one coordinate,
+/// preserving stored integers and treating a missing entry as zero.
+pub(crate) fn sparse_size_scalar(value: &Value) -> Option<Value> {
+    let Value::SparseTensor(s) = value else {
+        return None;
+    };
+    if s.rows != 1 || s.cols != 1 || s.is_complex() {
+        return None;
+    }
+    if s.is_logical() {
+        return s.logical_at(0, 0).map(Value::Bool);
+    }
+    if let Some(integer) = s.integer_at(0, 0) {
+        return Some(Value::Int(integer));
+    }
+    Some(Value::Num(s.get(0, 0).unwrap_or(0.)))
+}
+
 /// Parse MATLAB array-constructor dimensions without passing exact integer
 /// storage through the floating compatibility representation. Signed negative
 /// sizes clamp to zero, as documented by the core array constructors.
@@ -146,6 +164,8 @@ pub(crate) async fn extract_constructor_dimensions(
     value: &Value,
     label: &str,
 ) -> Result<Option<ConstructorDimensions>, String> {
+    let scalar = sparse_size_scalar(value);
+    let value = scalar.as_ref().unwrap_or(value);
     if matches!(value, Value::LogicalArray(_) | Value::Bool(_)) {
         return Ok(None);
     }
@@ -478,6 +498,14 @@ mod constructor_dimension_tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn constructor_dimensions_preserve_scalar_and_rank_one_shapes() {
+        let sparse = Value::SparseTensor(runmat_value::SparseTensor::zeros(1, 1));
+        assert_eq!(
+            block_on(extract_constructor_dimensions(&sparse, "constructor"))
+                .unwrap()
+                .unwrap()
+                .values,
+            vec![0]
+        );
         for (shape, values) in [(vec![], vec![3.0]), (vec![2], vec![2.0, 3.0])] {
             let value = Value::Tensor(Tensor::new(values.clone(), shape.clone()).unwrap());
             let parsed = block_on(extract_constructor_dimensions(&value, "constructor"))

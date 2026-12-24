@@ -1,5 +1,6 @@
 //! MATLAB-compatible sparse-matrix construction.
 
+use crate::builtins::common::random_args::sparse_size_scalar;
 use runmat_value::{CharArray, ComplexStorage};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -421,7 +422,9 @@ fn parse_speye_shape(
                 let cols = dims[1];
                 Ok((rows, cols))
             }
-            Value::SparseTensor(sparse) if is_vector_shape(&[sparse.rows, sparse.cols]) => {
+            Value::SparseTensor(sparse)
+                if matches!((sparse.rows, sparse.cols), (1, 2) | (2, 1)) =>
+            {
                 let dense = if sparse.is_logical() {
                     let logical = sparse.to_dense_logical().map_err(|err| {
                         sparse_error(&SPARSE_ERROR_INTERNAL, format!("speye: {err}"))
@@ -436,12 +439,6 @@ fn parse_speye_shape(
                         sparse_error(&SPARSE_ERROR_INTERNAL, format!("speye: {err}"))
                     })?
                 };
-                if dense.len() != 2 {
-                    return Err(sparse_error(
-                        &SPARSE_ERROR_INVALID_INPUT,
-                        "speye: size vector must have two elements",
-                    ));
-                }
                 let dims = parse_speye_shape_tensor(&dense)?;
                 let rows = dims[0];
                 let cols = dims[1];
@@ -522,25 +519,20 @@ fn sparse_storage_class(value: &Value, label: &str) -> BuiltinResult<MatrixClass
 }
 
 fn parse_speye_size_value(value: &Value, name: &str) -> BuiltinResult<usize> {
+    let scalar = sparse_size_scalar(value);
+    let value = scalar.as_ref().unwrap_or(value);
     if let Some(integer) = scalar_integer_value(value) {
         return parse_speye_integer_size(&integer, name);
     }
-    let raw = match value {
-        Value::Num(n) => *n,
-        Value::Bool(b) => {
-            if *b {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        _ => {
-            return Err(sparse_error(
+    let raw = tensor_utils::scalar_f64_from_host_value(value)
+        .ok()
+        .flatten()
+        .ok_or_else(|| {
+            sparse_error(
                 &SPARSE_ERROR_INVALID_INPUT,
                 format!("speye: {name} must be a scalar size"),
-            ))
-        }
-    };
+            )
+        })?;
     parse_speye_size_raw(raw, name)
 }
 
@@ -3112,6 +3104,8 @@ fn is_vector_shape(shape: &[usize]) -> bool {
 }
 
 fn parse_size_arg(value: &Value, name: &str) -> BuiltinResult<usize> {
+    let scalar = sparse_size_scalar(value);
+    let value = scalar.as_ref().unwrap_or(value);
     if let Some(value) = scalar_integer_value(value) {
         return value.try_to_usize().ok_or_else(|| {
             sparse_error(
@@ -3329,6 +3323,15 @@ pub(crate) mod tests {
 
     #[test]
     fn sparse_size_args_preserve_scalar_carriers_and_exact_integer_extents() {
+        let two =
+            Value::SparseTensor(SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![2.]).unwrap());
+        let zero = Value::SparseTensor(SparseTensor::zeros(1, 1));
+        let empty = expect_sparse(sparse_builtin(vec![zero, two.clone()]).unwrap());
+        assert_eq!(empty.shape(), vec![0, 2]);
+        let eye = expect_sparse(fixture_speye_builtin(vec![two]).unwrap());
+        assert_eq!(eye.shape(), vec![2, 2]);
+        assert_eq!(eye.nnz(), 2);
+        assert!(parse_size_arg(&Value::SparseTensor(SparseTensor::zeros(2, 1)), "m").is_err());
         let large = 9_007_199_254_740_993_u64;
         let rows = exact_integer_tensor(IntegerStorage::U64(vec![large]), vec![1, 1]);
         let cols = exact_integer_tensor(IntegerStorage::U16(vec![1]), vec![1, 1]);
