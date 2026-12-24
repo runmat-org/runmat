@@ -5242,7 +5242,40 @@ fn analysis_store_wire_form_interns_program_point_facts() {
         serde_json::from_slice(&bytes).expect("decode analysis store");
     assert_eq!(decoded, store);
     let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(decoded.canonical_bytes().unwrap(), bytes);
     let mut legacy = wire.clone();
+    let mut row = Vec::new();
+    let mut delta = None;
+    for (index, point) in legacy["program_points"]["points"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        if let Some(changes) = point.as_object_mut().unwrap().remove("changes") {
+            delta = Some(index);
+            let mut updates = point["locals"].as_array().unwrap().iter();
+            for (slot, marker) in row.iter_mut().zip(changes.as_str().unwrap().bytes()) {
+                if marker == b'1' {
+                    *slot = updates.next().unwrap().clone();
+                }
+            }
+            assert!(updates.next().is_none());
+            point["locals"] = serde_json::Value::Array(row.clone());
+        } else {
+            row = point["locals"].as_array().unwrap().clone();
+        }
+    }
+    let mut malformed = wire.clone();
+    let index = delta.expect("successive points should reuse local facts");
+    malformed["program_points"]["points"][index]["changes"] = "invalid".into();
+    assert!(serde_json::from_value::<runmat_mir::analysis::AnalysisStore>(malformed).is_err());
+    legacy["revision"]["schema_version"] = 10.into();
+    let mut prior: runmat_mir::analysis::AnalysisStore =
+        serde_json::from_value(legacy.clone()).unwrap();
+    assert!(prior.revision.validate_current().is_err());
+    prior.revision.schema_version = store.revision.schema_version;
+    assert_eq!(prior, store);
     for point in legacy["program_points"]["points"].as_array_mut().unwrap() {
         for local in point["locals"].as_array_mut().unwrap() {
             local[2] = match local[2].as_str().unwrap() {

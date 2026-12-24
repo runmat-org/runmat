@@ -59,8 +59,10 @@ impl ProgramPointFacts {
 /// plain encoding grows with points x locals and repeats the same few value
 /// facts thousands of times (a 100-line script produced 32 MB). The wire form
 /// stores each distinct fact once in `facts`, in first-use order, and each
-/// local as `[function, local, assignment, fact index or null]`. Decoding
-/// restores the same in-memory facts, so consumers see no difference.
+/// changed local as `[function, local, assignment, fact index or null]`.
+/// Schema 11 records one marker per slot when successive points in a
+/// function have equal widths. The marker count bounds the number of
+/// decoded slots. A function or width change starts a complete row.
 pub(crate) mod wire {
     use super::{AssignmentFact, ProgramLocalFact, ProgramPointFacts};
     use runmat_types::{
@@ -72,7 +74,7 @@ pub(crate) mod wire {
 
     // Schema 10 shortens the assignment repeated for each local at each
     // program point. Accept schema 9 names so admission can report stale data.
-    #[derive(Serialize, Deserialize)]
+    #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     enum WireAssignment {
         #[serde(rename = "u", alias = "unassigned")]
         Unassigned,
@@ -89,6 +91,8 @@ pub(crate) mod wire {
     struct WirePoint {
         point: ProgramPointId,
         span: ProgramSpan,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        changes: Option<String>,
         locals: Vec<WireLocal>,
         effects: EffectSet,
         capabilities: CapabilitySet,
@@ -130,9 +134,23 @@ pub(crate) mod wire {
             Ok(index)
         };
         let mut wire_points = Vec::with_capacity(points.len());
+        let mut previous: Option<&ProgramPointFacts> = None;
         for point in points {
-            let mut locals = Vec::with_capacity(point.locals.len());
-            for local in &point.locals {
+            let base = previous.filter(|row| {
+                row.point.function == point.point.function
+                    && row.locals.len() == point.locals.len()
+                    && !row.locals.is_empty()
+            });
+            let mut changes = base.map(|_| String::with_capacity(point.locals.len()));
+            let mut locals = Vec::new();
+            for (slot, local) in point.locals.iter().enumerate() {
+                if let (Some(row), Some(markers)) = (base, changes.as_mut()) {
+                    if row.locals[slot] == *local {
+                        markers.push('0');
+                        continue;
+                    }
+                    markers.push('1');
+                }
                 let fact = match &local.fact {
                     Some(fact) => Some(intern(local.value, fact)?),
                     None => None,
@@ -148,7 +166,9 @@ pub(crate) mod wire {
                     fact,
                 ));
             }
+            previous = Some(point);
             wire_points.push(WirePoint {
+                changes,
                 point: point.point,
                 span: point.span,
                 locals,
@@ -179,13 +199,47 @@ pub(crate) mod wire {
             WireForm::Table(table) => table,
             WireForm::Plain(points) => return Ok(points),
         };
+        let mut row = Vec::new();
+        let mut function = None;
         table
             .points
             .into_iter()
             .map(|point| {
-                let locals = point
-                    .locals
-                    .into_iter()
+                if let Some(changes) = point.changes {
+                    if changes.is_empty()
+                        || changes.len() != row.len()
+                        || function != Some(point.point.function)
+                    {
+                        return Err(serde::de::Error::custom(
+                            "invalid program-point change base",
+                        ));
+                    }
+                    let mut updates = point.locals.into_iter();
+                    for (marker, slot) in changes.bytes().zip(&mut row) {
+                        match marker {
+                            b'0' => {}
+                            b'1' => {
+                                *slot = updates.next().ok_or_else(|| {
+                                    serde::de::Error::custom("missing program-point update")
+                                })?
+                            }
+                            _ => {
+                                return Err(serde::de::Error::custom(
+                                    "invalid program-point marker",
+                                ))
+                            }
+                        }
+                    }
+                    if updates.next().is_some() {
+                        return Err(serde::de::Error::custom("unexpected program-point update"));
+                    }
+                } else {
+                    row = point.locals;
+                }
+                function = Some(point.point.function);
+                let locals = row
+                    .iter()
+                    .copied()
                     .map(|(function, local, assignment, fact)| {
                         let fact = match fact {
                             Some(index) => {
