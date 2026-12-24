@@ -52,6 +52,31 @@ pub enum ElementAssemblyCursorError {
     BlockMismatch,
 }
 
+fn batch_elements_for(bytes_per_element: usize) -> usize {
+    (BATCH_BUDGET_BYTES / bytes_per_element.max(1)).clamp(MIN_BATCH_ELEMENTS, MAX_BATCH_ELEMENTS)
+}
+
+/// Memory one batch of element outputs holds while operators are filled: the dense outputs, the
+/// sorted local order, the output offsets, and the scatter lists, whose capacity can double.
+/// `degrees_of_freedom` is the widest element's local size.
+pub(crate) fn element_batch_bytes<T>(
+    element_count: usize,
+    degrees_of_freedom: usize,
+    shape: ElementOutputShape,
+) -> Option<usize> {
+    let outputs = shape
+        .values_per_element(degrees_of_freedom)
+        .checked_mul(std::mem::size_of::<T>())?;
+    let index_bytes = std::mem::size_of::<u32>() + 2 * std::mem::size_of::<(u32, u32)>();
+    let element = degrees_of_freedom
+        .checked_mul(index_bytes)?
+        .checked_add(outputs)?
+        .checked_add(std::mem::size_of::<usize>())?;
+    batch_elements_for(outputs)
+        .min(element_count)
+        .checked_mul(element)
+}
+
 impl ElementAssemblyCursor {
     pub fn new<T>(map: &ElementDofMap, shape: ElementOutputShape) -> Self {
         let element_count = map.element_count();
@@ -60,12 +85,9 @@ impl ElementAssemblyCursor {
             .max()
             .unwrap_or(0)
             .max(1);
-        let bytes_per_element = max_values.saturating_mul(std::mem::size_of::<T>()).max(1);
-        let batch_elements =
-            (BATCH_BUDGET_BYTES / bytes_per_element).clamp(MIN_BATCH_ELEMENTS, MAX_BATCH_ELEMENTS);
         Self {
             element_count,
-            batch_elements,
+            batch_elements: batch_elements_for(max_values.saturating_mul(std::mem::size_of::<T>())),
             next: 0,
         }
     }

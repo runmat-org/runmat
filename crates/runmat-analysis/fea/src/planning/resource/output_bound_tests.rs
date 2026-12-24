@@ -100,17 +100,17 @@ pub(crate) fn assert_covers(output: &str, sizes: &[OutputSize]) {
 const CELLS: [usize; 3] = [2, 3, 5];
 const MODES: [usize; 2] = [2, 6];
 
-struct ModalBasisCase {
-    model: AnalysisModel,
-    mesh: SolverMeshArtifact,
-    constraints: CanonicalStructuralConstraintPlan,
-    state: CanonicalSemanticState,
-    transition: CanonicalStateTransition,
-    modal_result: OutputSize,
+pub(super) struct ModalBasisCase {
+    pub model: AnalysisModel,
+    pub mesh: SolverMeshArtifact,
+    pub constraints: CanonicalStructuralConstraintPlan,
+    pub state: CanonicalSemanticState,
+    pub transition: CanonicalStateTransition,
+    pub modal_result: OutputSize,
 }
 
 /// Solves a real modal basis on a refined continuum rod and binds it to `response`.
-fn modal_basis_case(
+pub(super) fn modal_basis_case(
     cells: usize,
     modes: usize,
     response: &ProcedureStep,

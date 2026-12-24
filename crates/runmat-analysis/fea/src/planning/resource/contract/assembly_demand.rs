@@ -1,7 +1,10 @@
 use runmat_execution::Digest;
 use serde::{Deserialize, Serialize};
 
-use super::{ByteCount, Count, PreparedInputResourceFacts, PreparedOutputResourceFacts};
+use super::{
+    ByteCount, Count, PreparedInputResourceFacts, PreparedOutputResourceFacts,
+    PreparedSystemResourceFacts,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,6 +52,7 @@ pub struct StructuralModalResponseSpectrumAssemblyResourceDemand {
     pub direction_encoded_bytes: ByteCount,
     pub physical_dof_count: Count,
     pub inputs: PreparedInputResourceFacts,
+    pub prepared_system: PreparedSystemResourceFacts,
     pub ordering_workspace_bytes_upper_bound: ByteCount,
     pub field_recovery_workspace_bytes_upper_bound: ByteCount,
     pub missing_mass_static_solve_count: Count,
@@ -70,6 +74,7 @@ pub struct StructuralRandomResponseAssemblyResourceDemand {
     pub interval_encoded_bytes: ByteCount,
     pub response_value_count: Count,
     pub inputs: PreparedInputResourceFacts,
+    pub prepared_system: PreparedSystemResourceFacts,
     pub ordering_workspace_bytes_upper_bound: ByteCount,
     pub result_output: PreparedOutputResourceFacts,
     pub receipt_output: PreparedOutputResourceFacts,

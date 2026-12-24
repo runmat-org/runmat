@@ -43,12 +43,14 @@ mod acoustic_recovery_demand;
 pub use acoustic_recovery_demand::AcousticFieldRecoveryResourceDemand;
 mod magnetic_static_demand;
 mod maxwell_harmonic_demand;
+use super::prepared_system::PreparedSystemResourceFacts;
 pub use acoustic_demand::AcousticHarmonicResourceDemand;
 pub use electrical_recovery_demand::ElectricalFieldRecoveryResourceDemand;
 pub use electrical_static_demand::ElectricalStaticResourceDemand;
 pub use magnetic_recovery_demand::MagneticFieldRecoveryResourceDemand;
 pub use magnetic_static_demand::{MagneticGmresResourceEnvelope, MagnetostaticResourceDemand};
 pub use maxwell_harmonic_demand::{MaxwellDirectFactorEnvelope, MaxwellHarmonicResourceDemand};
+
 mod assembly_demand;
 pub use accuracy_demand::AccuracyEvaluationResourceDemand;
 mod error;

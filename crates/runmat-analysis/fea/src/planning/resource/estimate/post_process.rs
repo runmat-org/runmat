@@ -258,30 +258,33 @@ pub(super) fn build_response_spectrum_assembly_resource_plan(
             "response-spectrum assembly resource cardinalities are invalid".into(),
         ));
     }
+    let outputs = [
+        &demand.result_output,
+        &demand.receipt_output,
+        &demand.field_recovery_output,
+        &demand.state_profiles_output,
+    ];
+    let task_workspace = demand
+        .ordering_workspace_bytes_upper_bound
+        .0
+        .checked_add(demand.field_recovery_workspace_bytes_upper_bound.0)
+        .and_then(|value| {
+            value.checked_add(demand.missing_mass_system_workspace_bytes_upper_bound.0)
+        })
+        .ok_or(ResourcePlanningError::Overflow(
+            "response-spectrum assembly, field-recovery, and missing-mass workspace",
+        ))?;
+    let workspace = demand
+        .prepared_system
+        .workspace_beside(task_workspace, output_construction_bytes(&outputs)?)?;
     build_host_phase_resource_plan(
         input,
         HostPhaseAccounting::host_only(
             demand.scope_digest,
             &demand.inputs,
-            ByteCount(
-                demand
-                    .ordering_workspace_bytes_upper_bound
-                    .0
-                    .checked_add(demand.field_recovery_workspace_bytes_upper_bound.0)
-                    .and_then(|value| {
-                        value.checked_add(demand.missing_mass_system_workspace_bytes_upper_bound.0)
-                    })
-                    .ok_or(ResourcePlanningError::Overflow(
-                        "response-spectrum assembly, field-recovery, and missing-mass workspace",
-                    ))?,
-            ),
+            workspace,
             ByteCount(0),
-            &[
-                &demand.result_output,
-                &demand.receipt_output,
-                &demand.field_recovery_output,
-                &demand.state_profiles_output,
-            ],
+            &outputs,
         ),
     )
 }
@@ -299,20 +302,38 @@ pub(super) fn build_random_response_assembly_resource_plan(
             "random-response assembly resource cardinalities are invalid".into(),
         ));
     }
+    let outputs = [
+        &demand.result_output,
+        &demand.receipt_output,
+        &demand.state_profiles_output,
+    ];
+    let workspace = demand.prepared_system.workspace_beside(
+        demand.ordering_workspace_bytes_upper_bound.0,
+        output_construction_bytes(&outputs)?,
+    )?;
     build_host_phase_resource_plan(
         input,
         HostPhaseAccounting::host_only(
             demand.scope_digest,
             &demand.inputs,
-            demand.ordering_workspace_bytes_upper_bound,
+            workspace,
             ByteCount(0),
-            &[
-                &demand.result_output,
-                &demand.receipt_output,
-                &demand.state_profiles_output,
-            ],
+            &outputs,
         ),
     )
+}
+
+fn output_construction_bytes(
+    outputs: &[&PreparedOutputResourceFacts],
+) -> Result<u64, ResourcePlanningError> {
+    outputs
+        .iter()
+        .try_fold(0_u64, |total, output| {
+            total.checked_add(output.construction_resident_bytes_admission_budget.0)
+        })
+        .ok_or(ResourcePlanningError::Overflow(
+            "assembly output construction",
+        ))
 }
 
 #[cfg(test)]

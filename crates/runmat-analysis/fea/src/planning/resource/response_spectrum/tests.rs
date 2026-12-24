@@ -41,8 +41,12 @@ fn sized_input(dofs: u64, modes: u64) -> FeaResourcePlanningInput {
     let payload = payload + (dofs - projection.physical_dof_count) * 4 * 9;
     let output = projected_canonical_output_resource_facts(payload).unwrap();
     let operator = operator_mut(&mut input);
-    (operator.solve, operator.phase_resources) =
+    let (workspace, phase_resources) =
         direction_phase_policies(dofs, modes + 8, modes * modes, 2, payload, &output).unwrap();
+    operator.solve = SolveResourcePolicy::NoSolve {
+        workspace_bytes_upper_bound: ByteCount(workspace),
+    };
+    operator.phase_resources = phase_resources;
     input
 }
 

@@ -15,10 +15,12 @@ use crate::{
 };
 
 use super::{
-    assembly_sizing::{
-        ASSEMBLY_SCRATCH_BYTES_PER_ELEMENT, FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER,
-    },
+    assembly_sizing::FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER,
     build_resource_plan,
+    prepared_system::{
+        modal_state_copy_bytes, retain_modal_state, solid_element_batch_bytes,
+        sparse_storage_bytes, PreparedSystemResourceFacts,
+    },
     structural_facts::derive_structural_resource_facts,
     AccuracyResourceDemand, AssemblyResourcePolicy, ByteCount, CheckpointArtifactPolicy, Count,
     FeaResourceDemand, FeaResourcePhase, FeaResourcePlan, FeaResourcePlanningInput,
@@ -249,13 +251,16 @@ impl StructuralModalResponseSpectrumResourceProjection {
             constraints: facts.constraints,
             assembly: AssemblyResourcePolicy {
                 contribution_nonzero_upper_bound: Count(contribution_nonzeros),
-                contribution_bytes_upper_bound: ByteCount(
+                contribution_bytes_upper_bound: ByteCount(add(
                     super::connector_buffers::include_connector_buffers(
                         multiply(contribution_nonzeros, 24, "operator contribution bytes")?,
                         facts.connector_assembly_buffer_bytes,
                     )?,
-                ),
-                scratch_bytes_per_element: ByteCount(ASSEMBLY_SCRATCH_BYTES_PER_ELEMENT),
+                    solid_element_batch_bytes(workload.model(), mesh)?,
+                    "operator assembly buffers",
+                )?),
+                // The element batch is memory, charged with the contributions above.
+                scratch_bytes_per_element: ByteCount(0),
                 fixed_scratch_bytes_per_worker: ByteCount(FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER),
             },
             basis: basis.identity(),
@@ -309,13 +314,18 @@ impl StructuralModalResponseSpectrumResourceProjection {
         let response_vector_count = add(self.mode_count, 8, "response work vectors")?;
         let result_bytes = self.direction_payload_bytes_upper_bound(request)?;
         validate_output(&output, result_bytes, "response-spectrum direction")?;
-        let (solve, phase_resources) = direction_phase_policies(
+        let (workspace_bytes, mut phase_resources) = direction_phase_policies(
             self.physical_dof_count,
             response_vector_count,
             correlation_pairs,
             point_count,
             result_bytes,
             &output,
+        )?;
+        let solve = retain_modal_state(
+            modal_state_copy_bytes(self.physical_dof_count, self.mode_count)?,
+            workspace_bytes,
+            &mut phase_resources,
         )?;
         let artifact_overhead = output
             .transport_closure_bytes_upper_bound
@@ -365,6 +375,27 @@ impl StructuralModalResponseSpectrumResourceProjection {
             output_set: Some(output_set),
             worker: self.worker(local_execution)?,
             accuracy_ceiling: self.accuracy_ceiling,
+        })
+    }
+
+    /// Memory of the system each task prepares before its own work.
+    pub(super) fn prepared_system(
+        &self,
+    ) -> Result<PreparedSystemResourceFacts, ResourcePlanningError> {
+        let retained = [
+            self.topology.estimated_resident_bytes.0,
+            sparse_storage_bytes(&self.sparse)?,
+            self.constraints.estimated_resident_bytes.0,
+            self.excitation_workspace.resident_bytes_upper_bound.0,
+            modal_state_copy_bytes(self.physical_dof_count, self.mode_count)?,
+        ]
+        .into_iter()
+        .try_fold(0, |total, bytes| {
+            add(total, bytes, "prepared system storage")
+        })?;
+        Ok(PreparedSystemResourceFacts {
+            retained_bytes: ByteCount(retained),
+            preparation_bytes: self.assembly.contribution_bytes_upper_bound,
         })
     }
 
@@ -495,6 +526,7 @@ impl StructuralModalResponseSpectrumResourceProjection {
                     direction_encoded_bytes: ByteCount(direction_bytes),
                     physical_dof_count: Count(self.physical_dof_count),
                     inputs,
+                    prepared_system: self.prepared_system()?,
                     ordering_workspace_bytes_upper_bound: ByteCount(ordering_workspace),
                     field_recovery_workspace_bytes_upper_bound: ByteCount(field_recovery_workspace),
                     missing_mass_static_solve_count: Count(missing_mass_static_solve_count),

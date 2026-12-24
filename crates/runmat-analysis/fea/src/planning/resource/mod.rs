@@ -131,12 +131,14 @@ mod local_execution;
 mod modal;
 mod observation_history_finalization;
 mod post_process;
+mod prepared_system;
 pub use contract::ObservationHistoryFinalizationResourceDemand;
 pub use observation_history_finalization::{
     build_observation_history_finalization_resource_plan,
     observation_history_finalization_payload_bytes_upper_bound,
     observation_history_series_reduction_payload_bytes_upper_bound,
 };
+pub use prepared_system::PreparedSystemResourceFacts;
 mod general_solve;
 mod preflight;
 mod random_response;

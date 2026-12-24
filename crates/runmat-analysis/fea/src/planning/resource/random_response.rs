@@ -16,16 +16,18 @@ use crate::{
 };
 
 use super::{
-    assembly_sizing::{
-        ASSEMBLY_SCRATCH_BYTES_PER_ELEMENT, FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER,
-    },
+    assembly_sizing::FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER,
     build_resource_plan,
+    prepared_system::{
+        modal_state_copy_bytes, retain_modal_state, solid_element_batch_bytes,
+        sparse_storage_bytes, PreparedSystemResourceFacts,
+    },
     structural_facts::derive_structural_resource_facts,
     AccuracyResourceDemand, AssemblyResourcePolicy, ByteCount, CheckpointArtifactPolicy, Count,
     FeaResourceDemand, FeaResourcePhase, FeaResourcePlan, FeaResourcePlanningInput,
     LocalExecutionPlan, ObservationResourceFacts, PartitioningPolicy, PhaseResourcePolicy,
     PreparedInputResourceFacts, PreparedOutputResourceFacts, PreparedOutputSetResourceFacts,
-    ResourcePlanningError, SolveResourcePolicy, StructuralOperatorResourceDemand,
+    ResourcePlanningError, StructuralOperatorResourceDemand,
     StructuralRandomResponseAssemblyResourceDemand, StructuralRandomResponseIntervalResourceDemand,
     WorkerResourcePolicy, RESOURCE_ESTIMATION_MODEL_REVISION,
 };
@@ -141,7 +143,7 @@ impl StructuralRandomResponseResourceProjection {
             constraints: facts.constraints,
             assembly: AssemblyResourcePolicy {
                 contribution_nonzero_upper_bound: Count(contribution_nonzeros),
-                contribution_bytes_upper_bound: ByteCount(
+                contribution_bytes_upper_bound: ByteCount(add(
                     super::connector_buffers::include_connector_buffers(
                         multiply(
                             contribution_nonzeros,
@@ -150,8 +152,11 @@ impl StructuralRandomResponseResourceProjection {
                         )?,
                         facts.connector_assembly_buffer_bytes,
                     )?,
-                ),
-                scratch_bytes_per_element: ByteCount(ASSEMBLY_SCRATCH_BYTES_PER_ELEMENT),
+                    solid_element_batch_bytes(workload.model(), mesh)?,
+                    "operator assembly buffers",
+                )?),
+                // The element batch is memory, charged with the contributions above.
+                scratch_bytes_per_element: ByteCount(0),
                 fixed_scratch_bytes_per_worker: ByteCount(FIXED_ASSEMBLY_SCRATCH_BYTES_PER_WORKER),
             },
             basis: basis.identity(),
@@ -248,6 +253,21 @@ impl StructuralRandomResponseResourceProjection {
             .0
             .checked_sub(result_bytes)
             .ok_or_else(|| invalid("random-response interval transport is below its payload"))?;
+        let mut phase_resources = PhaseResourcePolicy {
+            resident_value_count: Count(multiply(
+                interval_count,
+                response_value_count,
+                "random-response retained interval values",
+            )?),
+            resident_bytes_upper_bound: output.construction_resident_bytes_admission_budget,
+            scratch_bytes: ByteCount(0),
+            retained_bytes: ByteCount(result_bytes),
+        };
+        let solve = retain_modal_state(
+            modal_state_copy_bytes(self.physical_dof_count, self.available_mode_count)?,
+            workspace_bytes,
+            &mut phase_resources,
+        )?;
         build_resource_plan(FeaResourcePlanningInput {
             estimation_model_revision: RESOURCE_ESTIMATION_MODEL_REVISION,
             phase: FeaResourcePhase::StructuralRandomResponseInterval(request.identity()),
@@ -261,20 +281,8 @@ impl StructuralRandomResponseResourceProjection {
                         sparse: self.sparse.clone(),
                         constraints: self.constraints.clone(),
                         assembly: self.assembly.clone(),
-                        solve: SolveResourcePolicy::NoSolve {
-                            workspace_bytes_upper_bound: ByteCount(workspace_bytes),
-                        },
-                        phase_resources: PhaseResourcePolicy {
-                            resident_value_count: Count(multiply(
-                                interval_count,
-                                response_value_count,
-                                "random-response retained interval values",
-                            )?),
-                            resident_bytes_upper_bound: output
-                                .construction_resident_bytes_admission_budget,
-                            scratch_bytes: ByteCount(0),
-                            retained_bytes: ByteCount(result_bytes),
-                        },
+                        solve,
+                        phase_resources,
                         field_recovery: Default::default(),
                         observations: empty_observations(),
                         publication: CheckpointArtifactPolicy {
@@ -307,6 +315,27 @@ impl StructuralRandomResponseResourceProjection {
             output_set: Some(output_set),
             worker: self.worker(local_execution)?,
             accuracy_ceiling: self.accuracy_ceiling,
+        })
+    }
+
+    /// Memory of the system each task prepares before its own work.
+    pub(super) fn prepared_system(
+        &self,
+    ) -> Result<PreparedSystemResourceFacts, ResourcePlanningError> {
+        let retained = [
+            self.topology.estimated_resident_bytes.0,
+            sparse_storage_bytes(&self.sparse)?,
+            self.constraints.estimated_resident_bytes.0,
+            self.excitation_workspace.resident_bytes_upper_bound.0,
+            modal_state_copy_bytes(self.physical_dof_count, self.available_mode_count)?,
+        ]
+        .into_iter()
+        .try_fold(0, |total, bytes| {
+            add(total, bytes, "prepared system storage")
+        })?;
+        Ok(PreparedSystemResourceFacts {
+            retained_bytes: ByteCount(retained),
+            preparation_bytes: self.assembly.contribution_bytes_upper_bound,
         })
     }
 
@@ -390,6 +419,7 @@ impl StructuralRandomResponseResourceProjection {
                     interval_encoded_bytes: ByteCount(interval_encoded_bytes),
                     response_value_count: Count(response_value_count),
                     inputs,
+                    prepared_system: self.prepared_system()?,
                     ordering_workspace_bytes_upper_bound: ByteCount(ordering_workspace),
                     result_output,
                     receipt_output,
