@@ -24,6 +24,7 @@ impl fmt::Display for AlreadyReportedCliError {
 impl std::error::Error for AlreadyReportedCliError {}
 
 pub async fn run_cli(cli: Cli, sources: CliOverrideSources) -> anyhow::Result<()> {
+    runmat_design_tools::inspect::m_values::install_for_studies();
     let result = app::bootstrap::run_cli(cli, sources).await;
     telemetry::shutdown();
     result
@@ -36,6 +37,7 @@ pub async fn run_cli_with_graphics_owner(
     sources: CliOverrideSources,
     owner: app::native_graphics::NativeGraphicsRequestPort,
 ) -> anyhow::Result<()> {
+    runmat_design_tools::inspect::m_values::install_for_studies();
     let result = app::bootstrap::run_cli_with_graphics_owner(cli, sources, owner).await;
     telemetry::shutdown();
     result

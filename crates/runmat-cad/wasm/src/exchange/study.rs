@@ -75,8 +75,32 @@ pub fn source_closure(path: &str, files: &Files) -> Vec<String> {
                 order.push(dependency);
             }
         }
+        // The `.m` functions its values call, with everything they can call in their folders.
+        for file in value_functions(&current, text, files) {
+            if seen.insert(file.clone()) {
+                order.push(file);
+            }
+        }
     }
     order
+}
+
+/// The `.m` files `files` holds in the folders the functions of `path`'s values are found in.
+fn value_functions(path: &str, text: &str, files: &Files) -> Vec<String> {
+    if !path.ends_with(".part") {
+        return Vec::new();
+    }
+    let Some(document) = runmat_cad::syntax::parse_part(path, text).document else {
+        return Vec::new();
+    };
+    let folders = runmat_cad::value::m_functions::call_folders(path, text, &document);
+    files
+        .keys()
+        .filter(|file| {
+            file.ends_with(".m") && folders.iter().any(|f| f.strip_suffix('/') == Some(folder(file)))
+        })
+        .cloned()
+        .collect()
 }
 
 /// SHA-256 over the source closure: each file's path relative to `path`'s folder and the

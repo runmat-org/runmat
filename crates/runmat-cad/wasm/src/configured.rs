@@ -14,7 +14,7 @@ use runmat_cad::model::PartDocument;
 use runmat_cad::regen::{regenerate, RegenCache, RegenContext, RegenRequest, RegenResult};
 use runmat_cad::sketch_solver::ConstraintSketchSolver;
 use runmat_cad::units::Units;
-use runmat_cad::value::{NoDynamicValues, ValueExpr};
+use runmat_cad::value::ValueExpr;
 use std::collections::BTreeMap;
 
 /// The document with `key`'s input values as its input defaults.
@@ -38,38 +38,43 @@ fn configured_document(document: &PartDocument, key: &ConfigKey) -> PartDocument
 }
 
 /// The part `document` regenerated in configuration `key` (a named configuration and input
-/// values on top of it) on a fresh kernel, which holds the result's bodies.
+/// values on top of it) on a fresh kernel, which holds the result's bodies. `path` is the part's
+/// file: the `.m` functions its values call are found from there.
 pub fn regenerate_configured(
+    path: &str,
     document: &PartDocument,
     key: &ConfigKey,
 ) -> (RegenResult, Box<dyn crate::kernel::DesignKernel>) {
-    regenerate_configured_watched(document, key, &std::cell::Cell::new(false))
+    regenerate_configured_watched(path, document, key, &std::cell::Cell::new(false))
 }
 
 /// [`regenerate_configured`], noting in `used` whether the regeneration asked for a dynamic value.
 fn regenerate_configured_watched(
+    path: &str,
     document: &PartDocument,
     key: &ConfigKey,
     used: &std::cell::Cell<bool>,
 ) -> (RegenResult, Box<dyn crate::kernel::DesignKernel>) {
     let doc = configured_document(document, key);
     let kernel = crate::kernel::make();
-    let watched = crate::runtime::part_cache::Watched::new(&NoDynamicValues, used);
-    let ctx = RegenContext {
-        kernel: kernel.as_ref(),
-        tessellator: Some(kernel.as_ref()),
-        solver: &ConstraintSketchSolver,
-        units: &Units,
-        dynamic: &watched,
-        lock: None,
-        catalog: None,
-        policy: Default::default(),
-        slots: None,
-    };
-    let request = RegenRequest {
-        configuration: key.name.clone(),
-    };
-    let result = regenerate(&doc, &ctx, &request, &mut RegenCache::default());
+    let result = crate::runtime::values_host::with_evaluator(path, |dynamic| {
+        let watched = crate::runtime::part_cache::Watched::new(dynamic, used);
+        let ctx = RegenContext {
+            kernel: kernel.as_ref(),
+            tessellator: Some(kernel.as_ref()),
+            solver: &ConstraintSketchSolver,
+            units: &Units,
+            dynamic: &watched,
+            lock: None,
+            catalog: None,
+            policy: Default::default(),
+            slots: None,
+        };
+        let request = RegenRequest {
+            configuration: key.name.clone(),
+        };
+        regenerate(&doc, &ctx, &request, &mut RegenCache::default())
+    });
     (result, kernel)
 }
 
@@ -118,7 +123,7 @@ pub fn configured_displays(
         let part = part_cache::configured_part(cache_key, || {
             let used = std::cell::Cell::new(false);
             let (result, kernel) =
-                regenerate_configured_watched(document, &node.configuration, &used);
+                regenerate_configured_watched(&key.0, document, &node.configuration, &used);
             let mut display = part_display(
                 &result,
                 kernel.as_ref(),

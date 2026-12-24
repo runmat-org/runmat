@@ -234,7 +234,7 @@ pub fn probe(path: &str, text: &str, files: &Files, rays: &[Ray]) -> Result<Vec<
                         break;
                     };
                     display = Some(displays::get_or(key, || {
-                        let (result, kernel) = regenerate_configured(document, &node.configuration);
+                        let (result, kernel) = regenerate_configured(&file, document, &node.configuration);
                         Ok::<_, String>(part_display(
                             &result,
                             kernel.as_ref(),
@@ -314,7 +314,7 @@ pub fn placed_parts(
         };
         let key = crate::evaluate::content_key(&file, &node.configuration.digest(), files);
         let display = displays::get_or(key, || {
-            let (result, kernel) = regenerate_configured(document, &node.configuration);
+            let (result, kernel) = regenerate_configured(&file, document, &node.configuration);
             Ok::<_, String>(part_display(
                 &result,
                 kernel.as_ref(),

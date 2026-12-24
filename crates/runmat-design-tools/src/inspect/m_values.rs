@@ -447,6 +447,13 @@ pub fn with_m_values<R>(files: &Files, f: impl FnOnce() -> R) -> R {
     with_value_host(host, f)
 }
 
+/// Lets studies in this process use parts whose dimensions `.m` functions compute.
+pub fn install_for_studies() {
+    runmat_runtime::geometry::design_source::install_design_value_runner(|| {
+        Box::new(SessionRunner::default())
+    });
+}
+
 /// [`call`] with `.m` design values served from `files` by a [`SessionRunner`].
 pub fn call_with_m_values(tool: &str, input: Json, files: &Files) -> Result<Json, ToolError> {
     with_m_values(files, || call(tool, input, files))

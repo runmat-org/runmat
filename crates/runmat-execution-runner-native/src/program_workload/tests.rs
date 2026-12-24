@@ -145,7 +145,7 @@ async fn a_request_runs_in_the_session_it_states() {
     let folder = tempfile::tempdir().unwrap();
     let marker = folder.path().join("marker");
     let source = format!(
-        "function y = environment(); feval(['sys' 'tem'], 'touch {}'); y = 7; end",
+        "function y = environment(); system('touch {}'); y = 7; end",
         marker.display()
     );
     let mut request = request_for_source(&source).await;

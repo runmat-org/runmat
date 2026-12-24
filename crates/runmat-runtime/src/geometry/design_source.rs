@@ -24,6 +24,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use runmat_cad::value::m_functions::MRunner;
 use runmat_cad_wasm::exchange::study;
 use runmat_cad_wasm::runtime::Files;
 
@@ -40,7 +41,18 @@ pub use study_host::{
 };
 
 /// The design files a dependency folder is listed for.
-const FOLDER_EXTENSIONS: &[&str] = &[".part", ".assembly"];
+const FOLDER_EXTENSIONS: &[&str] = &[".part", ".assembly", ".m"];
+
+/// Makes the runner of the `.m` functions that a design's values call.
+pub type DesignValueRunner = fn() -> Box<dyn MRunner>;
+
+static VALUE_RUNNER: std::sync::OnceLock<DesignValueRunner> = std::sync::OnceLock::new();
+
+/// Gives this process a runner for design values, so a study can use a part whose dimensions `.m`
+/// functions compute. A process without one reports such a part as an error.
+pub fn install_design_value_runner(make: DesignValueRunner) {
+    let _ = VALUE_RUNNER.set(make);
+}
 
 /// Whether `path` names a RunMat MCAD part or assembly.
 pub fn is_design_geometry(path: &str) -> bool {
@@ -287,8 +299,13 @@ not installed a study-geometry provider. Open the study in RunMat Desktop or the
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
 mod kernel {
+    use std::cell::RefCell;
     use std::collections::VecDeque;
-    use std::sync::Mutex;
+    use std::rc::Rc;
+    use std::sync::{Mutex, MutexGuard, TryLockError};
+
+    use runmat_cad::value::m_functions::MRunner;
+    use runmat_cad_wasm::runtime::values_host::{with_value_host, ValueHost};
 
     use runmat_cad_wasm::exchange::study;
     use runmat_cad_wasm::runtime::Files;
@@ -298,8 +315,81 @@ mod kernel {
     static EVALUATION: Mutex<()> = Mutex::new(());
     /// Recent results by the design's source closure. Regeneration dominates a check, and a
     /// check, a snapshot and a run read the same design in turn.
-    static RESULTS: Mutex<VecDeque<(String, Vec<u8>)>> = Mutex::new(VecDeque::new());
+    static RESULTS: Mutex<VecDeque<Evaluated>> = Mutex::new(VecDeque::new());
     const RESULT_CAPACITY: usize = 8;
+
+    struct Evaluated {
+        key: String,
+        bytes: Vec<u8>,
+        calls: Vec<ValueCall>,
+    }
+
+    /// One `.m` call a regeneration made. A function can read a data file of its project, so a
+    /// kept result stands only while each call still gives its answer.
+    #[derive(Clone)]
+    struct ValueCall {
+        sources: Vec<(String, String)>,
+        function: String,
+        arguments: Vec<f64>,
+        answer: Result<Vec<f64>, String>,
+    }
+
+    /// Notes the calls it passes on.
+    struct Noting {
+        inner: Box<dyn MRunner>,
+        calls: Rc<RefCell<Vec<ValueCall>>>,
+    }
+
+    impl MRunner for Noting {
+        fn call(
+            &self,
+            sources: &[(String, String)],
+            function: &str,
+            arguments: &[f64],
+        ) -> Result<Vec<f64>, String> {
+            let answer = self.inner.call(sources, function, arguments);
+            self.calls.borrow_mut().push(ValueCall {
+                sources: sources.to_vec(),
+                function: function.to_owned(),
+                arguments: arguments.to_vec(),
+                answer: answer.clone(),
+            });
+            answer
+        }
+        fn runtime_version(&self) -> String {
+            self.inner.runtime_version()
+        }
+        fn file_digest(&self, path: &str) -> Option<String> {
+            self.inner.file_digest(path)
+        }
+    }
+
+    fn still_holds(calls: &[ValueCall]) -> bool {
+        calls.is_empty()
+            || super::VALUE_RUNNER.get().is_some_and(|make| {
+                let runner = make();
+                calls.iter().all(|call| {
+                    runner.call(&call.sources, &call.function, &call.arguments) == call.answer
+                })
+            })
+    }
+
+    /// Waits for the kernel. A design value that reads a part while a study is being built would
+    /// wait for the study that waits for the value, so it gets an answer at once.
+    fn kernel_turn() -> Result<MutexGuard<'static, ()>, String> {
+        if !crate::context::computation_only::active() {
+            return Ok(EVALUATION.lock().unwrap_or_else(|e| e.into_inner()));
+        }
+        match EVALUATION.try_lock() {
+            Ok(turn) => Ok(turn),
+            Err(TryLockError::Poisoned(turn)) => Ok(turn.into_inner()),
+            Err(TryLockError::WouldBlock) => Err(
+                "a design value can't read a part or assembly while a study's geometry is built. \
+Pass the number to the function as an argument"
+                    .into(),
+            ),
+        }
+    }
 
     /// Installs OCCT as the design kernel (once per process). The kernels it makes read
     /// imported STEP files from the current evaluation's files ([`with_imports`]).
@@ -308,27 +398,40 @@ mod kernel {
     }
 
     pub(super) fn evaluate(root: &str, files: &Files) -> Result<Vec<u8>, String> {
-        let _evaluation = EVALUATION.lock().unwrap_or_else(|e| e.into_inner());
+        let _evaluation = kernel_turn()?;
         let key = format!("{root}\n{}", study::source_closure_digest(root, files));
-        if let Some((_, bytes)) = RESULTS
+        let kept = RESULTS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
-            .find(|(candidate, _)| candidate == &key)
-        {
-            return Ok(bytes.clone());
+            .find(|kept| kept.key == key)
+            .map(|kept| (kept.bytes.clone(), kept.calls.clone()));
+        if let Some((bytes, calls)) = kept {
+            if still_holds(&calls) {
+                return Ok(bytes);
+            }
         }
-        let bytes = evaluate_uncached(root, files)?;
+        let (bytes, calls) = regenerate(root, files)?;
         let mut results = RESULTS.lock().unwrap_or_else(|e| e.into_inner());
+        results.retain(|kept| kept.key != key);
         if results.len() == RESULT_CAPACITY {
             results.pop_front();
         }
-        results.push_back((key, bytes.clone()));
+        results.push_back(Evaluated {
+            key,
+            bytes: bytes.clone(),
+            calls,
+        });
         Ok(bytes)
     }
 
     /// One regeneration; the caller holds `EVALUATION`.
+    #[cfg(test)]
     pub(super) fn evaluate_uncached(root: &str, files: &Files) -> Result<Vec<u8>, String> {
+        regenerate(root, files).map(|(bytes, _)| bytes)
+    }
+
+    fn regenerate(root: &str, files: &Files) -> Result<(Vec<u8>, Vec<ValueCall>), String> {
         install();
         if runmat_cad_wasm::kernel::name() != "occt" {
             return Err(format!(
@@ -336,15 +439,36 @@ mod kernel {
                 runmat_cad_wasm::kernel::name()
             ));
         }
-        with_imports(files, || study::study_geometry(root, files, None))
+        let calls = Rc::default();
+        let bytes = with_imports(files, Rc::clone(&calls), || {
+            study::study_geometry(root, files, None)
+        })?;
+        Ok((bytes, calls.take()))
     }
 
     /// Runs `f` with the STEP files `files` holds (`.step` or `.stp` in any letter case) as the
     /// kernel's imports, and `files` as the workspace its parts read their tables and library files
     /// from; the caller holds `EVALUATION`.
-    fn with_imports<T>(files: &Files, f: impl FnOnce() -> T) -> T {
+    /// The `.m` functions its values call run through the installed runner, noted in `calls`.
+    fn with_imports<T>(
+        files: &Files,
+        calls: Rc<RefCell<Vec<ValueCall>>>,
+        f: impl FnOnce() -> T,
+    ) -> T {
         runmat_geometry_io::with_step_imports(runmat_geometry_io::step_imports(files), || {
-            runmat_cad_wasm::runtime::values_host::with_files(files, f)
+            match super::VALUE_RUNNER.get() {
+                Some(make) => with_value_host(
+                    ValueHost {
+                        files: files.clone(),
+                        runner: Box::new(Noting {
+                            inner: make(),
+                            calls,
+                        }),
+                    },
+                    f,
+                ),
+                None => runmat_cad_wasm::runtime::values_host::with_files(files, f),
+            }
         })
     }
 
@@ -352,7 +476,7 @@ mod kernel {
         files: &Files,
         read: impl FnOnce() -> Result<T, String>,
     ) -> Result<T, String> {
-        let _evaluation = EVALUATION.lock().unwrap_or_else(|e| e.into_inner());
+        let _evaluation = kernel_turn()?;
         install();
         if runmat_cad_wasm::kernel::name() != "occt" {
             return Err(format!(
@@ -360,7 +484,7 @@ mod kernel {
                 runmat_cad_wasm::kernel::name()
             ));
         }
-        with_imports(files, read)
+        with_imports(files, Rc::default(), read)
     }
 }
 

@@ -497,7 +497,7 @@ pub fn fill_part_masses(
                     continue;
                 };
                 let configured = document.in_configuration(node.configuration.name.as_ref());
-                let (result, kernel) = regenerate_configured(document, &node.configuration);
+                let (result, kernel) = regenerate_configured(&file, document, &node.configuration);
                 let Ok(found) = integrate(
                     &configured,
                     &result,
@@ -639,7 +639,7 @@ fn assembly_report(
                 return Err("its file isn't in the workspace".into());
             };
             let configured = document.in_configuration(node.configuration.name.as_ref());
-            let (result, kernel) = regenerate_configured(document, &node.configuration);
+            let (result, kernel) = regenerate_configured(&file, document, &node.configuration);
             let found = integrate(
                 &configured,
                 &result,

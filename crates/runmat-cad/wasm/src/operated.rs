@@ -256,7 +256,7 @@ pub fn operated_displays(
         let mut failed = None;
         let made = part_cache::configured_part(key.clone(), || {
             let (mut result, kernel) =
-                crate::configured::regenerate_configured(part, &node.configuration);
+                crate::configured::regenerate_configured(&file, part, &node.configuration);
             if let Err(e) = apply(&mut result, kernel.as_ref(), &tools) {
                 failed = Some(e);
             }

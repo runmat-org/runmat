@@ -145,7 +145,7 @@ impl<'a> Loader<'a> {
             }
             Source::Part(configuration) => {
                 self.resolution.documents.get(&p.file).and_then(|document| {
-                    let (result, kernel) = regenerate_configured(document, configuration);
+                    let (result, kernel) = regenerate_configured(&p.file, document, configuration);
                     let display =
                         part_display(&result, kernel.as_ref(), &TessellationOptions::default());
                     // Every body of the part, less compressible fill (batts, loose fill).

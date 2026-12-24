@@ -189,7 +189,7 @@ pub fn assembly_step_in(
                             continue;
                         };
                         let (mut result, kernel) =
-                            regenerate_configured(document, &node.configuration);
+                            regenerate_configured(&key.0, document, &node.configuration);
                         if boards.is_none() {
                             // A released revision's text isn't the file's, so it gives no line.
                             let text = files.get(&key.0).map(String::as_str);
