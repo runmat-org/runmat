@@ -161,7 +161,7 @@ pub(super) mod ten_percent {
         section(
             "Behavior",
             &[
-                "Each response component is `sqrt(sum_i sum_j rho_ij R_i R_j)` with `rho_ij = 1` when the higher of the two frequencies is within 10 percent of the lower one and `0` otherwise, so closely spaced modes add absolutely and others combine by SRSS.",
+                "Each response component is `sqrt(sum_i sum_j rho_ij |R_i R_j|)` with `rho_ij = 1` when the higher of the two frequencies is within 10 percent of the lower one and `0` otherwise, so closely spaced modes add absolutely and others combine by SRSS.",
             ],
         ),
         section(
