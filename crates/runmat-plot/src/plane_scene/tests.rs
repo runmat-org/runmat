@@ -457,3 +457,80 @@ fn what_opens_around_a_view_leaves_the_drawing_on_the_page() {
 fn a_view_zooms_out_to_a_tenth_of_its_fit_and_far_in() {
     assert_eq!(zoom_limits(20.0), [2.0, 40000.0]);
 }
+
+/// What `show` draws at a point of the board, in millimeters.
+fn shown_at(show: &str, points: &[[f64; 2]]) -> Vec<[u8; 3]> {
+    let mut plane = plane(&board());
+    plane.show(state(show));
+    let pixels = painted(&plane, &VIEW);
+    let at = |v: f64| (v * VIEW.zoom).round() as usize;
+    let one = |[x, y]: &[f64; 2]| pixel(&pixels, at(*x), at(VIEW.y - y));
+    points.iter().map(one).collect()
+}
+
+/// How far a color is from the board's dark field.
+fn strength(color: [u8; 3], field: [u8; 3]) -> u32 {
+    let off = |(a, b): (u8, u8)| u32::from(a.abs_diff(b));
+    color.into_iter().zip(field).map(off).sum()
+}
+
+#[test]
+fn a_layer_hides_fades_and_takes_its_set_color() {
+    let bottom = [[5.0, 1.0], [0.5, 8.0]];
+    let of = |view: &str| {
+        let show = format!(r#"{{"activeLayer":"F.Cu","layerDisplay":"all","layerView":{view}}}"#);
+        let seen = shown_at(&show, &bottom);
+        (seen[0], strength(seen[0], seen[1]))
+    };
+    let (_, full) = of("{}");
+    let (_, faint) = of(r#"{"single":true}"#);
+    assert_eq!(of(r#"{"hidden":["B.Cu"]}"#).1, 0, "a hidden layer");
+    assert!(faint > 0 && faint * 3 < full, "{faint} of {full}");
+    let ([r, g, b], _) = of(r##"{"colors":{"B.Cu":"#3fbf5f"}}"##);
+    assert!(g > r && g > b, "its set color: {r} {g} {b}");
+}
+
+/// A picked pour is tinted, so what lies over it still reads; its outline takes the accent.
+#[test]
+fn a_picked_pour_is_tinted() {
+    let outline = [[15.0, 1.0]];
+    for (key, accent) in [("hovered", [110, 199, 255]), ("selected", [250, 115, 31])] {
+        let id = if key == "hovered" {
+            r#""zone:1""#
+        } else {
+            r#"["zone:1"]"#
+        };
+        let show = format!(r#"{{"layerDisplay":"all","{key}":{id}}}"#);
+        assert!(
+            strength(shown_at(&show, &outline)[0], accent) < 60,
+            "{key} outline"
+        );
+        let inside: Vec<[f64; 2]> = (0..12).map(|i| [16.0 + f64::from(i) * 0.1, 3.0]).collect();
+        let solid = |c: &[u8; 3]| strength(*c, accent) < 60;
+        assert!(!shown_at(&show, &inside).iter().any(solid), "{key} fill");
+    }
+}
+
+/// A finding keeps its strength while a focus dims the rest, and with one in focus the others fade.
+#[test]
+fn findings_stand_out() {
+    // A point of the mark that is its red, found on the plain board.
+    let around: Vec<[f64; 2]> = (0..400)
+        .map(|i| {
+            [
+                7.0 + f64::from(i % 20) * 0.1,
+                12.0 + f64::from(i / 20) * 0.1,
+            ]
+        })
+        .collect();
+    let red = |show: &str| {
+        let is = |c: &&[u8; 3]| c[0] > 200 && c[1] < 100 && c[2] < 100;
+        shown_at(show, &around).iter().filter(is).count()
+    };
+    let plain = red("{}");
+    assert!(plain > 0);
+    assert_eq!(red(r#"{"focus":["drc:0"]}"#), plain, "the one in focus");
+    assert_eq!(red(r#"{"focus":["pad:1"]}"#), 0, "another in focus");
+    let all = r#"{"focus":["pad:1"],"allFindings":true}"#;
+    assert_eq!(red(all), plain, "every finding asked for");
+}
