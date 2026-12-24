@@ -335,7 +335,12 @@ fn publish_console_text(
     Ok(())
 }
 
+/// Sends an entry to the installed listener. A computation-only session's output stays in its
+/// own buffer: the listener shows what the person's session prints.
 fn forward_to_registered(entry: &ConsoleEntry) {
+    if crate::context::computation_only::active() {
+        return;
+    }
     if let Some(forwarder) = FORWARDER
         .get()
         .and_then(|lock| lock.read().ok().map(|guard| guard.as_ref().cloned()))
@@ -388,13 +393,7 @@ pub fn forward_recorded_console_output(stream: ConsoleStream, text: ConsoleText)
         text,
         timestamp_ms: now_ms(),
     };
-    if let Some(forwarder) = FORWARDER
-        .get()
-        .and_then(|lock| lock.read().ok().map(|guard| guard.as_ref().cloned()))
-        .flatten()
-    {
-        forwarder(&entry);
-    }
+    forward_to_registered(&entry);
 }
 
 /// Record a control event that asks the host to clear the visible console.

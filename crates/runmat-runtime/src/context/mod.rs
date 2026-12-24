@@ -48,6 +48,7 @@ pub use cancellation_context::RuntimeCancellationScope;
 mod callable_artifacts;
 mod cleanup_completion;
 mod cleanup_lifecycle;
+pub mod computation_only;
 pub use cleanup_completion::RuntimeFunctionCleanup;
 mod current_class_product;
 mod graphics_presentation;
@@ -423,7 +424,7 @@ pub(crate) use services::test_managed_selection;
 #[cfg(not(target_arch = "wasm32"))]
 pub use services::RuntimeProcessService;
 pub use services::{
-    ForeignCall, ForeignCallCompletion, HostInteraction, NativeCapability,
+    ComputationFiles, ForeignCall, ForeignCallCompletion, HostInteraction, NativeCapability,
     NativeLinkedCallbackPort, NativeLinkedDynamicPort, NativeLinkedHostPorts, ParallelCapability,
     RuntimeAccelerationService, RuntimeAnalysisService, RuntimeBaseWorkspaceService,
     RuntimeBuiltinService, RuntimeCallRequest, RuntimeCallRouter, RuntimeCallService,

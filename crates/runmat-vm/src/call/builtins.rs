@@ -334,6 +334,7 @@ pub(crate) async fn execute_dynamic_workspace_builtin(
     function_registry: &FunctionRegistry,
     selected: DynamicBuiltinSource,
 ) -> Result<runmat_runtime::execution::RootedValue, RuntimeError> {
+    runtime.admit_interpreted_builtin(builtin.name())?;
     let args = inputs.view();
     let DynamicBuiltinSource {
         source_id,
@@ -1161,12 +1162,19 @@ struct DynamicEvalCompileRequest<'a> {
 
 fn parse_dynamic_eval(builtin: &str, source: &str) -> Result<runmat_parser::Program, RuntimeError> {
     let options = current_dynamic_eval_options();
-    parse_with_options(source, ParserOptions::new(options.compat_mode)).map_err(|err| {
-        mex(
-            "DynamicWorkspaceParse",
-            &format!("{builtin}: parse error: {err}"),
-        )
-    })
+    let admitted = if runmat_runtime::context::computation_only::active() {
+        runmat_parser::check_nesting(source)
+    } else {
+        Ok(())
+    };
+    admitted
+        .and_then(|()| parse_with_options(source, ParserOptions::new(options.compat_mode)))
+        .map_err(|err| {
+            mex(
+                "DynamicWorkspaceParse",
+                &format!("{builtin}: parse error: {err}"),
+            )
+        })
 }
 
 #[derive(Clone)]

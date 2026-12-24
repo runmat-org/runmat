@@ -2742,6 +2742,9 @@ async fn interpret_function_with_counts_in_context_with_driver(
     mut invocation: FunctionExecutionInvocation<'_>,
     vars: InterpreterVars,
 ) -> Result<FunctionFrameCompletion, RuntimeError> {
+    // A function that calls itself may never reach the loop's own stop checks.
+    super::engine::check_cancelled(&invocation.runtime)?;
+    let _call = invocation.runtime.enter_call()?;
     let runtime = invocation.runtime.with_invocation_arity(invocation.arity);
     let (runtime, workspace_activation) =
         crate::runtime::workspace_service::VmWorkspaceService::install(runtime, None);

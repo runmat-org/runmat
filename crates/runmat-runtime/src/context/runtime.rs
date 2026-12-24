@@ -127,6 +127,9 @@ pub enum RuntimeStartupMode {
     #[default]
     Standard,
     Batch,
+    /// Computes values and reads its project's files; it has no other effect on the machine
+    /// ([`super::computation_only`]). Forked and child sessions keep the mode.
+    ComputationOnly,
 }
 
 /// Language and dynamic-source policy bound to one invocation.
@@ -452,7 +455,11 @@ impl RuntimeContext {
         Self::with_environment_and_services(
             execution,
             cancellation,
-            super::environment::EnvironmentState::from_host(),
+            if startup_mode == RuntimeStartupMode::ComputationOnly {
+                super::environment::EnvironmentState::empty()
+            } else {
+                super::environment::EnvironmentState::from_host()
+            },
             RuntimeServicePorts::default(),
             startup_mode,
         )
@@ -468,6 +475,10 @@ impl RuntimeContext {
             RuntimeStartupMode::Batch => Err(crate::runtime_error::semantic_error(
                 "RunMat:startup:InteractiveInputInBatch",
                 "Input is unavailable in a session started with -batch",
+            )),
+            RuntimeStartupMode::ComputationOnly => Err(crate::runtime_error::semantic_error(
+                super::computation_only::REFUSED,
+                "Input is unavailable while a value is computed",
             )),
         }
     }
@@ -507,6 +518,11 @@ impl RuntimeContext {
             startup_mode,
         ));
         crate::class_registry::register_context_state(&state);
+        let services = if startup_mode == RuntimeStartupMode::ComputationOnly {
+            services.for_computation_only(None)
+        } else {
+            services
+        };
         let context = Self::from_fields(RuntimeContextFields {
             profiler_parent: None,
             cleanup_completion: None,
@@ -2620,6 +2636,11 @@ impl RuntimeContext {
                 owner.mark_unproven_device_route();
             }
         }
+        let services = if self.is_computation_only() {
+            services.for_computation_only(Some(&self.services))
+        } else {
+            services
+        };
         self.fields_mut().services = services;
         self
     }
@@ -2789,6 +2810,7 @@ impl RuntimeContext {
             .state
             .callstack_limit
             .set(self.state.callstack_limit.get());
+        child.state.call_depth.set(self.state.call_depth.get());
         *child.state.error_namespace.borrow_mut() = self.state.error_namespace.borrow().clone();
         Ok(child)
     }

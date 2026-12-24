@@ -154,6 +154,7 @@ pub async fn execute_selected_dynamic_workspace_retained(
     requested_outputs: Option<usize>,
 ) -> Result<crate::execution::RootedValueSequence, RuntimeError> {
     let runtime = required_dynamic_runtime(runtime, builtin)?;
+    let _call = runtime.enter_call()?;
     let requested_outputs = requested_outputs.unwrap_or(match builtin {
         runmat_builtins::DynamicWorkspaceBuiltin::Assignin
         | runmat_builtins::DynamicWorkspaceBuiltin::Run => 0,

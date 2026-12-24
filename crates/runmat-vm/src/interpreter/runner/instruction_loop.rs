@@ -352,6 +352,10 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         #[cfg(feature = "native-accel")]
         fusion_observations.abort();
     })?;
+    let place = context.runtime.script_place(|| {
+        super::selected_frame_source_basis(bytecode, &context.runtime)
+            .map(|(_, source)| source.display_name().to_owned())
+    });
     while *pc < bytecode.instructions.len() {
         #[cfg(feature = "wgpu")]
         if let Some(route) = fusion_observations.take_completed_original() {
@@ -384,6 +388,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             runmat_runtime::coverage::hit_sites(sites);
         }
         set_vm_pc(*pc);
+        if let (Some(place), Some(span)) = (&place, bytecode.instr_spans.get(*pc)) {
+            place.set(span.start);
+        }
         #[cfg(feature = "native-accel")]
         set_current_pc(*pc);
         interp_engine::check_cancelled(&context.runtime)?;

@@ -371,7 +371,9 @@ async fn execute_script_request(
         let execute = async {
             match startup_mode {
                 RuntimeStartupMode::Batch => engine.execute_batch_request(request).await,
-                RuntimeStartupMode::Standard => engine.execute_request(request).await,
+                RuntimeStartupMode::Standard | RuntimeStartupMode::ComputationOnly => {
+                    engine.execute_request(request).await
+                }
             }
         };
         local_tasks.drive_until(drive_with_graphics_callbacks(callbacks, execute))

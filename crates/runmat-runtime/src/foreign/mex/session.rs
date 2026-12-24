@@ -590,6 +590,12 @@ impl MexRuntimeSession {
         requested_outputs: usize,
         runtime: RuntimeContext,
     ) -> Option<Result<crate::execution::RootedValueSequence, RuntimeError>> {
+        let name = canonical.file_stem().unwrap_or_default().to_string_lossy();
+        if let Err(error) =
+            crate::context::computation_only::refuse_foreign(&runtime, name.as_ref())
+        {
+            return Some(Err(error));
+        }
         let Some(tasks) = runtime.service_ports().local_tasks().cloned() else {
             return Some(Err(runtime_error(
                 "MEX:LifecycleHostUnavailable",

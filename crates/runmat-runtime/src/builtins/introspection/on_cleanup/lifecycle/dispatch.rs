@@ -311,6 +311,10 @@ fn schedule_selected(
     if !registry.has_active() {
         return Ok(());
     }
+    // A stopped computation has no effect a callback could undo, and would refuse to run one.
+    if runtime.is_computation_only() && runtime.is_cancelled() {
+        return Ok(());
+    }
     match registry.admit_batch_for_completion(temporary, runtime.command_profiling(), completion) {
         CleanupAdmission::Queued(entries) => {
             for entry in entries {

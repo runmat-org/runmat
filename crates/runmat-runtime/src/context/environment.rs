@@ -36,6 +36,10 @@ impl EnvironmentState {
         )
     }
 
+    pub(super) fn empty() -> Self {
+        Self(BTreeMap::new())
+    }
+
     pub(super) fn from_snapshot(entries: Vec<(String, String)>) -> io::Result<Self> {
         runmat_execution::EnvironmentSnapshot::validate_entries(&entries)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;

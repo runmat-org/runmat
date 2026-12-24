@@ -36,6 +36,16 @@ impl SelectedImplementation {
         )
     }
 
+    fn name(self) -> &'static str {
+        match self {
+            Self::Canonical(binding) => binding.identity.builtin.name,
+            Self::Legacy(implementation) => runmat_builtins::builtin_functions()
+                .into_iter()
+                .find(|builtin| std::ptr::fn_addr_eq(builtin.implementation, implementation))
+                .map_or("legacy builtin", |builtin| builtin.name),
+        }
+    }
+
     fn invoke_retained(
         self,
         args: BuiltinArguments,
@@ -43,6 +53,16 @@ impl SelectedImplementation {
         requested_outputs: Option<usize>,
         observation: Option<direct_call_observation::CallAdmissionSink>,
     ) -> crate::builtin::RuntimeBuiltinFuture {
+        // Every call of a builtin starts here, however it was named.
+        if let Err(error) =
+            crate::context::computation_only::admit_builtin(context.as_ref(), || self.name())
+        {
+            return crate::builtin::admitted_builtin_future_with(
+                context,
+                "refused builtin",
+                move |_| std::future::ready(Err(error)),
+            );
+        }
         match self {
             Self::Canonical(binding) => (binding.implementation)(
                 crate::builtin::RuntimeBuiltinInvocation::retained(

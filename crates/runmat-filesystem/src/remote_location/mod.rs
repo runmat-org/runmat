@@ -296,7 +296,7 @@ fn route_location(location: &RemoteLocation) -> io::Result<(Arc<dyn FsProvider>,
         }
         return Err(denied(
             location,
-            "this run's filesystem is restricted to its selected files",
+            "this run reads only the files it was given. Save the data as a file in the project and read that file",
         ));
     }
     backend_for(location).map(|provider| (provider, location.to_path()))

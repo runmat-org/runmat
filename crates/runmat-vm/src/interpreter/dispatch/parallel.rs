@@ -57,6 +57,17 @@ pub(super) fn dispatch<'a>(
         sequence_state,
         context,
     };
+    if let Some(Err(error)) = named_builtin(instr).map(|name| {
+        state
+            .context
+            .execution
+            .runtime
+            .admit_interpreted_builtin(name)
+    }) {
+        return control::admit(&state.context.execution.runtime, move || async move {
+            Err(error)
+        });
+    }
     // Each leaf constructs only its selected concrete future. Reuse the
     // instruction's existing boxed owner instead of stacking a second wrapper
     // whose debug poll frame reserves every parallel operation's temporaries.
@@ -78,6 +89,21 @@ pub(super) fn dispatch<'a>(
         Instr::Collective { .. } | Instr::Distributed(..) => data_dispatch::suspend(state),
         _ => control::admit(&state.context.execution.runtime, || async { Ok(None) }),
     }
+}
+
+/// The builtin whose call `instr` is, when a program names it.
+fn named_builtin(instr: &Instr) -> Option<&'static str> {
+    Some(match instr {
+        Instr::EnsurePool(..) => "parpool",
+        Instr::CurrentPool(..) => "gcp",
+        Instr::ScheduleFeval { .. } => "parfeval",
+        Instr::SubmitBatch { .. } => "batch",
+        Instr::SubmitJob { .. } => "submit",
+        Instr::FetchOutputs { .. } => "fetchOutputs",
+        Instr::FetchNext { .. } => "fetchNext",
+        Instr::WaitFutures { .. } => "wait",
+        _ => return None,
+    })
 }
 
 fn capability_error(error: runmat_runtime::context::RuntimeCapabilityError) -> RuntimeError {

@@ -31,6 +31,11 @@ impl RunMatSession {
                     .build(),
             )
         })?;
+        // A computation-only session has no search path beyond its project's folder: the
+        // person's path is outside it.
+        if self.runtime_context.is_computation_only() {
+            return Ok(());
+        }
         if self.user_path_hydrated && search_path.user_authority_current() {
             return Ok(());
         }

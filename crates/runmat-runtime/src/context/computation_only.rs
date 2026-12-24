@@ -1,0 +1,344 @@
+//! A session that only computes: it calculates, prints, and reads its project's files.
+//!
+//! Two checks hold, and either one alone refuses an outside effect:
+//!
+//! - The session has no way out: no process, network, foreign-code, window, settings or secret
+//!   service ([`RuntimeServicePorts::for_computation_only`]), an empty environment, and a
+//!   read-only view of the project's files ([`ComputationFiles`]).
+//! - A builtin runs only when the catalog declares its effects and all of them stay inside the
+//!   session ([`admit_builtin`]). A builtin with no declaration is refused.
+//!
+//! The mode is fixed when the context is made ([`RuntimeStartupMode::ComputationOnly`]) and
+//! passes to every forked and child session.
+
+use super::{ComputationFiles, RuntimeContext, RuntimeServicePorts, RuntimeStartupMode};
+use crate::RuntimeError;
+use runmat_types::{CapabilityRequirement, EffectKind};
+
+/// The identifier of every refusal.
+pub const REFUSED: &str = "RunMat:ComputationOnly:NotAvailable";
+
+/// The identifier of the error for calls nested too deep.
+pub const TOO_DEEP: &str = "RunMat:ComputationOnly:TooManyCalls";
+
+/// Builtins that report where the session runs. A design value is the same on every machine.
+const MACHINE: &[&str] = &["getenv", "matlabroot", "pwd", "tempdir", "tempname"];
+
+/// Builtins the catalog can't clear by their declared effects, each read and found to stay
+/// inside the session.
+const REVIEWED: &[&str] = &[
+    // Calls to code the session already holds: every call inside is admitted in turn.
+    "arrayfun",
+    "cellfun",
+    "structfun",
+    "bsxfun",
+    "accumarray",
+    "splitapply",
+    "grouptransform",
+    "feval",
+    "eval",
+    "evalc",
+    "evalin",
+    "assignin",
+    "builtin",
+    "call_method",
+    "__runmat_call_bound_method__",
+    "getmethod",
+    "new_object",
+    "new_handle_object",
+    "metaclass_literal",
+    "classref",
+    "notify",
+    "addlistener",
+    "onCleanup",
+    "cancel",
+    "__runmat_oncleanup_delete",
+    "numArgumentsFromSubscript",
+    "subsref",
+    "subsasgn",
+    "saveobj",
+    "loadobj",
+    "__runmat_switch_case_matches__",
+    // Variables, fields and arguments of the session.
+    "clear",
+    "clearvars",
+    "getfield",
+    "setfield",
+    "inputParser",
+    "addParameter",
+    "parse",
+    "str2num",
+    "transpose",
+    "ctranspose",
+    "gather",
+    // Solvers that call a function of the session, and their options.
+    "ode15s",
+    "ode23",
+    "ode45",
+    "odeset",
+    "fminbnd",
+    "fminsearch",
+    "fminunc",
+    "fmincon",
+    "fsolve",
+    "fzero",
+    "lsqcurvefit",
+    "lsqnonlin",
+    "lsqnonneg",
+    "lsqlin",
+    "linprog",
+    "quadprog",
+    "coneprog",
+    "intlinprog",
+    "optimset",
+    "integral",
+    "quad",
+    "eigs",
+    "pcg",
+    "gmres",
+    "bootstrp",
+    "pulstran",
+    // Text for the session's own output. A file identifier would need `fopen`, which is refused.
+    "disp",
+    "display",
+    "fprintf",
+    "formattedDisplayText",
+    "warning",
+    // The session's stopwatch.
+    "tic",
+    "toc",
+    // The session's own search path, and MAT-files read through its files.
+    "addpath",
+    "rmpath",
+    "path",
+    "load",
+];
+
+impl RuntimeContext {
+    pub fn is_computation_only(&self) -> bool {
+        self.startup_mode() == RuntimeStartupMode::ComputationOnly
+    }
+
+    /// Where a frame of `source` reports its place, in a computation-only session's own script.
+    pub fn script_place(&self, source: impl FnOnce() -> Option<String>) -> Option<Place> {
+        (self.is_computation_only() && source().as_deref() == Some(SCRIPT_NAME))
+            .then(|| self.state().place.clone())
+    }
+
+    /// The place this session reports.
+    pub fn computation_place(&self) -> Place {
+        self.state().place.clone()
+    }
+
+    /// The check of [`admit_builtin`] for a builtin the interpreter runs itself, with an
+    /// instruction of its own.
+    pub fn admit_interpreted_builtin(&self, name: &'static str) -> Result<(), RuntimeError> {
+        admit_builtin(Some(self), || name)
+    }
+
+    /// The context of a computation-only session that reads `files`. It keeps them: ports
+    /// installed later can't replace them.
+    pub fn for_computation(
+        execution: std::rc::Rc<dyn crate::execution::RuntimeExecutionServices>,
+        cancellation: runmat_execution::CancellationToken,
+        files: ComputationFiles,
+    ) -> Self {
+        Self::with_environment_and_services(
+            execution,
+            cancellation,
+            super::environment::EnvironmentState::empty(),
+            RuntimeServicePorts::default().with_computation_files(files),
+            RuntimeStartupMode::ComputationOnly,
+        )
+    }
+}
+
+/// Whether `effect` stays inside a computation-only session.
+fn stays_inside(effect: EffectKind) -> bool {
+    match effect {
+        EffectKind::WorkspaceRead
+        | EffectKind::WorkspaceWrite
+        | EffectKind::EnvironmentRead
+        | EffectKind::FilesystemRead
+        | EffectKind::Randomness
+        | EffectKind::Clock
+        | EffectKind::MaySuspend
+        | EffectKind::MayThrow => true,
+        EffectKind::EnvironmentWrite
+        | EffectKind::SecretRead
+        | EffectKind::FilesystemWrite
+        | EffectKind::Network
+        | EffectKind::UserInterface
+        | EffectKind::HostCallback
+        | EffectKind::Unknown => false,
+    }
+}
+
+/// Whether a computation-only session has what `need` names. Native code opens files by itself,
+/// past the session's read-only view.
+fn provided(need: CapabilityRequirement) -> bool {
+    match need {
+        CapabilityRequirement::HostRuntime
+        | CapabilityRequirement::Filesystem
+        | CapabilityRequirement::Accelerator
+        | CapabilityRequirement::ParallelRuntime => true,
+        CapabilityRequirement::Network
+        | CapabilityRequirement::UserInterface
+        | CapabilityRequirement::NativeCode
+        | CapabilityRequirement::ForeignRuntime
+        | CapabilityRequirement::DistributedRuntime => false,
+    }
+}
+
+/// Whether a computation-only session runs the builtin `name`.
+pub fn admits_builtin(name: &str) -> bool {
+    if MACHINE.contains(&name) {
+        return false;
+    }
+    REVIEWED.contains(&name)
+        || runmat_builtins::builtin_catalog_entry_by_name(name).is_some_and(|entry| {
+            let contract = &entry.contract;
+            contract.effects.iter().all(|effect| stays_inside(*effect))
+                && contract.capabilities.iter().all(|need| provided(*need))
+        })
+}
+
+/// Whether the running code belongs to a computation-only session.
+pub fn active() -> bool {
+    super::scope::with_active_runtime_context(|active| {
+        active.is_some_and(RuntimeContext::is_computation_only)
+    })
+}
+
+/// Refuses a builtin call in a computation-only session, whether the session is the call's own
+/// context or the one the call is made under.
+pub(crate) fn admit_builtin(
+    context: Option<&RuntimeContext>,
+    name: impl FnOnce() -> &'static str,
+) -> Result<(), RuntimeError> {
+    if !context.is_some_and(RuntimeContext::is_computation_only) && !active() {
+        return Ok(());
+    }
+    let name = name();
+    if admits_builtin(name) {
+        Ok(())
+    } else {
+        Err(refused(name))
+    }
+}
+
+/// Builtins that start another program on this computer.
+const PROGRAMS: &[&str] = &["system", "unix", "dos", "perl"];
+
+/// What the person reads: what isn't allowed, and what to do instead.
+fn refusal(name: &str) -> String {
+    let entry = runmat_builtins::builtin_catalog_entry_by_name(name);
+    let has = |effect| entry.is_some_and(|entry| entry.contract.effects.contains(&effect));
+    let needs = |need| entry.is_some_and(|entry| entry.contract.capabilities.contains(&need));
+    if PROGRAMS.contains(&name) {
+        format!("'{name}' runs another program, which design values can't do. Write the calculation in a .m function, or enter the number here.")
+    } else if needs(CapabilityRequirement::ForeignRuntime)
+        || needs(CapabilityRequirement::NativeCode)
+    {
+        foreign_refusal(name)
+    } else if has(EffectKind::SecretRead) {
+        format!("'{name}' uses stored secrets, which design values can't do. Remove this call, or enter the number here.")
+    } else if has(EffectKind::Network) {
+        format!("'{name}' uses the network, which design values can't do. Save the data as a file in this project and read that file, or enter the number here.")
+    } else if has(EffectKind::FilesystemWrite) {
+        format!("'{name}' can change files, which design values can't do. Return the number from the function, and write files from a script you run.")
+    } else if has(EffectKind::UserInterface) {
+        format!("'{name}' uses a window or asks a person, which design values can't do. Pass the number to the function as an argument, or enter it here.")
+    } else if MACHINE.contains(&name) {
+        format!("'{name}' depends on the computer it runs on, which design values can't do. Use a path inside this project, or enter the number here.")
+    } else {
+        format!("'{name}' isn't known to only calculate, so design values can't use it. Write the calculation with other functions, or enter the number here.")
+    }
+}
+
+fn foreign_refusal(name: &str) -> String {
+    format!("'{name}' runs compiled or outside code, which design values can't use. Write the calculation in a .m function, or enter the number here.")
+}
+
+fn refused(name: &str) -> RuntimeError {
+    crate::runtime_error::semantic_error(REFUSED, refusal(name))
+}
+
+/// The name of a computation-only session's own script, which holds the functions it was given.
+/// `<…>` keeps it anonymous, with no path identity of its own.
+pub const SCRIPT_NAME: &str = "<design value call>";
+
+/// The byte of its script a computation-only session is at. Another thread can read it, so a
+/// host can name the line of a calculation that doesn't stop.
+#[derive(Clone, Debug, Default)]
+pub struct Place(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Place {
+    /// Zero stands for no place: the script starts with the call, never with a stuck line.
+    pub fn at(&self) -> Option<usize> {
+        match self.0.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            at => Some(at),
+        }
+    }
+
+    pub fn set(&self, at: usize) {
+        self.0.store(at, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// One call a computation-only session is inside. The session leaves it when this is dropped.
+#[must_use]
+pub struct CallDepth(std::rc::Rc<std::cell::Cell<usize>>);
+
+impl Drop for CallDepth {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
+impl RuntimeContext {
+    /// Enters a call of a function, a script or evaluated text. A computation-only session is
+    /// inside at most [`Self::callstack_limit`] of them, so one that calls itself forever ends
+    /// with an error and not with the host's memory. Other sessions have no such limit.
+    pub fn enter_call(&self) -> Result<Option<CallDepth>, RuntimeError> {
+        if !self.is_computation_only() {
+            return Ok(None);
+        }
+        let limit = match self.callstack_limit() {
+            0 => super::DEFAULT_CALLSTACK_LIMIT,
+            limit => limit,
+        };
+        let depth = &self.state().call_depth;
+        if depth.get() >= limit {
+            return Err(crate::runtime_error::semantic_error(
+                TOO_DEEP,
+                format!(
+                    "Functions call each other too deep, {} calls inside each other. Check that a function that calls itself has a case where it stops.",
+                    depth.get()
+                ),
+            ));
+        }
+        depth.set(depth.get() + 1);
+        Ok(Some(CallDepth(depth.clone())))
+    }
+
+    /// A child session continues its parent's count.
+    pub fn continue_call_depth(&self, parent: &Self) {
+        self.state().call_depth.set(parent.state().call_depth.get());
+    }
+}
+
+/// The refusal for code RunMat can't check: a MEX function, Python, Java or a native library.
+pub(crate) fn refuse_foreign(context: &RuntimeContext, name: &str) -> Result<(), RuntimeError> {
+    if !context.is_computation_only() {
+        return Ok(());
+    }
+    Err(crate::runtime_error::semantic_error(
+        REFUSED,
+        foreign_refusal(name),
+    ))
+}
+
+#[cfg(test)]
+mod tests;

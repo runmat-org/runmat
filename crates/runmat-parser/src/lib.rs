@@ -17,7 +17,7 @@ pub use ast::{
 pub use error::SyntaxError;
 pub use options::{CompatMode, ParseProfile, ParserOptions};
 pub use parser::{
-    parse, parse_recovering_incomplete_members, parse_with_function_help,
+    check_nesting, parse, parse_recovering_incomplete_members, parse_with_function_help,
     parse_with_function_help_profile, parse_with_options,
     parse_with_options_observing_line_comments, parse_with_profile,
     parse_with_profile_and_variables, FunctionHelpLine, RecoveredProgram,

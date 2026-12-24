@@ -1,4 +1,5 @@
 mod aggregate;
+mod bounded;
 mod callable;
 mod certainty;
 mod execution;
@@ -12,6 +13,7 @@ mod storage;
 mod value;
 
 pub use aggregate::*;
+pub use bounded::*;
 pub use callable::*;
 pub use certainty::*;
 pub use execution::*;

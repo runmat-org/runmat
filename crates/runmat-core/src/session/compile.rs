@@ -90,6 +90,16 @@ fn bind_compile_error(
 mod facts;
 use facts::{function_output_arities, mir_local_fact_count_for_entrypoint};
 
+/// The limits on the source text of a design value, checked before it is parsed. Other sessions
+/// have none.
+pub(super) fn admit_source_text(text: &str) -> Result<(), runmat_parser::SyntaxError> {
+    if runmat_runtime::context::computation_only::active() {
+        runmat_parser::check_nesting(text)
+    } else {
+        Ok(())
+    }
+}
+
 fn source_lookup_cwd(source_name: &str) -> Result<PathBuf, RuntimeError> {
     let source_path = PathBuf::from(source_name);
     if crate::diagnostic_path::source_path_is_absolute(&source_path) {
@@ -860,12 +870,14 @@ async fn compose_frozen_source_view_async(
         if !contents.contains("classdef") && !contents.contains("function") {
             continue;
         }
-        let program = runmat_parser::parse_with_profile(&contents, profile).map_err(|error| {
-            format!(
-                "failed to parse graph-declared source {}: {error}",
-                file_path.display()
-            )
-        })?;
+        let program = admit_source_text(&contents)
+            .and_then(|()| runmat_parser::parse_with_profile(&contents, profile))
+            .map_err(|error| {
+                format!(
+                    "failed to parse graph-declared source {}: {error}",
+                    file_path.display()
+                )
+            })?;
         let is_class_source = is_class_source_body(&program.body);
         let is_function_source = is_function_source_body(&program.body);
         if !is_class_source && !is_function_source {
@@ -1049,7 +1061,9 @@ async fn compose_loose_project_async(
         if !contents.contains("classdef") && !contents.contains("function") {
             continue;
         }
-        let Ok(program) = runmat_parser::parse_with_profile(&contents, profile) else {
+        let Ok(program) = admit_source_text(&contents)
+            .and_then(|()| runmat_parser::parse_with_profile(&contents, profile))
+        else {
             continue;
         };
         let is_class_source = is_class_source_body(&program.body);
@@ -1896,6 +1910,7 @@ impl RunMatSession {
         ) = {
             let _span = info_span!("runtime.parse").entered();
             let profile = frontend.parse_profile(ParserOptions::new(self.compat_mode));
+            admit_source_text(input)?;
             // At the prompt, a workspace variable keeps `x -1` an expression,
             // as a name assigned in the same submission does.
             let mut ast = if repl_submission {

@@ -1,0 +1,208 @@
+use super::*;
+
+fn catalog() -> impl Iterator<Item = &'static runmat_builtins::BuiltinCatalogEntry> {
+    runmat_builtins::builtin_catalog_entries().iter().copied()
+}
+
+/// A reviewed name has to be a builtin, and one the catalog alone would refuse.
+#[test]
+fn every_reviewed_builtin_exists_and_needs_the_review() {
+    for name in REVIEWED {
+        let entry = runmat_builtins::builtin_catalog_entry_by_name(name)
+            .unwrap_or_else(|| panic!("{name} is not a builtin"));
+        assert!(
+            entry
+                .contract
+                .effects
+                .iter()
+                .any(|effect| !stays_inside(*effect)),
+            "{name} is admitted by its declared effects"
+        );
+    }
+}
+
+/// A name without a catalog entry is refused, whatever it is.
+#[test]
+fn a_builtin_nobody_declared_is_refused() {
+    assert!(!admits_builtin("a_builtin_nobody_declared"));
+    for function in runmat_builtins::builtin_functions() {
+        if runmat_builtins::builtin_catalog_entry_by_name(function.name).is_none() {
+            assert!(!admits_builtin(function.name), "{}", function.name);
+        }
+    }
+}
+
+#[test]
+fn builtins_that_reach_outside_are_refused() {
+    for name in [
+        "system",
+        "unix",
+        "dos",
+        "perl",
+        "fopen",
+        "fwrite",
+        "delete",
+        "mkdir",
+        "rmdir",
+        "movefile",
+        "copyfile",
+        "save",
+        "writematrix",
+        "writetable",
+        "csvwrite",
+        "websave",
+        "webread",
+        "webwrite",
+        "tcpclient",
+        "tcpserver",
+        "sendmail",
+        "setenv",
+        "getenv",
+        "cd",
+        "pyrun",
+        "pyrunfile",
+        "javaObject",
+        "javaMethod",
+        "loadlibrary",
+        "calllib",
+        "mex",
+        "figure",
+        "plot",
+        "input",
+        "clipboard",
+        "getSecret",
+        "setpref",
+        "savepath",
+        "run",
+        "diary",
+        "batch",
+        "parpool",
+        "h5read",
+        "timer",
+    ] {
+        assert!(!admits_builtin(name), "{name}");
+    }
+    for name in [
+        "sin",
+        "readmatrix",
+        "fileread",
+        "eval",
+        "feval",
+        "cellfun",
+        "fprintf",
+        "rng",
+    ] {
+        assert!(admits_builtin(name), "{name}");
+    }
+}
+
+#[test]
+fn a_refusal_says_what_is_not_allowed_and_what_to_do_instead() {
+    for (names, says) in [
+        (&["system", "perl"][..], "runs another program"),
+        (
+            &["pyrun", "javaObject", "calllib", "mex"],
+            "runs compiled or outside code",
+        ),
+        (&["getSecret", "isSecret"], "uses stored secrets"),
+        (
+            &["webread", "webwrite", "tcpclient", "sendmail"],
+            "uses the network",
+        ),
+        (
+            &["delete", "writematrix", "save", "fopen"],
+            "can change files",
+        ),
+        (
+            &["figure", "input", "uigetfile"],
+            "uses a window or asks a person",
+        ),
+        (&["pwd", "getenv", "tempname"], "depends on the computer"),
+        (
+            &["setpref", "parfeval", "timer"],
+            "isn't known to only calculate",
+        ),
+    ] {
+        for name in names {
+            let text = refusal(name);
+            assert!(text.starts_with(&format!("'{name}' {says}")), "{text}");
+            assert!(text.contains("design values can't"), "{text}");
+            assert!(!admits_builtin(name), "{name}");
+        }
+    }
+}
+
+/// The catalog's own category says what a builtin is for. One in a category that reaches outside
+/// is admitted only from this list, so a new one is classified by hand.
+#[test]
+fn a_new_builtin_with_an_outside_purpose_has_to_be_classified() {
+    let mut admitted: Vec<_> = catalog()
+        .filter(|entry| {
+            [
+                "io/http",
+                "io/net",
+                "io/archive",
+                "interop",
+                "foreign",
+                "parallel/cluster",
+            ]
+            .iter()
+            .any(|outside| entry.category.starts_with(outside))
+        })
+        .map(|entry| entry.identity.name)
+        .filter(|name| admits_builtin(name))
+        .collect();
+    admitted.sort_unstable();
+    let known = include_str!("outside_purpose_admitted.txt");
+    assert_eq!(admitted.join("\n"), known.trim_end());
+}
+
+/// Code that reaches the operating system by itself, past the session's files and services. Each
+/// file here belongs to a builtin or a service the session refuses, or only reads a setting of
+/// RunMat's own. Before adding one, check that a computation-only session can't reach it.
+#[test]
+fn a_file_with_direct_system_access_has_to_be_classified() {
+    const ACCESS: &[&str] = &[
+        "std::fs::",
+        "tokio::fs",
+        "std::process::Command",
+        "Command::new(",
+        "std::net::",
+        "TcpStream::connect",
+        "UdpSocket",
+        "libloading",
+        "reqwest::",
+        "NativeFsProvider",
+    ];
+    fn visit(dir: &std::path::Path, root: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.contains("test") {
+                continue;
+            }
+            if path.is_dir() {
+                visit(&path, root, found);
+            } else if name.ends_with(".rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let code = text.split("#[cfg(test)]\nmod ").next().unwrap();
+                let reaches = code.lines().any(|line| {
+                    !line.trim_start().starts_with("//")
+                        && ACCESS.iter().any(|access| line.contains(access))
+                });
+                if reaches {
+                    let place = path.strip_prefix(root).unwrap();
+                    found.push(place.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    visit(&root, &root, &mut found);
+    found.sort_unstable();
+    assert_eq!(
+        found.join("\n"),
+        include_str!("system_access.txt").trim_end()
+    );
+}

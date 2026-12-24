@@ -43,6 +43,7 @@ pub use session::PreparedWorkerTaskHook;
 pub use session::WebAppExecutionInput;
 #[cfg(runmat_core_surface_host)]
 pub use session::WebAppInputEffect;
+pub use session::{compute_numbers, ComputeError, RunningComputation};
 pub use session::{
     CheckedFeaSessionSource, CompiledNumericalBenchmark, FeaCapturedDependency,
     FeaExecutionTimingKey, FeaExecutionTimingObservation, FeaExecutionTimingProfile,

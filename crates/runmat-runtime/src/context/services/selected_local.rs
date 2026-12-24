@@ -43,6 +43,8 @@ pub struct RuntimeSelectedLocalServices {
     filesystem: Option<InvocationFilesystem>,
     directory: Option<PathBuf>,
     temporary_directory: Option<PathBuf>,
+    /// The files of a computation-only session ([`super::ComputationFiles`]).
+    computation_only: bool,
 }
 
 impl RuntimeSelectedLocalServices {
@@ -230,6 +232,7 @@ impl RuntimeSelectedLocalServices {
             filesystem,
             directory,
             temporary_directory,
+            computation_only: false,
         })
     }
 
@@ -332,7 +335,38 @@ impl RuntimeSelectedLocalServices {
             filesystem: Some(filesystem),
             directory: Some(current_folder),
             temporary_directory: Some(std::env::temp_dir()),
+            computation_only: false,
         })
+    }
+
+    /// The files, folder and random numbers of a computation-only session. Its identity never
+    /// matches a native product.
+    pub(super) fn for_computation_only(
+        filesystem: InvocationFilesystem,
+        directory: PathBuf,
+    ) -> Self {
+        let identity = Digest::sha256_parts([b"runmat-computation-only-v1\0".as_slice()]);
+        Self {
+            product: identity,
+            invocation: identity,
+            issuers: BTreeMap::new(),
+            effects: BTreeSet::from([
+                EffectKind::WorkspaceRead,
+                EffectKind::WorkspaceWrite,
+                EffectKind::EnvironmentRead,
+                EffectKind::FilesystemRead,
+                EffectKind::Randomness,
+                EffectKind::Clock,
+            ]),
+            filesystem: Some(filesystem),
+            directory: Some(directory),
+            temporary_directory: None,
+            computation_only: true,
+        }
+    }
+
+    pub(super) fn is_computation_only(&self) -> bool {
+        self.computation_only
     }
 
     pub(crate) fn matches_product_invocation(&self, product: Digest, invocation: Digest) -> bool {

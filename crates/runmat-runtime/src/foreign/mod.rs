@@ -366,6 +366,9 @@ pub async fn try_invoke_clib(
         )));
     }
     let Some(service) = context.service_ports().foreign().cloned() else {
+        if let Err(error) = crate::context::computation_only::refuse_foreign(&context, name) {
+            return ForeignAttempt::Break(Err(error));
+        }
         return ForeignAttempt::Break(Err(foreign_error(
             ForeignErrorKind::UnsupportedOnWasm,
             format!(
@@ -419,6 +422,9 @@ pub async fn try_invoke_java(
     }
     let Some(service) = context.service_ports().foreign().cloned() else {
         return if name.starts_with("java.") || name.starts_with("javax.") {
+            if let Err(error) = crate::context::computation_only::refuse_foreign(&context, name) {
+                return ForeignAttempt::Break(Err(error));
+            }
             ForeignAttempt::Break(Err(foreign_error(
                 ForeignErrorKind::UnsupportedOnWasm,
                 format!("Java call `{name}` is unavailable on this host"),
@@ -490,6 +496,9 @@ pub async fn try_invoke_python(
         return ForeignAttempt::Continue(arguments);
     }
     let Some(service) = context.service_ports().foreign().cloned() else {
+        if let Err(error) = crate::context::computation_only::refuse_foreign(&context, name) {
+            return ForeignAttempt::Break(Err(error));
+        }
         return ForeignAttempt::Break(Err(foreign_error(
             ForeignErrorKind::UnsupportedOnWasm,
             format!("Python call `{name}` is unavailable on this host"),

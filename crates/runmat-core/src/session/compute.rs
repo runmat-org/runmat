@@ -1,0 +1,107 @@
+//! One call that returns numbers, computed in a session of its own.
+
+use super::*;
+use crate::abi::{DiagnosticSeverity, ExecutionRequest, HostExecutionPolicy, SourceInput};
+use runmat_execution::cancellation::CancellationSource;
+use runmat_runtime::context::computation_only::{Place, SCRIPT_NAME};
+use runmat_runtime::context::ComputationFiles;
+use runmat_value::Value;
+
+/// A calculation another thread can stop and look at.
+pub struct RunningComputation {
+    pub interrupt: CancellationSource,
+    /// The byte of the script it is at.
+    pub place: Place,
+}
+
+/// Why a call returned no numbers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputeError {
+    pub message: String,
+    /// The byte of the script the error is at.
+    pub at: Option<usize>,
+    /// The functions the error came through, outermost first.
+    pub callstack: Vec<String>,
+}
+
+impl ComputeError {
+    fn new(message: impl std::fmt::Display) -> Self {
+        Self {
+            message: message.to_string(),
+            at: None,
+            callstack: Vec::new(),
+        }
+    }
+}
+
+impl std::fmt::Display for ComputeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)?;
+        self.callstack
+            .iter()
+            .try_for_each(|frame| write!(f, "\n{frame}"))
+    }
+}
+
+/// Runs `script` in a new computation-only session that reads `files`
+/// ([`RunMatSession::for_computation`]), and returns the elements of its last expression.
+/// `started` gets what another thread needs to stop the session and see where it is.
+pub async fn compute_numbers(
+    files: ComputationFiles,
+    script: String,
+    started: impl FnOnce(RunningComputation),
+) -> std::result::Result<Vec<f64>, ComputeError> {
+    let mut answer = std::pin::pin!(compute(files, script, started));
+    // Only while this call has the thread: another session may run between its steps.
+    std::future::poll_fn(|cx| {
+        let _limited = runmat_types::limit_facts();
+        answer.as_mut().poll(cx)
+    })
+    .await
+}
+
+async fn compute(
+    files: ComputationFiles,
+    script: String,
+    started: impl FnOnce(RunningComputation),
+) -> std::result::Result<Vec<f64>, ComputeError> {
+    let mut session = RunMatSession::for_computation(files).map_err(ComputeError::new)?;
+    started(RunningComputation {
+        interrupt: session.interrupt_handle(),
+        place: session.runtime_context.computation_place(),
+    });
+    let request = ExecutionRequest::for_source(
+        SourceInput::Text {
+            name: SCRIPT_NAME.into(),
+            text: script,
+        },
+        session.compat_mode(),
+        HostExecutionPolicy::default(),
+        session.workspace_handle(),
+    );
+    let response = session.execute_request(request).await;
+    let rooted = response.result.map_err(ComputeError::new)?;
+    // Read the result while it is still rooted.
+    let outcome = rooted.value();
+    if let Some(d) = outcome
+        .diagnostics
+        .iter()
+        .find(|d| d.severity == DiagnosticSeverity::Error)
+    {
+        return Err(ComputeError {
+            message: d.message.clone(),
+            at: d.span.map(|span| span.start),
+            callstack: d.callstack.clone(),
+        });
+    }
+    match outcome.flow.durable_workspace_value() {
+        Some(Value::Num(v)) => Ok(vec![*v]),
+        Some(Value::Bool(b)) => Ok(vec![f64::from(u8::from(*b))]),
+        Some(Value::Tensor(t)) => Ok(t.materialize_f64()),
+        Some(other) => Err(ComputeError::new(format!(
+            "returned {}, not a number",
+            crate::matlab_class_name(other)
+        ))),
+        None => Err(ComputeError::new("returned no value")),
+    }
+}

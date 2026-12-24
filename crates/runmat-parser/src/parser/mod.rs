@@ -6,6 +6,8 @@ mod cursor;
 mod expr;
 mod function_help;
 mod function_inputs;
+mod nesting;
+pub use nesting::check_nesting;
 mod stmt;
 
 use runmat_lexer::Token;

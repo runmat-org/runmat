@@ -54,8 +54,9 @@ pub(super) async fn dispatch(
     ctx: CallDispatchContext<'_>,
     mode: LocalScriptSecretUse,
 ) -> Result<Option<DispatchHandled>, RuntimeError> {
-    let argument = crate::interpreter::stack::pop_value(ctx.stack)?;
     let runtime = &ctx.context.runtime;
+    runtime.admit_interpreted_builtin("getSecret")?;
+    let argument = crate::interpreter::stack::pop_value(ctx.stack)?;
     let publication = selected_publication(
         mode,
         || runtime.probe_secret(&argument),

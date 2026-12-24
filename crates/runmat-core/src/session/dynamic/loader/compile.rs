@@ -205,14 +205,16 @@ async fn compile_dynamic_source(
     };
     let source_catalog = project_context.and_then(|context| context.source_catalog.clone());
     let parser = super::super::parallel_plugin_source::parser_profile(compat);
-    let mut ast = parse_with_options(source_text, parser).map_err(|error| {
-        build_runtime_error(format!(
-            "Could not parse function source '{}': {error}",
-            path.display()
-        ))
-        .with_identifier("RunMat:FunctionParseError")
-        .build()
-    })?;
+    let mut ast = super::super::super::compile::admit_source_text(source_text)
+        .and_then(|()| parse_with_options(source_text, parser))
+        .map_err(|error| {
+            build_runtime_error(format!(
+                "Could not parse function source '{}': {error}",
+                path.display()
+            ))
+            .with_identifier("RunMat:FunctionParseError")
+            .build()
+        })?;
     if let Some((name, phase, _)) = callable {
         if staged_plugin {
             super::super::parallel_plugin_source::check_authored_class(&ast.body, name)?;

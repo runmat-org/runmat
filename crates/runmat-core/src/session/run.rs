@@ -630,7 +630,16 @@ impl RunMatSession {
         selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
         let _input = self.install_lifecycle_input();
-        let mut response = self.execute_request_inner(request, selection).await;
+        let mut response = if self.runtime_context.is_computation_only() {
+            // Source lookup before the program starts reads files too: it runs under the
+            // session's own filesystem, never the host's.
+            let runtime = self.runtime_context.clone();
+            runtime
+                .scope(self.execute_request_inner(request, selection))
+                .await
+        } else {
+            self.execute_request_inner(request, selection).await
+        };
         if let Err(error) = self.lifecycle_host.service_safepoint(&self.runtime_context) {
             if response
                 .result

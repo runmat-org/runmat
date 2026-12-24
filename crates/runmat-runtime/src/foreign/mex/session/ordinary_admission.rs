@@ -222,6 +222,9 @@ impl MexRuntimeSession {
         source_owner: &SelectedProgramSourceOwner,
         expected_selection: FileCandidate,
     ) -> Option<Result<crate::execution::RootedValueSequence, RuntimeError>> {
+        if let Err(error) = crate::context::computation_only::refuse_foreign(&runtime, name) {
+            return Some(Err(error));
+        }
         if !source_owner.is_bound_in(&runtime) {
             return Some(Err(runtime_error(
                 "MEX:SourceAuthority",

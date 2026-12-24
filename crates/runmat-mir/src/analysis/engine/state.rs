@@ -40,7 +40,7 @@ impl LocalState {
 
     pub fn assigned(fact: ValueFact, literal: LiteralValue) -> Self {
         Self {
-            fact: Some(fact),
+            fact: Some(fact.within_limit()),
             index_bounds: crate::analysis::inference::literal_index_bounds(&literal),
             literal,
             assignment: InitFact::DefinitelyAssigned,
@@ -48,7 +48,7 @@ impl LocalState {
     }
 
     pub fn set(&mut self, fact: ValueFact, literal: LiteralValue) {
-        self.fact = Some(fact);
+        self.fact = Some(fact.within_limit());
         self.index_bounds = crate::analysis::inference::literal_index_bounds(&literal);
         self.literal = literal;
         self.assignment = InitFact::DefinitelyAssigned;
@@ -337,6 +337,7 @@ impl FlowState {
 
     pub fn replace_value_facts(&mut self, facts: Vec<Option<ValueFact>>) {
         for (local, fact) in self.locals.iter_mut().zip(facts) {
+            let fact = fact.map(ValueFact::within_limit);
             if fact != local.fact {
                 local.fact = fact;
                 local.literal = LiteralValue::Unknown;

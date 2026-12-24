@@ -1,6 +1,15 @@
 use super::*;
-use runmat_runtime::context::RuntimeStartupMode;
+use runmat_runtime::context::{ComputationFiles, RuntimeServicePorts, RuntimeStartupMode};
 mod child_settings;
+
+/// Settings and a user path that start at their defaults and end with the session.
+fn with_settings_in_memory(services: RuntimeServicePorts) -> RuntimeServicePorts {
+    let settings =
+        std::rc::Rc::new(runmat_runtime::context::IsolatedMemoryPreferenceService::new());
+    services
+        .with_preferences(settings.clone())
+        .with_user_path(settings)
+}
 
 impl RunMatSession {
     /// Create a new session
@@ -29,6 +38,25 @@ impl RunMatSession {
             None,
             None,
             startup_mode,
+            None,
+        )
+    }
+
+    /// Create a session that computes values and reads `files`, with no other effect on the
+    /// machine ([`RuntimeStartupMode::ComputationOnly`]). It has no JIT, no saved settings and
+    /// no environment.
+    pub fn for_computation(files: ComputationFiles) -> Result<Self> {
+        Self::initialize(
+            false,
+            false,
+            #[cfg(not(target_arch = "wasm32"))]
+            std::rc::Rc::new(SessionLocalTaskSupervisor::new()),
+            None,
+            #[cfg(not(target_arch = "wasm32"))]
+            None,
+            Some(Vec::new()),
+            RuntimeStartupMode::ComputationOnly,
+            Some(files),
         )
     }
 
@@ -64,6 +92,7 @@ impl RunMatSession {
             parent_mex_lane,
             None,
             parent_context.startup_mode(),
+            None,
         )
     }
 
@@ -84,6 +113,7 @@ impl RunMatSession {
             None,
             Some(entries),
             RuntimeStartupMode::Standard,
+            None,
         )
     }
 
@@ -99,6 +129,7 @@ impl RunMatSession {
             Some(parent_context),
             None,
             parent_context.startup_mode(),
+            None,
         )
     }
 
@@ -112,6 +143,7 @@ impl RunMatSession {
         >,
         environment: Option<Vec<(String, String)>>,
         startup_mode: RuntimeStartupMode,
+        files: Option<ComputationFiles>,
     ) -> Result<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let native_tiering_enabled = enable_jit && cfg!(feature = "jit");
@@ -127,12 +159,24 @@ impl RunMatSession {
             runmat_runtime::builtins::common::path_state::CapturedUserPathAuthority::capture()?;
         let search_path =
             Arc::new(runmat_runtime::builtins::common::path_state::SearchPath::new(String::new()));
-        let runtime_context = runmat_runtime::context::RuntimeContext::with_startup_mode(
-            std::rc::Rc::new(runmat_runtime::execution::RuntimeExecutionService::new()),
-            cancellation.handle().token(),
-            startup_mode,
-        )
+        let execution = std::rc::Rc::new(runmat_runtime::execution::RuntimeExecutionService::new());
+        let runtime_context = match files {
+            Some(files) => runmat_runtime::context::RuntimeContext::for_computation(
+                execution,
+                cancellation.handle().token(),
+                files,
+            ),
+            None => runmat_runtime::context::RuntimeContext::with_startup_mode(
+                execution,
+                cancellation.handle().token(),
+                startup_mode,
+            ),
+        }
         .with_search_path(search_path);
+        let computation_only = runtime_context.is_computation_only();
+        if let Some(parent) = parent_context {
+            runtime_context.continue_call_depth(parent);
+        }
         runtime_context.initialize_computational_thread_policy();
         // A frozen environment session runs a portable program on some host;
         // it never reads that host machine's credential store. Its host
@@ -214,6 +258,8 @@ impl RunMatSession {
         #[cfg(not(target_arch = "wasm32"))]
         let runtime_services = if let Some(parent) = parent_context {
             child_settings::inherit_caller_settings(runtime_services, parent)
+        } else if computation_only {
+            with_settings_in_memory(runtime_services)
         } else if let Some(directory) =
             runmat_config::runtime::ApplicationSettingsDirectory::discover()
         {
@@ -252,6 +298,8 @@ impl RunMatSession {
         let runtime_services = {
             if let Some(parent) = parent_context {
                 child_settings::inherit_caller_settings(runtime_services, parent)
+            } else if computation_only {
+                with_settings_in_memory(runtime_services)
             } else {
                 // IndexedDB is origin-scoped and the explicit browser host can
                 // replace this namespace with an application-specific one.
