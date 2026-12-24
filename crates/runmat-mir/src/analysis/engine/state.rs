@@ -327,6 +327,36 @@ impl FlowState {
         changed
     }
 
+    /// Join `incoming` and make every changed fact unknown, so that each fact changes at most once.
+    pub fn saturate_from(&mut self, incoming: &Self) -> bool {
+        let previous = self.clone();
+        if !self.join_from(incoming, true) {
+            return false;
+        }
+        let unknown = || ValueFact::unknown(runmat_types::DynamicReason::ConflictingControlFlow);
+        for (slot, before) in self.locals.iter_mut().zip(&previous.locals) {
+            if slot.fact.is_some() && slot.fact != before.fact {
+                slot.fact = Some(unknown());
+            }
+        }
+        if self.fixed_receiver != previous.fixed_receiver {
+            if let Some((_, _, receiver)) = &mut self.fixed_receiver {
+                receiver.fact = receiver.fact.as_ref().map(|_| unknown());
+            }
+        }
+        for (id, fact) in &mut self.distributed {
+            if previous.distributed.get(id) != Some(fact) {
+                *fact = unknown();
+            }
+        }
+        for (id, fact) in &mut self.sequences {
+            if previous.sequences.get(id) != Some(fact) {
+                *fact = ValueSequenceFact::dynamic();
+            }
+        }
+        *self != previous
+    }
+
     pub fn final_facts(&self) -> impl Iterator<Item = (usize, &LocalState)> {
         self.locals.iter().enumerate()
     }

@@ -1,5 +1,5 @@
 use runmat_mir::{analysis::analyze_assembly, lowering::lower_assembly};
-use runmat_types::ValueFact;
+use runmat_types::{ValueFact, ValueKindFact};
 
 fn output_fact(source: &str) -> ValueFact {
     let ast = runmat_parser::parse(source).expect("fixture parses");
@@ -45,4 +45,25 @@ fn a_slow_loop_in_one_arm_does_not_drop_the_other_arm_at_the_join() {
             assert_eq!(output_fact(&program(&slow, "")), expected, "then {length}");
         }
     }
+}
+
+#[test]
+fn a_slow_loop_keeps_facts_that_arrive_late_from_an_earlier_loop() {
+    for length in [2, 63, 64, 65, 80] {
+        let program = format!(
+            "function out = pick(m, n)\nx = 1;\nwhile m > 0\n x = 'a'; m = m - 1;\nend\n{} out = x;\nend",
+            copy_chain_loop(length)
+        );
+        assert_eq!(
+            output_fact(&program).kind,
+            ValueKindFact::Unknown,
+            "length {length}"
+        );
+    }
+}
+
+#[test]
+fn facts_that_grow_in_a_loop_reach_a_fixed_point() {
+    let program = "function out = pick(n)\nc = {1}; x = 1;\nwhile n > 0\n c = {c}; x = c; n = n - 1;\nend\nout = x;\nend";
+    assert_eq!(output_fact(program).kind, ValueKindFact::Unknown);
 }

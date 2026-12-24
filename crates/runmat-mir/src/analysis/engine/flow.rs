@@ -200,14 +200,13 @@ fn analyze_body_impl(
                 .entry((block_index_value, successor_index))
                 .or_insert(0usize);
             *edge += 1;
-            if *edge > MAX_EDGE_UPDATES {
-                converged = false;
-                continue;
-            }
+            let exhausted = *edge > MAX_EDGE_UPDATES;
+            converged &= !exhausted;
             updates[successor_index] += 1;
             let should_widen = updates[successor_index] > WIDEN_AFTER_UPDATE;
             widened |= should_widen;
             let changed = match &mut entries[successor_index] {
+                Some(existing) if exhausted => existing.saturate_from(&outgoing),
                 Some(existing) => existing.join_from(&outgoing, should_widen),
                 slot @ None => {
                     *slot = Some(outgoing);
