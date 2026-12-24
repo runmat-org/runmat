@@ -1502,9 +1502,11 @@ describe("FEA results probe and extrema wiring", () => {
     };
     const feaResultsProbe = vi.fn(async () => probeValue);
     const feaResultsExtrema = vi.fn(async () => extrema);
+    const origin = { runmat_version: "0.7.8", record_format: "analysis_run_artifact/2026-12-003", view_only: true };
+    const feaResultOrigin = vi.fn(async () => origin);
     const native: NativeModule = {
       stringElementWireSchemaVersion: () => 1, default: async () => {},
-      initRunMat: async () => createMockNativeSession({ feaResultsProbe, feaResultsExtrema })
+      initRunMat: async () => createMockNativeSession({ feaResultsProbe, feaResultsExtrema, feaResultOrigin })
     } as NativeModule;
     __internals.setNativeModuleOverride(native);
 
@@ -1520,6 +1522,8 @@ describe("FEA results probe and extrema wiring", () => {
     const extremaRequest = { run_id: "run-1", field_id: "modal.mode_shape", mode: 1 };
     await expect(session.feaResultsExtrema(extremaRequest)).resolves.toEqual(extrema);
     expect(feaResultsExtrema).toHaveBeenCalledWith(extremaRequest);
+    await expect(session.feaResultOrigin("run-1")).resolves.toEqual(origin);
+    expect(feaResultOrigin).toHaveBeenCalledWith("run-1");
   });
 
   it("passes the operation's error envelope through and names a missing export", async () => {
@@ -1533,6 +1537,7 @@ describe("FEA results probe and extrema wiring", () => {
     const session = await initRunMat({ enableGpu: false });
     await expect(session.feaResultsProbe({ run_id: "run-1", field_id: "f", at: { node: 0 } })).rejects.toBe(envelope);
     await expect(session.feaResultsExtrema({ run_id: "run-1", field_id: "f" })).rejects.toThrow("does not expose feaResultsExtrema");
+    await expect(session.feaResultOrigin("run-1")).rejects.toThrow("does not expose feaResultOrigin");
   });
 });
 

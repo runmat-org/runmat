@@ -1535,6 +1535,15 @@ import { createFeaRunAdmissionHook, FeaRunAdmissionError, type FeaRunAdmission, 
 /** Resolve with `true` only after storing the exact key for this prepared plan. */
 export type FeaPublicationRecorder = (planId: string, key: WorkspaceSealedCommitKey) => Promise<true>;
 
+/** Which RunMat saved a stored FEA result. */
+export interface FeaResultOrigin {
+  /** One version, or the versions that wrote the format, such as "0.7.5 to 0.7.7". */
+  runmat_version: string;
+  record_format: string;
+  /** The result can be viewed, plotted and exported, not assessed or continued. */
+  view_only: boolean;
+}
+
 export interface RunMatSessionHandle {
   listProjectEntrypoints(projectPath: string, context?: ProjectEntrypointContext): Promise<ProjectEntrypointDescription[]>;
   runProjectEntrypoint(selection: NamedProjectEntrypoint, options?: RunProjectEntrypointOptions): Promise<ProjectEntrypointRunResult>;
@@ -1591,6 +1600,8 @@ export interface RunMatSessionHandle {
   feaResultsProbe(request: FeaResultsProbeRequest): Promise<FeaResultsProbeData>;
   /** `fea.results_extrema` on a saved run: the field's lowest and highest values with their locations. */
   feaResultsExtrema(request: FeaResultsExtremaRequest): Promise<FeaResultsExtremaData>;
+  /** Which other RunMat version saved the run, or null for this version. Rejects with the reason when this version can't open it. */
+  feaResultOrigin(runId: string): Promise<FeaResultOrigin | null>;
   materializeDataFileVariable(
     path: string,
     selector: WorkspaceMaterializeSelector,
@@ -1766,6 +1777,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   ) => FeaFieldResult | Promise<FeaFieldResult>;
   feaResultsProbe?: (request: FeaResultsProbeRequest) => FeaResultsProbeData | Promise<FeaResultsProbeData>;
   feaResultsExtrema?: (request: FeaResultsExtremaRequest) => FeaResultsExtremaData | Promise<FeaResultsExtremaData>;
+  feaResultOrigin?: (runId: string) => FeaResultOrigin | null | Promise<FeaResultOrigin | null>;
   materializeDataFileVariable?: (
     path: string,
     array: string,
@@ -3501,6 +3513,14 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose feaResultsExtrema yet.");
     }
     return this.native.feaResultsExtrema(request);
+  }
+
+  async feaResultOrigin(runId: string): Promise<FeaResultOrigin | null> {
+    this.ensureActive();
+    if (typeof this.native.feaResultOrigin !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose feaResultOrigin yet.");
+    }
+    return this.native.feaResultOrigin(runId);
   }
 
   async materializeDataFileVariable(

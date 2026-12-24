@@ -1806,6 +1806,26 @@ impl RunMatWasm {
         operation_result_to_js(result)
     }
 
+    /// Which other RunMat version saved the run `run_id`: `{runmat_version, record_format,
+    /// view_only}`, or null for this version. Rejects with the reason when this version can't
+    /// open the result.
+    #[wasm_bindgen(js_name = feaResultOrigin)]
+    pub async fn fea_result_origin_js(&self, run_id: String) -> Result<JsValue, JsValue> {
+        self.ensure_not_disposed()?;
+        let origin = runmat_runtime::analysis::storage::with_artifact_access(false, |_| {
+            runmat_runtime::analysis::result_origin(&run_id)
+        })
+        .await
+        .map_err(|error| js_error(&error.to_string()))?
+        .map_err(|reason| js_error(&reason))?;
+        self.ensure_not_disposed()?;
+        serde::Serialize::serialize(
+            &origin,
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .map_err(|error| js_error(&error.to_string()))
+    }
+
     #[wasm_bindgen(js_name = resetSession)]
     pub fn reset_session(&self) -> Result<(), JsValue> {
         self.ensure_not_disposed()?;
