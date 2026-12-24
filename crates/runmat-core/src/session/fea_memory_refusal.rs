@@ -261,40 +261,54 @@ impl FeaMemoryRefusal {
         })
     }
 
-    /// The refusal in one paragraph: what the solve needs, the budget and its basis, and what to
-    /// change.
+    /// The refusal in a few sentences: what the study needs, what it can use here and what to do.
+    /// `details` holds the counts and how the budget was derived.
     pub fn message(&self) -> String {
         let required = self
             .limit
             .required_bytes
             .unwrap_or(self.limit.maximum_bytes);
         let what = if self.limit.term == "estimated_scratch" {
-            "solve workspace"
+            "memory for its solve workspace"
         } else {
-            "solve"
+            "memory"
         };
+        let available = if self.limit.maximum_bytes < self.budget.admitted_bytes {
+            "its own memory limit is"
+        } else {
+            match self.budget.target {
+                FeaMemoryTarget::ThisComputer => "this computer can use",
+                FeaMemoryTarget::Browser => "this browser can use",
+            }
+        };
+        format!(
+            "This study needs about {} of {what}, and {available} {}. {} These are estimates made before meshing, so the real need can differ.",
+            gb(required),
+            gb(self.limit.maximum_bytes),
+            self.limit.next_action
+        )
+    }
+
+    /// The numbers behind the message, for a log or an error's details.
+    pub fn details(&self) -> String {
         let target = match self.budget.target {
             FeaMemoryTarget::ThisComputer => "This computer's",
             FeaMemoryTarget::Browser => "This browser's",
         };
-        let authored = if self.limit.maximum_bytes < self.budget.admitted_bytes {
+        let suggested = self.suggestion.map_or_else(String::new, |mesh| {
             format!(
-                " The study's authored memory limit of {} applies below that.",
-                gb(self.limit.maximum_bytes)
+                " The suggested mesh has about {} elements.",
+                mesh.element_count
             )
-        } else {
-            String::new()
-        };
+        });
         format!(
-            "This study's estimated {what} needs {} of memory for about {} elements, {} nodes and {} degrees of freedom. These counts are estimated before meshing: the real mesh can have about half as many elements, or several times more. {} {target} memory budget is {}: {}.{authored} {}",
-            gb(required),
+            "Estimated mesh: about {} elements, {} nodes and {} degrees of freedom. The real mesh can have about half as many elements, or several times more. {}{suggested} {target} memory budget is {}: {}.",
             self.estimate.element_count,
             self.estimate.node_count,
             self.estimate.node_count.saturating_mul(3),
             size_driver(self.estimate.size_driver),
             gb(self.budget.admitted_bytes),
-            self.budget.basis,
-            self.limit.next_action
+            self.budget.basis
         )
     }
 
@@ -317,6 +331,7 @@ impl FeaMemoryRefusal {
                 "budgetBasis": self.budget.basis,
                 "estimatedElements": self.estimate.element_count,
                 "estimatedNodes": self.estimate.node_count,
+                "details": self.details(),
                 "suggestedTargetSizeM": self.suggestion.map(|mesh| mesh.target_size_m),
                 "suggestedMaximumDeviationM": self.suggestion.map(|mesh| mesh.maximum_deviation_m),
             },
@@ -351,6 +366,7 @@ impl FeaMemoryRefusal {
                 self.estimate.node_count.to_string(),
             ),
             ("next_action".to_owned(), self.limit.next_action.clone()),
+            ("details".to_owned(), self.details()),
         ]);
         if let Some(required) = self.limit.required_bytes {
             details.insert("required_bytes".to_owned(), required.to_string());
@@ -472,28 +488,26 @@ fn next_action(
     suggestion: Option<&FeaSuggestedMesh>,
     driver: MeshSizeDriver,
 ) -> String {
-    let coarsen = match suggestion {
+    let here = match suggestion {
         Some(mesh) => format!(
-            "Coarsen the mesh: target_size = {} with maximum_deviation = {} is estimated to fit (about {} elements)",
+            "To run it here, set target_size = {} and maximum_deviation = {}.",
             millimetres(mesh.target_size_m),
-            millimetres(mesh.maximum_deviation_m),
-            mesh.element_count
+            millimetres(mesh.maximum_deviation_m)
         ),
         None => match driver {
-            MeshSizeDriver::TargetSize => "Coarsen the mesh with a larger target_size",
-            MeshSizeDriver::MaximumDeviation => "Coarsen the mesh with a larger maximum_deviation",
+            MeshSizeDriver::TargetSize => "To run it here, use a larger target_size.",
+            MeshSizeDriver::MaximumDeviation => "To run it here, use a larger maximum_deviation.",
             MeshSizeDriver::WallThickness => {
-                "Remove or thicken the thin walls: a larger target_size does not coarsen them"
+                "To run it here, remove or thicken the thin walls. A larger target_size does not coarsen them."
             }
         }
         .to_owned(),
     };
-    match target {
-        FeaMemoryTarget::ThisComputer => {
-            format!("{coarsen}, or run the study in the cloud or across several computers.")
-        }
-        FeaMemoryTarget::Browser => format!("{coarsen}, or continue in the desktop app."),
-    }
+    let elsewhere = match target {
+        FeaMemoryTarget::ThisComputer => "Or run it in the cloud or across several computers.",
+        FeaMemoryTarget::Browser => "Or run it in the desktop app.",
+    };
+    format!("{here} {elsewhere}")
 }
 
 fn gb(bytes: u64) -> String {

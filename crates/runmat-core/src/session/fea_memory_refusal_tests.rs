@@ -132,19 +132,27 @@ fn a_study_above_the_budget_is_refused_before_meshing_with_a_mesh_that_fits() {
     );
     let message = refusal.message();
     assert!(
-        message.contains(&format!(
+        message.contains("and this computer can use 5.10 GB. To run it here, set target_size = "),
+        "{message}"
+    );
+    assert!(
+        message.contains("Or run it in the cloud or across several computers."),
+        "{message}"
+    );
+    // The counts and the derivation of the budget are details, not part of the message.
+    assert!(!message.contains("elements"), "{message}");
+    let details = refusal.details();
+    assert!(
+        details.contains(&format!(
             "This computer's memory budget is 5.10 GB: {LAPTOP_BASIS}."
-        )),
-        "{message}"
+        )) && details.contains(&format!("about {} elements", fine.element_count))
+            && details.contains(&format!(
+                "suggested mesh has about {} elements",
+                suggestion.element_count
+            )),
+        "{details}"
     );
-    assert!(
-        message.contains("Coarsen the mesh: target_size = "),
-        "{message}"
-    );
-    assert!(
-        message.ends_with("or run the study in the cloud or across several computers."),
-        "{message}"
-    );
+    assert_eq!(refusal.diagnostic()["resourceLimit"]["details"], details);
     let assessment =
         FeaMemoryAssessment::assess(fine, &laptop(LAPTOP_FREE), fine_settings, |scale| {
             Some(scaled(0.5 * scale))
@@ -155,6 +163,7 @@ fn a_study_above_the_budget_is_refused_before_meshing_with_a_mesh_that_fits() {
     assert_eq!(error.error_type, OperationErrorType::Capacity);
     assert_eq!(error.context["admitted_bytes"], LAPTOP_BUDGET.to_string());
     assert!(error.context.contains_key("suggested_target_size_m"));
+    assert_eq!(error.context["details"], details);
     assert!(error.context["budget_basis"].contains("7.60 GB of physical memory installed"));
 }
 
@@ -168,7 +177,7 @@ fn an_authored_limit_below_the_machine_is_stated() {
     assert!(refusal.suggestion.is_none());
     assert!(refusal
         .message()
-        .contains("The study's authored memory limit of 0.10 GB applies below that."));
+        .contains("and its own memory limit is 0.10 GB."));
 }
 
 #[test]
@@ -194,13 +203,19 @@ fn the_browser_states_its_webassembly_budget_with_the_same_refusal() {
     );
     assert_eq!(refusal.limit.code, crate::BROWSER_RESOURCE_LIMIT_CODE);
     let message = refusal.message();
-    assert!(message.contains(
+    let mesh = refusal.suggestion.expect("a coarser mesh fits");
+    assert_eq!(
+        message,
+        format!(
+            "This study needs about {:.2} GB of memory for its solve workspace, and this browser can use 0.54 GB. To run it here, set target_size = {} and maximum_deviation = {}. Or run it in the desktop app. These are estimates made before meshing, so the real need can differ.",
+            refusal.limit.required_bytes.unwrap() as f64 / 1.0e9,
+            millimetres(mesh.target_size_m),
+            millimetres(mesh.maximum_deviation_m)
+        )
+    );
+    assert!(refusal.details().contains(
         "This browser's memory budget is 0.54 GB: the browser's WebAssembly memory limit"
     ));
-    assert!(
-        message.ends_with("or continue in the desktop app."),
-        "{message}"
-    );
 }
 
 /// The refusal names the setting that would change the mesh: raising target_size does nothing to
@@ -212,24 +227,26 @@ fn a_refusal_names_what_sizes_the_mesh() {
             size_driver: driver,
             ..scaled(0.2)
         };
-        FeaMemoryRefusal::check(estimate, &laptop(LAPTOP_FREE), SETTINGS_M, |_| None)
-            .unwrap()
-            .message()
+        FeaMemoryRefusal::check(estimate, &laptop(LAPTOP_FREE), SETTINGS_M, |_| None).unwrap()
     };
     let deviation = refused(MeshSizeDriver::MaximumDeviation);
     // The estimate can miss in either direction, and the refusal says so.
+    let message = deviation.message();
     assert!(
-        deviation.contains("about half as many elements, or several times more"),
-        "{deviation}"
+        message.contains("use a larger maximum_deviation")
+            && message
+                .ends_with("These are estimates made before meshing, so the real need can differ."),
+        "{message}"
     );
+    let details = deviation.details();
     assert!(
-        deviation.contains("maximum_deviation sets the size")
-            && deviation.contains("with a larger maximum_deviation"),
-        "{deviation}"
+        details.contains("about half as many elements, or several times more")
+            && details.contains("maximum_deviation sets the size"),
+        "{details}"
     );
-    let wall = refused(MeshSizeDriver::WallThickness);
+    let wall = refused(MeshSizeDriver::WallThickness).message();
     assert!(
-        wall.contains("thin walls") && !wall.contains("with a larger target_size"),
+        wall.contains("thin walls") && !wall.contains("use a larger target_size"),
         "{wall}"
     );
 }
