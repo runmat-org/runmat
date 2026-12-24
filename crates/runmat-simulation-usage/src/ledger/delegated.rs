@@ -112,6 +112,54 @@ impl DelegatedReservation {
         self.increase_capacity(required)
     }
 
+    /// Raise the child's capacity to at least `minimum`, plus a share of the
+    /// grant the parent holds and has not reserved, for a child that runs a
+    /// synchronous block it cannot pause to ask for more.
+    ///
+    /// The share is a reservation, not a cost estimate: it is half of the free
+    /// grant left after the exact increment, so sibling children keep the other
+    /// half. It never asks the host for more grant. Every operation the child
+    /// completes is still reserved and charged, and the parent's admitted total
+    /// still bounds the child, so a block that needs more than the share stops
+    /// with a typed accounting error. `finish` returns the unspent part to the
+    /// parent. When no free grant is left, this asks for the exact increment,
+    /// which may renew upstream, as `increase_capacity` does.
+    pub fn grant_ahead(&mut self, minimum: OperationCount) -> Result<(), LedgerError> {
+        if self.closed {
+            return Err(LedgerError::Closed);
+        }
+        let exact = minimum
+            .operations()
+            .saturating_sub(self.maximum.operations());
+        let share = {
+            let state = self.ledger.lock()?;
+            let committed = state.completed.total()?.checked_add(state.reserved)?;
+            let free = state
+                .grant
+                .operations()
+                .saturating_sub(committed.operations());
+            free.saturating_sub(exact) / 2
+        };
+        if share > 0 {
+            let additional = exact
+                .checked_add(share)
+                .map(OperationCount::from_operations)
+                .ok_or(LedgerError::CountOverflow)?;
+            let grown = self.maximum.checked_add(additional)?;
+            // Reserve against the grant already held, without renewal. If a
+            // sibling took the free grant since it was read, fall back to the
+            // exact increase below.
+            if self.ledger.try_reserve_capacity(additional, false).is_ok() {
+                self.maximum = grown;
+                return Ok(());
+            }
+        }
+        if exact == 0 {
+            return Ok(());
+        }
+        self.increase_capacity(minimum)
+    }
+
     /// Merge authenticated cumulative completed work into the parent. Validate
     /// every category and all arithmetic before changing either owner's state.
     pub fn report(&mut self, completed: CompletedUsage) -> Result<(), LedgerError> {
@@ -378,6 +426,67 @@ mod tests {
         assert_eq!(second.capacity(), count(20));
         first.finish(CompletedUsage::default()).unwrap();
         second.finish(CompletedUsage::default()).unwrap();
+        assert_eq!(ledger.snapshot().unwrap().reserved, count(0));
+    }
+
+    #[test]
+    fn grant_ahead_reserves_half_the_free_grant_and_finish_returns_the_unspent_part() {
+        let ledger = Arc::new(UsageLedger::new(count(1_000), count(1_000)).unwrap());
+        let local = ledger.reserve(UsageCategory::Assembly, count(100)).unwrap();
+        let mut child = ledger.delegate(count(0)).unwrap();
+        // 900 free; the exact need is 10; the share is half of the remaining 890.
+        child.grant_ahead(count(10)).unwrap();
+        assert_eq!(child.capacity(), count(10 + 445));
+        assert_eq!(ledger.snapshot().unwrap().reserved, count(100 + 455));
+        // A request within capacity still tops up from what is left: half of 445.
+        child.grant_ahead(count(1)).unwrap();
+        assert_eq!(child.capacity(), count(455 + 222));
+        // A sibling keeps the rest and its own exact need.
+        let mut sibling = ledger.delegate(count(0)).unwrap();
+        sibling.grant_ahead(count(100)).unwrap();
+        assert_eq!(sibling.capacity(), count(100 + 61));
+        assert!(ledger.snapshot().unwrap().reserved <= count(1_000));
+        let usage = CompletedUsage {
+            solve: count(300),
+            ..Default::default()
+        };
+        child.finish(usage).unwrap();
+        sibling.finish(CompletedUsage::default()).unwrap();
+        drop(local);
+        let after = ledger.snapshot().unwrap();
+        assert_eq!(after.reserved, count(0));
+        assert_eq!(after.completed, usage);
+        assert_eq!(ledger.finish().unwrap(), usage);
+    }
+
+    #[test]
+    fn grant_ahead_with_no_free_grant_asks_for_the_exact_need_and_keeps_typed_errors() {
+        let ledger = Arc::new(UsageLedger::new(count(100), count(100)).unwrap());
+        let mut child = ledger.delegate(count(0)).unwrap();
+        child.grant_ahead(count(100)).unwrap();
+        assert_eq!(child.capacity(), count(100));
+        // Within capacity and nothing free: unchanged.
+        child.grant_ahead(count(50)).unwrap();
+        assert_eq!(child.capacity(), count(100));
+        assert!(matches!(
+            child.grant_ahead(count(101)),
+            Err(LedgerError::BudgetExceeded { .. })
+        ));
+        assert_eq!(child.capacity(), count(100));
+        child.finish(CompletedUsage::default()).unwrap();
+        assert_eq!(child.grant_ahead(count(1)), Err(LedgerError::Closed));
+        assert_eq!(ledger.snapshot().unwrap().reserved, count(0));
+    }
+
+    #[test]
+    fn grant_ahead_from_the_whole_operation_range_does_not_overflow() {
+        let ledger = Arc::new(UsageLedger::new(count(u64::MAX), count(u64::MAX)).unwrap());
+        let mut child = ledger.delegate(count(0)).unwrap();
+        child.grant_ahead(count(1)).unwrap();
+        assert_eq!(child.capacity(), count(1 + (u64::MAX - 1) / 2));
+        child.grant_ahead(count(1)).unwrap();
+        assert!(child.capacity() < count(u64::MAX));
+        child.finish(CompletedUsage::default()).unwrap();
         assert_eq!(ledger.snapshot().unwrap().reserved, count(0));
     }
 

@@ -361,31 +361,31 @@ fn browser_modal_frequencies_match_the_native_solve_of_the_same_mesh() {
 }
 
 /// The browser's owned numerical worker: a parent-supervised child that starts with no grant and
-/// grows it only through its asynchronous capacity port. Its parent grows the child's delegated
-/// reservation exactly as the browser parent does. The child has no synchronous renewal: on this
-/// target the parent-supervised scope holds no permit, and in wasm32 its ledger leaves the
+/// grows it only through its asynchronous capacity port. Its parent grants ahead exactly as the
+/// browser parent (runmat-wasm `acquire_worker`) does. The child has no synchronous renewal: on
+/// this target the parent-supervised scope holds no permit, and in wasm32 its ledger leaves the
 /// renewal port unbound, so a synchronous reserve past the grant fails the same way on both.
 mod owned_worker_grant {
     use super::*;
     use runmat_runtime::analysis::fea_run_admission::{
-        ensure_available_capacity, local_fea_run_budget, AsyncFeaRunAdmission, AsyncFeaRunLease,
-        FeaRunBudget, FeaRunDenied, FeaRunKind, FeaRunOutcome, FeaRunRequest, FeaRunScope,
-        FeaRunUsage,
+        acquire_grant_ahead, ensure_available_capacity, local_fea_run_budget, AsyncFeaRunAdmission,
+        AsyncFeaRunLease, FeaRunBudget, FeaRunDenied, FeaRunKind, FeaRunOutcome, FeaRunRequest,
+        FeaRunScope, FeaRunUsage,
     };
     use runmat_runtime::context::{RuntimeContext, RuntimeServiceFuture, RuntimeServicePorts};
     use runmat_simulation_usage::{
-        AsyncCapacityOwner, DelegatedReservation, LedgerError, OperationCount, UsageContext,
-        UsageLedger,
+        AsyncCapacityOwner, CompletedUsage, DelegatedReservation, LedgerError, LedgerSnapshot,
+        OperationCount, UsageContext, UsageLedger,
     };
     use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-    /// The browser parent: an unmetered local root that grows the child's delegated reservation.
-    /// `exact` grants only what each request requires, without the headroom the browser parent
-    /// adds, so a synchronous block that did not ask for its own work fails deterministically.
+    /// The browser parent: it grants each request ahead from the grant it holds. `stop_on_ahead`
+    /// presses Stop while a reservation ahead of a synchronous block is being granted.
     struct ParentHost {
         reservation: Rc<RefCell<DelegatedReservation>>,
         budget: FeaRunBudget,
-        exact: bool,
+        stop_on_ahead: Option<runmat_analysis_fea::FeaCancellationToken>,
+        asks: RefCell<Vec<(OperationCount, OperationCount)>>,
     }
     impl AsyncFeaRunAdmission for ParentHost {
         fn request_grant(
@@ -395,18 +395,21 @@ mod owned_worker_grant {
             required: OperationCount,
         ) -> RuntimeServiceFuture<Result<FeaRunBudget, FeaRunDenied>> {
             let mut reservation = self.reservation.borrow_mut();
-            let grown = if self.exact {
-                let target = required.max(reservation.capacity());
-                reservation.increase_capacity(target)
-            } else {
-                reservation.grow_capacity(required)
-            };
-            let grown = grown
+            if required <= reservation.capacity() {
+                if let Some(stop) = &self.stop_on_ahead {
+                    stop.cancel();
+                }
+            }
+            let grown = reservation
+                .grant_ahead(required)
                 .map(|()| FeaRunBudget {
                     granted_ops: reservation.capacity(),
                     ..self.budget
                 })
                 .map_err(FeaRunDenied::Accounting);
+            self.asks
+                .borrow_mut()
+                .push((required, reservation.capacity()));
             Box::pin(async move { grown })
         }
         fn admit(
@@ -419,6 +422,12 @@ mod owned_worker_grant {
 
     /// Mirrors runmat-wasm `BrowserNumericalCapacity`.
     struct WorkerCapacity<'a>(&'a RuntimeContext);
+    fn accounting(denied: FeaRunDenied) -> LedgerError {
+        match denied {
+            FeaRunDenied::Accounting(cause) => cause,
+            _ => LedgerError::GrantUnavailable,
+        }
+    }
     impl AsyncCapacityOwner for WorkerCapacity<'_> {
         fn ensure_capacity(
             &self,
@@ -429,18 +438,37 @@ mod owned_worker_grant {
                 let usage = UsageContext::capture().ok_or(LedgerError::GrantUnavailable)?;
                 ensure_available_capacity(&usage, additional, Some(self.0))
                     .await
-                    .map_err(|denied| match denied {
-                        FeaRunDenied::Accounting(cause) => cause,
-                        _ => LedgerError::GrantUnavailable,
-                    })
+                    .map_err(accounting)
+            })
+        }
+        fn reserve_ahead(
+            &self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), LedgerError>> + '_>>
+        {
+            Box::pin(async move {
+                let usage = UsageContext::capture().ok_or(LedgerError::GrantUnavailable)?;
+                acquire_grant_ahead(&usage, Some(self.0))
+                    .await
+                    .map_err(accounting)
             })
         }
     }
 
-    /// Runs the cantilever's modal study in a fresh owned worker; returns the frequencies.
-    fn solve_in_owned_worker(exact: bool) -> Vec<f64> {
+    struct OwnedRun {
+        result:
+            Result<ImportedStructuralModalResult, runmat_analysis_execution::AnalysisBridgeError>,
+        child_usage: CompletedUsage,
+        /// The parent ledger after the worker's retirement released its reservation.
+        parent: LedgerSnapshot,
+        /// The child's capacity just before retirement.
+        capacity: OperationCount,
+        asks: Vec<(OperationCount, OperationCount)>,
+    }
+
+    /// Runs the cantilever's modal study in a fresh owned worker under a parent with
+    /// `parent_budget`, then retires the worker as the browser parent does.
+    fn run_owned_worker(parent_budget: FeaRunBudget, stop_on_ahead: bool) -> OwnedRun {
         let (workload, mesh) = cantilever();
-        let parent_budget = local_fea_run_budget();
         let parent = Arc::new(
             UsageLedger::new(parent_budget.budget_ops, parent_budget.granted_ops).unwrap(),
         );
@@ -449,16 +477,17 @@ mod owned_worker_grant {
             granted_ops: OperationCount::ZERO,
             ..parent_budget
         };
+        let stop = runmat_analysis_fea::FeaCancellationToken::new();
+        let host = Rc::new(ParentHost {
+            reservation: Rc::clone(&reservation),
+            budget: child_budget,
+            stop_on_ahead: stop_on_ahead.then(|| stop.clone()),
+            asks: RefCell::new(Vec::new()),
+        });
         let runtime = RuntimeContext::new(Rc::new(
             runmat_runtime::execution::RuntimeExecutionService::new(),
         ))
-        .with_service_ports(
-            RuntimeServicePorts::default().with_fea_run_admission(Rc::new(ParentHost {
-                reservation: Rc::clone(&reservation),
-                budget: child_budget,
-                exact,
-            })),
-        );
+        .with_service_ports(RuntimeServicePorts::default().with_fea_run_admission(host.clone()));
         let request = FeaRunRequest::local(
             FeaRunKind::Solve,
             1000,
@@ -469,7 +498,7 @@ mod owned_worker_grant {
             FeaRunScope::from_parent_supervised_delegation(request, child_budget, 0).unwrap();
         let capacity = WorkerCapacity(&runtime);
         let environment = environment();
-        let host = ExecutionHostInventory {
+        let host_inventory = ExecutionHostInventory {
             schema_version: EXECUTION_HOST_SCHEMA_VERSION,
             semantic_schema: environment.semantic_schema,
             compiler_schema: environment.compiler_schema,
@@ -493,7 +522,7 @@ mod owned_worker_grant {
             analysis_worker_capabilities(std::iter::empty(), std::iter::empty(), false);
         capabilities.insert(Capability::BrowserWorker);
         let mut serial = SerialAnalysisHost::new(
-            host,
+            host_inventory,
             ResourceInventory {
                 cpu_millicores: 1000,
                 memory_bytes: BROWSER_BUDGET_BYTES,
@@ -506,57 +535,145 @@ mod owned_worker_grant {
         .unwrap();
         let mut store =
             MemoryObjectStore::new(ObjectInventoryLimits::admitted(BROWSER_BUDGET_BYTES)).unwrap();
-        let result = futures::executor::block_on(child.run_future(
-            execute_serial_structural_modal_with_capacity(
-                preparation(
-                    &workload,
-                    &mesh,
-                    LocalExecutionPlan::serial(),
-                    ModalSolveSelection::WithinCeiling {
-                        machine_memory_bytes: Some(BROWSER_BUDGET_BYTES),
-                    },
+        let result = {
+            // The browser worker solves with the run's interrupt as its FEA cancellation.
+            let _progress = runmat_analysis_fea::replace_fea_progress_context(
+                runmat_analysis_fea::FeaProgressContext {
+                    cancellation: stop.clone(),
+                    ..Default::default()
+                },
+            );
+            futures::executor::block_on(child.run_future(
+                execute_serial_structural_modal_with_capacity(
+                    preparation(
+                        &workload,
+                        &mesh,
+                        LocalExecutionPlan::serial(),
+                        ModalSolveSelection::WithinCeiling {
+                            machine_memory_bytes: Some(BROWSER_BUDGET_BYTES),
+                        },
+                    ),
+                    &mut store,
+                    &mut serial,
+                    &|| 1,
+                    &|| false,
+                    Some(&capacity),
                 ),
-                &mut store,
-                &mut serial,
-                &|| 1,
-                &|| false,
-                Some(&capacity),
-            ),
-        ));
-        let admitted = child.check();
+            ))
+        };
         let control = child.control();
         child
-            .settle(if result.is_ok() {
-                FeaRunOutcome::Completed
-            } else {
-                FeaRunOutcome::Failed
+            .settle(match &result {
+                Ok(_) => FeaRunOutcome::Completed,
+                Err(_) if stop.is_cancelled() => FeaRunOutcome::Cancelled,
+                Err(_) => FeaRunOutcome::Failed,
             })
             .unwrap();
-        let imported = match result {
+        // The worker's final report, then the parent's retirement (runmat-wasm retire_worker).
+        let child_usage = control.settled_usage().unwrap().completed_ops;
+        let capacity = reservation.borrow().capacity();
+        reservation.borrow_mut().finish(child_usage).unwrap();
+        let parent = parent.snapshot().unwrap();
+        let asks = host.asks.borrow().clone();
+        OwnedRun {
+            result,
+            child_usage,
+            parent,
+            capacity,
+            asks,
+        }
+    }
+
+    fn finite_budget(operations: u64) -> FeaRunBudget {
+        FeaRunBudget {
+            budget_ops: OperationCount::from_operations(operations),
+            granted_ops: OperationCount::from_operations(operations),
+            ..local_fea_run_budget()
+        }
+    }
+
+    /// Every completed operation is charged to the parent and nothing else stays reserved.
+    fn assert_returned(run: &OwnedRun) {
+        assert_eq!(run.parent.reserved, OperationCount::ZERO, "{:?}", run.asks);
+        assert_eq!(run.parent.completed, run.child_usage);
+        assert!(run.child_usage.total().unwrap() <= run.capacity);
+    }
+
+    fn usage_cause(error: &runmat_analysis_execution::AnalysisBridgeError) -> Option<LedgerError> {
+        match error {
+            runmat_analysis_execution::AnalysisBridgeError::FeaRun(
+                runmat_analysis_fea::FeaRunError::Usage(cause),
+            ) => Some(*cause),
+            _ => None,
+        }
+    }
+
+    /// The tuning-fork example's failure mode: an unmetered browser root, a worker that starts
+    /// with no grant, and a modal solve that is one synchronous block with no quote.
+    #[test]
+    fn a_modal_study_runs_in_an_owned_browser_worker() {
+        let run = run_owned_worker(local_fea_run_budget(), false);
+        let imported = match &run.result {
             Ok(imported) => imported,
             Err(error) => panic!("owned browser modal worker failed: {error}"),
         };
-        assert!(admitted.is_ok(), "{admitted:?}");
-        let usage = control.settled_usage().unwrap().completed_ops;
-        assert!(usage.total().unwrap() > OperationCount::ZERO);
-        assert!(usage.total().unwrap() <= reservation.borrow().capacity());
-        frequencies(&imported)
+        assert_eq!(frequencies(imported).len(), MODES);
+        assert!(run.child_usage.total().unwrap() > OperationCount::ZERO);
+        // The success path returns the unspent reservation to the parent.
+        assert_returned(&run);
     }
 
-    /// The browser parent's growth, with headroom: the tuning-fork example's failure mode.
+    /// The grant ahead changes only who holds capacity, never the numbers.
     #[test]
-    #[ignore = "the modal solve (assembly, factorization, eigensolve) has no capacity quote yet"]
-    fn a_modal_study_runs_in_an_owned_browser_worker() {
-        assert_eq!(solve_in_owned_worker(false).len(), MODES);
-    }
-
-    /// Exact grants: every synchronous block in the worker asks for its own work first.
-    #[test]
-    #[ignore = "the modal solve (assembly, factorization, eigensolve) has no capacity quote yet"]
     fn each_synchronous_block_of_an_owned_modal_worker_acquires_its_work_first() {
-        let exact = solve_in_owned_worker(true);
+        let run = run_owned_worker(local_fea_run_budget(), false);
         let (workload, mesh) = cantilever();
         let (native, _) = solve_natively(&workload, &mesh);
-        assert_close("owned worker", &frequencies(&native), &exact, 1.0e-9);
+        let owned = frequencies(run.result.as_ref().unwrap());
+        assert_close("owned worker", &frequencies(&native), &owned, 1.0e-9);
+        // One quoted ask before preparation and one reservation ahead of the solve.
+        assert!(run.asks.len() >= 2, "{:?}", run.asks);
+        assert_returned(&run);
+    }
+
+    /// A parent with a small finite budget: the worker stops with the typed accounting error and
+    /// the parent keeps exactly the work the worker completed.
+    #[test]
+    fn a_small_finite_parent_budget_stops_the_worker_with_a_typed_accounting_error() {
+        let (workload, mesh) = cantilever();
+        let preparation_work =
+            runmat_analysis_fea::planning::resource::structural_modal_preparation_work_upper_bound(
+                workload.model(),
+                Some(&mesh),
+            )
+            .unwrap()
+            .operations();
+        // Enough for preparation, far short of the solve.
+        let run = run_owned_worker(finite_budget(preparation_work * 2), false);
+        let error = run
+            .result
+            .as_ref()
+            .err()
+            .expect("the finite budget must stop the solve");
+        assert!(
+            matches!(
+                usage_cause(error),
+                Some(LedgerError::MoreGrantRequired { .. } | LedgerError::BudgetExceeded { .. })
+            ),
+            "{error:?}"
+        );
+        // The error path returns the unspent reservation to the parent.
+        assert_returned(&run);
+        assert!(run.parent.completed.total().unwrap() <= run.parent.budget);
+    }
+
+    /// Stop pressed while the reservation ahead of the solve is granted: the solve stops at its
+    /// first cancellation check and the parent gets back everything the worker did not spend.
+    #[test]
+    fn a_cancelled_owned_modal_worker_returns_its_unspent_reservation() {
+        let run = run_owned_worker(local_fea_run_budget(), true);
+        assert!(run.result.is_err(), "the stopped solve must not complete");
+        assert!(run.capacity > OperationCount::from_operations(u64::MAX / 4));
+        assert_returned(&run);
     }
 }

@@ -121,6 +121,50 @@ pub async fn ensure_available_capacity(
         // Check the actual ledger again after the host wait; no work has executed yet.
     }
 }
+/// Ask the parent of an exclusive numerical child for a reservation ahead of a synchronous
+/// block whose work has no quote. The child asks for no more than its completed work; the
+/// parent adds a share of the grant it still holds (see `DelegatedReservation::grant_ahead`).
+/// That share is a reservation, not an estimate: the block's primitive reservations still
+/// count every operation against it, and a block that needs more stops with a typed
+/// accounting error. The parent's settlement returns whatever the child did not spend.
+pub async fn acquire_grant_ahead(
+    usage: &runmat_simulation_usage::UsageContext,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> Result<(), FeaRunDenied> {
+    use runmat_simulation_usage::{LedgerError, OperationCount};
+    FeaRunScope::check_current()?;
+    let state = super::scope::current()
+        .filter(|state| std::ptr::eq(state.accounting.ledger(), usage.ledger()))
+        .ok_or(FeaRunDenied::LicenseInvalid)?;
+    if !state.is_parent_supervised_child() {
+        return Err(FeaRunDenied::LicenseInvalid);
+    }
+    state.check()?;
+    let snapshot = usage.ledger().snapshot()?;
+    let required = usage
+        .ledger()
+        .exclusive_work_requirement(OperationCount::ZERO)?;
+    let host = match runtime {
+        Some(runtime) => runtime.service_ports().fea_run_admission().cloned(),
+        None => crate::context::legacy::active()
+            .and_then(|runtime| runtime.service_ports().fea_run_admission().cloned()),
+    }
+    .ok_or_else(|| {
+        FeaRunDenied::from(LedgerError::MoreGrantRequired {
+            required,
+            granted: snapshot.granted,
+        })
+    })?;
+    let budget = host
+        .request_grant(state.request.clone(), state.usage()?, required)
+        .await
+        .inspect_err(|denied| {
+            state.deny(denied.clone());
+        })?;
+    state.renew_bound_budget(budget)?;
+    FeaRunScope::check_current()
+}
+
 pub trait AsyncFeaRunLease {
     fn scope(&self) -> &FeaRunScope;
     fn settle(

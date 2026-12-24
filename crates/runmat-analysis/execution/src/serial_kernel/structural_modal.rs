@@ -230,6 +230,13 @@ pub(crate) async fn execute_structural_modal_kernel_with_capacity(
             runmat_analysis_fea::execute_structural_modal_workload_on_path(&workload, &mesh, path)
         }
     });
+    // The solve (assembly, reduction, factorization and eigensolve) is one synchronous block
+    // with no quote. An owner that cannot renew inside it reserves ahead first.
+    if let Some(capacity) = capacity {
+        capacity.reserve_ahead().await.map_err(|cause| {
+            AnalysisBridgeError::FeaRun(runmat_analysis_fea::FeaRunError::Usage(cause))
+        })?;
+    }
     let result = run_solve(cpu_threads, solve)
         .map_err(AnalysisBridgeError::Invalid)?
         .map_err(AnalysisBridgeError::FeaRun)?;

@@ -8,7 +8,7 @@ use crate::operations::{
 use super::contracts::{AnalysisExecutionStep, AnalysisRunResult, AnalysisSolverOptions};
 use super::{
     execute_acoustic_with_options, execute_cfd_with_options, execute_modal_with_options,
-    execute_nonlinear_with_options, execute_transient_with_options,
+    execute_nonlinear_with_options, execute_transient_with_options, fea_run_admission,
     linear_static_execution::execute_linear_static_with_capacity,
     thermal_execution::execute_thermal_with_options, StructuralLinearExecutor,
     ANALYSIS_RUN_STUDY_OPERATION, ANALYSIS_RUN_STUDY_OP_VERSION,
@@ -252,6 +252,7 @@ async fn execute_admitted_study_step(
                 &mut options.solver_mesh_artifact_path,
                 solver_mesh_artifact_path,
             );
+            reserve_ahead(capacity, context).await?;
             let run = execute_modal_with_options(
                 &model,
                 execution.backend,
@@ -262,6 +263,7 @@ async fn execute_admitted_study_step(
         }
         AnalysisSolverOptions::AcousticHelmholtz(authored_options) => {
             let options = authored_options.clone();
+            reserve_ahead(capacity, context).await?;
             let run = execute_acoustic_with_options(
                 &model,
                 execution.backend,
@@ -276,6 +278,7 @@ async fn execute_admitted_study_step(
                 &mut options.solver_mesh_artifact_path,
                 solver_mesh_artifact_path,
             );
+            reserve_ahead(capacity, context).await?;
             let run = execute_thermal_with_options(
                 &model,
                 execution.backend,
@@ -290,6 +293,7 @@ async fn execute_admitted_study_step(
                 &mut options.solver_mesh_artifact_path,
                 solver_mesh_artifact_path,
             );
+            reserve_ahead(capacity, context).await?;
             let run = execute_transient_with_options(
                 &model,
                 execution.backend,
@@ -300,6 +304,7 @@ async fn execute_admitted_study_step(
         }
         AnalysisSolverOptions::IncompressibleFlow(authored_options) => {
             let options = authored_options.clone();
+            // The in-process CFD path refuses before any numerical work.
             let run = execute_cfd_with_options(
                 &model,
                 execution.backend,
@@ -314,6 +319,7 @@ async fn execute_admitted_study_step(
                 &mut options.solver_mesh_artifact_path,
                 solver_mesh_artifact_path,
             );
+            reserve_ahead(capacity, context).await?;
             let run = execute_nonlinear_with_options(
                 &model,
                 execution.backend,
@@ -323,6 +329,25 @@ async fn execute_admitted_study_step(
             Ok((run, AnalysisSolverOptions::StructuralNonlinear(options)))
         }
     }
+}
+
+/// These families run their whole solve as one synchronous block with no quote. An owned
+/// browser worker cannot renew inside it, so it reserves ahead from its parent first; the
+/// reservation is a share of the parent's remaining grant, not an estimate of the solve.
+async fn reserve_ahead(
+    capacity: Option<&dyn runmat_simulation_usage::AsyncCapacityOwner>,
+    context: &OperationContext,
+) -> Result<(), OperationErrorEnvelope> {
+    let Some(capacity) = capacity else {
+        return Ok(());
+    };
+    capacity.reserve_ahead().await.map_err(|cause| {
+        fea_run_admission::FeaRunDenied::Accounting(cause).into_operation_error(
+            ANALYSIS_RUN_STUDY_OPERATION,
+            ANALYSIS_RUN_STUDY_OP_VERSION,
+            context,
+        )
+    })
 }
 
 /// Retain only complete finite host fields when publishing an in-process study state.

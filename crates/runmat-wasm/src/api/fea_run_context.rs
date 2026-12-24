@@ -711,9 +711,13 @@ impl ActiveFeaLease {
                             && !worker.final_reported
                     })
                     .ok_or_else(|| denied_to_js(FeaRunDenied::LicenseInvalid))?;
+                // A browser worker's ledger cannot renew inside a synchronous block, so
+                // every acquisition reserves ahead: the exact need plus a share of the
+                // grant this root still holds. The share is a reservation, not an
+                // estimate; retire_worker's finish returns what the worker leaves unspent.
                 worker
                     .reservation
-                    .grow_capacity(maximum)
+                    .grant_ahead(maximum)
                     .map(|()| worker.reservation.capacity())
             };
             match acquisition {

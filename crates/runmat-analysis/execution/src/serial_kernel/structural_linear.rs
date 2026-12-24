@@ -291,6 +291,13 @@ pub(crate) async fn execute_with_capacity(
                 "thermal source does not bind the admitted transition",
             ));
         }
+        // The thermoelastic solve is one synchronous block with no quote. An owner that
+        // cannot renew inside it reserves ahead first.
+        if let Some(capacity) = capacity {
+            capacity.reserve_ahead().await.map_err(|cause| {
+                AnalysisBridgeError::FeaRun(runmat_analysis_fea::FeaRunError::Usage(cause))
+            })?;
+        }
         let execution = runmat_analysis_fea::run_linear_static_from_thermal_state_with_prepared_constraint_plan(
             &solve.model,
             solve.backend,

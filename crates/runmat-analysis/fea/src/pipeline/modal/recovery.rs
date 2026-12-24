@@ -145,7 +145,7 @@ fn recover_completed_structural_modal_run_with_state(
         Some(solver_mesh.clone()),
         StructuralFormulationRequirement::SyntheticOperator,
     )
-    .map_err(|error| FeaRunError::Assembly(error.to_string()))?;
+    .map_err(FeaRunError::from)?;
     let summary = if let Some(linearization) = linearization {
         super::super::prestress::prestressed_structural_summary(&summary, linearization)
             .map_err(FeaRunError::Assembly)?

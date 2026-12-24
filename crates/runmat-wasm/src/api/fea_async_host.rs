@@ -138,6 +138,33 @@ impl runmat_simulation_usage::AsyncCapacityOwner for BrowserNumericalCapacity {
             })
         })
     }
+    /// In wasm32 the worker's ledger has no synchronous renewal port, so a synchronous block
+    /// that reserves past the grant fails. Before such a block the worker asks its parent,
+    /// which adds a share of the grant it still holds (`DelegatedReservation::grant_ahead`).
+    fn reserve_ahead(
+        &self,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<(), runmat_simulation_usage::LedgerError>> + '_,
+        >,
+    > {
+        Box::pin(async move {
+            use runmat_simulation_usage::{LedgerError, UsageContext};
+            let usage = UsageContext::capture().ok_or(LedgerError::GrantUnavailable)?;
+            runmat_runtime::analysis::fea_run_admission::acquire_grant_ahead(
+                &usage,
+                Some(&self.runtime),
+            )
+            .await
+            .map_err(|denied| {
+                self.control.deny(denied.clone());
+                match denied {
+                    FeaRunDenied::Accounting(cause) => cause,
+                    _ => LedgerError::GrantUnavailable,
+                }
+            })
+        })
+    }
 }
 impl AsyncFeaRunAdmission for BrowserWorkerFeaAdmission {
     fn admit(

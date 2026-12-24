@@ -30,5 +30,6 @@ pub(super) fn assemble(
             StructuralFormulationRequirement::SyntheticOperator,
         )
     }
-    .map_err(|error| FeaRunError::Assembly(error.to_string()))
+    // Keep an accounting or cancellation cause typed; other failures keep their text.
+    .map_err(FeaRunError::from)
 }

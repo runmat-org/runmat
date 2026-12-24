@@ -8,7 +8,7 @@ use runmat_analysis_core::{
 };
 use runmat_types::physical::Quantity;
 
-fn fixture(order: ElementOrder, root: &Path) -> (AnalysisModel, SolverMeshArtifact) {
+pub(super) fn fixture(order: ElementOrder, root: &Path) -> (AnalysisModel, SolverMeshArtifact) {
     // Exercise dimensional authored material lowering; the model/mesh below is a typed fixture.
     std::fs::write(
         root.join("metal.module"),
