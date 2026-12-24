@@ -24,6 +24,8 @@ pub(crate) enum ThermoelasticLoadError {
     MissingOwner(u64),
     #[error("thermoelastic solid element {0} has invalid constitutive coefficients")]
     InvalidConstitutive(u64),
+    #[error("solid element {0}: {message}", message = crate::admission::CONSTANT_MODULUS)]
+    VaryingModulus(u64),
     #[error("thermoelastic prescribed temperature is invalid for region {0}")]
     InvalidTemperature(String),
     #[error("thermoelastic temperature targets duplicate region {0}")]
@@ -188,6 +190,9 @@ pub(super) fn element_thermal_eigenstrain(
         .material
         .require_thermal()
         .map_err(|_| ThermoelasticLoadError::InvalidConstitutive(owner.element_id))?;
+    if !crate::admission::holds_modulus_constant(thermal) {
+        return Err(ThermoelasticLoadError::VaryingModulus(owner.element_id));
+    }
     let temperature_k = element_temperature_k(region, provenance, context)?;
     let usage = UsageContext::capture();
     let mut batch = usage
@@ -368,6 +373,9 @@ where
             .material
             .require_thermal()
             .map_err(|_| ThermoelasticLoadError::InvalidConstitutive(element.element_id))?;
+        if !crate::admission::holds_modulus_constant(thermal) {
+            return Err(ThermoelasticLoadError::VaryingModulus(element.element_id).into());
+        }
         let coefficient = mechanical.youngs_modulus_pa.canonical_value()
             * thermal.expansion_coefficient_per_k.canonical_value()
             / (1.0 - 2.0 * mechanical.poisson_ratio.canonical_value());
@@ -523,6 +531,29 @@ mod tests {
             let resultant = load.chunks_exact(3).map(|force| force[axis]).sum::<f64>();
             assert!(resultant.abs() <= stress.abs() * 1.0e-12);
         }
+    }
+
+    /// Neither thermal load applies a modulus that changes with temperature, so both refuse it.
+    #[test]
+    fn a_temperature_dependent_modulus_is_refused_by_both_thermal_loads() {
+        let mesh = canonical_tetrahedron_solver_mesh(ElementOrder::Tet4);
+        let mut model = fixture_model(FixtureId::CantileverLinearStatic);
+        let thermal = model.materials[0].thermal.as_mut().unwrap();
+        thermal.modulus_temp_coeff_per_k = runmat_types::physical::Quantity::new(-0.00625);
+        let properties = compile_structural_property_map(&model, Some(&mesh)).unwrap();
+        assert!(matches!(
+            assemble_prescribed_temperature_load(&mesh, &properties, &context()),
+            Err(ThermoelasticLoadError::VaryingModulus(_))
+        ));
+        let nodal = vec![300.0; mesh.topology.nodes.len()];
+        assert!(matches!(
+            assemble_solved_temperature_load(
+                &mesh,
+                &properties,
+                &crate::execution::SolvedTemperatureField::nodal(nodal),
+            ),
+            Err(ThermoelasticLoadError::VaryingModulus(_))
+        ));
     }
 
     #[test]
@@ -686,12 +717,10 @@ mod tests {
             .unwrap()
             .assigned_material_id = "mat_aluminum".into();
         for (material, coefficient) in model.materials.iter_mut().zip([1.0e-5, 2.0e-5, 4.0e-5]) {
-            material
-                .thermal
-                .as_mut()
-                .unwrap()
-                .expansion_coefficient_per_k =
+            let thermal = material.thermal.as_mut().unwrap();
+            thermal.expansion_coefficient_per_k =
                 runmat_types::physical::ThermalExpansion::new(coefficient);
+            thermal.modulus_temp_coeff_per_k = runmat_types::physical::InverseTemperature::new(0.0);
         }
         let properties = compile_structural_property_map(&model, Some(&mesh)).unwrap();
         let mut prescribed = context();

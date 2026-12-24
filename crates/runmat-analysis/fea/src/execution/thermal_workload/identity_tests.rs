@@ -21,6 +21,12 @@ fn solver_identity_views_keep_original_canonical_bytes() {
     ];
     let mut model =
         crate::fixtures::fixture_model(crate::fixtures::FixtureId::CantileverLinearStatic);
+    // The captured model has this coefficient.
+    model.materials[0]
+        .thermal
+        .as_mut()
+        .unwrap()
+        .modulus_temp_coeff_per_k = runmat_types::physical::InverseTemperature::new(-2.5e-4);
     for (case, restart) in [
         runmat_analysis_core::RestartPolicy::Fresh,
         runmat_analysis_core::RestartPolicy::ResumeCheckpoint {

@@ -148,6 +148,10 @@ pub const FLUID_STRUCTURE_INTERFACE: StaticRule = StaticRule {
     pending: None,
     message: "fluid–structure interaction needs a declared fluid–structure interface on the wetted face (`fluid_structure.no_slip`), and admits no other interface kind",
 };
+pub const MODULUS_TEMPERATURE_CODE: &str = "fea.admission.modulus_temperature_coefficient";
+/// What a thermal-stress solve says of a material whose modulus changes with temperature. The
+/// thermoelastic load and recovery refuse a compiled material with the same text.
+pub const CONSTANT_MODULUS: &str = "thermal-stress analyses do not apply `modulus_temperature_coefficient` yet. Set it to `0 K^-1` for a constant elastic modulus, or run a separate study with `youngs_modulus` at the temperature of interest";
 pub const MATERIAL_MASS_DENSITY_CODE: &str = "fea.admission.material_mass_density";
 pub const OBSERVATION_CODE: &str = "fea.admission.observation";
 pub const ACCELERATOR_REQUIRED_CODE: &str = "fea.admission.accelerator_required";
@@ -461,12 +465,52 @@ pub(super) fn assigned_materials(
         .collect()
 }
 
+/// Every step after a thermomechanical one takes its stress state, so the whole study is refused.
+fn admit_constant_modulus(
+    realized: &RealizedStudy,
+    materials: &BTreeMap<AuthoredMaterialRef, MaterialModel>,
+    issues: &mut Vec<AdmissionIssue>,
+) {
+    let Some(step) =
+        realized.sequence.steps.iter().find(|step| {
+            step.family == PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical)
+        })
+    else {
+        return;
+    };
+    for reference in assigned_materials(realized) {
+        let coefficient = materials
+            .get(reference)
+            .and_then(|material| material.thermal.as_ref())
+            .filter(|thermal| !holds_modulus_constant(thermal))
+            .map(|thermal| thermal.modulus_temp_coeff_per_k.canonical_value());
+        if let Some(coefficient) = coefficient {
+            issues.push(AdmissionIssue {
+                code: MODULUS_TEMPERATURE_CODE,
+                pending: None,
+                message: format!(
+                    "analysis `{}` ({} {}): material `{}` sets `modulus_temperature_coefficient = {coefficient} K^-1`; {CONSTANT_MODULUS}",
+                    step.step_id.as_str(),
+                    family_label(step.family),
+                    procedure_label(step.procedure),
+                    reference.material_id,
+                ),
+            });
+        }
+    }
+}
+
+pub(crate) fn holds_modulus_constant(thermal: &runmat_analysis_core::MaterialThermalModel) -> bool {
+    thermal.modulus_temp_coeff_per_k.canonical_value() == 0.0
+}
+
 fn admit_materials(
     realized: &RealizedStudy,
     materials: &BTreeMap<AuthoredMaterialRef, MaterialModel>,
     issues: &mut Vec<AdmissionIssue>,
 ) {
     super::static_structure::admit_static_rates(realized, materials, issues);
+    admit_constant_modulus(realized, materials, issues);
     let Some(step) = realized.sequence.steps.iter().find(|step| needs_mass(step)) else {
         return;
     };

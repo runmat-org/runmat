@@ -853,6 +853,8 @@ fn set_model_thermo_coupling(model: &mut AnalysisModel, coupling: TestThermoMech
         thermal.expansion_coefficient_per_k = runmat_types::physical::ThermalExpansion::new(
             coupling.thermal_expansion_coefficient.canonical_value(),
         );
+        // Thermal-stress analyses take a constant modulus.
+        thermal.modulus_temp_coeff_per_k = Quantity::new(0.0);
     }
     append_scalar_constant_excitation(
         model,

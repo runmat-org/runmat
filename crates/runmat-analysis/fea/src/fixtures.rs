@@ -753,7 +753,7 @@ fn cantilever_linear_static() -> AnalysisModel {
             200e9,
             0.3,
             7850.0,
-            -2.5e-4,
+            0.0,
         )],
         material_assignments: vec![MaterialAssignment {
             target: PropertyRegionTarget::solid(runmat_meshing_core::fixtures::fixture_region(

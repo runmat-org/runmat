@@ -350,3 +350,35 @@ fn mode_located_field_output_checks_on_a_modal_step_only() {
     assert!(text.contains("does not produce"), "{text}");
     assert!(!text.contains("pending:"), "{text}");
 }
+
+/// A thermal-stress solve holds the elastic modulus constant, so check and run refuse a
+/// material that declares a temperature coefficient for it: a solid heated by a prescribed
+/// field, and one that preloads a vibration step from a solved temperature.
+#[test]
+fn a_temperature_dependent_modulus_is_refused_by_thermal_stress_studies() {
+    // The preload can sit before any prestressed step: vibration modes, or buckling.
+    let modes = example("thermal-prestress.fea");
+    let buckling = modes.replace("structural prestressed_modal {", "structural buckling {");
+    assert_ne!(buckling, modes);
+    for (name, source) in [
+        (
+            "thermal-stress-static",
+            example("thermal-stress-static.fea"),
+        ),
+        ("thermal-prestress", modes),
+        ("thermal-prestress", buckling),
+    ] {
+        let module = example(&format!("{name}.materials.module"));
+        let softening = module.replace(
+            "modulus_temperature_coefficient = 0 K^-1",
+            "modulus_temperature_coefficient = -0.00625 K^-1",
+        );
+        assert_ne!(softening, module);
+        assert_check_and_run_agree_with(
+            &source,
+            &[(&format!("{name}.materials.module"), &softening)],
+            "fea.admission.modulus_temperature_coefficient",
+            None,
+        );
+    }
+}

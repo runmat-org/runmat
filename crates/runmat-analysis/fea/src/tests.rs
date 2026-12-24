@@ -132,6 +132,8 @@ fn configure_thermo_mechanical_excitation(
             runmat_types::physical::Temperature::new(reference_temperature_k);
         thermal.expansion_coefficient_per_k =
             runmat_types::physical::ThermalExpansion::new(expansion_coefficient_per_k);
+        // Thermal-stress analyses take a constant modulus.
+        thermal.modulus_temp_coeff_per_k = runmat_types::physical::InverseTemperature::new(0.0);
     }
     append_fixture_temperature_field(
         model,

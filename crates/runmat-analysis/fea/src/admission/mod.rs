@@ -46,18 +46,19 @@ pub use structural::{
     structural_exact_realization, thermomechanical_exact_realization, StructuralRealizationInput,
     ThermomechanicalRealizationInput,
 };
-pub(crate) use study::fluid_step_initial_selection_supported;
 pub use study::{
     admit_accelerator_policy, admit_study, is_electrothermal, select_family, AdmissionIssue,
     AdmittedFamily, StaticRule, ACCELERATOR_REQUIRED_CODE, ACOUSTIC_ROTATED_PERIODIC,
     ACOUSTIC_TRANSIENT_CONSTRAINT, ACOUSTIC_TRANSIENT_INITIAL_CONDITION,
     CONJUGATE_HEAT_INITIAL_KIND, CONJUGATE_HEAT_INITIAL_TEMPERATURE,
-    CONJUGATE_HEAT_INITIAL_UNIFORM, CONJUGATE_HEAT_STEADY_INITIAL,
+    CONJUGATE_HEAT_INITIAL_UNIFORM, CONJUGATE_HEAT_STEADY_INITIAL, CONSTANT_MODULUS,
     ELECTROMAGNETIC_INITIAL_CONDITION, FAMILY_PROCEDURE_CODE, FLUID_INITIAL_CONDITION,
     FLUID_PERIODIC, FLUID_STRUCTURE_INITIAL_CONDITION, FLUID_STRUCTURE_INTERFACE,
     MAGNETIC_STATIC_CONSTRAINT, MAGNETIC_STATIC_GAUGE, MAXWELL_CONSTRAINT, MAXWELL_FAR_FIELD,
-    MAXWELL_NONELECTROMAGNETIC_CONSTRAINT, OBSERVATION_CODE, PROCEDURE_GRAPH_CODE,
+    MAXWELL_NONELECTROMAGNETIC_CONSTRAINT, MODULUS_TEMPERATURE_CODE, OBSERVATION_CODE,
+    PROCEDURE_GRAPH_CODE,
 };
+pub(crate) use study::{fluid_step_initial_selection_supported, holds_modulus_constant};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
