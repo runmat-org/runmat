@@ -98,22 +98,10 @@ struct Group {
 }
 
 /// The bodies (by index) a part with one output (or none) is made of: the bodies its output's
-/// `body` names when it names some of them (one side of a split), else every model body. A flat
-/// pattern is the folded sheet drawn a second time, so it is left out unless it is all there is.
+/// `body` names when it names some of them (one side of a split), else every body the part
+/// is made of ([`PartDisplay::model_bodies`]).
 pub(crate) fn single_output_bodies(doc: &PartDocument, display: &PartDisplay) -> Vec<u32> {
-    let all = || {
-        let model: Vec<u32> = display
-            .bodies
-            .iter()
-            .filter(|b| !b.flat_pattern)
-            .map(|b| b.index)
-            .collect();
-        if model.is_empty() {
-            display.bodies.iter().map(|b| b.index).collect()
-        } else {
-            model
-        }
-    };
+    let all = || display.model_bodies().iter().map(|b| b.index).collect();
     let Some(text) = doc
         .parts
         .first()
@@ -140,12 +128,7 @@ pub(crate) fn single_output_bodies(doc: &PartDocument, display: &PartDisplay) ->
 /// that fills its passages) is one product per output, named by its `label` or identifier and
 /// holding the output's body; bodies no output claims stay under `name`.
 fn groups(doc: &PartDocument, display: &PartDisplay, name: &str) -> Vec<Group> {
-    let model: Vec<u32> = display
-        .bodies
-        .iter()
-        .filter(|b| !b.flat_pattern)
-        .map(|b| b.index)
-        .collect();
+    let all: Vec<u32> = display.model_bodies().iter().map(|b| b.index).collect();
     let material = |o: Option<&runmat_cad::model::PartOutput>| {
         o.and_then(|o| o.material.as_ref())
             .or_else(|| doc.parts.first().and_then(|o| o.material.as_ref()))
@@ -180,7 +163,7 @@ fn groups(doc: &PartDocument, display: &PartDisplay, name: &str) -> Vec<Group> {
             bodies,
         });
     }
-    let rest: Vec<u32> = model.into_iter().filter(|i| !claimed.contains(i)).collect();
+    let rest: Vec<u32> = all.into_iter().filter(|i| !claimed.contains(i)).collect();
     if !rest.is_empty() {
         out.push(Group {
             name: name.to_owned(),

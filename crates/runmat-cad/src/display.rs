@@ -609,12 +609,21 @@ pub fn is_flat_pattern_body(result: &RegenResult, index: usize) -> bool {
 /// The bodies a part is made of, each with its index: a flat pattern is the folded sheet drawn a
 /// second time, so it is left out unless it is all there is.
 pub fn model_bodies(result: &RegenResult) -> Vec<(usize, &LiveBody)> {
-    let bodies = || result.state.bodies.iter().enumerate();
-    let model: Vec<_> = bodies()
-        .filter(|(index, _)| !is_flat_pattern_body(result, *index))
-        .collect();
+    let bodies = result.state.bodies.iter().enumerate();
+    without_flat(bodies.collect(), |(i, _)| is_flat_pattern_body(result, *i))
+}
+
+impl PartDisplay {
+    /// The displayed bodies the part is made of, as [`model_bodies`] chooses them.
+    pub fn model_bodies(&self) -> Vec<&BodyDisplay> {
+        without_flat(self.bodies.iter().collect(), |b| b.flat_pattern)
+    }
+}
+
+fn without_flat<T: Copy>(bodies: Vec<T>, flat: impl Fn(&T) -> bool) -> Vec<T> {
+    let model: Vec<T> = bodies.iter().copied().filter(|b| !flat(b)).collect();
     if model.is_empty() {
-        bodies().collect()
+        bodies
     } else {
         model
     }
