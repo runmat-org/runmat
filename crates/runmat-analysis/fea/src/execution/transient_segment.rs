@@ -491,6 +491,10 @@ pub struct StructuralTransientBlockSolverEvidence {
     pub preconditioner: SolverPreconditioner,
     pub counters: StructuralTransientSolverCounters,
     pub accelerator_evidence: Vec<AcceleratorSolveEvidence>,
+    /// The distinct direct fallbacks of the block's linear solves, in the order they first
+    /// happened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direct_fallbacks: Vec<crate::contracts::DirectSolveFallback>,
 }
 
 impl StructuralTransientBlockSolverEvidence {
@@ -1060,6 +1064,7 @@ mod tests {
                 ..StructuralTransientSolverCounters::default()
             },
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         }
     }
 

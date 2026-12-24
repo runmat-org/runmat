@@ -377,6 +377,7 @@ pub(crate) fn solve_transient_system_with_physical_mapping<E: std::fmt::Display>
         device_apply_k_attempt_count,
         preconditioner: accounting.preconditioner,
         accelerator_evidence: accounting.accelerator_evidence,
+        direct_fallbacks: accounting.direct_fallbacks,
         assembly_snapshots,
         reaction_snapshots,
         integration_intervals,

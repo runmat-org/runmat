@@ -3947,6 +3947,7 @@ fn structural_transient_objects_round_trip_and_one_segment_sample_imports_indepe
                 ..StructuralTransientSolverCounters::default()
             },
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         },
         Some(initial_sample),
         vec![sample(1, 7.0), sample(2, 1.0)],

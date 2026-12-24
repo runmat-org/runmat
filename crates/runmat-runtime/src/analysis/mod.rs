@@ -2615,10 +2615,7 @@ fn analysis_admit_transient_run_with_id(
     assigned_run_id: Option<&str>,
 ) -> Result<OperationEnvelope<AnalysisRunResult>, OperationErrorEnvelope> {
     let run = transient_run.run;
-    let mut fallback_events = Vec::new();
-    if backend == ComputeBackend::Gpu && run.execution_backend != ExecutionBackend::Accelerator {
-        fallback_events.push(FallbackEvent::solver_backend());
-    }
+    let fallback_events = FallbackEvent::solver_fallbacks(backend, &run);
     let solver_convergence = if run.diagnostics.iter().any(|item| {
         item.code == "FEA_TRANSIENT_CONVERGENCE"
             && item.severity == runmat_analysis_fea::diagnostics::FeaDiagnosticSeverity::Info

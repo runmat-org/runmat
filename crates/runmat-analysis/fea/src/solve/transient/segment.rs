@@ -144,6 +144,7 @@ pub(super) fn into_canonical_segment_parts<E>(
         preconditioner: block.accounting.preconditioner,
         counters: block_counters,
         accelerator_evidence: block.accounting.accelerator_evidence,
+        direct_fallbacks: block.accounting.direct_fallbacks,
     };
     let initial_sample = block
         .initial_sample

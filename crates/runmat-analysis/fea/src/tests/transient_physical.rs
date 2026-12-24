@@ -480,6 +480,42 @@ fn execute_transient_workload(
     .unwrap()
 }
 
+/// Every step of a direct transient solve that stalls records its fallback once, in the whole
+/// solve and through the blocks, their receipt and the recovered run.
+#[test]
+fn a_stalled_transient_step_records_its_direct_fallback() {
+    let model = support_motion_model();
+    let mesh = single_tetrahedron_solver_mesh_for_model(&model);
+    let options = TransientSolveOptions {
+        time_step_policy: StructuralTimeStepPolicy::Fixed { interval_count: 12 },
+        residual_target: 1.0e-10,
+        solver_mesh: Some(mesh.clone()),
+        ..baseline_transient_options()
+    };
+    let workload = transient_workload(&model, &options);
+    let direct = execute_transient_workload(&workload, &mesh, None, 5);
+    assert!(direct.run.direct_fallbacks.is_empty());
+
+    let _forced = crate::solve::shared_sparse::stall::ForcedStagnation::set(true);
+    let whole = crate::run_transient_with_options(&model, ComputeBackend::Cpu, options).unwrap();
+    let blocks = execute_transient_workload(&workload, &mesh, None, 5);
+    for run in [&whole.run, &blocks.run] {
+        assert_eq!(
+            run.direct_fallbacks,
+            [crate::DirectSolveFallback {
+                abandoned_method: crate::SolverMethod::AssembledPcg,
+                abandoned_preconditioner: crate::SolverPreconditioner::Amg,
+                stall: crate::IterativeSolveStall::Stagnated,
+            }]
+        );
+        assert_eq!(
+            run.solver_method,
+            crate::SolverMethod::NewmarkAverageAccelerationPcg
+        );
+        assert_eq!(run.preconditioner, crate::SolverPreconditioner::Amg);
+    }
+}
+
 /// Block segments of a GPU-requested transient solve on cpu_reference when no accelerator is
 /// assigned: the recovered run restores the requested backend and carries exactly one fallback
 /// warning, with results identical to the CPU request; strict placement fails before the first

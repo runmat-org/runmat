@@ -464,6 +464,7 @@ pub(crate) fn solve_fully_prescribed_transient_block_with_physical_mapping<E>(
                     .unwrap_or_default(),
                 preconditioner: SolverPreconditioner::None,
                 accelerator_evidence: Vec::new(),
+                direct_fallbacks: Vec::new(),
             },
             solver_method: SolverMethod::NewmarkAverageAccelerationPcg,
             initial_sample,

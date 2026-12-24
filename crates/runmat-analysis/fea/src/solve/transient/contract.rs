@@ -70,6 +70,10 @@ pub struct TransientSolveResult {
     pub device_apply_k_attempt_count: u32,
     pub preconditioner: SolverPreconditioner,
     pub accelerator_evidence: Vec<crate::solve::accelerator::AcceleratorSolveEvidence>,
+    /// The distinct direct fallbacks of the run's linear solves, in the order they first
+    /// happened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direct_fallbacks: Vec<crate::contracts::DirectSolveFallback>,
     #[serde(skip)]
     pub(crate) assembly_snapshots: Vec<AssemblySummary>,
     #[serde(skip)]

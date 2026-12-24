@@ -331,6 +331,10 @@ pub struct StructuralTransientBlockReceipt {
     pub preconditioner: SolverPreconditioner,
     pub counters: StructuralTransientSolverCounters,
     pub accelerator_evidence: Vec<AcceleratorSolveEvidence>,
+    /// The distinct direct fallbacks of the block's linear solves, in the order they first
+    /// happened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direct_fallbacks: Vec<crate::contracts::DirectSolveFallback>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -396,6 +400,7 @@ impl StructuralTransientNumericalReceipt {
                     preconditioner: manifest.solver_evidence.preconditioner,
                     counters: manifest.solver_evidence.counters.clone(),
                     accelerator_evidence: manifest.solver_evidence.accelerator_evidence.clone(),
+                    direct_fallbacks: manifest.solver_evidence.direct_fallbacks.clone(),
                 }
             })
             .collect::<Vec<_>>();
@@ -490,6 +495,7 @@ impl StructuralTransientNumericalReceipt {
                 preconditioner: block.preconditioner,
                 counters: block.counters.clone(),
                 accelerator_evidence: block.accelerator_evidence.clone(),
+                direct_fallbacks: block.direct_fallbacks.clone(),
             }
             .validate()?;
             if block.solver_method != first.solver_method
@@ -666,6 +672,7 @@ mod tests {
                 ..StructuralTransientSolverCounters::default()
             },
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         }
     }
 

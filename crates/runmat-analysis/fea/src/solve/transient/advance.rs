@@ -275,6 +275,7 @@ pub(super) fn solve_complete<E: std::fmt::Display>(
         .map_err(|_| TransientSolveError::ScheduleOrdinalLimit)?;
     let mut samples = Vec::with_capacity(schedule.points.len() - 1);
     let mut accelerator_evidence = Vec::new();
+    let mut direct_fallbacks = Vec::new();
     loop {
         let terminal_ordinal = state
             .schedule_ordinal
@@ -292,8 +293,13 @@ pub(super) fn solve_complete<E: std::fmt::Display>(
         samples.extend(block.samples);
         let mut terminal = block.terminal;
         accelerator_evidence.append(&mut terminal.accounting.accelerator_evidence);
+        crate::contracts::DirectSolveFallback::record(
+            &mut direct_fallbacks,
+            std::mem::take(&mut terminal.accounting.direct_fallbacks),
+        );
         if terminal_ordinal == final_ordinal {
             terminal.accounting.accelerator_evidence = accelerator_evidence;
+            terminal.accounting.direct_fallbacks = direct_fallbacks;
             return Ok((initial, TransientBlockResult { terminal, samples }));
         }
         let continuation_approach = match terminal.continuation_approach {

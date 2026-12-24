@@ -4,6 +4,7 @@ use super::{
     SecondOrderState, SolverMethod, SolverPreconditioner, StructuralTransientSolverCounters,
     TransientSolveError,
 };
+use crate::contracts::DirectSolveFallback;
 
 pub(in crate::solve::transient) enum TransientStepFailure {
     Usage(runmat_simulation_usage::LedgerError),
@@ -133,6 +134,7 @@ impl TransientStepStrategy for DirectTransientStepStrategy<'_> {
             counters,
             preconditioner: SolverPreconditioner::None,
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         }
     }
 
@@ -196,6 +198,8 @@ pub(in crate::solve::transient) struct TransientSolverAccounting {
     pub(in crate::solve::transient) preconditioner: SolverPreconditioner,
     pub(in crate::solve::transient) accelerator_evidence:
         Vec<crate::solve::accelerator::AcceleratorSolveEvidence>,
+    /// The distinct direct fallbacks of the accounted solves.
+    pub(in crate::solve::transient) direct_fallbacks: Vec<DirectSolveFallback>,
 }
 
 impl Default for TransientSolverAccounting {
@@ -205,6 +209,7 @@ impl Default for TransientSolverAccounting {
             counters: StructuralTransientSolverCounters::default(),
             preconditioner: SolverPreconditioner::None,
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         }
     }
 }
@@ -229,7 +234,14 @@ impl TransientSolverAccounting {
                 .device_apply_k_attempt_count
                 .checked_add(u64::from(linear.device_apply_k_attempt_count))
                 .ok_or_else(|| "transient device apply-attempt counter overflow".to_string())?;
-            accounting.preconditioner = linear.preconditioner;
+            // The method names the Newmark conjugate gradients of every step, so its preconditioner
+            // is the one a step started with; a stalled step's factorization is in its fallback.
+            accounting.preconditioner = linear
+                .direct_fallback
+                .map_or(linear.preconditioner, |fallback| {
+                    fallback.abandoned_preconditioner
+                });
+            DirectSolveFallback::record(&mut accounting.direct_fallbacks, linear.direct_fallback);
             accounting
                 .accelerator_evidence
                 .extend(linear.accelerator_evidence.iter().cloned());
@@ -247,6 +259,7 @@ impl TransientSolverAccounting {
             },
             preconditioner: SolverPreconditioner::None,
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         }
     }
 
@@ -269,6 +282,7 @@ impl TransientSolverAccounting {
         add_counter!(dense_solve_count);
         self.accelerator_evidence
             .extend(increment.accelerator_evidence);
+        DirectSolveFallback::record(&mut self.direct_fallbacks, increment.direct_fallbacks);
         Ok(())
     }
 }

@@ -199,6 +199,7 @@ fn initial_result(
         device_apply_k_attempt_count: 0,
         preconditioner: SolverPreconditioner::None,
         accelerator_evidence: Vec::new(),
+        direct_fallbacks: Vec::new(),
         assembly_snapshots: vec![summary.clone()],
         strain_energy_snapshots: vec![0.0],
         kinetic_energy_snapshots: vec![0.0],

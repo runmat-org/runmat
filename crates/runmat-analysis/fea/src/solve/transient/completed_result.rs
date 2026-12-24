@@ -107,6 +107,13 @@ pub(crate) fn reconstruct_completed_transient_solve(
         .iter()
         .flat_map(|block| block.accelerator_evidence.iter().cloned())
         .collect();
+    let mut direct_fallbacks = Vec::new();
+    for block in &input.receipt.blocks {
+        crate::contracts::DirectSolveFallback::record(
+            &mut direct_fallbacks,
+            block.direct_fallbacks.iter().copied(),
+        );
+    }
     let schedule = scope.schedule.clone();
     let mut displacement_snapshots = Vec::with_capacity(samples.len());
     let mut velocity_snapshots = Vec::with_capacity(samples.len());
@@ -141,6 +148,7 @@ pub(crate) fn reconstruct_completed_transient_solve(
         device_apply_k_attempt_count,
         preconditioner: first_block.preconditioner,
         accelerator_evidence,
+        direct_fallbacks,
         assembly_snapshots: Vec::new(),
         reaction_snapshots,
         integration_intervals: Vec::new(),

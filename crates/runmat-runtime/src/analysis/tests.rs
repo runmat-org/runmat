@@ -6002,6 +6002,44 @@ fn nonlinear_results_deserialize_with_missing_new_fields() {
 }
 
 #[test]
+fn a_stalled_transient_solve_records_a_direct_fallback_event() {
+    let _guard = analysis_test_guard();
+    let mut model = sample_model();
+    model.sequence.steps = vec![ProcedureStep::structural_transient("transient_1")];
+    let mut transient = runmat_analysis_fea::run_transient_with_options(
+        &model,
+        ComputeBackend::Cpu,
+        Default::default(),
+    )
+    .unwrap();
+    let fallback = runmat_analysis_fea::DirectSolveFallback {
+        abandoned_method: SolverMethod::AssembledPcg,
+        abandoned_preconditioner: runmat_analysis_fea::SolverPreconditioner::Amg,
+        stall: runmat_analysis_fea::IterativeSolveStall::Stagnated,
+    };
+    let events = |run: runmat_analysis_fea::FeaTransientRunResult| {
+        analysis_admit_transient_run_with_id(
+            ComputeBackend::Cpu,
+            Default::default(),
+            &OperationContext::new(None, None),
+            None,
+            run,
+            Some("transient-fallback"),
+        )
+        .unwrap()
+        .data
+        .provenance
+        .fallback_events
+    };
+    assert!(events(transient.clone()).is_empty());
+    transient.run.direct_fallbacks = vec![fallback];
+    assert_eq!(
+        events(transient),
+        vec![FallbackEvent::iterative_solve_stalled(fallback)]
+    );
+}
+
+#[test]
 fn analysis_run_transient_returns_native_transient_result() {
     let _guard = analysis_test_guard();
     let mut model = sample_model();

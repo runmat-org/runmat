@@ -272,6 +272,7 @@ impl TransientStepStrategy for ModalTransientStepStrategy {
             counters,
             preconditioner: SolverPreconditioner::None,
             accelerator_evidence: Vec::new(),
+            direct_fallbacks: Vec::new(),
         }
     }
 
