@@ -21,6 +21,23 @@ pub struct ValueHost {
 
 thread_local! {
     static HOST: RefCell<Option<Rc<ValueHost>>> = const { RefCell::new(None) };
+    static LENT: RefCell<Option<Rc<BTreeMap<String, String>>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with `files` as the thread's workspace for the files a part reads (gauge and bend
+/// tables, library files), when the thread has no host to lend its own. Commands, studies and
+/// scripts hold the project's files and no `.m` runner: every entry that takes files and
+/// regenerates parts runs in here, or the part would be built without its tables.
+pub fn with_files<R>(files: &super::Files, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Rc<BTreeMap<String, String>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            LENT.with(|l| *l.borrow_mut() = previous);
+        }
+    }
+    let _restore = Restore(LENT.with(|l| l.replace(Some(Rc::new(files.clone())))));
+    f()
 }
 
 /// Runs `f` with `host` serving `.m` calls on this thread, then restores the previous host.
@@ -62,17 +79,15 @@ pub fn run_calls(
     )
 }
 
-/// The text of the workspace file `reference` names from `path` ([`super::resolve_path`]),
-/// through the thread's host. `None` without a host or without the file.
-/// The files of the thread's host, if any.
-pub(crate) fn host_files() -> Option<BTreeMap<String, String>> {
-    HOST.with(|h| h.borrow().as_ref().map(|host| host.files.clone()))
+/// Whether this thread has a host.
+pub(crate) fn has_host() -> bool {
+    HOST.with(|h| h.borrow().is_some())
 }
 
-pub(crate) fn host_file(path: &str, reference: &str) -> Option<String> {
-    let host = HOST.with(|h| h.borrow().clone())?;
-    let full = super::resolve_path(path, reference, &host.files);
-    host.files.get(&full).cloned()
+/// The project's files this thread reads parts in: its host's, else those of [`with_files`].
+pub(crate) fn workspace() -> Option<Rc<BTreeMap<String, String>>> {
+    HOST.with(|h| h.borrow().as_ref().map(|host| Rc::new(host.files.clone())))
+        .or_else(|| LENT.with(|l| l.borrow().clone()))
 }
 
 /// The evaluator for the document at `path`: `.m` calls through the thread's host, if any.

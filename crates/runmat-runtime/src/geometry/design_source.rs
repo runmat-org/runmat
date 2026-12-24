@@ -340,9 +340,12 @@ mod kernel {
     }
 
     /// Runs `f` with the STEP files `files` holds (`.step` or `.stp` in any letter case) as the
-    /// kernel's imports; the caller holds `EVALUATION`.
+    /// kernel's imports, and `files` as the workspace its parts read their tables and library files
+    /// from; the caller holds `EVALUATION`.
     fn with_imports<T>(files: &Files, f: impl FnOnce() -> T) -> T {
-        runmat_geometry_io::with_step_imports(runmat_geometry_io::step_imports(files), f)
+        runmat_geometry_io::with_step_imports(runmat_geometry_io::step_imports(files), || {
+            runmat_cad_wasm::runtime::values_host::with_files(files, f)
+        })
     }
 
     pub(super) fn inspect<T>(

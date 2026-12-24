@@ -35,13 +35,16 @@ pub fn study_geometry(
     let text = files
         .get(path)
         .ok_or_else(|| format!("`{path}` is not among the design files read"))?;
-    let step = if path.ends_with(".assembly") {
-        super::assembly_step_in(path, text, files, configuration, None)?.map(|out| out.step)
-    } else if path.ends_with(".part") {
-        super::part_study_step_in(path, text, files, configuration)?
-    } else {
-        return Err(format!("`{path}` is not a .part or .assembly file"));
-    };
+    let step = crate::runtime::values_host::with_files(files, || {
+        if path.ends_with(".assembly") {
+            super::assembly_step_in(path, text, files, configuration, None)
+                .map(|out| out.map(|out| out.step))
+        } else if path.ends_with(".part") {
+            super::part_study_step_in(path, text, files, configuration)
+        } else {
+            Err(format!("`{path}` is not a .part or .assembly file"))
+        }
+    })?;
     let step = step.ok_or_else(|| {
         if path.ends_with(".assembly") {
             format!("`{path}` places no part, or the installed design kernel writes no exact STEP")

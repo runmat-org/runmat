@@ -312,13 +312,13 @@ pub fn regenerate_part_in(
     configuration: Option<&str>,
     tessellation: &TessellationOptions,
 ) -> Result<RegeneratedPart, Vec<Diagnostic>> {
-    // Read in the host's files when there is a host, so imported modules (materials and their
+    // Read in the thread's workspace when there is one, so imported modules (materials and their
     // densities, constants, profiles) resolve.
-    let parsed = match values_host::host_files() {
+    let parsed = match values_host::workspace() {
         Some(files) => parse_part_in_files(path, text, &files),
         None => parse_part(path, text),
     };
-    regenerate_parsed(path, text, parsed, configuration, tessellation)
+    regenerate_parsed(path, text, None, parsed, configuration, tessellation)
 }
 
 /// [`regenerate_part`] with `files` as the workspace: the part's imports from modules
@@ -343,10 +343,16 @@ pub fn regenerate_part_configured_in_files(
     regenerate_parsed(
         path,
         text,
+        Some(files),
         parsed,
         configuration,
         &TessellationOptions::default(),
     )
+}
+
+/// The text of the file `reference` names from the design at `path` ([`resolve_path`]) in `files`.
+pub(crate) fn project_file(path: &str, reference: &str, files: &Files) -> Option<String> {
+    files.get(&resolve_path(path, reference, files)).cloned()
 }
 
 pub(crate) fn parse_part_in_files(
@@ -362,9 +368,13 @@ pub(crate) fn parse_part_in_files(
     )
 }
 
+/// Every regeneration of a part file goes through here, so this is where a part's own files are
+/// read: its gauge and bend tables and its library files, in `files`, else in the thread's
+/// workspace ([`values_host::workspace`]).
 fn regenerate_parsed(
     path: &str,
     text: &str,
+    files: Option<&Files>,
     parsed: runmat_cad::syntax::Parsed<PartDocument>,
     configuration: Option<&str>,
     tessellation: &TessellationOptions,
@@ -372,16 +382,19 @@ fn regenerate_parsed(
     let Some(document) = parsed.document else {
         return Err(syntax_diagnostics(path, text, &parsed.diagnostics));
     };
+    let read = |reference: &str| {
+        files
+            .and_then(|files| project_file(path, reference, files))
+            .or_else(|| {
+                let workspace = values_host::workspace()?;
+                project_file(path, reference, &workspace)
+            })
+    };
     // The part's gauge and bend table, read from the project, in every sheet body's rules.
     let (document, mut table_problems) =
-        runmat_cad::model::sheet_metal::tables::resolve(&document, &|reference| {
-            values_host::host_file(path, reference)
-        });
+        runmat_cad::model::sheet_metal::tables::resolve(&document, &read);
     // Library features and parts from the project's library files.
-    let (document, library_problems) =
-        runmat_cad::model::library::resolve(&document, &|reference| {
-            values_host::host_file(path, reference)
-        });
+    let (document, library_problems) = runmat_cad::model::library::resolve(&document, &read);
     table_problems.extend(library_problems);
     let kernel = crate::kernel::make();
     let request = RegenRequest {
@@ -519,11 +532,10 @@ pub fn compile_part_in_files(
 ) -> Result<CompiledPart, Vec<Diagnostic>> {
     compiled_part(
         path,
-        match values_host::host_files() {
-            Some(_) => {
-                regenerate_part_in(path, text, configuration, &TessellationOptions::default())?
-            }
-            None => regenerate_part_configured_in_files(path, text, files, configuration)?,
+        if values_host::has_host() {
+            regenerate_part_in(path, text, configuration, &TessellationOptions::default())?
+        } else {
+            regenerate_part_configured_in_files(path, text, files, configuration)?
         },
     )
 }
@@ -651,25 +663,27 @@ fn assembly_part_entry(
 ) -> Result<std::rc::Rc<part_cache::AssemblyPart>, Vec<Diagnostic>> {
     part_cache::assembly_part(cache_key, || {
         let parsed = parse_part_in_files(key, text, files);
-        regenerate_parsed(key, text, parsed, None, &ASSEMBLY_TESSELLATION).map(|part| {
-            let diagnostics = regen_diagnostics(key, &part);
-            let publishes = published_datums(&part);
-            // Coarser tessellations for the canvas's level of detail.
-            let levels = runmat_cad::display::display_levels(
-                &part.result,
-                part.kernel.as_ref(),
-                &ASSEMBLY_TESSELLATION,
-            );
-            let mut display = part.display;
-            display.levels = levels;
-            let entry = part_cache::AssemblyPart {
-                diagnostics,
-                publishes,
-                display,
-                document: part.document,
-            };
-            (entry, part.dynamic)
-        })
+        regenerate_parsed(key, text, Some(files), parsed, None, &ASSEMBLY_TESSELLATION).map(
+            |part| {
+                let diagnostics = regen_diagnostics(key, &part);
+                let publishes = published_datums(&part);
+                // Coarser tessellations for the canvas's level of detail.
+                let levels = runmat_cad::display::display_levels(
+                    &part.result,
+                    part.kernel.as_ref(),
+                    &ASSEMBLY_TESSELLATION,
+                );
+                let mut display = part.display;
+                display.levels = levels;
+                let entry = part_cache::AssemblyPart {
+                    diagnostics,
+                    publishes,
+                    display,
+                    document: part.document,
+                };
+                (entry, part.dynamic)
+            },
+        )
     })
 }
 

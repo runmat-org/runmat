@@ -102,7 +102,9 @@ pub fn compile(path: &str, text: &str, files: &str, options: &str) -> String {
 #[wasm_bindgen]
 pub fn analyze(path: &str, text: &str, files: &str, request: &str) -> String {
     match runtime::parse_files(files) {
-        Ok(files) => analyze::analyze_json(path, text, &files, request),
+        Ok(files) => runtime::values_host::with_files(&files, || {
+            analyze::analyze_json(path, text, &files, request)
+        }),
         Err(message) => serde_json::json!({ "ok": false, "message": message }).to_string(),
     }
 }
@@ -112,7 +114,9 @@ pub fn analyze(path: &str, text: &str, files: &str, request: &str) -> String {
 #[wasm_bindgen]
 pub fn export(path: &str, text: &str, files: &str, request: &str) -> String {
     match runtime::parse_files(files) {
-        Ok(files) => exchange::export::export_json(path, text, &files, request),
+        Ok(files) => runtime::values_host::with_files(&files, || {
+            exchange::export::export_json(path, text, &files, request)
+        }),
         Err(message) => serde_json::json!({ "ok": false, "message": message }).to_string(),
     }
 }
@@ -122,7 +126,9 @@ pub fn export(path: &str, text: &str, files: &str, request: &str) -> String {
 #[wasm_bindgen]
 pub fn edit(path: &str, text: &str, files: &str, request: &str) -> String {
     match runtime::parse_files(files) {
-        Ok(files) => edit::edit_json(path, text, &files, request),
+        Ok(files) => runtime::values_host::with_files(&files, || {
+            edit::edit_json(path, text, &files, request)
+        }),
         Err(message) => {
             serde_json::json!({ "ok": false, "message": message, "diagnostics": [] }).to_string()
         }

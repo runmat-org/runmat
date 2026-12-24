@@ -250,7 +250,7 @@ pub fn call(name: &str, input: Value, files: &Files) -> ToolResult {
         serde_json::to_value(v).map_err(|e| ToolError::new("internal", e.to_string()))
     }
     kernel::install();
-    kernel::with_imports(files, || match name {
+    let run = || match name {
         "design.check" => out(check::check(&parse(input)?, files)?),
         "design.inspect" => out(inspect::inspect(&parse(input)?, files)?),
         "design.drc" => out(rules::drc(&parse(input)?, files)?),
@@ -266,6 +266,9 @@ pub fn call(name: &str, input: Value, files: &Files) -> ToolResult {
             "unknown_tool",
             format!("{other} isn't a design tool"),
         )),
+    };
+    kernel::with_imports(files, || {
+        runmat_cad_wasm::runtime::values_host::with_files(files, run)
     })
 }
 

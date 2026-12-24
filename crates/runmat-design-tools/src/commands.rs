@@ -250,6 +250,13 @@ pub fn run_or(
     request: &RunRequest,
     fallback: Handler,
 ) -> Value {
+    // A part reads its gauge and bend tables and its library files from `files`.
+    runmat_cad_wasm::runtime::values_host::with_files(files, || {
+        run_on(path, text, files, request, fallback)
+    })
+}
+
+fn run_on(path: &str, text: &str, files: &Files, request: &RunRequest, fallback: Handler) -> Value {
     let Some(editor) = editor_of(path) else {
         return failed(format!("{path} isn't a design file"));
     };
