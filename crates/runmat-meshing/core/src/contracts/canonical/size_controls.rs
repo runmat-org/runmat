@@ -260,6 +260,7 @@ impl NamedRegionEntities {
 /// Sizing evidence for every applied control: one row per scope entity with the requested size
 /// and the achieved corner edge lengths of the mesh entities on it (boundary triangles of a
 /// face, boundary segments of an edge, tetrahedra of a region).
+/// Rows are in evidence order. An entity that several controls refine has one row per control.
 pub fn size_control_evidence(
     artifact: &super::SolverMeshArtifact,
     applied: &[AppliedSizeControl],
@@ -324,6 +325,8 @@ pub fn size_control_evidence(
             });
         }
     }
+    // Controls arrive ordered by name; the evidence is ordered by the entity each row describes.
+    rows.sort_by(|left, right| left.order_key().cmp(&right.order_key()));
     rows
 }
 

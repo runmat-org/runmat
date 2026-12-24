@@ -239,6 +239,12 @@ pub struct AchievedEdgeLengths {
 }
 
 impl SizingResolutionEvidence {
+    /// Canonical position: the entity, then the control that sized it. Named regions may share an
+    /// entity, so the entity alone does not identify a row.
+    pub(super) fn order_key(&self) -> (&PersistentEntityId, Option<&str>) {
+        (&self.scope, self.control_id.as_deref())
+    }
+
     fn validate(&self) -> Result<(), MeshingContractError> {
         self.scope.validate()?;
         for value in [
@@ -477,7 +483,10 @@ impl MeshingEvidence {
                 )
             })
             || self.sizing.len() > MAX_SIZING_EVIDENCE
-            || !strictly_increasing_by(&self.sizing, |value| &value.scope)
+            || !self
+                .sizing
+                .windows(2)
+                .all(|pair| pair[0].order_key() < pair[1].order_key())
         {
             return Err(MeshingContractError::invalid(
                 "meshing evidence",

@@ -322,6 +322,42 @@ fn artifact_and_evidence_round_trip_with_complete_canonical_topology() {
 }
 
 #[test]
+fn several_refinements_make_valid_evidence_whatever_their_names() {
+    let artifact = artifact();
+    let control = |name: &str, entity: PersistentEntityId| AppliedSizeControl {
+        control_id: name.into(),
+        target_size_m: 0.1,
+        scope_entities: vec![entity],
+    };
+    let first = entity(PersistentEntityKind::Region, "region:1");
+    let second = entity(PersistentEntityKind::Region, "region:2");
+    // Controls are ordered by name. Here the names run against the order of their entities, and
+    // two controls refine the same entity.
+    let mut evidence = evidence(&artifact);
+    evidence.sizing = size_control_evidence(
+        &artifact,
+        &[
+            control("a", second.clone()),
+            control("b", first.clone()),
+            control("c", first.clone()),
+        ],
+    );
+    let rows = evidence
+        .sizing
+        .iter()
+        .map(|row| (row.scope.clone(), row.control_id.as_deref().unwrap()))
+        .collect::<Vec<_>>();
+    assert_eq!(rows, [(first.clone(), "b"), (first, "c"), (second, "a")]);
+    evidence.validate(&artifact).unwrap();
+
+    evidence.sizing.swap(0, 1);
+    assert!(evidence.validate(&artifact).is_err());
+    evidence.sizing.swap(0, 1);
+    evidence.sizing[1] = evidence.sizing[0].clone();
+    assert!(evidence.validate(&artifact).is_err());
+}
+
+#[test]
 fn publication_evidence_closes_over_serialized_artifact_identity_and_bytes() {
     let artifact = artifact();
     let evidence = evidence(&artifact);
