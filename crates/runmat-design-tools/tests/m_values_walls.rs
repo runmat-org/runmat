@@ -1,0 +1,270 @@
+//! A design value's function calculates and reads its project's files. Anything else it asks for
+//! is refused with the function, file and line.
+#![cfg(all(feature = "m-values", unix))]
+
+use runmat_cad::value::m_functions::MRunner;
+use runmat_design_tools::inspect::m_values::SessionRunner;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+/// A folder that holds a project and, beside it, files that are not the project's.
+struct Project {
+    place: PathBuf,
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.place);
+    }
+}
+
+impl Project {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let place = std::env::temp_dir().canonicalize().unwrap().join(format!(
+            "runmat-values-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let project = Self { place };
+        std::fs::create_dir_all(project.root().join("data")).unwrap();
+        std::fs::write(project.root().join("runmat.toml"), "").unwrap();
+        std::fs::write(project.root().join("data/lift.csv"), "3,4\n").unwrap();
+        std::fs::write(project.outside().join("private.csv"), "7,8\n").unwrap();
+        project
+    }
+    fn outside(&self) -> PathBuf {
+        self.place.clone()
+    }
+    fn root(&self) -> PathBuf {
+        self.place.join("project")
+    }
+    /// Runs `body` as the function `value`, with `more` after it in the file.
+    fn value(&self, body: &str, more: &str) -> Result<Vec<f64>, String> {
+        let text = format!("function v = value()\n{body}\nend\n{more}");
+        let path = self.root().join("value.m");
+        std::fs::write(&path, &text).unwrap();
+        SessionRunner::default().call(&[(path.to_string_lossy().into_owned(), text)], "value", &[])
+    }
+}
+
+/// One statement of each kind that a design value can't use, and what its refusal says.
+const REFUSED: &[(&str, &str)] = &[
+    ("system('true');", "runs another program"),
+    ("x = pyrun('x = 1');", "runs compiled or outside code"),
+    ("x = getSecret('x');", "uses stored secrets"),
+    ("x = webread('http://127.0.0.1:9/');", "uses the network"),
+    ("writematrix(1, 'out.csv');", "can change files"),
+    ("fid = fopen('out.txt', 'w');", "can change files"),
+    ("figure;", "uses a window or asks a person"),
+    ("x = getenv('HOME');", "depends on the computer"),
+    ("parpool(1);", "design values can't"),
+    ("f = parfeval(@sin, 1, 1);", "design values can't"),
+    ("j = batch('x = 1');", "design values can't"),
+    ("t = timer();", "isn't known to only calculate"),
+];
+
+#[test]
+fn each_kind_of_outside_action_is_refused_with_its_place() {
+    let project = Project::new();
+    for (statement, says) in REFUSED {
+        let error = project
+            .value(&format!("v = 1;\n{statement}"), "")
+            .expect_err(statement);
+        assert!(error.contains(says), "{statement} -> {error}");
+        assert!(error.contains("value.m:3: "), "{statement} -> {error}");
+        assert!(!project.root().join("out.csv").exists());
+        assert!(!project.root().join("out.txt").exists());
+    }
+}
+
+#[test]
+fn a_refusal_in_another_function_names_that_functions_line() {
+    let project = Project::new();
+    let error = project
+        .value(
+            "v = helper();",
+            "function v = helper()\nsystem('true');\nv = 1;\nend\n",
+        )
+        .expect_err("refused");
+    assert!(error.contains("'system' runs another program"), "{error}");
+    assert!(error.contains("value.m:5: "), "{error}");
+}
+
+/// What a value may use: arithmetic, text, containers, handles, evaluated text, classes and
+/// cleanup.
+#[test]
+fn a_value_calculates_with_the_language() {
+    let project = Project::new();
+    std::fs::write(
+        project.root().join("Holder.m"),
+        "classdef Holder\nproperties\nx = 2;\nend\nmethods\nfunction v = twice(h)\nv = 2 * h.x;\nend\nend\nend\n",
+    )
+    .unwrap();
+    for (body, answer) in [
+        ("v = sum(magic(4), 'all');", 136.0),
+        ("v = numel(sprintf('%d', 1234));", 4.0),
+        ("c = {1, 2}; v = sum(cellfun(@(x) 2 * x, c));", 6.0),
+        ("f = str2func('sin'); v = f(0);", 0.0),
+        ("v = eval('1 + 2');", 3.0),
+        ("v = fzero(@(x) x - 1, 0);", 1.0),
+        ("h = Holder(); v = h.twice();", 4.0),
+        ("c = onCleanup(@() disp('done')); v = 5;", 5.0),
+        ("try\nerror('x');\ncatch\nv = 6;\nend", 6.0),
+    ] {
+        let value = project.value(body, "").expect(body);
+        assert!((value[0] - answer).abs() < 1e-9, "{body} -> {value:?}");
+    }
+}
+
+#[test]
+fn a_value_reads_its_projects_files_and_no_others() {
+    let project = Project::new();
+    assert_eq!(
+        project.value("v = readmatrix('data/lift.csv');", ""),
+        Ok(vec![3.0, 4.0])
+    );
+    assert_eq!(
+        project.value("v = double(isfile('data/lift.csv'));", ""),
+        Ok(vec![1.0])
+    );
+    std::os::unix::fs::symlink(
+        project.outside().join("private.csv"),
+        project.root().join("data/link.csv"),
+    )
+    .unwrap();
+    assert!(project
+        .value("v = readmatrix('data/link.csv');", "")
+        .is_err());
+}
+
+#[test]
+fn a_value_that_runs_too_long_is_stopped() {
+    let project = Project::new();
+    let text = "function v = value()\nv = 0;\nwhile true\nv = v + 1;\nend\nend\n";
+    let path = project.root().join("value.m").display().to_string();
+    let error = SessionRunner::default()
+        .with_time_limit(Duration::from_secs(1))
+        .call(&[(path.clone(), text.into())], "value", &[])
+        .expect_err("stopped");
+    assert!(error.contains("time limit"), "{error}");
+    let error = SessionRunner::default()
+        .call_until(&[(path, text.into())], "value", &[], &|| true)
+        .expect_err("stopped");
+    assert_eq!(error, "stopped");
+}
+
+/// Functions, scripts and classes that call themselves without an end.
+#[test]
+fn a_value_that_calls_itself_forever_ends_with_an_error() {
+    let project = Project::new();
+    std::fs::write(project.root().join("again.m"), "again\n").unwrap();
+    std::fs::write(
+        project.root().join("Loop.m"),
+        "classdef Loop\nmethods (Static)\nfunction v = go()\nv = Loop.go();\nend\nend\nend\n",
+    )
+    .unwrap();
+    for body in [
+        "v = value();",
+        "v = 1 + value();",
+        "v = feval('value');",
+        "v = feval(@value);",
+        "v = cellfun(@(x) value(), {1});",
+        "v = arrayfun(@(x) value(), 1);",
+        "c = onCleanup(@() value()); v = value();",
+        "v = 0; parfor i = 1:2\nv = v + value();\nend",
+        "again; v = 1;",
+        "v = Loop.go();",
+        "try\nv = value();\ncatch e\nrethrow(e);\nend",
+    ] {
+        let start = std::time::Instant::now();
+        let text = format!("function v = value()\n{body}\nend\n");
+        let path = project.root().join("value.m");
+        std::fs::write(&path, &text).unwrap();
+        let answer = SessionRunner::default()
+            .with_time_limit(Duration::from_secs(20))
+            .call(&[(path.display().to_string(), text)], "value", &[]);
+        let error = answer.expect_err(body);
+        // The next value would get this answer too, without having run.
+        assert!(!error.contains("couldn't be stopped"), "{body} -> {error}");
+        eprintln!("{:?} {body}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_secs(30), "{body}");
+    }
+    let error = project.value("v = value();", "").unwrap_err();
+    assert!(error.contains("value.m:2: "), "{error}");
+    assert!(error.contains("call each other too deep"), "{error}");
+}
+
+#[test]
+fn a_function_may_call_itself() {
+    let project = Project::new();
+    assert_eq!(
+        project.value(
+            "v = sum_to(100);",
+            "function v = sum_to(n)\nif n == 0\nv = 0;\nelse\nv = n + sum_to(n - 1);\nend\nend\n"
+        ),
+        Ok(vec![5050.0])
+    );
+}
+
+/// Text the compiler would take too long over is refused before it starts.
+#[test]
+fn text_beyond_the_limits_is_refused_in_little_time() {
+    let project = Project::new();
+    let deep = format!("{}1{}", "@() cos(".repeat(30), ")".repeat(30));
+    std::fs::write(
+        project.root().join("helper.m"),
+        format!("function v = helper()\nf = {deep};\nv = 1;\nend\n"),
+    )
+    .unwrap();
+    for body in [
+        format!("f = {deep};\nv = 1;"),
+        format!("c = {}1{};\nv = 1;", "{".repeat(100), "}".repeat(100)),
+        "v = helper();".to_owned(),
+    ] {
+        let start = std::time::Instant::now();
+        let answer = project.value(&body, "");
+        eprintln!("{:?} {:?} {answer:?}", start.elapsed(), body.get(..24));
+        assert!(answer.is_err(), "{body}");
+        assert!(start.elapsed() < Duration::from_secs(20), "{body}");
+    }
+}
+
+#[test]
+fn a_value_leaves_the_process_as_it_was() {
+    let project = Project::new();
+    let folder = std::env::current_dir().unwrap();
+    let vars: Vec<_> = std::env::vars_os().collect();
+    let mut session = runmat_core::RunMatSession::with_options(false, false).unwrap();
+    let mut number = |text: &str| {
+        let request = runmat_core::abi::ExecutionRequest::for_source(
+            runmat_core::abi::SourceInput::Text {
+                name: "<person>".into(),
+                text: text.into(),
+            },
+            session.compat_mode(),
+            runmat_core::abi::HostExecutionPolicy::default(),
+            session.workspace_handle(),
+        );
+        let response = futures::executor::block_on(session.execute_request(request));
+        let rooted = response.result.map_err(|e| e.to_string()).unwrap();
+        match rooted.value().flow.durable_workspace_value() {
+            Some(runmat_value::Value::Num(value)) => *value,
+            other => panic!("{other:?}"),
+        }
+    };
+    number("rng(7); kept = 5");
+    let next = number("rng(7); rand()");
+    number("rng(7); 1");
+    project
+        .value(
+            "rng(99); x = rand(3); kept = 6; global g; g = 4; v = 1;",
+            "",
+        )
+        .unwrap();
+    assert_eq!(number("rand()"), next);
+    assert_eq!(number("kept"), 5.0);
+    assert_eq!(std::env::current_dir().unwrap(), folder);
+    assert_eq!(std::env::vars_os().collect::<Vec<_>>(), vars);
+}
