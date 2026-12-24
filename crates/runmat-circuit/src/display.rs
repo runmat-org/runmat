@@ -529,9 +529,7 @@ pub fn unrouted_nets(
     board: &Board,
     nets: &std::collections::BTreeSet<crate::layout::NetId>,
 ) -> Vec<AirwireRow> {
-    let mut nodes = crate::connectivity::net_nodes(board);
-    nodes.retain(|n, _| nets.contains(n));
-    nodes
+    crate::connectivity::nodes_of(board, |n| nets.contains(&n))
         .into_iter()
         .flat_map(|(n, nodes)| crate::route::net_ratsnest(&crate::connectivity::islands(n, nodes)))
         .map(|a| AirwireRow {

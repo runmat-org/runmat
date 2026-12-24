@@ -476,6 +476,11 @@ impl Footprint {
             .map(|i| self.placed(i, copper_count, &t))
             .collect()
     }
+    /// Each pad's shape in board coordinates.
+    pub fn pad_prims(&self) -> impl Iterator<Item = Prim> + '_ {
+        let t = self.transform();
+        self.package.pads.iter().map(move |p| pad_prim(p, &t))
+    }
     /// Pad `i` in board coordinates (without placing the others).
     pub fn pad(&self, i: usize, copper_count: CopperIndex) -> Option<PlacedPad> {
         (i < self.package.pads.len()).then(|| self.placed(i, copper_count, &self.transform()))
@@ -524,11 +529,8 @@ impl Footprint {
             .collect()
     }
     pub fn bbox(&self) -> Rect {
-        Rect::from_points(self.courtyard().into_iter().flatten()).union(
-            self.pads(2)
-                .iter()
-                .fold(Rect::EMPTY, |r, p| r.union(p.prim.bbox())),
-        )
+        Rect::from_points(self.courtyard().into_iter().flatten())
+            .union(self.pad_prims().fold(Rect::EMPTY, |r, p| r.union(p.bbox())))
     }
 }
 

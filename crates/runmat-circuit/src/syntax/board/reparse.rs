@@ -224,12 +224,8 @@ fn floor_boundary(s: &str, mut at: usize) -> usize {
 pub(super) fn changed_range(old: &str, new: &str) -> (usize, usize, usize) {
     let (a, b) = (old.as_bytes(), new.as_bytes());
     let max = a.len().min(b.len());
-    let mut p = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    p = floor_boundary(old, p.min(max));
-    let mut s = 0;
-    while s < max - p && a[a.len() - 1 - s] == b[b.len() - 1 - s] {
-        s += 1;
-    }
+    let p = floor_boundary(old, shared_start(a, b));
+    let s = shared_end(&a[a.len() - (max - p)..], &b[b.len() - (max - p)..]);
     let mut old_end = a.len() - s;
     let mut new_end = b.len() - s;
     while !old.is_char_boundary(old_end) || !new.is_char_boundary(new_end) {
@@ -237,6 +233,26 @@ pub(super) fn changed_range(old: &str, new: &str) -> (usize, usize, usize) {
         new_end += 1;
     }
     (p, old_end, new_end)
+}
+
+/// Texts are compared a block at a time: the change is a few bytes in megabytes.
+const BLOCK: usize = 4096;
+
+/// How many bytes `a` and `b` start with alike.
+fn shared_start(a: &[u8], b: &[u8]) -> usize {
+    let blocks = a.chunks_exact(BLOCK).zip(b.chunks_exact(BLOCK));
+    let at = blocks.take_while(|(x, y)| x == y).count() * BLOCK;
+    let rest = a[at..].iter().zip(&b[at..]);
+    at + rest.take_while(|(x, y)| x == y).count()
+}
+
+/// How many bytes `a` and `b` end with alike.
+fn shared_end(a: &[u8], b: &[u8]) -> usize {
+    let blocks = a.rchunks_exact(BLOCK).zip(b.rchunks_exact(BLOCK));
+    let at = blocks.take_while(|(x, y)| x == y).count() * BLOCK;
+    let rest = a[..a.len() - at].iter().rev();
+    let rest = rest.zip(b[..b.len() - at].iter().rev());
+    at + rest.take_while(|(x, y)| x == y).count()
 }
 
 /// The routes overlapping `start..end`: indices `first..last`.

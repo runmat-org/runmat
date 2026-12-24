@@ -70,37 +70,66 @@ impl MmBox {
 
 /// Boxes bucketed on a 2 mm grid, for overlap queries.
 struct Occupancy {
-    cells: BTreeMap<(i64, i64), Vec<usize>>,
+    /// The grid's first cell, in cells.
+    from: (f64, f64),
+    /// Columns and rows, at most [`Occupancy::SIDE`]: the edge cells take what lies past them.
+    size: (usize, usize),
+    cells: Vec<Vec<u32>>,
     boxes: Vec<MmBox>,
 }
 
 impl Occupancy {
     const CELL: f64 = 2.0;
-    fn keys(b: &MmBox) -> impl Iterator<Item = (i64, i64)> {
-        let (x0, x1) = (
-            (b.x0 / Self::CELL).floor() as i64,
-            (b.x1 / Self::CELL).floor() as i64,
-        );
-        let (y0, y1) = (
-            (b.y0 / Self::CELL).floor() as i64,
-            (b.y1 / Self::CELL).floor() as i64,
-        );
-        (x0..=x1).flat_map(move |x| (y0..=y1).map(move |y| (x, y)))
+    const SIDE: usize = 512;
+
+    /// A grid for these boxes, holding them.
+    fn of(boxes: &[MmBox]) -> Self {
+        let cell = |v: f64| (v / Self::CELL).floor();
+        let ends = |lo: fn(&MmBox) -> f64, hi: fn(&MmBox) -> f64| {
+            let min = boxes.iter().map(lo).fold(f64::INFINITY, f64::min);
+            let max = boxes.iter().map(hi).fold(f64::NEG_INFINITY, f64::max);
+            (min <= max).then(|| (cell(min), (cell(max) - cell(min)) as usize + 1))
+        };
+        let (x, columns) = ends(|b| b.x0, |b| b.x1).unwrap_or((0.0, 1));
+        let (y, rows) = ends(|b| b.y0, |b| b.y1).unwrap_or((0.0, 1));
+        let size = (columns.min(Self::SIDE), rows.min(Self::SIDE));
+        let mut grid = Occupancy {
+            from: (x, y),
+            size,
+            cells: vec![Vec::new(); size.0 * size.1],
+            boxes: Vec::with_capacity(boxes.len() * 2),
+        };
+        boxes.iter().for_each(|b| grid.add(*b));
+        grid
     }
+
+    fn cells_of(&self, b: &MmBox) -> impl Iterator<Item = usize> {
+        let at = |v: f64, from: f64, n: usize| {
+            (((v / Self::CELL).floor() - from).max(0.0) as usize).min(n - 1)
+        };
+        let (columns, rows) = self.size;
+        let x = at(b.x0, self.from.0, columns)..=at(b.x1, self.from.0, columns);
+        let y = at(b.y0, self.from.1, rows)..=at(b.y1, self.from.1, rows);
+        x.flat_map(move |x| y.clone().map(move |y| x * rows + y))
+    }
+
     fn add(&mut self, b: MmBox) {
-        let i = self.boxes.len();
+        let i = self.boxes.len() as u32;
         self.boxes.push(b);
-        for k in Self::keys(&b) {
-            self.cells.entry(k).or_default().push(i);
+        for k in self.cells_of(&b) {
+            self.cells[k].push(i);
         }
     }
+
     fn overlap(&self, b: &MmBox) -> f64 {
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen: Vec<u32> = Vec::new();
         let mut area = 0.0;
-        for k in Self::keys(b) {
-            for &i in self.cells.get(&k).into_iter().flatten() {
-                if seen.insert(i) {
-                    area += b.overlap(&self.boxes[i]);
+        for k in self.cells_of(b) {
+            for &i in &self.cells[k] {
+                let shared = b.overlap(&self.boxes[i as usize]);
+                if shared > 0.0 && !seen.contains(&i) {
+                    seen.push(i);
+                    area += shared;
                 }
             }
         }
@@ -110,16 +139,8 @@ impl Occupancy {
 
 /// Designators for every footprint whose package doesn't name it, by footprint id.
 pub fn designators(board: &Board) -> BTreeMap<ItemId, Designator> {
-    let copper = board.copper_count();
-    let mut occupied = Occupancy {
-        cells: BTreeMap::new(),
-        boxes: Vec::new(),
-    };
-    for f in board.footprints.values() {
-        for p in f.pads(copper) {
-            occupied.add(MmBox::of(p.prim.bbox()));
-        }
-    }
+    let pads = board.footprints.values().flat_map(Footprint::pad_prims);
+    let mut taken: Vec<MmBox> = pads.map(|p| MmBox::of(p.bbox())).collect();
     let mut parts: Vec<(&Footprint, MmBox)> = Vec::new();
     for f in board.footprints.values() {
         let body = f.bbox();
@@ -134,11 +155,12 @@ pub fn designators(board: &Board) -> BTreeMap<ItemId, Designator> {
         } else {
             MmBox::of(body)
         };
-        occupied.add(body);
+        taken.push(body);
         if !names_itself(f) {
             parts.push((f, body));
         }
     }
+    let mut occupied = Occupancy::of(&taken);
     // Large parts first; equal sizes keep board order.
     parts.sort_by(|a, b| b.1.area().total_cmp(&a.1.area()));
     let mut out = BTreeMap::new();

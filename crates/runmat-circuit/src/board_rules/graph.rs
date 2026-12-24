@@ -1,6 +1,8 @@
 //! The board as the rules see it: each item's type, layers, net, class and nesting.
 
 use super::*;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// The id of the hypothetical track a router is about to place (see [`BoardGraph::probe`]).
 pub const PROBE_TRACK: ItemId = ItemId(u64::MAX);
@@ -19,36 +21,14 @@ pub struct BoardGraph<'a> {
     pub diff_nets: BTreeSet<u32>,
     /// Answers for `BItem::Track(PROBE_TRACK)` without adding it to the board.
     pub probe: Option<TrackProbe>,
-    items: Vec<BItem>,
-    names: BTreeMap<BItem, String>,
+    /// `R1.2` by pad, made when a selector first asks for a pad's name.
+    pad_names: OnceLock<HashMap<(ItemId, u32), String>>,
     room_of: BTreeMap<ItemId, Vec<String>>,
     pub(super) place: regional::Where,
 }
 
 impl<'a> BoardGraph<'a> {
     pub fn new(board: &'a Board, diff_pairs: &[(NetId, NetId)]) -> Self {
-        let mut items = vec![BItem::Edge];
-        let mut names = BTreeMap::new();
-        names.insert(BItem::Edge, "edge".to_string());
-        for (i, n) in board.nets.iter().enumerate() {
-            items.push(BItem::Net(i as u32));
-            names.insert(BItem::Net(i as u32), n.name.clone());
-        }
-        for f in board.footprints.values() {
-            items.push(BItem::Footprint(f.id));
-            names.insert(BItem::Footprint(f.id), f.reference.clone());
-            for (k, p) in f.package.pads.iter().enumerate() {
-                let it = BItem::Pad(f.id, k as u32);
-                items.push(it);
-                names.insert(it, format!("{}.{}", f.reference, p.name));
-            }
-        }
-        items.extend(board.tracks.keys().map(|k| BItem::Track(*k)));
-        items.extend(board.vias.keys().map(|k| BItem::Via(*k)));
-        for z in board.zones.values() {
-            items.push(BItem::Zone(z.id));
-            names.insert(BItem::Zone(z.id), z.name.clone());
-        }
         let mut room_of: BTreeMap<ItemId, Vec<String>> = BTreeMap::new();
         for r in &board.rooms {
             for f in board.footprints.values() {
@@ -71,8 +51,7 @@ impl<'a> BoardGraph<'a> {
             board,
             diff_nets,
             probe: None,
-            items,
-            names,
+            pad_names: OnceLock::new(),
             room_of,
             place: Default::default(),
         }
@@ -82,6 +61,17 @@ impl<'a> BoardGraph<'a> {
     pub fn probe(mut self, p: TrackProbe) -> Self {
         self.probe = Some(p);
         self
+    }
+
+    fn pad_names(&self) -> &HashMap<(ItemId, u32), String> {
+        self.pad_names.get_or_init(|| {
+            let footprints = self.board.footprints.values();
+            let pads = footprints.flat_map(|f| {
+                let named = f.package.pads.iter().enumerate();
+                named.map(|(k, p)| ((f.id, k as u32), format!("{}.{}", f.reference, p.name)))
+            });
+            pads.collect()
+        })
     }
 
     pub(super) fn probe_of(&self, it: BItem) -> Option<TrackProbe> {
@@ -137,7 +127,7 @@ impl<'a> BoardGraph<'a> {
     }
 
     pub fn copper_items(&self) -> impl Iterator<Item = BItem> + '_ {
-        self.items.iter().copied().filter(|i| {
+        self.items().into_iter().filter(|i| {
             matches!(
                 i,
                 BItem::Pad(..) | BItem::Track(_) | BItem::Via(_) | BItem::Zone(_)
@@ -153,7 +143,17 @@ fn len_attr(v: Coord) -> AttrValue {
 impl ItemGraph for BoardGraph<'_> {
     type Id = BItem;
     fn items(&self) -> Vec<BItem> {
-        self.items.clone()
+        let b = self.board;
+        let mut items = vec![BItem::Edge];
+        items.extend((0..b.nets.len() as u32).map(BItem::Net));
+        for f in b.footprints.values() {
+            items.push(BItem::Footprint(f.id));
+            items.extend((0..f.package.pads.len() as u32).map(|k| BItem::Pad(f.id, k)));
+        }
+        items.extend(b.tracks.keys().map(|k| BItem::Track(*k)));
+        items.extend(b.vias.keys().map(|k| BItem::Via(*k)));
+        items.extend(b.zones.keys().map(|k| BItem::Zone(*k)));
+        items
     }
     fn kind(&self, id: BItem) -> &str {
         match id {
@@ -183,7 +183,15 @@ impl ItemGraph for BoardGraph<'_> {
             || (kind == "component" && k == "footprint")
     }
     fn name(&self, id: BItem) -> Option<&str> {
-        self.names.get(&id).map(|s| s.as_str())
+        let b = self.board;
+        match id {
+            BItem::Edge => Some("edge"),
+            BItem::Net(n) => b.nets.get(n as usize).map(|n| n.name.as_str()),
+            BItem::Footprint(f) => b.footprints.get(&f).map(|f| f.reference.as_str()),
+            BItem::Zone(z) => b.zones.get(&z).map(|z| z.name.as_str()),
+            BItem::Pad(f, k) => self.pad_names().get(&(f, k)).map(String::as_str),
+            _ => None,
+        }
     }
     fn has_class(&self, id: BItem, c: &str) -> bool {
         let b = self.board;
