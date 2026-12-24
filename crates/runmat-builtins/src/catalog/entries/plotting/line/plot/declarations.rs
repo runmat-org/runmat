@@ -126,4 +126,8 @@ pub const GEOPLOT_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     },
     ..PLOT_CATALOG_ENTRY
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&PLOT_CATALOG_ENTRY, &GEOPLOT_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &super::FPLOT_CATALOG_ENTRY,
+    &PLOT_CATALOG_ENTRY,
+    &GEOPLOT_CATALOG_ENTRY,
+];
