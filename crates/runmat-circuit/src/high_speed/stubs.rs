@@ -26,7 +26,7 @@ use super::delay::DelayModel;
 use crate::board_rules::{props, BItem, BoardGraph, BoardRules, RuleValue};
 use crate::geom::{mm, Coord};
 use crate::layer_set::CopperIndex;
-use crate::layout::{Board, ItemId, NetId, Via};
+use crate::layout::{Board, ItemId, NetId, Stackup, Via};
 
 /// The back-drill's residual stub when `backdrill_stub` is unset.
 pub const DEFAULT_BACKDRILL_STUB: Coord = 200_000;
@@ -106,23 +106,11 @@ fn len_rule(rules: &BoardRules, g: &BoardGraph, it: BItem, prop: &str, default: 
 
 /// Every via on the board with a stub, with its back-drill where the rules ask for one.
 pub fn via_stubs(board: &Board, rules: &BoardRules, g: &BoardGraph) -> Vec<ViaStub> {
-    stubs_of(board, rules, g, |_| true)
-}
-
-/// The same for the vias `of` takes.
-pub fn stubs_of(
-    board: &Board,
-    rules: &BoardRules,
-    g: &BoardGraph,
-    of: impl Fn(&Via) -> bool,
-) -> Vec<ViaStub> {
-    let vias: Vec<&Via> = board.vias.values().filter(|v| of(v)).collect();
-    if vias.is_empty() {
+    if board.vias.is_empty() {
         return vec![];
     }
-    let nets = vias.iter().filter_map(|v| v.net).collect();
-    let connections = ViaConnections::of_nets(board, &nets);
-    via_stubs_with_connections(board, vias.into_iter(), rules, g, &connections)
+    let connections = ViaConnections::new(board);
+    via_stubs_with_connections(board, board.vias.values(), rules, g, &connections)
 }
 
 pub(super) fn via_stubs_with_connections<'a>(
@@ -132,31 +120,49 @@ pub(super) fn via_stubs_with_connections<'a>(
     g: &BoardGraph,
     connections: &ViaConnections<'_>,
 ) -> Vec<ViaStub> {
-    let model = DelayModel::new(&board.stackup);
-    let s = &board.stackup;
-    let n = s.copper_count();
-    let face_z = |l: CopperIndex, top: bool| -> Option<Coord> {
-        let k = s.copper_index(l)?;
-        let above: Coord = s.layers[..k].iter().map(|x| x.thickness).sum();
-        Some(if top {
-            above
-        } else {
-            above + s.layers[k].thickness
-        })
-    };
-    // The board's outer copper surfaces.
-    let (Some(top_surface), Some(bottom_surface)) =
-        (face_z(0, true), face_z(n.saturating_sub(1), false))
-    else {
+    let Some(model) = StubModel::new(&board.stackup) else {
         return vec![];
     };
-    let mut out = vec![];
-    for v in vias {
-        let Some(net) = v.net else { continue };
-        let on = connections.connected_layers(v);
-        let (Some(&lo), Some(&hi)) = (on.first(), on.last()) else {
-            continue;
-        };
+    vias.filter_map(|v| model.stub(rules, g, v, &connections.connected_layers(v)))
+        .collect()
+}
+
+/// The stackup as a stub needs it.
+pub(super) struct StubModel<'a> {
+    stackup: &'a Stackup,
+    delay: DelayModel,
+    /// The board's outer copper surfaces.
+    top: Coord,
+    bottom: Coord,
+}
+
+impl<'a> StubModel<'a> {
+    /// `None` for a stack without copper.
+    pub fn new(stackup: &'a Stackup) -> Option<Self> {
+        let last = stackup.copper_count().saturating_sub(1);
+        Some(StubModel {
+            stackup,
+            top: face_z(stackup, 0, true)?,
+            bottom: face_z(stackup, last, false)?,
+            delay: DelayModel::new(stackup),
+        })
+    }
+
+    /// The stubs of `v`, whose net connects on the layers `on` (top-most first), or `None` when its
+    /// barrel ends on them.
+    pub fn stub(
+        &self,
+        rules: &BoardRules,
+        g: &BoardGraph,
+        v: &Via,
+        on: &[CopperIndex],
+    ) -> Option<ViaStub> {
+        let s = self.stackup;
+        let net = v.net?;
+        let (&lo, &hi) = (on.first()?, on.last()?);
+        if (lo, hi) == (v.from, v.to) {
+            return None;
+        }
         let it = BItem::Via(v.id);
         let backdrill = matches!(
             rules.value(g, it, props::BACKDRILL),
@@ -176,13 +182,13 @@ pub(super) fn via_stubs_with_connections<'a>(
             if used == end {
                 continue;
             }
-            let (Some(c), Some(e)) = (s.copper_z(used), face_z(end, face == Face::Top)) else {
+            let (Some(c), Some(e)) = (s.copper_z(used), face_z(s, end, face == Face::Top)) else {
                 continue;
             };
             let drilled = (c - e).abs();
             let open = match face {
-                Face::Top => e == top_surface,
-                Face::Bottom => e == bottom_surface,
+                Face::Top => e == self.top,
+                Face::Bottom => e == self.bottom,
             };
             let bd = (backdrill && open && drilled > residual).then(|| Backdrill {
                 face,
@@ -193,7 +199,7 @@ pub(super) fn via_stubs_with_connections<'a>(
             });
             let length = bd.as_ref().map_or(drilled, |b| b.residual);
             // The stub's own delay at the dielectric it crosses, half of it seen by the edge.
-            let stub_delay = model.via(used, end).delay
+            let stub_delay = self.delay.via(used, end).delay
                 * (length as f64 / s.span_length(used, end).max(1) as f64);
             delay += stub_delay / 2.0;
             stubs.push(Stub {
@@ -204,11 +210,8 @@ pub(super) fn via_stubs_with_connections<'a>(
                 open_to_surface: open,
             });
         }
-        if stubs.is_empty() {
-            continue;
-        }
-        let length = stubs.iter().map(|x| x.length).max().unwrap_or(0);
-        out.push(ViaStub {
+        let length = stubs.iter().map(|x| x.length).max()?;
+        Some(ViaStub {
             via: v.id,
             net,
             connected: (lo, hi),
@@ -216,9 +219,19 @@ pub(super) fn via_stubs_with_connections<'a>(
             length,
             max: rules.len(g, it, props::STUB_MAX),
             delay,
-        });
+        })
     }
-    out
+}
+
+/// The depth of a copper layer's top or bottom face.
+fn face_z(s: &Stackup, l: CopperIndex, top: bool) -> Option<Coord> {
+    let k = s.copper_index(l)?;
+    let above: Coord = s.layers[..k].iter().map(|x| x.thickness).sum();
+    Some(if top {
+        above
+    } else {
+        above + s.layers[k].thickness
+    })
 }
 
 /// A back-drill depth as the fab drawing states it, mm.

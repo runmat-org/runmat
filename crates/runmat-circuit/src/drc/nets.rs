@@ -1,15 +1,22 @@
 //! Net checks: connectivity (unrouted islands), thermal spokes, lengths and differential pairs.
 
 use super::*;
-use crate::board_rules::{props, BItem, BoardGraph, BoardRules, RuleValue};
-use crate::connectivity::{islands, net_nodes};
+use crate::board_rules::{props, BItem, BoardGraph, BoardRules};
+use crate::connectivity::{islands, nodes_of};
 use crate::elab::Severity;
 use crate::geom::Point;
+use crate::high_speed::stubs::ViaStub;
 use crate::layer_set::CopperIndex;
 use crate::layout::{Board, NetId};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Drc {
+    /// A net's routed length: its tracks and its vias' connected spans (stubs aren't on the
+    /// signal's path; they count in its delay).
+    pub(super) fn routed_length(&self, net: NetId) -> f64 {
+        self.routed.timing().get(&net).map_or(0.0, |t| t.length)
+    }
+
     pub(super) fn check_nets(
         &mut self,
         board: &Board,
@@ -17,20 +24,16 @@ impl Drc {
         g: &BoardGraph,
         nets: &BTreeSet<NetId>,
     ) {
-        let nodes = net_nodes(board);
-        // Each net's routed length: its tracks and its vias' connected spans (stubs aren't on the
-        // signal's path; they count in its delay).
-        let timing = crate::high_speed::delay::net_timing(board, rules, g);
-        let lengths: BTreeMap<NetId, f64> = timing.iter().map(|(&n, t)| (n, t.length)).collect();
+        let mut nodes = nodes_of(board, |n| nets.contains(&n));
         for &n in nets {
             let net_item = BItem::Net(n.0);
-            if let Some(ns) = nodes.get(&n) {
+            if let Some(ns) = nodes.remove(&n) {
                 let pads = ns
                     .iter()
                     .filter(|x| matches!(x.item, BItem::Pad(..)))
                     .count();
                 if pads >= 2 {
-                    let c = islands(n, ns.clone());
+                    let c = islands(n, ns);
                     if c.islands > 1 {
                         let mut items = vec![net_item];
                         // Name one pad per island so the finding cross-probes.
@@ -59,7 +62,7 @@ impl Drc {
                     }
                 }
             }
-            let len = lengths.get(&n).copied().unwrap_or(0.0);
+            let len = self.routed_length(n);
             let lmin = rules.len(g, net_item, props::LENGTH_MIN);
             let lmax = rules.len(g, net_item, props::LENGTH_MAX);
             if lmin.is_some_and(|m| len < m as f64) || lmax.is_some_and(|m| len > m as f64) {
@@ -96,96 +99,11 @@ impl Drc {
                 self.check_impedance(board, rules, g, n, z);
             }
         }
-        // Match groups.
-        let mut groups: BTreeMap<String, Vec<NetId>> = BTreeMap::new();
-        for i in 0..board.nets.len() as u32 {
-            if let Some(RuleValue::Text(gname)) = rules.value(g, BItem::Net(i), props::MATCH_GROUP)
-            {
-                groups.entry(gname).or_default().push(NetId(i));
-            }
-        }
-        for (gname, members) in &groups {
-            if !members.iter().any(|m| nets.contains(m)) || members.len() < 2 {
-                continue;
-            }
-            let ls: Vec<f64> = members
-                .iter()
-                .map(|m| lengths.get(m).copied().unwrap_or(0.0))
-                .collect();
-            let spread = ls.iter().cloned().fold(f64::MIN, f64::max)
-                - ls.iter().cloned().fold(f64::MAX, f64::min);
-            let skew = members
-                .iter()
-                .filter_map(|m| rules.len(g, BItem::Net(m.0), props::SKEW_MAX))
-                .min();
-            if let Some(s) = skew {
-                if spread > s as f64 {
-                    self.put(DrcFinding {
-                        code: "skew".into(),
-                        severity: Severity::Error,
-                        items: key_items(members.iter().map(|m| BItem::Net(m.0)).collect()),
-                        layer: None,
-                        at: net_anchor(board, members[0]),
-                        actual: Some(spread),
-                        required: Some(s as f64),
-                        rule: gname.clone(),
-                        source: SourceKey::default(),
-                        message: format!(
-                            "match group `{gname}` length spread {:.3} mm",
-                            spread * 1e-6
-                        ),
-                    });
-                }
-            }
-        }
-        // Groups with a target or tolerance: each member against the target, in length or
-        // delay, through series parts where its rules say so.
-        for group in crate::high_speed::groups::groups(board, rules, g, &timing) {
-            let checked = group.members.iter().any(|m| nets.contains(&m.net))
-                && group.members.iter().any(|m| {
-                    let it = BItem::Net(m.net.0);
-                    rules.value(g, it, props::MATCH_TARGET).is_some()
-                        || rules.value(g, it, props::MATCH_TOLERANCE).is_some()
-                });
-            if !checked {
-                continue;
-            }
-            let unit = group.basis.unit();
-            for m in &group.members {
-                use crate::high_speed::groups::Status;
-                if matches!(m.status, Status::Matched | Status::Unrouted) {
-                    continue;
-                }
-                self.put(DrcFinding {
-                    code: "length-match".into(),
-                    severity: Severity::Error,
-                    items: vec![BItem::Net(m.net.0)],
-                    layer: None,
-                    at: net_anchor(board, m.net),
-                    actual: Some(m.value),
-                    required: Some(group.target),
-                    rule: group.rule.clone(),
-                    source: group.source.clone(),
-                    message: format!(
-                        "net `{}` in group `{}` is {:.3} {unit}, {} the {}target {:.3} {unit} by {:.3} {unit} (tolerance {:.3} {unit})",
-                        m.name,
-                        group.name,
-                        m.value,
-                        if m.deviation < 0.0 { "short of" } else { "over" },
-                        if group.written { "" } else { "longest member's " },
-                        group.target,
-                        m.deviation.abs(),
-                        group.tolerance
-                    ),
-                });
-            }
-        }
         // Via stubs past the connected layers, after any back-drill.
-        for st in crate::high_speed::stubs::via_stubs(board, rules, g) {
+        let over = |s: &&ViaStub| nets.contains(&s.net) && s.max.is_some_and(|max| s.length > max);
+        let stubs: Vec<ViaStub> = self.routed.stubs().filter(over).cloned().collect();
+        for st in stubs {
             let Some(max) = st.max else { continue };
-            if !nets.contains(&st.net) || st.length <= max {
-                continue;
-            }
             let Some(v) = board.vias.get(&st.via) else {
                 continue;
             };
@@ -239,75 +157,12 @@ impl Drc {
                 ),
             });
         }
-        // Controlled tracks over splits and gaps in their reference planes.
-        for c in crate::high_speed::return_path::crossings(board, rules, g) {
-            if !nets.contains(&c.net) {
-                continue;
-            }
-            use crate::high_speed::return_path::{gap_text, CrossingKind};
-            let names = board.stackup.copper_names();
-            let name = |l: CopperIndex| names.get(l as usize).cloned().unwrap_or_default();
-            let it = BItem::Track(c.track);
-            let (rule, source, actual, required, what) = match &c.kind {
-                CrossingKind::Split { from, to } => {
-                    let (rule, source) =
-                        rules.single_origin(g, BItem::Net(c.net.0), props::IMPEDANCE);
-                    (
-                        rule,
-                        source,
-                        None,
-                        None,
-                        format!(
-                            "crosses a split in its reference plane {} (`{}` to `{}`)",
-                            name(c.plane),
-                            board.net_name(*from),
-                            board.net_name(*to)
-                        ),
-                    )
-                }
-                CrossingKind::Gap { length } => {
-                    let (rule, source) = rules.single_origin(g, it, props::RETURN_GAP_MAX);
-                    let max = rules
-                        .len(g, it, props::RETURN_GAP_MAX)
-                        .unwrap_or(crate::high_speed::return_path::DEFAULT_GAP_MAX);
-                    (
-                        rule,
-                        source,
-                        Some(*length as f64),
-                        Some(max as f64),
-                        format!(
-                            "runs {} over a gap in its reference plane {}",
-                            gap_text(*length),
-                            name(c.plane)
-                        ),
-                    )
-                }
-            };
-            let mut items = vec![it, BItem::Net(c.net.0)];
-            items.extend(c.zones.iter().map(|&z| BItem::Zone(z)));
-            self.put(DrcFinding {
-                code: "return-path".into(),
-                severity: Severity::Error,
-                items: key_items(items),
-                layer: Some(c.layer),
-                at: c.at,
-                actual,
-                required,
-                rule,
-                source,
-                message: format!(
-                    "`{}` on {} {what}; its return current detours around it",
-                    board.net_name(c.net),
-                    name(c.layer)
-                ),
-            });
-        }
         // Differential pairs.
         for &(p, nn) in &self.diff_pairs.clone() {
             if !nets.contains(&p) && !nets.contains(&nn) {
                 continue;
             }
-            self.check_diff_pair(board, rules, g, p, nn, &lengths);
+            self.check_diff_pair(board, rules, g, p, nn);
         }
         // Thermal spokes.
         for rep in &self.spokes.clone() {
@@ -355,7 +210,6 @@ impl Drc {
         g: &BoardGraph,
         p: NetId,
         n: NetId,
-        lengths: &BTreeMap<NetId, f64>,
     ) {
         let pi = BItem::Net(p.0);
         let gap_rule = rules.len(g, pi, props::DIFF_GAP);
@@ -519,7 +373,7 @@ impl Drc {
             .and_then(|v| v.as_time())
         {
             // In-pair skew as a delay: each net's delay from its layers' propagation velocity.
-            let t = crate::high_speed::delay::net_timing(board, rules, g);
+            let t = self.routed.timing();
             let d = |x: NetId| t.get(&x).map_or(0.0, |t| t.delay);
             let skew = (d(p) - d(n)).abs();
             if skew > max_ps {
@@ -539,8 +393,7 @@ impl Drc {
             }
         }
         if let Some(s) = rules.len(g, pi, props::SKEW_MAX) {
-            let lp = lengths.get(&p).copied().unwrap_or(0.0);
-            let ln = lengths.get(&n).copied().unwrap_or(0.0);
+            let (lp, ln) = (self.routed_length(p), self.routed_length(n));
             if (lp - ln).abs() > s as f64 {
                 let (rule, source) = rules.single_origin(g, pi, props::SKEW_MAX);
                 self.put(DrcFinding {

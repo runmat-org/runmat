@@ -2,7 +2,7 @@
 //! per layer, each matched-length group's members against its target, and each via stub.
 
 use crate::board_rules::{BoardGraph, BoardRules};
-use crate::high_speed::{controlled_layers, groups, ImpedanceTarget};
+use crate::high_speed::{controlled_layers, groups, stubs, ImpedanceTarget};
 use crate::layout::Board;
 use serde::{Deserialize, Serialize};
 
@@ -102,10 +102,9 @@ pub struct LengthMemberRow {
 }
 
 /// The board's matched-length groups.
-pub fn group_rows(board: &Board, rules: &BoardRules, g: &BoardGraph) -> Vec<LengthGroupRow> {
-    let timing = crate::high_speed::delay::net_timing(board, rules, g);
-    groups::groups(board, rules, g, &timing)
-        .into_iter()
+pub fn group_rows(groups: &[groups::Group]) -> Vec<LengthGroupRow> {
+    groups
+        .iter()
         .map(|grp| LengthGroupRow {
             unit: grp.basis.unit().to_owned(),
             target: round(grp.target, 3),
@@ -113,18 +112,18 @@ pub fn group_rows(board: &Board, rules: &BoardRules, g: &BoardGraph) -> Vec<Leng
             tolerance: round(grp.tolerance, 3),
             members: grp
                 .members
-                .into_iter()
+                .iter()
                 .map(|m| LengthMemberRow {
-                    net: m.name,
+                    net: m.name.clone(),
                     length_mm: round(m.timing.length * 1e-6, 3),
                     delay_ps: round(m.timing.delay, 2),
                     value: round(m.value, 3),
                     deviation: round(m.deviation, 3),
                     status: m.status.word().to_owned(),
-                    through: m.through,
+                    through: m.through.clone(),
                 })
                 .collect(),
-            name: grp.name,
+            name: grp.name.clone(),
         })
         .collect()
 }
@@ -164,26 +163,32 @@ pub struct BackdrillRow {
     pub residual_mm: f64,
 }
 
-/// The board's via stubs that matter (see the filter), longest first.
+/// The board's via stubs that matter (see [`listed`]), longest first.
 pub fn stub_rows(board: &Board, rules: &BoardRules, g: &BoardGraph) -> Vec<ViaStubRow> {
+    listed(board, rules, g, &stubs::via_stubs(board, rules, g))
+}
+
+/// The rows of `stubs`, which are the board's: of a net with a limit, a back-drill or an impedance
+/// target. A ground or supply via's stub into its plane is listed nowhere.
+pub(super) fn listed<'a>(
+    board: &Board,
+    rules: &BoardRules,
+    g: &BoardGraph,
+    stubs: impl IntoIterator<Item = &'a stubs::ViaStub>,
+) -> Vec<ViaStubRow> {
     let names = board.stackup.copper_names();
     let name =
         |l: crate::layer_set::CopperIndex| names.get(l as usize).cloned().unwrap_or_default();
     let mm = |v: crate::geom::Coord| round(v as f64 * 1e-6, 3);
-    use crate::board_rules::{props, BItem, RuleValue};
-    // Stubs that matter: a net with a limit, a back-drill or an impedance target. A ground or supply
-    // via's stub into its plane is listed nowhere.
-    let target = |net: crate::layout::NetId| {
-        let has = |prop| rules.value(g, BItem::Net(net.0), prop).is_some();
-        has(props::IMPEDANCE) || has(props::DIFF_IMPEDANCE)
+    use crate::board_rules::{props, BItem};
+    let mut targets = std::collections::HashMap::new();
+    let mut target = |net: crate::layout::NetId| {
+        *targets.entry(net).or_insert_with(|| {
+            let has = |prop| rules.value(g, BItem::Net(net.0), prop).is_some();
+            has(props::IMPEDANCE) || has(props::DIFF_IMPEDANCE)
+        })
     };
-    let may_list = |v: &crate::layout::Via| {
-        let it = BItem::Via(v.id);
-        rules.len(g, it, props::STUB_MAX).is_some()
-            || rules.value(g, it, props::BACKDRILL) == Some(RuleValue::Bool(true))
-            || v.net.is_some_and(target)
-    };
-    let mut rows: Vec<ViaStubRow> = crate::high_speed::stubs::stubs_of(board, rules, g, may_list)
+    let mut rows: Vec<ViaStubRow> = stubs
         .into_iter()
         .filter(|st| {
             let drilled = st.stubs.iter().any(|s| s.backdrill.is_some());

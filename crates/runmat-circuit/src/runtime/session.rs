@@ -13,13 +13,17 @@
 
 use super::*;
 use crate::board_rules::BItem;
+use crate::index::add_board_reusing;
 use crate::layer_set::CopperIndex;
 use crate::syntax::board::{reparse_board_keeping, BoardDelta, BoardItem};
 
 mod reuse;
+#[cfg(test)]
+mod patched_tests;
+mod patch;
 mod since;
 use crate::syntax::board_edit::board_command_parsed;
-use crate::zone::{fill_zones_cached, FillCache, FillDirty, FillReport};
+use crate::zone::{fill_zones_cached, FillCache, FillDirty};
 pub use since::Since;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -56,12 +60,15 @@ struct BoardState {
     rules: BoardRules,
     rule_errors: Vec<Diagnostic>,
     fills: FillCache,
-    reports: Vec<FillReport>,
     drc: Drc,
     eco: Option<EcoSettings>,
     plans: (EcoPlan, EcoPlan),
+    /// Where the designators the packages don't draw are ([`crate::designators`]).
+    designators: Designators,
     index: CircuitIndex,
 }
+
+type Designators = BTreeMap<ItemId, crate::designators::Designator>;
 
 /// The runtime with the last circuit's compiled state.
 #[derive(Default)]
@@ -102,49 +109,6 @@ fn now() -> Clock {
     )
 }
 
-/// The copper layers an item is on (all of them for footprints, whose pads may be through).
-fn item_layers(board: &Board, item: &BoardItem) -> Vec<CopperIndex> {
-    let n = board.copper_count();
-    match item {
-        BoardItem::Track(t) => vec![t.layer],
-        BoardItem::Via(v) => (v.from..=v.to).collect(),
-        BoardItem::Footprint(_) | BoardItem::Zone(_) | BoardItem::Keepout(_) => (0..n).collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn item_bbox(board: &Board, item: &BoardItem) -> crate::geom::Rect {
-    use crate::geom::Rect;
-    match item {
-        BoardItem::Track(t) => t.prims().iter().fold(Rect::EMPTY, |r, p| r.union(p.bbox())),
-        BoardItem::Via(v) => Rect::new(v.at, v.at).inflate(v.diameter / 2),
-        BoardItem::Footprint(f) => {
-            let n = board.copper_count();
-            f.pads(n)
-                .iter()
-                .fold(f.bbox(), |r, p| r.union(p.prim.bbox()))
-        }
-        BoardItem::Keepout(k) => k.outline.bbox(),
-        BoardItem::Zone(z) => z.outline.bbox(),
-        _ => Rect::EMPTY,
-    }
-}
-
-/// The DRC and rules items of a board item: a footprint with its pads.
-fn bitems(board: &Board, item: &BoardItem, out: &mut Vec<BItem>) {
-    match item {
-        BoardItem::Footprint(f) => {
-            out.push(BItem::Footprint(f.id));
-            let n = board.copper_count();
-            out.extend(f.pads(n).iter().map(|p| BItem::Pad(f.id, p.index as u32)));
-        }
-        BoardItem::Track(t) => out.push(BItem::Track(t.id)),
-        BoardItem::Via(v) => out.push(BItem::Via(v.id)),
-        BoardItem::Zone(z) => out.push(BItem::Zone(z.id)),
-        _ => {}
-    }
-}
-
 impl Session {
     pub fn new() -> Self {
         Session::default()
@@ -161,23 +125,28 @@ impl Session {
         files: &Files,
         options: &CompileOptions,
     ) -> Result<bool, Vec<Diagnostic>> {
-        let mut inputs: Files = files
+        // The open file's text stands in for the one in `files`; the layout is read on its own.
+        let own = (!is_layout(path)).then_some((path, text));
+        let others = files
             .iter()
-            .filter(|(p, _)| p.as_str() != layout_path)
-            .map(|(p, t)| (p.clone(), t.clone()))
-            .collect();
-        if !is_layout(path) {
-            inputs.insert(path.to_owned(), text.to_owned());
-        }
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .filter(|(p, _)| *p != layout_path && Some(*p) != own.map(|o| o.0));
         if let Some(s) = &self.schematic {
+            let held = |(p, t): (&str, &str)| s.inputs.get(p).is_some_and(|h| h == t);
+            let count = others.clone().count() + usize::from(own.is_some());
             if s.circuit_path == circuit_path
-                && s.inputs == inputs
                 && s.variant == options.variant
                 && s.values == options.values
+                && s.inputs.len() == count
+                && others.clone().chain(own).all(held)
             {
                 return Ok(false);
             }
         }
+        let inputs: Files = others
+            .chain(own)
+            .map(|(p, t)| (p.to_owned(), t.to_owned()))
+            .collect();
         self.schematic = None;
         let circuit_text = inputs.get(circuit_path).cloned().ok_or_else(|| {
             vec![Diagnostic::error(
@@ -276,7 +245,7 @@ impl Session {
         // Read the layout: re-read the change when the session holds this layout.
         let t = now();
         let held = self.board.take().filter(|b| b.path == layout_path);
-        let mut kept: Option<(String, ParsedBoard)> = None;
+        let mut kept: Option<ParsedBoard> = None;
         let (state, delta) = match held {
             Some(mut b) if b.text == layout_text && !rebuilt && b.eco == options.eco => {
                 self.timings.read = t.elapsed();
@@ -285,37 +254,11 @@ impl Session {
                 return Ok(());
             }
             Some(b) if !rebuilt => {
-                let BoardState {
-                    text: old_text,
-                    parsed,
-                    rules,
-                    rule_errors,
-                    fills,
-                    reports,
-                    drc,
-                    eco,
-                    plans,
-                    index,
-                    ..
-                } = b;
                 let (parsed, delta, old_parsed) =
-                    reparse_board_keeping(&layout_path, &old_text, parsed, layout_text);
+                    reparse_board_keeping(&layout_path, &b.text, b.parsed, layout_text);
                 // A whole re-read keeps the old reading, to keep the fill tiles it didn't reach.
-                kept = old_parsed.map(|p| (old_text, p));
-                (
-                    Some((
-                        parsed,
-                        rules,
-                        rule_errors,
-                        fills,
-                        reports,
-                        drc,
-                        eco,
-                        plans,
-                        index,
-                    )),
-                    Some(delta),
-                )
+                kept = old_parsed;
+                (Some(BoardState { parsed, ..b }), Some(delta))
             }
             other => {
                 // A whole recompile: the delta is taken against the projection it replaces.
@@ -325,23 +268,21 @@ impl Session {
         };
         self.timings.read = t.elapsed();
         match (state, delta) {
-            (Some(s), Some(delta)) if !delta.whole && s.0.diagnostics.is_empty() => {
-                self.patch(layout_path, layout_text, s, delta, options);
+            (Some(s), Some(delta)) if !delta.whole && s.parsed.diagnostics.is_empty() => {
+                self.patch(layout_text, s, delta, options);
             }
-            (Some(s), _) if !s.0.diagnostics.is_empty() => {
-                let diags =
-                    s.0.diagnostics
-                        .iter()
-                        .map(|d| Diagnostic::syntax(&layout_path, layout_text, d))
-                        .collect();
-                return Err(diags);
+            (Some(s), _) if !s.parsed.diagnostics.is_empty() => {
+                let diagnostics = s.parsed.diagnostics.iter();
+                return Err(diagnostics
+                    .map(|d| Diagnostic::syntax(&layout_path, layout_text, d))
+                    .collect());
             }
             (Some(s), Some(_)) => {
                 // A whole re-read: it is the parse a fresh compile does, and the fills keep
                 // the tiles the change didn't reach.
-                let reuse = kept.map(|(text, old)| (text, old, s.3));
-                self.prev = Some(s.8);
-                self.whole(layout_path, layout_text, Some(s.0), reuse, options)?;
+                let reuse = kept.map(|old| (s.text, old, s.fills));
+                self.prev = Some(s.index);
+                self.whole(layout_path, layout_text, Some(s.parsed), reuse, options)?;
             }
             _ => self.whole(layout_path, layout_text, None, None, options)?,
         }
@@ -426,7 +367,8 @@ impl Session {
         self.timings.eco = t.elapsed();
         let t = now();
         let mut index = s.index.clone();
-        add_board(&mut index, board, &rules, &drc);
+        let designators = crate::designators::designators(board);
+        add_board_reusing(&mut index, board, &rules, &drc, &designators, None);
         add_eco(&mut index, &plans.0, &plans.1, board);
         self.timings.index = t.elapsed();
         self.change = Some(
@@ -441,189 +383,13 @@ impl Session {
             rules,
             rule_errors,
             fills,
-            reports,
             drc,
             eco: options.eco.clone(),
             plans,
+            designators,
             index,
         });
         Ok(())
-    }
-
-    #[allow(clippy::type_complexity)]
-    fn patch(
-        &mut self,
-        path: String,
-        text: &str,
-        (mut parsed, mut rules, rule_errors, mut fills, _, mut drc, _, plans, mut index): (
-            ParsedBoard,
-            BoardRules,
-            Vec<Diagnostic>,
-            FillCache,
-            Vec<FillReport>,
-            Drc,
-            Option<EcoSettings>,
-            (EcoPlan, EcoPlan),
-            CircuitIndex,
-        ),
-        delta: BoardDelta,
-        options: &CompileOptions,
-    ) {
-        let board = parsed.board.as_mut().expect("read");
-        // The items the change touched, old and new.
-        let mut changed: Vec<BItem> = Vec::new();
-        let mut removed: Vec<BItem> = Vec::new();
-        let mut dirty = FillDirty::default();
-        let reach = rules.max_clearance() + crate::geom::mm(1.0);
-        // ECO compares footprints' identity, values and nets, and which room holds each.
-        let rooms_of = |b: &Board, f: &crate::layout::Footprint| -> Vec<bool> {
-            b.rooms
-                .iter()
-                .map(|r| r.outline.contains(f.at) == Some(true))
-                .collect()
-        };
-        let eco_view = |b: &Board, f: &crate::layout::Footprint| {
-            (
-                f.reference.clone(),
-                f.component.clone(),
-                f.value.clone(),
-                f.pad_nets.clone(),
-                f.fitted,
-                f.properties.clone(),
-                f.package.name.clone(),
-                rooms_of(b, f),
-            )
-        };
-        let mut footprints_changed = false;
-        let mut nets: BTreeSet<crate::layout::NetId> = BTreeSet::new();
-        let item_nets = |item: &BoardItem, nets: &mut BTreeSet<crate::layout::NetId>| match item {
-            BoardItem::Track(t) => nets.extend(t.net),
-            BoardItem::Via(v) => nets.extend(v.net),
-            BoardItem::Zone(z) => nets.extend(z.net),
-            BoardItem::Footprint(f) => nets.extend(f.pad_nets.values().copied()),
-            _ => {}
-        };
-        for old in &delta.replaced {
-            item_nets(old, &mut nets);
-            if let BoardItem::Footprint(f) = old {
-                let same = board
-                    .footprints
-                    .get(&f.id)
-                    .is_some_and(|now| eco_view(board, now) == eco_view(board, f));
-                footprints_changed |= !same;
-            }
-        }
-        for old in &delta.replaced {
-            let r = item_bbox(board, old).inflate(reach);
-            for l in item_layers(board, old) {
-                dirty.add(l, r);
-            }
-            if delta.removed.contains(&old.id()) {
-                bitems(board, old, &mut removed);
-            }
-        }
-        for id in &delta.changed {
-            if let Some(item) = crate::syntax::board::item_of(board, *id) {
-                let r = item_bbox(board, &item).inflate(reach);
-                for l in item_layers(board, &item) {
-                    dirty.add(l, r);
-                }
-                if let BoardItem::Footprint(f) = &item {
-                    footprints_changed |= !delta.replaced.iter().any(|o| o.id() == f.id);
-                }
-                item_nets(&item, &mut nets);
-                bitems(board, &item, &mut changed);
-            }
-        }
-        // A footprint whose pads went away: its old pads are removed items.
-        for old in &delta.replaced {
-            if let BoardItem::Footprint(f) = old {
-                if let Some(now) = board.footprints.get(&f.id) {
-                    let n = board.copper_count();
-                    let have = now.pads(n).len() as u32;
-                    for p in f.pads(n) {
-                        if p.index as u32 >= have {
-                            removed.push(BItem::Pad(f.id, p.index as u32));
-                        }
-                    }
-                }
-            }
-        }
-        let t = now();
-        // The pairs the whole run took: a board edit doesn't change the circuit's pairs.
-        let pairs = drc.diff_pairs().to_vec();
-        let g = BoardGraph::new(board, &pairs);
-        rules.single.items_changed(&g, &changed, &removed);
-        rules.pair.items_changed(&g, &changed, &removed);
-        drop(g);
-        self.timings.rules = t.elapsed();
-        let t = now();
-        let (reports, fill_change) = fill_zones_cached(board, &rules, &pairs, &mut fills, &dirty);
-        self.timings.fill = t.elapsed();
-        let t = now();
-        let mut drc_changed = changed.clone();
-        for (z, _) in &fill_change.merged {
-            drc_changed.push(BItem::Zone(*z));
-        }
-        drc_changed.sort();
-        drc_changed.dedup();
-        drc.update(board, &rules, &drc_changed, &removed, Some(&reports));
-        self.timings.drc = t.elapsed();
-        let s = self.schematic.as_ref().expect("synced");
-        let t = now();
-        let plans = if footprints_changed
-            || options.eco != self.board.as_ref().and_then(|b| b.eco.clone())
-        {
-            super::plans(&s.project, board, options.eco.as_ref())
-        } else {
-            plans
-        };
-        self.timings.eco = t.elapsed();
-        let t = now();
-        let mut items: BTreeSet<ItemId> = delta.changed.iter().copied().collect();
-        items.extend(delta.removed.iter().copied());
-        for (z, _) in &fill_change.merged {
-            items.insert(*z);
-            nets.extend(board.zones.get(z).and_then(|z| z.net));
-        }
-        // What the delta compares: the old rows of the items rebuilt below, and the fields
-        // rebuilt whole. Every other row moves over unchanged.
-        let refs: HashSet<&str> = items
-            .iter()
-            .filter_map(|id| board.footprints.get(id))
-            .map(|f| f.reference.as_str())
-            .collect();
-        let base = super::delta::PatchBase::take(
-            &mut index,
-            |id| items.contains(&ItemId(id)),
-            |r| refs.contains(r),
-        );
-        drop(refs);
-        let reuse = index.board.take().map(|old| crate::index::Reuse {
-            old,
-            items: &items,
-            nets: &nets,
-        });
-        crate::index::add_board_reusing(&mut index, board, &rules, &drc, reuse);
-        add_eco(&mut index, &plans.0, &plans.1, board);
-        self.change = Some(base.map(|b| super::delta::patched_delta(&b, &index)));
-        let parts = items.iter().filter_map(|id| board.footprints.get(id));
-        let parts = parts.map(|f| f.reference.clone()).collect();
-        self.rebuilt = Some(crate::index::Rebuilt { items, parts });
-        self.timings.index = t.elapsed();
-        self.board = Some(BoardState {
-            path,
-            text: text.to_owned(),
-            parsed,
-            rules,
-            rule_errors,
-            fills,
-            reports,
-            drc,
-            eco: options.eco.clone(),
-            plans,
-            index,
-        });
     }
 
     /// [`compile`](super::compile), from the session's state where it can.

@@ -1,6 +1,7 @@
 //! Spatial lookup of tracks and pads touching via barrels.
 
-use crate::geom::{mm, shape::Prim};
+use crate::geom::poly::Polygon;
+use crate::geom::{mm, shape::Prim, Rect};
 use crate::layer_set::{CopperIndex, LayerSet};
 use crate::layout::{Board, NetId, Via, Zone};
 use crate::spatial::Grid;
@@ -20,14 +21,9 @@ pub(super) struct ViaConnections<'a> {
 }
 
 impl<'a> ViaConnections<'a> {
-    /// For any via of the board.
     pub fn new(board: &'a Board) -> Self {
-        Self::of_nets(board, &board.vias.values().filter_map(|v| v.net).collect())
-    }
-
-    /// For the vias of these nets.
-    pub fn of_nets(board: &'a Board, nets: &HashSet<NetId>) -> Self {
-        let wanted = |net: Option<NetId>| net.filter(|n| nets.contains(n));
+        let wanted: HashSet<NetId> = board.vias.values().filter_map(|v| v.net).collect();
+        let wanted = |net: Option<NetId>| net.filter(|n| wanted.contains(n));
         let mut index = Self {
             contacts: Vec::new(),
             grid: Grid::new(mm(2.0)),
@@ -47,7 +43,11 @@ impl<'a> ViaConnections<'a> {
         }
         let layers = board.stackup.copper_count();
         for footprint in board.footprints.values() {
-            if !footprint.pad_nets.values().any(|n| nets.contains(n)) {
+            if !footprint
+                .pad_nets
+                .values()
+                .any(|&n| wanted(Some(n)).is_some())
+            {
                 continue;
             }
             for pad in footprint.pads(layers) {
@@ -79,30 +79,66 @@ impl<'a> ViaConnections<'a> {
 
     pub fn connected_layers(&self, via: &Via) -> Vec<CopperIndex> {
         let Some(net) = via.net else { return vec![] };
-        let barrel = Prim::circle(via.at, via.diameter / 2);
-        let span = via.from..=via.to;
-        let mut on = LayerSet::new();
-        for slot in self.grid.query(&barrel.bbox().inflate(1)) {
+        let mut on = LayersOn::new(via);
+        for slot in self.grid.query(&on.reach()) {
             let contact = &self.contacts[slot];
-            if contact.net == net
-                && contact.layers.iter().any(|layer| span.contains(&layer))
-                && barrel.gap(&contact.prim) <= 0.0
-            {
-                for layer in contact.layers.iter().filter(|layer| span.contains(layer)) {
-                    on.insert(layer);
-                }
+            if contact.net == net {
+                on.copper(&contact.layers, &contact.prim);
             }
         }
         for zone in self.zones.get(&net).into_iter().flatten() {
-            if zone.outline.contains(via.at).unwrap_or(true) {
-                for &layer in &zone.layers {
-                    if span.contains(&layer) {
-                        on.insert(layer);
-                    }
-                }
-            }
+            on.pour(&zone.layers, &zone.outline);
         }
-        on.iter().collect()
+        on.layers()
+    }
+}
+
+/// The copper layers in a via's span that its net connects on, from the copper of its net that
+/// may touch it.
+pub(crate) struct LayersOn<'a> {
+    via: &'a Via,
+    barrel: Prim,
+    on: LayerSet,
+}
+
+impl<'a> LayersOn<'a> {
+    pub fn new(via: &'a Via) -> Self {
+        LayersOn {
+            via,
+            barrel: Prim::circle(via.at, via.diameter / 2),
+            on: LayerSet::new(),
+        }
+    }
+
+    /// The box that copper touching the via meets.
+    pub fn reach(&self) -> Rect {
+        self.barrel.bbox().inflate(1)
+    }
+
+    fn add(&mut self, layers: impl Iterator<Item = CopperIndex>) {
+        let span = self.via.from..=self.via.to;
+        for layer in layers.filter(|layer| span.contains(layer)) {
+            self.on.insert(layer);
+        }
+    }
+
+    /// A track's or a pad's copper.
+    pub fn copper(&mut self, layers: &LayerSet, prim: &Prim) {
+        let span = self.via.from..=self.via.to;
+        if layers.iter().any(|layer| span.contains(&layer)) && self.barrel.gap(prim) <= 0.0 {
+            self.add(layers.iter());
+        }
+    }
+
+    pub fn pour(&mut self, layers: &[CopperIndex], outline: &Polygon) {
+        if outline.contains(self.via.at).unwrap_or(true) {
+            self.add(layers.iter().copied());
+        }
+    }
+
+    /// Top-most first.
+    pub fn layers(&self) -> Vec<CopperIndex> {
+        self.on.iter().collect()
     }
 }
 

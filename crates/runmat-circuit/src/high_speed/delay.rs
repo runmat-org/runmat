@@ -11,11 +11,12 @@
 //!
 //! Delays are in picoseconds, lengths in nanometres.
 
+use super::stubs::ViaStub;
 use crate::board_rules::{BoardGraph, BoardRules};
 use crate::geom::Coord;
 use crate::impedance::{TraceGeometry, SPEED_OF_LIGHT};
 use crate::layer_set::CopperIndex;
-use crate::layout::{Board, NetId, StackKind, Stackup};
+use crate::layout::{Board, NetId, StackKind, Stackup, Via};
 use std::collections::BTreeMap;
 
 /// A net's (or a signal's) routed length and delay.
@@ -77,6 +78,19 @@ impl DelayModel {
         self.ps_per_mm(layer, width) * length * 1e-6
     }
 
+    /// What `v` adds to its net's timing: its span between the outermost of the layers `on` its net
+    /// connects on (its drilled span with fewer than two), and its stub's delay.
+    pub(super) fn via_on(&self, v: &Via, on: &[CopperIndex], stub: Option<&ViaStub>) -> Timing {
+        let mut t = match (on.first(), on.last()) {
+            (Some(&a), Some(&b)) if a != b => self.via(a, b),
+            _ => self.via(v.from, v.to),
+        };
+        if let Some(s) = stub {
+            t.delay += s.delay;
+        }
+        t
+    }
+
     /// The span (nm) and delay (ps) of a via between copper layers `from` and `to`.
     pub fn via(&self, from: CopperIndex, to: CopperIndex) -> Timing {
         let span = self.stackup.span_length(from, to) as f64;
@@ -136,14 +150,7 @@ pub fn net_timing(board: &Board, rules: &BoardRules, g: &BoardGraph) -> BTreeMap
     for v in board.vias.values() {
         let Some(n) = v.net else { continue };
         let on = connections.connected_layers(v);
-        let mut t = match (on.first(), on.last()) {
-            (Some(&a), Some(&b)) if a != b => model.via(a, b),
-            _ => model.via(v.from, v.to),
-        };
-        if let Some(s) = stubs.get(&v.id) {
-            t.delay += s.delay;
-        }
-        *out.entry(n).or_default() += t;
+        *out.entry(n).or_default() += model.via_on(v, &on, stubs.get(&v.id));
     }
     out
 }

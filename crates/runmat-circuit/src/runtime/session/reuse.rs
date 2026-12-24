@@ -8,6 +8,7 @@
 //! definition changed is dirty though its statement is not. A change to the outline,
 //! stack-up, regions, limits, rules or a net's class is dirty everywhere.
 
+use super::patch::{item_bbox, item_layers};
 use super::*;
 use crate::syntax::board::{item_of, ParsedBoard};
 use std::collections::HashMap;

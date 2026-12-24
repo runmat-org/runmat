@@ -1,12 +1,13 @@
 //! Copper checks: clearance between items and to pours, annular rings and holes, keepouts,
 //! board regions and bend radii, and the hole checks.
 
+use super::held::Hole;
 use super::*;
 use crate::board_rules::regional::Set;
 use crate::board_rules::{props, BItem, BoardGraph, BoardRules, RuleValue};
 use crate::elab::Severity;
 use crate::geom::shape::Prim;
-use crate::geom::{Coord, Point, Rect};
+use crate::geom::{Coord, Point};
 use crate::layer_set::CopperIndex;
 use crate::layout::{Board, ViaKind};
 use std::collections::BTreeSet;
@@ -63,25 +64,18 @@ impl Drc {
                 let gap = p.prim.gap(&np.prim);
                 if super::short_of(gap, req) {
                     let (rule, source) = rules.pair_origin(o, np.owner, props::CLEARANCE);
-                    if same_footprint && req == 1 {
-                        let mut f = clearance_finding(
-                            vec![o, np.owner],
-                            shared,
-                            p.prim.anchor(),
-                            gap,
-                            0,
-                            rule,
-                            source,
-                        );
-                        f.message = "pads of one footprint on different nets touch".into();
-                        found.push(f);
-                        return;
-                    }
                     let at = if (p.owner, p.sub) < (np.owner, np.sub) {
                         p.prim.anchor()
                     } else {
                         np.prim.anchor()
                     };
+                    if same_footprint && req == 1 {
+                        let mut f =
+                            clearance_finding(vec![o, np.owner], shared, at, gap, 0, rule, source);
+                        f.message = "pads of one footprint on different nets touch".into();
+                        found.push(f);
+                        return;
+                    }
                     found.push(clearance_finding(
                         vec![o, np.owner],
                         shared,
@@ -470,69 +464,43 @@ impl Drc {
             }
         }
     }
+}
 
-    pub(super) fn check_holes(
-        &mut self,
-        board: &Board,
-        rules: &BoardRules,
-        g: &BoardGraph,
-        only: Option<&BTreeSet<BItem>>,
-    ) {
-        let mut holes: Vec<(BItem, Point, Coord)> = Vec::new();
-        for v in board.vias.values() {
-            holes.push((BItem::Via(v.id), v.at, v.drill / 2));
-        }
-        for p in board.all_pads() {
-            if let Some(d) = p.drill {
-                holes.push((BItem::Pad(p.footprint, p.index as u32), p.center, d / 2));
-            }
-        }
-        let mut grid: Grid<usize> = Grid::new(crate::geom::mm(2.0));
-        for (i, h) in holes.iter().enumerate() {
-            grid.insert(i, Rect::new(h.1, h.1).inflate(h.2));
-        }
-        let radius = rules
-            .pair
-            .max_value_by(props::HOLE_TO_HOLE, |v| v.as_len().unwrap_or(0))
-            .unwrap_or(0);
-        for (i, h) in holes.iter().enumerate() {
-            if only.is_some_and(|s| !s.contains(&h.0)) {
-                continue;
-            }
-            for j in grid.query(&Rect::new(h.1, h.1).inflate(h.2 + radius)) {
-                if j == i {
-                    continue;
-                }
-                let o = &holes[j];
-                // Pads of one footprint (connectors) still need hole spacing.
-                let gap = h.1.dist(o.1) - (h.2 + o.2) as f64;
-                let need = |at: Point| {
-                    let place = rules.place_at(g, at);
-                    rules.pair_len_in(g, place, h.0, o.0, props::HOLE_TO_HOLE)
-                };
-                let (a, b) = (need(h.1), need(o.1));
-                let Set {
-                    value: req,
-                    rule,
-                    source,
-                } = if b.value > a.value { b } else { a };
-                if super::short_of(gap, req) {
-                    self.put(DrcFinding {
-                        code: "hole-to-hole".into(),
-                        severity: Severity::Error,
-                        items: key_items(vec![h.0, o.0]),
-                        layer: None,
-                        at: h.1,
-                        actual: Some(gap.max(0.0)),
-                        required: Some(req as f64),
-                        rule,
-                        source,
-                        message: format!("holes {:.4} mm apart", gap.max(0.0) * 1e-6),
-                    });
-                }
-            }
-        }
-    }
+/// The finding for hole `a` beside hole `b` closer than their rule where either is drilled.
+pub(super) fn hole_place(
+    rules: &BoardRules,
+    g: &BoardGraph,
+    (a, h): (BItem, &Hole),
+    (b, o): (BItem, &Hole),
+) -> Option<DrcFinding> {
+    // Pads of one footprint (connectors) still need hole spacing.
+    let gap = h.at.dist(o.at) - (h.radius + o.radius) as f64;
+    let need = |at: Point| {
+        let place = rules.place_at(g, at);
+        rules.pair_len_in(g, place, a, b, props::HOLE_TO_HOLE)
+    };
+    let (here, there) = (need(h.at), need(o.at));
+    let Set {
+        value: req,
+        rule,
+        source,
+    } = if there.value > here.value {
+        there
+    } else {
+        here
+    };
+    super::short_of(gap, req).then(|| DrcFinding {
+        code: "hole-to-hole".into(),
+        severity: Severity::Error,
+        items: key_items(vec![a, b]),
+        layer: None,
+        at: h.at,
+        actual: Some(gap.max(0.0)),
+        required: Some(req as f64),
+        rule,
+        source,
+        message: format!("holes {:.4} mm apart", gap.max(0.0) * 1e-6),
+    })
 }
 
 /// The smallest drill allowed for `o`, by the rules where it is drilled.

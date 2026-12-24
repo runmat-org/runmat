@@ -17,12 +17,14 @@
 //! variant of it, with its own closed form and its own cross-section for the field solver.
 
 mod connections;
+pub(crate) use connections::LayersOn;
 pub mod controlled;
 pub mod cross_section;
 pub mod delay;
 pub mod groups;
 pub mod pair_tune;
 pub mod return_path;
+pub(crate) mod routed;
 pub mod signals;
 pub mod stubs;
 pub mod tuning;

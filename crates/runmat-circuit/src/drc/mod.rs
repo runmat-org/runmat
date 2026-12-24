@@ -37,11 +37,15 @@ use crate::connectivity::layer_mask;
 use crate::elab::Severity;
 use crate::geom::shape::Prim;
 use crate::geom::{Coord, Point};
+use crate::high_speed::groups::Group;
+use crate::high_speed::routed::Routed;
+use crate::high_speed::stubs::ViaStub;
 use crate::layer_set::{CopperIndex, LayerSet};
 use crate::layout::{Board, NetId};
 use crate::library::{Graphic, PadKind};
 use crate::spatial::{EdgeIndex, Grid};
 use crate::zone::FillReport;
+use held::Placed;
 use runmat_rules::SourceKey;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,6 +73,8 @@ mod bends;
 mod copper;
 mod coverlay;
 mod flex;
+mod held;
+mod matched;
 mod nets;
 mod parts;
 mod regional;
@@ -93,6 +99,16 @@ pub struct DrcFinding {
 
 type FKey = (String, Vec<BItem>, Option<CopperIndex>);
 
+/// Whether `new` is kept over `old` for one key: the smaller actual value, then the smaller
+/// location, so the result does not depend on check order.
+fn worse(new: &DrcFinding, old: &DrcFinding) -> bool {
+    let (a, b) = (
+        new.actual.unwrap_or(f64::MAX),
+        old.actual.unwrap_or(f64::MAX),
+    );
+    a < b || (a == b && (new.at.x, new.at.y) < (old.at.x, old.at.y))
+}
+
 /// Findings by key: the worst instance of each.
 #[derive(Clone, Debug, Default)]
 struct Findings(BTreeMap<FKey, DrcFinding>);
@@ -100,15 +116,6 @@ struct Findings(BTreeMap<FKey, DrcFinding>);
 impl Findings {
     fn put(&mut self, f: DrcFinding) {
         let key = (f.code.clone(), f.items.clone(), f.layer);
-        // Keep the worst instance (smallest actual value) per key; ties go to the smaller
-        // location so the result does not depend on check order.
-        let worse = |new: &DrcFinding, old: &DrcFinding| {
-            let (a, b) = (
-                new.actual.unwrap_or(f64::MAX),
-                old.actual.unwrap_or(f64::MAX),
-            );
-            a < b || (a == b && (new.at.x, new.at.y) < (old.at.x, old.at.y))
-        };
         match self.0.get(&key) {
             Some(old) if !worse(&f, old) => {}
             _ => {
@@ -147,6 +154,11 @@ pub struct Drc {
     findings: Findings,
     /// Findings about regions, bends, coverlay and stiffeners, checked whole on every run.
     flex: Findings,
+    /// Findings about matched groups and return paths, checked whole on every run.
+    matched: Findings,
+    groups: Vec<Group>,
+    routed: Routed,
+    placed: Placed,
     pub impedance_targets: BTreeMap<String, f64>,
     diff_pairs: Vec<(NetId, NetId)>,
     spokes: Vec<FillReport>,
@@ -319,6 +331,16 @@ fn graphic_prims(g: &Graphic, t: &crate::geom::Transform) -> Vec<Prim> {
 }
 
 impl Drc {
+    /// The board's matched-length groups, as the run measured them.
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    /// The vias with a stub past the layers their net connects on, in id order.
+    pub fn via_stubs(&self) -> impl Iterator<Item = &ViaStub> {
+        self.routed.stubs()
+    }
+
     /// The differential pairs the run checked.
     pub fn diff_pairs(&self) -> &[(NetId, NetId)] {
         &self.diff_pairs
@@ -338,6 +360,10 @@ impl Drc {
             owners: BTreeMap::new(),
             findings: Findings::default(),
             flex: Findings::default(),
+            matched: Findings::default(),
+            groups: Vec::new(),
+            routed: Routed::default(),
+            placed: Placed::new(),
             impedance_targets: BTreeMap::new(),
             diff_pairs: diff_pairs.to_vec(),
             spokes: spokes.to_vec(),
@@ -348,15 +374,20 @@ impl Drc {
         for o in &owners {
             d.index_owner(board, *o);
         }
+        for f in board.footprints.values() {
+            d.placed.place(f);
+        }
         let g = BoardGraph::new(board, diff_pairs);
+        d.route_all(board, rules, &g);
         for o in &owners {
             d.check_owner(board, rules, &g, *o, true);
         }
         d.check_zone_pairs(rules, &g, None);
-        d.check_holes(board, rules, &g, None);
-        d.check_footprints(board, rules, &g, None);
+        d.check_holes(rules, &g, None);
+        d.check_footprints(board, rules, None);
         let nets: BTreeSet<NetId> = (0..board.nets.len() as u32).map(NetId).collect();
         d.check_nets(board, rules, &g, &nets);
+        d.check_matched(board, rules, &g);
         d.check_flex(board, rules, &g);
         d
     }
@@ -390,10 +421,12 @@ impl Drc {
             self.index.insert(s, bb);
             keys.push(s);
         }
+        self.placed.drill(board, o);
         self.owners.insert(o, keys);
     }
 
     fn unindex_owner(&mut self, o: BItem) {
+        self.placed.undrill(o);
         if let Some(keys) = self.owners.remove(&o) {
             for s in keys {
                 self.index.remove(s);
@@ -408,7 +441,16 @@ impl Drc {
     }
 
     fn all(&self) -> impl Iterator<Item = &DrcFinding> {
-        self.findings.0.values().chain(self.flex.0.values())
+        // A pair that is also a matched group can have one skew finding from each: the worse stays.
+        let (nets, matched) = (&self.findings.0, &self.matched.0);
+        let kept = |k: &FKey, m: &DrcFinding| nets.get(k).is_none_or(|f| worse(m, f));
+        let nets = nets
+            .iter()
+            .filter(move |(k, _)| matched.get(k).is_none_or(|m| !kept(k, m)));
+        let matched = matched.iter().filter(move |(k, m)| kept(k, m));
+        nets.chain(matched)
+            .map(|(_, f)| f)
+            .chain(self.flex.0.values())
     }
 
     /// Findings, sorted by key.
@@ -489,23 +531,34 @@ impl Drc {
                 _ => {}
             }
         }
+        let mut vias = self.vias_touching(&touched);
         for t in &touched {
             self.unindex_owner(*t);
         }
-        for &c in changed {
-            let mut items = BTreeSet::from([c]);
-            expand(c, &mut items);
-            for i in items {
-                match i {
-                    BItem::Pad(..) | BItem::Track(_) | BItem::Via(_) => self.index_owner(board, i),
-                    BItem::Zone(z) if board.zones.contains_key(&z) => {
-                        self.owners.insert(i, Vec::new());
-                    }
-                    _ => {}
+        for f in &fps {
+            if let BItem::Footprint(id) = f {
+                self.placed.lift(*id);
+                if let Some(f) = board.footprints.get(id) {
+                    self.placed.place(f);
                 }
             }
         }
+        // A footprint comes with its pads, which `changed` may name as well: each is indexed once.
+        let mut present = BTreeSet::new();
+        for &c in changed {
+            expand(c, &mut present);
+        }
+        for &i in &present {
+            match i {
+                BItem::Pad(..) | BItem::Track(_) | BItem::Via(_) => self.index_owner(board, i),
+                BItem::Zone(z) if board.zones.contains_key(&z) => {
+                    self.owners.insert(i, Vec::new());
+                }
+                _ => {}
+            }
+        }
         nets_of(self, &mut nets, true);
+        vias.extend(self.vias_touching(&touched));
         let net_items: BTreeSet<BItem> = nets.iter().map(|n| BItem::Net(n.0)).collect();
         self.findings.0.retain(|(_, items, _), _| {
             !items
@@ -520,6 +573,7 @@ impl Drc {
         }
         self.outline = outline_index(board);
         let g = BoardGraph::new(board, &self.diff_pairs);
+        self.route_changed(board, rules, &g, vias, &nets);
         let present: Vec<BItem> = touched
             .iter()
             .copied()
@@ -528,30 +582,18 @@ impl Drc {
         for o in present {
             self.check_owner(board, rules, &g, o, false);
         }
-        let fp_live: BTreeSet<BItem> = fps
-            .iter()
-            .copied()
-            .filter(|f| matches!(f, BItem::Footprint(id) if board.footprints.contains_key(id)))
-            .collect();
-        self.check_holes(board, rules, &g, Some(&touched));
-        self.check_footprints(board, rules, &g, Some(&fp_live));
-        // Board-level silk is cheap; re-run its part.
-        self.check_footprints(board, rules, &g, Some(&BTreeSet::from([BItem::Edge])));
-        // Courtyard pairs where the other side changed: re-check neighbours of touched
-        // footprints too.
-        let mut neighbours = BTreeSet::new();
-        for f in &fp_live {
+        self.check_holes(rules, &g, Some(&touched));
+        // The touched footprints, those beside them (their silk may meet a moved pad), and the
+        // board's own silk, which is cheap.
+        let mut near = BTreeSet::from([BItem::Edge]);
+        for f in &fps {
             if let BItem::Footprint(id) = f {
-                let bb = board.footprints[id].bbox().inflate(crate::geom::mm(1.0));
-                for o in board.footprints.values() {
-                    if o.bbox().intersects(&bb) {
-                        neighbours.insert(BItem::Footprint(o.id));
-                    }
-                }
+                near.extend(self.placed.beside(*id).map(BItem::Footprint));
             }
         }
-        self.check_footprints(board, rules, &g, Some(&neighbours));
+        self.check_footprints(board, rules, Some(&near));
         self.check_nets(board, rules, &g, &nets);
+        self.check_matched(board, rules, &g);
         self.check_flex(board, rules, &g);
     }
 
