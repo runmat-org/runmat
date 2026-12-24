@@ -210,6 +210,32 @@ fn a_held_thin_plate_converges_or_falls_back_with_solver_progress() {
 }
 
 #[test]
+fn a_held_thin_plate_converges_without_a_direct_fallback() {
+    // The same plate where no factorization can be planned (host memory unknown, as in the
+    // browser). Its residual stays at the starting value for four windows before conjugate
+    // gradients bring it down, so a stall stop there would fail a solve that converges.
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            super::super::DIRECT_UNAVAILABLE.with(|flag| flag.set(false));
+        }
+    }
+    super::super::DIRECT_UNAVAILABLE.with(|flag| flag.set(true));
+    let _restore = Restore;
+    let plate = plate(16, 6, 0.1, |i, _, _| i == 0);
+    let rhs = top_load(&plate);
+    let n = plate.matrix.rows();
+    let outcome = solve(&plate, &rhs, PreconditionerChoice::Jacobi);
+    assert!(outcome.converged, "{:?}", outcome.failure);
+    assert!(!outcome.fallback_direct);
+    assert!(
+        (outcome.iterations as usize) < super::super::pcg_iteration_limit(n),
+        "{} iterations",
+        outcome.iterations
+    );
+}
+
+#[test]
 fn rigid_motions_of_a_free_body_are_named() {
     let free_plate = plate(4, 3, 0.5, |_, _, _| false);
     let modes = runmat_sparse_solvers::precond::rigid_body_modes(&free_plate.coordinates, 3);

@@ -108,6 +108,10 @@ pub fn host_memory_bytes() -> Option<u64> {
         let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
         return Some(kib * 1024);
     }
+    #[cfg(target_os = "windows")]
+    {
+        return runmat_cpu_execution::machine_memory::installed_memory_bytes();
+    }
     #[allow(unreachable_code)]
     None
 }
@@ -124,5 +128,18 @@ pub fn direct_reservation_bytes(n: usize, nnz: usize, general: bool) -> u64 {
         bytes.min(u64::MAX as f64) as u64
     } else {
         u64::MAX
+    }
+}
+
+#[cfg(all(
+    test,
+    any(target_os = "macos", target_os = "linux", target_os = "windows")
+))]
+mod host_memory_tests {
+    /// The direct fallback of a stalled iterative solve runs only when the host memory is known.
+    #[test]
+    fn host_memory_is_known_on_every_desktop_platform() {
+        let bytes = super::host_memory_bytes().expect("physical memory of this host");
+        assert!(bytes > 1 << 30, "{bytes}");
     }
 }

@@ -145,6 +145,56 @@ fn an_assemblys_occurrences_qualify_their_published_region_names_by_path() {
     }
 }
 
+/// A nested assembly gives the same geometry from a Windows folder as from `/`.
+#[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
+#[test]
+fn a_nested_assembly_evaluates_from_a_windows_folder() {
+    let part = r#"part puck {
+    sketch s on origin.xy {
+        c = circle(center = [0 mm, 0 mm], radius = 7 mm)
+    }
+    feature puck = extrude(profile = sketch.s, distance = 5 mm)
+    region top : face = { select = [feature.puck.face.end], expect = exactly_one }
+    output puck = { body = feature.puck.body }
+}
+"#;
+    let tray = r#"import { puck } from "./puck.part"
+assembly tray {
+    instance disc : puck = {
+        placement = offset(translation = [0 mm, 25 mm, 0 mm])
+    }
+}
+"#;
+    let rack = r#"import { tray } from "./tray.assembly"
+assembly rack {
+    instance shelf : tray = {
+        placement = offset(translation = [100 mm, 0 mm, 0 mm])
+    }
+}
+"#;
+    for root in ["/p", "C:/p"] {
+        let view = BTreeMap::from([
+            (
+                PathBuf::from(format!("{root}/puck.part")),
+                part.as_bytes().to_vec(),
+            ),
+            (
+                PathBuf::from(format!("{root}/tray.assembly")),
+                tray.as_bytes().to_vec(),
+            ),
+            (
+                PathBuf::from(format!("{root}/rack.assembly")),
+                rack.as_bytes().to_vec(),
+            ),
+        ]);
+        for file in ["tray.assembly", "rack.assembly"] {
+            let path = PathBuf::from(format!("{root}/{file}"));
+            let result = design_geometry(&path, None, &CapturedDesignFiles(&view));
+            assert!(result.is_ok(), "{root}/{file}: {:?}", result.err());
+        }
+    }
+}
+
 /// `simulate.region` writes the region into the part; the part's study geometry names the
 /// region's face, and a study that reads the part and selects the region by name checks.
 #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]

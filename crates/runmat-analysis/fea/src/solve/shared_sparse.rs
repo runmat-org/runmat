@@ -139,6 +139,11 @@ mod multigrid;
 pub(crate) use multigrid::MultigridLayout;
 /// Diagnosis of a conjugate-gradient solve that stops short of its tolerance.
 pub(crate) mod stall;
+/// When a shared conjugate-gradient solve stops early.
+mod stall_policy;
+pub(crate) use stall_policy::pcg_stall_window;
+#[cfg(test)]
+pub(crate) use stall_policy::DIRECT_UNAVAILABLE;
 
 /// Inputs of a shared SPD solve.
 pub(crate) struct SpdSolveRequest<'a> {
@@ -978,43 +983,13 @@ pub(crate) fn pcg_iteration_limit(n: usize) -> usize {
 ///
 /// [`estimate::direct_reservation_bytes`]: runmat_sparse_solvers::estimate::direct_reservation_bytes
 pub(crate) fn direct_fits(n: usize, nnz: usize) -> bool {
+    #[cfg(test)]
+    if DIRECT_UNAVAILABLE.with(std::cell::Cell::get) {
+        return false;
+    }
     default_memory_budget().is_some_and(|budget| {
         runmat_sparse_solvers::estimate::direct_reservation_bytes(n, nnz, false) <= budget
     })
-}
-
-/// Floating-point operations of one multigrid-preconditioned CG iteration per stored nonzero:
-/// the operator product (2), a V-cycle of operator complexity about 1.5 with one pre- and one
-/// post-smoothing sweep and its residual (about 4 products, so 12), and the vector updates.
-const AMG_PCG_FLOPS_PER_NONZERO: f64 = 20.0;
-
-/// The stall policy of a shared CG solve (see `runmat_sparse_solvers::krylov::stall`).
-///
-/// Multigrid on a translational solid (the elastic static path) is chosen because it is
-/// usually much cheaper than a factorization. When the factorization fits the memory a solve
-/// may plan for, its projection limit is the iteration count that costs as much as factoring:
-/// `flops(factorization) / (20 · nnz)`, with the nested-dissection estimate of
-/// `estimate::quick_direct_estimate`. A solve projected to need more stops and falls back to
-/// the factorization. Other strategies keep the iteration limit.
-pub(crate) fn pcg_stall_window(
-    choice: runmat_sparse_solvers::policy::PreconditionerChoice,
-    block_size: usize,
-    n: usize,
-    nnz: usize,
-) -> runmat_sparse_solvers::krylov::stall::StallWindow {
-    let mut window = runmat_sparse_solvers::krylov::stall::StallWindow::for_dimension(n);
-    if choice == runmat_sparse_solvers::policy::PreconditionerChoice::Amg
-        && block_size == 3
-        && direct_fits(n, nnz)
-    {
-        let (_, flops) = runmat_sparse_solvers::estimate::quick_direct_estimate(n, nnz, 3);
-        let iterations = flops / (AMG_PCG_FLOPS_PER_NONZERO * nnz.max(1) as f64);
-        if iterations.is_finite() {
-            // Never below two windows: the projection needs one full window of history.
-            window.projection_limit = Some((iterations as usize).max(2 * window.window));
-        }
-    }
-    window
 }
 
 /// Resolves the requested SPD selection into a concrete strategy.

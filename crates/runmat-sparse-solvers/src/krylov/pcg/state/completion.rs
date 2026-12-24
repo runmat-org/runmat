@@ -132,6 +132,14 @@ impl<T: Copy + PartialEq, A: Arithmetic<T>> RecurrenceState<'_, T, A> {
         }
         // The recursive residual was too optimistic. Restart from the actual
         // residual and request each preconditioner once, in its existing order.
+        // The stall monitor saw the optimistic value too; it restarts its windows from the
+        // actual residual, which the restarted recurrence has to improve on. Replacements that
+        // stop improving end the solve as stagnation with the best iterate.
+        if checkpoint.replace_residual(iteration.index + 1, relres) {
+            return self
+                .complete_best(3, iteration, iteration.index + 2, checkpoint)
+                .await;
+        }
         let stage = PreconditionerStage::Restart { prior: iteration };
         self.phase = if self.first_preconditioner {
             Phase::FirstPreconditioner(stage)

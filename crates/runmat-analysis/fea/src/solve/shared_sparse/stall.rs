@@ -171,6 +171,21 @@ fn stall_message(stall: StallReport, maximum_iterations: usize, certified: f64) 
                 stall.iteration, stall.relative_residual, stall.best_relative_residual
             ),
         },
+        StallKind::Stagnation if stall.idle_replacements > 0 => StallDiagnosis {
+            kind: StallDiagnosisKind::Stagnated,
+            message: format!(
+                "pcg stagnated: the updated residual fell below the target {} times in a row \
+                 without the true relative residual ‖b − A x‖/‖b‖ improving by {:.0}% \
+                 (iteration {}, best true relative residual {:.3e}); the best iterate's true \
+                 relative residual is {certified:.3e} against a target of {:.3e}, which is below \
+                 the accuracy conjugate gradients attain on this system",
+                stall.idle_replacements,
+                100.0 * (1.0 - runmat_sparse_solvers::krylov::stall::StallWindow::STAGNATION_RATIO),
+                stall.iteration,
+                stall.best_relative_residual,
+                stall.tolerance,
+            ),
+        },
         StallKind::Stagnation => StallDiagnosis {
             kind: StallDiagnosisKind::Stagnated,
             message: format!(

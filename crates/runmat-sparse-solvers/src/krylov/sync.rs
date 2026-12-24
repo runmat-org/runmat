@@ -217,6 +217,25 @@ impl<T: Scalar> SyncOperations<'_, T> {
         Ok(())
     }
 
+    /// PCG iteration `iteration` replaced its recursive residual with the true one; `true` when
+    /// the stall monitor ends the solve.
+    fn replace_residual(&mut self, iteration: usize, true_relative_residual: f64) -> bool {
+        let Some(progress) = self.residual_progress.as_mut() else {
+            return false;
+        };
+        let stalled = progress
+            .monitor
+            .as_mut()
+            .and_then(|monitor| monitor.replace(iteration, true_relative_residual));
+        match stalled {
+            Some(report) => {
+                progress.stalled = Some(report);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// PCG iteration `iteration` reached `relative_residual`: trace and report it, and ask the
     /// stall monitor whether the solve should end.
     fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
@@ -354,6 +373,9 @@ impl<T: Scalar> PcgOperations<T> for SyncOperations<'_, T> {
     }
     fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
         SyncOperations::observe_residual(self, iteration, relative_residual)
+    }
+    fn replace_residual(&mut self, iteration: usize, true_relative_residual: f64) -> bool {
+        SyncOperations::replace_residual(self, iteration, true_relative_residual)
     }
     fn native_dot(&mut self, left: &[T], right: &[T]) -> Option<(f64, f64, f64)> {
         let Some(comm) = self.distribution else {
@@ -665,6 +687,10 @@ impl<T: Scalar, E> PcgOperations<T> for OwnedPcgOperations<'_, T, E> {
 
     fn observe_residual(&mut self, iteration: usize, relative_residual: f64) -> bool {
         self.inner.observe_residual(iteration, relative_residual)
+    }
+    fn replace_residual(&mut self, iteration: usize, true_relative_residual: f64) -> bool {
+        self.inner
+            .replace_residual(iteration, true_relative_residual)
     }
     fn native_dot(&mut self, left: &[T], right: &[T]) -> Option<(f64, f64, f64)> {
         <SyncOperations<'_, T> as PcgOperations<T>>::native_dot(&mut self.inner, left, right)
