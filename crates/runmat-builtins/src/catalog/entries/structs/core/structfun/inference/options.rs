@@ -17,8 +17,9 @@ impl Options {
                 diagnostics,
             };
         }
-        let options = &request.arguments[2..];
-        if !options.len().is_multiple_of(2) {
+        let Some(names) =
+            super::super::STRUCTFUN_DESCRIPTOR.option_names(2, request.arguments.len())
+        else {
             diagnostics.push(argument_error(
                 "RM-CATALOG-STRUCTFUN-OPTIONS",
                 "structfun options must be complete name-value pairs",
@@ -28,8 +29,8 @@ impl Options {
                 uniform,
                 diagnostics,
             };
-        }
-        for index in (2..request.arguments.len()).step_by(2) {
+        };
+        for index in names {
             let literal = request
                 .literals
                 .literal_args

@@ -11,7 +11,10 @@ pub(super) struct Options {
 
 impl Options {
     pub(super) fn parse(values: crate::call::BuiltinArguments) -> crate::BuiltinResult<Self> {
-        if !values.len().is_multiple_of(2) {
+        if runmat_builtins::STRUCTFUN_DESCRIPTOR
+            .option_offsets(2, values.len())
+            .is_none()
+        {
             return Err(error::invalid(
                 "structfun: optional arguments must be name-value pairs",
             ));

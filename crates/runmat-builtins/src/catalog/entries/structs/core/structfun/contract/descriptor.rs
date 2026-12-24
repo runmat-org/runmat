@@ -8,7 +8,7 @@ use super::errors::ERRORS;
 const OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "A",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
+    arity: BuiltinParamArity::Variadic,
     default: None,
     description: "One collected value for each requested callback output.",
 }];
@@ -65,6 +65,17 @@ const BOTH: &[BuiltinParamDescriptor] = &[
     ERROR_NAME,
     ERROR_VALUE,
 ];
+const OPTIONS: &[BuiltinParamDescriptor] = &[
+    FUNC,
+    STRUCT,
+    BuiltinParamDescriptor {
+        name: "options",
+        ty: BuiltinParamType::NameValuePairs,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "UniformOutput and ErrorHandler pairs in any order.",
+    },
+];
 const SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {
         label: "A = structfun(func, S)",
@@ -84,6 +95,11 @@ const SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {
         label: "A = structfun(func, S, \"UniformOutput\", tf, \"ErrorHandler\", errfunc)",
         inputs: BOTH,
+        outputs: OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[A1, ..., An] = structfun(func, S, Name, Value, ...)",
+        inputs: OPTIONS,
         outputs: OUTPUT,
     },
 ];

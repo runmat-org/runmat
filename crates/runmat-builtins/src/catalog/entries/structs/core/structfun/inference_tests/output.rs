@@ -6,6 +6,13 @@ use runmat_types::{
 
 #[test]
 fn uniform_output_joins_field_results_into_a_host_column() {
+    let descriptor = &super::super::STRUCTFUN_DESCRIPTOR;
+    for inputs in 0..=8 {
+        assert_eq!(
+            descriptor.accepts_counts(inputs, 2),
+            matches!(inputs, 2 | 4 | 6 | 8)
+        );
+    }
     let result = infer(
         vec![
             callable("abs"),
