@@ -137,6 +137,10 @@ pub enum DiagCode {
     RegenFrozenMissing,
     #[serde(rename = "cad.regen.invalid")]
     RegenInvalid,
+    /// A gauge or bend table the part names can't be read: its sheet has the sizes written in
+    /// its features.
+    #[serde(rename = "cad.regen.table_unread")]
+    RegenTableUnread,
     #[serde(rename = "cad.region.expectation")]
     RegionExpectation,
     #[serde(rename = "cad.asm.unknown_definition")]

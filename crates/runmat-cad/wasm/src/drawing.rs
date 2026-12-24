@@ -418,6 +418,8 @@ pub fn compile_json_in(
                             ),
                         ));
                     }
+                    let table = |d: &&Diagnostic| d.code == "cad.xref.publisher_table";
+                    problems.extend(diagnostics.iter().filter(table).cloned());
                     models.indented.insert(file.clone(), indented);
                     let occ = index["occurrences"]
                         .as_array()
@@ -469,6 +471,9 @@ pub fn compile_json_in(
                             first.message
                         ),
                     ));
+                }
+                for table in crate::runtime::unread_tables(&at, &part.document, files) {
+                    problems.push(warn("cad.xref.publisher_table", format!("{file}: {table}")));
                 }
                 let mut names = BTreeSet::new();
                 for body in &part.index.bodies {

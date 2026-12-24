@@ -391,11 +391,10 @@ fn regenerate_parsed(
             })
     };
     // The part's gauge and bend table, read from the project, in every sheet body's rules.
-    let (document, mut table_problems) =
+    let (document, table_problems) =
         runmat_cad::model::sheet_metal::tables::resolve(&document, &read);
     // Library features and parts from the project's library files.
     let (document, library_problems) = runmat_cad::model::library::resolve(&document, &read);
-    table_problems.extend(library_problems);
     let kernel = crate::kernel::make();
     let request = RegenRequest {
         configuration: configuration.map(runmat_cad::ids::ConfigurationName::new),
@@ -418,7 +417,7 @@ fn regenerate_parsed(
         regenerate(&document, &ctx, &request, &mut RegenCache::default())
     });
     result.diagnostics.attach_spans(&parsed.spans);
-    document_problems(&document, table_problems, &mut result);
+    document_problems(&document, table_problems, library_problems, &mut result);
     // The part as the configuration makes it: its feature parameters, part number and
     // properties, for every reader of the regenerated part (title blocks, exports).
     let document = match &request.configuration {
@@ -486,16 +485,26 @@ pub fn library_entries(path: &str, files: &Files) -> Vec<runmat_cad::model::libr
 /// The part's own setting problems in its regeneration's diagnostics: sheet-metal tables that
 /// can't be read, and on an ASME part each GD&T tolerance whose characteristic ASME Y14.5-2018
 /// withdrew ([`runmat_cad::drawing::standard::DrawingStandard::refusal`]).
-fn document_problems(document: &PartDocument, tables: Vec<String>, result: &mut RegenResult) {
+fn document_problems(
+    document: &PartDocument,
+    tables: Vec<String>,
+    libraries: Vec<String>,
+    result: &mut RegenResult,
+) {
     use runmat_cad::diagnostics::{Cause, DiagCode, Severity, Site, Subject};
     let standard = document.settings.as_ref().and_then(|s| s.standard);
     let refused = document.pmi.tolerances.iter().filter_map(|t| {
         let why = standard?.refusal(t.characteristic)?;
         Some(format!("tolerance `{}`: {why}", t.name))
     });
-    for message in tables.into_iter().chain(refused) {
+    let invalid = libraries.into_iter().chain(refused);
+    let coded = tables
+        .into_iter()
+        .map(|m| (DiagCode::RegenTableUnread, m))
+        .chain(invalid.map(|m| (DiagCode::RegenInvalid, m)));
+    for (code, message) in coded {
         result.diagnostics.push(
-            DiagCode::RegenInvalid,
+            code,
             Severity::Warning,
             Site::of(Subject::Document),
             message,
@@ -504,6 +513,9 @@ fn document_problems(document: &PartDocument, tables: Vec<String>, result: &mut 
         );
     }
 }
+
+/// What a compile output calls [`runmat_cad::diagnostics::DiagCode::RegenTableUnread`].
+const TABLE_UNREAD: &str = "cad.regen.table_unread";
 
 /// The gauge and bend tables the part `document` at `path` names and `files` doesn't give it, one
 /// message each: a table that isn't there or can't be read, or one without the gauge the part
@@ -978,18 +990,22 @@ pub fn resolve_assembly_in(
                     match assembly_part_entry(&key, text, files, cache_key) {
                         Ok(part) => {
                             // A part that regenerates with errors (a feature the kernel refused)
-                            // says so on the assembly, at the assembly's top.
+                            // says so on the assembly, at the assembly's top, and so does one
+                            // whose gauge or bend table can't be read.
                             for d in &part.diagnostics {
-                                if d.severity == "error" {
-                                    problems.push(Diagnostic {
-                                        code: "cad.xref.publisher_broken".into(),
-                                        path: path.to_owned(),
-                                        start: 0,
-                                        end: 0,
-                                        severity: "error".into(),
-                                        message: format!("{key}: {}", d.message),
-                                    });
-                                }
+                                let code = match (d.severity.as_str(), d.code.as_str()) {
+                                    ("error", _) => "cad.xref.publisher_broken",
+                                    (_, TABLE_UNREAD) => "cad.xref.publisher_table",
+                                    _ => continue,
+                                };
+                                problems.push(Diagnostic {
+                                    code: code.into(),
+                                    path: path.to_owned(),
+                                    start: 0,
+                                    end: 0,
+                                    severity: d.severity.clone(),
+                                    message: format!("{key}: {}", d.message),
+                                });
                             }
                             let (summary, configured) =
                                 releases::part_summary(&def, &part, &key, text);
