@@ -2301,7 +2301,9 @@ impl Figure {
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
             meta.data_aspect_ratio = ratio;
             meta.data_aspect_ratio_mode = mode.into();
-            meta.axis_equal = meta.data_aspect_ratio_mode == "manual" && ratio == [1.0, 1.0, 1.0];
+            let manual = meta.data_aspect_ratio_mode == "manual";
+            meta.axis_equal = manual && ratio == [1.0, 1.0, 1.0];
+            meta.axis_square &= !manual;
         }
         self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {

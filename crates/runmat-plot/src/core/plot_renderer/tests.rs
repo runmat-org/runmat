@@ -399,6 +399,16 @@ fn applies_z_limits_to_3d_display_bounds() {
 }
 
 #[test]
+fn only_a_manual_data_aspect_ratio_ends_a_square_plot_box() {
+    let mut figure = Figure::new();
+    figure.set_axes_axis_square(0, true);
+    figure.set_axes_data_aspect_ratio(0, [1.0; 3], "auto");
+    assert!(figure.axes_metadata(0).unwrap().axis_square);
+    figure.set_axes_data_aspect_ratio(0, [1.0, 2.0, 1.0], "manual");
+    assert!(!figure.axes_metadata(0).unwrap().axis_square);
+}
+
+#[test]
 fn applies_data_aspect_ratio_to_3d_display_bounds() {
     let mut figure = Figure::new();
     figure.set_axes_data_aspect_ratio(0, [1.0, 2.0, 4.0], "manual");
