@@ -9,6 +9,8 @@ use super::LinearSolveResult;
 
 /// Diagnostic code of a solve whose matrix needs more work than was admitted for it.
 pub(crate) const WORK_EXCEEDS_ADMISSION: &str = "FEA_SOLVER_WORK_EXCEEDS_ADMISSION";
+/// Diagnostic code of a solve whose matrix has an entry outside the support it was planned on.
+pub(crate) const OUTSIDE_PLANNED_SUPPORT: &str = "FEA_SOLVER_OUTSIDE_PLANNED_SUPPORT";
 
 pub(super) fn invalid_system_result(
     operator: &AssembledRealSystem,
@@ -30,6 +32,18 @@ pub(super) fn invalid_system_result(
             preconditioner,
             WORK_EXCEEDS_ADMISSION,
             error.to_string(),
+        );
+    }
+    if let RealSystemError::Coercivity(
+        cause @ crate::algebra::CoercivityError::OutsidePlannedSupport { .. },
+    ) = &error
+    {
+        return rejected_system_result(
+            operator,
+            backend,
+            preconditioner,
+            OUTSIDE_PLANNED_SUPPORT,
+            cause.to_string(),
         );
     }
     if matches!(

@@ -1,6 +1,6 @@
 //! One bounded process-local proof, rebound only to its exact constrained operator.
 use super::*;
-use crate::algebra::CoercivityCertificate;
+use crate::algebra::{coercivity::EliminationOrder, CoercivityCertificate};
 
 #[derive(Default)]
 pub(crate) struct LinearPreparationReuse {
@@ -15,6 +15,9 @@ pub(crate) struct LinearPreparationReuse {
     /// Structural steady-conduction proof from the assembly that built the operator. Like the
     /// elastic proof it is the only proof tried; a refusal never falls back to factorization.
     conduction: Option<crate::algebra::ScalarConductionProof>,
+    /// The order every factorization uses, computed on the support pattern the work was
+    /// admitted for. It outlives one operator: each Newton tangent factors in the same order.
+    order: Option<EliminationOrder>,
 }
 
 enum LocalEnergySource {
@@ -50,6 +53,13 @@ impl LinearPreparationReuse {
         self.conduction = None;
     }
 
+    pub(crate) fn with_elimination_order(order: EliminationOrder) -> Self {
+        Self {
+            order: Some(order),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn with_scalar_conduction(proof: crate::algebra::ScalarConductionProof) -> Self {
         Self {
             conduction: Some(proof),
@@ -82,6 +92,7 @@ impl LinearPreparationReuse {
             )),
             elastic: None,
             conduction: None,
+            order: None,
         }
     }
 
@@ -95,6 +106,7 @@ impl LinearPreparationReuse {
             local_energy: Some(LocalEnergySource::Selection(source, rows)),
             elastic: None,
             conduction: None,
+            order: None,
         }
     }
 
@@ -186,6 +198,7 @@ impl LinearPreparationReuse {
                         rhs,
                         source,
                         admission,
+                        self.order.as_ref(),
                         before_factor,
                     )
                     .await?
@@ -198,6 +211,7 @@ impl LinearPreparationReuse {
                 rhs,
                 source,
                 admission,
+                self.order.as_ref(),
                 before_factor,
             )
             .await?

@@ -114,6 +114,11 @@ impl NonlinearSolidStorageDemand {
             tangent_contribution_bytes,
             authority_construction_bytes,
             retained_output_bytes,
+            // The retained elimination order with its support, and the copy each factorization
+            // takes of the order.
+            slots::<u64>(dof_count.checked_add(1).ok_or_else(overflow)?)?,
+            slots::<u64>(maximum_tangent_nonzeros)?,
+            slots::<usize>(dof_count.checked_mul(2).ok_or_else(overflow)?)?,
             slots::<f64>(dof_count.checked_mul(8).ok_or_else(overflow)?)?,
         ])?;
         // Original carrier plus its recovery clone; physical validation and terminal

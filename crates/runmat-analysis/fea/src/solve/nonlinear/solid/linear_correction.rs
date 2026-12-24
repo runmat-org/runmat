@@ -2,13 +2,16 @@
 use super::{constraint_error, SolidAttemptWork, SolidNewtonError, SolidNewtonProblem};
 use crate::{
     algebra::{
-        AssembledRealSystem, CanonicalRealOperators, MatrixProperties, OperatorRole,
-        RealSparseAssembler, RealSparseMatrix,
+        AssembledRealSystem, CanonicalRealOperators, LinearPreparationReuse, MatrixProperties,
+        OperatorRole, RealSparseAssembler, RealSparseMatrix,
     },
     planning::resource::LocalExecutionPlan,
     solve::{
         backend::{cpu_reference::CpuReferenceBackend, kind::LinearAlgebraBackendKind},
-        linear::{solve_operator_system_scoped, ScopedLinearSolveSettings, WORK_EXCEEDS_ADMISSION},
+        linear::{
+            solve_operator_system_scoped, ScopedLinearSolveSettings, OUTSIDE_PLANNED_SUPPORT,
+            WORK_EXCEEDS_ADMISSION,
+        },
         preconditioner::SpdPreconditionerKind,
     },
 };
@@ -99,6 +102,10 @@ impl SolidNewtonProblem<'_> {
             residual.iter().map(|r| -r).collect(),
         )
         .map_err(constraint_error)?;
+        let mut preparation = self
+            .elimination_order
+            .clone()
+            .map(LinearPreparationReuse::with_elimination_order);
         let solved = solve_operator_system_scoped(
             &operator,
             SpdPreconditionerKind::Auto,
@@ -109,7 +116,7 @@ impl SolidNewtonProblem<'_> {
                 plan: LocalExecutionPlan::serial(),
                 admission: self.solver_admission,
                 relative_tolerance: self.policy.linear_relative_tolerance,
-                preparation: None,
+                preparation: preparation.as_mut(),
                 multigrid: crate::solve::shared_sparse::MultigridLayout::SCALAR,
             },
         )
@@ -120,6 +127,16 @@ impl SolidNewtonProblem<'_> {
             .find(|diagnostic| diagnostic.code == WORK_EXCEEDS_ADMISSION)
         {
             return Err(SolidNewtonError::WorkExceedsPlan {
+                factor,
+                detail: format!("{}: {}", refusal.code, refusal.message),
+            });
+        }
+        if let Some(refusal) = solved
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.code == OUTSIDE_PLANNED_SUPPORT)
+        {
+            return Err(SolidNewtonError::OutsidePlan {
                 factor,
                 detail: format!("{}: {}", refusal.code, refusal.message),
             });

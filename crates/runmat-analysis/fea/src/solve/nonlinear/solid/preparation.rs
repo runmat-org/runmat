@@ -67,6 +67,18 @@ impl<'a> SolidNewtonProblem<'a> {
             .map_err(constraint_error)?;
             scope_identity = Digest::sha256(bytes);
         }
+        // Contact corrections take the general solve, which orders its own operator.
+        let elimination_order = if contact.is_none() && reduction.reduced_dof_count > 0 {
+            let support = reduction
+                .reduce_sparse_pattern(basis.contact_pattern())
+                .map_err(constraint_error)?;
+            Some(
+                crate::algebra::coercivity::EliminationOrder::derive(&support)
+                    .map_err(constraint_error)?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             basis,
             reduction,
@@ -78,6 +90,7 @@ impl<'a> SolidNewtonProblem<'a> {
             contact,
             policy,
             solver_admission: None,
+            elimination_order,
         })
     }
 
@@ -106,6 +119,7 @@ impl<'a> SolidNewtonProblem<'a> {
         .map_err(constraint_error)?;
         self.scope_identity = Digest::sha256(bytes);
         self.follower = Some(follower);
+        self.elimination_order = None;
         Ok(self)
     }
 

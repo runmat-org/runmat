@@ -58,6 +58,9 @@ pub(crate) enum SolidNewtonError {
     /// bring its factorization within the planned work: the first refusal ends the solve.
     #[error("the solve stopped at load factor {factor}: solving the equations of this mesh takes more work than the run planned for it. The study itself is not at fault. Another mesh size may get through: change `target_size` and run it again ({detail})")]
     WorkExceedsPlan { factor: f64, detail: String },
+    /// The planned order and work hold only for entries in the planned support.
+    #[error("the solve stopped at load factor {factor}: the assembled equations couple two unknowns that the run did not plan for. This is a fault in the solver, not in the study; please report it ({detail})")]
+    OutsidePlan { factor: f64, detail: String },
 }
 
 pub(crate) struct AcceptedSolidIncrement {
@@ -105,6 +108,9 @@ pub(crate) struct SolidNewtonProblem<'a> {
     policy: SolidNewtonPolicy,
     contact: Option<contact::PreparedSolidContact<'a>>,
     solver_admission: Option<&'a crate::planning::resource::SolverAdmissionResourcePolicy>,
+    /// The order in which every symmetric tangent is factored, computed once on the planned
+    /// reduced support. `None` when the certified general solve takes the corrections.
+    elimination_order: Option<crate::algebra::coercivity::EliminationOrder>,
 }
 
 impl SolidNewtonProblem<'_> {

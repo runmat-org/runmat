@@ -6,9 +6,12 @@
 
 use runmat_sparse_solvers::{
     control::SolveControl,
+    csr::CsrRef,
     direct::{
-        DirectOptions, DirectWorkspacePolicy, FactorEstimate, FactorKind, SymbolicFactorization,
+        symmetric_ordering, DirectOptions, DirectWorkspacePolicy, FactorEstimate, FactorKind,
+        SymbolicFactorization,
     },
+    ordering::Ordering,
 };
 
 use crate::algebra::SparsePattern;
@@ -26,6 +29,60 @@ fn with_headroom(value: u64) -> Option<u64> {
     value
         .checked_mul(HEADROOM_NUMERATOR)
         .map(|value| value / HEADROOM_DENOMINATOR)
+}
+
+/// The elimination order of a sparse Cholesky factorization, computed on a support pattern.
+///
+/// Work admission is estimated with this order. A numeric operator holds a subset of the support
+/// it was planned on, because assembly drops entries that are exactly zero. Factored in the same
+/// order it can't need more entries or operations than the support does. An order computed
+/// afresh on the numeric operator has no such bound: dropped entries change which unknowns
+/// share a row pattern, and with that the ordering.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct EliminationOrder {
+    order: std::sync::Arc<Vec<usize>>,
+    /// The planned support; an operator with an entry outside it is refused.
+    support: SparsePattern,
+}
+
+impl EliminationOrder {
+    pub(crate) fn derive(support: &SparsePattern) -> Result<Self, CoercivityError> {
+        if support.rows() == 0 || support.columns() != support.rows() {
+            return Err(CoercivityError::IncompatibleOperator);
+        }
+        let (offsets, columns) = index_words(support)?;
+        // The ordering reads the pattern only.
+        let values = vec![0.0_f64; columns.len()];
+        let matrix = CsrRef::try_new(support.rows(), support.rows(), &offsets, &columns, &values)
+            .map_err(|_| CoercivityError::SymbolicOrdering)?;
+        let order = symmetric_ordering(matrix.into(), &Ordering::default())
+            .map_err(|_| CoercivityError::SymbolicOrdering)?;
+        Ok(Self {
+            order: std::sync::Arc::new(order.perm),
+            support: support.clone(),
+        })
+    }
+
+    /// The planned order, for an operator whose every entry lies in the planned support.
+    pub(super) fn ordering_for(
+        &self,
+        pattern: &SparsePattern,
+    ) -> Result<Ordering, CoercivityError> {
+        if pattern.rows() != self.support.rows() || pattern.columns() != self.support.columns() {
+            return Err(CoercivityError::IncompatibleOperator);
+        }
+        for row in 0..pattern.rows() {
+            // Both rows hold strictly increasing columns.
+            let mut planned = self.support.row_range(row);
+            for entry in pattern.row_range(row) {
+                let column = pattern.column(entry);
+                if !planned.any(|candidate| self.support.column(candidate) == column) {
+                    return Err(CoercivityError::OutsidePlannedSupport { row, column });
+                }
+            }
+        }
+        Ok(Ordering::Custom(self.order.as_ref().clone()))
+    }
 }
 
 /// Bounds the work of a sparse Cholesky proof on any numerical support of `pattern`.
@@ -183,8 +240,7 @@ pub(super) fn flop_count(estimate: &FactorEstimate) -> u64 {
     }
 }
 
-/// Symbolic Cholesky analysis of a pattern (values are not needed).
-pub(super) fn analyze(pattern: &SparsePattern) -> Result<FactorEstimate, CoercivityError> {
+fn index_words(pattern: &SparsePattern) -> Result<(Vec<usize>, Vec<usize>), CoercivityError> {
     // Exact-length copies: a fallible collect cannot size its vector up front.
     let words = |values: &[u64]| {
         let mut words = Vec::with_capacity(values.len());
@@ -193,8 +249,15 @@ pub(super) fn analyze(pattern: &SparsePattern) -> Result<FactorEstimate, Coerciv
         }
         Ok::<_, CoercivityError>(words)
     };
-    let offsets = words(pattern.row_offsets())?;
-    let columns = words(pattern.column_indices())?;
+    Ok((
+        words(pattern.row_offsets())?,
+        words(pattern.column_indices())?,
+    ))
+}
+
+/// Symbolic Cholesky analysis of a pattern (values are not needed).
+pub(super) fn analyze(pattern: &SparsePattern) -> Result<FactorEstimate, CoercivityError> {
+    let (offsets, columns) = index_words(pattern)?;
     // The counts-only analysis reports the same estimate without building the factor's
     // structure, so admitting a factor that may never run costs O(n + nnz).
     SymbolicFactorization::estimate_pattern::<f64>(

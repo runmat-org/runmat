@@ -115,6 +115,42 @@ fn a_factorization_beyond_the_planned_work_stops_at_the_first_refusal() {
     }
 }
 
+/// An assembled entry outside the planned support ends the solve at once.
+#[test]
+fn an_entry_outside_the_planned_support_stops_the_solve() {
+    let (model, mesh, summary) = fixture(ElementOrder::Tet10, true);
+    let summary = anchored_uniaxial_summary(&mesh, summary, 5.6);
+    let basis = CanonicalNonlinearSolidBasis::prepare(&model, &mesh, &summary).unwrap();
+    let mut problem = SolidNewtonProblem::prepare(&basis, &summary, policy()).unwrap();
+    assert!(problem.elimination_order.is_some());
+    // A plan without any coupling between unknowns.
+    let count = problem.reduction.reduced_dof_count as u64;
+    let uncoupled = crate::algebra::SparsePattern::try_new(
+        count,
+        count,
+        (0..=count).collect(),
+        (0..count).collect(),
+    )
+    .unwrap();
+    problem.elimination_order =
+        Some(crate::algebra::coercivity::EliminationOrder::derive(&uncoupled).unwrap());
+    let error = problem
+        .advance(&problem.initial_state().unwrap(), 1.0)
+        .err()
+        .unwrap();
+    assert!(
+        matches!(error, SolidNewtonError::OutsidePlan { factor: 1.0, .. }),
+        "{error}"
+    );
+    let message = error.to_string();
+    for part in [
+        "a fault in the solver, not in the study",
+        "outside the support",
+    ] {
+        assert!(message.contains(part), "{message}");
+    }
+}
+
 // witness: FEA-NONLINEAR-OPERATOR-001/point_state_constitutive_laws @
 //   small_strain_j2/tet4|tet10/numerical_kernel; coverage: partial;
 //   boundary: Physical Newton matches an independent uniaxial plastic bar and a cold restart for

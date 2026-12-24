@@ -10,8 +10,8 @@ use diagnostics::SuccessfulDiagnostic;
 pub(crate) use diagnostics::{successful_diagnostic_record_count, successful_diagnostics_profile};
 pub(crate) use settings::{accelerator_iteration_limit, ScopedLinearSolveSettings};
 
-pub(crate) use admission::WORK_EXCEEDS_ADMISSION;
 use admission::{incompatible_system_result, invalid_system_result, rejected_system_result};
+pub(crate) use admission::{OUTSIDE_PLANNED_SUPPORT, WORK_EXCEEDS_ADMISSION};
 
 use crate::{
     algebra::{

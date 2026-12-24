@@ -7,12 +7,21 @@ fn prepare_without_host_wait(
     matrix: &RealSparseMatrix,
     rhs: &[f64],
 ) -> Result<PreparedSolverAdmissibility, CoercivityError> {
+    prepare_admitted_without_host_wait(reuse, matrix, rhs, None)
+}
+
+fn prepare_admitted_without_host_wait(
+    reuse: &mut LinearPreparationReuse,
+    matrix: &RealSparseMatrix,
+    rhs: &[f64],
+    admission: Option<&crate::planning::resource::SolverAdmissionResourcePolicy>,
+) -> Result<PreparedSolverAdmissibility, CoercivityError> {
     use crate::algebra::coercivity::NumericalCapacityError;
     futures::executor::block_on(reuse.prepare_admitted_with_owner(
         matrix,
         rhs,
         None,
-        None,
+        admission,
         |_, _| std::future::ready(Ok::<(), std::convert::Infallible>(())),
     ))
     .map_err(|error| match error {
@@ -238,4 +247,119 @@ fn uncertifiable_local_energy_falls_back_to_the_factorization_proof() {
         "the Cholesky proof certified the operator"
     );
     assert_eq!(reuse.certificate(), Some(prepared.coercivity()));
+}
+
+/// A bar of `SIDE` x `SIDE` x `LENGTH` nodes with three unknowns a node, less the normal unknown on
+/// two symmetry planes. Adjacent nodes couple in every direction. `dropped` removes the couplings
+/// between different directions from every fourth node to the node ahead of it along the bar, as
+/// exact zeros do in assembly.
+fn bar(dropped: bool) -> crate::algebra::SparsePattern {
+    const SIDE: usize = 6;
+    const LENGTH: usize = 20;
+    let section = SIDE * SIDE;
+    let position = |node: usize| [node / section, node % section / SIDE, node % SIDE];
+    let unknowns = (0..section * LENGTH)
+        .flat_map(|node| (0..3).map(move |axis| (node, axis)))
+        .filter(|&(node, axis)| axis == 0 || position(node)[axis] != 0)
+        .collect::<Vec<_>>();
+    let mut offsets = vec![0_u64];
+    let mut columns = Vec::new();
+    for &(a, axis) in &unknowns {
+        for (column, &(b, other)) in unknowns.iter().enumerate() {
+            let adjacent = position(a)
+                .iter()
+                .zip(position(b))
+                .all(|(p, q)| p.abs_diff(q) <= 1);
+            let zero = dropped && axis != other && a.abs_diff(b) == section && a.min(b) % 4 == 0;
+            if adjacent && !zero {
+                columns.push(column as u64);
+            }
+        }
+        offsets.push(columns.len() as u64);
+    }
+    let count = unknowns.len() as u64;
+    crate::algebra::SparsePattern::try_new(count, count, offsets, columns).unwrap()
+}
+
+/// Diagonally dominant values on a pattern.
+fn dominant(pattern: crate::algebra::SparsePattern) -> RealSparseMatrix {
+    let mut values = Vec::with_capacity(pattern.column_indices().len());
+    for row in 0..pattern.rows() {
+        let entries = pattern.row_range(row);
+        let diagonal = entries.len() as f64;
+        values.extend(entries.map(|entry| {
+            if pattern.column(entry) == row {
+                diagonal
+            } else {
+                -0.5
+            }
+        }));
+    }
+    RealSparseMatrix::try_new(
+        pattern,
+        values,
+        OperatorRole::Stiffness,
+        MatrixProperties::SYMMETRIC_POSITIVE_DEFINITE,
+        Vec::new(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_factorization_in_the_planned_order_stays_within_the_planned_work() {
+    use crate::{
+        algebra::{coercivity::EliminationOrder, CoercivityWorkEnvelope},
+        planning::resource::{ByteCount, Count, SolverAdmissionResourcePolicy},
+    };
+    let support = bar(false);
+    let planned = CoercivityWorkEnvelope::derive(&support).unwrap();
+    let admission = SolverAdmissionResourcePolicy {
+        dimension: Count(planned.dimension()),
+        factor_nonzero_upper_bound: Count(planned.factor_nonzero_limit()),
+        update_count_upper_bound: Count(planned.factor_flop_limit()),
+        resident_bytes_upper_bound: ByteCount(planned.factor_resident_limit()),
+    };
+    let matrix = dominant(bar(true));
+    let rhs = vec![1.0; matrix.rows()];
+
+    // An order computed on the assembled pattern needs more than the plan and its margin.
+    let fresh = prepare_admitted_without_host_wait(
+        &mut LinearPreparationReuse::default(),
+        &matrix,
+        &rhs,
+        Some(&admission),
+    );
+    assert!(
+        matches!(fresh, Err(CoercivityError::ResourceLimit { .. })),
+        "{fresh:?}"
+    );
+
+    let order = EliminationOrder::derive(&support).unwrap();
+    let ordered = prepare_admitted_without_host_wait(
+        &mut LinearPreparationReuse::with_elimination_order(order),
+        &matrix,
+        &rhs,
+        Some(&admission),
+    )
+    .unwrap();
+    assert!(admission.admits_certificate(ordered.coercivity()));
+    // Within the plan's own estimate, without the margin of a quarter that the limits add.
+    let (_, entries, operations, _) = ordered.coercivity().work_counts();
+    assert!(entries <= planned.factor_nonzero_limit() * 4 / 5 + 1);
+    assert!(operations <= planned.factor_flop_limit() * 4 / 5 + 1);
+}
+
+#[test]
+fn an_operator_with_an_entry_outside_the_planned_support_is_refused() {
+    let order = crate::algebra::coercivity::EliminationOrder::derive(&bar(true)).unwrap();
+    let matrix = dominant(bar(false));
+    let refused = prepare_without_host_wait(
+        &mut LinearPreparationReuse::with_elimination_order(order),
+        &matrix,
+        &vec![1.0; matrix.rows()],
+    );
+    assert!(
+        matches!(refused, Err(CoercivityError::OutsidePlannedSupport { .. })),
+        "{refused:?}"
+    );
 }

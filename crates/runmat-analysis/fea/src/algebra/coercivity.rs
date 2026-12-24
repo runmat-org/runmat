@@ -21,7 +21,7 @@ mod energy;
 pub use conduction::{ScalarConductionError, ScalarConductionProof};
 mod symbolic;
 
-pub(crate) use symbolic::CoercivityWorkEnvelope;
+pub(crate) use symbolic::{CoercivityWorkEnvelope, EliminationOrder};
 
 /// Capacity is acquired before the named numerical phase runs. The numerical
 /// kernel reserves and completes its work; the capacity callback records none.
@@ -110,6 +110,8 @@ pub enum CoercivityError {
     NonPositivePivot { pivot: usize },
     #[error("coercivity proof arithmetic overflowed")]
     WorkOverflow,
+    #[error("operator entry ({row}, {column}) lies outside the support its solve was planned on")]
+    OutsidePlannedSupport { row: usize, column: usize },
     #[error("coercivity proof exceeded its bounded sparse envelope at pivot {pivot}: factor entries {factor_nonzero_count}/{factor_nonzero_limit}, updates {update_count}/{update_limit}")]
     ResourceLimit {
         pivot: usize,
@@ -257,7 +259,7 @@ impl CoercivityCertificate {
         matrix: &RealSparseMatrix,
         admission: Option<&crate::planning::resource::SolverAdmissionResourcePolicy>,
     ) -> Result<(Self, SharedFactor), CoercivityError> {
-        let future = Self::prove_admitted_with_owner(matrix, admission, |_, _| {
+        let future = Self::prove_admitted_with_owner(matrix, admission, None, |_, _| {
             std::future::ready(Ok::<(), std::convert::Infallible>(()))
         });
         let mut future = std::pin::pin!(future);
@@ -274,6 +276,7 @@ impl CoercivityCertificate {
     pub(super) async fn prove_admitted_with_owner<O, F, A>(
         matrix: &RealSparseMatrix,
         admission: Option<&crate::planning::resource::SolverAdmissionResourcePolicy>,
+        order: Option<&EliminationOrder>,
         mut before_factor: O,
     ) -> Result<(Self, SharedFactor), NumericalCapacityError<CoercivityError, A>>
     where
@@ -294,6 +297,10 @@ impl CoercivityCertificate {
         let arrays = crate::solve::shared_sparse::CsrArrays::of(matrix);
         let options = DirectOptions {
             refinement_steps: 2,
+            ordering: order
+                .map(|order| order.ordering_for(matrix.pattern()))
+                .transpose()?
+                .unwrap_or_default(),
             workspace: if admission.is_some() {
                 DirectWorkspacePolicy::CallerOwned
             } else {
@@ -492,9 +499,10 @@ impl PreparedSolverAdmissibility {
         source: Option<&NullspaceEliminationEvidence>,
         admission: Option<&crate::planning::resource::SolverAdmissionResourcePolicy>,
     ) -> Result<Self, CoercivityError> {
-        let future = Self::prove_admitted_with_owner(matrix, rhs, source, admission, |_, _| {
-            std::future::ready(Ok::<(), std::convert::Infallible>(()))
-        });
+        let future =
+            Self::prove_admitted_with_owner(matrix, rhs, source, admission, None, |_, _| {
+                std::future::ready(Ok::<(), std::convert::Infallible>(()))
+            });
         let mut future = std::pin::pin!(future);
         let mut context = std::task::Context::from_waker(std::task::Waker::noop());
         match std::future::Future::poll(future.as_mut(), &mut context) {
@@ -511,6 +519,7 @@ impl PreparedSolverAdmissibility {
         rhs: &[f64],
         source: Option<&NullspaceEliminationEvidence>,
         admission: Option<&crate::planning::resource::SolverAdmissionResourcePolicy>,
+        order: Option<&EliminationOrder>,
         before_factor: O,
     ) -> Result<Self, NumericalCapacityError<CoercivityError, A>>
     where
@@ -521,9 +530,13 @@ impl PreparedSolverAdmissibility {
             .map(|source| source.bind_prepared(matrix, rhs))
             .transpose()
             .map_err(|error| CoercivityError::Encoding(error.to_string()))?;
-        let (coercivity, factor) =
-            CoercivityCertificate::prove_admitted_with_owner(matrix, admission, before_factor)
-                .await?;
+        let (coercivity, factor) = CoercivityCertificate::prove_admitted_with_owner(
+            matrix,
+            admission,
+            order,
+            before_factor,
+        )
+        .await?;
         Ok(Self::bind(
             coercivity,
             rhs,
