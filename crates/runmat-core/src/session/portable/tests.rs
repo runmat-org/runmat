@@ -37,7 +37,7 @@ fn request(text: &str, selected: Option<&str>, outputs: u16) -> ProgramExecution
         expected_artifact_id: None,
     };
     ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

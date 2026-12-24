@@ -242,7 +242,7 @@ pub fn prepare_geometry_meshing_root(
     let mut arguments = vec![ValuePayload::Object(Box::new(root_reference))];
     arguments.extend(geometry.program.arguments);
     let request = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -328,7 +328,7 @@ pub fn decode_geometry_meshing_root(
         .ok_or_else(|| protocol("geometry meshing component argument count differs"))?
         .to_vec();
     let geometry = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: request.geometry.console,
         environment: request.geometry.environment.clone(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -352,6 +352,7 @@ pub fn decode_geometry_meshing_root(
 
 fn descriptor_from_request(request: &ProgramExecutionRequest) -> ProgramExecutionDescriptor {
     ProgramExecutionDescriptor {
+        session: request.controls.session,
         console: request.console,
         environment: request.environment.clone(),
         schema_version: request.schema_version,

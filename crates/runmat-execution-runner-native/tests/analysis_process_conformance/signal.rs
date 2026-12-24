@@ -553,31 +553,41 @@ fn signal_submission(
     scope_id: runmat_execution::ExecutionScopeId,
     pool_id: runmat_execution::PoolId,
 ) -> runmat_execution_runner::TaskSubmission {
-    build_generator_task_submission(
+    let context = GeneratorExecutionContext {
+        host: graph::host(&chunk.request),
+        scope_id,
+        pool_id,
+        resources: ResourceRequest {
+            cpu_millicores: 1_000,
+            memory_bytes: 512 * 1024 * 1024,
+            scratch_bytes: 128 * 1024 * 1024,
+            max_wall_millis: 15_000,
+            max_artifact_bytes: 64 * 1024 * 1024,
+            max_egress_bytes: 0,
+            max_relay_bytes: 0,
+            accelerators: Vec::new(),
+            required_capabilities: graph::capabilities(&chunk.request),
+        },
+        retry: RetryPolicy::IdempotentInfrastructure,
+        deadline_unix_millis: None,
+        priority: 0,
+    };
+    let built = build_generator_task_submission(
         &prepared.admitted,
         chunk,
         BTreeSet::new(),
-        GeneratorExecutionContext {
-            host: graph::host(&chunk.request),
-            scope_id,
-            pool_id,
-            resources: ResourceRequest {
-                cpu_millicores: 1_000,
-                memory_bytes: 512 * 1024 * 1024,
-                scratch_bytes: 128 * 1024 * 1024,
-                max_wall_millis: 15_000,
-                max_artifact_bytes: 64 * 1024 * 1024,
-                max_egress_bytes: 0,
-                max_relay_bytes: 0,
-                accelerators: Vec::new(),
-                required_capabilities: graph::capabilities(&chunk.request),
-            },
-            retry: RetryPolicy::IdempotentInfrastructure,
-            deadline_unix_millis: None,
-            priority: 0,
-        },
-    )
-    .unwrap()
+        context.clone(),
+    );
+    match &chunk.request {
+        runmat_execution_artifact::WorkerProgramRequest::Direct(_) => built.unwrap(),
+        // A generator doesn't run as a graph. The routes that carry graph jobs are still
+        // exercised here, with a task of an ordinary job.
+        runmat_execution_artifact::WorkerProgramRequest::Graph(request) => {
+            let refusal = built.unwrap_err().to_string();
+            assert!(refusal.contains("must be a named function"), "{refusal}");
+            graph::ordinary_task(prepared, chunk, request, context)
+        }
+    }
 }
 
 fn response_output(identity: Digest, response: ProgramExecutionResponse) -> GeneratorChunkOutput {

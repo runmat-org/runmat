@@ -137,6 +137,15 @@ fn validate_browser_admission_profile(
     request
         .validate_for_portable_host()
         .map_err(|error| format!("browser host rejected invalid program artifact: {error}"))?;
+    if request
+        .controls
+        .session
+        .stated()
+        .map_err(|error| error.to_string())?
+        != runmat_execution::InvocationSession::Full
+    {
+        return Err("a browser worker has no session that only calculates".into());
+    }
     let host_requirement = request
         .artifact
         .execution_host_requirement(

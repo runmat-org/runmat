@@ -177,7 +177,7 @@ async fn cold_worker_receives_only_exact_task_input_closure_and_inventory_is_imm
     .unwrap();
     let submission = TaskSubmission {
         request: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: TaskId::derive(&[b"scoped-task"]),

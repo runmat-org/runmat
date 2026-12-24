@@ -19,7 +19,7 @@ pub(crate) fn task<S>(
         .expect("validated test revision must have a canonical encoding");
     TaskSubmission {
         request: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: session.task_id(request.test_id.as_str(), request.attempt),

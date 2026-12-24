@@ -393,6 +393,7 @@ fn original_capture_controls_bind_request_identity_and_cold_parts() {
         serde_json::from_slice(&serde_json::to_vec(&original).unwrap()).unwrap();
     assert_eq!(cold.canonical_digest().unwrap(), digest);
     let descriptor = runmat_execution_artifact::ProgramExecutionDescriptor {
+        session: runmat_execution::InvocationSession::Full,
         schema_version: original.schema_version,
         recipe: original.recipe.clone(),
         artifact: original.artifact.clone(),

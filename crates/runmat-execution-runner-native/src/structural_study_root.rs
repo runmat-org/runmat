@@ -319,7 +319,7 @@ pub fn decode_structural_study_root(
         store,
     )?;
     let geometry_meshing = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: root.geometry_meshing.console,
         environment: root.geometry_meshing.environment,
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -385,6 +385,7 @@ fn required_program(program: &RequiredGeometryMeshingProgram) -> RequiredStructu
 
 fn descriptor_from_request(request: &ProgramExecutionRequest) -> ProgramExecutionDescriptor {
     ProgramExecutionDescriptor {
+        session: request.controls.session,
         console: request.console,
         environment: request.environment.clone(),
         schema_version: request.schema_version,

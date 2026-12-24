@@ -357,7 +357,7 @@ pub fn prepare_exact_structural_sweep_root(
     let mut request_arguments = vec![ValuePayload::Object(Box::new(root_reference))];
     request_arguments.extend(arguments);
     let request = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -498,7 +498,7 @@ pub fn prepare_structural_sweep_root(
     let mut request_arguments = vec![ValuePayload::Object(Box::new(root_reference))];
     request_arguments.extend(arguments);
     let request = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -576,7 +576,7 @@ pub fn decode_exact_structural_sweep_root(
     for entry in root.entries {
         let end = offset + entry.argument_count as usize;
         let request = ProgramExecutionRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             console: entry.descriptor.console,
             environment: entry.descriptor.environment,
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -611,6 +611,7 @@ pub fn decode_exact_structural_sweep_root(
 
 fn descriptor(request: &ProgramExecutionRequest) -> ProgramExecutionDescriptor {
     ProgramExecutionDescriptor {
+        session: request.controls.session,
         console: request.console,
         environment: request.environment.clone(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

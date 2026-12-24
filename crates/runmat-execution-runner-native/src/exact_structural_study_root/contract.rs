@@ -236,6 +236,7 @@ pub struct DecodedExactStructuralStudyRoot {
 
 fn descriptor(request: &ProgramExecutionRequest) -> ProgramExecutionDescriptor {
     ProgramExecutionDescriptor {
+        session: request.controls.session,
         console: request.console,
         environment: request.environment.clone(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

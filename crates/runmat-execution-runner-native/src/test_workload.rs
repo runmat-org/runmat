@@ -284,6 +284,21 @@ async fn execute_host_program_request_inner(
             message: error.to_string(),
         };
     }
+    let session = match request.controls.session.stated() {
+        Ok(session) => session,
+        Err(error) => {
+            return ProgramExecutionResponse::Failure {
+                message: error.to_string(),
+            }
+        }
+    };
+    if session == runmat_execution::InvocationSession::Computation
+        && request.artifact.form != ExecutableForm::ExecutableUnitV4
+    {
+        return ProgramExecutionResponse::Failure {
+            message: "only a compiled function runs in a session that calculates".into(),
+        };
+    }
     if environment.is_some_and(|entries| entries != request.environment.entries()) {
         return ProgramExecutionResponse::Failure {
             message: "portable invocation environment differs from admitted bundle context".into(),
@@ -709,11 +724,11 @@ async fn execute_host_selected_graph_request(
     // The shared VM preparation installs the exact invocation snapshot before
     // selected-unit admission. Bootstrap cannot read the worker's environment.
     let (admitted, admitted_bundles) = admitted.into_admitted_with_bundles();
-    let mut session = match runmat_core::RunMatSession::with_frozen_environment(
+    let mut session = match crate::program_workload::open_session(
+        runmat_execution::InvocationSession::Full,
         runtime_config
             .as_ref()
             .is_none_or(|config| config.jit.enabled),
-        false,
         Vec::new(),
     ) {
         Ok(session) => session,
@@ -1659,7 +1674,7 @@ mod tests {
         )
         .unwrap();
         let response = execute_host_program_request(ProgramExecutionRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -1842,7 +1857,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
         let artifact = bundle.manifest.artifacts.first().cloned().unwrap();
         let response = execute_host_program_request_with_validated_bundle(
             ProgramExecutionRequest {
-                controls: Default::default(),
+                controls: runmat_execution::ProgramInvocationControls::full(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,
@@ -2143,7 +2158,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
         let artifact = bundle.manifest.artifacts.first().cloned().unwrap();
         let response = execute_host_program_request_with_validated_bundle(
             ProgramExecutionRequest {
-                controls: Default::default(),
+                controls: runmat_execution::ProgramInvocationControls::full(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

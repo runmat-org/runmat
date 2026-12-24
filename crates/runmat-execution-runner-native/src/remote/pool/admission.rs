@@ -149,6 +149,7 @@ impl RemotePoolDriver {
                 != submission.request.invocation_context
             || existing.submission.request.environment != submission.request.environment
             || existing.submission.request.console != submission.request.console
+            || existing.submission.request.controls != submission.request.controls
             || existing.submission.request.inputs != submission.request.inputs
             || existing.submission.request.outputs != submission.request.outputs
             || existing.submission.request.resources != submission.request.resources

@@ -251,7 +251,12 @@ fn prepare_host_unit_route<'a>(
         _ => None,
     };
 
-    if interop == runmat_types::InteropManifest::empty()
+    let calculates_only = match &request {
+        HostUnitRequest::Direct(request) => request.controls.session,
+        HostUnitRequest::Graph(_) => runmat_execution::InvocationSession::Full,
+    } == runmat_execution::InvocationSession::Computation;
+    if !calculates_only
+        && interop == runmat_types::InteropManifest::empty()
         && collective.is_none()
         && selected_direct.is_none()
         && runtime_config.is_none()
@@ -292,16 +297,16 @@ fn prepare_host_unit_route<'a>(
         .as_ref()
         .is_none_or(|config| config.jit.enabled);
     let mut session = match &request {
-        HostUnitRequest::Direct(request) => runmat_core::RunMatSession::with_frozen_environment(
+        HostUnitRequest::Direct(request) => crate::program_workload::open_session(
+            request.controls.session,
             enable_jit,
-            false,
             request.environment.entries().to_vec(),
         ),
         // Graphs use only captured invocation controls. Older schemas carry
         // none and therefore receive an empty environment, never the worker's.
-        HostUnitRequest::Graph(request) => runmat_core::RunMatSession::with_frozen_environment(
+        HostUnitRequest::Graph(request) => crate::program_workload::open_session(
+            runmat_execution::InvocationSession::Full,
             enable_jit,
-            false,
             request
                 .invocation_controls
                 .as_ref()

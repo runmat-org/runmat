@@ -497,6 +497,7 @@ impl LocalDriver {
         let request = TaskRequest {
             controls: runmat_execution::ProgramInvocationControls {
                 num_threads: self.pool_num_threads(),
+                ..runmat_execution::ProgramInvocationControls::full()
             },
             id: task_id,
             scope_id: self.scope_id,
@@ -555,6 +556,7 @@ impl LocalDriver {
         artifact: ProgramArtifact,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
         ProgramExecutionDescriptor {
+            session: submission.request.controls.session,
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe: recipe.clone(),
             artifact: artifact.clone(),
@@ -570,7 +572,11 @@ impl LocalDriver {
             ))
         })?;
         let stored_program =
-            StoredProgram::Direct(Box::new(StoredDirectProgram { recipe, artifact }));
+            StoredProgram::Direct(Box::new(StoredDirectProgram {
+                session: submission.request.controls.session,
+                recipe,
+                artifact,
+            }));
         let encoded = serde_json::to_vec(&stored_program)
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
         self.stage_stored_task(&submission, &stored_program, &encoded)?;
@@ -622,6 +628,11 @@ impl LocalDriver {
         for (request, submission) in tasks {
             prepared.push(match request {
                 runmat_execution_artifact::WorkerProgramRequest::Direct(request) => {
+                    if request.controls.session != submission.request.controls.session {
+                        return Err(NativeExecutionError::Protocol(
+                            "a task and its program state different sessions".into(),
+                        ));
+                    }
                     self.prepare_task(submission, request.recipe, request.artifact)?
                 }
                 runmat_execution_artifact::WorkerProgramRequest::Graph(request) => self
@@ -833,7 +844,7 @@ impl LocalDriver {
                 .and_then(|_| resources.granted_deadline_millis(crate::fea_proxy::now()));
             TaskSubmission {
                 request: TaskRequest {
-                    controls: Default::default(),
+                    controls: runmat_execution::ProgramInvocationControls::full(),
                     id: graph.task_id,
                     scope_id: self.scope_id,
                     pool_id: self.pool_id,
@@ -965,6 +976,16 @@ impl LocalDriver {
         {
             return Err(NativeExecutionError::Protocol(
                 "local task submission differs from its session or program artifact".into(),
+            ));
+        }
+        let session = match stored_program {
+            StoredProgram::Direct(stored) => stored.session,
+            // A graph request states no session: it runs in the full one.
+            StoredProgram::Graph(_) => runmat_execution::InvocationSession::Full,
+        };
+        if submission.request.controls.session != session || session.is_unstated() {
+            return Err(NativeExecutionError::Protocol(
+                "local task doesn't state the session of its program".into(),
             ));
         }
         if let StoredProgram::Graph(stored) = stored_program {

@@ -790,45 +790,11 @@ pub fn build_generator_task_submission(
                 request.arguments.clone(),
             )
         }
-        WorkerProgramRequest::Graph(request) => {
-            crate::callable::graph::validate_identity(
-                admission,
-                admission
-                    .frozen_inputs
-                    .graph()
-                    .ok_or(AnalysisBridgeError::Identity(
-                        "graph generator has no frozen callable",
-                    ))?,
-            )?;
-            graph::validate(admission, &chunk.plan, request)?;
-            let derived =
-                request.execution_host_requirement(context.host.permitted_trust_tiers.clone())?;
-            if derived != context.host {
-                return Err(AnalysisBridgeError::Identity(
-                    "graph generator task changed its derived host requirement",
-                ));
-            }
-            let schema =
-                runmat_execution::value::GraphRequiredSchema::from_version(request.schema_version)
-                    .ok_or(AnalysisBridgeError::Identity(
-                        "generator graph schema is unsupported",
-                    ))?;
-            if schema.required_capability().is_some_and(|capability| {
-                !context
-                    .resources
-                    .required_capabilities
-                    .contains(&capability)
-            }) {
-                return Err(AnalysisBridgeError::Identity(
-                    "graph generator task omits its typed schema capability",
-                ));
-            }
-            (
-                request.artifact.id,
-                request.scheduler_callable()?,
-                request.context.clone(),
-                Vec::new(),
-            )
+        // A graph request can't state the session it runs in.
+        WorkerProgramRequest::Graph(_) => {
+            return Err(AnalysisBridgeError::Invalid(
+                "a generator must be a named function; one that carries other functions as values can't run in a session that calculates".into(),
+            ))
         }
     };
     let expected_artifact = ArtifactId::derive(&[artifact.0.bytes()]);
@@ -844,7 +810,7 @@ pub fn build_generator_task_submission(
     let task_id = generator_task_id(admitted.materialization_digest(), chunk.plan.identity);
     Ok(TaskSubmission {
         request: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::computation(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: task_id,

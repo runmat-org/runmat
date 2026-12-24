@@ -77,6 +77,8 @@ pub(super) fn validate(
         || task.invocation_context != program.context
         || task.environment != program.environment
         || task.console != program.console
+        || task.controls.session != program.controls.session
+        || program.controls.session.is_unstated()
         || task.inputs != program.arguments
         || task.outputs != program.recipe.outputs
     {

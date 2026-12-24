@@ -54,6 +54,7 @@ impl LocalSupervisor {
             crate::protocol::StoredDirectProgram {
                 recipe: submission.recipe.clone(),
                 artifact: submission.artifact.clone(),
+                session: submission.task.request.controls.session,
             },
         ));
         // Reject an unreadable worker artifact before publishing a job or admitting

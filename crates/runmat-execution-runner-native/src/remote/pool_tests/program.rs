@@ -95,7 +95,7 @@ pub(super) async fn build(
     let mut bundle_bytes = Vec::new();
     write_bundle(&bundle, &mut bundle_bytes, ArchiveLimits::default()).unwrap();
     let program = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::new(
             bundle.manifest.portable_environment.clone(),

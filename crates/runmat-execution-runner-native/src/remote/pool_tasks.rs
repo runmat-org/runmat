@@ -78,7 +78,7 @@ pub(super) async fn execute_graph_root(
         .extend(required_capability);
     let submission = TaskSubmission {
         request: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
@@ -181,7 +181,7 @@ pub(super) fn submit_root_task(
         .map_err(protocol)?;
     let submission = TaskSubmission {
         request: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
             console: request.console,
             environment: request.environment.clone(),

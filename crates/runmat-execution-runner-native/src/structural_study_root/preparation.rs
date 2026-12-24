@@ -132,7 +132,7 @@ pub fn prepare_structural_study_root(
     );
     arguments.extend(sources.arguments);
     let request = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

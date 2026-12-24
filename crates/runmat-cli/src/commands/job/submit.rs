@@ -253,6 +253,7 @@ pub async fn submit(
         .cloned()
         .context("compiled bundle has no program artifact")?;
     let descriptor = serde_json::to_vec(&ProgramExecutionDescriptor {
+        session: runmat_execution::InvocationSession::Full,
         console: Some(super::console::TERMINAL_CONSOLE_LIMITS),
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

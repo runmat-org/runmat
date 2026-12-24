@@ -213,7 +213,7 @@ fn portable_function_request_invokes_the_admitted_local_registry_body() {
     )
     .expect("program artifact");
     let request = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

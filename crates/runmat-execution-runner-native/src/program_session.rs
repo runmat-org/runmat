@@ -244,6 +244,7 @@ fn validate_direct(
     program.validate_for_portable_host().map_err(protocol)?;
     if submission.request.environment != program.environment
         || submission.request.console != program.console
+        || submission.request.controls.session != program.controls.session
         || submission.request.inputs != program.arguments
         || submission.request.outputs.requested_outputs != program.requested_outputs
         || submission.request.invocation_context != program.context

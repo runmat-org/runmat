@@ -731,7 +731,7 @@ async fn submit_original_graph(
         )?);
     let task = runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             id: runmat_execution::TaskId::derive(&[
                 context.scope_id.bytes(),
                 program.artifact.id.0.bytes(),

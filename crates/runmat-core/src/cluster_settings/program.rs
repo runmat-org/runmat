@@ -231,6 +231,7 @@ impl CompiledClusterProgram {
             .build()
             .map_err(display)?;
         let descriptor = ProgramExecutionDescriptor {
+            session: runmat_execution::InvocationSession::Full,
             console: Some(runmat_execution::console::ConsoleLimits::CLUSTER_RUN),
             environment: Default::default(),
             schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

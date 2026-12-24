@@ -279,6 +279,7 @@ fn prepare_remote_root(
         bail!("exact-meshing root input inventory contains an unbound reference");
     }
     let descriptor = serde_json::to_vec(&ProgramExecutionDescriptor {
+        session: request.controls.session,
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

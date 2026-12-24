@@ -50,7 +50,7 @@ pub fn decode_exact_structural_study_root(
     let (exact_arguments, materialization_arguments) =
         component_arguments.split_at(exact_argument_count);
     let exact_meshing = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: root.exact_meshing.console,
         environment: root.exact_meshing.environment.clone(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

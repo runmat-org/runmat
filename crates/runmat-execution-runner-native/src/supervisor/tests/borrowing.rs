@@ -26,15 +26,18 @@ async fn original_program_borrows_validation_and_worker_wire_without_payload_cop
     struct BorrowedStoredDirectProgram<'a> {
         recipe: &'a runmat_execution_artifact::ProgramBuildRecipe,
         artifact: &'a runmat_execution_artifact::ProgramArtifact,
+        session: runmat_execution::InvocationSession,
     }
     let borrowed = BorrowedStoredDirectProgram {
         recipe: request.recipe,
         artifact: request.artifact,
+        session: request.controls.session,
     };
     let owned =
         crate::protocol::StoredProgram::Direct(Box::new(crate::protocol::StoredDirectProgram {
             recipe: submission.recipe.clone(),
             artifact: submission.artifact.clone(),
+            session: submission.task.request.controls.session,
         }));
     assert_eq!(request.callable, submission.callable);
     let bytes = runmat_canonical_codec::encode_json_bounded(

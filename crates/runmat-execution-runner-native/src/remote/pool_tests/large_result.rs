@@ -48,7 +48,7 @@ async fn run_on_worker(
         driver_fence: 9,
         resource_assignment: Default::default(),
         task: TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: task_id,

@@ -123,6 +123,7 @@ async fn script_workspace_artifact_roundtrip_binds_real_script_names_values_and_
     ));
     assert_eq!(label.semantic_function(), None);
     let direct = runmat_execution_artifact::ProgramExecutionDescriptor {
+        session: runmat_execution::InvocationSession::Full,
         schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe: request.recipe.clone(),
         artifact: request.artifact.clone(),

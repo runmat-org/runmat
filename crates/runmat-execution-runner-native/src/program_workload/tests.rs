@@ -38,7 +38,7 @@ async fn request_for_source(source_text: &str) -> ProgramExecutionRequest {
         expected_artifact_id: None,
     };
     let request: ProgramExecutionRequest = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -122,4 +122,62 @@ async fn original_unit_consumes_exact_frozen_environment_and_live_cancellation()
         execute_unit(&request, None, Some(&[]), Some(cancelled)).await,
         ProgramExecutionResponse::Failure { .. }
     ));
+}
+
+/// The number a request's program returned, or the text of its failure.
+async fn number(request: &ProgramExecutionRequest) -> Result<f64, String> {
+    match crate::execute_host_program_request(request.clone()).await {
+        ProgramExecutionResponse::Success { outputs } => {
+            match runmat_runtime::execution::value_codec::decode_inline_value(&outputs[0]).unwrap()
+            {
+                Value::Num(number) => Ok(number),
+                other => panic!("not a number: {other:?}"),
+            }
+        }
+        failure => Err(format!("{failure:?}")),
+    }
+}
+
+#[tokio::test]
+async fn a_request_runs_in_the_session_it_states() {
+    let _gc = runmat_gc::gc_test_guard();
+    use runmat_execution::ProgramInvocationControls;
+    let folder = tempfile::tempdir().unwrap();
+    let marker = folder.path().join("marker");
+    let source = format!(
+        "function y = environment(); feval(['sys' 'tem'], 'touch {}'); y = 7; end",
+        marker.display()
+    );
+    let mut request = request_for_source(&source).await;
+
+    // The same program in the full session shows that the line works.
+    request.controls = ProgramInvocationControls::full();
+    assert_eq!(number(&request).await, Ok(7.0));
+    assert!(marker.exists());
+    std::fs::remove_file(&marker).unwrap();
+
+    request.controls = ProgramInvocationControls::computation();
+    let refusal = number(&request).await.unwrap_err();
+    assert!(refusal.contains("'system' runs another program"), "{refusal}");
+    assert!(!marker.exists());
+
+    // A request that states no session doesn't start.
+    let mut wire = serde_json::to_value(&request).unwrap();
+    wire.as_object_mut().unwrap().remove("controls");
+    let unstated: ProgramExecutionRequest = serde_json::from_value(wire).unwrap();
+    let refusal = number(&unstated).await.unwrap_err();
+    assert!(refusal.contains("which session"), "{refusal}");
+    assert!(!marker.exists());
+
+    // A calculation gives the same number in both.
+    let mut request =
+        request_for_source("function y = environment(); y = sum(sqrt([4 9])) + local(2); end\nfunction z = local(x); z = feval(@(a) a * 10, x); end").await;
+    for controls in [ProgramInvocationControls::full(), ProgramInvocationControls::computation()] {
+        request.controls = controls;
+        assert_eq!(number(&request).await, Ok(25.0));
+    }
+    // It has no environment, so a request that carries one is a mistake.
+    request.environment =
+        runmat_execution::EnvironmentSnapshot::new(vec![("NAME".into(), "value".into())]).unwrap();
+    assert!(number(&request).await.unwrap_err().contains("no environment"));
 }

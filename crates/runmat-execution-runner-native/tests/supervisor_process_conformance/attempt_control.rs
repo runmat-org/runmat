@@ -159,7 +159,7 @@ async fn run_case(case: ControlCase) {
     .unwrap();
     let task = TaskSubmission {
         request: runmat_execution::task::TaskRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),

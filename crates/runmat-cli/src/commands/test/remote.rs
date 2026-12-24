@@ -188,6 +188,7 @@ impl WorkerBackend for RemoteTestBackend {
                 .cloned()
                 .ok_or_else(|| protocol("remote test bundle has no program artifact"))?;
             let selected_descriptor = ProgramExecutionDescriptor {
+                session: runmat_execution::InvocationSession::Full,
                 console: None,
                 environment: runmat_execution::EnvironmentSnapshot::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

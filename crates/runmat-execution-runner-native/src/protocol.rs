@@ -351,6 +351,23 @@ pub enum StoredProgram {
 pub struct StoredDirectProgram {
     pub recipe: runmat_execution_artifact::ProgramBuildRecipe,
     pub artifact: runmat_execution_artifact::ProgramArtifact,
+    /// The session the submitted request stated; its task states the same one.
+    #[serde(default, skip_serializing_if = "runmat_execution::InvocationSession::is_unstated")]
+    pub session: runmat_execution::InvocationSession,
+}
+
+impl StoredDirectProgram {
+    /// The session `task` states, when the stored program states the same one.
+    pub(crate) fn session_of(
+        &self,
+        task: &runmat_execution::task::TaskRequest,
+    ) -> Result<(), String> {
+        let session = task.controls.session.stated().map_err(|error| error.to_string())?;
+        if session != self.session {
+            return Err("the task and its program state different sessions".into());
+        }
+        Ok(())
+    }
 }
 
 fn required_option<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -431,7 +448,7 @@ mod tests {
         .unwrap();
         ReservedProgramExecutionRequest::new(
             ProgramExecutionRequest {
-                controls: Default::default(),
+                controls: runmat_execution::ProgramInvocationControls::full(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

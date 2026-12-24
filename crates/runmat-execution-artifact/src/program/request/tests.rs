@@ -65,7 +65,7 @@ pub(super) fn request() -> ProgramExecutionRequest {
     )
     .unwrap();
     ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe,
         artifact,
@@ -84,6 +84,7 @@ pub(super) fn request() -> ProgramExecutionRequest {
 fn remote_direct_program_object_preserves_descriptor_wire_bytes() {
     let request = request();
     let descriptor = ProgramExecutionDescriptor {
+        session: request.controls.session,
         schema_version: request.schema_version,
         recipe: request.recipe,
         artifact: request.artifact,
@@ -156,7 +157,7 @@ fn executable_unit_request() -> ProgramExecutionRequest {
     let artifact =
         ProgramArtifact::materialize(&recipe, ExecutableForm::ExecutableUnitV4, bytes).unwrap();
     ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe,
         artifact,
@@ -876,4 +877,18 @@ fn task_success_projection_preserves_inline_delivery_and_request_arity() {
                 .is_err()
         );
     }
+}
+
+#[test]
+fn the_session_is_part_of_the_request_identity() {
+    let full = request();
+    let mut computation = full.clone();
+    computation.controls = runmat_execution::ProgramInvocationControls::computation();
+    let mut unstated = full.clone();
+    unstated.controls = Default::default();
+    let digests = [&full, &computation, &unstated].map(|request| request.canonical_digest().unwrap());
+    assert_ne!(digests[0], digests[1]);
+    assert_ne!(digests[0], digests[2]);
+    assert_ne!(digests[1], digests[2]);
+    assert_eq!(digests[0], request().canonical_digest().unwrap());
 }

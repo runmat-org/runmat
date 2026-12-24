@@ -36,6 +36,7 @@ fn prepare_remote_execution(
     bundle_archive: Vec<u8>,
 ) -> Result<PreparedRemoteExecution> {
     let descriptor = serde_json::to_vec(&ProgramExecutionDescriptor {
+        session: request.controls.session,
         console: None,
         environment: request.environment,
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

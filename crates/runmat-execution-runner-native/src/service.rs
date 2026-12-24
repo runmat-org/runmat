@@ -1636,6 +1636,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             runmat_execution_artifact::ProgramExecutionRequest {
                 controls: runmat_execution::ProgramInvocationControls {
                     num_threads: options.num_threads,
+                    ..runmat_execution::ProgramInvocationControls::full()
                 },
                 schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,

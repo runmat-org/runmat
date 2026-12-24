@@ -53,7 +53,7 @@ fn assigned() -> (Driver, AttemptRequest) {
         }))
         .unwrap();
     let request = TaskRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         id: TaskId::derive(&[b"completion"]),

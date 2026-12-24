@@ -127,11 +127,61 @@ pub struct ProgramInvocationControls {
     /// `NumThreads`). `None` keeps the worker's automatic selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub num_threads: Option<u32>,
+    /// The session the program runs in. Every request that is to run states it.
+    #[serde(default, skip_serializing_if = "InvocationSession::is_unstated")]
+    pub session: InvocationSession,
+}
+
+/// The session a worker opens for a program.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvocationSession {
+    /// The request names no session. Its record can be read, and no worker runs it.
+    #[default]
+    #[serde(skip)]
+    Unstated,
+    /// A session with everything the worker's host offers.
+    Full,
+    /// A session that calculates and has no other effect on the machine.
+    Computation,
+}
+
+impl InvocationSession {
+    pub const fn is_unstated(&self) -> bool {
+        matches!(self, Self::Unstated)
+    }
+
+    /// The session to open, or the refusal of a request that names none.
+    pub fn stated(self) -> Result<Self, crate::ContractError> {
+        if self.is_unstated() {
+            return Err(crate::ContractError::invalid(
+                "invocation controls",
+                "the request doesn't say which session its program runs in; send it again from the same RunMat version as this worker",
+            ));
+        }
+        Ok(self)
+    }
 }
 
 impl ProgramInvocationControls {
+    /// The controls of a program that runs in the host's full session.
+    pub const fn full() -> Self {
+        Self {
+            num_threads: None,
+            session: InvocationSession::Full,
+        }
+    }
+
+    /// The controls of a program that only calculates.
+    pub const fn computation() -> Self {
+        Self {
+            num_threads: None,
+            session: InvocationSession::Computation,
+        }
+    }
+
     pub const fn is_empty(&self) -> bool {
-        self.num_threads.is_none()
+        self.num_threads.is_none() && self.session.is_unstated()
     }
 
     pub fn validate(&self) -> Result<(), crate::ContractError> {

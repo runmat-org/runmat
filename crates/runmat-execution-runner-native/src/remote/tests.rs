@@ -1003,7 +1003,7 @@ async fn recovery_publication_commits_objects_then_catalog_then_checkpoint() {
     let artifact =
         ProgramArtifact::materialize(&recipe, ExecutableForm::AnalysisWorkload, vec![1]).unwrap();
     let request = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -1576,6 +1576,7 @@ async fn drive_encrypted_request(
     let mut bundle_bytes = Vec::new();
     write_bundle(&bundle, &mut bundle_bytes, ArchiveLimits::default()).unwrap();
     let descriptor_contract = ProgramExecutionDescriptor {
+        session: runmat_execution::InvocationSession::Full,
         console: end.console,
         environment: runmat_execution::EnvironmentSnapshot::new(
             bundle.manifest.portable_environment.clone(),

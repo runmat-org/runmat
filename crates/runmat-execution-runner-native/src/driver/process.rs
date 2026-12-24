@@ -411,6 +411,9 @@ fn launch_attempt(
                 "Graph local artifact lacks its typed response authority".into(),
             ));
         };
+        stored
+            .session_of(&request.task)
+            .map_err(TransferFailure::Infrastructure)?;
         let program = runmat_execution_artifact::ProgramExecutionRequest {
             controls: request.task.controls,
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

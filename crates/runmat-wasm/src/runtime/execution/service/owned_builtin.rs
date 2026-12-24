@@ -262,7 +262,7 @@ impl BrowserExecutionService {
             .driver
             .handle(DriverCommand::Submit(Box::new(TaskSubmission {
                 request: TaskRequest {
-                    controls: Default::default(),
+                    controls: runmat_execution::ProgramInvocationControls::full(),
                     id: task_id,
                     scope_id,
                     pool_id: self.pool_id,

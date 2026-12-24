@@ -181,6 +181,32 @@ async fn invoke_unit(
     .map_err(|error| error.to_string())
 }
 
+/// Opens the session a request states ([`runmat_execution::InvocationSession`]). A session that
+/// only calculates has no environment, no compiled code and no files: a program that runs in one
+/// gets everything it uses with its request.
+pub(crate) fn open_session(
+    stated: runmat_execution::InvocationSession,
+    enable_jit: bool,
+    environment: Vec<(String, String)>,
+) -> Result<runmat_core::RunMatSession, String> {
+    use runmat_execution::InvocationSession;
+    let session = match stated.stated().map_err(|error| error.to_string())? {
+        InvocationSession::Full => {
+            runmat_core::RunMatSession::with_frozen_environment(enable_jit, false, environment)
+        }
+        InvocationSession::Computation if environment.is_empty() => {
+            runmat_core::RunMatSession::for_computation(
+                runmat_runtime::context::ComputationFiles::none(),
+            )
+        }
+        InvocationSession::Computation => {
+            return Err("a program that only calculates takes no environment".into())
+        }
+        InvocationSession::Unstated => unreachable!("`stated` refuses it"),
+    };
+    session.map_err(|error| format!("failed to initialize portable execution session: {error}"))
+}
+
 async fn prepare_session(
     request: &ProgramExecutionRequest,
     project: Option<&runmat_package::FrozenProjectHandoff>,
@@ -202,12 +228,11 @@ async fn prepare_session(
     if environment.is_some_and(|entries| entries != request.environment.entries()) {
         return Err("portable invocation environment differs from admitted bundle context".into());
     }
-    let mut session = runmat_core::RunMatSession::with_frozen_environment(
-        false,
+    let mut session = open_session(
+        request.controls.session,
         false,
         request.environment.entries().to_vec(),
-    )
-    .map_err(|error| format!("failed to initialize portable execution session: {error}"))?;
+    )?;
     session.set_compat_mode(mode);
     if let Some(project) = project {
         session

@@ -275,3 +275,45 @@ pub(super) fn success_output(
         value,
     }
 }
+
+pub(super) fn ordinary_task(
+    prepared: &PreparedSignalMaterialization,
+    chunk: &runmat_analysis_execution::PreparedGeneratorChunk,
+    request: &GraphExecutionRequest,
+    context: GeneratorExecutionContext,
+) -> runmat_execution_runner::TaskSubmission {
+    use runmat_execution::task::{Callable, TaskRequest};
+    runmat_execution_runner::TaskSubmission {
+        request: TaskRequest {
+            controls: runmat_execution::ProgramInvocationControls::full(),
+            console: None,
+            environment: Default::default(),
+            id: runmat_analysis_execution::generator_task_id(
+                prepared.admitted.materialization_identity.digest(),
+                chunk.plan.identity,
+            ),
+            schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
+            scope_id: context.scope_id,
+            pool_id: context.pool_id,
+            executable: runmat_execution::TaskExecutableIdentity::ProgramArtifact(
+                runmat_execution::identity::ArtifactId::derive(&[request.artifact.id.0.bytes()]),
+            ),
+            callable: Callable::for_program(
+                &prepared.admitted.callable.owner_identity,
+                &request.scheduler_callable().unwrap(),
+            ),
+            host: context.host,
+            invocation_context: request.context.clone(),
+            inputs: Vec::new(),
+            outputs: runmat_execution::OutputContract {
+                requested_outputs: 1,
+                owned_work: None,
+            },
+            resources: context.resources,
+            retry: context.retry,
+            deadline_unix_millis: context.deadline_unix_millis,
+        },
+        dependencies: BTreeSet::new(),
+        priority: context.priority,
+    }
+}

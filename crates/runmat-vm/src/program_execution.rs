@@ -219,7 +219,7 @@ pub async fn execute_deferred_program_in_context(
         runmat_execution_artifact::ProgramTarget::portable("vm-parallel-region-v1"),
     )?;
     let request = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe,
         artifact,
@@ -445,11 +445,29 @@ async fn execute_program_request_on_owned_local_task(
     }
 }
 
+/// Refuses a program whose stated session isn't the one it would run in.
+fn admit_session(
+    stated: runmat_execution::InvocationSession,
+    runtime: Option<&runmat_runtime::context::RuntimeContext>,
+) -> Result<(), String> {
+    use runmat_execution::InvocationSession;
+    let computation = runtime.is_some_and(|runtime| runtime.is_computation_only());
+    match stated.stated().map_err(|error| error.to_string())? {
+        InvocationSession::Computation if !computation => {
+            Err("this program runs only in a session that calculates".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 async fn execute_program_request_in_context(
     request: ProgramExecutionRequest,
     runtime: Option<runmat_runtime::context::RuntimeContext>,
     bundle: Option<Box<runmat_execution_artifact::ExecutionBundle>>,
 ) -> ProgramExecutionResponse {
+    if let Err(message) = admit_session(request.controls.session, runtime.as_ref()) {
+        return ProgramExecutionResponse::Failure { message };
+    }
     if request.validate_for_portable_host().is_err() {
         return ProgramExecutionResponse::Failure {
             message: "worker rejected a protocol or program identity mismatch".into(),
@@ -1241,7 +1259,7 @@ mod tests {
         };
         let artifact = ProgramArtifact::materialize(&recipe, form, executable_bytes).unwrap();
         ProgramExecutionRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -1281,7 +1299,7 @@ mod tests {
             ProgramArtifact::materialize(&recipe, ExecutableForm::ExecutableUnitV4, bytes.to_vec())
                 .unwrap();
         ProgramExecutionRequest {
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls::full(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -1396,7 +1414,7 @@ mod tests {
         .unwrap();
         let response =
             futures::executor::block_on(execute_program_request(ProgramExecutionRequest {
-                controls: Default::default(),
+                controls: runmat_execution::ProgramInvocationControls::full(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,
@@ -1554,7 +1572,7 @@ mod tests {
         .unwrap();
         let response =
             futures::executor::block_on(execute_program_request(ProgramExecutionRequest {
-                controls: Default::default(),
+                controls: runmat_execution::ProgramInvocationControls::full(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

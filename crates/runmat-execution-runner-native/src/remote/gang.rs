@@ -66,6 +66,7 @@ impl RemotePoolDriver {
             };
             let request = ProgramExecutionRequest::from_parts(
                 ProgramExecutionDescriptor {
+                    session: runmat_execution::InvocationSession::Full,
                     schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                     recipe: program.recipe.clone(),
                     artifact: program.artifact.clone(),
@@ -103,7 +104,7 @@ impl RemotePoolDriver {
                 .map_err(protocol)?;
             submissions.push(TaskSubmission {
                 request: TaskRequest {
-                    controls: Default::default(),
+                    controls: runmat_execution::ProgramInvocationControls::full(),
                     id: task_id,
                     scope_id: program.gang.scope_id,
                     pool_id: program.gang.pool.id,

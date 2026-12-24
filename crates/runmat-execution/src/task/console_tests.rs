@@ -9,7 +9,7 @@ fn request() -> TaskRequest {
     let environment =
         crate::EnvironmentSnapshot::new(vec![("TEST".into(), "original".into())]).unwrap();
     TaskRequest {
-        controls: Default::default(),
+        controls: crate::ProgramInvocationControls::full(),
         schema_version: TASK_REQUEST_SCHEMA_VERSION,
         id: TaskId::derive(&[b"task"]),
         scope_id: ExecutionScopeId::derive(&[b"scope"]),
@@ -82,4 +82,28 @@ fn missing_controls_do_not_decode_as_disabled_capture() {
     let mut wire = serde_json::to_value(request()).unwrap();
     wire.as_object_mut().unwrap().remove("console");
     assert!(serde_json::from_value::<TaskRequest>(wire).is_err());
+}
+
+#[test]
+fn a_task_states_the_session_its_program_runs_in() {
+    use crate::{InvocationSession, ProgramInvocationControls};
+    let task = request();
+    let wire = serde_json::to_value(&task).unwrap();
+    assert_eq!(wire["controls"]["session"], "full");
+    let read = |wire: &serde_json::Value| serde_json::from_value::<TaskRequest>(wire.clone());
+    assert_eq!(
+        read(&wire).unwrap().controls.session.stated(),
+        Ok(InvocationSession::Full)
+    );
+    // A record without one can be read, and states nothing.
+    let mut missing = wire.clone();
+    missing.as_object_mut().unwrap().remove("controls");
+    let missing = read(&missing).unwrap();
+    assert!(missing.controls.session.stated().is_err());
+    assert_eq!(missing.controls, ProgramInvocationControls::default());
+    for unknown in ["unstated", "Unstated", "open", ""] {
+        let mut wire = wire.clone();
+        wire["controls"]["session"] = unknown.into();
+        assert!(read(&wire).is_err(), "{unknown}");
+    }
 }

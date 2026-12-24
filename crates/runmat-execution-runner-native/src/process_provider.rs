@@ -278,6 +278,7 @@ fn prepare_program(
     let StoredProgram::Direct(stored) = stored else {
         return Err("durable program attempts execute direct programs only".into());
     };
+    stored.session_of(&request.task)?;
     let assignment = runmat_execution::ProgramExecutionAssignment {
         scope_id: request.scope_id,
         pool_id: request.task.pool_id,

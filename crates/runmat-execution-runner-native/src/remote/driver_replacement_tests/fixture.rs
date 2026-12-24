@@ -249,6 +249,7 @@ pub(super) fn exact_study_fixture_with_wall_time(
     )
     .unwrap();
     let descriptor = serde_json::to_vec(&ProgramExecutionDescriptor {
+        session: request.controls.session,
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

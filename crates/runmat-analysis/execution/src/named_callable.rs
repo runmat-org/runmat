@@ -235,6 +235,7 @@ pub fn prepare_named_callable_descriptor(
     let artifact =
         ProgramArtifact::materialize(&recipe, ExecutableForm::ExecutableUnitV4, executable_bytes)?;
     let descriptor = ProgramExecutionDescriptor {
+        session: runmat_execution::InvocationSession::Computation,
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

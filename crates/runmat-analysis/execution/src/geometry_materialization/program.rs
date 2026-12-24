@@ -79,7 +79,7 @@ pub fn prepare_geometry_materialization_program(
             .map(|root| ValuePayload::Object(Box::new(root))),
     );
     let program = ProgramExecutionRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

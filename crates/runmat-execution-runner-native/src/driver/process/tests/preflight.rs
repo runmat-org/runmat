@@ -87,7 +87,7 @@ pub(super) fn admit(
     artifact_id: ArtifactId,
 ) -> runmat_execution_runner::AttemptRequest {
     let task = TaskRequest {
-        controls: Default::default(),
+        controls: runmat_execution::ProgramInvocationControls::full(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         id: TaskId::derive(&[b"preflight"]),
@@ -199,6 +199,7 @@ fn foreign_stored_artifact_rejects_before_process_launch() {
     let artifact_id = ArtifactId::derive(&[original.id.0.bytes()]);
     let stored =
         crate::protocol::StoredProgram::Direct(Box::new(crate::protocol::StoredDirectProgram {
+            session: runmat_execution::InvocationSession::Full,
             recipe: recipe.clone(),
             artifact: if foreign {
                 ProgramArtifact::materialize(

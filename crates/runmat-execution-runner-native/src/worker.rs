@@ -725,7 +725,7 @@ mod tests {
         artifact.executable_bytes.push(0);
         let response = execute(WorkerRequest::direct(
             runmat_execution_artifact::ProgramExecutionRequest {
-                controls: Default::default(),
+                controls: runmat_execution::ProgramInvocationControls::full(),
                 schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

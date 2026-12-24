@@ -165,6 +165,9 @@ pub struct ProgramExecutionDescriptor {
     pub environment: EnvironmentSnapshot,
     #[serde(deserialize_with = "runmat_execution::console::deserialize_controls")]
     pub console: Option<runmat_execution::console::ConsoleLimits>,
+    /// The session the program runs in.
+    #[serde(default, skip_serializing_if = "runmat_execution::InvocationSession::is_unstated")]
+    pub session: runmat_execution::InvocationSession,
 }
 
 impl ProgramExecutionDescriptor {
@@ -290,7 +293,10 @@ impl ProgramExecutionRequest {
             requested_outputs: descriptor.requested_outputs,
             environment: descriptor.environment,
             console: descriptor.console,
-            controls: Default::default(),
+            controls: runmat_execution::ProgramInvocationControls {
+                session: descriptor.session,
+                ..Default::default()
+            },
         };
         request.validate()?;
         Ok(request)
