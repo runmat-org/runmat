@@ -92,3 +92,37 @@ fn an_open_solve_scope_adds_the_structured_solver_state() {
     }
     assert!(events[1].solver.is_none());
 }
+
+#[test]
+fn a_direct_solve_says_what_it_is_doing_before_its_factorization_ends() {
+    let events = Arc::new(Mutex::new(Vec::<FeaProgressEvent>::new()));
+    let sink = Arc::clone(&events);
+    let _context = super::super::replace_fea_progress_context(super::super::FeaProgressContext {
+        handler: Some(Arc::new(move |event| sink.lock().unwrap().push(event))),
+        ..Default::default()
+    });
+    std::thread::sleep(MINIMUM_EVENT_INTERVAL);
+    {
+        let _solve = SolveScope::open("sparse_cholesky", "none", 1_061_542);
+        report(ProgressPhase::Ordering, 0, 0.0);
+        report(ProgressPhase::SymbolicFactorization, 0, 0.0);
+        report(ProgressPhase::NumericFactorization, 0, 0.0);
+    }
+    std::thread::sleep(MINIMUM_EVENT_INTERVAL);
+    report(ProgressPhase::Ordering, 0, 0.0);
+
+    let events = events.lock().unwrap();
+    let messages: Vec<&str> = events.iter().map(|event| event.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "Ordering 1,061,542 equations",
+            "Factorizing 1,061,542 equations",
+            "Ordering the system matrix"
+        ]
+    );
+    let solver = events[0].solver.as_ref().expect("solver state");
+    assert_eq!(solver.method, "sparse_cholesky");
+    // An ordering has no count to show.
+    assert_eq!((events[0].current, events[0].total), (None, None));
+}

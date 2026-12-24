@@ -2,8 +2,8 @@
 //!
 //! [`report_solver_progress`] is the `progress` hook of every FEA solve control. It runs on the
 //! thread that drives the solve, which carries the FEA progress context. Iterative solves report
-//! the iteration count and relative residual; direct solves report when numeric factorization
-//! starts and finishes. Events leave at most every [`MINIMUM_EVENT_INTERVAL`], except that a
+//! the iteration count and relative residual; direct solves report when ordering starts and when
+//! numeric factorization starts and finishes. Events leave at most every [`MINIMUM_EVENT_INTERVAL`], except that a
 //! reported factorization start is always followed by its finish.
 //!
 //! A solve driver opens a [`SolveScope`] naming the method, preconditioner and equation count;
@@ -144,6 +144,31 @@ fn solver_progress(
     })
 }
 
+/// What a direct solve is doing to its matrix, with the equation count when a direct solve is
+/// open. A factorization inside an iterative solve is of its preconditioner's smaller matrix.
+fn system_message(action: &str) -> String {
+    match SOLVE.with(Cell::get) {
+        Some(solve) if solve.method == "sparse_cholesky" => {
+            format!("{action} {} equations", grouped(solve.equations))
+        }
+        Some(_) => format!("{action} the preconditioner matrix"),
+        None => format!("{action} the system matrix"),
+    }
+}
+
+/// `61542` as "61,542".
+fn grouped(count: usize) -> String {
+    let digits = count.to_string();
+    let mut text = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 /// Solver iterations between progress callbacks.
 pub const SOLVER_PROGRESS_STRIDE: usize = 16;
 
@@ -154,11 +179,24 @@ pub fn report_solver_progress(progress: Progress) {
         .emitted_at
         .is_none_or(|at| now.saturating_duration_since(at) >= MINIMUM_EVENT_INTERVAL);
     let event = match progress.phase {
+        // Leaves the interval open, so the factorization that follows a quick ordering is reported.
+        ProgressPhase::Ordering if due => {
+            let mut event = event(
+                "ordering",
+                system_message("Ordering"),
+                None,
+                None,
+                BTreeMap::new(),
+            );
+            event.solver = solver_progress(0, f64::NAN, f64::NAN, f64::NAN);
+            emit_progress(event);
+            None
+        }
         ProgressPhase::NumericFactorization if due => {
             state.factorization_started = Some(now);
             let mut event = event(
                 "factorization",
-                "Factorizing the system matrix".into(),
+                system_message("Factorizing"),
                 Some(0),
                 Some(1),
                 BTreeMap::new(),
