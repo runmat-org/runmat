@@ -173,6 +173,8 @@ pub(crate) struct ScalarSolve {
     pub iterations: u32,
     pub method: crate::contracts::SolverMethod,
     pub preconditioner: crate::contracts::SolverPreconditioner,
+    /// The warning of a stalled solve that the factorization completed.
+    pub warning: Option<crate::diagnostics::FeaDiagnostic>,
 }
 
 #[derive(Debug, Error)]
@@ -398,6 +400,7 @@ pub(crate) fn solve(
             })
             .collect()
     })?;
+    let warning = shared_sparse::stall::outcome_diagnostic(&outcome);
     let (method, preconditioner) = strategy.provenance();
     Ok(ScalarSolve {
         solution,
@@ -405,5 +408,6 @@ pub(crate) fn solve(
         iterations: outcome.iterations,
         method,
         preconditioner,
+        warning,
     })
 }

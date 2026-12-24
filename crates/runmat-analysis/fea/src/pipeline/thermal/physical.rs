@@ -707,7 +707,7 @@ fn solve_related(
         solution: reduced.solution,
         solver_method: reduced.method,
         preconditioner: reduced.preconditioner,
-        diagnostics: Vec::new(),
+        diagnostics: Vec::from_iter(reduced.warning),
     })
 }
 

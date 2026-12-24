@@ -36,6 +36,27 @@ fn linear() -> ThermalWorkload {
     input
 }
 
+/// The convective cell whose right face follows its left face, solved in the reduced system.
+fn related() -> ThermalWorkload {
+    let mut input = linear();
+    input.model.constraints = vec![AnalysisConstraint::Thermal(ThermalConstraint {
+        constraint_id: "left-right".into(),
+        kind: ThermalConstraintKind::Periodic(PeriodicConstraint {
+            pair: PairedConstraint {
+                primary: RegionTarget::boundary(runmat_meshing_core::fixtures::fixture_face(
+                    "slab_left",
+                )),
+                secondary: RegionTarget::boundary(runmat_meshing_core::fixtures::fixture_face(
+                    "slab_right",
+                )),
+                pairing: PairingPolicy::GeometricTolerance(Length::new(1e-9)),
+            },
+            transform: PeriodicTransform::Translation(Translation::new([1.0, 0.0, 0.0])),
+        }),
+    })];
+    input
+}
+
 fn transient(mut input: ThermalWorkload, interval_count: usize) -> ThermalWorkload {
     let mut step = ProcedureStep::thermal_transient("heat");
     step.independent_domain = IndependentDomain::TimeSeconds {
@@ -58,8 +79,10 @@ fn a_thermal_solve_that_falls_back_is_accepted_with_its_warning() {
     };
     for (name, input) in [
         ("steady", linear()),
+        ("steady relations", related()),
         ("steady radiation", hot_left()),
         ("transient", transient(linear(), 3)),
+        ("transient relations", transient(related(), 3)),
         ("many steps", transient(linear(), 300)),
         ("transient radiation", transient(hot_left(), 3)),
         ("many radiation steps", transient(hot_left(), 300)),
