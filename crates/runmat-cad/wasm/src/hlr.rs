@@ -367,7 +367,7 @@ fn cylinder_axis(surface: &Value, t: &[f64], points: impl Iterator<Item = P3>) -
 /// Whether any of a cylindrical face shows in the view: points round it near both ends and
 /// at its middle, tested as an edge's samples are. A rivet's shank inside the skin, or a frame
 /// under it, shows nowhere and draws no centerline.
-fn axis_shows(model: &Model, grid: &Grid, axes: &Axes, a: &Axis) -> bool {
+fn axis_shows(cover: &Cover<'_>, a: &Axis) -> bool {
     let helper = if a.dir[0].abs() < 0.9 {
         [1.0, 0.0, 0.0]
     } else {
@@ -382,7 +382,7 @@ fn axis_shows(model: &Model, grid: &Grid, axes: &Axes, a: &Axis) -> bool {
             let p = [0, 1, 2].map(|i| {
                 a.point[i] + a.dir[i] * h + a.radius * (t.cos() * e1[i] + t.sin() * e2[i])
             });
-            !hidden(model, grid, axes, p, [a.face, a.face])
+            !cover.hides(p, [a.face, a.face])
         })
     })
 }
@@ -391,14 +391,14 @@ fn axis_shows(model: &Model, grid: &Grid, axes: &Axes, a: &Axis) -> bool {
 /// plane; each drawn once (a counterbore's two cylinders share one mark). `occluders`: for a
 /// view that draws no hidden lines, the model's triangles, so it marks only the cylinders that
 /// show; `None` marks every cylinder.
-fn centers(model: &Model, occluders: Option<&Grid>, axes: &Axes) -> Vec<Center> {
+fn centers(model: &Model, occluders: Option<&Cover<'_>>, axes: &Axes) -> Vec<Center> {
     let project = |p: P3| [dot(p, axes.u), dot(p, axes.v)];
     let r = |x: f64| (x * 100.0).round() as i64;
     let mut seen = BTreeMap::new();
     for a in model
         .axes
         .iter()
-        .filter(|a| occluders.is_none_or(|grid| axis_shows(model, grid, axes, a)))
+        .filter(|a| occluders.is_none_or(|cover| axis_shows(cover, a)))
     {
         let facing = dot(a.dir, axes.depth).abs();
         let (key, center) = if facing > 0.999 {
@@ -602,101 +602,6 @@ fn silhouettes(model: &Model, depth: P3) -> Vec<Edge> {
     out
 }
 
-/// Triangles bucketed on a grid in view space.
-struct Grid {
-    lo: [f64; 2],
-    cell: f64,
-    n: usize,
-    cells: Vec<Vec<(usize, usize)>>,
-}
-
-impl Grid {
-    fn new(model: &Model, axes: &Axes) -> Grid {
-        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-        for f in &model.faces {
-            for t in &f.tris {
-                for p in t {
-                    let q = [dot(*p, axes.u), dot(*p, axes.v)];
-                    for k in 0..2 {
-                        lo[k] = lo[k].min(q[k]);
-                        hi[k] = hi[k].max(q[k]);
-                    }
-                }
-            }
-        }
-        // About four triangles per cell over the model's box: an assembly's hundreds of
-        // thousands of triangles on a fixed 64 × 64 grid put thousands in each cell, and every
-        // sample tests each of them. The cells only narrow the candidates; the result is the same.
-        let triangles: usize = model.faces.iter().map(|f| f.tris.len()).sum();
-        let n = ((triangles as f64 / 4.0).sqrt() as usize).clamp(64, 512);
-        let cell = ((hi[0] - lo[0]).max(hi[1] - lo[1]) / n as f64).max(1e-6);
-        let mut grid = Grid {
-            lo,
-            cell,
-            n,
-            cells: vec![Vec::new(); n * n],
-        };
-        for (fi, f) in model.faces.iter().enumerate() {
-            for (ti, t) in f.tris.iter().enumerate() {
-                let qs = t.map(|p| [dot(p, axes.u), dot(p, axes.v)]);
-                let (x0, x1) = grid.span(qs.iter().map(|q| q[0]), 0);
-                let (y0, y1) = grid.span(qs.iter().map(|q| q[1]), 1);
-                for y in y0..=y1 {
-                    for x in x0..=x1 {
-                        grid.cells[y * n + x].push((fi, ti));
-                    }
-                }
-            }
-        }
-        grid
-    }
-    fn index(&self, v: f64, axis: usize) -> usize {
-        (((v - self.lo[axis]) / self.cell).floor().max(0.0) as usize).min(self.n - 1)
-    }
-    fn span(&self, vs: impl Iterator<Item = f64>, axis: usize) -> (usize, usize) {
-        let (mut a, mut b) = (f64::MAX, f64::MIN);
-        for v in vs {
-            a = a.min(v);
-            b = b.max(v);
-        }
-        (self.index(a, axis), self.index(b, axis))
-    }
-}
-
-/// Whether the ray from `p` toward the viewer (against `depth`) meets a triangle of a face
-/// other than `own` before it leaves the model.
-fn hidden(model: &Model, grid: &Grid, axes: &Axes, p: P3, own: [usize; 2]) -> bool {
-    let toward = axes.depth.map(|x| -x);
-    let cell = grid.index(dot(p, axes.v), 1) * grid.n + grid.index(dot(p, axes.u), 0);
-    // Far enough in front to hide, past rounding: a face that touches the sample (a frame's
-    // flange against the skin's inside) doesn't hide it, and a 3 mm skin over it does, however
-    // large the model. Fixed to the model's size it grew to 4 mm on an airliner.
-    let tol = (1e-6 * grid.cell * grid.n as f64).max(1e-4);
-    grid.cells[cell].iter().any(|&(fi, ti)| {
-        if own.contains(&fi) {
-            return false;
-        }
-        let [a, b, c] = model.faces[fi].tris[ti];
-        // Möller–Trumbore.
-        let (e1, e2) = (sub(b, a), sub(c, a));
-        let h = cross(toward, e2);
-        let det = dot(e1, h);
-        if det.abs() < 1e-12 {
-            return false;
-        }
-        let s = sub(p, a);
-        let u = dot(s, h) / det;
-        let q = cross(s, e1);
-        let v = dot(toward, q) / det;
-        // Inclusive: a sample over a shared triangle edge or vertex is covered by its faces.
-        let edge = 1e-7;
-        if u < -edge || v < -edge || u + v > 1.0 + edge {
-            return false;
-        }
-        dot(e2, q) / det > tol
-    })
-}
-
 /// Every edge of the drawn model under `axes`, split into visible and hidden runs.
 pub fn view_lines(display: &Value, axes: &Axes) -> ViewLines {
     view_lines_drawn(display, axes, true)
@@ -829,7 +734,7 @@ pub fn section_lines(display: &Value, axes: &Axes, point: P3) -> ViewLines {
 /// `hidden`: whether the view draws hidden lines; when it doesn't, hidden runs are dropped as
 /// they are found.
 fn lines_of(model: &Model, axes: &Axes, hidden_drawn: bool) -> ViewLines {
-    let grid = Grid::new(model, axes);
+    let cover = Cover::new(model, axes);
     let mut out = ViewLines::default();
     let project = |p: P3| [dot(p, axes.u), dot(p, axes.v)];
     let mut edges: Vec<&Edge> = model.edges.iter().collect();
@@ -864,7 +769,7 @@ fn lines_of(model: &Model, axes: &Axes, hidden_drawn: bool) -> ViewLines {
             let lerp = |t: f64| -> P3 { [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t) };
             for s in 0..steps {
                 let (t0, t1) = (s as f64 / steps as f64, (s + 1) as f64 / steps as f64);
-                let h = hidden(model, &grid, axes, lerp((t0 + t1) / 2.0), edge.faces);
+                let h = cover.hides(lerp((t0 + t1) / 2.0), edge.faces);
                 let (p0, p1) = (project(lerp(t0)), project(lerp(t1)));
                 match &mut run {
                     Some((state, pts)) if *state == h => pts.extend([p1[0], p1[1]]),
@@ -896,9 +801,12 @@ fn lines_of(model: &Model, axes: &Axes, hidden_drawn: bool) -> ViewLines {
         }
     }
     merge_overlaps(&mut out);
-    out.centers = centers(model, (!hidden_drawn).then_some(&grid), axes);
+    out.centers = centers(model, (!hidden_drawn).then_some(&cover), axes);
     out
 }
+
+mod cover;
+use cover::Cover;
 
 mod merge;
 use merge::{merge_overlaps, push};
