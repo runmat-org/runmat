@@ -27,6 +27,8 @@ const BUILTIN_NAME: &str = "cat";
 
 mod managed;
 mod temporal;
+#[cfg(test)]
+mod table_root_tests;
 pub(crate) use managed::mapped_column_codes;
 pub(crate) mod symbolic;
 
@@ -1148,17 +1150,44 @@ async fn vertcat_tables(
             _ => unreachable!("operands hold only tables and cell arrays"),
         }
     }
+    let mut times = Vec::new();
+    if first.is_class(table::TIMETABLE_CLASS) {
+        for (source, _) in &rows {
+            let source_times = source.map(table::timetable_row_times).transpose()?;
+            times.push(source_times.flatten().ok_or_else(|| {
+                cat_err("vertcat: every operand must have row times to be stacked with a timetable")
+            })?);
+        }
+    }
     let mut columns = Vec::with_capacity(names.len());
     for parts in &parts {
-        let stacked = match context {
-            Some(context) => {
-                crate::call_builtin_async_in_context(context, "vertcat", parts).await?
-            }
-            None => crate::call_builtin_async("vertcat", parts).await?,
-        };
-        columns.push(stacked.value().clone());
+        columns.push(vertcat_values(context, parts).await?);
     }
-    table::stacked_table(context, first, names, columns, &rows)
+    let row_times = match times.as_slice() {
+        [] => None,
+        times => Some(vertcat_values(context, times).await?),
+    };
+    table::stacked_table(
+        context,
+        first,
+        names,
+        columns
+            .iter()
+            .map(|column| column.value().clone())
+            .collect(),
+        &rows,
+        row_times.as_ref().map(|times| times.value().clone()),
+    )
+}
+
+async fn vertcat_values(
+    context: Option<&crate::context::RuntimeContext>,
+    values: &[Value],
+) -> BuiltinResult<crate::execution::RootedValue> {
+    match context {
+        Some(context) => crate::call_builtin_async_in_context(context, "vertcat", values).await,
+        None => crate::call_builtin_async("vertcat", values).await,
+    }
 }
 
 fn cat_cell_arrays(dim_zero: usize, values: BuiltinArguments) -> BuiltinResult<Value> {

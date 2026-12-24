@@ -98,3 +98,24 @@ fn row_deletion_requires_every_variable() {
     let source = "T = table([1; 2], [3; 4]); T(1, [1 2 1]) = []; a = height(T);";
     assert_eq!(run_scalars(source, &["a"]), vec![1.0]);
 }
+
+#[test]
+fn row_selection_and_deletion_keep_the_columns_of_a_cell_variable() {
+    let source = r#"T = table({1, 2; 3, 4; 5, 6}); U = T([1 3], :); c = U.Var1; T(2, :) = []; k = T.Var1;
+a = c{1, 1} * 1000 + c{1, 2} * 100 + c{2, 1} * 10 + c{2, 2};
+b = k{1, 1} * 1000 + k{1, 2} * 100 + k{2, 1} * 10 + k{2, 2};"#;
+    assert_eq!(run_scalars(source, &["a", "b"]), vec![1256.0, 1256.0]);
+}
+
+#[test]
+fn stacked_timetables_concatenate_their_row_times() {
+    let source = r#"A = timetable(datetime(2020, 1, [1; 2]), [10; 20], 'VariableNames', {'x'});
+B = timetable(datetime(2020, 1, [5; 6; 7]), [50; 60; 70], 'VariableNames', {'x'});
+C = [A; B]; a = height(C); b = sum(C.x); t = C.Properties.RowTimes; c = double(t(3) == datetime(2020, 1, 5));
+d = numel(t); e = double(istimetable(C)); f = double(t(2) == datetime(2020, 1, 2));
+Z = [A(:, []); B(:, [])]; g = height(Z); h = width(Z);"#;
+    let got = run_scalars(source, &["a", "b", "c", "d", "e", "f", "g", "h"]);
+    assert_eq!(got, vec![5.0, 210.0, 1.0, 5.0, 1.0, 1.0, 5.0, 0.0]);
+    let untimed = "A = timetable(datetime(2020, 1, [1; 2]), [10; 20]); C = [A; {30}];";
+    assert!(interpret(&compile_source(untimed).expect("source compiles")).is_err());
+}

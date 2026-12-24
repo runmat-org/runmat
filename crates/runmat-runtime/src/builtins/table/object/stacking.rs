@@ -8,33 +8,39 @@ pub(crate) fn stacked_table(
     names: Vec<String>,
     columns: Vec<Value>,
     parts: &[(Option<&ObjectInstance>, usize)],
+    row_times: Option<Value>,
 ) -> BuiltinResult<Value> {
     let sources = parts
         .iter()
         .filter_map(|(source, _)| *source)
         .collect::<Vec<_>>();
-    let output = if first.is_class(TIMETABLE_CLASS) {
-        table_from_columns_like(runtime, first, names.clone(), columns, None, None)?
-    } else {
-        let height = parts
-            .iter()
-            .try_fold(0usize, |height, (_, rows)| height.checked_add(*rows))
-            .ok_or_else(|| invalid_variable("table: stacked height overflows usize"))?;
-        if columns.is_empty() && height != 0 {
-            crate::context::host_allocation::require_unbounded_workspace(
-                runtime,
-                "table",
-                "empty-width stacked metadata construction requires an unrestricted workspace",
-            )?;
-        }
-        table_from_columns_with_class_and_height(
-            TABLE_CLASS,
-            names.clone(),
-            columns,
-            stacked_row_names(parts)?,
-            Some(height),
-        )?
-    };
+    let height = parts
+        .iter()
+        .try_fold(0usize, |height, (_, rows)| height.checked_add(*rows))
+        .ok_or_else(|| invalid_variable("table: stacked height overflows usize"))?;
+    if columns.is_empty() && height != 0 {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "table",
+            "empty-width stacked metadata construction requires an unrestricted workspace",
+        )?;
+    }
+    let timed = first.is_class(TIMETABLE_CLASS);
+    let mut output = table_from_columns_with_class_and_height(
+        first.class_name().clone(),
+        names.clone(),
+        columns,
+        if timed {
+            None
+        } else {
+            stacked_row_names(parts)?
+        },
+        Some(height),
+    )?;
+    if let (true, Value::Object(object)) = (timed, &mut output) {
+        let row_dimension = timetable_row_dimension_name(first)?;
+        set_timetable_row_times(runtime, object, row_times, Some(row_dimension))?;
+    }
     inherit_table_metadata(runtime, &sources, &names, output)
 }
 

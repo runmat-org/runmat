@@ -318,8 +318,8 @@ pub(crate) fn select_rows_in_context(
         }
         Value::Cell(cell) => {
             let mut data = Vec::with_capacity(rows.len() * cell.cols);
-            for col in 0..cell.cols {
-                for &row in rows {
+            for &row in rows {
+                for col in 0..cell.cols {
                     data.push(cell.get(row, col).map_err(invalid_index)?);
                 }
             }
