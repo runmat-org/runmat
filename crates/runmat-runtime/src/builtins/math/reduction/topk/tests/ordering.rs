@@ -27,6 +27,30 @@ async fn topk_abs_comparison_uses_phase_for_equal_real_magnitudes() {
         (TopKKind::Max, vec![-3.0, 3.0], vec![1.0, 2.0]),
         (TopKKind::Min, vec![3.0, -3.0], vec![2.0, 1.0]),
     ] {
+        let mut args = vec![
+            Value::Num(2.),
+            Value::Num(1.),
+            Value::from("ComparisonMethod"),
+            Value::from("abs"),
+        ];
+        let parsed = parse_topk_args(kind, crate::call::FunctionArgumentView::from_slice(&args))
+            .await
+            .unwrap();
+        assert_eq!(parsed.dim, Some(1));
+        assert_eq!(parsed.comparison, ComparisonMethod::Abs);
+        args[1..].rotate_left(1);
+        assert!(
+            parse_topk_args(kind, crate::call::FunctionArgumentView::from_slice(&args))
+                .await
+                .is_err()
+        );
+        args.pop();
+        args.extend_from_within(1..);
+        assert!(
+            parse_topk_args(kind, crate::call::FunctionArgumentView::from_slice(&args))
+                .await
+                .is_err()
+        );
         let evaluation = evaluate_topk(
             kind,
             tensor(vec![-3.0, 3.0], vec![2, 1]),

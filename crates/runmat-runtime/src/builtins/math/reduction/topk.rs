@@ -58,12 +58,7 @@ impl TopKKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ComparisonMethod {
-    Auto,
-    Abs,
-    Real,
-}
+use runmat_builtins::TopKComparison as ComparisonMethod;
 
 #[derive(Debug)]
 pub struct TopKEvaluation {

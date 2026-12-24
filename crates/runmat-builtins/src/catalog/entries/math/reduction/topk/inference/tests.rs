@@ -109,6 +109,24 @@ fn invalid_inputs_options_and_output_counts_are_diagnosed() {
         LiteralValue::String("bogus".into()),
     ]);
     assert!(!infer(&req, entry).diagnostics.is_empty());
+    req.literals.literal_args[3] = LiteralValue::Unknown;
+    for entry in [entry, &super::super::MAXK_CATALOG_ENTRY] {
+        assert!(infer(&req, entry).diagnostics.is_empty());
+        let mut extra = req.clone();
+        extra.arguments.extend_from_slice(&req.arguments[2..]);
+        extra
+            .literals
+            .literal_args
+            .extend_from_slice(&req.literals.literal_args[2..]);
+        assert!(!infer(&extra, entry).diagnostics.is_empty());
+        let mut misplaced = req.clone();
+        misplaced.arguments.push(req.arguments[1].clone());
+        misplaced
+            .literals
+            .literal_args
+            .push(LiteralValue::Number(1.0));
+        assert!(!infer(&misplaced, entry).diagnostics.is_empty());
+    }
 }
 #[test]
 fn zero_k_empty_and_resident_facts_are_sound() {

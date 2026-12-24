@@ -4,42 +4,47 @@ pub(super) async fn parse_topk_args(
     kind: TopKKind,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<TopKArgs> {
-    if rest.is_empty() {
-        return Err(topk_invalid_argument(kind, "k is required"));
-    }
+    let descriptor = match kind {
+        TopKKind::Max => &MAXK_DESCRIPTOR,
+        TopKKind::Min => &MINK_DESCRIPTOR,
+    };
+    let form = TopKForm::select(descriptor, rest.len() + 1).ok_or_else(|| {
+        topk_invalid_argument(
+            kind,
+            if rest.is_empty() {
+                "k is required"
+            } else {
+                "unexpected top-k arguments"
+            },
+        )
+    })?;
     let k = parse_k(kind, &rest[0]).await?;
-    let mut dim = None;
-    let mut comparison = ComparisonMethod::Auto;
-    let mut idx = 1usize;
-    while idx < rest.len() {
-        if let Some(keyword) = keyword_of(&rest[idx])? {
-            if keyword == "comparisonmethod" {
-                let Some(value) = rest.get(idx + 1) else {
-                    return Err(topk_invalid_argument(
-                        kind,
-                        "expected a value after 'ComparisonMethod'",
-                    ));
-                };
-                comparison = parse_comparison(kind, value)?;
-                idx += 2;
-                continue;
-            }
-        }
-        if dim.is_none() {
-            let host = gpu_helpers::gather_value_async(&rest[idx])
-                .await
-                .map_err(|error| topk_invalid_argument(kind, error.message()))?;
-            if let Some(parsed) = tensor::dimension_from_value_async(&host, kind.name(), false)
+    let dim = if let Some(i) = form.dimension {
+        let host = gpu_helpers::gather_value_async(&rest[i - 1])
+            .await
+            .map_err(|error| topk_invalid_argument(kind, error.message()))?;
+        Some(
+            tensor::dimension_from_value_async(&host, kind.name(), false)
                 .await
                 .map_err(|message| topk_invalid_argument(kind, message))?
-            {
-                dim = Some(parsed);
-                idx += 1;
-                continue;
-            }
+                .ok_or_else(|| {
+                    topk_invalid_argument(kind, "dimension must be a positive integer scalar")
+                })?,
+        )
+    } else {
+        None
+    };
+    let comparison = if let Some(i) = form.option {
+        if !keyword_of(&rest[i - 1])?
+            .as_deref()
+            .is_some_and(TopKForm::accepts_option)
+        {
+            return Err(topk_invalid_argument(kind, "expected ComparisonMethod"));
         }
-        return Err(topk_invalid_argument(kind, "unrecognized argument"));
-    }
+        parse_comparison(kind, &rest[i])?
+    } else {
+        ComparisonMethod::Auto
+    };
     Ok(TopKArgs { k, dim, comparison })
 }
 
@@ -93,13 +98,7 @@ pub(super) fn parse_comparison(kind: TopKKind, value: &Value) -> BuiltinResult<C
             "'ComparisonMethod' expects a string value",
         ));
     };
-    match keyword.as_str() {
-        "auto" => Ok(ComparisonMethod::Auto),
-        "abs" | "magnitude" => Ok(ComparisonMethod::Abs),
-        "real" => Ok(ComparisonMethod::Real),
-        other => Err(topk_invalid_argument(
-            kind,
-            format!("unsupported ComparisonMethod '{other}'"),
-        )),
-    }
+    ComparisonMethod::parse(&keyword).ok_or_else(|| {
+        topk_invalid_argument(kind, format!("unsupported ComparisonMethod '{keyword}'"))
+    })
 }

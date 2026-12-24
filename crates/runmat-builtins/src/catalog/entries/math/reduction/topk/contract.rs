@@ -90,3 +90,45 @@ pub const TOPK_ERRORS: [BuiltinErrorDescriptor; 3] = [
     TOPK_ERROR_INVALID_INPUT,
     TOPK_ERROR_INTERNAL,
 ];
+
+/// Both top-k functions have one positional layout per input count.
+pub struct TopKForm {
+    pub dimension: Option<usize>,
+    pub option: Option<usize>,
+}
+
+impl TopKForm {
+    pub fn select(descriptor: &BuiltinDescriptor, count: usize) -> Option<Self> {
+        let inputs = descriptor
+            .signatures
+            .iter()
+            .find(|s| s.inputs.len() == count)?
+            .inputs;
+        Some(Self {
+            dimension: inputs.iter().position(|p| p.name == "dim"),
+            option: inputs.iter().position(|p| p.name == "optionName"),
+        })
+    }
+
+    pub fn accepts_option(name: &str) -> bool {
+        name.eq_ignore_ascii_case("ComparisonMethod")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopKComparison {
+    Auto,
+    Abs,
+    Real,
+}
+
+impl TopKComparison {
+    pub fn parse(method: &str) -> Option<Self> {
+        match method.to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "abs" | "magnitude" => Some(Self::Abs),
+            "real" => Some(Self::Real),
+            _ => None,
+        }
+    }
+}

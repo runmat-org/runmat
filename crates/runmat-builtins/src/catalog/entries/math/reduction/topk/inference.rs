@@ -1,3 +1,4 @@
+use super::{TopKComparison, TopKForm};
 use crate::catalog::inference::{argument_error, finish_fixed_outputs};
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
@@ -65,77 +66,62 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let mut dimension = None;
-    let mut dimension_present = false;
-    let mut unknown_options = false;
-    let mut index = 2;
-    while index < request.arguments.len() {
-        match request.literals.literal_string_at(index).as_deref() {
-            Some("comparisonmethod") => {
-                if index + 1 == request.arguments.len() {
-                    diagnostics.push(argument_error(
-                        "RM-TOPK-OPTION",
-                        "ComparisonMethod requires a value",
-                        index,
-                    ));
-                } else if let Some(method) = request.literals.literal_string_at(index + 1) {
-                    if !["auto", "abs", "magnitude", "real"].contains(&method.as_str()) {
-                        diagnostics.push(argument_error(
-                            "RM-TOPK-OPTION",
-                            "unsupported ComparisonMethod",
-                            index + 1,
-                        ));
-                    }
-                }
-                index += 2;
-            }
-            Some(_) => {
+    let form = TopKForm::select(entry.descriptor, request.arguments.len());
+    if form.is_none() && request.arguments.len() >= 2 {
+        diagnostics.push(argument_error(
+            "RM-TOPK-ARITY",
+            "unexpected top-k arguments",
+            5,
+        ));
+    }
+    let axis = form.as_ref().and_then(|f| f.dimension);
+    let dimension = axis.and_then(|i| control(request, i));
+    if let Some(i) = axis {
+        if dimension == Some(0)
+            || matches!(
+                request.arguments[i].kind,
+                ValueKindFact::String | ValueKindFact::Character
+            )
+            || request.arguments[i]
+                .shape
+                .element_count()
+                .is_some_and(|n| n != 1)
+            || request
+                .literals
+                .literal_args
+                .get(i)
+                .is_some_and(|lit| !matches!(lit, LiteralValue::Unknown) && dimension.is_none())
+        {
+            diagnostics.push(argument_error(
+                "RM-TOPK-DIM",
+                "dimension must be a positive integer scalar",
+                i,
+            ));
+        }
+    }
+    if let Some(i) = form.and_then(|f| f.option) {
+        for slot in [i, i + 1] {
+            let valid = match request.literals.literal_string_at(slot) {
+                Some(text) if slot == i => TopKForm::accepts_option(&text),
+                Some(text) => TopKComparison::parse(&text).is_some(),
+                None => matches!(
+                    request.arguments[slot].kind,
+                    ValueKindFact::Unknown | ValueKindFact::Character | ValueKindFact::String
+                ),
+            };
+            if !valid {
                 diagnostics.push(argument_error(
                     "RM-TOPK-OPTION",
-                    "unrecognized option",
-                    index,
+                    "expected ComparisonMethod and a supported method",
+                    slot,
                 ));
-                index += 1;
-            }
-            None => {
-                if dimension_present {
-                    // An unknown string may start a name-value option, not a dimension.
-                    unknown_options = true;
-                } else {
-                    dimension = control(request, index);
-                    dimension_present = true;
-                    if dimension == Some(0)
-                        || request.arguments[index]
-                            .shape
-                            .element_count()
-                            .is_some_and(|n| n != 1)
-                        || request
-                            .literals
-                            .literal_args
-                            .get(index)
-                            .is_some_and(|literal| {
-                                !matches!(literal, LiteralValue::Unknown) && dimension.is_none()
-                            })
-                    {
-                        diagnostics.push(argument_error(
-                            "RM-TOPK-DIM",
-                            "dimension must be a positive integer scalar",
-                            index,
-                        ));
-                    }
-                }
-                index += 1;
             }
         }
     }
     let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
     output.kind = input.kind.clone();
     output.layout = LayoutFact::ColumnMajor;
-    output.shape = if unknown_options {
-        ShapeFact::Unknown
-    } else {
-        shape(&input.shape, k, dimension, dimension_present)
-    };
+    output.shape = shape(&input.shape, k, dimension, axis.is_some());
     output.residency = if input.residency == ResidencyFact::Host {
         ResidencyFact::Host
     } else {
