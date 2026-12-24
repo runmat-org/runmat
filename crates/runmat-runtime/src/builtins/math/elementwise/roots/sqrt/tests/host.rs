@@ -61,6 +61,15 @@ fn sqrt_scalar_negative() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn sqrt_bool_true() {
+    {
+        let _mode = crate::compatibility::push_runmat_extensions_enabled(false);
+        let err = sqrt_builtin(Value::Bool(true)).unwrap_err();
+        assert_eq!(
+            err.identifier(),
+            runmat_builtins::SQRT_LOGICAL_INPUT_EXTENSION.error_identifier
+        );
+    }
+    let _mode = crate::compatibility::push_runmat_extensions_enabled(true);
     let result = sqrt_builtin(Value::Bool(true)).expect("sqrt");
     match result {
         Value::Num(v) => assert!((v - 1.0).abs() < 1e-12),
