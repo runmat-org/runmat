@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::board_rules::{props, BItem, BoardGraph, BoardRules, RuleValue};
+use crate::designators::Designator;
 use crate::drc::Drc;
 use crate::item_ref::ItemRef;
 use crate::layer_set::CopperIndex;
@@ -299,7 +300,8 @@ pub struct CopperRow {
 
 /// Adds the board: layers, footprints, copper with rule explanations, and DRC findings.
 pub fn add_board(index: &mut CircuitIndex, board: &Board, rules: &BoardRules, drc: &Drc) {
-    add_board_reusing(index, board, rules, drc, None);
+    let designators = crate::designators::designators(board);
+    add_board_reusing(index, board, rules, drc, &designators, None);
 }
 
 /// What a board projection may take from the previous one: its rows for every item not in
@@ -311,11 +313,14 @@ pub struct Reuse<'a> {
 }
 
 /// [`add_board`], taking unchanged rows from a previous projection of the same board.
+/// `designators` are the board's ([`crate::designators::designators`]), for the parts whose
+/// package doesn't name them; the KiCad export writes the same.
 pub fn add_board_reusing(
     index: &mut CircuitIndex,
     board: &Board,
     rules: &BoardRules,
     drc: &Drc,
+    designators: &BTreeMap<ItemId, Designator>,
     reuse: Option<Reuse>,
 ) {
     let (
@@ -575,9 +580,6 @@ pub fn add_board_reusing(
             form: rule_form(r),
         }
     }));
-    // Designators for parts whose package doesn't name them, placed once for the whole board
-    // (the KiCad export writes the same).
-    let designators = crate::designators::designators(board);
     let footprint_row = |f: &crate::layout::Footprint| -> FootprintRow {
         let g = crate::display::footprint(f);
         let mut texts = g.texts;

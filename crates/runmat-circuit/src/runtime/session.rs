@@ -13,9 +13,13 @@
 
 use super::*;
 use crate::board_rules::BItem;
+use crate::designators::Designator;
+use crate::index::add_board_reusing;
 use crate::layer_set::CopperIndex;
 use crate::syntax::board::{reparse_board_keeping, BoardDelta, BoardItem};
 
+#[cfg(test)]
+mod patched_tests;
 mod reuse;
 mod since;
 use crate::syntax::board_edit::board_command_parsed;
@@ -60,6 +64,8 @@ struct BoardState {
     drc: Drc,
     eco: Option<EcoSettings>,
     plans: (EcoPlan, EcoPlan),
+    /// Where the board's designators were placed for `index`.
+    designators: BTreeMap<ItemId, Designator>,
     index: CircuitIndex,
 }
 
@@ -290,6 +296,7 @@ impl Session {
                     drc,
                     eco,
                     plans,
+                    designators,
                     index,
                     ..
                 } = b;
@@ -307,6 +314,7 @@ impl Session {
                         drc,
                         eco,
                         plans,
+                        designators,
                         index,
                     )),
                     Some(delta),
@@ -335,7 +343,7 @@ impl Session {
                 // A whole re-read: it is the parse a fresh compile does, and the fills keep
                 // the tiles the change didn't reach.
                 let reuse = kept.map(|(text, old)| (text, old, s.3));
-                self.prev = Some(s.8);
+                self.prev = Some(s.9);
                 self.whole(layout_path, layout_text, Some(s.0), reuse, options)?;
             }
             _ => self.whole(layout_path, layout_text, None, None, options)?,
@@ -421,7 +429,8 @@ impl Session {
         self.timings.eco = t.elapsed();
         let t = now();
         let mut index = s.index.clone();
-        add_board(&mut index, board, &rules, &drc);
+        let designators = crate::designators::designators(board);
+        add_board_reusing(&mut index, board, &rules, &drc, &designators, None);
         add_eco(&mut index, &plans.0, &plans.1, board);
         self.timings.index = t.elapsed();
         self.change = Some(
@@ -440,6 +449,7 @@ impl Session {
             drc,
             eco: options.eco.clone(),
             plans,
+            designators,
             index,
         });
         Ok(())
@@ -450,7 +460,18 @@ impl Session {
         &mut self,
         path: String,
         text: &str,
-        (mut parsed, mut rules, rule_errors, mut fills, _, mut drc, _, plans, mut index): (
+        (
+            mut parsed,
+            mut rules,
+            rule_errors,
+            mut fills,
+            _,
+            mut drc,
+            _,
+            plans,
+            mut designators,
+            mut index,
+        ): (
             ParsedBoard,
             BoardRules,
             Vec<Diagnostic>,
@@ -459,6 +480,7 @@ impl Session {
             Drc,
             Option<EcoSettings>,
             (EcoPlan, EcoPlan),
+            BTreeMap<ItemId, Designator>,
             CircuitIndex,
         ),
         delta: BoardDelta,
@@ -581,6 +603,17 @@ impl Session {
             items.insert(*z);
             nets.extend(board.zones.get(z).and_then(|z| z.net));
         }
+        // A part that moved can push the designators beside it elsewhere: those parts' rows change too.
+        let is_part = |item: &BoardItem| matches!(item, BoardItem::Footprint(_));
+        let mut now_there = delta.changed.iter();
+        if delta.replaced.iter().any(is_part)
+            || now_there.any(|id| board.footprints.contains_key(id))
+        {
+            let placed = crate::designators::designators(board);
+            let moved = |(id, d): &(&ItemId, &Designator)| designators.get(id) != Some(d);
+            items.extend(placed.iter().filter(moved).map(|(id, _)| *id));
+            designators = placed;
+        }
         // What the delta compares: the old rows of the items rebuilt below, and the fields
         // rebuilt whole. Every other row moves over unchanged.
         let refs: HashSet<&str> = items
@@ -599,7 +632,7 @@ impl Session {
             items: &items,
             nets: &nets,
         });
-        crate::index::add_board_reusing(&mut index, board, &rules, &drc, reuse);
+        add_board_reusing(&mut index, board, &rules, &drc, &designators, reuse);
         add_eco(&mut index, &plans.0, &plans.1, board);
         self.change = Some(base.map(|b| super::delta::patched_delta(&b, &index)));
         self.timings.index = t.elapsed();
@@ -614,6 +647,7 @@ impl Session {
             drc,
             eco: options.eco.clone(),
             plans,
+            designators,
             index,
         });
     }
