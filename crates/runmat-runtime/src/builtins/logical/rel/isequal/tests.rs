@@ -226,6 +226,18 @@ fn numeric_equality_is_class_insensitive_without_losing_wide_integers() {
 
 #[test]
 fn real_complex_and_sparse_numeric_values_compare_across_classes() {
+    let z = Value::SparseTensor(
+        SparseTensor::new_complex(2, 1, vec![0, 1], vec![1], vec![(0., 3.)]).unwrap(),
+    );
+    let full =
+        Value::ComplexTensor(ComplexTensor::new(vec![(0., 0.), (0., 3.)], vec![2, 1]).unwrap());
+    let zero = Value::SparseTensor(SparseTensor::zeros(2, 1));
+    for (other, same) in [(z.clone(), true), (full, true), (zero, false)] {
+        assert_eq!(
+            run_isequal(vec![z.clone(), other]).unwrap(),
+            Value::Bool(same)
+        );
+    }
     let wide = u64::MAX;
     let real = Tensor::new_integer(IntegerStorage::U64(vec![wide]), vec![1, 1]).unwrap();
     let complex = typed_complex_u64(wide, 0);

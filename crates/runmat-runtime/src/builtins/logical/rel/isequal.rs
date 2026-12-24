@@ -111,6 +111,19 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
     if let Some(equal) = super::comparison::graphics_equal(a, b) {
         return equal;
     }
+    if let (Value::SparseTensor(left), Value::SparseTensor(right)) = (a, b) {
+        return sparse_equal(left, right, nan_equal);
+    }
+    if let Value::SparseTensor(s) = a {
+        if s.is_complex() {
+            return sparse_complex_equal(s, b, nan_equal);
+        }
+    }
+    if let Value::SparseTensor(s) = b {
+        if s.is_complex() {
+            return sparse_complex_equal(s, a, nan_equal);
+        }
+    }
     if let (Some(a), Some(b)) = (real_numeric_view(a), real_numeric_view(b)) {
         return real_numeric_views_equal(&a, &b, nan_equal);
     }
@@ -506,11 +519,96 @@ fn real_numeric_view(value: &Value) -> Option<RealNumericView<'_>> {
         Value::Tensor(value) => Some(RealNumericView::Tensor(value)),
         Value::LogicalArray(value) => Some(RealNumericView::Logical(value)),
         Value::CharArray(value) => Some(RealNumericView::Char(value)),
-        Value::SparseTensor(value) => {
+        Value::SparseTensor(value) if !value.is_complex() => {
             Some(RealNumericView::Sparse(value, [value.rows, value.cols]))
         }
         _ => None,
     }
+}
+
+type Components = (NumericScalar, NumericScalar);
+const ZERO: NumericScalar = NumericScalar::F64(0.0);
+
+fn sparse_components(s: &SparseTensor, index: usize) -> Components {
+    if let Some(z) = s.complex_value_at(index) {
+        (NumericScalar::F64(z.0), NumericScalar::F64(z.1))
+    } else {
+        (
+            s.numeric_value_at(index).expect("validated sparse entry"),
+            ZERO,
+        )
+    }
+}
+
+fn components_equal(a: Components, b: Components, nan_equal: bool) -> bool {
+    numeric_scalars_equal(a.0, b.0, nan_equal) && numeric_scalars_equal(a.1, b.1, nan_equal)
+}
+
+// Merge stored coordinates. Explicit zeros and absent coordinates compare
+// equally without visiting every implicit zero in a large sparse array.
+fn sparse_equal(a: &SparseTensor, b: &SparseTensor, nan_equal: bool) -> bool {
+    if a.shape() != b.shape() {
+        return false;
+    }
+    for col in 0..a.cols {
+        let mut left = (a.col_ptrs[col]..a.col_ptrs[col + 1]).peekable();
+        let mut right = (b.col_ptrs[col]..b.col_ptrs[col + 1]).peekable();
+        while left.peek().is_some() || right.peek().is_some() {
+            let i = left.peek().map_or(usize::MAX, |&k| a.row_indices[k]);
+            let j = right.peek().map_or(usize::MAX, |&k| b.row_indices[k]);
+            let x = if i <= j {
+                sparse_components(a, left.next().unwrap())
+            } else {
+                (ZERO, ZERO)
+            };
+            let y = if j <= i {
+                sparse_components(b, right.next().unwrap())
+            } else {
+                (ZERO, ZERO)
+            };
+            if !components_equal(x, y, nan_equal) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn sparse_complex_equal(s: &SparseTensor, other: &Value, nan_equal: bool) -> bool {
+    let shape = [s.rows, s.cols];
+    let real = real_numeric_view(other);
+    let other_shape = match other {
+        Value::Complex(_, _) => &[1, 1][..],
+        Value::ComplexTensor(t) => t.shape(),
+        _ => match real.as_ref() {
+            Some(v) => v.shape(),
+            None => return false,
+        },
+    };
+    if !array_shapes_equal(&shape, other_shape) {
+        return false;
+    }
+    for col in 0..s.cols {
+        let mut k = s.col_ptrs[col];
+        for row in 0..s.rows {
+            let i = col * s.rows + row;
+            let a = if k < s.col_ptrs[col + 1] && s.row_indices[k] == row {
+                k += 1;
+                sparse_components(s, k - 1)
+            } else {
+                (ZERO, ZERO)
+            };
+            let b = match other {
+                Value::Complex(x, y) => (NumericScalar::F64(*x), NumericScalar::F64(*y)),
+                Value::ComplexTensor(t) => t.numeric_value_at(i).expect("matching tensor shape"),
+                _ => (real.as_ref().unwrap().value_at(i), ZERO),
+            };
+            if !components_equal(a, b, nan_equal) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn sparse_numeric_value_at(value: &SparseTensor, index: usize) -> NumericScalar {
