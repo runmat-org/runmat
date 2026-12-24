@@ -70,7 +70,11 @@ pub(crate) fn with_plan<R: Send>(plan: LocalExecutionPlan, work: impl FnOnce() -
     let context = crate::progress::capture_fea_progress_context();
     let step = crate::progress::solver::StepScope::current();
     let usage = runmat_simulation_usage::UsageContext::capture();
+    #[cfg(test)]
+    let forced_stagnation = stall::ForcedStagnation::current();
     match runmat_cpu_execution::with_cpu_pool(threads, move || {
+        #[cfg(test)]
+        let _forced = stall::ForcedStagnation::set(forced_stagnation);
         let _guard = crate::progress::replace_fea_progress_context(context);
         let _step = crate::progress::solver::StepScope::install(step);
         let _usage = usage
@@ -1004,6 +1008,10 @@ pub(crate) fn resolve_spd_strategy(
     use runmat_sparse_solvers::policy::{
         choose, PreconditionerChoice, ProblemClass, ProblemDescriptor, SolverOverride,
     };
+    #[cfg(test)]
+    if kind == SpdPreconditionerKind::Auto && stall::ForcedStagnation::current() {
+        return SpdStrategy::Pcg(PreconditionerChoice::Amg);
+    }
     match kind {
         SpdPreconditionerKind::Direct => SpdStrategy::Cholesky,
         SpdPreconditionerKind::Amg => SpdStrategy::Pcg(PreconditionerChoice::Amg),

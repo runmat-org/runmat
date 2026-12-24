@@ -11,6 +11,11 @@ fn successful_profile_bounds_each_supported_placement_outcome() {
                 SuccessfulDiagnostic::AdmissionFallback,
                 SuccessfulDiagnostic::CpuMethod(strategy),
             ],
+            vec![
+                SuccessfulDiagnostic::AdmissionFallback,
+                SuccessfulDiagnostic::DirectFallbackRoom,
+                SuccessfulDiagnostic::CpuMethod(strategy),
+            ],
             vec![SuccessfulDiagnostic::AcceleratorMethod(
                 SpdPreconditionerKind::Jacobi,
             )],
@@ -60,5 +65,30 @@ fn extracted_templates_preserve_existing_diagnostic_content() {
         assert_eq!(message.diagnostic(), FeaDiagnostic {
             code: code.into(), severity, message: expected.into(),
         });
+    }
+}
+
+#[test]
+fn successful_profile_admits_every_direct_fallback_warning() {
+    let bound = crate::solve::linear::successful_diagnostics_profile().unwrap();
+    let mut diagnoses = stall::tests::longest_fallback_diagnoses();
+    diagnoses.push(stall::StallDiagnosis {
+        kind: stall::StallDiagnosisKind::Stagnated,
+        message: "‖".repeat(stall::DIRECT_FALLBACK_MESSAGE_BYTES),
+    });
+    for diagnosis in diagnoses {
+        for strategy in all_strategies() {
+            let actual = [
+                SuccessfulDiagnostic::AdmissionFallback.diagnostic(),
+                stall::direct_fallback_warning(&diagnosis),
+                SuccessfulDiagnostic::CpuMethod(strategy).diagnostic(),
+            ];
+            let profile = profile_serialized(&actual, PROFILE_LIMITS).unwrap();
+            assert!(profile.encoded_bytes_upper_bound <= bound.encoded_bytes_upper_bound);
+            assert!(
+                profile.materialization_resident_bytes_estimate
+                    <= bound.materialization_resident_bytes_estimate
+            );
+        }
     }
 }

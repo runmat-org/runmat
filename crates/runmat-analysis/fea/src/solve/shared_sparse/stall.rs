@@ -29,6 +29,41 @@ use runmat_sparse_solvers::{
     CsrRef,
 };
 
+#[cfg(test)]
+thread_local! {
+    /// Makes [`diagnose`] report stagnation on this thread, whatever the solve reached.
+    static FORCE_STAGNATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Sets whether [`diagnose`] reports stagnation on this thread until the guard drops, which
+/// restores the previous setting. An automatic selection then starts conjugate gradients at any
+/// size, so a small fixture reaches the stall. The shared solves carry the setting onto pool
+/// workers.
+#[cfg(test)]
+pub(crate) struct ForcedStagnation {
+    previous: bool,
+}
+
+#[cfg(test)]
+impl ForcedStagnation {
+    pub(crate) fn set(forced: bool) -> Self {
+        Self {
+            previous: FORCE_STAGNATION.with(|flag| flag.replace(forced)),
+        }
+    }
+
+    pub(crate) fn current() -> bool {
+        FORCE_STAGNATION.with(std::cell::Cell::get)
+    }
+}
+
+#[cfg(test)]
+impl Drop for ForcedStagnation {
+    fn drop(&mut self) {
+        FORCE_STAGNATION.with(|flag| flag.set(self.previous));
+    }
+}
+
 /// A rigid motion whose stiffness, relative to the diagonal, is below this ratio is free:
 /// `μ = vᵀKv / vᵀDv`, the smallest eigenvalue of the 6×6 pencil of the body's rigid motions.
 /// An unsupported body gives `μ` at roundoff level (about `1e-15`); a body held by even one
@@ -74,6 +109,13 @@ impl StallDiagnosisKind {
     }
 }
 
+/// The code of the warning a direct fallback adds to its solve.
+pub(crate) const DIRECT_FALLBACK_CODE: &str = "FEA_SOLVER_FALLBACK_DIRECT";
+
+/// The longest message that warning can have, in bytes. Resource plans reserve room for it, and
+/// a longer message is cut to it.
+pub(crate) const DIRECT_FALLBACK_MESSAGE_BYTES: usize = 1024;
+
 /// The diagnostic an SPD outcome's diagnosis adds to a solve result: an error naming why
 /// conjugate gradients stopped, or, when the factorization then solved the system, a warning
 /// that says so.
@@ -83,15 +125,7 @@ pub(crate) fn outcome_diagnostic(
     use crate::diagnostics::{FeaDiagnostic, FeaDiagnosticSeverity};
     let diagnosis = outcome.diagnosis.as_ref()?;
     Some(if outcome.fallback_direct {
-        FeaDiagnostic {
-            code: "FEA_SOLVER_FALLBACK_DIRECT".to_string(),
-            severity: FeaDiagnosticSeverity::Warning,
-            message: format!(
-                "{}: {}; the sparse Cholesky factorization solved the system instead",
-                diagnosis.kind.code(),
-                diagnosis.message
-            ),
-        }
+        direct_fallback_warning(diagnosis)
     } else {
         FeaDiagnostic {
             code: diagnosis.kind.code().to_string(),
@@ -99,6 +133,30 @@ pub(crate) fn outcome_diagnostic(
             message: diagnosis.message.clone(),
         }
     })
+}
+
+/// The warning of a solve the factorization completed. Its message is at most
+/// [`DIRECT_FALLBACK_MESSAGE_BYTES`] long and is cut between characters.
+pub(crate) fn direct_fallback_warning(
+    diagnosis: &StallDiagnosis,
+) -> crate::diagnostics::FeaDiagnostic {
+    let mut message = format!(
+        "{}: {}; the sparse Cholesky factorization solved the system instead",
+        diagnosis.kind.code(),
+        diagnosis.message
+    );
+    if message.len() > DIRECT_FALLBACK_MESSAGE_BYTES {
+        let end = (0..=DIRECT_FALLBACK_MESSAGE_BYTES)
+            .rev()
+            .find(|&end| message.is_char_boundary(end))
+            .unwrap_or(0);
+        message.truncate(end);
+    }
+    crate::diagnostics::FeaDiagnostic {
+        code: DIRECT_FALLBACK_CODE.to_string(),
+        severity: crate::diagnostics::FeaDiagnosticSeverity::Warning,
+        message,
+    }
 }
 
 /// The diagnosis of a PCG solve that did not converge; `None` when it converged or was
@@ -110,6 +168,16 @@ pub(crate) fn diagnose(
     report: &KrylovReport,
     maximum_iterations: usize,
 ) -> Option<StallDiagnosis> {
+    #[cfg(test)]
+    if ForcedStagnation::current() {
+        return Some(StallDiagnosis {
+            kind: StallDiagnosisKind::Stagnated,
+            message: format!(
+                "stagnation forced by a test after {} iterations",
+                report.iterations
+            ),
+        });
+    }
     if report.converged() {
         return None;
     }
@@ -577,4 +645,4 @@ fn symmetric_eigen(mut a: [[f64; 6]; 6]) -> ([f64; 6], [[f64; 6]; 6]) {
 
 #[cfg(test)]
 #[path = "stall_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -260,3 +260,92 @@ fn rigid_motions_of_a_free_body_are_named() {
     let arrays = super::super::CsrArrays::of(&held.matrix);
     assert_eq!(free_dofs(arrays.view(), Some(&modes), 3), None);
 }
+
+/// Every ending that admits a direct fallback, with the widest value each message prints and every
+/// optional clause present.
+pub(crate) fn longest_fallback_diagnoses() -> Vec<StallDiagnosis> {
+    let stalls = [
+        (StallKind::Divergence, 0),
+        (StallKind::Stagnation, usize::MAX),
+        (StallKind::Stagnation, 0),
+        (StallKind::ToleranceOutOfReach, 0),
+    ]
+    .map(|(kind, idle_replacements)| {
+        let report = StallReport {
+            kind,
+            iteration: usize::MAX,
+            window: usize::MAX,
+            best_relative_residual: -f64::MIN_POSITIVE,
+            relative_residual: -f64::MIN_POSITIVE,
+            window_reduction: f64::MAX,
+            reduction_per_100: f64::MIN,
+            projected_iterations: usize::MAX,
+            limit: usize::MAX - 1,
+            tolerance: f64::MIN_POSITIVE,
+            idle_replacements,
+        };
+        stall_message(report, usize::MAX, f64::MAX)
+    });
+    let held = plate(4, 3, 0.5, |i, _, _| i == 0);
+    let arrays = super::super::CsrArrays::of(&held.matrix);
+    let endings = [
+        StopFlag::PreconditionerFailure,
+        StopFlag::Breakdown,
+        StopFlag::MaxIterations,
+    ]
+    .map(|flag| {
+        let report = KrylovReport {
+            flag,
+            iterations: usize::MAX,
+            relative_residual: -f64::MIN_POSITIVE,
+            residual_norm: f64::MAX,
+            rhs_norm: f64::MAX,
+            residual_history: Vec::new(),
+            restart_position: None,
+            operator_applications: 0,
+            preconditioner_applications: 0,
+            spectrum: None,
+            stall: None,
+        };
+        diagnose(arrays.view(), None, 3, &report, usize::MAX).expect("an unconverged solve")
+    });
+    stalls.into_iter().chain(endings).collect()
+}
+
+#[test]
+fn every_direct_fallback_message_fits_its_reserved_room_uncut() {
+    let diagnoses = longest_fallback_diagnoses();
+    for kind in [
+        StallDiagnosisKind::PreconditionerBreakdown,
+        StallDiagnosisKind::Diverged,
+        StallDiagnosisKind::Stagnated,
+        StallDiagnosisKind::ToleranceOutOfReach,
+        StallDiagnosisKind::IterationLimit,
+    ] {
+        assert!(kind.admits_direct_fallback());
+        assert!(diagnoses.iter().any(|diagnosis| diagnosis.kind == kind));
+    }
+    for diagnosis in &diagnoses {
+        let message = direct_fallback_warning(diagnosis).message;
+        assert!(message.len() <= DIRECT_FALLBACK_MESSAGE_BYTES);
+        assert!(
+            message.ends_with("solved the system instead"),
+            "cut: {message}"
+        );
+    }
+}
+
+#[test]
+fn an_overlong_direct_fallback_message_is_cut_between_characters() {
+    // Three-byte characters at each alignment, so the limit falls inside one of them.
+    for lead in ["", "a", "ab"] {
+        let diagnosis = StallDiagnosis {
+            kind: StallDiagnosisKind::Stagnated,
+            message: format!("{lead}{}", "‖".repeat(DIRECT_FALLBACK_MESSAGE_BYTES)),
+        };
+        let message = direct_fallback_warning(&diagnosis).message;
+        assert!(message.len() <= DIRECT_FALLBACK_MESSAGE_BYTES);
+        assert!(message.len() > DIRECT_FALLBACK_MESSAGE_BYTES - '‖'.len_utf8());
+        assert!(format!("FEA_SOLVER_STAGNATED: {}", diagnosis.message).starts_with(&message));
+    }
+}

@@ -34,6 +34,8 @@ mod nonlinear;
 mod snapshots;
 mod transient;
 #[cfg(test)]
+mod direct_fallback_tests;
+#[cfg(test)]
 mod relation_tests;
 #[cfg(test)]
 mod interface_tests;

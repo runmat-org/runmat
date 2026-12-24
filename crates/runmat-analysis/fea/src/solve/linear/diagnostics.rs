@@ -9,7 +9,10 @@ use serde::Serialize;
 
 use crate::{
     diagnostics::{DiagnosticSerialization, FeaDiagnostic, FeaDiagnosticSeverity},
-    solve::{preconditioner::SpdPreconditionerKind, shared_sparse::SpdStrategy},
+    solve::{
+        preconditioner::SpdPreconditionerKind,
+        shared_sparse::{stall, SpdStrategy},
+    },
 };
 
 #[derive(Clone, Copy)]
@@ -17,6 +20,8 @@ pub(super) enum SuccessfulDiagnostic {
     CpuMethod(SpdStrategy),
     AcceleratorMethod(SpdPreconditionerKind),
     AdmissionFallback,
+    /// Room for the warning a stalled solve adds when the factorization solves the system.
+    DirectFallbackRoom,
 }
 
 impl SuccessfulDiagnostic {
@@ -25,9 +30,12 @@ impl SuccessfulDiagnostic {
             code: match self {
                 Self::CpuMethod(_) | Self::AcceleratorMethod(_) => "FEA_SOLVER_METHOD",
                 Self::AdmissionFallback => "FEA_ACCELERATOR_ADMISSION_FALLBACK",
+                Self::DirectFallbackRoom => stall::DIRECT_FALLBACK_CODE,
             },
             severity: match self {
-                Self::AdmissionFallback => FeaDiagnosticSeverity::Warning,
+                Self::AdmissionFallback | Self::DirectFallbackRoom => {
+                    FeaDiagnosticSeverity::Warning
+                }
                 _ => FeaDiagnosticSeverity::Info,
             },
             message: self,
@@ -52,6 +60,9 @@ impl Display for SuccessfulDiagnostic {
                 "solver=pcg preconditioner={} matrix_free=false backend=accelerator_native_sparse", preconditioner.as_str()),
             Self::AdmissionFallback => formatter.write_str(
                 "native sparse execution was rejected before provider allocation; using the cpu_reference solver"),
+            Self::DirectFallbackRoom => {
+                write!(formatter, "{:x<1$}", "", stall::DIRECT_FALLBACK_MESSAGE_BYTES)
+            }
         }
     }
 }
@@ -65,9 +76,10 @@ impl Serialize for SuccessfulDiagnostic {
 const PROFILE_LIMITS: CanonicalLimits =
     CanonicalLimits::new(usize::MAX, usize::MAX, usize::MAX, 32);
 
-fn cpu_projection(strategy: SpdStrategy) -> [SuccessfulDiagnostic; 2] {
+fn cpu_projection(strategy: SpdStrategy) -> [SuccessfulDiagnostic; 3] {
     [
         SuccessfulDiagnostic::AdmissionFallback,
+        SuccessfulDiagnostic::DirectFallbackRoom,
         SuccessfulDiagnostic::CpuMethod(strategy),
     ]
 }
