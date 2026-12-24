@@ -6,9 +6,7 @@
 //! observe. They are recovered once, from the step's own solver result, into the family-neutral
 //! volume-mesh catalog that the shared observation engine evaluates.
 
-use runmat_analysis_core::{
-    AnalysisField, FieldLocation, ObservationQuantity, ObservationValueShape, RecoveryPolicy,
-};
+use runmat_analysis_core::{AnalysisField, FieldLocation, RecoveryPolicy, STATISTICAL_STEP_FIELDS};
 use runmat_meshing_core::SolverMeshArtifact;
 
 use super::{
@@ -31,38 +29,33 @@ pub struct StatisticalFieldValues<'a> {
     pub values: &'a [f64],
 }
 
-fn definition(
+/// The declaration of `quantity` for a statistical step, or none for a quantity outside
+/// [`STATISTICAL_STEP_FIELDS`]: rotations and shell or beam resultants have no solid-mesh
+/// observation domain here.
+pub(super) fn definition(
     quantity: StructuralLinearFieldQuantity,
     field_id: &str,
 ) -> AnalysisExecutionResult<Option<RecoveredFieldDefinition>> {
-    let (observed, location, domain, shape) = match quantity {
-        StructuralLinearFieldQuantity::Displacement => (
-            ObservationQuantity::Displacement,
-            FieldLocation::Node,
-            RecoveredFieldEntityDomain::Nodes,
-            ObservationValueShape::Vector3,
-        ),
-        StructuralLinearFieldQuantity::Strain => (
-            ObservationQuantity::Strain,
-            FieldLocation::Element,
-            RecoveredFieldEntityDomain::VolumeElements,
-            ObservationValueShape::SymmetricTensor3,
-        ),
-        StructuralLinearFieldQuantity::Stress => (
-            ObservationQuantity::Stress,
-            FieldLocation::Element,
-            RecoveredFieldEntityDomain::VolumeElements,
-            ObservationValueShape::SymmetricTensor3,
-        ),
-        // Rotations and shell/beam resultants have no solid-mesh observation domain here.
-        _ => return Ok(None),
+    let observed = quantity.observation_quantity();
+    let location = quantity.location();
+    if !STATISTICAL_STEP_FIELDS.contains(&(observed, location)) {
+        return Ok(None);
+    }
+    let domain = match location {
+        FieldLocation::Node => RecoveredFieldEntityDomain::Nodes,
+        FieldLocation::Element => RecoveredFieldEntityDomain::VolumeElements,
+        _ => {
+            return Err(invalid(
+                "statistical fields live on nodes or volume elements",
+            ))
+        }
     };
     RecoveredFieldDefinition::new(
         field_id,
         observed,
         location,
         domain,
-        shape,
+        observed.canonical_value_shape(),
         RecoveredFieldNumericRepresentation::Real,
     )
     .map(Some)
@@ -243,12 +236,10 @@ pub fn statistical_field_definitions(
         .requirements
         .iter()
         .map(|requirement| {
-            let quantity = match requirement.quantity {
-                ObservationQuantity::Displacement => StructuralLinearFieldQuantity::Displacement,
-                ObservationQuantity::Strain => StructuralLinearFieldQuantity::Strain,
-                ObservationQuantity::Stress => StructuralLinearFieldQuantity::Stress,
-                _ => return Err(invalid("statistical recovery quantity is unsupported")),
-            };
+            let quantity = StructuralLinearFieldQuantity::ALL
+                .into_iter()
+                .find(|quantity| quantity.observation_quantity() == requirement.quantity)
+                .ok_or_else(|| invalid("statistical recovery quantity is unsupported"))?;
             definition(quantity, &procedure.field_id(quantity))?
                 .ok_or_else(|| invalid("statistical recovery quantity is unsupported"))
         })

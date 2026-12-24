@@ -5,7 +5,7 @@ use crate::{
     RecoveryPolicy, SignConvention, SignalPrecision, SpatialReduction,
 };
 
-use super::family::quantity_supported;
+use super::family::{quantity_supported, unavailable_quantity_message};
 use super::{invalid_observation, observation_error};
 
 pub(super) fn validate_spec(
@@ -190,10 +190,7 @@ fn validate_quantity_family(
     if supported {
         Ok(())
     } else {
-        observation_error(
-            request,
-            "quantity is not produced by the step's physics family",
-        )
+        observation_error(request, unavailable_quantity_message(step, quantity))
     }
 }
 

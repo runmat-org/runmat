@@ -12,14 +12,23 @@
 use std::collections::HashSet;
 
 use runmat_analysis_core::{
-    published_locations, CoupledPhysicsFamily as C, FieldLocation as L, ObservationQuantity as Q,
+    family_produces_observation_quantity, procedure_publishes_field, published_locations,
+    AnalysisProcedure, CoupledPhysicsFamily as C, FieldLocation as L, ObservationQuantity as Q,
     PhysicsFamily as P, StaticElectricalEquation, SOURCE_QUANTITIES,
 };
 
 use super::{
     acoustic::native_acoustic_field_plan, coupled_fluid_field_definition_inventory,
     electrical_native_field_definition_inventory, magnetic_native_field_definition_inventory,
-    maxwell_native_field_definition_inventory, FluidCoupling,
+    maxwell_native_field_definition_inventory, FluidCoupling, StatisticalProcedure,
+};
+use crate::{
+    pipeline::transient::transient_field_definition_inventory,
+    post::{
+        complex_structural_field_layout, fields::structural_static_observable_field_definitions,
+        ComplexStructuralFieldCardinality, StructuralLinearFieldQuantity,
+    },
+    results::field::RecoveredFieldDefinition,
 };
 
 type Row = (P, Q, L);
@@ -311,4 +320,102 @@ fn temperature_locations_follow_the_family() {
         assert!(inline.contains(&(P::Coupled(C::Thermomechanical), Q::Temperature, location)));
         assert!(!published_locations(P::Thermal, Q::Temperature).contains(&location));
     }
+}
+
+/// The structural fields one procedure's solver declares, with the constraint, connector and
+/// beam or shell fields a model can add.
+fn structural_declarations(procedure: AnalysisProcedure) -> Vec<RecoveredFieldDefinition> {
+    use AnalysisProcedure as A;
+    match procedure {
+        A::HarmonicResponse | A::PrestressedHarmonicResponse => {
+            complex_structural_field_layout(ComplexStructuralFieldCardinality {
+                nodes: 1,
+                volume_elements: 1,
+                beam_elements: 1,
+                shell_elements: 1,
+                connectors: 1,
+                constraint_groups: 1,
+                has_rotational_dofs: false,
+            })
+            .unwrap()
+            .definitions
+        }
+        A::ModalResponseSpectrum => {
+            statistical_declarations(StatisticalProcedure::ResponseSpectrum)
+        }
+        A::RandomResponse => statistical_declarations(StatisticalProcedure::RandomResponse),
+        A::TransientResponse => transient_field_definition_inventory().unwrap(),
+        A::Impact => crate::pipeline::impact::field_definition_inventory().unwrap(),
+        _ => structural_static_observable_field_definitions().unwrap(),
+    }
+}
+
+fn statistical_declarations(procedure: StatisticalProcedure) -> Vec<RecoveredFieldDefinition> {
+    StructuralLinearFieldQuantity::ALL
+        .into_iter()
+        .filter_map(|quantity| {
+            super::statistical_fields::definition(quantity, &procedure.field_id(quantity)).unwrap()
+        })
+        .collect()
+}
+
+/// Fields a procedure publishes outside its declarations: written by the pipeline named in
+/// `INLINE` as the step's own run fields or histories.
+fn published_beside_declarations(procedure: AnalysisProcedure, quantity: Q, location: L) -> bool {
+    use AnalysisProcedure as A;
+    // These publish their declared fields only.
+    if matches!(
+        procedure,
+        A::ModalResponseSpectrum | A::RandomResponse | A::Impact
+    ) {
+        return false;
+    }
+    match (quantity, location) {
+        (Q::Residual, L::Global) => true,
+        // A model with rotational degrees of freedom adds these.
+        (Q::Rotation | Q::ReactionMoment, L::Node) => true,
+        // Quadratic in the response, so a harmonic step has none.
+        (Q::StrainEnergy, L::Global | L::Connector) => !matches!(
+            procedure,
+            A::HarmonicResponse | A::PrestressedHarmonicResponse
+        ),
+        (_, L::Mode) => matches!(
+            procedure,
+            A::ModalExtraction | A::PrestressedModalExtraction
+        ),
+        (Q::ContactGap | Q::ContactPressure, L::Interface) => procedure == A::Nonlinear,
+        _ => false,
+    }
+}
+
+/// The checker admits a structural field for a procedure exactly when that procedure's solver
+/// declares it, so an accepted output can't fail to bind after the solve.
+#[test]
+fn every_structural_procedure_admits_the_fields_its_solver_declares() {
+    let mut differences = Vec::new();
+    for procedure in AnalysisProcedure::ALL {
+        if procedure == AnalysisProcedure::LineParameters {
+            continue;
+        }
+        let declared: HashSet<(Q, L)> = structural_declarations(procedure)
+            .iter()
+            .map(|definition| (definition.quantity(), definition.location()))
+            .collect();
+        for (quantity, location) in SOURCE_QUANTITIES.iter().flat_map(|row| {
+            published_locations(P::Structural, row.quantity)
+                .into_iter()
+                .map(|location| (row.quantity, location))
+        }) {
+            let admitted = family_produces_observation_quantity(P::Structural, procedure, quantity)
+                && procedure_publishes_field(P::Structural, procedure, quantity, location);
+            let published = declared.contains(&(quantity, location))
+                || published_beside_declarations(procedure, quantity, location);
+            if admitted != published {
+                differences.push(format!(
+                    "{procedure:?} {quantity:?} at {location:?}: admitted {admitted}, declared {published}"
+                ));
+            }
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }

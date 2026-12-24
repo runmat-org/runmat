@@ -238,13 +238,14 @@ pub fn recover_complex_structural_result_fields(
 }
 
 fn is_deformation_phasor_quantity(quantity: ObservationQuantity) -> bool {
+    // Reactions come from the solved system, not from deformation recovery.
     !matches!(
         quantity,
-        ObservationQuantity::VonMisesStress
-            | ObservationQuantity::StrainEnergy
-            | ObservationQuantity::ShellVonMises
-            | ObservationQuantity::ReactionForce
-            | ObservationQuantity::ReactionMoment
+        ObservationQuantity::ReactionForce | ObservationQuantity::ReactionMoment
+    ) && runmat_analysis_core::family_produces_observation_quantity(
+        runmat_analysis_core::PhysicsFamily::Structural,
+        runmat_analysis_core::AnalysisProcedure::HarmonicResponse,
+        quantity,
     )
 }
 

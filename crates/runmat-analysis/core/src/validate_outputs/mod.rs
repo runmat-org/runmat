@@ -1,12 +1,15 @@
 mod family;
 mod monitor;
+mod procedure_fields;
 mod sampling;
 pub(crate) mod spec;
 
+pub use procedure_fields::{structural_procedure_publishes, STATISTICAL_STEP_FIELDS};
+
 pub use family::{
     evaluates_observations, family_supports_quantity, is_cavity_mode_shape,
-    procedure_publishes_location, published_as_step_run_field, published_locations,
-    quantity_supported,
+    procedure_publishes_field, published_as_step_run_field, published_locations,
+    quantity_supported, unavailable_quantity_message,
 };
 
 pub use sampling::observation_sampling_matches_domain;

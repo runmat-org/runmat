@@ -5,8 +5,8 @@
 //! and location are known, the step's physics produces the quantity
 //! ([`runmat_analysis_core::family_produces_observation_quantity`]), and that physics publishes it
 //! at the location ([`runmat_analysis_core::published_locations`]) for the step's procedure
-//! ([`runmat_analysis_core::procedure_publishes_location`]: mode-located fields come from
-//! `modal` and `prestressed_modal` steps).
+//! ([`runmat_analysis_core::procedure_publishes_field`]: a response-spectrum step publishes no
+//! von Mises stress, and mode-located fields come from `modal` and `prestressed_modal` steps).
 use runmat_analysis_core::{AnalysisProcedure, FieldLocation, PhysicsFamily};
 
 use super::fields::{location_name, FIELD_LOCATIONS};
@@ -20,8 +20,8 @@ pub const FIELD_LOCATION_CODE: &str = "fea.semantic.output.field_location";
 pub enum StepFieldRefusal {
     /// The text isn't `field.<location>.<quantity>` with a known location and quantity.
     Unknown,
-    /// The step's physics doesn't produce the quantity.
-    NotProduced,
+    /// The step doesn't produce the quantity. Holds the references it publishes.
+    NotProduced(Vec<String>),
     /// The step's physics publishes the quantity, at these locations only (`.fea` spellings).
     Location(Vec<&'static str>),
 }
@@ -31,17 +31,24 @@ impl StepFieldRefusal {
     pub fn message(&self, step: &str, reference: &str) -> String {
         match self {
             Self::Unknown => format!("`{reference}` is not a known field reference"),
-            Self::NotProduced => {
+            Self::NotProduced(published) => {
                 let quantity = reference
                     .rsplit('.')
                     .next()
-                    .and_then(runmat_analysis_core::ObservationQuantity::from_source_name);
-                match quantity {
-                    Some(quantity) => {
-                        format!("analysis step `{step}` does not produce `{quantity:?}`")
-                    }
-                    None => format!("analysis step `{step}` does not produce `{reference}`"),
+                    .and_then(runmat_analysis_core::ObservationQuantity::from_source_name)
+                    .map_or_else(|| reference.to_owned(), |quantity| format!("{quantity:?}"));
+                let mut message = format!("analysis step `{step}` does not produce `{quantity}`");
+                if !published.is_empty() {
+                    message.push_str(&format!(
+                        ", so `{reference}` is not available; this kind of step provides {}",
+                        published
+                            .iter()
+                            .map(|name| format!("`{name}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
                 }
+                message
             }
             Self::Location(published) => {
                 let quantity = reference.rsplit('.').next().unwrap_or(reference);
@@ -71,11 +78,11 @@ pub fn step_field_admission(
     let (quantity_kind, _) = field_reference_type(quantity).ok_or(StepFieldRefusal::Unknown)?;
     if !runmat_analysis_core::family_produces_observation_quantity(family, procedure, quantity_kind)
     {
-        return Err(StepFieldRefusal::NotProduced);
+        return Err(not_produced(family, procedure));
     }
     let published = step_locations(family, procedure, quantity_kind);
     if published.is_empty() {
-        return Err(StepFieldRefusal::NotProduced);
+        return Err(not_produced(family, procedure));
     }
     if !published.contains(&location) {
         return Err(StepFieldRefusal::Location(
@@ -83,6 +90,10 @@ pub fn step_field_admission(
         ));
     }
     Ok(())
+}
+
+fn not_produced(family: PhysicsFamily, procedure: AnalysisProcedure) -> StepFieldRefusal {
+    StepFieldRefusal::NotProduced(step_published_fields(family, procedure))
 }
 
 /// The locations a step of `family` running `procedure` publishes `quantity` at.
@@ -94,18 +105,24 @@ fn step_locations(
     runmat_analysis_core::published_locations(family, quantity)
         .into_iter()
         .filter(|location| {
-            runmat_analysis_core::procedure_publishes_location(family, procedure, *location)
+            runmat_analysis_core::procedure_publishes_field(family, procedure, quantity, *location)
         })
         .collect()
 }
 
 /// Every field reference a step of `family` running `procedure` publishes today: each
-/// source-language quantity at each location its physics publishes it at, admitted by
-/// [`step_field_admission`]. In the source-name table's order, locations in
+/// source-language quantity at each location [`step_field_admission`] admits it at. In the source-name table's order, locations in
 /// [`FIELD_LOCATIONS`] order; a host that offers them in another order keeps only the order.
 pub fn step_published_fields(family: PhysicsFamily, procedure: AnalysisProcedure) -> Vec<String> {
     runmat_analysis_core::SOURCE_QUANTITIES
         .iter()
+        .filter(|row| {
+            runmat_analysis_core::family_produces_observation_quantity(
+                family,
+                procedure,
+                row.quantity,
+            ) && field_reference_type(row.name).is_some()
+        })
         .flat_map(|row| {
             let published = step_locations(family, procedure, row.quantity);
             FIELD_LOCATIONS
@@ -113,7 +130,6 @@ pub fn step_published_fields(family: PhysicsFamily, procedure: AnalysisProcedure
                 .filter(move |(_, location)| published.contains(location))
                 .map(move |(location, _)| format!("field.{location}.{}", row.name))
         })
-        .filter(|reference| step_field_admission(family, procedure, reference).is_ok())
         .collect()
 }
 
@@ -154,7 +170,10 @@ mod tests {
                 AnalysisProcedure::Static,
                 "field.mode.modal_frequency"
             ),
-            Err(StepFieldRefusal::NotProduced)
+            Err(not_produced(
+                PhysicsFamily::Structural,
+                AnalysisProcedure::Static
+            ))
         );
         // Modal and prestressed modal steps publish their mode shapes and one value per mode.
         for procedure in [
@@ -214,7 +233,10 @@ mod tests {
                 AnalysisProcedure::Static,
                 "field.node.displacement"
             ),
-            Err(StepFieldRefusal::NotProduced)
+            Err(not_produced(
+                PhysicsFamily::Thermal,
+                AnalysisProcedure::Static
+            ))
         );
         assert_eq!(
             step_field_admission(
@@ -224,6 +246,49 @@ mod tests {
             ),
             Err(StepFieldRefusal::Unknown)
         );
+    }
+
+    #[test]
+    fn a_statistical_step_publishes_only_the_statistics_its_solver_recovers() {
+        for procedure in [
+            AnalysisProcedure::ModalResponseSpectrum,
+            AnalysisProcedure::RandomResponse,
+        ] {
+            let published = fields(PhysicsFamily::Structural, procedure);
+            assert_eq!(
+                published.len(),
+                runmat_analysis_core::STATISTICAL_STEP_FIELDS.len(),
+                "{published:?}"
+            );
+            for reference in &published {
+                assert_eq!(
+                    step_field_admission(PhysicsFamily::Structural, procedure, reference),
+                    Ok(())
+                );
+            }
+            let reference = "field.node.velocity";
+            let message = step_field_admission(PhysicsFamily::Structural, procedure, reference)
+                .unwrap_err()
+                .message("shock", reference);
+            assert!(message.contains(reference), "{message}");
+            for reference in &published {
+                assert!(message.contains(reference.as_str()), "{message}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_harmonic_step_publishes_no_quadratic_stress_measure() {
+        for procedure in [
+            AnalysisProcedure::HarmonicResponse,
+            AnalysisProcedure::PrestressedHarmonicResponse,
+        ] {
+            let published = fields(PhysicsFamily::Structural, procedure);
+            assert!(published.contains(&"field.element.stress".to_owned()));
+            assert!(!published
+                .iter()
+                .any(|field| field.contains("von_mises") || field.contains("strain_energy")));
+        }
     }
 
     #[test]

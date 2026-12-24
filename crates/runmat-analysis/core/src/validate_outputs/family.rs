@@ -1,5 +1,8 @@
 //! Which observation quantities a step's physics family produces, and at which field locations it
 //! publishes them.
+use super::procedure_fields::{
+    structural_procedure_produces, structural_procedure_publishes, IMPACT_STEP_FIELDS,
+};
 use crate::{
     AnalysisProcedure, CoupledPhysicsFamily, FieldLocation, ObservationQuantity, PhysicsFamily,
     ProcedureStep,
@@ -28,7 +31,9 @@ pub fn family_supports_quantity(
         return family == PhysicsFamily::Structural && is_impact(quantity);
     }
     (match family {
-        PhysicsFamily::Structural => is_structural(quantity),
+        PhysicsFamily::Structural => {
+            is_structural(quantity) && structural_procedure_produces(procedure, quantity)
+        }
         PhysicsFamily::Thermal => is_thermal(quantity),
         PhysicsFamily::Electromagnetic => is_electromagnetic(quantity),
         PhysicsFamily::Acoustic => is_acoustic(quantity),
@@ -46,6 +51,39 @@ pub fn family_supports_quantity(
             is_fluid(quantity) || is_structural(quantity)
         }
     }) || is_universal(quantity)
+}
+
+/// Why `quantity` can't be requested from `step`: the quantity, the step and the quantities the
+/// step does publish, by their source-language names.
+pub fn unavailable_quantity_message(step: &ProcedureStep, quantity: ObservationQuantity) -> String {
+    let name = crate::SOURCE_QUANTITIES
+        .iter()
+        .find(|row| row.quantity == quantity)
+        .map_or_else(|| format!("{quantity:?}"), |row| row.name.to_owned());
+    let mut listed = Vec::new();
+    let mut names = Vec::new();
+    for row in crate::SOURCE_QUANTITIES {
+        if !listed.contains(&row.quantity)
+            && quantity_supported(step, row.quantity)
+            && published_locations(step.family, row.quantity)
+                .into_iter()
+                .any(|location| {
+                    procedure_publishes_field(step.family, step.procedure, row.quantity, location)
+                })
+        {
+            listed.push(row.quantity);
+            names.push(row.name);
+        }
+    }
+    let procedure = crate::procedure_label(step.procedure).replace('_', " ");
+    let mut message = format!(
+        "`{name}` isn't available from the {procedure} step `{}`",
+        step.step_id.as_str()
+    );
+    if !names.is_empty() {
+        message.push_str(&format!(". Available: {}", names.join(", ")));
+    }
+    message
 }
 
 /// The field locations a step of `family` publishes `quantity` at
@@ -83,25 +121,31 @@ pub fn published_locations(
     locations
 }
 
-/// Whether a step of `family` running `procedure` publishes study outputs at `location`.
+/// Whether a step of `family` running `procedure` publishes `quantity` at `location`, one of the
+/// locations its physics publishes the quantity at ([`published_locations`]).
 /// Mode-located outputs (`field.mode.<quantity>`, one value per mode) come only from a structural
 /// step that extracts modes, `modal` or `prestressed_modal`, which publishes them as its own run
-/// fields. Every other location depends on the physics alone ([`published_locations`]).
-pub fn procedure_publishes_location(
+/// fields. Other structural fields follow [`structural_procedure_publishes`]; the fields of every
+/// other family depend on the physics alone.
+pub fn procedure_publishes_field(
     family: PhysicsFamily,
     procedure: AnalysisProcedure,
+    quantity: ObservationQuantity,
     location: FieldLocation,
 ) -> bool {
-    location != FieldLocation::Mode
-        || (family == PhysicsFamily::Structural
+    if location == FieldLocation::Mode {
+        return family == PhysicsFamily::Structural
             && matches!(
                 procedure,
                 AnalysisProcedure::ModalExtraction | AnalysisProcedure::PrestressedModalExtraction
-            ))
+            );
+    }
+    family != PhysicsFamily::Structural
+        || structural_procedure_publishes(procedure, quantity, location)
 }
 
 /// Whether `request` on `step` is a field output that the step publishes as its own run fields:
-/// a mode-located field ([`procedure_publishes_location`]), or the pressure mode shapes of an
+/// a mode-located field ([`procedure_publishes_field`]), or the pressure mode shapes of an
 /// acoustic cavity ([`is_cavity_mode_shape`]). The observation evaluator has nothing to evaluate
 /// for it: the modal pipeline writes the per-mode values directly.
 pub fn published_as_step_run_field(
@@ -109,9 +153,14 @@ pub fn published_as_step_run_field(
     request: &crate::ObservationRequest,
 ) -> bool {
     matches!(request, crate::ObservationRequest::Field(spec)
-        if spec.source_location == FieldLocation::Mode
-            && spec.output_location == FieldLocation::Mode
-            && procedure_publishes_location(step.family, step.procedure, FieldLocation::Mode))
+    if spec.source_location == FieldLocation::Mode
+        && spec.output_location == FieldLocation::Mode
+        && procedure_publishes_field(
+            step.family,
+            step.procedure,
+            spec.quantity,
+            FieldLocation::Mode,
+        ))
         || (step.family == PhysicsFamily::Acoustic
             && step.procedure == AnalysisProcedure::ModalExtraction
             && is_cavity_mode_shape(request))
@@ -184,16 +233,9 @@ fn is_structural(quantity: ObservationQuantity) -> bool {
 /// What an impact step publishes: motion, stress and strain of the solids, and the forces of the
 /// floor and the supports as reactions.
 fn is_impact(quantity: ObservationQuantity) -> bool {
-    matches!(
-        quantity,
-        ObservationQuantity::Displacement
-            | ObservationQuantity::Velocity
-            | ObservationQuantity::Acceleration
-            | ObservationQuantity::Strain
-            | ObservationQuantity::Stress
-            | ObservationQuantity::VonMisesStress
-            | ObservationQuantity::ReactionForce
-    )
+    IMPACT_STEP_FIELDS
+        .iter()
+        .any(|(published, _)| *published == quantity)
 }
 
 fn is_thermal(quantity: ObservationQuantity) -> bool {
@@ -265,7 +307,28 @@ fn is_universal(quantity: ObservationQuantity) -> bool {
 mod tests {
     use crate::{ObservationQuantity, ProcedureStep};
 
-    use super::{published_locations, quantity_supported};
+    use super::{published_locations, quantity_supported, unavailable_quantity_message};
+
+    #[test]
+    fn an_unavailable_quantity_is_refused_naming_the_step_and_what_it_publishes() {
+        let step = ProcedureStep::structural_modal("modes");
+        let message = unavailable_quantity_message(&step, ObservationQuantity::Velocity);
+        assert!(
+            message.starts_with(
+                "`velocity` isn't available from the modal step `modes`. Available: \
+                 displacement, rotation, strain, stress, von_mises_stress, reaction_force"
+            ),
+            "{message}"
+        );
+        let (_, available) = message.split_once("Available: ").unwrap();
+        for name in available.split(", ") {
+            let quantity = ObservationQuantity::from_source_name(name).unwrap();
+            assert!(quantity_supported(&step, quantity), "{name}");
+        }
+        for name in ["velocity", "contact_pressure", "temperature"] {
+            assert!(!available.split(", ").any(|listed| listed == name));
+        }
+    }
 
     #[test]
     fn published_locations_follow_the_family() {

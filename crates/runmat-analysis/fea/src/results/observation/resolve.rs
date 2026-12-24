@@ -207,7 +207,7 @@ pub(crate) fn bind_request_field<'r, 'a>(
     };
     if !runmat_analysis_core::procedure_produces_observation_quantity(step, spec.quantity) {
         return Err(ObservationError::Invalid(
-            "observation quantity is not produced by the procedure physics family".into(),
+            runmat_analysis_core::unavailable_quantity_message(step, spec.quantity),
         ));
     }
     validate_supported_spec(request, spec)?;
