@@ -1566,6 +1566,7 @@ fn a_transient_conjugate_balance_counts_the_heat_it_stores() {
     );
     let (_, balance) = energy_balance(&temp, study);
     assert_near(watts(&balance, "storage_rate_w"), HEATER_W, 0.02, "stored");
+    assert_eq!(balance["last_time_step_end_s"], 0.01);
 }
 
 /// The plate starts at 600 K and radiates for 20 s; the line is that of the last 5 s step.
@@ -1590,8 +1591,8 @@ fn a_transient_conjugate_run_prints_its_heat_balance() {
     );
     let line = stdout
         .lines()
-        .find(|line| line.contains("energy balance:"))
-        .unwrap_or_else(|| panic!("no energy balance in {stdout}"));
+        .find(|line| line.contains("energy balance of the last time step:"))
+        .unwrap_or_else(|| panic!("no energy balance of the last time step in {stdout}"));
     for (name, expected) in [
         ("heat from the fluid", 3.177063),
         ("radiation loss", 9.213437),
@@ -1606,6 +1607,54 @@ fn a_transient_conjugate_run_prints_its_heat_balance() {
         assert_near(printed, expected, 1e-4, name);
     }
     assert!(line.contains(" applied 0.000000 W"), "{line}");
+}
+
+/// A bar at 300 K whose loaded end is held at 350 K warms up: the balance is that of the step
+/// from 20 s to 30 s, and the heat that enters is stored or leaves through the cold end.
+#[test]
+fn a_transient_thermal_run_names_the_last_time_step_in_its_heat_balance() {
+    let temp = TempDir::new().unwrap();
+    let examples = repository_fixture(&temp).join("docs/simulation/examples");
+    let steady = "docs/simulation/examples/steady-conduction.fea";
+    let source = fs::read_to_string(examples.join("steady-conduction.fea")).unwrap();
+    let analysis = "analysis heat { thermal steady {} }";
+    assert_eq!(source.matches(analysis).count(), 1);
+    fs::write(
+        examples.join("warming-bar.fea"),
+        source.replace(analysis, "initial start { thermal.temperature { target = whole_model; uniform = 300 K } }\n    analysis heat { thermal transient { start_time = 0 s; end_time = 30 s; time_step = 10 s } }"),
+    )
+    .unwrap();
+    let transient = "docs/simulation/examples/warming-bar.fea";
+    let run = |arguments: &[&str]| {
+        let output = runmat_from_repository(&temp, arguments);
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(
+            output.status.success(),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        stdout
+    };
+    let printed = run(&["run", transient]);
+    for label in [
+        "energy balance of the last time step: applied",
+        "heat through prescribed temperatures in the last time step:",
+    ] {
+        assert!(printed.contains(label), "{label}: {printed}");
+    }
+    let payload: Value = serde_json::from_str(&run(&["run", transient, "--json"])).unwrap();
+    let balance = &payload["thermal_energy_balance"];
+    assert_eq!(balance["last_time_step_end_s"], 30.0, "{balance}");
+    assert!(watts(balance, "storage_rate_w") > 0.0, "{balance}");
+    assert_near(
+        watts(balance, "prescribed_heat_entering_w") - watts(balance, "prescribed_heat_leaving_w"),
+        watts(balance, "storage_rate_w"),
+        1e-6,
+        "stored",
+    );
+    let printed = run(&["run", steady]);
+    assert!(printed.contains("energy balance: applied"), "{printed}");
+    assert!(!printed.contains("last time step"), "{printed}");
 }
 
 // witness: FEA-COUPLING-FSI-001/interface @

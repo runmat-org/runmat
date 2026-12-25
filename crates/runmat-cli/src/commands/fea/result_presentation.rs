@@ -202,6 +202,9 @@ struct AssessmentSummary {
 
 #[derive(Serialize)]
 pub(super) struct ThermalEnergyBalanceSummary {
+    /// End of the time step the balance covers, in a study over time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_time_step_end_s: Option<f64>,
     applied_power_w: f64,
     boundary_loss_w: f64,
     storage_rate_w: f64,
@@ -212,9 +215,13 @@ pub(super) struct ThermalEnergyBalanceSummary {
     relative_residual: f64,
 }
 
-impl From<&runmat_analysis_fea::contracts::ThermalEnergyBalance> for ThermalEnergyBalanceSummary {
-    fn from(balance: &runmat_analysis_fea::contracts::ThermalEnergyBalance) -> Self {
+impl ThermalEnergyBalanceSummary {
+    fn new(
+        balance: &runmat_analysis_fea::contracts::ThermalEnergyBalance,
+        last_time_step_end_s: Option<f64>,
+    ) -> Self {
         Self {
+            last_time_step_end_s,
             applied_power_w: balance.applied_power_w.canonical_value(),
             boundary_loss_w: balance.boundary_loss_w.canonical_value(),
             storage_rate_w: balance.storage_rate_w.canonical_value(),
@@ -224,6 +231,14 @@ impl From<&runmat_analysis_fea::contracts::ThermalEnergyBalance> for ThermalEner
             residual_w: balance.residual_w.canonical_value(),
             relative_residual: balance.relative_residual,
         }
+    }
+}
+
+/// A balance covers one solve: in a study over time its label says that this is the last time step.
+fn balance_label(last_time_step_end_s: Option<f64>) -> &'static str {
+    match last_time_step_end_s {
+        Some(_) => "energy balance of the last time step:",
+        None => "energy balance:",
     }
 }
 
@@ -345,7 +360,7 @@ fn print_summary(
     if let Some(balance) = &summary.thermal_energy_balance {
         println!(
             "  {} applied {:.6} W, boundary loss {:.6} W, storage {:.6} W, prescribed-temperature reaction {:.6} W, residual {:.3e} W (relative {:.3e})",
-            styles.label("energy balance:"),
+            styles.label(balance_label(balance.last_time_step_end_s)),
             balance.applied_power_w,
             balance.boundary_loss_w,
             balance.storage_rate_w,
@@ -355,7 +370,10 @@ fn print_summary(
         );
         println!(
             "  {} {:.6} W in, {:.6} W out",
-            styles.label("heat through prescribed temperatures:"),
+            styles.label(match balance.last_time_step_end_s {
+                Some(_) => "heat through prescribed temperatures in the last time step:",
+                None => "heat through prescribed temperatures:",
+            }),
             balance.prescribed_heat_entering_w,
             balance.prescribed_heat_leaving_w
         );

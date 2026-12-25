@@ -4,6 +4,7 @@ use super::{
     SolvePlacementSummary,
 };
 use anyhow::Result;
+use runmat_analysis_fea::{execution::FluidRetainedOriginal, ThermalProcedureControl};
 use runmat_execution_runner_native::CompletedFeaStudyResult;
 use runmat_runtime::analysis::AnalysisStudyRunData;
 
@@ -197,11 +198,17 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             thermal_energy_balance: None,
-            conjugate_energy_balance: result
-                .completion
-                .result
-                .conjugate_heat()
-                .map(|heat| (&heat.evidence.energy).into()),
+            conjugate_energy_balance: result.completion.result.conjugate_heat().map(|heat| {
+                super::conjugate::ConjugateEnergyBalanceSummary::new(
+                    &heat.evidence.energy,
+                    match result.completion.result.retained() {
+                        FluidRetainedOriginal::ConjugateHeatTransient(coupled) => {
+                            coupled.steps.last().map(|step| step.time_s)
+                        }
+                        _ => None,
+                    },
+                )
+            }),
             impact: None,
             root_id: root_id.into(),
             procedure: "steady_incompressible_fluid",
@@ -328,19 +335,24 @@ pub(in super::super) fn completed_summary(
             assessment_summary: publication.into(),
             solve_placement: SolvePlacementSummary::default(),
             impact: None,
-            thermal_energy_balance: result
-                .completion
-                .manifest
-                .energy_balances
-                .last()
-                .map(super::ThermalEnergyBalanceSummary::from),
+            thermal_energy_balance: result.completion.manifest.energy_balances.last().map(
+                |balance| {
+                    super::ThermalEnergyBalanceSummary::new(
+                        balance,
+                        match result.completion.workload.procedure {
+                            ThermalProcedureControl::Steady => None,
+                            ThermalProcedureControl::BackwardEuler { .. } => {
+                                result.completion.manifest.time_points_s.last().copied()
+                            }
+                        },
+                    )
+                },
+            ),
             conjugate_energy_balance: None,
             root_id: root_id.into(),
             procedure: match result.completion.workload.procedure {
-                runmat_analysis_fea::ThermalProcedureControl::Steady => "thermal_steady",
-                runmat_analysis_fea::ThermalProcedureControl::BackwardEuler { .. } => {
-                    "thermal_transient"
-                }
+                ThermalProcedureControl::Steady => "thermal_steady",
+                ThermalProcedureControl::BackwardEuler { .. } => "thermal_transient",
             },
             study_definition_digest: result
                 .completion
