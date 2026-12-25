@@ -595,7 +595,7 @@ async fn collect_replacement_cell(
 }
 
 #[derive(Clone)]
-struct ReplacementTemplate(Arc<[ReplacementPart]>);
+struct ReplacementTemplate(std::rc::Rc<[ReplacementPart]>);
 
 enum ReplacementPart {
     Text(String),
@@ -607,7 +607,7 @@ enum ReplacementPart {
         name: String,
         arguments: Vec<CaptureRef>,
     },
-    InvalidExpression(String),
+    Expression(ReplacementExpression),
 }
 
 enum CaptureRef {
@@ -634,29 +634,199 @@ impl CaptureRef {
     }
 }
 
+// Quoted text is opaque to both brace matching and capture substitution.
+// Two adjacent quotes end and immediately reopen a literal.
+fn expression_tokens(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    let mut quote = None;
+    text.char_indices().filter(move |&(_, c)| {
+        if let Some(end) = quote {
+            if c == end {
+                quote = None;
+            }
+            false
+        } else if matches!(c, '\'' | '"') {
+            quote = Some(c);
+            false
+        } else {
+            true
+        }
+    })
+}
+
+fn expression_end(raw: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (i, c) in expression_tokens(raw) {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+struct ReplacementExpression {
+    body: String,
+    parameters: Vec<String>,
+    captures: Vec<CaptureRef>,
+    names: Vec<String>,
+    compiled: std::cell::OnceCell<(crate::execution::RootedValue, Vec<String>)>,
+}
+
+impl ReplacementExpression {
+    fn new(expr: &str) -> Self {
+        let mut body = String::new();
+        let mut parameters = Vec::new();
+        let mut captures = Vec::new();
+        let mut names = Vec::new();
+        let mut cursor = 0;
+        let mut skip = 0;
+        let mut prefix = String::from("rmMatch");
+        while expr.contains(&prefix) {
+            prefix.push('X');
+        }
+        for (i, c) in expression_tokens(expr) {
+            if i < skip {
+                continue;
+            }
+            if c == '$' {
+                let tail = &expr[i + 1..];
+                let length = if tail.starts_with('<') {
+                    tail.find('>').map_or(0, |end| end + 1)
+                } else {
+                    tail.bytes().take_while(u8::is_ascii_digit).count()
+                };
+                let end = i + 1 + length;
+                if let Some(capture) = CaptureRef::parse(&expr[i..end]) {
+                    let param = format!("{prefix}{}", captures.len());
+                    body.push_str(&expr[cursor..i]);
+                    body.push_str(&param);
+                    parameters.push(param);
+                    captures.push(capture);
+                    cursor = end;
+                    skip = end;
+                }
+            } else if c.is_alphabetic() {
+                let tail = &expr[i..];
+                let len = tail
+                    .find(|ch: char| !ch.is_alphanumeric() && ch != '_')
+                    .unwrap_or(tail.len());
+                skip = i + len;
+                let name = &tail[..len];
+                if !expr[..i].trim_end().ends_with('.') && !names.iter().any(|n| n == name) {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        body.push_str(&expr[cursor..]);
+        Self {
+            body,
+            parameters,
+            captures,
+            names,
+            compiled: Default::default(),
+        }
+    }
+
+    async fn evaluate(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        caps: &Captures<'_>,
+    ) -> BuiltinResult<String> {
+        let rt =
+            runtime.ok_or_else(|| runtime_error_for("regexprep: expression requires a session"))?;
+        let ws = rt.service_ports().workspace();
+        let mut args: Vec<_> = self
+            .captures
+            .iter()
+            .map(|c| Value::CharArray(CharArray::literal(c.text(caps))))
+            .collect();
+        // Compile only the template, once on the first selected match. The
+        // session evaluator enforces its ordinary anonymous-function policy.
+        if self.compiled.get().is_none() {
+            let mut locals = Vec::new();
+            if let Some(ws) = ws {
+                for name in &self.names {
+                    if ws.try_lookup_with_context(rt, name)?.is_some() {
+                        locals.push(name.clone());
+                    }
+                }
+            }
+            let params = self
+                .parameters
+                .iter()
+                .chain(&locals)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(",");
+            let source = format!("@({params}) {}", self.body);
+            let request =
+                crate::context::SessionSourceEvaluation::prepare_anonymous_function(rt, source)?;
+            let handle = request.evaluate(rt.clone()).await?.try_into_single()?;
+            let _ = self.compiled.set((handle, locals));
+        }
+        let (handle, locals) = self
+            .compiled
+            .get()
+            .expect("compiled replacement expression");
+        if let Some(ws) = ws {
+            for name in locals {
+                args.push(ws.try_lookup_with_context(rt, name)?.ok_or_else(|| {
+                    runtime_error_for(format!("regexprep: missing binding {name}"))
+                })?);
+            }
+        }
+        let result = Box::pin(crate::call::feval::invoke(
+            runtime,
+            Some(1),
+            handle.value().clone(),
+            args,
+            None,
+        ))
+        .await?
+        .try_into_single()?;
+        replacement_text(result.value())
+    }
+}
+
+fn replacement_text(value: &Value) -> BuiltinResult<String> {
+    extract_string(value)?
+        .as_ref()
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            runtime_error_for("regexprep: replacement expression must return scalar text")
+        })
+}
+
 impl ReplacementPart {
     // Parse capture references as data. Never splice matched text into source.
     fn expression(expr: &str) -> Self {
-        let invalid = || Self::InvalidExpression(expr.to_owned());
+        let nested = || Self::Expression(ReplacementExpression::new(expr));
         let Some((name, args)) = expr
             .trim()
             .strip_suffix(')')
             .and_then(|s| s.split_once('('))
         else {
-            return invalid();
+            return nested();
         };
         let name = name.trim();
         if !name.starts_with(char::is_alphabetic)
             || !name.chars().all(|c| c.is_alphanumeric() || c == '_')
         {
-            return invalid();
+            return nested();
         }
         let Some(arguments) = args
             .split(',')
             .map(CaptureRef::parse)
             .collect::<Option<Vec<_>>>()
         else {
-            return invalid();
+            return nested();
         };
         Self::Call {
             name: name.to_owned(),
@@ -695,14 +865,18 @@ impl ReplacementTemplate {
                     Index(index)
                 }
                 ('$', Some(open @ (b'<' | b'{'))) => {
-                    let close = if open == b'<' { '>' } else { '}' };
-                    let Some(end) = raw.find(close) else {
+                    let end = if open == b'<' {
+                        raw.find('>')
+                    } else {
+                        expression_end(raw)
+                    };
+                    let Some(end) = end else {
                         text.push(ch);
                         continue;
                     };
                     let name = &raw[1..end];
                     consumed = end + 1;
-                    if open == b'{' && name.contains('(') {
+                    if open == b'{' && name.contains(['(', '{', '[', '.']) {
                         ReplacementPart::expression(name)
                     } else {
                         name.parse()
@@ -752,11 +926,7 @@ impl ReplacementTemplate {
                         out.push_str(group.as_str());
                     }
                 }
-                InvalidExpression(expr) => {
-                    return Err(runtime_error_for(format!(
-                        "regexprep: unsupported replacement expression {expr}"
-                    )))
-                }
+                Expression(expr) => out.push_str(&expr.evaluate(runtime, caps).await?),
                 Call { name, arguments } => {
                     let target = match runtime {
                         Some(rt) => match rt.service_ports().workspace() {
@@ -803,11 +973,7 @@ impl ReplacementTemplate {
                     ))
                     .await?
                     .try_into_single()?;
-                    let value = extract_string(result.value())?;
-                    let text = value.as_ref().and_then(|v| v.as_str()).ok_or_else(|| {
-                        runtime_error_for("regexprep: replacement callback must return scalar text")
-                    })?;
-                    out.push_str(text);
+                    out.push_str(&replacement_text(result.value())?);
                 }
             }
         }
