@@ -159,7 +159,7 @@ fn probe_location(
             let located = locate(&positions, point_m).map_err(|message| {
                 PointError::input("ELEMENT_DEGENERATE", message).with("element", element)
             })?;
-            if located.distance_m > located.tolerance_m {
+            if !located.on_element() {
                 return Err(PointError::input(
                     "OUTSIDE_ELEMENT",
                     format!(
@@ -237,7 +237,20 @@ pub(super) struct Located {
     /// Distance accepted as on the element: a relative tolerance on the element size plus the
     /// rounding of single-precision pick positions at the element's coordinates.
     pub tolerance_m: f64,
+    /// The point lies on a curved element as a scene draws it: in the straight-sided element or
+    /// on one of the flat triangles that stand for its curved faces ([`on_drawn_element`]).
+    pub on_drawn_element: bool,
 }
+
+impl Located {
+    /// Whether the point belongs to the element. A point picked on a drawn curved face lies
+    /// beside the element by the depth of the face's curve; the evaluated point is on it.
+    pub(super) fn on_element(&self) -> bool {
+        self.distance_m <= self.tolerance_m || self.on_drawn_element
+    }
+}
+
+const TETRAHEDRON_FACES: [[usize; 3]; 4] = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
 
 const REFERENCE_CORNERS: [[f64; 3]; 4] = [
     [0.0, 0.0, 0.0],
@@ -275,6 +288,7 @@ pub(super) fn locate(nodes: &[[f64; 3]], point: [f64; 3]) -> Result<Located, Str
                 barycentric,
                 distance_m: 0.0,
                 tolerance_m,
+                on_drawn_element: false,
             });
         }
         let (closest, barycentric) = closest_point_on_tetrahedron(point, corners);
@@ -282,6 +296,7 @@ pub(super) fn locate(nodes: &[[f64; 3]], point: [f64; 3]) -> Result<Located, Str
             barycentric,
             distance_m: distance(point, closest),
             tolerance_m,
+            on_drawn_element: false,
         });
     }
     // Curved Tet10: Newton on x(xi) = sum N_i(xi) x_i, started from the straight-sided guess.
@@ -339,6 +354,7 @@ pub(super) fn locate(nodes: &[[f64; 3]], point: [f64; 3]) -> Result<Located, Str
                 barycentric,
                 distance_m: 0.0,
                 tolerance_m,
+                on_drawn_element: false,
             });
         }
         let (_, clamped) = closest_point_on_tetrahedron(xi, REFERENCE_CORNERS);
@@ -346,6 +362,7 @@ pub(super) fn locate(nodes: &[[f64; 3]], point: [f64; 3]) -> Result<Located, Str
             barycentric: clamped,
             distance_m: distance(point, map(clamped)),
             tolerance_m,
+            on_drawn_element: on_drawn_element(nodes, point, tolerance_m),
         });
     }
     // No inverse (far outside a curved element): measure from the straight-sided element.
@@ -354,6 +371,7 @@ pub(super) fn locate(nodes: &[[f64; 3]], point: [f64; 3]) -> Result<Located, Str
         barycentric,
         distance_m: distance(point, closest).max(distance(point, map(barycentric))),
         tolerance_m,
+        on_drawn_element: on_drawn_element(nodes, point, tolerance_m),
     })
 }
 
@@ -364,6 +382,37 @@ pub(super) fn shape_weights(node_count: usize, l: [f64; 4]) -> Vec<f64> {
     } else {
         l.to_vec()
     }
+}
+
+/// Whether `point` lies, within `tolerance_m`, on a curved Tet10 as scenes draw it. A surface
+/// draws each face as one flat triangle through its corners or as four through its corners and
+/// midside nodes; a section draws flat pieces between the straight-sided and the curved element.
+fn on_drawn_element(nodes: &[[f64; 3]], point: [f64; 3], tolerance_m: f64) -> bool {
+    let corners = [nodes[0], nodes[1], nodes[2], nodes[3]];
+    let (closest, _) = closest_point_on_tetrahedron(point, corners);
+    if distance(point, closest) <= tolerance_m {
+        return true;
+    }
+    let midside = |a: usize, b: usize| {
+        runmat_meshing_core::TETRAHEDRON_MIDSIDE_EDGE_CORNERS
+            .iter()
+            .position(|edge| *edge == [a, b] || *edge == [b, a])
+            .map(|edge| nodes[4 + edge])
+            .expect("every corner pair is an edge")
+    };
+    TETRAHEDRON_FACES.iter().any(|&[a, b, c]| {
+        let (ab, bc, ca) = (midside(a, b), midside(b, c), midside(c, a));
+        [
+            [nodes[a], ab, ca],
+            [ab, nodes[b], bc],
+            [ca, bc, nodes[c]],
+            [ab, bc, ca],
+        ]
+        .into_iter()
+        .any(|[p, q, r]| {
+            distance(point, closest_point_on_triangle(point, p, q, r).0) <= tolerance_m
+        })
+    })
 }
 
 fn curvature(nodes: &[[f64; 3]]) -> f64 {
@@ -391,7 +440,7 @@ fn closest_point_on_tetrahedron(point: [f64; 3], corners: [[f64; 3]; 4]) -> ([f6
         }
     }
     let mut best = (f64::INFINITY, point, [0.0; 4]);
-    for face in [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]] {
+    for face in TETRAHEDRON_FACES {
         let (closest, [u, v, w]) =
             closest_point_on_triangle(point, corners[face[0]], corners[face[1]], corners[face[2]]);
         let d = distance(point, closest);

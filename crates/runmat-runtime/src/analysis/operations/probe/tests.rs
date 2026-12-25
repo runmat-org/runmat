@@ -424,7 +424,67 @@ fn curved_tet10_uses_the_quadratic_inverse_map() {
     // A point beyond the bowed edge is outside with a positive distance.
     let beyond_bow = [0.7, 0.7, 0.0];
     let located = locate(&nodes, beyond_bow).unwrap();
-    assert!(located.distance_m > located.tolerance_m);
+    assert!(!located.on_element());
+}
+
+/// The faces of a curved element are drawn flat, so a point picked on them lies beside the
+/// element by the depth of the curve. It gets the value at the element's own surface there; a
+/// point that is not on the drawn faces is still refused.
+#[test]
+fn a_pick_on_a_drawn_curved_face_is_moved_onto_the_element() {
+    let straight: [[f64; 3]; 10] = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.5, 0.0, 0.0],
+        [0.5, 0.5, 0.0],
+        [0.0, 0.5, 0.0],
+        [0.0, 0.0, 0.5],
+        [0.5, 0.0, 0.5],
+        [0.0, 0.5, 0.5],
+    ];
+    let mean = |points: [[f64; 3]; 3]| -> [f64; 3] {
+        std::array::from_fn(|axis| points.iter().map(|p| p[axis]).sum::<f64>() / 3.0)
+    };
+    // The slanted face 1-2-3 (midside nodes 5, 8, 9) curved outward and inward.
+    for depth in [0.02, -0.02] {
+        let mut nodes = straight;
+        for node in [5, 8, 9] {
+            nodes[node] = nodes[node].map(|c| c + depth);
+        }
+        let mut beside = 0;
+        for drawn in [
+            [nodes[1], nodes[2], nodes[3]],
+            [nodes[1], nodes[5], nodes[8]],
+            [nodes[5], nodes[2], nodes[9]],
+            [nodes[8], nodes[9], nodes[3]],
+            [nodes[5], nodes[9], nodes[8]],
+        ] {
+            let picked = mean(drawn);
+            let located = locate(&nodes, picked).unwrap();
+            assert!(located.on_element(), "{depth} {picked:?} {located:?}");
+            assert!(located.barycentric.iter().all(|&l| l >= 0.0));
+            beside += usize::from(located.distance_m > located.tolerance_m);
+            // `linear` changes by at most sqrt(83) per metre.
+            let value: f64 = shape_weights(10, located.barycentric)
+                .iter()
+                .zip(&nodes)
+                .map(|(weight, node)| weight * linear(*node))
+                .sum();
+            let reach = located.distance_m * 83.0_f64.sqrt();
+            assert!((value - linear(picked)).abs() <= reach + 1.0e-10);
+            assert!(located.distance_m <= 2.0 * 3.0_f64.sqrt() * depth.abs());
+        }
+        // The flat triangles lie inside an outward curve and beside an inward one.
+        assert_eq!(beside > 0, depth < 0.0, "{depth}: {beside} points beside");
+    }
+    let mut nodes = straight;
+    for node in [5, 8, 9] {
+        nodes[node] = nodes[node].map(|c| c + 0.02);
+    }
+    let off = mean([nodes[5], nodes[9], nodes[8]]).map(|c| c + 0.05);
+    assert!(!locate(&nodes, off).unwrap().on_element());
 }
 
 #[test]
