@@ -2,10 +2,10 @@
 export interface DesignValueRequest {
   /** The project's folder. The function reads the files below it and no others. */
   root: string;
-  /** The folder the function is found from. */
-  folder: string;
-  /** The call, as one expression. */
-  call: string;
+  /** `[path, text]` of the function's file, then of the ones it uses. */
+  sources: readonly (readonly [string, string])[];
+  function: string;
+  arguments: readonly number[];
 }
 
 export interface DesignValueNativeExports {

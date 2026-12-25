@@ -90,6 +90,7 @@ Change `lift` from 8 mm to 10 mm and the base circle grows to keep the pressure 
 | `volatile liveWind() as m` | a function with side effects, marked at the call |
 
 - **Resolution.** A bare name is a function in the calling file's folder (its `private/` folder included), then a function on the project's MATLAB path. `pkg.fn` is `+pkg/fn.m`, found in the referring folder or the nearest folder above it, as in MATLAB. A name the folder does not define is an error at the call.
+- **Files.** Paths in the function start at the project's folder, e.g. `readmatrix("tables/data.csv")`.
 - **Arguments.** Named arguments map to the names on the `function` line; positional arguments fill the remaining parameters in order. An unknown name is an error that lists what the function takes: *takes (lift, rise, max_pressure), not `pitch`*.
 - **Units.** Arguments cross into MATLAB as SI numbers: `8 mm` arrives as `0.008`, `150 deg` as `2.618`. The function returns a plain number, so the call states the unit of the result with `as <unit>`. The unit is then written in the design file, where review and search see it. A result with no `as` is dimensionless, and using it as a length is an error.
 - **One result.** A value takes one number. A function that returns a vector or matrix is an error at the call (*returned 2 numbers*).

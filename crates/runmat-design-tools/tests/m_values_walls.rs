@@ -323,3 +323,70 @@ fn a_value_loads_mat_files() {
         Ok(vec![6.0])
     );
 }
+
+/// Relative names start at the project's root, wherever the function and the command are.
+#[test]
+fn a_function_in_a_subfolder_reads_from_the_projects_root() {
+    let project = Project::new();
+    let parts = project.root().join("parts");
+    std::fs::create_dir_all(parts.join("+cams")).unwrap();
+    std::fs::write(
+        parts.join("Bore.m"),
+        "classdef Bore\nproperties\nd = 10;\nend\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        parts.join("+cams/other.m"),
+        "function v = other()\nv = 100;\nend\n",
+    )
+    .unwrap();
+    let call = |name: &str, file: &str, text: &str| {
+        let path = parts.join(file);
+        std::fs::write(&path, text).unwrap();
+        SessionRunner::default().call(&[(path.display().to_string(), text.into())], name, &[])
+    };
+    assert_eq!(
+        call(
+            "width",
+            "width.m",
+            "function v = width()\nbore = Bore();\nv = sum(readmatrix('data/lift.csv')) + bore.d;\nend\n"
+        ),
+        Ok(vec![17.0])
+    );
+    assert_eq!(
+        call(
+            "cams.lift",
+            "+cams/lift.m",
+            "function v = lift()\nv = sum(readmatrix('data/lift.csv')) + cams.other();\nend\n"
+        ),
+        Ok(vec![107.0])
+    );
+}
+
+/// The same project read from disk, as the command line does, and through the files a window has
+/// open. The browser runs the same script over its own files.
+#[test]
+fn a_value_is_the_same_on_the_command_line_and_in_a_window() {
+    let project = Project::new();
+    let text = "function v = width()\nv = sum(readmatrix('data/lift.csv'));\nif v > 8\nerror('too wide');\nend\nend\n";
+    let file = project.root().join("parts/width.m");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, text).unwrap();
+    let answers = || {
+        let files = runmat_filesystem::SandboxFsProvider::new(project.root()).unwrap();
+        let window = SessionRunner::for_project(std::sync::Arc::new(files), PathBuf::from("/"));
+        [
+            SessionRunner::default().call(
+                &[(file.display().to_string(), text.into())],
+                "width",
+                &[],
+            ),
+            window.call(&[("/parts/width.m".into(), text.into())], "width", &[]),
+        ]
+    };
+    assert_eq!(answers(), [Ok(vec![7.0]), Ok(vec![7.0])]);
+    std::fs::write(project.root().join("data/lift.csv"), "5,4\n").unwrap();
+    let [disk, window] = answers().map(Result::unwrap_err);
+    assert!(disk.ends_with("parts/width.m:4: too wide"), "{disk}");
+    assert_eq!(window, "/parts/width.m:4: too wide");
+}

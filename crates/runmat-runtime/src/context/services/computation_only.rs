@@ -14,7 +14,11 @@ use std::{
 
 /// The files a computation-only session reads: one project's, or none.
 #[derive(Clone)]
-pub struct ComputationFiles(RuntimeSelectedLocalServices);
+pub struct ComputationFiles {
+    services: RuntimeSelectedLocalServices,
+    /// The folder functions are also looked up in.
+    functions: Option<PathBuf>,
+}
 
 impl ComputationFiles {
     /// No files at all.
@@ -26,35 +30,43 @@ impl ComputationFiles {
         .expect("the root folder is absolute")
     }
 
-    /// The files under `root`, read through `provider`. Relative paths start at `folder` when it
-    /// is in the project, else at `root`.
+    /// The files under `root`, read through `provider`. Relative paths start at `root`, in every
+    /// app. Functions are looked up there and then in `functions`, when it is in the project.
     pub async fn project(
         provider: Arc<dyn FsProvider>,
         root: &Path,
-        folder: Option<&Path>,
+        functions: Option<&Path>,
     ) -> std::io::Result<Self> {
         let files = ProjectReadProvider::open_project(provider, root).await?;
-        let folder = match folder {
+        let functions = match functions {
             Some(folder) => files.canonicalize(folder).await.ok(),
             None => None,
         };
-        let folder = folder.unwrap_or_else(|| files.root().to_path_buf());
-        Self::over(Arc::new(files), folder)
+        let root = files.root().to_path_buf();
+        let mut project = Self::over(Arc::new(files), root)?;
+        project.functions = functions;
+        Ok(project)
+    }
+
+    /// The search path of a session that reads these files.
+    pub fn search_path(&self) -> crate::builtins::common::path_state::SearchPath {
+        crate::builtins::common::path_state::SearchPath::of_folder(self.functions.as_deref())
     }
 
     fn over(provider: Arc<dyn FsProvider>, folder: PathBuf) -> std::io::Result<Self> {
         // The session's environment is empty and its folder belongs to this invocation, so
         // reading them shows nothing of the machine.
         let filesystem = InvocationFilesystem::new(provider, folder.clone(), true, false)?;
-        Ok(Self(RuntimeSelectedLocalServices::for_computation_only(
-            filesystem, folder,
-        )))
+        Ok(Self {
+            services: RuntimeSelectedLocalServices::for_computation_only(filesystem, folder),
+            functions: None,
+        })
     }
 }
 
 impl RuntimeServicePorts {
     pub(in crate::context) fn with_computation_files(self, files: ComputationFiles) -> Self {
-        self.with_selected_local_services(files.0)
+        self.with_selected_local_services(files.services)
     }
 
     /// Drops every port that reaches outside the session. The files installed first stay:
@@ -65,7 +77,7 @@ impl RuntimeServicePorts {
             .and_then(|ports| ports.shared.selected_local.clone())
             .or_else(|| self.shared.selected_local.clone())
             .filter(|files| files.is_computation_only())
-            .unwrap_or_else(|| Rc::new(ComputationFiles::none().0));
+            .unwrap_or_else(|| Rc::new(ComputationFiles::none().services));
         let ports = &self.shared;
         // Every field is named: a new port does not compile until it is decided here.
         let kept = super::ServicePortSnapshot {

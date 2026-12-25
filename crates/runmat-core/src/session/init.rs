@@ -157,8 +157,10 @@ impl RunMatSession {
         let cancellation = cancellation::SessionCancellation::default();
         let startup_user_path_authority =
             runmat_runtime::builtins::common::path_state::CapturedUserPathAuthority::capture()?;
-        let search_path =
-            Arc::new(runmat_runtime::builtins::common::path_state::SearchPath::new(String::new()));
+        let search_path = Arc::new(match &files {
+            Some(files) => files.search_path(),
+            None => runmat_runtime::builtins::common::path_state::SearchPath::new(String::new()),
+        });
         let execution = std::rc::Rc::new(runmat_runtime::execution::RuntimeExecutionService::new());
         let runtime_context = match files {
             Some(files) => runmat_runtime::context::RuntimeContext::for_computation(

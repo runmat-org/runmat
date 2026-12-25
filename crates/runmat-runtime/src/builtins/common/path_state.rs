@@ -65,6 +65,16 @@ impl SearchPath {
         }
     }
 
+    /// A search path of one folder, whatever characters its name has, or of none.
+    pub(crate) fn of_folder(folder: Option<&std::path::Path>) -> Self {
+        let path = Self::new(String::new());
+        if let Some(folder) = folder {
+            let folder = folder.to_string_lossy().into_owned();
+            path.replace_entries(vec![PathEntry::new(folder, PathOrigin::Manual)]);
+        }
+        path
+    }
+
     /// The search path a job's worker sees: `folder` (the job's
     /// `CurrentFolder`) is searched first, then `current`. Function lookup on
     /// this path starts from files only: definitions the client session has

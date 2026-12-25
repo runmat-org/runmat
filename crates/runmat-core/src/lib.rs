@@ -11,6 +11,7 @@ mod diagnostic_path;
 mod error;
 mod executable;
 mod execution;
+pub mod design_value;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod foreign_artifacts;
 pub mod cluster_settings;
