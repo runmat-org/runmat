@@ -235,7 +235,7 @@ fn resolve_request<'a>(
         topology,
         constraint_plan,
         connector_plan,
-        limits,
+        selection_limits(limits, source_field, topology),
     )?;
     let target = restrict_to_support(target, source_field, topology)?;
     validate_resolved_spatial_reduction(spec, source_field, &target)?;
@@ -544,6 +544,24 @@ fn target_error(spec: &ObservationSpec, reason: impl Into<String>) -> Observatio
     ObservationError::Target {
         observation_id: spec.observation_id.0.clone(),
         reason: reason.into(),
+    }
+}
+
+/// Limits on selecting a target before [`restrict_to_support`] cuts it to the field's support.
+/// The selection may name every entity of the mesh; `maximum_selected_entities` bounds what is
+/// left of it.
+fn selection_limits(
+    limits: ObservationLimits,
+    field: &RecoveredFieldDefinition,
+    topology: &ObservationTopology,
+) -> ObservationLimits {
+    if field.support().is_complete() {
+        return limits;
+    }
+    let mesh = topology.entity_counts().entity_count(field.entity_domain());
+    ObservationLimits {
+        maximum_selected_entities: limits.maximum_selected_entities.max(mesh),
+        ..limits
     }
 }
 

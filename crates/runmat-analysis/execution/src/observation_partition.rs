@@ -252,7 +252,7 @@ pub fn prepare_observation_fanout(
         .map(|projection| SolidObservationSourceSelection::new(&admitted.request.plan, projection))
         .transpose()
         .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))?;
-    let required_indices = fan_out(local_execution, &items, |(plan, ordinal, _)| {
+    let required_indices = fan_out(local_execution, &items, |(plan, ordinal, field_entry)| {
         let partition = &plan.partitions[*ordinal];
         if let Some(sampling) = sampling {
             let mesh = admitted.mesh.as_ref().ok_or(AnalysisBridgeError::Identity(
@@ -264,6 +264,7 @@ pub fn prepare_observation_fanout(
                 partition,
                 sampling,
                 mesh,
+                &field_entry.definition,
             )
         } else if solid {
             solid_selection
@@ -271,7 +272,7 @@ pub fn prepare_observation_fanout(
                 .ok_or(AnalysisBridgeError::Identity(
                     "solid-projection observation requires exact mesh",
                 ))?
-                .partition_source_indices(plan, partition)
+                .partition_source_indices(plan, partition, &field_entry.definition)
         } else {
             structural_observation_partition_source_indices(
                 &admitted.request.plan,
@@ -279,6 +280,7 @@ pub fn prepare_observation_fanout(
                 partition,
                 admitted.workload.model()?,
                 admitted.mesh.as_ref(),
+                &field_entry.definition,
             )
         }
         .map_err(|error| AnalysisBridgeError::Invalid(error.to_string()))

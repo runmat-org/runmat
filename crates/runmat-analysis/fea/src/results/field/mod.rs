@@ -23,7 +23,8 @@ pub use contract::{
     RecoveredFieldSelection, RecoveredFieldSelectionIdentity,
 };
 pub use entity::{
-    RecoveredFieldEntityCounts, RecoveredFieldEntityDomain, RecoveredFieldSupport, SupportTopology,
+    RecoveredFieldEntityCounts, RecoveredFieldEntityDomain, RecoveredFieldSupport,
+    StoredFieldPositions, SupportTopology,
 };
 pub use finite_volume::{FiniteVolumeFieldTopology, NativeOrientedFace};
 pub use partition::{RecoveredFieldPartition, RecoveredFieldPartitionIdentity};

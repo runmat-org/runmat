@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     results::field::{
-        RecoveredField, RecoveredFieldDefinitionIdentity, RecoveredFieldIdentity,
-        RecoveredFieldPartition, RecoveredFieldPartitionIdentity, RecoveredFieldPartitionSet,
-        RecoveredFieldSample,
+        RecoveredField, RecoveredFieldDefinition, RecoveredFieldDefinitionIdentity,
+        RecoveredFieldIdentity, RecoveredFieldPartition, RecoveredFieldPartitionIdentity,
+        RecoveredFieldPartitionSet, RecoveredFieldSample,
     },
     topology::AnalysisProjection,
 };
@@ -27,9 +27,9 @@ use super::{
         shape_component_count, OBSERVATION_LIMITS, OBSERVATION_PREFIX,
     },
     distributed_numeric::{
-        discrete_reaction_contribution, interpolate_values, paired_boundary_contribution,
-        reduction_operation, required_source_indices, select_values,
-        weighted_boundary_contribution, weighted_volume_contribution,
+        discrete_reaction_contribution, field_error, interpolate_values,
+        paired_boundary_contribution, reduction_operation, required_source_indices, select_values,
+        weighted_boundary_contribution, weighted_volume_contribution, ObservedField,
     },
     extrema::{
         extrema_values, partition_selected_entities, selected_or_extrema_payload, spatial_extrema,
@@ -664,6 +664,7 @@ fn observation_partition_payload(
     field: &RecoveredFieldPartitionSet,
     topology: &ObservationTopology,
 ) -> Result<ObservationPartitionPayload, ObservationError> {
+    let field = &ObservedField::new(observation, field, topology)?;
     Ok(match &partition.target {
         ObservationPartitionTarget::Nodes {
             indices,

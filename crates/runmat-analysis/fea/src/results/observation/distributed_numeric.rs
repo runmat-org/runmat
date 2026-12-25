@@ -1,11 +1,17 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use runmat_analysis_core::{
     ComplexRepresentation, FieldLocation, ObservationQuantity, ObservationValueShape,
     SignConvention, SpatialReduction,
 };
 
-use crate::{results::field::RecoveredFieldPartitionSet, topology::AnalysisProjection};
+use crate::{
+    results::field::{
+        RecoveredFieldDefinition, RecoveredFieldError, RecoveredFieldPartitionSet,
+        StoredFieldPositions,
+    },
+    topology::AnalysisProjection,
+};
 
 use super::{
     contract::{observation_result_storage_component_count, shape_component_count},
@@ -17,7 +23,65 @@ use super::{
 use crate::algebra::CompensatedSum;
 pub(super) mod symmetric_tensor;
 
+/// The stored field partitions of one observation partition, read by global entity index.
+pub(super) struct ObservedField<'a> {
+    definition: &'a RecoveredFieldDefinition,
+    partitions: &'a RecoveredFieldPartitionSet,
+    positions: Arc<StoredFieldPositions>,
+}
+
+impl<'a> ObservedField<'a> {
+    pub(super) fn new(
+        observation: &ResolvedObservation,
+        partitions: &'a RecoveredFieldPartitionSet,
+        topology: &ObservationTopology,
+    ) -> Result<Self, ObservationError> {
+        let definition = &partitions.definition;
+        Ok(Self {
+            definition,
+            partitions,
+            positions: topology
+                .stored_positions(definition)
+                .map_err(|error| field_error(observation, error))?,
+        })
+    }
+
+    fn value(&self, entity: usize) -> Option<&[f64]> {
+        self.partitions.value(self.positions.position(entity)?)
+    }
+}
+
+pub(super) fn field_error(
+    observation: &ResolvedObservation,
+    error: RecoveredFieldError,
+) -> ObservationError {
+    ObservationError::Field {
+        observation_id: observation.spec.observation_id.0.clone(),
+        reason: error.to_string(),
+    }
+}
+
+/// Storage positions of the field values one observation partition reads.
 pub(super) fn required_source_indices(
+    observation: &ResolvedObservation,
+    partition: &ObservationPartition,
+    field: &RecoveredFieldDefinition,
+    topology: &ObservationTopology,
+) -> Result<Vec<usize>, ObservationError> {
+    if field.identity() != observation.source_field_definition_identity {
+        return Err(ObservationError::Identity(
+            "observation field partition source differs from its plan",
+        ));
+    }
+    let entities = required_entities(observation, partition, topology)?;
+    topology
+        .stored_positions(field)
+        .and_then(|stored| stored.positions(entities))
+        .map_err(|error| field_error(observation, error))
+}
+
+/// Global indices, in the source field's entity domain, of the entities a partition reads.
+fn required_entities(
     observation: &ResolvedObservation,
     partition: &ObservationPartition,
     topology: &ObservationTopology,
@@ -172,7 +236,7 @@ fn oriented_faces_of_boundary(
 /// value over the face; finite-volume face fields take the face value.
 pub(super) fn paired_boundary_contribution(
     observation: &ResolvedObservation,
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     face_indices: &[usize],
     first_count: usize,
     topology: &ObservationTopology,
@@ -274,7 +338,7 @@ pub(super) fn paired_boundary_contribution(
 }
 
 pub(super) fn interpolate_values(
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     sample_ordinals: &[usize],
     observation: &ResolvedObservation,
 ) -> Result<(Vec<super::ObservationEntity>, Vec<f64>), ObservationError> {
@@ -333,7 +397,7 @@ pub(super) fn interpolate_values(
 }
 
 pub(super) fn select_values(
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     indices: &[usize],
     observation: &ResolvedObservation,
 ) -> Result<Vec<f64>, ObservationError> {
@@ -417,7 +481,7 @@ fn project_component(
 }
 
 fn project_observation_value(
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     value: &[f64],
     observation: &ResolvedObservation,
 ) -> Result<Vec<f64>, ObservationError> {
@@ -474,7 +538,7 @@ fn project_observation_value(
 
 pub(super) fn weighted_volume_contribution(
     observation: &ResolvedObservation,
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     element_indices: &[usize],
     projection: &AnalysisProjection,
 ) -> Result<ObservationPartitionPayload, ObservationError> {
@@ -538,7 +602,7 @@ pub(super) fn weighted_volume_contribution(
 
 pub(super) fn weighted_boundary_contribution(
     observation: &ResolvedObservation,
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     face_indices: &[usize],
     projection: &AnalysisProjection,
 ) -> Result<ObservationPartitionPayload, ObservationError> {
@@ -617,7 +681,7 @@ pub(super) fn weighted_boundary_contribution(
 
 pub(super) fn discrete_reaction_contribution(
     observation: &ResolvedObservation,
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     node_indices: &[usize],
     topology: &ObservationTopology,
 ) -> Result<ObservationPartitionPayload, ObservationError> {
@@ -959,7 +1023,7 @@ fn cross(left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
 }
 
 fn interpolate_and_project(
-    field: &RecoveredFieldPartitionSet,
+    field: &ObservedField<'_>,
     entity_nodes: &[usize],
     shape_values: &[f64],
     observation: &ResolvedObservation,

@@ -71,6 +71,7 @@ impl ObservationTopology<'_> {
             oriented_edges,
             oriented_faces: Vec::new(),
             finite_volume: None,
+            stored_positions: std::sync::Arc::default(),
             face_boundary_sources: Vec::new(),
             face_elements: Vec::new(),
             beam_elements: Vec::new(),

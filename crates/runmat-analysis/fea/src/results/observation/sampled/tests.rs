@@ -142,6 +142,7 @@ fn split(
             partition,
             sampling,
             mesh,
+            field.definition(),
         )
         .unwrap();
         let selected = prepare_sampled_observation_field_partition(
@@ -404,7 +405,8 @@ fn sampled_foreign_layout_mesh_weighted_requests_probes_and_histories_fail_close
         &partition_plan,
         &partition_plan.partitions[0],
         &foreign,
-        &mesh
+        &mesh,
+        field.definition(),
     )
     .is_err());
     let mut malformed = serde_json::to_value(&sampling).unwrap();

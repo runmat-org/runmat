@@ -199,6 +199,7 @@ impl ObservationPublicationCatalog {
                             partition,
                             sampling,
                             mesh,
+                            &field.definition,
                         )
                         .map_err(invalid)?
                     }
@@ -211,6 +212,7 @@ impl ObservationPublicationCatalog {
                         partition,
                         workload.model(),
                         mesh,
+                        &field.definition,
                     )
                     .map_err(invalid)?,
                     ObservationHistorySourceContext::Thermal { .. }
@@ -221,6 +223,7 @@ impl ObservationPublicationCatalog {
                             &source.plan,
                             &plan,
                             partition,
+                            &field.definition,
                             topology,
                         )
                         .map_err(invalid)?

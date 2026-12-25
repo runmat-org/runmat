@@ -22,7 +22,7 @@ use super::{
     },
     contract::{shape_component_count, OBSERVATION_LIMITS},
     distributed::validate_observation_partition_input,
-    distributed_numeric::select_values,
+    distributed_numeric::{select_values, ObservedField},
     ObservationEntity, ObservationError, ObservationEventAttribution, ObservationPartition,
     ObservationPartitionContribution, ObservationPartitionPayload, ObservationPartitionPlan,
     ObservationPartitionTarget, ObservationTopology, ResolvedObservationPlan,
@@ -51,6 +51,7 @@ pub(super) struct ObservationProviderAccelerationInput<'a> {
     pub event_attribution: Option<ObservationEventAttribution>,
     pub allocation: &'a AcceleratorRequest,
     pub resource_plan: FeaResourcePlanIdentity,
+    pub topology: &'a ObservationTopology<'a>,
     pub provider: &'a dyn AccelProvider,
 }
 
@@ -85,6 +86,7 @@ pub fn evaluate_structural_observation_partition_accelerated(
             event_attribution: input.event_attribution,
             allocation: input.allocation,
             resource_plan: input.resource_plan,
+            topology: &topology,
             provider,
         },
     )
@@ -133,7 +135,11 @@ pub(crate) fn evaluate_observation_partition_with_provider(
     .ok_or(ObservationError::Unsupported(
         "observation partition is outside the governed exact-f64 extrema envelope",
     ))?;
-    let selected = select_values(execution.field, governed.indices, governed.observation)?;
+    let selected = select_values(
+        &ObservedField::new(governed.observation, execution.field, execution.topology)?,
+        governed.indices,
+        governed.observation,
+    )?;
     if selected.len() != governed.entities.len() || selected.is_empty() {
         return Err(ObservationError::Identity(
             "accelerated extrema require one selected value per entity",

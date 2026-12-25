@@ -85,6 +85,7 @@ fn fixture() -> ObservationPublicationCatalog {
                 &partitions,
                 partition,
                 &projection,
+                &request.selection.fields()[0].definition,
             )
             .unwrap();
             select_canonical_field_partitions(&request.selection.fields()[0], &indices)

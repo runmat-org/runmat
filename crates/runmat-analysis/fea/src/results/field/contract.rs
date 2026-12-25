@@ -228,6 +228,14 @@ impl RecoveredFieldDefinition {
         &self.support
     }
 
+    /// Where this field stores the values of a topology's entities.
+    pub fn stored_positions(
+        &self,
+        topology: Option<super::SupportTopology<'_>>,
+    ) -> Result<super::StoredFieldPositions, RecoveredFieldError> {
+        super::StoredFieldPositions::derive(&self.support, self.entity_domain, topology)
+    }
+
     /// Stored entity count given the complete domain count.
     pub fn stored_entities(&self, counts: RecoveredFieldEntityCounts) -> usize {
         self.support

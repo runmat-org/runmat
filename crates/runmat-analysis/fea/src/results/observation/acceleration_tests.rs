@@ -30,9 +30,10 @@ use super::{
     distributed::combine_observation_partitions,
     evaluate_solid_observation_partition,
     partition_tests::{prepared, spec},
-    prepare_solid_observation_field_partition, ObservationAccelerationSummary,
-    ObservationExecutionPolicy, ObservationPartitionContribution, ObservationPartitionPlan,
-    OBSERVATION_ACCELERATION_EVIDENCE_MAX_ENCODED_BYTES,
+    prepare_solid_observation_field_partition,
+    topology::ObservationTopology,
+    ObservationAccelerationSummary, ObservationExecutionPolicy, ObservationPartitionContribution,
+    ObservationPartitionPlan, OBSERVATION_ACCELERATION_EVIDENCE_MAX_ENCODED_BYTES,
 };
 
 fn allocation() -> AcceleratorRequest {
@@ -88,6 +89,7 @@ fn governed_extrema_preserve_observation_identity_and_publish_execution_evidence
         governed_extrema_device_resident_bytes(partition.target.entity_count()).unwrap();
     let mut exact_allocation = allocation();
     exact_allocation.minimum_allocation_bytes = required_device_bytes;
+    let topology = ObservationTopology::from_projection(&projection).unwrap();
     let exact_provider = GovernedReductionTestProvider::default();
     evaluate_observation_partition_with_provider(
         &plan,
@@ -98,6 +100,7 @@ fn governed_extrema_preserve_observation_identity_and_publish_execution_evidence
             event_attribution: None,
             allocation: &exact_allocation,
             resource_plan: resource_plan_identity(),
+            topology: &topology,
             provider: &exact_provider,
         },
     )
@@ -114,6 +117,7 @@ fn governed_extrema_preserve_observation_identity_and_publish_execution_evidence
             event_attribution: None,
             allocation: &insufficient_allocation,
             resource_plan: resource_plan_identity(),
+            topology: &topology,
             provider: &insufficient_provider,
         },
     )
@@ -138,6 +142,7 @@ fn governed_extrema_preserve_observation_identity_and_publish_execution_evidence
             event_attribution: None,
             allocation: &allocation(),
             resource_plan: resource_plan_identity(),
+            topology: &topology,
             provider: &provider,
         },
     )
@@ -242,6 +247,7 @@ fn governed_extrema_reject_unsupported_work_before_provider_allocation() {
             &field,
         )
         .unwrap();
+        let topology = ObservationTopology::from_projection(&projection).unwrap();
         let provider = GovernedReductionTestProvider::default();
         provider.reject.store(reject_provider, Ordering::Relaxed);
         if !reject_provider {
@@ -266,6 +272,7 @@ fn governed_extrema_reject_unsupported_work_before_provider_allocation() {
                 event_attribution: None,
                 allocation: &allocation(),
                 resource_plan: resource_plan_identity(),
+                topology: &topology,
                 provider: &provider,
             },
         )

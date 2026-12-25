@@ -105,6 +105,7 @@ pub(super) fn execute(solved: &SolvedPipeline, recovered: &RecoveredPipeline) ->
             partition,
             &solved.solve.model,
             Some(&solver_mesh),
+            source_field.definition(),
         )
         .unwrap();
         // Workers consume published canonical blocks, not newly sliced field identities.

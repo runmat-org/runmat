@@ -1,5 +1,8 @@
 use crate::topology::storage::SortedValues;
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use runmat_analysis_core::{AnalysisModel, StructuralElementKind};
 use runmat_execution::Digest;
@@ -11,7 +14,9 @@ use crate::{
         CanonicalStructuralTopologyIdentity,
     },
     results::field::{
-        RecoveredFieldEntityCounts, RecoveredFieldEntityDomain, SampledVolumeFieldTopology,
+        RecoveredFieldDefinition, RecoveredFieldEntityCounts, RecoveredFieldEntityDomain,
+        RecoveredFieldError, RecoveredFieldSupport, SampledVolumeFieldTopology,
+        StoredFieldPositions,
     },
     topology::{
         quadrature::{volume_shape_work, TETRAHEDRON_FOUR_POINT_RULE},
@@ -69,6 +74,13 @@ pub(crate) struct ObservationElement {
     pub centroid_m: [f64; 3],
 }
 
+#[derive(Debug)]
+struct SupportPositions {
+    domain: RecoveredFieldEntityDomain,
+    support: RecoveredFieldSupport,
+    positions: Arc<StoredFieldPositions>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct ObservationTopology<'a> {
     pub identity: Option<CanonicalStructuralTopologyIdentity>,
@@ -82,6 +94,9 @@ pub(crate) struct ObservationTopology<'a> {
     pub face_boundary_sources: Vec<Option<usize>>,
     /// Owner and neighbor projection element of every oriented face.
     pub face_elements: Vec<(usize, Option<usize>)>,
+    /// Storage positions of each field support asked for, shared by every partition and sample
+    /// read on this topology.
+    stored_positions: Arc<Mutex<Vec<SupportPositions>>>,
     pub beam_elements: Vec<ObservationElement>,
     pub shell_elements: Vec<ObservationElement>,
     pub solid_projection: Option<Cow<'a, AnalysisProjection>>,
@@ -223,6 +238,29 @@ impl<'a> ObservationTopology<'a> {
             })
     }
 
+    /// Where `field` stores the values of this topology's entities, resolved once per support.
+    pub(crate) fn stored_positions(
+        &self,
+        field: &RecoveredFieldDefinition,
+    ) -> Result<Arc<StoredFieldPositions>, RecoveredFieldError> {
+        let mut resolved = self
+            .stored_positions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = resolved.iter().find(|known| {
+            known.domain == field.entity_domain() && known.support == *field.support()
+        }) {
+            return Ok(known.positions.clone());
+        }
+        let positions = Arc::new(field.stored_positions(self.support_topology())?);
+        resolved.push(SupportPositions {
+            domain: field.entity_domain(),
+            support: field.support().clone(),
+            positions: positions.clone(),
+        });
+        Ok(positions)
+    }
+
     fn from_solid_projection(
         projection: Cow<'a, AnalysisProjection>,
     ) -> Result<Self, ObservationError> {
@@ -268,6 +306,7 @@ impl<'a> ObservationTopology<'a> {
             finite_volume: None,
             face_boundary_sources: Vec::new(),
             face_elements: Vec::new(),
+            stored_positions: Arc::default(),
             beam_elements: Vec::new(),
             shell_elements: Vec::new(),
             solid_projection: Some(projection),
@@ -405,6 +444,7 @@ impl<'a> ObservationTopology<'a> {
             finite_volume: None,
             face_boundary_sources: Vec::new(),
             face_elements: Vec::new(),
+            stored_positions: Arc::default(),
             sampling: None,
             integration_points_by_parent: ParentIntegrationPoints::Explicit(
                 projection

@@ -6,9 +6,10 @@ pub fn structural_observation_partition_source_indices(
     partition: &ObservationPartition,
     model: &AnalysisModel,
     mesh: Option<&SolverMeshArtifact>,
+    field: &RecoveredFieldDefinition,
 ) -> Result<Vec<usize>, ObservationError> {
     let topology = ObservationTopology::derive(model, mesh)?;
-    observation_partition_source_indices(plan, partition_plan, partition, &topology)
+    observation_partition_source_indices(plan, partition_plan, partition, field, &topology)
 }
 
 pub fn solid_observation_partition_source_indices(
@@ -16,12 +17,16 @@ pub fn solid_observation_partition_source_indices(
     partition_plan: &ObservationPartitionPlan,
     partition: &ObservationPartition,
     projection: &AnalysisProjection,
+    field: &RecoveredFieldDefinition,
 ) -> Result<Vec<usize>, ObservationError> {
-    SolidObservationSourceSelection::new(plan, projection)?
-        .partition_source_indices(partition_plan, partition)
+    SolidObservationSourceSelection::new(plan, projection)?.partition_source_indices(
+        partition_plan,
+        partition,
+        field,
+    )
 }
 
-/// Source-index selection for every partition of one resolved plan over a solid or volume
+/// Stored source positions for every partition of one resolved plan over a solid or volume
 /// projection. The observation topology is derived once here and shared, read-only, by every
 /// partition of every observation of the plan (including partitions selected concurrently).
 pub struct SolidObservationSourceSelection<'a> {
@@ -44,8 +49,15 @@ impl<'a> SolidObservationSourceSelection<'a> {
         &self,
         partition_plan: &ObservationPartitionPlan,
         partition: &ObservationPartition,
+        field: &RecoveredFieldDefinition,
     ) -> Result<Vec<usize>, ObservationError> {
-        observation_partition_source_indices(self.plan, partition_plan, partition, &self.topology)
+        observation_partition_source_indices(
+            self.plan,
+            partition_plan,
+            partition,
+            field,
+            &self.topology,
+        )
     }
 }
 
@@ -73,6 +85,7 @@ pub(in super::super) fn observation_partition_source_indices(
     plan: &ResolvedObservationPlan,
     partition_plan: &ObservationPartitionPlan,
     partition: &ObservationPartition,
+    field: &RecoveredFieldDefinition,
     topology: &ObservationTopology,
 ) -> Result<Vec<usize>, ObservationError> {
     partition_plan.validate_for(plan)?;
@@ -97,7 +110,7 @@ pub(in super::super) fn observation_partition_source_indices(
             "observation source-index topology differs from its resolved plan",
         ));
     }
-    required_source_indices(observation, partition, topology)
+    required_source_indices(observation, partition, field, topology)
 }
 
 pub fn prepare_structural_observation_field_partition(
@@ -157,31 +170,8 @@ pub(in super::super) fn prepare_observation_field_partition(
             "observation field partition source differs from its plan",
         ));
     }
-    let indices = required_source_indices(observation, partition, topology)?;
-    let field_error = |error: crate::results::field::RecoveredFieldError| ObservationError::Field {
-        observation_id: observation.spec.observation_id.0.clone(),
-        reason: error.to_string(),
-    };
-    let support = match topology.support_topology() {
-        Some(support_topology) => field
-            .definition()
-            .support()
-            .resolve(field.definition().entity_domain(), support_topology)
-            .map_err(field_error)?,
-        None if field.definition().support().is_complete() => None,
-        None => {
-            return Err(ObservationError::Identity(
-                "a region-supported field needs a mesh projection topology",
-            ))
-        }
-    };
-    let partition = match support {
-        Some(support) => RecoveredFieldPartition::select_supported(field, indices, &support),
-        None => RecoveredFieldPartition::select(field, indices),
-    }
-    .map_err(field_error)?;
-    RecoveredFieldPartitionSet::new(vec![partition]).map_err(|error| ObservationError::Field {
-        observation_id: observation.spec.observation_id.0.clone(),
-        reason: error.to_string(),
-    })
+    let indices = required_source_indices(observation, partition, field.definition(), topology)?;
+    RecoveredFieldPartition::select(field, indices)
+        .and_then(|partition| RecoveredFieldPartitionSet::new(vec![partition]))
+        .map_err(|error| field_error(observation, error))
 }

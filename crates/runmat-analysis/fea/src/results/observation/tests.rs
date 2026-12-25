@@ -518,6 +518,7 @@ fn connector_observation_binds_exact_identity_and_partition_source() {
             &partition_plan.partitions[0],
             &model,
             Some(&mesh),
+            field.definition(),
         )
         .unwrap(),
         vec![0]

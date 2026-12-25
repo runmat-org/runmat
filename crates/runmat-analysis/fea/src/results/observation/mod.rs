@@ -101,6 +101,8 @@ pub use partition::{
 };
 pub use publish::publish_observation;
 pub(crate) use resolve::bind_request_field;
+#[cfg(test)]
+pub(crate) use resolve::verify_observation_plan;
 pub use resolve::{
     resolve_observation_plan, resolve_structural_observation_plan,
     resolve_structural_observation_plan_with_connectors,

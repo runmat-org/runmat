@@ -195,6 +195,57 @@ impl RecoveredFieldSupport {
     }
 }
 
+/// Storage positions of a field's values, by global entity index on one topology.
+///
+/// A complete field stores entity `i` at position `i`. A region-supported field stores only its
+/// supported entities, in ascending global order. Observation targets name global entities and
+/// stored partitions name storage positions; this is the conversion between them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredFieldPositions(Option<Vec<usize>>);
+
+impl StoredFieldPositions {
+    /// `topology` may be absent only for a complete field.
+    pub(super) fn derive(
+        support: &RecoveredFieldSupport,
+        domain: RecoveredFieldEntityDomain,
+        topology: Option<SupportTopology<'_>>,
+    ) -> Result<Self, RecoveredFieldError> {
+        match topology {
+            Some(topology) => support.resolve(domain, topology).map(Self),
+            None if support.is_complete() => Ok(Self(None)),
+            None => Err(RecoveredFieldError::InvalidArtifact(
+                "a region-supported field needs a mesh projection topology".into(),
+            )),
+        }
+    }
+
+    /// Storage position of one global entity; `None` where the field carries no value.
+    pub fn position(&self, entity: usize) -> Option<usize> {
+        match &self.0 {
+            Some(supported) => supported.binary_search(&entity).ok(),
+            None => Some(entity),
+        }
+    }
+
+    /// Storage positions of global entities, in the same order. An entity without a value is an
+    /// error, never a neighbouring value.
+    pub fn positions(&self, entities: Vec<usize>) -> Result<Vec<usize>, RecoveredFieldError> {
+        if self.0.is_none() {
+            return Ok(entities);
+        }
+        entities
+            .into_iter()
+            .map(|entity| {
+                self.position(entity).ok_or_else(|| {
+                    RecoveredFieldError::InvalidArtifact(
+                        "observation target lies outside the field's supported entities".into(),
+                    )
+                })
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveredFieldEntityCounts {

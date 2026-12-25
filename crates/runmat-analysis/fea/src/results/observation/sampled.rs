@@ -92,6 +92,7 @@ pub fn sampled_observation_partition_source_indices(
     partition: &ObservationPartition,
     sampling: &SampledVolumeFieldTopology,
     mesh: &SolverMeshArtifact,
+    field: &RecoveredFieldDefinition,
 ) -> Result<Vec<usize>, ObservationError> {
     validate_plan(plan)?;
     let topology = ObservationTopology::from_sampled(sampling, mesh)?;
@@ -99,6 +100,7 @@ pub fn sampled_observation_partition_source_indices(
         plan,
         partition_plan,
         partition,
+        field,
         &topology,
     )
 }
