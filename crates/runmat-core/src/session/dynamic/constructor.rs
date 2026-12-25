@@ -113,30 +113,10 @@ pub(super) fn lower_selected_root_default_constructor(
     };
     let declaration = &mut body[index];
     let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
-    // A root class, or one whose only superclass is intrinsic `handle` or
-    // `matlab.*` (other than TestCase), has no authored parent body to call.
-    let runmat_parser::Stmt::ClassDef {
-        super_class,
-        direct_superclasses,
-        ..
-    } = &*declaration
-    else {
-        return Ok(None);
-    };
-    let parents: Vec<&str> = match direct_superclasses {
-        Some(parents) => parents.names.iter().map(String::as_str).collect(),
-        None => super_class.as_deref().into_iter().collect(),
-    };
-    let intrinsic_parent = |parent: &str| {
-        !runmat_types::standard::is_test_case_base(parent)
-            && (parent == "handle" || parent.starts_with("matlab."))
-    };
-    if !matches!(parents.as_slice(), [] | [_])
-        || parents.iter().any(|parent| !intrinsic_parent(parent))
-    {
-        return Ok(None);
-    }
-    Ok(lower_default_constructor(&requested, declaration, None, false).then_some(requested))
+    // The selected constructor's dependency graph binds the parent to its
+    // exact source. A parent with an authored body must run once, even when
+    // the child does not declare its own constructor.
+    Ok(lower_implicit_constructor(&requested, declaration, None).then_some(requested))
 }
 
 /// Give an authored class that declares no constructor the language's
@@ -144,25 +124,32 @@ pub(super) fn lower_selected_root_default_constructor(
 /// receiver, so its instances carry their issuing declaration receipt the
 /// same as instances of a class with an authored constructor. An authored
 /// superclass (one of `authored`) is initialized by calling its constructor
-/// with no inputs. An intrinsic `handle` or `matlab.*` superclass has no
-/// authored body to call; the selected projection initializes the receiver.
-/// TestCase classes are left to the test source authority, and a class whose
-/// superclass is neither authored here nor intrinsic, or that has several
-/// superclasses, is left unchanged.
+/// with no inputs. Companion classes may only call parents in their
+/// composition. TestCase classes have a separate source authority.
 pub(in crate::session) fn lower_authored_default_constructor(
     declaration: &mut runmat_parser::Stmt,
     authored: &std::collections::HashSet<String>,
 ) -> bool {
+    let runmat_parser::Stmt::ClassDef { name, .. } = &*declaration else {
+        return false;
+    };
+    let Ok(class) = runmat_types::ClassIdentity::new(name.as_str()) else {
+        return false;
+    };
+    lower_implicit_constructor(&class, declaration, Some(authored))
+}
+
+fn lower_implicit_constructor(
+    class: &runmat_types::ClassIdentity,
+    declaration: &mut runmat_parser::Stmt,
+    authored: Option<&std::collections::HashSet<String>>,
+) -> bool {
     let runmat_parser::Stmt::ClassDef {
-        name,
         super_class,
         direct_superclasses,
         ..
     } = &*declaration
     else {
-        return false;
-    };
-    let Ok(class) = runmat_types::ClassIdentity::new(name.as_str()) else {
         return false;
     };
     // Numeric enumeration classes have no authored body for their
@@ -173,25 +160,32 @@ pub(in crate::session) fn lower_authored_default_constructor(
         Some(parents) => parents.names.iter().map(String::as_str).collect(),
         None => super_class.as_deref().into_iter().collect(),
     };
-    let parent = match parents.as_slice() {
-        [] => None,
-        [parent] if runmat_types::standard::is_test_case_base(parent) => return false,
-        [parent] if authored.contains(*parent) => match runmat_types::ClassIdentity::new(*parent) {
-            Ok(parent) => Some(parent),
-            Err(_) => return false,
-        },
-        [parent]
-            if numeric_enum
-                && runmat_types::ClassIdentity::new(*parent).is_ok_and(|id| {
-                    runmat_runtime::class_registry::has_intrinsic_implicit_constructor(&id)
-                }) =>
-        {
-            None
+    let mut parent = None;
+    for name in parents {
+        if runmat_types::standard::is_test_case_base(name) {
+            return false;
         }
-        [parent] if *parent == "handle" || parent.starts_with("matlab.") => None,
-        _ => return false,
-    };
-    lower_default_constructor(&class, declaration, parent.as_ref(), false)
+        let Ok(id) = runmat_types::ClassIdentity::new(name) else {
+            return false;
+        };
+        if &id == class {
+            return false;
+        }
+        let local = authored.is_some_and(|known| known.contains(name));
+        if !local
+            && ((numeric_enum || name == "handle" || name.starts_with("matlab."))
+                && runmat_runtime::class_registry::has_intrinsic_implicit_constructor(&id))
+        {
+            continue;
+        }
+        // Multiple authored bases require separate initialization calls.
+        // Leave such classes to their explicit constructor.
+        if parent.is_some() || (authored.is_some() && !local) {
+            return false;
+        }
+        parent = Some(id);
+    }
+    lower_default_constructor(class, declaration, parent.as_ref(), false)
 }
 
 /// Retain the implicit constructor of an interactive class that directly
