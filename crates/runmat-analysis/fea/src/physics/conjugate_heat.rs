@@ -192,6 +192,7 @@ impl<'a> ConjugateHeatProblem<'a> {
             }),
             evidence: ConjugateHeatEvidence {
                 algebraic_relative_residual: 0.0,
+                residual_over_rounding: None,
                 interfaces: self
                     .system
                     .interfaces

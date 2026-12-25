@@ -4,7 +4,7 @@ use super::{
     radiation::radiation_error,
     ConjugateHeatError as Error, ConjugateHeatInput,
 };
-use crate::algebra::spmv;
+use crate::algebra::{spmv, RealSparseMatrix};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,6 +53,10 @@ pub struct ConjugateHeatEvidence {
     /// prescribed temperatures joins the scale. In a model without heat it is the largest
     /// relative departure from the one prescribed temperature.
     pub algebraic_relative_residual: f64,
+    /// Present when that misses the limit: the same residual as a multiple of the rounding error
+    /// of the powers it sums, eps |A| |T|.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residual_over_rounding: Option<f64>,
     pub interfaces: Vec<ConjugateInterfaceBalance>,
     pub energy: ConjugateEnergyBalance,
 }
@@ -60,10 +64,23 @@ pub struct ConjugateHeatEvidence {
 /// The accepted residual as a multiple of the study's linear tolerance.
 const ACCEPTED_RESIDUAL_MULTIPLE: f64 = 10.0;
 
+/// A residual this small a multiple of its own rounding error cannot be lowered by solving more
+/// accurately: the stored temperatures resolve no smaller power.
+const ACCEPTED_ROUNDING_MULTIPLE: f64 = 2.0;
+
+/// The largest share of the exchanged heat such a residual may reach.
+const ACCEPTED_ROUNDING_SHARE: f64 = 1.0e-6;
+
 impl ConjugateHeatEvidence {
     pub(super) fn accepted(&self, linear_tolerance: f64) -> bool {
+        let resolved = self
+            .residual_over_rounding
+            .is_some_and(|multiple| multiple <= ACCEPTED_ROUNDING_MULTIPLE)
+            && self.algebraic_relative_residual <= ACCEPTED_ROUNDING_SHARE;
         self.algebraic_relative_residual.is_finite()
-            && self.algebraic_relative_residual <= ACCEPTED_RESIDUAL_MULTIPLE * linear_tolerance
+            && (resolved
+                || self.algebraic_relative_residual
+                    <= ACCEPTED_RESIDUAL_MULTIPLE * linear_tolerance)
             && self.energy.relative_imbalance.is_finite()
             && self.interfaces.iter().all(|i| {
                 i.relative_imbalance.is_finite()
@@ -148,9 +165,8 @@ pub(super) fn evaluate(
     let mut algebraic_relative_residual = relative(numerator, denominator);
     // At rest the powers above cancel to rounding noise when prescribed temperatures drive all or
     // nearly all of the heat. The heat that passes through the model then gives the scale.
-    if algebraic_relative_residual
-        > ACCEPTED_RESIDUAL_MULTIPLE * input.policy.linear_relative_tolerance
-    {
+    let limit = ACCEPTED_RESIDUAL_MULTIPLE * input.policy.linear_relative_tolerance;
+    if algebraic_relative_residual > limit {
         algebraic_relative_residual = match departure_from_uniform(system, values, departure)
             .filter(|_| radiation.is_empty())
         {
@@ -164,6 +180,12 @@ pub(super) fn evaluate(
             }
         };
     }
+    let residual_over_rounding = if algebraic_relative_residual > limit {
+        let rounding = rounding_w(system, values, departure)?;
+        Some(relative(numerator, rounding))
+    } else {
+        None
+    };
 
     // Local residuals of the unconstrained operator, without jump coupling: each element's
     // and each boundary face's own contribution to its nodal equations.
@@ -382,6 +404,7 @@ pub(super) fn evaluate(
         + radiated.abs();
     Ok(ConjugateHeatEvidence {
         algebraic_relative_residual,
+        residual_over_rounding,
         interfaces,
         energy: ConjugateEnergyBalance {
             applied_heat_w: applied,
@@ -393,6 +416,34 @@ pub(super) fn evaluate(
             relative_imbalance: relative(imbalance.abs(), scale),
         },
     })
+}
+
+/// Norm over the free equations of eps (|A| |T| + |b| + C (|T| + |T_departure|) / Δt), W.
+fn rounding_w(
+    system: &AssembledEnergy,
+    values: &[f64],
+    departure: Option<(&[f64], f64)>,
+) -> Result<f64, Error> {
+    let magnitude = |matrix: &RealSparseMatrix, row: usize, at: &dyn Fn(usize) -> f64| {
+        let pattern = matrix.pattern();
+        let entries = pattern.row_offsets()[row] as usize..pattern.row_offsets()[row + 1] as usize;
+        entries
+            .map(|e| (matrix.values()[e] * at(pattern.column_indices()[e] as usize)).abs())
+            .sum::<f64>()
+    };
+    let mut norm = 0.0f64;
+    for d in (0..values.len()).filter(|&d| system.dirichlet[d].is_none()) {
+        let mut power = magnitude(&system.full, d, &|c| values[c]) + system.rhs[d].abs();
+        if let Some((previous, dt)) = departure {
+            let both = |c: usize| (values[c].abs() + previous[c].abs()) / dt;
+            power += magnitude(&system.capacity, d, &both);
+        }
+        norm = norm.hypot(power);
+    }
+    if !norm.is_finite() {
+        return Err(Error::Invalid("temperature dof values"));
+    }
+    Ok(f64::EPSILON * norm)
 }
 
 /// Without a load and with one prescribed temperature no heat flows, and every temperature equals

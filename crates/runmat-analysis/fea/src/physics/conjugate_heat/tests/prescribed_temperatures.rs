@@ -206,3 +206,109 @@ fn steps_between_two_held_temperatures_settle_at_the_steady_state() {
     }
     assert_series(&p, &state.temperature_k, 77.7, 1e-8);
 }
+
+/// A plate of `conductivity` over a resting coolant, its underside `difference` hotter.
+fn conducting(conductivity: f64, cells: [usize; 3], difference: f64) -> Case {
+    let mut c = case(cells, ThermalInterfaceTransfer::Perfect);
+    c.model.materials[0]
+        .thermal
+        .as_mut()
+        .unwrap()
+        .conductivity_w_per_mk = runmat_types::physical::Quantity::new(conductivity);
+    c.model.boundaries.clear();
+    prescribe(&mut c, "channel_y_max", COLD);
+    prescribe(&mut c, "plate_y_min", COLD + difference);
+    c
+}
+
+#[test]
+fn a_residual_at_its_rounding_error_is_accepted_with_the_right_heat() {
+    // The temperatures are stored in kelvin near 300, so a good conductor cannot show a power
+    // balance finer than eps |A| |T|, however exact the solution is.
+    for (conductivity, cells, difference) in [
+        (400.0, [6, 20, 4], 1.0),
+        (400.0, [6, 20, 4], 0.1),
+        (40.0, [3, 5, 2], 0.01),
+    ] {
+        let c = conducting(conductivity, cells, difference);
+        let p = prepare(&c);
+        let still = flow(&p, 0.0);
+        let problem = ConjugateHeatProblem::prepare(input(&c, &p, &still)).unwrap();
+        let result = problem.solve().unwrap();
+        assert!(result.evidence.algebraic_relative_residual > 10.0 * limit(&problem));
+        assert!(result.evidence.residual_over_rounding.unwrap() < 1.0);
+        problem.recover(&result).unwrap();
+        let q = difference / (PLATE / conductivity + (HEIGHT - PLATE) / K_FLUID);
+        for (node, t) in p.projection.nodes.iter().zip(&result.temperature_k) {
+            let y = node.coordinates_m.canonical_value()[1];
+            let hand = if y <= PLATE + 1e-12 {
+                COLD + difference - q * y / conductivity
+            } else {
+                COLD + q * (HEIGHT - y) / K_FLUID
+            };
+            assert!((t - hand).abs() < 1e-10, "{t} vs {hand}");
+        }
+        let interface = &result.evidence.interfaces[0];
+        let area = 2.0 * 0.5;
+        for heat in [
+            interface.heat_into_second_side_w,
+            -interface.heat_into_first_side_w,
+        ] {
+            assert!((heat / (q * area) - 1.0).abs() < 1e-6, "{heat} vs {q}");
+        }
+        // A temperature wrong by a ten-thousandth of a kelvin is far above rounding.
+        let free = (0..problem.degrees_of_freedom())
+            .filter(|&d| problem.system.dirichlet[d].is_none())
+            .step_by(5);
+        for d in free {
+            for wrong in [0.01, 1e-4] {
+                let mut spoiled = result.temperature_k.clone();
+                spoiled[d] += wrong;
+                let evidence =
+                    evidence::evaluate(&problem.input, &problem.system, &spoiled, None).unwrap();
+                assert!(
+                    !evidence.accepted(limit(&problem)),
+                    "dof {d} off by {wrong}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rounding_error_that_is_large_beside_the_heat_is_still_refused() {
+    // At a thousandth of a kelvin the rounding error exceeds a millionth of the heat.
+    let c = conducting(400.0, [6, 20, 4], 1e-3);
+    let p = prepare(&c);
+    let still = flow(&p, 0.0);
+    let problem = ConjugateHeatProblem::prepare(input(&c, &p, &still)).unwrap();
+    assert!(problem.solve().is_err());
+    let system = &problem.system;
+    let (values, _) = solve_linear(
+        &system.constrained,
+        &system.constrained_rhs,
+        &system.dirichlet,
+        problem.input.policy,
+    )
+    .unwrap();
+    let evidence = evidence::evaluate(&problem.input, system, &values, None).unwrap();
+    assert!(evidence.residual_over_rounding.unwrap() < 1.0);
+    assert!(evidence.algebraic_relative_residual > 1e-6);
+}
+
+#[test]
+fn a_model_cools_to_within_a_thousandth_of_a_kelvin_of_its_one_held_temperature() {
+    let mut c = layered(0.0);
+    c.model.constraints.pop();
+    let p = prepare(&c);
+    let still = flow(&p, 0.0);
+    let problem = ConjugateHeatProblem::prepare(input(&c, &p, &still)).unwrap();
+    let mut state = problem.uniform_state(350.0);
+    for _ in 0..5 {
+        let next = problem.step_backward_euler(&state, 2e7).unwrap();
+        problem.recover_step(&state, &next, 2e7).unwrap();
+        state = next;
+    }
+    assert!(state.evidence.residual_over_rounding.is_some());
+    assert!(state.temperature_k.iter().all(|t| (t - COLD).abs() < 1e-3));
+}
