@@ -405,16 +405,6 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
                 .map_err(|error| error.to_string())
         })
     }
-    fn load_field_values(&self, run_id: &str, field_id: &str) -> Result<Option<Vec<f64>>, String> {
-        self.access(false).and_then(|scope| {
-            let Some(run) = scope.read_standard(run_id).map_err(|e| e.to_string())? else {
-                return Ok(None);
-            };
-            field_values_from_artifact(&run, field_id, |digest| {
-                scope.read_chunk(digest).map_err(|e| e.to_string())
-            })
-        })
-    }
     fn list_runs(&self) -> Result<Vec<AnalysisRunResult>, String> {
         self.access(false)
             .and_then(|scope| scope.list_runs().map_err(|error| error.to_string()))

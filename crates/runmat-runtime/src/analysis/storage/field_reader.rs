@@ -147,21 +147,27 @@ pub(in crate::analysis::storage) fn read_field_payload(
     read_numerical_payload(&field.manifest, read_chunk)
 }
 
-/// Every number of the stored field `field_id`; `None` when the run stores no field of that name.
-pub(super) fn field_values_from_artifact(
-    persisted: &PersistedRunArtifact,
+/// Every stored number of the field `field_id`; `None` when the run stores no field of that name.
+pub(in crate::analysis) fn whole_field(
+    load: impl FnOnce(
+        &AnalysisFieldSelection,
+        AnalysisFieldRequestOptions,
+    ) -> Result<AnalysisFieldPageLookup, String>,
     field_id: &str,
-    mut read_chunk: impl FnMut(Digest) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<Option<Vec<f64>>, String> {
-    let Some(field) = persisted
-        .fields
-        .iter()
-        .find(|field| field.field_id == field_id)
-    else {
-        return Ok(None);
+    let options = AnalysisFieldRequestOptions {
+        offset: None,
+        limit: Some(usize::MAX),
     };
-    let payload = read_field_payload(field, &mut read_chunk)?;
-    decode_field_values(&payload).map(Some)
+    Ok(
+        match load(&AnalysisFieldSelection::new(field_id, None), options)? {
+            AnalysisFieldPageLookup::Page(page) => Some(match page.values {
+                AnalysisFieldPageValues::Real(values)
+                | AnalysisFieldPageValues::ComplexInterleaved(values) => values,
+            }),
+            _ => None,
+        },
+    )
 }
 
 fn read_numerical_payload(

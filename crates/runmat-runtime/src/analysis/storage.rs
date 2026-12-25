@@ -310,10 +310,8 @@ fn decode_current_artifact(
 }
 
 mod field_reader;
-use field_reader::{
-    field_page_from_artifact, field_values_from_artifact, materialize_run,
-    persisted_field_inventory,
-};
+pub(in crate::analysis) use field_reader::whole_field;
+use field_reader::{field_page_from_artifact, materialize_run, persisted_field_inventory};
 mod preparation;
 pub(in crate::analysis) mod record_format;
 use preparation::{prepare_run_artifact, prepare_run_artifact_with_admission};

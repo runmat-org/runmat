@@ -1,6 +1,6 @@
 //! Admit assessment copies beside original preparation and staged physical artifacts.
 use super::*;
-use crate::analysis::storage::field_reader::field_values_from_artifact;
+use crate::analysis::storage::field_reader::{field_page_from_artifact, whole_field};
 
 impl AnalysisPublicationBuilder {
     /// The staged run's per-mode scalar field of `quantity`, for an assessment on a per-mode
@@ -53,8 +53,13 @@ impl AnalysisPublicationBuilder {
         let Some(PersistedAnalysisArtifact::Standard(run)) = runs.get(run_id) else {
             return Ok(None);
         };
-        self.read_staged_chunks(|read| field_values_from_artifact(run, field_id, read))
-            .map_err(AssessmentStoreError::Invalid)
+        self.read_staged_chunks(|read| {
+            whole_field(
+                |selection, options| field_page_from_artifact(run, selection, options, read),
+                field_id,
+            )
+        })
+        .map_err(AssessmentStoreError::Invalid)
     }
 
     /// Hold the run's per-mode scalar fields with their values for assessment at publication,

@@ -242,8 +242,10 @@ impl<T: storage::AnalysisArtifactStore + ?Sized> ScalarEvidenceSource for T {
         run_id: &str,
         field_id: &str,
     ) -> Result<Option<Vec<f64>>, storage::AssessmentStoreError> {
-        storage::AnalysisArtifactStore::load_field_values(self, run_id, field_id)
-            .map_err(storage::AssessmentStoreError::Invalid)
+        let load = |selection: &_, options| {
+            storage::AnalysisArtifactStore::load_field_values(self, run_id, selection, options)
+        };
+        storage::whole_field(load, field_id).map_err(storage::AssessmentStoreError::Invalid)
     }
 }
 impl ScalarEvidenceSource for storage::AnalysisPublicationBuilder {
