@@ -9,7 +9,7 @@ pub use procedure_fields::{structural_procedure_publishes, STATISTICAL_STEP_FIEL
 pub use family::{
     evaluates_observations, family_supports_quantity, is_cavity_mode_shape,
     procedure_publishes_field, published_as_step_run_field, published_locations,
-    quantity_supported, unavailable_quantity_message,
+    quantity_supported, unavailable_quantity_message, von_mises_at_one_instant,
 };
 
 pub use sampling::observation_sampling_matches_domain;

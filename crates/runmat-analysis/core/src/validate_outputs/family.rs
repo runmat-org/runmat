@@ -53,6 +53,29 @@ pub fn family_supports_quantity(
     }) || is_universal(quantity)
 }
 
+/// The von Mises stress a harmonic step can give. It publishes none, because the stress swings
+/// through the cycle; the von Mises stress of the real part of the stress is its value at one
+/// instant.
+pub fn von_mises_at_one_instant(
+    step: &ProcedureStep,
+    quantity: ObservationQuantity,
+) -> Option<String> {
+    (quantity == ObservationQuantity::VonMisesStress
+        && step.family == PhysicsFamily::Structural
+        && matches!(
+            step.procedure,
+            AnalysisProcedure::HarmonicResponse | AnalysisProcedure::PrestressedHarmonicResponse
+        ))
+    .then(|| {
+        format!(
+            "Stress swings through the cycle here: \
+             `von_mises(real(analysis.{}.field.element.stress))` gives the von Mises stress at \
+             one instant, which may not be the largest of the cycle",
+            step.step_id.as_str()
+        )
+    })
+}
+
 /// Why `quantity` can't be requested from `step`: the quantity, the step and the quantities the
 /// step does publish, by their source-language names.
 pub fn unavailable_quantity_message(step: &ProcedureStep, quantity: ObservationQuantity) -> String {
@@ -80,6 +103,9 @@ pub fn unavailable_quantity_message(step: &ProcedureStep, quantity: ObservationQ
         "`{name}` isn't available from the {procedure} step `{}`",
         step.step_id.as_str()
     );
+    if let Some(instead) = von_mises_at_one_instant(step, quantity) {
+        message.push_str(&format!(". {instead}"));
+    }
     if !names.is_empty() {
         message.push_str(&format!(". Available: {}", names.join(", ")));
     }
@@ -309,7 +335,7 @@ fn is_universal(quantity: ObservationQuantity) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ObservationQuantity, ProcedureStep};
+    use crate::{AnalysisProcedure, ObservationQuantity, ProcedureStep};
 
     use super::{published_locations, quantity_supported, unavailable_quantity_message};
 
@@ -331,6 +357,24 @@ mod tests {
         }
         for name in ["velocity", "contact_pressure", "temperature"] {
             assert!(!available.split(", ").any(|listed| listed == name));
+        }
+    }
+
+    #[test]
+    fn a_harmonic_step_names_the_von_mises_stress_it_can_give() {
+        let advice = "Stress swings through the cycle here: \
+             `von_mises(real(analysis.response.field.element.stress))` gives the von Mises \
+             stress at one instant, which may not be the largest of the cycle. Available: ";
+        let mut step = ProcedureStep::structural_modal("response");
+        for procedure in [
+            AnalysisProcedure::HarmonicResponse,
+            AnalysisProcedure::PrestressedHarmonicResponse,
+        ] {
+            step.procedure = procedure;
+            let message = unavailable_quantity_message(&step, ObservationQuantity::VonMisesStress);
+            assert!(message.contains(advice), "{message}");
+            let other = unavailable_quantity_message(&step, ObservationQuantity::StrainEnergy);
+            assert!(!other.contains("von_mises("), "{other}");
         }
     }
 

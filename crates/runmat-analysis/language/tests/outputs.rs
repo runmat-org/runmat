@@ -63,6 +63,35 @@ study response {
 }
 "#;
 
+/// The refusal of a harmonic step's `von_mises_stress` names an expression; written in its place,
+/// that expression checks.
+#[test]
+fn the_expression_a_harmonic_step_names_for_von_mises_stress_checks() {
+    let field = "analysis.harmonic.field.element.stress";
+    let output = format!("output stress = {field}");
+    assert_eq!(HARMONIC_STUDY.matches(&output).count(), 1);
+    let with = |expression: &str| {
+        HARMONIC_STUDY.replace(
+            &output,
+            &format!("{output}\n    output swing = {expression}"),
+        )
+    };
+    let refused = check(&with("analysis.harmonic.field.element.von_mises_stress"));
+    let message = refused
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.message.as_str())
+        .find(|message| message.contains("does not produce `VonMisesStress`"))
+        .unwrap_or_else(|| panic!("{:#?}", refused.diagnostics));
+    let expression = message
+        .split('`')
+        .find(|part| part.starts_with("von_mises("))
+        .unwrap_or_else(|| panic!("{message}"));
+    assert_eq!(expression, format!("von_mises(real({field}))"));
+    let program = check(&with(expression));
+    assert!(program.is_valid(), "{:#?}", program.diagnostics);
+}
+
 #[test]
 fn complex_outputs_require_explicit_representations_before_physical_reductions() {
     let program = check(HARMONIC_STUDY);

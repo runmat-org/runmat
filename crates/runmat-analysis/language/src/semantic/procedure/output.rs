@@ -88,7 +88,12 @@ fn lower_expression(
                     if let Err(refusal) =
                         step_field_admission(step.family, step.procedure, &reference)
                     {
-                        let message = refusal.message(step_id, &reference);
+                        let mut message = refusal.message(step_id, &reference);
+                        if let Some(instead) =
+                            runmat_analysis_core::von_mises_at_one_instant(step, quantity)
+                        {
+                            message.push_str(&format!(". {instead}"));
+                        }
                         match refusal {
                             StepFieldRefusal::Location(_) => {
                                 diagnostics.push(FeaDiagnostic::error(
