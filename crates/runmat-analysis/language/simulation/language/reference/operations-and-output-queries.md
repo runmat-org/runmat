@@ -30,6 +30,34 @@ Named argument `over` selects the typed reduction domain. Moment operations requ
 reference point. Vector and tensor extrema are rejected until reduced to an ordered scalar
 representation.
 
+### Mean, rms, integral and norm
+
+For a limit, use `max` for the largest value, `mean` for the average, or `rms` for a typical size
+that ignores the sign. `integral` and `norm` grow with the size of the region.
+
+For a field $f$ over a body of volume $V$:
+
+| Operation | Value | Unit for a displacement in m |
+| --- | --- | --- |
+| `mean(f, over = body)` | $\frac{1}{V}\int f\,dV$ | m |
+| `rms(f, over = body)` | $\sqrt{\frac{1}{V}\int f^2\,dV}$ | m |
+| `integral(f, over = body)` | $\int f\,dV$ | m⁴ |
+| `norm(f, over = body)` | $\sqrt{\int \lvert f\rvert^2\,dV}$ | m^2.5 |
+
+Over a face, the area takes the place of the volume, so the integral is in m³ and the norm in m².
+`mean`, `rms` and `integral` of a vector work on each component. `norm` adds the squares of the
+components and returns one number.
+
+In a body of 0.01 m³ with a stress of 100 MPa everywhere, `mean` and `rms` give 100 MPa, and
+`norm` gives $100\,\mathrm{MPa}\cdot\sqrt{0.01\,\mathrm{m^3}} = 10\,\mathrm{MPa\cdot m^{1.5}}$.
+
+A limit in an assessment must have the unit of its output. The norm over a body has a unit such as
+m^2.5, which a study can't express, so a limit on it is refused. A limit on `norm` over a face is
+written in the unit of the face's norm, such as `m^2` for a displacement. The value of a norm over
+a body is shown without a unit.
+
+`mean`, `rms`, `integral`, `norm`, `resultant` and `moment` of a field don't accept an edge region.
+
 Two port operations read a pair of face regions on one step. `pressure_drop(step, from =
 inlet, to = outlet)` returns the area-weighted mean fluid pressure on `from` minus the mean on
 `to`, in Pa; it requires a fluid step. `transmission_loss(step, incident = inlet, transmitted =
