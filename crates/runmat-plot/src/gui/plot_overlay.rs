@@ -828,8 +828,10 @@ impl PlotOverlay {
             return layouts;
         }
         let aligned = |i: usize| {
+            // Shared margins would stretch a plot box that has a fixed aspect.
             plot_renderer.overlay_position_for_axes(i).is_none()
                 && !Self::axes_is_3d(plot_renderer, i)
+                && plot_renderer.overlay_plot_box_aspect_for_axes(i).is_none()
         };
         let rows = cells.len().div_ceil(cols);
         let (mut left, mut right) = (vec![0.0_f32; cols], vec![0.0_f32; cols]);
@@ -5697,5 +5699,52 @@ mod positioned_axes_tests {
         let expected_y = rect.min.y + (1.0 - (ndc.y + 1.0) * 0.5) * rect.height();
         assert!((screen.x - expected_x).abs() < 1.0e-4);
         assert!((screen.y - expected_y).abs() < 1.0e-4);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires a real adapter"]
+    fn square_axes_stay_square_in_a_subplot_grid() {
+        use pollster::FutureExt;
+        let adapter = wgpu::Instance::default()
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .block_on()
+            .expect("real renderer adapter");
+        let (device, queue) = adapter
+            .request_device(&crate::wgpu_compat::default_device_descriptor(), None)
+            .block_on()
+            .unwrap();
+        let access = runmat_accelerate_api::WgpuDeviceAccess::new(device, queue);
+        let mut renderer = crate::core::PlotRenderer::new(
+            access.clone(),
+            wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                width: 900,
+                height: 400,
+                present_mode: wgpu::PresentMode::Fifo,
+                alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+                view_formats: vec![],
+                desired_maximum_frame_latency: 1,
+            },
+        )
+        .block_on()
+        .unwrap();
+        let mut figure = crate::plots::Figure::new().with_subplot_grid(1, 3);
+        for axes in 0..2 {
+            figure.set_axes_axis_square(axes, true);
+        }
+        figure.set_axes_title(0, "only one title");
+        access
+            .with_shared(|emission| renderer.set_figure(emission, figure))
+            .unwrap();
+        let outer = Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 400.0));
+        let rects =
+            PlotOverlay::new().compute_subplot_plot_rects_impl(outer, &renderer, 1.0, false);
+        assert_eq!(rects.len(), 3);
+        for rect in &rects[..2] {
+            assert!((rect.width() - rect.height()).abs() < 1.0, "{rect:?}");
+        }
+        assert!((rects[2].width() - rects[2].height()).abs() > 10.0);
     }
 }
