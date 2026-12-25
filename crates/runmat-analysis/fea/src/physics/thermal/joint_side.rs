@@ -2,13 +2,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_analysis_core::{
-    AnalysisInterfaceKind, AnalysisModel, PropertyRegionScope, ThermalInterfaceTransfer,
+    AnalysisInterfaceKind, AnalysisModel, ObservationId, ObservationQuantity, ObservationRequest,
+    ObservationSpec, ObservationTarget, ProcedureStep, PropertyRegionScope,
+    ThermalInterfaceTransfer,
 };
 use runmat_meshing_core::{BoundaryFaceRole, PersistentEntityId, SolverMeshArtifact};
 
 use crate::{
     diagnostics::{thermal::ThermalDiagnosticMessage, FeaDiagnostic, FeaDiagnosticSeverity},
-    results::field::RecoveredFieldSupport,
+    results::{
+        field::RecoveredFieldSupport,
+        observation::{outputs_on_joint, ObservationError},
+    },
     topology::AnalysisProjection,
 };
 
@@ -40,19 +45,21 @@ pub(crate) fn body_name<'a>(
         )
 }
 
-/// States the side shown at joint nodes; `None` without a finite-conductance joint.
+/// States the side shown at joint nodes; `None` without a finite-conductance joint. It is a
+/// warning, which a run prints, when outputs of `step` give the temperature at a point on a joint.
 pub(crate) fn diagnostic(
     model: &AnalysisModel,
+    step: &ProcedureStep,
     projection: &AnalysisProjection,
     side: Option<&RecoveredFieldSupport>,
-) -> Option<FeaDiagnostic> {
-    let RecoveredFieldSupport::InterfaceSide {
+) -> Result<Option<FeaDiagnostic>, ObservationError> {
+    let Some(RecoveredFieldSupport::InterfaceSide {
         regions,
         interfaces,
         ..
-    } = side?
+    }) = side
     else {
-        return None;
+        return Ok(None);
     };
     let mut names = [BTreeSet::new(), BTreeSet::new()];
     for face in &projection.boundary_faces {
@@ -76,13 +83,29 @@ pub(crate) fn diagnostic(
             .map(|(region, provenance)| body_name(model, region, provenance))
             .collect::<BTreeSet<_>>()
     });
-    Some(message(&shown, &other))
+    let outputs = outputs_on_joint(temperatures_at_points(step), projection, interfaces)?;
+    Ok(Some(message(&shown, &other, &outputs)))
+}
+
+/// The outputs of `step` that give a temperature at one or several points.
+fn temperatures_at_points(step: &ProcedureStep) -> impl Iterator<Item = &ObservationSpec> {
+    step.observations
+        .iter()
+        .filter_map(ObservationRequest::spec)
+        .filter(|spec| {
+            spec.quantity == ObservationQuantity::Temperature
+                && matches!(
+                    spec.target,
+                    ObservationTarget::Point { .. } | ObservationTarget::Path { .. }
+                )
+        })
 }
 
 /// The longest statement any joint of `mesh` can need, for the plan taken before the solve;
 /// `None` without a finite-conductance joint.
 pub(crate) fn diagnostic_bound(
     model: &AnalysisModel,
+    step: &ProcedureStep,
     mesh: &SolverMeshArtifact,
 ) -> Option<FeaDiagnostic> {
     let finite = model.interfaces.iter().any(|interface| {
@@ -101,22 +124,34 @@ pub(crate) fn diagnostic_bound(
         .into_iter()
         .map(|(region, provenance)| body_name(model, region, provenance))
         .collect();
-    Some(message(&bodies, &bodies))
+    let outputs = temperatures_at_points(step)
+        .map(|spec| &spec.observation_id)
+        .collect::<Vec<_>>();
+    Some(message(&bodies, &bodies, &outputs))
 }
 
-fn message(shown: &BTreeSet<String>, other: &BTreeSet<String>) -> FeaDiagnostic {
-    let list = |names: &BTreeSet<String>| {
+fn message(
+    shown: &BTreeSet<String>,
+    other: &BTreeSet<String>,
+    outputs: &[&ObservationId],
+) -> FeaDiagnostic {
+    fn list(names: impl IntoIterator<Item = impl AsRef<str>>) -> String {
         names
-            .iter()
-            .map(|name| format!("`{name}`"))
+            .into_iter()
+            .map(|name| format!("`{}`", name.as_ref()))
             .collect::<Vec<_>>()
             .join(", ")
-    };
+    }
     ThermalDiagnosticMessage::JointSide {
         shown: &list(shown),
         other: &list(other),
+        outputs: &list(outputs.iter().map(|id| &id.0)),
     }
-    .diagnostic(FeaDiagnosticSeverity::Info)
+    .diagnostic(if outputs.is_empty() {
+        FeaDiagnosticSeverity::Info
+    } else {
+        FeaDiagnosticSeverity::Warning
+    })
 }
 
 /// A refused output, stated with the study's names of the bodies at the joint.

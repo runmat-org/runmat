@@ -9,6 +9,7 @@ use crate::diagnostics::{
 pub(super) struct ThermalDiagnosticsInput<'a> {
     pub(super) metadata: &'a crate::planning::resource::ThermalMetadataResourceFacts,
     pub(super) model: &'a AnalysisModel,
+    pub(super) step: &'a runmat_analysis_core::ProcedureStep,
     pub(super) initial: &'a crate::contracts::ThermalInitialStateEvidence,
     pub(super) assembly: &'a crate::physics::thermal::assembly::ThermalOperatorAssembly,
     pub(super) last_solve: &'a LinearSolveResult<()>,
@@ -25,6 +26,7 @@ pub(super) fn diagnostics(
     let ThermalDiagnosticsInput {
         metadata,
         model,
+        step,
         initial,
         assembly,
         last_solve,
@@ -133,8 +135,13 @@ pub(super) fn diagnostics(
     let assignments = material_assignment_diagnostics(&model.material_assignments);
     metadata.verify_assignment_diagnostics(&assignments)?;
     diagnostics.extend(assignments);
-    if let Some(joint) =
-        crate::physics::thermal::joint_side::diagnostic(model, &assembly.projection, second_side)
+    if let Some(joint) = crate::physics::thermal::joint_side::diagnostic(
+        model,
+        step,
+        &assembly.projection,
+        second_side,
+    )
+    .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?
     {
         metadata.verify_joint_diagnostic(std::slice::from_ref(&joint))?;
         diagnostics.push(joint);

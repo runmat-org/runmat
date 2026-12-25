@@ -482,21 +482,100 @@ fn a_point_outside_the_bodies_is_refused_before_the_solve() {
     }
 }
 
-#[test]
-fn a_run_with_a_joint_says_which_body_a_point_on_it_reads() {
+/// The one notice about the joint of a run with these outputs.
+fn joint_notice(observations: Vec<ObservationRequest>) -> crate::diagnostics::FeaDiagnostic {
     let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
-    let (mesh, input) = stack(["upper", "lower"], transfer);
-    let result = input.execute(&mesh).unwrap();
-    let notices = result
-        .run
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.code == crate::diagnostics::THERMAL_JOINT_SIDE_CODE)
-        .collect::<Vec<_>>();
+    let (mesh, mut input) = stack(["upper", "lower"], transfer);
+    input.model.sequence.steps[0].observations = observations;
+    let mut notices = input.execute(&mesh).unwrap().run.diagnostics;
+    notices.retain(|diagnostic| diagnostic.code == crate::diagnostics::THERMAL_JOINT_SIDE_CODE);
     assert_eq!(notices.len(), 1);
-    assert!(
-        notices[0].message.ends_with("An output at a point exactly on the joint gives the temperature of `lower`; for `upper`, use `interpolate` with a point just inside that body."),
-        "{}",
-        notices[0].message
-    );
+    notices.remove(0)
+}
+
+#[test]
+fn a_run_warns_which_body_an_output_at_a_point_on_a_joint_reads() {
+    use crate::diagnostics::FeaDiagnosticSeverity::{Info, Warning};
+    let on = [0.2, SPLIT, 0.3];
+    let beside = |distance: f64| [0.2, SPLIT + distance, 0.3];
+    let position = |at: [f64; 3]| {
+        let ObservationTarget::Point { position } = point(at) else {
+            unreachable!()
+        };
+        position
+    };
+    for (observations, severity, outputs) in [
+        (vec![], Info, ""),
+        (
+            vec![
+                temperature("whole", ObservationTarget::WholeModel, None),
+                temperature("above", point(beside(1.0e-4)), None),
+                temperature("below", point(beside(-1.0e-4)), None),
+                element_probe("flux", ObservationQuantity::HeatFlux, on),
+            ],
+            Info,
+            "",
+        ),
+        (
+            vec![
+                temperature("above", point(beside(1.0e-4)), None),
+                temperature("contact", point(on), None),
+                temperature(
+                    "line",
+                    ObservationTarget::Path {
+                        positions: [beside(0.1), on].map(position).to_vec(),
+                    },
+                    None,
+                ),
+            ],
+            Warning,
+            " (`contact`, `line`)",
+        ),
+    ] {
+        let notice = joint_notice(observations);
+        assert_eq!(notice.severity, severity, "{}", notice.message);
+        let end = format!("An output at a point exactly on the joint{outputs} gives the temperature of `lower`; for `upper`, use `interpolate` with a point just inside that body.");
+        assert!(notice.message.ends_with(&end), "{}", notice.message);
+    }
+}
+
+/// The limit of "on the joint" is a billionth of the element's height; the value and the warning
+/// change there together.
+#[test]
+fn a_point_is_on_a_joint_within_a_billionth_of_the_element_height() {
+    use crate::diagnostics::FeaDiagnosticSeverity::{Info, Warning};
+    const ELEMENT_HEIGHT: f64 = 0.2;
+    let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
+    // `upper`, below the joint, is the second side: a point on the joint reads `lower`.
+    let (mesh, input) = stack(["upper", "lower"], transfer);
+    let at = |id: &str, heights: f64| {
+        let y = SPLIT + heights * ELEMENT_HEIGHT;
+        temperature(id, point([0.2, y, 0.3]), None)
+    };
+    let values = observe(
+        &mesh,
+        &input,
+        vec![
+            at("second", -1.0e-4),
+            at("outside", -2.0e-9),
+            at("inside", -0.5e-9),
+            at("on", 0.0),
+        ],
+    )
+    .iter()
+    .map(|result| result.field.as_host_f64().unwrap()[0])
+    .collect::<Vec<_>>();
+    let jump = (values[3] - values[0]).abs();
+    assert!(jump > 1.0, "{values:?}");
+    assert!((values[1] - values[0]).abs() < 1.0e-3 * jump, "{values:?}");
+    assert!((values[2] - values[3]).abs() < 1.0e-3 * jump, "{values:?}");
+    for (heights, severity) in [
+        (-2.0e-9, Info),
+        (-0.5e-9, Warning),
+        (0.5e-9, Warning),
+        (2.0e-9, Info),
+    ] {
+        let notice = joint_notice(vec![at("near", heights)]);
+        assert_eq!(notice.severity, severity, "{heights}");
+    }
 }

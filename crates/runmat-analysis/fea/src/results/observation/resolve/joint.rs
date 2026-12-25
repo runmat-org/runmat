@@ -8,9 +8,12 @@
 //! does so; the first side is the solid at a wetted wall.
 use super::*;
 use crate::results::field::RecoveredFieldSupport;
+use runmat_analysis_core::ObservationId;
 use runmat_meshing_core::{BoundaryFaceRole, PersistentEntityId};
 
-/// Shape-function weights below this do not make a point depend on a node.
+/// Shape-function weights up to this do not make a point depend on a node. So a point is on the
+/// joint up to 1e-9 of the height, above the joint, of the linear element that contains it; in a
+/// quadratic element up to a quarter to the whole of that.
 const NEGLIGIBLE_WEIGHT: f64 = 1.0e-9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +134,69 @@ pub(super) fn field_for_target<'a>(
     }
 }
 
+/// The names of the outputs among `specs` that have a point exactly on a joint.
+pub(crate) fn outputs_on_joint<'a>(
+    specs: impl Iterator<Item = &'a ObservationSpec>,
+    projection: &AnalysisProjection,
+    interfaces: &[PersistentEntityId],
+) -> Result<Vec<&'a ObservationId>, ObservationError> {
+    let mut specs = specs.peekable();
+    if specs.peek().is_none() {
+        return Ok(Vec::new());
+    }
+    let mut nodes = joint_nodes(projection, interfaces)?;
+    // The solver's topology has a second copy of each joint node, with the same mesh node id, for
+    // the elements of the second side.
+    let ids = projection
+        .nodes
+        .iter()
+        .zip(&nodes)
+        .filter(|(_, on_joint)| **on_joint)
+        .map(|(node, _)| node.node_id)
+        .collect::<std::collections::BTreeSet<_>>();
+    for (node, on_joint) in projection.nodes.iter().zip(&mut nodes) {
+        *on_joint |= ids.contains(&node.node_id);
+    }
+    let mut outputs = Vec::new();
+    for spec in specs {
+        let positions = match &spec.target {
+            ObservationTarget::Point { position } => std::slice::from_ref(position),
+            ObservationTarget::Path { positions } => positions.as_slice(),
+            _ => &[],
+        };
+        for position in positions {
+            let Some(point) = projection.locate_volume_point(position.canonical_value())? else {
+                continue;
+            };
+            if lies_on_joint(
+                &nodes,
+                weighted_nodes(&point.node_indices, &point.shape_values),
+            ) {
+                outputs.push(&spec.observation_id);
+                break;
+            }
+        }
+    }
+    Ok(outputs)
+}
+
+/// The nodes a point's value depends on.
+fn weighted_nodes<'a>(
+    nodes: &'a [usize],
+    shape_values: &'a [f64],
+) -> impl Iterator<Item = usize> + Clone + 'a {
+    nodes
+        .iter()
+        .zip(shape_values)
+        .filter(|(_, weight)| weight.abs() > NEGLIGIBLE_WEIGHT)
+        .map(|(&node, _)| node)
+}
+
+fn lies_on_joint(joint: &[bool], weighted: impl Iterator<Item = usize>) -> bool {
+    let mut weighted = weighted.peekable();
+    weighted.peek().is_some() && weighted.all(|node| joint[node])
+}
+
 fn joint_nodes(
     projection: &AnalysisProjection,
     interfaces: &[PersistentEntityId],
@@ -180,14 +246,8 @@ impl Joint<'_> {
         let mut reach = Reach::default();
         if let ResolvedObservationTarget::Points { samples } = target {
             for sample in samples {
-                let mut weighted = sample
-                    .source_node_indices
-                    .iter()
-                    .zip(&sample.shape_values)
-                    .filter(|(_, weight)| weight.abs() > NEGLIGIBLE_WEIGHT)
-                    .map(|(&node, _)| node)
-                    .peekable();
-                if weighted.peek().is_some() && weighted.clone().all(|node| self.nodes[node]) {
+                let weighted = weighted_nodes(&sample.source_node_indices, &sample.shape_values);
+                if lies_on_joint(&self.nodes, weighted.clone()) {
                     // Both bodies touch it, so the element it was found in says nothing.
                     reach.first_at_joint = true;
                 } else {

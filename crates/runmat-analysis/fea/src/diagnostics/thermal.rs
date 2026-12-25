@@ -32,6 +32,8 @@ pub(crate) enum ThermalDiagnosticMessage<'a> {
     JointSide {
         shown: &'a str,
         other: &'a str,
+        /// The outputs at a point exactly on a joint; empty without one.
+        outputs: &'a str,
     },
     /// The same for one pair of bodies in a conjugate study, whose outputs over their joint read
     /// the shown body, and the largest distance (K) between the two. `wall`: the other body is
@@ -76,8 +78,14 @@ impl Display for ThermalDiagnosticMessage<'_> {
                 "property_semantic_digest={digest} conductivity_mean={conductivity:.16e} heat_capacity_mean={capacity:.16e} density_mean={density:.16e} conductivity_spread_ratio={conductivity_spread:.16e} heat_capacity_spread_ratio={capacity_spread:.16e}"),
             Self::Energy([storage, boundary, applied, prescribed, entering, leaving, residual, relative, maximum]) => write!(f,
                 "storage_rate_w={storage:.16e} boundary_loss_w={boundary:.16e} applied_power_w={applied:.16e} prescribed_boundary_power_w={prescribed:.16e} prescribed_heat_entering_w={entering:.16e} prescribed_heat_leaving_w={leaving:.16e} residual_w={residual:.16e} final_relative_residual={relative:.16e} max_relative_residual={maximum:.16e}"),
-            Self::JointSide { shown, other } => write!(f,
-                "at the nodes of a thermal joint the whole temperature field shows the side of {shown}; the side of {other} is in thermal.interface_second_side_temperature, and an output over a body reads that body's own side. An output at a point exactly on the joint gives the temperature of {shown}; for {other}, use `interpolate` with a point just inside that body."),
+            Self::JointSide { shown, other, outputs } => {
+                write!(f,
+                "at the nodes of a thermal joint the whole temperature field shows the side of {shown}; the side of {other} is in thermal.interface_second_side_temperature, and an output over a body reads that body's own side. An output at a point exactly on the joint")?;
+                if !outputs.is_empty() {
+                    write!(f, " ({outputs})")?;
+                }
+                write!(f, " gives the temperature of {shown}; for {other}, use `interpolate` with a point just inside that body.")
+            }
             Self::ConjugateJointSide { shown, other, jump, wall } => {
                 let place = if *wall { "wall" } else { "joint" };
                 // Rounded first, so a value just below a power of ten has no digit too many.

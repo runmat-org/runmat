@@ -44,11 +44,13 @@ impl ThermalMetadataResourceFacts {
     pub(crate) fn with_joint_diagnostic(
         mut self,
         model: &AnalysisModel,
+        step: &ProcedureStep,
         mesh: &runmat_meshing_core::SolverMeshArtifact,
     ) -> Result<Self, ResourcePlanningError> {
-        self.joint_diagnostic = crate::physics::thermal::joint_side::diagnostic_bound(model, mesh)
-            .map(|diagnostic| profile(&[diagnostic]))
-            .transpose()?;
+        self.joint_diagnostic =
+            crate::physics::thermal::joint_side::diagnostic_bound(model, step, mesh)
+                .map(|diagnostic| profile(&[diagnostic]))
+                .transpose()?;
         Ok(self)
     }
 

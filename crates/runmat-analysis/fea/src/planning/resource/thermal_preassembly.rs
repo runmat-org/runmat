@@ -156,7 +156,7 @@ impl ThermalPreassemblyResourceFacts {
         };
         let realization = ThermalRealizationResourceFacts::derive(model, step)?;
         let metadata = ThermalMetadataResourceFacts::derive(model, step, schedule)?
-            .with_joint_diagnostic(model, mesh)?;
+            .with_joint_diagnostic(model, step, mesh)?;
         let field_construction =
             ThermalFieldConstructionResourceFacts::derive(mesh, schedule, history.interface_nodes)?;
         let manifest_catalog =

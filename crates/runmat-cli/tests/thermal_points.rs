@@ -13,6 +13,8 @@ use tempfile::TempDir;
 const CONDUCTIVITY: f64 = 45.0;
 /// Conductivity over volumetric heat capacity.
 const DIFFUSIVITY: f64 = CONDUCTIVITY / (7850.0 * 500.0);
+/// Between the blocks of [`Project::jointed`], in W/m^2/K.
+const JOINT_CONDUCTANCE: f64 = 5000.0;
 const TEMPERATURE: &str = "analysis.heat.field.node.temperature";
 
 struct Project {
@@ -77,6 +79,64 @@ study bar {{
             ),
         )
         .unwrap();
+        Self { temp }
+    }
+
+    /// A copper block on a steel block, each 10 mm high, with a thermal resistance between them.
+    fn jointed(study: &str) -> Self {
+        let temp = TempDir::new().unwrap();
+        let examples =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/simulation/examples");
+        let project = temp.path().join("project");
+        fs::create_dir_all(project.join("geometry")).unwrap();
+        let read = |file: &str| fs::read_to_string(examples.join(file)).unwrap();
+        let replaced = |text: String, from: &str, to: &str| {
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            text.replace(from, to)
+        };
+        // The two faces that meet have no name in the example's file.
+        let step = read("geometry/stacked-blocks.step");
+        let step = replaced(
+            step,
+            "#353 = ADVANCED_FACE(''",
+            "#353 = ADVANCED_FACE('Under'",
+        );
+        let step = replaced(
+            step,
+            "#709 = ADVANCED_FACE(''",
+            "#709 = ADVANCED_FACE('Top'",
+        );
+        fs::write(project.join("geometry/stacked-blocks.step"), step).unwrap();
+        let materials = "two-material-conduction.materials.module";
+        fs::write(project.join(materials), read(materials)).unwrap();
+        let source = read("two-material-conduction.fea");
+        let source = replaced(
+            source,
+            "    region hot_face ",
+            "    region under : face { select name \"Under\"; expect exactly_one }
+    region top : face { select name \"Top\"; expect exactly_one }
+    region hot_face ",
+        );
+        let source = replaced(
+            source,
+            "    constraint hot {",
+            &format!(
+                "    interface joint {{
+        conjugate_heat_transfer.conductance {{
+            primary = geometry.stack.region.under
+            secondary = geometry.stack.region.top
+            coefficient = {JOINT_CONDUCTANCE} W/m^2/K
+        }}
+    }}
+    constraint hot {{"
+            ),
+        );
+        let source = replaced(
+            source,
+            "    analysis heat { thermal steady {} }\n",
+            &format!("    analysis heat {{ thermal steady {{}} }}\n{study}"),
+        );
+        fs::write(project.join("study.fea"), source).unwrap();
         Self { temp }
     }
 
@@ -317,4 +377,56 @@ fn an_electrothermal_study_judges_the_temperature_at_a_point() {
     assert_eq!(status, "passed");
     let expected = 337.0 + 5400.0 * 0.37 * 0.63 / (2.0 * CONDUCTIVITY);
     assert_close(value, expected, 1.0e-3);
+}
+
+/// The heat from 350 K to 300 K flows through 10 mm of copper, the joint and 10 mm of steel. The
+/// two sides of the joint are 22 K apart, so a limit between them gives one verdict on copper and
+/// another on steel. A point on the joint is judged on copper, and the run says so once.
+#[test]
+fn a_limit_at_a_point_on_a_joint_names_the_body_it_judges() {
+    let flux = 50.0 / (0.01 / 400.0 + 1.0 / JOINT_CONDUCTANCE + 0.01 / 45.0);
+    let copper = 350.0 - flux * 0.01 / 400.0;
+    let steel = 300.0 + flux * 0.01 / 45.0;
+    let study = |height: &str, maximum: f64| {
+        format!(
+            "    output contact = interpolate({TEMPERATURE}, at = [10 mm, 10 mm, {height}])
+    assessment limit {{ value = output.contact; maximum = {maximum} K; evidence = authored_samples }}
+"
+        )
+    };
+    for (maximum, status) in [(340.0, "failed"), (348.0, "passed")] {
+        let project = Project::jointed(&study("10 mm", maximum));
+        let payload = project.solved();
+        let (found, value) = verdict(&payload, "limit");
+        assert_eq!(found, status);
+        assert_close(value, copper, 1.0e-3);
+        let notices = payload["diagnostics"].as_array().unwrap();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0]["code"], "FEA_THERMAL_JOINT_SIDE");
+        assert!(notices[0]["severity"]
+            .as_str()
+            .unwrap()
+            .eq_ignore_ascii_case("warning"));
+        let message = notices[0]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with("An output at a point exactly on the joint (`contact`) gives the temperature of `copper`; for `steel`, use `interpolate` with a point just inside that body."),
+            "{message}"
+        );
+        let printed = project.runmat(&["run", "study.fea"]);
+        let printed = String::from_utf8_lossy(&printed.stdout);
+        assert_eq!(printed.matches(message).count(), 1, "{printed}");
+        assert!(printed.contains("limit: "), "{printed}");
+    }
+    for (height, status, expected) in [("9.9 mm", "passed", steel), ("10.1 mm", "failed", copper)] {
+        let project = Project::jointed(&study(height, 340.0));
+        let payload = project.solved();
+        let (found, value) = verdict(&payload, "limit");
+        assert_eq!(found, status, "{height}");
+        assert_close(value, expected, 0.3);
+        assert!(payload["diagnostics"].is_null(), "{payload:#}");
+        let printed = project.runmat(&["run", "study.fea"]);
+        let printed = String::from_utf8_lossy(&printed.stdout);
+        assert!(printed.contains("limit: "), "{printed}");
+        assert!(!printed.contains("joint"), "{printed}");
+    }
 }

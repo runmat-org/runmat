@@ -185,6 +185,7 @@ pub(super) fn run(
     let diagnostics = diagnostics(ThermalDiagnosticsInput {
         metadata: &facts.metadata,
         model,
+        step: thermal_step,
         initial: &initial.evidence,
         assembly: &initial_assembly,
         last_solve: &outcome.last_solve,
