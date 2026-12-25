@@ -532,3 +532,23 @@ fn a_limit_names_the_file_that_passes_it() {
     assert!(error.contains("b.m:3: "), "{error}");
     assert!(error.contains("bytes together"), "{error}");
 }
+
+/// Only the command line can be told another limit.
+#[test]
+fn the_time_limit_advice_fits_the_program() {
+    let project = Project::new();
+    let text = "function v = value()\nv = 0;\nwhile true\nv = v + 1;\nend\nend\n";
+    let sources = [(
+        project.root().join("value.m").display().to_string(),
+        text.to_owned(),
+    )];
+    let advice = |runner: SessionRunner| {
+        runner
+            .with_time_limit(Duration::from_millis(300))
+            .call(&sources, "value", &[])
+            .expect_err("stopped")
+    };
+    let app = advice(SessionRunner::in_app());
+    assert!(app.ends_with("Make the function faster."), "{app}");
+    assert!(advice(SessionRunner::default()).contains("RUNMAT_DESIGN_VALUE_TIME_LIMIT"));
+}

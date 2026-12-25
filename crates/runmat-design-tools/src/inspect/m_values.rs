@@ -26,6 +26,9 @@ use std::time::{Duration, Instant};
 pub struct SessionRunner {
     files: ProjectFiles,
     time_limit: Duration,
+    /// Whether the person can set [`TIME_LIMIT_VARIABLE`] for this program: on a command line,
+    /// and not in an app.
+    can_set_limit: bool,
 }
 
 /// Where a value's function reads its project's files.
@@ -71,6 +74,7 @@ impl Default for SessionRunner {
         Self {
             files: ProjectFiles::OnDisk,
             time_limit,
+            can_set_limit: true,
         }
     }
 }
@@ -87,6 +91,14 @@ impl SessionRunner {
     pub fn for_project(provider: Arc<dyn FsProvider>, root: PathBuf) -> Self {
         Self {
             files: ProjectFiles::Host { provider, root },
+            ..Self::in_app()
+        }
+    }
+
+    /// Reads each function's own project on disk, in an app.
+    pub fn in_app() -> Self {
+        Self {
+            can_set_limit: false,
             ..Self::default()
         }
     }
@@ -175,11 +187,21 @@ impl SessionRunner {
                 stopped = Some((Instant::now(), STOPPED.into()));
             } else if Instant::now() > deadline {
                 let limit = self.time_limit.as_secs_f64();
+                let faster = if self.can_set_limit {
+                    format!(
+                        "Make the function faster, or set {TIME_LIMIT_VARIABLE} to more seconds"
+                    )
+                } else {
+                    "Make the function faster.".into()
+                };
                 stopped = Some((
                     Instant::now(),
-                    name_place(&running, &format!(
-                        "took longer than {limit} s, the time limit of a design value. Make the function faster, or set {TIME_LIMIT_VARIABLE} to more seconds"
-                    )),
+                    name_place(
+                        &running,
+                        &format!(
+                        "took longer than {limit} s, the time limit of a design value. {faster}"
+                    ),
+                    ),
                 ));
             }
             if let (Some(_), Some(source)) = (&stopped, &running) {
