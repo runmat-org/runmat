@@ -166,3 +166,18 @@ fn evaluated_signals_never_change_the_checked_revision() {
     );
     assert_eq!(with_signals, report.program);
 }
+
+/// Two versions that check a study alike but solve it differently must not share a revision: a host
+/// would show the older version's saved values as the study's current result.
+#[test]
+fn a_release_that_changes_solved_values_changes_the_checked_revision() {
+    let checked = checked();
+    let report = checked.check_result();
+    let diagnostics = checked.diagnostics().cloned().collect::<Vec<_>>();
+    let mut program = report.program.clone();
+    let mut revision_for =
+        |solved_values| checked.checked_revision_for(&mut program, &diagnostics, solved_values);
+    let current = super::report::SOLVED_VALUES_REVISION;
+    assert_eq!(revision_for(current), report.revision);
+    assert_ne!(revision_for(current + 1), report.revision);
+}

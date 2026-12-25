@@ -6,6 +6,11 @@ use super::CheckedFeaSource;
 use runmat_fea_source::FeaSemanticProgram;
 pub use runmat_fea_source::{FeaCheckStatus, FeaSourceCheckResult};
 
+/// Counts the releases that changed what an unchanged study solves to. A host takes a saved result
+/// as the study's current one while the checked revision stays the same, so add 1 in every release
+/// that corrects or changes a solved value.
+pub(super) const SOLVED_VALUES_REVISION: u32 = 1;
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum FeaRootSelector {
@@ -55,12 +60,22 @@ impl CheckedFeaSource {
         }
     }
 
-    /// The digest of every checked fact. `program.evaluated_signals` is derived from the program,
-    /// so it is set aside while the digest is taken and never changes the revision.
+    /// The digest of every checked fact and of [`SOLVED_VALUES_REVISION`].
+    /// `program.evaluated_signals` is derived from the program, so it is set aside while the digest
+    /// is taken and never changes the revision.
     pub(super) fn checked_revision(
         &self,
         program: &mut FeaSemanticProgram,
         diagnostics: &[FeaDiagnostic],
+    ) -> runmat_fea_source::SourceDigest {
+        self.checked_revision_for(program, diagnostics, SOLVED_VALUES_REVISION)
+    }
+
+    pub(super) fn checked_revision_for(
+        &self,
+        program: &mut FeaSemanticProgram,
+        diagnostics: &[FeaDiagnostic],
+        solved_values_revision: u32,
     ) -> runmat_fea_source::SourceDigest {
         let evaluated_signals = std::mem::take(&mut program.evaluated_signals);
         let functions = self.program.bound.functions.values().collect::<Vec<_>>();
@@ -80,6 +95,7 @@ impl CheckedFeaSource {
         let revision = super::source_digest(
             &serde_json::to_vec(&(
                 "runmat-fea-checked-v1",
+                solved_values_revision,
                 &self.root_module,
                 self.program.bound.graph.catalog_fingerprint,
                 self.program.bound.graph.source_digests(),
