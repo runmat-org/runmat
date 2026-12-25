@@ -35,6 +35,8 @@ use crate::{
 
 use super::*;
 
+#[path = "tests/component_amplitude.rs"]
+mod component_amplitude;
 #[path = "tests/final_frequency.rs"]
 mod final_frequency;
 

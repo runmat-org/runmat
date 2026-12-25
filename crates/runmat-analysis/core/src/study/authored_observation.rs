@@ -394,7 +394,10 @@ fn apply_projection(
 ) -> Result<(), AuthoredObservationError> {
     match projection {
         AuthoredFieldProjection::Magnitude => {
-            if spec.value_shape == ObservationValueShape::Vector3 {
+            // The magnitude of one axis of a complex vector is that axis's amplitude.
+            if spec.value_shape == ObservationValueShape::Vector3
+                && spec.component == ObservationComponent::All
+            {
                 spec.component = ObservationComponent::Magnitude;
             }
             if spec.complex_representation == ComplexRepresentation::Complex {
@@ -554,6 +557,37 @@ mod tests {
             Err(AuthoredObservationError::DuplicateObservation(id)) if id == "displacement"
         ));
     }
+
+    /// `magnitude(u.x)` of a harmonic displacement is the amplitude along x, not the vector's.
+    #[test]
+    fn the_magnitude_of_one_axis_of_a_complex_vector_is_its_amplitude() {
+        use crate::AuthoredVectorComponent;
+        let along_x = AuthoredFieldProjection::Component(AuthoredVectorComponent::X);
+        for (inner, component) in [
+            (Some(along_x), ObservationComponent::X),
+            (None, ObservationComponent::Magnitude),
+        ] {
+            let mut output = displacement_output();
+            for projection in inner
+                .into_iter()
+                .chain([AuthoredFieldProjection::Magnitude])
+            {
+                output.expression = AuthoredOutputExpression::Projection {
+                    projection,
+                    source: Box::new(output.expression),
+                };
+            }
+            let steps = [ProcedureStep::structural_harmonic("static")];
+            let lowered = lower_authored_observations(&[output], &steps).unwrap();
+            let spec = lowered[0].request.spec().unwrap();
+            assert_eq!(spec.component, component);
+            assert_eq!(
+                spec.complex_representation,
+                ComplexRepresentation::Magnitude
+            );
+        }
+    }
+
     // witness: FEA-SHARED-OBSERVATIONS-001/quantity_location_and_cost_contract @ shared_infrastructure/canonical_mixed_topology/numerical_kernel; coverage: partial; boundary: interpolate(...) of a finite-volume cell field at one point lowers to the containing cell's native value and passes authored validation; path sampling of cell fields is not covered
     #[test]
     fn point_interpolation_of_a_cell_field_samples_the_containing_cell() {
