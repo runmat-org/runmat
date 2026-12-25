@@ -4,10 +4,9 @@ use runmat_value::Value;
 
 use super::super::{
     analysis_results_by_run_id_op, builtin_error, find_field, normalize_token, object_payload,
-    operation_error, run_id_context_from_value, run_id_from_value, scalar_string,
-    study_context_value, AnalysisFieldValues, AnalysisResultsQuery, AnalysisStudySpec,
-    BuiltinResult, OperationContext, ERROR_INPUT, ERROR_OPERATION, FEA_STUDY_CLASS, MESH_NAME,
-    PLOT_NAME,
+    operation_error, run_id_context_from_value, scalar_string, study_context_value,
+    AnalysisFieldValues, AnalysisResultsQuery, AnalysisStudySpec, BuiltinResult, OperationContext,
+    ERROR_INPUT, ERROR_OPERATION, FEA_STUDY_CLASS, MESH_NAME, PLOT_NAME,
 };
 
 pub(in crate::builtins::fea) struct FeaPlotRequest {
@@ -45,15 +44,13 @@ pub(in crate::builtins::fea) fn mesh_request_from_args(
         ));
     };
     let study = study_context_from_value(MESH_NAME, context)?;
-    let run_id = run_id_context_from_value(context)
-        .or_else(|| run_id_from_value(MESH_NAME, context).ok())
-        .ok_or_else(|| {
-            builtin_error(
-                MESH_NAME,
-                &ERROR_INPUT,
-                "mesh requires an FEA object with run context",
-            )
-        })?;
+    let run_id = run_id_context_from_value(context).ok_or_else(|| {
+        builtin_error(
+            MESH_NAME,
+            &ERROR_INPUT,
+            "mesh requires an FEA object with run context",
+        )
+    })?;
     Ok(FeaMeshRequest {
         study,
         run_id,

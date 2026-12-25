@@ -1012,11 +1012,14 @@ fn study_context_value(value: &Value) -> Option<Value> {
     object.properties().get(FEA_STUDY_CONTEXT_PROPERTY).cloned()
 }
 
+/// The run a value belongs to: its own `run_id`, the only step of a `fea.RunResult`, or a run ID
+/// given as text.
 fn run_id_context_from_value(value: &Value) -> Option<String> {
-    let Value::Object(object) = value else {
-        return None;
+    let own = match value {
+        Value::Object(object) => run_id_from_object(object),
+        _ => None,
     };
-    run_id_from_object(object)
+    own.or_else(|| run_id_from_value(FIELD_NAME, value).ok())
 }
 
 fn field_to_object(

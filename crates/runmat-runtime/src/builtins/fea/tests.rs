@@ -2067,6 +2067,99 @@ fn fea_usize_parser_reads_typed_integer_storage_exactly_and_rejects_float_bounda
     assert!(usize_from_value(STUDY_NAME, &Value::Num(boundary)).is_err());
 }
 
+/// `fea.run` returns the study's steps, not a run ID of its own. A field read from it, or from a
+/// run ID given as text, still names the run, so its pages can be read.
+#[test]
+fn a_field_read_from_a_run_result_or_a_run_id_can_be_paged() {
+    let _guard = crate::analysis::storage::test_support::isolated_artifact_store();
+    let (_step, _study, run_id) = synthetic_plot_run_value();
+    let run = crate::analysis::storage::load_run_result(&run_id)
+        .unwrap()
+        .expect("the synthetic run is stored");
+    let sequence = AnalysisSequence::from_steps(
+        "synthetic_plot.sequence",
+        vec![ProcedureStep::structural_static("static")],
+    );
+    let execution = AnalysisExecutionPlan::for_sequence(&sequence, ComputeBackend::Cpu).unwrap();
+    let mut data = crate::analysis::AnalysisStudyRunData {
+        assessments: Vec::new(),
+        study_id: "synthetic_plot".into(),
+        model_id: "synthetic_plot.model".into(),
+        sequence_identity: runmat_analysis_fea::execution::SequenceIdentity::from_solver_contract(
+            &sequence,
+        )
+        .unwrap(),
+        steps: vec![crate::analysis::AnalysisStudyStepRunData {
+            ordinal: 0,
+            procedure_step: sequence.steps[0].clone(),
+            execution: execution.steps[0].clone(),
+            identity: run.run.identity.clone(),
+            run_operation: String::new(),
+            run_op_version: String::new(),
+            run_id: run_id.clone(),
+            run_status: run.run_status,
+            numerically_acceptable: true,
+            solver_convergence: run.solver_convergence,
+            result_quality: run.result_quality,
+            quality_reasons: Vec::new(),
+            provenance: run.provenance.clone(),
+            numerical_result: crate::analysis::AnalysisStudyStepNumericalResultData::Standard,
+            evidence_artifact_path: String::new(),
+            render_topology: None,
+        }],
+        states: Vec::new(),
+        solver_mesh_artifact_path: None,
+        meshing_evidence_artifact_path: None,
+        regions: Vec::new(),
+        study_fingerprint: String::new(),
+        operation_sequence: Vec::new(),
+        run_status: run.run_status,
+        numerically_acceptable: true,
+        solver_convergence: run.solver_convergence,
+        result_quality: run.result_quality,
+        evidence_artifact_path: String::new(),
+        result_manifest_artifact_path: None,
+        diagnostics: Vec::new(),
+    };
+    let result =
+        serializable_to_object_value(RUN_NAME, &ERROR_INTERNAL, FEA_RUN_RESULT_CLASS, &data)
+            .unwrap();
+    for source in [Value::Object(result), Value::String(run_id.clone().into())] {
+        let field = block_on(fea_field_builtin(
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                source,
+                block_on(field_selectors::von_mises()).unwrap(),
+            ]),
+        ))
+        .unwrap();
+        let Value::Object(object) = &field else {
+            panic!("expected field object");
+        };
+        assert_eq!(
+            object.properties().get("run_id"),
+            Some(&Value::String(run_id.clone().into()))
+        );
+        let page = block_on(fea_field_page_builtin(
+            crate::builtins::common::test_support::builtin_arguments(vec![field]),
+        ))
+        .unwrap();
+        assert_object_class(&page, FEA_FIELD_PAGE_CLASS);
+    }
+    // A result with several steps has no single run: the reader has to choose the step.
+    data.steps.push(data.steps[0].clone());
+    let several =
+        serializable_to_object_value(RUN_NAME, &ERROR_INTERNAL, FEA_RUN_RESULT_CLASS, &data)
+            .unwrap();
+    let error = block_on(fea_field_builtin(
+        crate::builtins::common::test_support::builtin_arguments(vec![
+            Value::Object(several),
+            block_on(field_selectors::von_mises()).unwrap(),
+        ]),
+    ))
+    .expect_err("a field needs one step");
+    assert!(error.message().contains("run.step("), "{}", error.message());
+}
+
 fn synthetic_plot_run_value() -> (Value, Value, String) {
     let tmp = tempfile::tempdir().expect("tempdir should be created");
     std::fs::write(tmp.path().join("part.stl"), TRIANGLE_STL)
