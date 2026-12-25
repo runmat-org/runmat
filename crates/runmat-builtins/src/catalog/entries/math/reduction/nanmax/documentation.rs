@@ -19,8 +19,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection { heading: "Forms, classes, and shapes", paragraphs: &[
             concat!(
-            "Reduction parsing, comparison modes, implicit expansion, integer storage, and index selection share max's implementation. NaN omission is applied as a",
-            " typed execution policy after validating options, so an explicit include flag cannot override nanmax. All-NaN slices return NaN; ties select the first",
+            "Reduction parsing, comparison modes, implicit expansion, integer storage, and index selection share max's implementation. The function rejects",
+            " repeated options and explicit missing-value flags. All-NaN slices return NaN. Ties select the first",
             " matching index.",
         ),
             concat!(

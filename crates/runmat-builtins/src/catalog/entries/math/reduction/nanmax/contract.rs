@@ -247,3 +247,29 @@ pub const NANMAX_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDe
     when: "More outputs are requested than this public form returns.",
     message: "nanmax: too many output arguments",
 };
+
+/// Controls common to pairwise and reduction forms. A dimension and
+/// "linear" may accompany a comparison pair, but omission is intrinsic.
+#[derive(Default)]
+pub struct NanmaxControls {
+    all: bool,
+    linear: bool,
+    comparison: bool,
+}
+
+impl NanmaxControls {
+    pub fn admit(&mut self, control: MaxControl) -> Result<(), &'static str> {
+        let seen = match control {
+            MaxControl::Missing(_) => {
+                return Err("nanmax always omits NaNs and takes no missing-value flag")
+            }
+            MaxControl::All => &mut self.all,
+            MaxControl::Linear => &mut self.linear,
+            MaxControl::ComparisonMethod => &mut self.comparison,
+        };
+        if std::mem::replace(seen, true) {
+            return Err("nanmax option specified more than once");
+        }
+        Ok(())
+    }
+}

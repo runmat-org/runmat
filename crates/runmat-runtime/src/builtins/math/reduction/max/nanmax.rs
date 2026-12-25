@@ -19,6 +19,18 @@ pub(super) async fn nanmax_builtin(
     )
     .map_err(super::super::numerical_execution::terminal)?;
     reject_pairwise_multiple_outputs(rest.view())?;
+    // Check the count before reading any option, including resident values.
+    if !NANMAX_DESCRIPTOR.accepts_input_count(rest.len() + 1) {
+        return Err(max_invalid_argument("invalid nanmax input count"));
+    }
+    let mut seen = runmat_builtins::NanmaxControls::default();
+    for value in rest.iter().skip(1) {
+        if let Some(control) = crate::builtins::common::random_args::keyword_of(value)?
+            .and_then(|text| MaxControl::from_public_option(&text))
+        {
+            seen.admit(control).map_err(max_invalid_argument)?;
+        }
+    }
     if is_real_typed_integer_value(&value) || rest.iter().any(is_real_typed_integer_value) {
         crate::compatibility::ensure_builtin_extension_enabled(
             &NANMAX_INTEGER_EXTENSION,

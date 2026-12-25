@@ -45,6 +45,16 @@ fn canonical_binding_and_independent_examples_are_explicit() {
 #[test]
 fn omit_nan_maximum_retains_host_boundary_and_pairwise_output_bound() {
     let a = numeric(NumericClass::Single, &[2, 3]);
+    let unknown = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    assert!(
+        !invoke(vec![unknown.clone(); 7], vec![LiteralValue::Unknown; 7], 1)
+            .diagnostics
+            .is_empty()
+    );
+    let mut literals = vec![LiteralValue::Unknown; 4];
+    literals[2] = LiteralValue::String("linear".into());
+    literals[3] = LiteralValue::Character("LINEAR".into());
+    assert!(!invoke(vec![unknown; 4], literals, 1).diagnostics.is_empty());
     for n in [5, 6] {
         assert!(NANMAX_DESCRIPTOR.accepts_counts(n, 2));
         assert!(!NANMAX_DESCRIPTOR.accepts_counts(n, 3));
