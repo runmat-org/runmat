@@ -11051,14 +11051,14 @@ fn dynamic_workspace_evalc_returns_empty_capture_for_silent_source() {
 #[test]
 fn dynamic_workspace_evalc_captures_implicit_expression_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    for (source, expected) in [
-        ("2 + 3", "5\n"),
-        ("disp(4); 2 + 3", "     4\n5\n"),
-        ("2 + 3;", ""),
-    ] {
+    let mut direct = RunMatSession::with_options(false, false).expect("session init");
+    for source in ["2 + 3", "disp(4); 2 + 3", "2 + 3;"] {
+        let displayed = execute_text_request(&mut direct, source).expect("ordinary statement");
+        let expected = stdout_text(&displayed);
+        assert_eq!(expected.is_empty(), source.ends_with(';'));
         let outcome = execute_text_request(&mut session, &format!("captured = evalc('{source}');"))
             .expect("exec succeeds");
-        let expected = runmat_value::Value::CharArray(runmat_value::CharArray::new_row(expected));
+        let expected = runmat_value::Value::CharArray(runmat_value::CharArray::new_row(&expected));
         assert_eq!(
             outcome_named_upsert_value(&outcome, "captured"),
             Some(&expected),
@@ -15680,6 +15680,23 @@ fn dynamic_eval_zero_output_persisted_function_requests_zero_outputs() {
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
     assert_eq!(stdout_text(&outcome), "    12\n");
+    execute_text_request(
+        &mut session,
+        "function y = report_count()\n disp(nargout);\n if nargout > 0, y = 42; end\nend",
+    )
+    .expect("define function with optional output");
+    let outcome = execute_text_request(
+        &mut session,
+        r#"
+        text = evalc('report_count();');
+        assert(strcmp(strtrim(text), '0'));
+        [text, y] = evalc('report_count()');
+        assert(strcmp(strtrim(text), '1') && y == 42);
+    "#,
+    )
+    .expect("only additional evalc outputs request a value");
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+    assert_eq!(stdout_text(&outcome), "");
 }
 
 #[test]

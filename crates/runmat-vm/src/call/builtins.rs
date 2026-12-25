@@ -449,11 +449,10 @@ pub(crate) async fn execute_dynamic_workspace_builtin(
             }
             let source = workspace_text_arg(builtin.name(), &args[0])?;
             let source_lease = dynamic_source_context(runtime, "<evalc>", &source, source_id)?;
-            let eval_requested_outputs = if requested_outputs == 1 {
-                1
-            } else {
-                requested_outputs.saturating_sub(1)
-            };
+            // The first output belongs to the console capture. With no
+            // additional outputs the text runs as ordinary statements,
+            // including nargout=0 calls that may leave outputs unassigned.
+            let eval_requested_outputs = requested_outputs.saturating_sub(1);
             let capture = runmat_runtime::console::begin_capture()?;
             let eval_result = eval_workspace_source(
                 WorkspaceEvalRequest {
@@ -469,8 +468,8 @@ pub(crate) async fn execute_dynamic_workspace_builtin(
                     driver: driver.clone(),
                     runtime: runtime.clone(),
                     target_effect: WorkspaceEvalTargetEffect::CommitOnSuccess,
-                    terminal_output: if requested_outputs == 1 {
-                        DynamicTerminalOutput::Capture
+                    terminal_output: if eval_requested_outputs == 0 {
+                        DynamicTerminalOutput::Preserve
                     } else {
                         DynamicTerminalOutput::Suppress
                     },
@@ -1729,25 +1728,7 @@ async fn eval_workspace_source(
         }
     };
     effects.replay()?;
-    // The source's earlier effects precede its captured final expression.
-    // Use the same provider-aware emitter as ordinary statement output while
-    // the rooted result and workspace publication remain live.
-    let emission = if requested_outputs != 0
-        && captured_result.is_some_and(|result| result.source_display)
-        && terminal_output == DynamicTerminalOutput::Capture
-    {
-        continuation_runtime
-            .scope(runmat_runtime::console::emit_statement_value(
-                &continuation_runtime,
-                None,
-                result.value(),
-            ))
-            .await
-    } else {
-        Ok(())
-    };
     drop(publication);
-    emission?;
     Ok(result)
 }
 

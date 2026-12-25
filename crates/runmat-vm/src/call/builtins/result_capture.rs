@@ -79,9 +79,6 @@ pub(super) enum PreparedDynamicEvalResultCapture {
 pub(super) enum DynamicTerminalOutput {
     /// Preserve the source statement's ordinary inline output behavior.
     Preserve,
-    /// Suppress inline output and emit the retained result through evalc's
-    /// capture-aware provider after earlier source effects have replayed.
-    Capture,
     /// Suppress inline output because the retained value is returned as an
     /// eval or evalc output rather than displayed.
     Suppress,
