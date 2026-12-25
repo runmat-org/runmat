@@ -24,6 +24,8 @@ mod profile;
 #[cfg(test)]
 mod body_output_tests;
 #[cfg(test)]
+mod lookup_tests;
+#[cfg(test)]
 mod region_field_tests;
 #[cfg(test)]
 mod tests;
