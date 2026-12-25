@@ -3044,3 +3044,5 @@ fn bundle_receipt(bundle_digest: Digest, bytes: &[u8]) -> RemoteBundleReceipt {
 mod degraded_capacity;
 
 mod delivery_accounting;
+
+mod late_retirement;
