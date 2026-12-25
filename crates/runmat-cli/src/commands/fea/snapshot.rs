@@ -77,6 +77,15 @@ fn step_results(run_id: &str) -> Result<AnalysisResultsData> {
     .data)
 }
 
+/// Gives saved field descriptors the units a query returns today. A unit is derived from the
+/// field, so a snapshot an earlier version wrote can hold another unit, or none.
+fn restate_units(results: &mut AnalysisResultsData) {
+    for field in &mut results.field_descriptors {
+        field.unit =
+            runmat_analysis_fea::field_unit(&field.layout, &field.field_id).map(str::to_string);
+    }
+}
+
 fn selects_case(case_id: &str, selected: Option<&str>) -> bool {
     selected.is_none_or(|selected| {
         case_id == selected

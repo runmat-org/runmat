@@ -3198,121 +3198,122 @@ fn analysis_results_returns_filtered_fields_and_metadata() {
 
 #[test]
 fn analysis_field_descriptors_include_physics_units_and_locations() {
+    use runmat_analysis_core::ObservationQuantity as Q;
     let cases = vec![
         (
             FEA_FIELD_STRUCTURAL_DISPLACEMENT.to_string(),
             "structural",
-            "displacement",
+            Q::Displacement,
             Some("m"),
             AnalysisFieldLocation::Node,
         ),
         (
             FEA_FIELD_STRUCTURAL_STRESS.to_string(),
             "structural",
-            "stress",
+            Q::Stress,
             Some("Pa"),
             AnalysisFieldLocation::Element,
         ),
         (
             FEA_FIELD_STRUCTURAL_STRAIN_ENERGY_DENSITY.to_string(),
             "structural",
-            "strain_energy_density",
+            Q::StrainEnergyDensity,
             Some("J/m^3"),
             AnalysisFieldLocation::Element,
         ),
         (
             FEA_FIELD_MODAL_FREQUENCY_HZ.to_string(),
             "modal",
-            "frequency_hz",
+            Q::ModalFrequency,
             Some("Hz"),
             AnalysisFieldLocation::Mode,
         ),
         (
             FEA_FIELD_ACOUSTIC_PRESSURE_REAL.to_string(),
             "acoustic",
-            "pressure_real",
+            Q::AcousticPressure,
             Some("Pa"),
             AnalysisFieldLocation::Node,
         ),
         (
             FEA_FIELD_CFD_WALL_SHEAR_STRESS.to_string(),
             "cfd",
-            "wall_shear_stress",
+            Q::WallShearStress,
             Some("Pa"),
             AnalysisFieldLocation::BoundaryFace,
         ),
         (
             fea_thermal_temperature_gradient_field_id(0),
             "thermal",
-            "temperature_gradient",
+            Q::TemperatureGradient,
             Some("K/m"),
             AnalysisFieldLocation::Element,
         ),
         (
             fea_nonlinear_contact_pressure_field_id(0),
             "nonlinear",
-            "contact_pressure",
+            Q::ContactPressure,
             Some("Pa"),
             AnalysisFieldLocation::InterfaceFace,
         ),
         (
             fea_cht_interface_heat_flux_field_id(0),
             "cht",
-            "interface_heat_flux",
+            Q::HeatFlux,
             Some("W/m^2"),
             AnalysisFieldLocation::InterfaceFace,
         ),
         (
             fea_fsi_interface_traction_field_id(0),
             "fsi",
-            "interface_traction",
+            Q::Traction,
             Some("Pa"),
             AnalysisFieldLocation::InterfaceFace,
         ),
         (
             fea_thermo_mechanical_thermal_strain_field_id(0),
             "thermo_mechanical",
-            "thermal_strain",
+            Q::Strain,
             Some("1"),
             AnalysisFieldLocation::Element,
         ),
         (
             FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE.to_string(),
             "structural",
-            "shell_membrane_force",
-            Some("N"),
+            Q::ShellMembraneForce,
+            Some("N/m"),
             AnalysisFieldLocation::Element,
         ),
         (
             FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT.to_string(),
             "structural",
-            "shell_bending_moment",
-            Some("N*m"),
+            Q::ShellBendingMoment,
+            Some("N*m/m"),
             AnalysisFieldLocation::Element,
         ),
         (
             FEA_FIELD_STRUCTURAL_SHELL_TRANSVERSE_SHEAR.to_string(),
             "structural",
-            "shell_transverse_shear",
-            Some("N"),
+            Q::ShellTransverseShear,
+            Some("N/m"),
             AnalysisFieldLocation::Element,
         ),
         (
             FEA_FIELD_STRUCTURAL_SHELL_VON_MISES.to_string(),
             "structural",
-            "shell_von_mises",
+            Q::ShellVonMises,
             Some("Pa"),
             AnalysisFieldLocation::Element,
         ),
     ];
 
-    // Family and unit follow the field id; location and quantity are the publisher's
+    // The family follows the field id; unit, location and quantity are the publisher's
     // declared layout (see `field_descriptors_project_the_declared_layout`).
-    for (field_id, family, _published_name, unit, _location) in cases {
+    for (field_id, family, quantity, unit, _location) in cases {
         let descriptor = AnalysisFieldDescriptor::from_field(&AnalysisField::host_f64(
             &field_id,
             runmat_analysis_core::AnalysisFieldLayout::scalar(
-                runmat_analysis_core::ObservationQuantity::Residual,
+                quantity,
                 runmat_analysis_core::FieldLocation::Global,
             ),
             vec![1],
@@ -3377,9 +3378,10 @@ fn analysis_field_descriptors_include_physics_units_and_locations() {
             vec![1],
             vec![0.0],
         ))
-        .unit,
-        None,
-        "the id alone no longer claims a length"
+        .unit
+        .as_deref(),
+        Some("1"),
+        "the unit is the declared quantity's; the id alone claims no length"
     );
 
     let membrane = AnalysisFieldDescriptor::from_field(&AnalysisField::host_f64(
@@ -3511,46 +3513,45 @@ fn analysis_field_descriptors_include_physics_units_and_locations() {
 
 #[test]
 fn statistical_field_descriptors_preserve_statistic_units_and_locations() {
+    use runmat_analysis_core::ObservationQuantity as Q;
     let cases = [
         (
             "structural.response_spectrum.nodal.absolute_acceleration",
-            "absolute_acceleration",
+            Q::Acceleration,
             Some(runmat_analysis_core::FieldStatistic::ComponentMagnitudeEnvelope),
             Some("m/s^2"),
             AnalysisFieldLocation::Node,
         ),
         (
             "structural.response_spectrum.envelope.stress",
-            "stress",
+            Q::Stress,
             Some(runmat_analysis_core::FieldStatistic::ComponentMagnitudeEnvelope),
             Some("Pa"),
             AnalysisFieldLocation::Element,
         ),
         (
             "structural.random_response.rms.displacement",
-            "displacement",
+            Q::Displacement,
             Some(runmat_analysis_core::FieldStatistic::RootMeanSquare),
             Some("m"),
             AnalysisFieldLocation::Node,
         ),
         (
             "structural.random_response.variance.stress",
-            "stress",
+            Q::Stress,
             Some(runmat_analysis_core::FieldStatistic::Variance),
             Some("Pa^2"),
             AnalysisFieldLocation::Element,
         ),
     ];
-    for (field_id, _published_name, statistic, unit, location) in cases {
+    for (field_id, quantity, statistic, unit, location) in cases {
         let field_location = match location {
             AnalysisFieldLocation::Node => runmat_analysis_core::FieldLocation::Node,
             _ => runmat_analysis_core::FieldLocation::Element,
         };
         // The producer declares the statistic on the layout; the descriptor projects it.
-        let mut layout = runmat_analysis_core::AnalysisFieldLayout::vector3(
-            runmat_analysis_core::ObservationQuantity::Displacement,
-            field_location,
-        );
+        let mut layout =
+            runmat_analysis_core::AnalysisFieldLayout::vector3(quantity, field_location);
         layout.statistic = statistic;
         let descriptor = AnalysisFieldDescriptor::from_field(&AnalysisField::host_f64(
             field_id,

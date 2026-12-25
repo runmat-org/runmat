@@ -32,6 +32,16 @@ const MATERIALS: &str = r#"material steel = {
     }
 }
 
+material vacuum = {
+    electrical = {
+        reference_temperature = 293.15 K
+        conductivity = 0 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 1
+        relative_permeability = 1
+    }
+}
+
 material air = {
     mass_density = 1.2 kg/m^3
     acoustic = {
@@ -208,6 +218,46 @@ study heated_modes {
             modes = 1
         }
     }
+}
+"#;
+
+/// A complete study: a uniform current through a unit cube with a grounded exterior.
+const MAGNETOSTATIC: &str = r#"
+import { vacuum } from "./materials.module"
+
+geometry part {
+    construct {
+        feature body = box(width = 1 m, depth = 1 m, height = 1 m)
+        result = feature.body
+    }
+    region bulk : solid { select result; expect exactly_one }
+    region exterior : face { select result; expect one_or_more }
+}
+mesh volume on geometry.part {
+    tetrahedra {
+        order = linear
+        target_size = 0.5 m
+        maximum_deviation = 0.05 m
+    }
+}
+model coil {
+    electromagnetic { equation = magnetostatics }
+    assign material.vacuum to geometry.part.region.bulk
+    constraint ground {
+        magnetic.vector_potential_ground { target = geometry.part.region.exterior }
+    }
+    constraint gauge { magnetic.coulomb_gauge { target = geometry.part.region.bulk } }
+    load current {
+        magnetic_volume_current_density on geometry.part.region.bulk = [0, 0, 1] A/m^2
+    }
+    load_case drive { include load.current }
+}
+study response {
+    geometry = geometry.part
+    mesh = mesh.volume
+    model = model.coil
+    analysis potential { electromagnetic static {} }
+    output flux = analysis.potential.field.element.magnetic_flux_density
 }
 "#;
 
@@ -530,6 +580,66 @@ fn structural_modal_snapshot_shows_only_mode_shapes_and_verifies() {
     assert!(!refused.status.success());
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(stderr.contains("no view 'stress'"), "stderr: {stderr}");
+}
+
+/// The flux density is drawn in teslas. A snapshot an earlier version wrote without that unit,
+/// or with another one, still verifies and draws.
+#[test]
+fn magnetostatic_snapshot_draws_flux_density_and_reads_older_units() {
+    let project = project("");
+    fs::write(project.path().join("main.fea"), MAGNETOSTATIC).unwrap();
+    let mut snapshot = snapshot(&project, &[]);
+    let flux = "magnetic.element_flux_density";
+    let unit_of = |snapshot: &Value| {
+        snapshot["views"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|view| view["field"] == flux)
+            .unwrap_or_else(|| panic!("no view of {flux}: {}", view_ids(snapshot).join(", ")))
+            ["unit"]
+            .clone()
+    };
+    assert_eq!(unit_of(&snapshot), "T");
+    check_scenes(&project, &snapshot);
+
+    let fields = snapshot["results"]["field_descriptors"]
+        .as_array_mut()
+        .unwrap();
+    assert!(!fields.is_empty());
+    for (index, field) in fields.iter_mut().enumerate() {
+        field["unit"] = [Value::Null, Value::from("m")][index % 2].clone();
+    }
+    fs::write(
+        project.path().join("out/older.json"),
+        serde_json::to_vec(&snapshot).unwrap(),
+    )
+    .unwrap();
+    verify(&project, "out/older.json");
+    let drawn = Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .current_dir(project.path())
+        .args([
+            "render-snapshot",
+            "out/older.json",
+            "--out",
+            "out/drawn.json",
+        ])
+        .env_remove("RUNMAT_CONFIG")
+        .env("RUNMAT_FEA_ARTIFACT_ROOT", project.path().join("artifacts"))
+        .env(
+            "RUNMAT_FEA_STUDY_ARTIFACT_ROOT",
+            project.path().join("study-artifacts"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        drawn.status.success(),
+        "render-snapshot failed: {}",
+        String::from_utf8_lossy(&drawn.stderr)
+    );
+    let drawn: Value =
+        serde_json::from_slice(&fs::read(project.path().join("out/drawn.json")).unwrap()).unwrap();
+    assert_eq!(unit_of(&drawn), "T");
 }
 
 /// Run `runmat verify-snapshot` on a captured snapshot and require it to pass.

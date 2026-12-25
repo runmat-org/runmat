@@ -47,9 +47,7 @@ pub use authoring_catalog::{
     analysis_authoring_workflow, analysis_language_reference_paths, analysis_output_operation_ids,
     analysis_procedure_ids,
 };
-mod field_units;
 pub(super) mod results_probe;
-use field_units::infer_field_unit;
 mod study_step_run;
 pub use study_step_run::{AnalysisStudyStepRunData, RenderTopologyPresence};
 
@@ -1227,10 +1225,7 @@ impl AnalysisFieldDescriptor {
             class_name,
             kind,
             dtype: if complex { "complex" } else { "double" }.to_string(),
-            unit: layout
-                .normalized_unit()
-                .or_else(|| infer_field_unit(&field.field_id))
-                .map(str::to_string),
+            unit: runmat_analysis_fea::field_unit(layout, &field.field_id).map(str::to_string),
             location,
             shape,
             element_count: value_count,
@@ -1315,9 +1310,7 @@ impl AnalysisFieldDescriptor {
                 "double"
             }
             .to_string(),
-            unit: layout
-                .normalized_unit()
-                .or_else(|| infer_field_unit(entry.definition.field_id()))
+            unit: runmat_analysis_fea::field_unit(&layout, entry.definition.field_id())
                 .map(str::to_string),
             location,
             shape,

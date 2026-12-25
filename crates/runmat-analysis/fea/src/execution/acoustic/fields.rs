@@ -245,13 +245,20 @@ pub fn acoustic_native_field_definitions(
             "acoustic recovery plan differs from the canonical native inventory",
         ));
     }
-    Ok(vec![
-        native_acoustic_field_definition("acoustic.pressure", pressure)?,
-        native_acoustic_field_definition("acoustic.particle_velocity", velocity)?,
-        native_acoustic_field_definition(ACOUSTIC_INTENSITY_FIELD_ID, intensity)?,
-        native_acoustic_field_definition(ACOUSTIC_PORT_INTENSITY_FIELD_ID, port)?,
-    ])
+    NATIVE_FIELD_IDS
+        .into_iter()
+        .zip([pressure, velocity, intensity, port])
+        .map(|(id, requirement)| native_acoustic_field_definition(id, requirement))
+        .collect()
 }
+
+/// The native fields' identifiers, in the order of the plan's requirements.
+pub(in crate::execution) const NATIVE_FIELD_IDS: [&str; 4] = [
+    "acoustic.pressure",
+    "acoustic.particle_velocity",
+    ACOUSTIC_INTENSITY_FIELD_ID,
+    ACOUSTIC_PORT_INTENSITY_FIELD_ID,
+];
 
 /// Shared native publication inventory, also used to validate cold acoustic state payloads.
 pub(in crate::execution) fn native_acoustic_field_plan(

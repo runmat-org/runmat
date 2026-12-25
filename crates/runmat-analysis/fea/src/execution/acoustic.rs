@@ -18,6 +18,8 @@ use runmat_execution::Digest;
 use runmat_meshing_core::SolverMeshArtifact;
 use serde::{Deserialize, Serialize};
 mod fields;
+#[cfg(test)]
+pub(in crate::execution) use fields::NATIVE_FIELD_IDS;
 pub use fields::{
     acoustic_native_field_definitions, ACOUSTIC_INTENSITY_FIELD_ID,
     ACOUSTIC_PORT_INTENSITY_FIELD_ID,

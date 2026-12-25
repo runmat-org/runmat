@@ -1671,6 +1671,61 @@ fn every_scalar_series_operation_has_defined_numerical_semantics() {
     assert!((field.as_host_f64().unwrap()[0] - 2.0 / 3.0).abs() < 1.0e-14);
 }
 
+/// The fields a study's outputs over time store, under a name that states the quantity and one
+/// that does not. The record does not say which reduction a field holds, so a name that states
+/// the quantity gives the right unit except for a variance, and another name gives none.
+#[test]
+fn an_output_over_time_has_the_unit_its_name_states() {
+    let weighting = SeriesWeighting::UniformSamples;
+    // Every reduction in turn; a new one does not compile until it has a place here.
+    let next = |operation| match operation {
+        SeriesReduction::None => Some(SeriesReduction::Minimum),
+        SeriesReduction::Minimum => Some(SeriesReduction::Maximum),
+        SeriesReduction::Maximum => Some(SeriesReduction::AbsoluteMaximum),
+        SeriesReduction::AbsoluteMaximum => Some(SeriesReduction::RootMeanSquare { weighting }),
+        SeriesReduction::RootMeanSquare { .. } => Some(SeriesReduction::Mean { weighting }),
+        SeriesReduction::Mean { .. } => Some(SeriesReduction::Variance { weighting }),
+        SeriesReduction::Variance { .. } => Some(SeriesReduction::Envelope),
+        SeriesReduction::Envelope => None,
+    };
+    let mut operation = next(SeriesReduction::None);
+    let mut checked = 0;
+    while let Some(reduction) = operation {
+        let (plan, history) = completed_scalar_series(
+            reduction,
+            ExtremaTiePolicy::FirstCanonical,
+            RetentionPolicy::Canonical,
+            &[0.0, 1.0, 2.0],
+            &[1.0, 2.0, 4.0],
+        )
+        .unwrap();
+        // The sampled values themselves are stored under the plain name.
+        let mut sampled = history.samples()[0].result.field.clone();
+        sampled.field_id = "series".into();
+        let result =
+            reduce_observation_history(&plan, &history, ObservationExecutionPolicy::serial())
+                .unwrap();
+        let reduced = match result.payload {
+            SeriesReductionPayload::Values { field, .. } => vec![field],
+            SeriesReductionPayload::Envelope {
+                minimum, maximum, ..
+            } => vec![minimum, maximum],
+        };
+        for field in std::iter::once(sampled).chain(reduced) {
+            let stored = field.field_id.strip_prefix("series").unwrap();
+            let unit = |name: &str| crate::field_unit(&field.layout, &format!("{name}{stored}"));
+            // A variance shows "K" here, and its unit is K^2.
+            assert_eq!(unit("temperature_spread"), Some("K"), "{reduction:?}");
+            let known = matches!(stored, "" | ".series.minimum" | ".series.maximum");
+            assert_eq!(unit("spread"), known.then_some("K"), "{reduction:?}");
+            checked += 1;
+        }
+        operation = next(reduction);
+    }
+    // Seven reductions store eight fields, and each history its samples.
+    assert_eq!(checked, 8 + 7);
+}
+
 #[test]
 fn series_reduction_rejects_incomplete_retention() {
     assert!(completed_scalar_series(

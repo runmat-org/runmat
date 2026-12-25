@@ -7,11 +7,15 @@ pub mod canonical_digest;
 pub mod digest_memo;
 pub mod profile_memo;
 mod field_ids;
+mod field_units;
 mod run_error;
 mod solver_compatibility;
 mod thermal_state;
 
 pub use field_ids::*;
+pub use field_units::field_unit;
+#[cfg(test)]
+pub(crate) use field_units::quantity_unit;
 pub use run_error::FeaRunError;
 pub use thermal_state::*;
 

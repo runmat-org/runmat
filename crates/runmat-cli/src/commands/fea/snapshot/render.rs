@@ -97,7 +97,8 @@ pub(in crate::commands::fea) async fn render_saved(
     ensure!(saved.schema_version == 1, "unsupported snapshot schema");
     let mut runs = vec![saved.primary];
     runs.extend(saved.runs);
-    for run in &runs {
+    for run in &mut runs {
+        super::restate_units(&mut run.results);
         authenticate(run)?;
     }
     // A redraw keeps the output names the capture gave its views; it has no study source.
