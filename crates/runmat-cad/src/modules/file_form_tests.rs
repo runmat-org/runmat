@@ -142,6 +142,24 @@ fn relative_paths_read_from_the_folder() {
 }
 
 #[test]
+fn a_double_slash_path_works_in_a_project_on_a_network_folder() {
+    let text =
+        "import { post } from \"//lib/post.part\"\n\nassembly rack {\n    instance a : post\n}\n";
+    let post = part("post");
+    let scope = scope(&[
+        ("//server/share/p/runmat.toml", ""),
+        ("//server/share/p/rack/rack.assembly", text),
+        ("//server/share/p/lib/post.part", post.as_str()),
+    ]);
+    assert_eq!(
+        scope.project_root("//server/share/p/rack").as_deref(),
+        Some("//server/share/p")
+    );
+    let parsed = parse_assembly_in("//server/share/p/rack/rack.assembly", text, &scope);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+}
+
+#[test]
 fn a_double_slash_path_starts_at_the_outermost_runmat_toml_above_the_file() {
     let text = "import { l_bracket } from \"//bracket\"\nimport { post } from \"//rack/post.part\"\n\nassembly rack {\n    instance a : l_bracket\n    instance b : post\n}\n";
     let (bracket, post) = (part("l_bracket"), part("post"));

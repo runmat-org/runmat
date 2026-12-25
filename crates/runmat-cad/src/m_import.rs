@@ -524,6 +524,19 @@ mod tests {
     }
 
     #[test]
+    fn root_paths_work_in_a_project_on_a_network_folder() {
+        let shop = files().remove("lib/shop.module").unwrap();
+        let f = BTreeMap::from([
+            ("//server/share/p/runmat.toml".to_string(), String::new()),
+            ("//server/share/p/lib/shop.module".to_string(), shop),
+        ]);
+        assert_eq!(
+            named(&f, "//server/share/p/run.m", "//lib/shop.module", "wall_t"),
+            Ok(MValue::Number(0.003))
+        );
+    }
+
+    #[test]
     fn root_paths_read_from_the_outermost_folder_holding_runmat_toml() {
         let shop = files().remove("lib/shop.module").unwrap();
         let mut f = BTreeMap::from([
