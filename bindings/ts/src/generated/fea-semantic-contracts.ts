@@ -3102,6 +3102,7 @@ export interface PublishedStudyAssessment {
   function_execution_diagnostic?: string;
   summary_line?: string;
   unsettled_peak?: UnsettledPeak;
+  last_value_only?: string;
   movement_warnings?: MovementWarning[];
 }
 
