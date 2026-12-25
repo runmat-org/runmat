@@ -130,6 +130,7 @@ mod thermal_result_manifest;
 pub use thermal_result_manifest::{ThermalResultEncodingProfile, ThermalSolverResultManifest};
 mod thermal_schedule;
 pub use thermal_schedule::ThermalSolveSchedule;
+pub(crate) use thermal_schedule::THERMAL_SOLVE_SAMPLES;
 mod thermal_workload;
 pub use thermal_workload::ThermalWorkload;
 pub(crate) use thermal_workload::LIMITS as THERMAL_WORKLOAD_LIMITS;

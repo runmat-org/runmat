@@ -2,10 +2,10 @@ use runmat_analysis_core::{
     ActivationLifecycle, AnalysisSequence, AngularVelocity, CoordinateFrame, Displacement,
     InitialCondition, InitialConditionTarget, InitialConditionValue, InitialFieldArtifactRef,
     InitialValue, PhysicalSignal, ProcedureStep, ProcedureStepId, Signal,
-    SignalApproximationEvidence, SignalExtrapolation, SignalId, SignalInterpolation,
-    SignalPrecision, SignalProvenance, SignalRepresentation, SignalSampleApproach, SignalShape,
-    SignalValue, StepObjectActivation, StepObjectRef, TabulatedSignal, TabulatedSignalDomain,
-    Temperature, Velocity,
+    SignalApproximationEvidence, SignalExtrapolation, SignalId, SignalInterpolation, SignalKnot,
+    SignalOrdinate, SignalPrecision, SignalProvenance, SignalRepresentation, SignalSampleApproach,
+    SignalShape, SignalValue, StepObjectActivation, StepObjectRef, TabulatedSignal,
+    TabulatedSignalDomain, Temperature, Velocity,
 };
 use runmat_execution::Digest;
 use runmat_meshing_core::{fixtures::canonical_tetrahedron_solver_mesh, ElementOrder};
@@ -474,6 +474,72 @@ fn samples_typed_vector_signal_and_rejects_unmaterialized_fields() {
         realize(&model, None, &beam_layout(), STEP_ID),
         Err(StructuralInitialStateError::UnmaterializedFieldArtifact { .. })
     ));
+}
+
+#[test]
+fn an_authored_one_sided_sample_needs_a_knot_with_that_side() {
+    let velocity = |value| SignalOrdinate::Real(SignalValue::Vector3([Velocity::new(value); 3]));
+    let mut model = beam_model();
+    model.signals.push(PhysicalSignal::Velocity(Signal {
+        signal_id: SignalId("history".into()),
+        shape: SignalShape::Vector3,
+        frame: Some(CoordinateFrame::Global),
+        representation: SignalRepresentation::Tabulated(TabulatedSignal {
+            domain: TabulatedSignalDomain::TimeSeconds,
+            knots: vec![
+                SignalKnot::continuous(0.0, velocity(1.0)),
+                SignalKnot::continuous(1.0, velocity(2.0)),
+                SignalKnot::continuous(2.0, velocity(3.0)),
+            ],
+            interpolation: SignalInterpolation::Linear,
+            extrapolation: SignalExtrapolation::HoldEndpoint,
+        }),
+        precision: SignalPrecision::Real64,
+        evidence: SignalApproximationEvidence {
+            max_absolute_error: Some(0.0),
+            max_relative_error: Some(0.0),
+            derivative_max_absolute_error: None,
+            sample_count: 3,
+        },
+        provenance: SignalProvenance::Authored,
+    }));
+    let mut sampled = |abscissa, approach| {
+        model.initial_conditions = vec![InitialCondition::Velocity(InitialConditionValue {
+            initial_condition_id: "sampled".into(),
+            target: InitialConditionTarget::WholeModel,
+            frame: CoordinateFrame::Global,
+            value: InitialValue::SignalSample {
+                signal_id: SignalId("history".into()),
+                abscissa,
+                approach,
+            },
+            applies_before_step_id: STEP_ID.into(),
+        })];
+        realize(&model, None, &beam_layout(), STEP_ID)
+            .map(|state| state.velocity[0])
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(sampled(1.0, SignalSampleApproach::LeftLimit), Ok(2.0));
+    for (abscissa, approach, message) in [
+        (
+            0.5,
+            SignalSampleApproach::LeftLimit,
+            "requires an exact knot abscissa",
+        ),
+        (
+            0.0,
+            SignalSampleApproach::LeftLimit,
+            "does not exist at the domain endpoint",
+        ),
+        (
+            2.0,
+            SignalSampleApproach::RightLimit,
+            "does not exist at the domain endpoint",
+        ),
+    ] {
+        let error = sampled(abscissa, approach).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
 }
 
 #[test]

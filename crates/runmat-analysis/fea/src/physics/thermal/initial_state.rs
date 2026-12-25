@@ -468,6 +468,81 @@ mod tests {
     }
 
     #[test]
+    fn an_authored_one_sided_sample_needs_a_knot_with_that_side() {
+        use runmat_analysis_core::*;
+        let (mut model, _mesh, projection) = thermal_model();
+        let temperature =
+            |value| SignalOrdinate::Real(SignalValue::Scalar(Temperature::new(value)));
+        model.signals.push(PhysicalSignal::Temperature(Signal {
+            signal_id: SignalId("history".into()),
+            shape: SignalShape::Scalar,
+            frame: None,
+            representation: SignalRepresentation::Tabulated(TabulatedSignal {
+                domain: TabulatedSignalDomain::TimeSeconds,
+                knots: vec![
+                    SignalKnot::continuous(0.0, temperature(300.0)),
+                    SignalKnot::continuous(1.0, temperature(310.0)),
+                    SignalKnot::continuous(2.0, temperature(320.0)),
+                ],
+                interpolation: SignalInterpolation::Linear,
+                extrapolation: SignalExtrapolation::HoldEndpoint,
+            }),
+            precision: SignalPrecision::Real64,
+            evidence: SignalApproximationEvidence {
+                max_absolute_error: Some(0.0),
+                max_relative_error: Some(0.0),
+                derivative_max_absolute_error: None,
+                sample_count: 3,
+            },
+            provenance: SignalProvenance::Authored,
+        }));
+        let mut sampled = |abscissa, approach| {
+            model.initial_conditions = vec![InitialCondition::Temperature(InitialConditionValue {
+                initial_condition_id: "sampled".into(),
+                target: InitialConditionTarget::WholeModel,
+                frame: CoordinateFrame::Global,
+                value: InitialValue::SignalSample {
+                    signal_id: SignalId("history".into()),
+                    abscissa,
+                    approach,
+                },
+                applies_before_step_id: "thermal_step".into(),
+            })];
+            realize(
+                &model,
+                &projection,
+                "thermal_step",
+                293.15,
+                &vec![None; projection.nodes.len()],
+                &[],
+            )
+            .map(|state| state.temperature_k.canonical_values()[0])
+            .map_err(|error| error.to_string())
+        };
+        assert_eq!(sampled(1.0, SignalSampleApproach::LeftLimit), Ok(310.0));
+        for (abscissa, approach, message) in [
+            (
+                0.5,
+                SignalSampleApproach::RightLimit,
+                "requires an exact knot abscissa",
+            ),
+            (
+                0.0,
+                SignalSampleApproach::LeftLimit,
+                "does not exist at the domain endpoint",
+            ),
+            (
+                2.0,
+                SignalSampleApproach::RightLimit,
+                "does not exist at the domain endpoint",
+            ),
+        ] {
+            let error = sampled(abscissa, approach).unwrap_err();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+
+    #[test]
     fn prescribed_temperature_is_part_of_the_initial_state() {
         let (model, _mesh, projection) = thermal_model();
         let mut prescribed = vec![None; projection.nodes.len()];

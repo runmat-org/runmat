@@ -87,6 +87,23 @@ fn prescribed_scalar_rejects_duplicate_identity_and_keeps_jump_sides() {
     .is_err());
 }
 #[test]
+fn a_pressure_without_a_knot_where_an_inlet_jumps_keeps_its_ordinary_value() {
+    // The outlet pressure steps at 0.75 s; the inlet jumps at 0.4 s.
+    let outlet = pressure("outlet", 0.75);
+    let value = PrescribedValue::Signal(SignalId("outlet".into()));
+    for approach in [
+        SignalSampleApproach::LeftLimit,
+        SignalSampleApproach::RightLimit,
+    ] {
+        let point = ExcitationSamplePoint::TimeSeconds {
+            value: 0.4,
+            approach,
+        };
+        let sampled = sample_prescribed_pressure(&value, std::slice::from_ref(&outlet), point);
+        assert_eq!(sampled.unwrap().real, 1.0);
+    }
+}
+#[test]
 fn shared_time_breakpoints_include_fluid_gauge_and_exact_outlet_boundaries() {
     let mut model = fixture_model(FixtureId::CantileverLinearStatic);
     model.excitations.clear();

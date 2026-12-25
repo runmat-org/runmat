@@ -23,6 +23,7 @@ pub use coupled::{
     ElementHeatSourceSample,
 };
 mod operating_point;
+mod schedule;
 pub use operating_point::{
     conduction_operating_temperatures, electrothermal_conduction_study, is_electrothermal_study,
     solve_electrothermal_heat_study, ElectrothermalOperatingPoint,

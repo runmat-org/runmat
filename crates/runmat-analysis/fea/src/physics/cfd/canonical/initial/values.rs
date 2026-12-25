@@ -161,3 +161,102 @@ pub(super) fn pressure<'a>(
     }
     Ok(Scalar::Uniform(v))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_analysis_core::*;
+
+    fn history<Q>(
+        shape: SignalShape,
+        frame: Option<CoordinateFrame>,
+        value: impl Fn(f64) -> SignalValue<Q>,
+    ) -> Signal<Q> {
+        Signal {
+            signal_id: SignalId("history".into()),
+            shape,
+            frame,
+            representation: SignalRepresentation::Tabulated(TabulatedSignal {
+                domain: TabulatedSignalDomain::TimeSeconds,
+                knots: [0.0, 1.0, 2.0]
+                    .map(|time| SignalKnot::continuous(time, SignalOrdinate::Real(value(time))))
+                    .into(),
+                interpolation: SignalInterpolation::Linear,
+                extrapolation: SignalExtrapolation::HoldEndpoint,
+            }),
+            precision: SignalPrecision::Real64,
+            evidence: SignalApproximationEvidence {
+                max_absolute_error: Some(0.0),
+                max_relative_error: Some(0.0),
+                derivative_max_absolute_error: None,
+                sample_count: 3,
+            },
+            provenance: SignalProvenance::Authored,
+        }
+    }
+
+    fn condition<Q>(abscissa: f64, approach: SignalSampleApproach) -> InitialConditionValue<Q> {
+        InitialConditionValue {
+            initial_condition_id: "sampled".into(),
+            target: InitialConditionTarget::WholeModel,
+            frame: CoordinateFrame::Global,
+            value: InitialValue::SignalSample {
+                signal_id: SignalId("history".into()),
+                abscissa,
+                approach,
+            },
+            applies_before_step_id: "advance".into(),
+        }
+    }
+
+    #[test]
+    fn an_authored_one_sided_sample_needs_a_knot_with_that_side() {
+        let mut model =
+            crate::fixtures::fixture_model(crate::fixtures::FixtureId::CantileverLinearStatic);
+        let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+            runmat_meshing_core::ElementOrder::Tet4,
+        );
+        let source = AnalysisProjection::derive(&mesh).unwrap();
+        for (abscissa, approach, message) in [
+            (
+                0.5,
+                SignalSampleApproach::LeftLimit,
+                "requires an exact knot abscissa",
+            ),
+            (
+                0.0,
+                SignalSampleApproach::LeftLimit,
+                "does not exist at the domain endpoint",
+            ),
+            (
+                2.0,
+                SignalSampleApproach::RightLimit,
+                "does not exist at the domain endpoint",
+            ),
+        ] {
+            model.signals = vec![PhysicalSignal::Velocity(history(
+                SignalShape::Vector3,
+                Some(CoordinateFrame::Global),
+                |value| SignalValue::Vector3([Velocity::new(value); 3]),
+            ))];
+            let sampled = condition(abscissa, approach);
+            let owner = InitialCondition::Velocity(sampled.clone());
+            let Err(error) = velocity(&model, &sampled, &owner, &source, &[]) else {
+                panic!("velocity at {abscissa} s");
+            };
+            assert!(error.to_string().contains(message), "{error}");
+
+            model.signals = vec![PhysicalSignal::Pressure(history(
+                SignalShape::Scalar,
+                None,
+                |value| SignalValue::Scalar(Pressure::new(value)),
+            ))];
+            let sampled = condition(abscissa, approach);
+            let owner = InitialCondition::FluidPressure(sampled.clone());
+            let Err(error) = pressure(&model, &sampled, &owner, &source, &[]) else {
+                panic!("pressure at {abscissa} s");
+            };
+            assert!(error.to_string().contains(message), "{error}");
+        }
+    }
+}

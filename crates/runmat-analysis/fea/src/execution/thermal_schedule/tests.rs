@@ -28,4 +28,30 @@ fn out_of_horizon_and_nonfinite_samples_fail_closed() {
     }
 }
 
+#[test]
+fn source_events_add_their_times_and_keep_the_steps() {
+    let model = crate::fixtures::fixture_model(crate::fixtures::FixtureId::CantileverLinearStatic);
+    let step = ProcedureStep::thermal_transient("source-events");
+    let procedure = ThermalProcedureControl::BackwardEuler { snapshot_count: 5 };
+    let derive = |events: &[f64], bytes| {
+        ThermalSolveSchedule::derive_with_events(&model, &step, procedure, events, bytes)
+    };
+    let plain = ThermalSolveSchedule::derive(&model, &step, procedure).unwrap();
+    assert_eq!(derive(&[], u64::MAX).unwrap(), plain);
+    let events = [0.3, 0.5, 1.0];
+    let schedule = derive(&events, u64::MAX).unwrap();
+    assert_eq!(schedule.points_s(), &[0.0, 0.25, 0.3, 0.5, 0.75, 1.0]);
+    for (index, time) in schedule.points_s().iter().enumerate() {
+        let expected = if events.contains(time) {
+            SignalSampleApproach::LeftLimit
+        } else {
+            SignalSampleApproach::At
+        };
+        assert_eq!(schedule.approach(index), expected, "{time} s");
+    }
+    let bound = schedule.construction_resident_bytes();
+    assert_eq!(derive(&events, bound).unwrap(), schedule);
+    assert!(derive(&events, 8).is_err());
+}
+
 mod resources;

@@ -17,6 +17,25 @@ pub(crate) fn time_breakpoints(
     .map(|(points, _)| points)
 }
 
+/// The times at which an active signal has two different one-sided values. Unlike
+/// [`time_breakpoints`], this leaves out a waveform's kinks, such as the ends of a ramp.
+pub(crate) fn time_jumps(
+    model: &AnalysisModel,
+    step: &ProcedureStep,
+    start_time_s: f64,
+    end_time_s: f64,
+) -> Result<Vec<f64>, RealizationError> {
+    collect_events(
+        model,
+        step,
+        start_time_s,
+        end_time_s,
+        step.accuracy.resources.resident_byte_budget(),
+        TimeEvents::Jumps,
+    )
+    .map(|(points, _)| points)
+}
+
 /// Return the same original points and their admitted construction workspace.
 pub(crate) fn time_breakpoints_profiled(
     model: &AnalysisModel,
@@ -24,6 +43,31 @@ pub(crate) fn time_breakpoints_profiled(
     start_time_s: f64,
     end_time_s: f64,
     maximum_resident_bytes: u64,
+) -> Result<(Vec<f64>, u64), RealizationError> {
+    collect_events(
+        model,
+        step,
+        start_time_s,
+        end_time_s,
+        maximum_resident_bytes,
+        TimeEvents::Breakpoints,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TimeEvents {
+    /// Jumps and the kinks of waveforms.
+    Breakpoints,
+    Jumps,
+}
+
+fn collect_events(
+    model: &AnalysisModel,
+    step: &ProcedureStep,
+    start_time_s: f64,
+    end_time_s: f64,
+    maximum_resident_bytes: u64,
+    kind: TimeEvents,
 ) -> Result<(Vec<f64>, u64), RealizationError> {
     use crate::topology::storage::{add, reserve, slots, SortedKeys};
     // Activation checks temporarily own one original object identifier at a time.
@@ -72,6 +116,7 @@ pub(crate) fn time_breakpoints_profiled(
         &active_signal_ids,
         start_time_s,
         end_time_s,
+        kind,
         &mut |_| {
             count = count.and_then(|v| v.checked_add(1));
         },
@@ -92,6 +137,7 @@ pub(crate) fn time_breakpoints_profiled(
         &active_signal_ids,
         start_time_s,
         end_time_s,
+        kind,
         &mut |value| events.push(value),
     );
     events.sort_unstable_by(f64::total_cmp);
@@ -104,11 +150,12 @@ fn visit_events(
     active_signal_ids: &crate::topology::storage::SortedKeys<&str>,
     start_time_s: f64,
     end_time_s: f64,
+    kind: TimeEvents,
     visitor: &mut impl FnMut(f64),
 ) {
     macro_rules! collect {
         ($signal:expr) => {
-            visit_time_jumps($signal, start_time_s, end_time_s, visitor)
+            visit_signal_events($signal, start_time_s, end_time_s, kind, visitor)
         };
     }
     for signal in &model.signals {
@@ -153,8 +200,8 @@ fn collect_constraint_signal_ids<'a>(
     ids: &mut impl FnMut(&'a str),
 ) {
     use runmat_analysis_core::{
-        AnalysisConstraint, BoundaryOperator, CoupledPhysicsFamily, FluidConstraintKind,
-        PhysicsFamily, StructuralConstraintKind, ThermalConstraintKind,
+        AnalysisConstraint, BoundaryOperator, CoupledPhysicsFamily, ElectricalConstraintKind,
+        FluidConstraintKind, PhysicsFamily, StructuralConstraintKind, ThermalConstraintKind,
     };
     let structural = matches!(
         step.family,
@@ -172,6 +219,11 @@ fn collect_constraint_signal_ids<'a>(
         PhysicsFamily::Fluid
             | PhysicsFamily::Coupled(CoupledPhysicsFamily::ConjugateHeatTransfer)
             | PhysicsFamily::Coupled(CoupledPhysicsFamily::FluidStructureInteraction)
+    );
+    let electrical = matches!(
+        step.family,
+        PhysicsFamily::Electromagnetic
+            | PhysicsFamily::Coupled(CoupledPhysicsFamily::Electrothermal)
     );
     for boundary in &model.boundaries {
         if fluid
@@ -233,6 +285,15 @@ fn collect_constraint_signal_ids<'a>(
                 } => insert_prescribed_id(ids, temperature_jump),
                 _ => {}
             },
+            AnalysisConstraint::Electrical(constraint) if electrical => match &constraint.kind {
+                ElectricalConstraintKind::PrescribedPotential { value, .. } => {
+                    insert_prescribed_id(ids, value)
+                }
+                ElectricalConstraintKind::IntegralCurrent { value, .. } => {
+                    insert_prescribed_id(ids, value)
+                }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -247,7 +308,13 @@ fn insert_prescribed_id<'a, Q>(
     }
 }
 
-fn visit_time_jumps<Q>(signal: &Signal<Q>, start: f64, end: f64, visitor: &mut impl FnMut(f64)) {
+fn visit_signal_events<Q>(
+    signal: &Signal<Q>,
+    start: f64,
+    end: f64,
+    kind: TimeEvents,
+    visitor: &mut impl FnMut(f64),
+) {
     match &signal.representation {
         SignalRepresentation::Tabulated(table)
             if table.domain == TabulatedSignalDomain::TimeSeconds =>
@@ -263,7 +330,11 @@ fn visit_time_jumps<Q>(signal: &Signal<Q>, start: f64, end: f64, visitor: &mut i
         }
         SignalRepresentation::Waveform(waveform) => {
             for value in super::super::waveform::breakpoints(waveform, start, end) {
-                visitor(value);
+                if kind == TimeEvents::Breakpoints
+                    || super::super::waveform::jumps_at(waveform, value)
+                {
+                    visitor(value);
+                }
             }
         }
         _ => {}

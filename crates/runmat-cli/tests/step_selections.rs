@@ -317,20 +317,33 @@ fn selecting_an_initial_condition_keeps_the_joule_heat_of_a_warm_up() {
 
 /// The bar's Joule heat of [`JOULE_W_PER_M3`] from a terminal current: 1.8 MA/m² over 0.01 m².
 fn current(samples: &str) -> String {
+    current_signal(&sampled(samples, ""))
+}
+
+/// A supply current whose signal has `body`.
+fn current_signal(body: &str) -> String {
     format!(
         "
     electromagnetic {{ equation = steady_conduction }}
     constraint ground {{ electrical.potential {{ target = geometry.bar.region.end_a; value = 0 V }} }}
-    signal supply : electric_current over time {{
-        samples = [{samples}]
-        interpolation = linear
-        extrapolation = reject
-    }}
+    signal supply : electric_current over time {{ {body} }}
     excitation supply {{
         electric_current {{ target = geometry.bar.region.end_b; signal = signal.supply }}
     }}
     load insulated {{ thermal.heat_flux {{ target = geometry.bar.region.end_b; value = 0 W/m^2 }} }}
     load_case heated {{ include excitation.supply }}"
+    )
+}
+
+/// Linear samples, with `jumps` where a value switches.
+fn sampled(samples: &str, jumps: &str) -> String {
+    format!(
+        "
+        samples = [{samples}]
+        jumps = [{jumps}]
+        interpolation = linear
+        extrapolation = reject
+    "
     )
 }
 
@@ -355,6 +368,255 @@ fn a_current_over_time_heats_a_bar() {
         let study = warm_up(SELECTED, "").replace("thermal transient", "electrothermal transient");
         let payload = solved(&bar(&model, &study));
         assert_close(case_measured(&payload), expected, 1.0e-6);
+    }
+}
+
+/// `before` until `at` seconds, then `after`, both in `unit`.
+fn switched(at: f64, before: f64, after: f64, unit: &str, continuity: &str) -> String {
+    sampled(
+        &format!(
+            "{{ at = 0 s, value = {before} {unit} }}, {{ at = 20 s, value = {after} {unit} }}"
+        ),
+        &format!(
+            "{{ at = {at} s, left = {before} {unit}, right = {after} {unit}, continuity = {continuity} }}"
+        ),
+    )
+}
+
+/// The bar between two terminals whose voltages have the signals `supply` and `ground`.
+fn voltages(supply: &str, ground: &str) -> String {
+    format!(
+        "
+    electromagnetic {{ equation = steady_conduction }}
+    signal ground : electric_potential over time {{ {ground} }}
+    signal supply : electric_potential over time {{ {supply} }}
+    constraint ground {{ electrical.potential {{ target = geometry.bar.region.end_a; value = signal.ground }} }}
+    constraint supply {{ electrical.potential {{ target = geometry.bar.region.end_b; value = signal.supply }} }}
+    load insulated {{ thermal.heat_flux {{ target = geometry.bar.region.end_b; value = 0 W/m^2 }} }}"
+    )
+}
+
+/// The mean temperature of the bar after each of the ten 1 s steps, and the mean voltage the
+/// conduction case publishes. Each second has to be a time point of the run.
+fn seconds(procedure: &str, model: &str) -> (Vec<f64>, Option<f64>) {
+    let mut study = warm_up("", "").replace("thermal transient", procedure);
+    for second in 1..=10 {
+        study += &format!(
+            "
+    output history_{second} = sample(output.mean_temperature, over = time, at = [{second} s])
+    output after_{second} = max(output.history_{second}, over = time)
+    assessment after_{second} {{ value = output.after_{second}; maximum = 1000 K; evidence = authored_samples }}"
+        );
+    }
+    let electrical = procedure.starts_with("electrothermal");
+    if electrical {
+        study += "
+    output voltage = mean(analysis.heat.field.node.electric_potential, over = geometry.bar.region.body)
+    assessment voltage { value = output.voltage; maximum = 1000 V; evidence = authored_samples }";
+    }
+    let payload = solved(&bar(&format!("{HOT}{model}"), &study));
+    let read = |result: &Value, id: &str| {
+        let assessments = result["assessments"].as_array();
+        let found = assessments
+            .into_iter()
+            .flatten()
+            .find(|entry| entry.to_string().contains(&format!("\"{id}\"")))
+            .unwrap_or_else(|| panic!("{id}: {payload:#}"));
+        found["result"]["measured"]["value_si"].as_f64().unwrap()
+    };
+    let heat = if electrical {
+        &payload["cases"][0]["result"]
+    } else {
+        &payload
+    };
+    let temperatures = (1..=10)
+        .map(|second| read(heat, &format!("after_{second}")))
+        .collect();
+    let voltage = electrical.then(|| read(&payload["cases"][1]["result"], "voltage"));
+    (temperatures, voltage)
+}
+
+/// Compares every second with 400 K plus the heat stored until then, `joule_j_per_m3(second)`.
+fn assert_stored(temperatures: &[f64], joule_j_per_m3: impl Fn(f64) -> f64) {
+    assert_eq!(temperatures.len(), 10);
+    for (index, temperature) in temperatures.iter().enumerate() {
+        let second = index as f64 + 1.0;
+        let expected = 400.0 + joule_j_per_m3(second) / (7850.0 * 500.0);
+        assert!(
+            (temperature - expected).abs() <= 1.0e-6,
+            "{temperature} K is not {expected} K after {second} s: {temperatures:?}"
+        );
+    }
+}
+
+const ELECTROTHERMAL: &str = "electrothermal transient";
+
+fn off_at(at: f64) -> impl Fn(f64) -> f64 {
+    move |second| JOULE_W_PER_M3 * second.min(at)
+}
+
+fn on_at(at: f64) -> impl Fn(f64) -> f64 {
+    move |second| JOULE_W_PER_M3 * (second - at).max(0.0)
+}
+
+#[test]
+fn a_current_that_switches_off_heats_until_then() {
+    for (at, continuity) in [(5.0, "right"), (5.0, "left"), (4.5, "right")] {
+        let model = current_signal(&switched(at, 18000.0, 0.0, "A", continuity));
+        assert_stored(&seconds(ELECTROTHERMAL, &model).0, off_at(at));
+    }
+}
+
+#[test]
+fn a_current_that_switches_on_heats_from_then() {
+    for at in [5.0, 4.5] {
+        let model = current_signal(&switched(at, 0.0, 18000.0, "A", "right"));
+        assert_stored(&seconds(ELECTROTHERMAL, &model).0, on_at(at));
+    }
+}
+
+#[test]
+fn a_current_that_reverses_heats_all_the_time() {
+    let model = current_signal(&switched(5.0, 18000.0, -18000.0, "A", "right"));
+    assert_stored(&seconds(ELECTROTHERMAL, &model).0, off_at(10.0));
+}
+
+#[test]
+fn a_current_pulse_heats_while_it_lasts() {
+    let model = current_signal(
+        "waveform = rectangular_pulse; amplitude = 18000 A; start = 1.5 s; duration = 5 s; duty_cycle = 0.5",
+    );
+    // On from 1.5 s for half of 5 s.
+    assert_stored(&seconds(ELECTROTHERMAL, &model).0, |second| {
+        JOULE_W_PER_M3 * (second - 1.5).clamp(0.0, 2.5)
+    });
+}
+
+#[test]
+fn a_current_that_switches_off_at_the_end_heats_the_last_step() {
+    // The conduction case shows the end time itself, when the current is already off.
+    let model = current_signal(&switched(10.0, 18000.0, 0.0, "A", "right"));
+    let (temperatures, voltage) = seconds(ELECTROTHERMAL, &model);
+    assert_stored(&temperatures, off_at(10.0));
+    assert_close(voltage.unwrap(), 0.0, 1.0e-9);
+}
+
+#[test]
+fn a_voltage_that_switches_heats_while_it_is_on() {
+    let ground = sampled("{ at = 0 s, value = 0 V }, { at = 20 s, value = 0 V }", "");
+    for at in [5.0, 4.5] {
+        let off = voltages(&switched(at, 0.3, 0.0, "V", "right"), &ground);
+        assert_stored(&seconds(ELECTROTHERMAL, &off).0, off_at(at));
+        let on = voltages(&switched(at, 0.0, 0.3, "V", "right"), &ground);
+        let (temperatures, voltage) = seconds(ELECTROTHERMAL, &on);
+        assert_stored(&temperatures, on_at(at));
+        // Half of the supply voltage in the middle of the bar.
+        assert_close(voltage.unwrap(), 0.15, 1.0e-6);
+    }
+}
+
+#[test]
+fn a_voltage_switches_beside_another_one_that_ramps() {
+    // The ground terminal rises by 10 mV a second and has no sample where the supply switches
+    // off. A step takes the heat at its end: 6 MS/m · (voltage over 1 m)².
+    let ground = sampled(
+        "{ at = 0 s, value = 0 V }, { at = 20 s, value = 0.2 V }",
+        "",
+    );
+    let model = voltages(&switched(5.0, 0.3, 0.0, "V", "right"), &ground);
+    assert_stored(&seconds(ELECTROTHERMAL, &model).0, |second| {
+        (1..=second as u32)
+            .map(|step| {
+                let time = f64::from(step);
+                let supply = if step <= 5 { 0.3 } else { 0.0 };
+                6.0e6 * (supply - 0.01 * time).powi(2)
+            })
+            .sum()
+    });
+}
+
+/// 0 to 200 kW/m² in 20 s through one end of the bar, with no sample in between.
+const RISING_FLUX: &str = "
+    signal rising : heat_flux over time {
+        samples = [{ at = 0 s, value = 0 W/m^2 }, { at = 20 s, value = 200000 W/m^2 }]
+        interpolation = linear
+        extrapolation = reject
+    }
+    excitation rising { heat_flux { target = geometry.bar.region.end_a; signal = signal.rising } }";
+
+/// Heat per volume of the bar that [`RISING_FLUX`] stores in steps which end at every second and
+/// at 4.5 s: each takes the flux at its end.
+fn risen(second: f64) -> f64 {
+    let mut previous = 0.0;
+    let mut stored = 0.0;
+    for time in [1.0, 2.0, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0] {
+        if time <= second {
+            stored += (time - previous) * 1.0e4 * time;
+            previous = time;
+        }
+    }
+    stored
+}
+
+#[test]
+fn a_current_switches_beside_a_heat_flux_that_rises() {
+    let model = current_signal(&switched(4.5, 18000.0, 0.0, "A", "right")).replace(
+        "include excitation.supply",
+        "include excitation.supply; include excitation.rising",
+    ) + RISING_FLUX;
+    assert_stored(&seconds(ELECTROTHERMAL, &model).0, |second| {
+        off_at(4.5)(second) + risen(second)
+    });
+}
+
+#[test]
+fn a_heat_source_switches_beside_a_heat_flux_that_rises() {
+    let source = switched(4.5, JOULE_W_PER_M3, 0.0, "W/m^3", "right");
+    let model = format!(
+        "
+    signal source : heat_generation_density over time {{ {source} }}
+    excitation source {{ heat_generation {{ target = geometry.bar.region.body; signal = signal.source }} }}
+    load insulated {{ thermal.heat_flux {{ target = geometry.bar.region.end_b; value = 0 W/m^2 }} }}
+    load_case heated {{ include excitation.source; include excitation.rising }}{RISING_FLUX}"
+    );
+    assert_stored(&seconds("thermal transient", &model).0, |second| {
+        off_at(4.5)(second) + risen(second)
+    });
+}
+
+#[test]
+fn a_force_switches_beside_another_one_that_lasts() {
+    // Forces spread over the volume push the bar sideways along its symmetry plane without
+    // bending it: 78.5 kN/m³ on 7850 kg/m³ is 10 m/s². One acts until 0.45 ms; the other, without a
+    // sample there, acts all the time.
+    let model = "
+    constraint slide { structural.symmetry { target = geometry.bar.region.end_a } }
+    signal brief : body_force_density over time {
+        samples = [{ at = 0 s, value = [0, 78500, 0] N/m^3 }, { at = 2 ms, value = [0, 0, 0] N/m^3 }]
+        jumps = [{ at = 0.45 ms, left = [0, 78500, 0] N/m^3, right = [0, 0, 0] N/m^3, continuity = right }]
+        interpolation = linear
+        extrapolation = reject
+        frame = global
+    }
+    signal lasting : body_force_density over time {
+        samples = [{ at = 0 s, value = [0, 78500, 0] N/m^3 }, { at = 2 ms, value = [0, 78500, 0] N/m^3 }]
+        interpolation = linear
+        extrapolation = reject
+        frame = global
+    }
+    excitation brief { body_force { target = geometry.bar.region.body; signal = signal.brief } }
+    excitation lasting { body_force { target = geometry.bar.region.body; signal = signal.lasting } }
+    load_case pushed { include excitation.brief; include excitation.lasting }
+    initial at_rest {
+        structural.velocity { target = whole_model; uniform = [0 m/s, 0 m/s, 0 m/s]; frame = global }
+    }";
+    let study = push("", "")
+        .replace("end_time = 2 ms", "end_time = 1 ms")
+        .replace("time_step = 0.2 ms", "time_step = 0.1 ms");
+    let (on, end) = (4.5e-4, 1.0e-3);
+    let expected = 10.0 * (on * on / 2.0 + on * (end - on)) + 10.0 * end * end / 2.0;
+    for node in displacements(&bar(model, &study), &[end]).remove(0) {
+        assert_close(node[1], expected, 1.0e-6 * expected);
     }
 }
 

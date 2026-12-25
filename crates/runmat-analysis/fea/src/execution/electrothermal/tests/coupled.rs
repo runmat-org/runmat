@@ -14,7 +14,7 @@ const T0: f64 = 300.0;
 const K: f64 = 1.0;
 const CURRENT: f64 = 34.641016151377546; // J^2 rho0 / k = 400 on the unit cube
 
-fn coupled_model() -> AnalysisModel {
+pub(in crate::execution::electrothermal) fn coupled_model() -> AnalysisModel {
     let mut model = model(StaticElectricalEquation::SteadyConduction);
     let law = model.materials[0].electrical.as_mut().unwrap();
     law.conductivity_s_per_m = runmat_types::physical::Quantity::new(SIGMA);

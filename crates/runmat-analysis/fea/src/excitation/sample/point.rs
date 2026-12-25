@@ -1,7 +1,7 @@
 use crate::excitation::ProjectionSample;
 
-use super::ExcitationSamplePoint;
-use runmat_analysis_core::SignalSampleApproach;
+use super::{ExcitationSamplePoint, MISSING_ENDPOINT_LIMIT};
+use runmat_analysis_core::{SignalSampleApproach, TabulatedSignal};
 
 impl From<ExcitationSamplePoint<'_>> for ProjectionSample {
     fn from(sample: ExcitationSamplePoint<'_>) -> Self {
@@ -79,28 +79,31 @@ pub(crate) fn initial_signal_sample_point<Q>(
         ));
     }
     match representation {
-        SignalRepresentation::Tabulated(table) => match &table.domain {
-            TabulatedSignalDomain::StudyParameter { parameter_id, .. }
-                if !parameter_id.trim().is_empty() =>
-            {
-                Ok(ExcitationSamplePoint::StudyParameter {
-                    parameter_id,
-                    canonical_value: abscissa,
-                    approach,
-                })
+        SignalRepresentation::Tabulated(table) => {
+            require_authored_limit(table, abscissa, approach)?;
+            match &table.domain {
+                TabulatedSignalDomain::StudyParameter { parameter_id, .. }
+                    if !parameter_id.trim().is_empty() =>
+                {
+                    Ok(ExcitationSamplePoint::StudyParameter {
+                        parameter_id,
+                        canonical_value: abscissa,
+                        approach,
+                    })
+                }
+                TabulatedSignalDomain::TimeSeconds
+                    if !(abscissa == 0. && abscissa.is_sign_negative()) =>
+                {
+                    Ok(ExcitationSamplePoint::TimeSeconds {
+                        value: abscissa,
+                        approach,
+                    })
+                }
+                _ => Err(super::super::RealizationError::new(
+                    "incompatible initial signal domain",
+                )),
             }
-            TabulatedSignalDomain::TimeSeconds
-                if !(abscissa == 0. && abscissa.is_sign_negative()) =>
-            {
-                Ok(ExcitationSamplePoint::TimeSeconds {
-                    value: abscissa,
-                    approach,
-                })
-            }
-            _ => Err(super::super::RealizationError::new(
-                "incompatible initial signal domain",
-            )),
-        },
+        }
         _ if !(abscissa == 0. && abscissa.is_sign_negative()) => {
             Ok(ExcitationSamplePoint::TimeSeconds {
                 value: abscissa,
@@ -110,5 +113,33 @@ pub(crate) fn initial_signal_sample_point<Q>(
         _ => Err(super::super::RealizationError::new(
             "invalid initial time coordinate",
         )),
+    }
+}
+
+/// An authored one-sided sample names a knot that has a value on that side. A time schedule's
+/// own one-sided samples need no such knot: they ask every signal for its limit there.
+fn require_authored_limit<Q>(
+    table: &TabulatedSignal<Q>,
+    abscissa: f64,
+    approach: SignalSampleApproach,
+) -> Result<(), super::super::RealizationError> {
+    let (Some(first), Some(last)) = (table.knots.first(), table.knots.last()) else {
+        return Ok(());
+    };
+    let refused = |message| Err(super::super::RealizationError::new(message));
+    let missing_end = match approach {
+        SignalSampleApproach::At => return Ok(()),
+        SignalSampleApproach::LeftLimit => first.abscissa,
+        SignalSampleApproach::RightLimit => last.abscissa,
+    };
+    if abscissa < first.abscissa || abscissa > last.abscissa {
+        // Outside the table the extrapolation policy decides, as for an ordinary sample.
+        Ok(())
+    } else if table.knots.iter().all(|knot| knot.abscissa != abscissa) {
+        refused("one-sided signal sampling requires an exact knot abscissa")
+    } else if abscissa == missing_end {
+        refused(MISSING_ENDPOINT_LIMIT)
+    } else {
+        Ok(())
     }
 }

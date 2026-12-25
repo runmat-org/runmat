@@ -59,6 +59,21 @@ pub(super) fn breakpoints<Q>(
     })
 }
 
+/// Whether the waveform has two different one-sided values at one of its [`breakpoints`].
+pub(super) fn jumps_at<Q>(waveform: &StandardWaveform<Q>, time_seconds: f64) -> bool {
+    // A sine that ends on a zero crossing leaves a rounding residue instead of zero.
+    const GAIN_ROUNDING: f64 = 1e-9;
+    let side = |approach| {
+        gain(
+            waveform,
+            time_seconds,
+            side_at_event(waveform, time_seconds, approach),
+        )
+    };
+    (side(SignalSampleApproach::LeftLimit) - side(SignalSampleApproach::RightLimit)).abs()
+        > GAIN_ROUNDING
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EventSide {
     Left,

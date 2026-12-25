@@ -60,7 +60,7 @@ impl ExcitationSamplePoint<'_> {
 }
 
 mod time_events;
-pub(crate) use time_events::{time_breakpoints, time_breakpoints_profiled};
+pub(crate) use time_events::{time_breakpoints, time_breakpoints_profiled, time_jumps};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SampledValue {
@@ -259,13 +259,9 @@ fn sample_table<Q>(
         };
     }
     match knots.binary_search_by(|knot| knot.abscissa.total_cmp(&x)) {
-        Ok(index) => sample_exact_knot(knots, index, approach, &component),
+        Ok(index) => sample_exact_knot(knots, index, approach, extrapolation, &component),
         Err(right) => {
-            if approach != SignalSampleApproach::At {
-                return Err(RealizationError::new(
-                    "one-sided signal sampling requires an exact knot abscissa",
-                ));
-            }
+            // Between knots the signal is continuous, so both limits are its interpolated value.
             let left = right - 1;
             let left_value = ordinate_value(outgoing_ordinate(&knots[left]), &component)?;
             let right_value = ordinate_value(incoming_ordinate(&knots[right]), &component)?;
@@ -309,23 +305,38 @@ fn outgoing_ordinate<Q>(knot: &SignalKnot<Q>) -> &SignalOrdinate<Q> {
     }
 }
 
+/// A time schedule samples every signal on the same side of a jump, also a signal whose table
+/// starts or ends there. Outside its table a signal has its extrapolated value. A table that
+/// rejects extrapolation has no value before its start; at its end it keeps the last value,
+/// because a step that goes on past the table is refused at its next sample.
 fn sample_exact_knot<Q>(
     knots: &[SignalKnot<Q>],
     index: usize,
     approach: SignalSampleApproach,
+    extrapolation: SignalExtrapolation,
     component: &impl Fn(&Q) -> f64,
 ) -> Result<SampledValue, RealizationError> {
-    if (approach == SignalSampleApproach::LeftLimit && index == 0)
-        || (approach == SignalSampleApproach::RightLimit && index + 1 == knots.len())
-    {
-        return Err(RealizationError::new(
-            "requested one-sided signal limit does not exist at the domain endpoint",
-        ));
+    let knot = &knots[index];
+    let before_table = approach == SignalSampleApproach::LeftLimit && index == 0;
+    let after_table = approach == SignalSampleApproach::RightLimit && index + 1 == knots.len();
+    if before_table || after_table {
+        return match extrapolation {
+            SignalExtrapolation::Zero => zero_value(point_ordinate(knot), component),
+            SignalExtrapolation::Reject if before_table => {
+                Err(RealizationError::new(MISSING_ENDPOINT_LIMIT))
+            }
+            SignalExtrapolation::Reject | SignalExtrapolation::HoldEndpoint => {
+                ordinate_value(point_ordinate(knot), component)
+            }
+        };
     }
     let ordinate = match approach {
-        SignalSampleApproach::At => point_ordinate(&knots[index]),
-        SignalSampleApproach::LeftLimit => incoming_ordinate(&knots[index]),
-        SignalSampleApproach::RightLimit => outgoing_ordinate(&knots[index]),
+        SignalSampleApproach::At => point_ordinate(knot),
+        SignalSampleApproach::LeftLimit => incoming_ordinate(knot),
+        SignalSampleApproach::RightLimit => outgoing_ordinate(knot),
     };
     ordinate_value(ordinate, component)
 }
+
+const MISSING_ENDPOINT_LIMIT: &str =
+    "requested one-sided signal limit does not exist at the domain endpoint";

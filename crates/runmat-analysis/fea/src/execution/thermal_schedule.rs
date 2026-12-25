@@ -13,6 +13,9 @@ use crate::{
     FeaRunError, ThermalProcedureControl,
 };
 
+/// The resource named when a schedule needs more time points than its step admits.
+pub(crate) const THERMAL_SOLVE_SAMPLES: &str = "thermal solve samples";
+
 /// The exact sorted union of numerical grid, active signal events and observation samples.
 /// Fields are private: a caller cannot replace an admitted inventory with arbitrary coordinates.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +44,18 @@ impl ThermalSolveSchedule {
         model: &AnalysisModel,
         step: &ProcedureStep,
         procedure: ThermalProcedureControl,
+        maximum_resident_bytes: u64,
+    ) -> Result<Self, FeaRunError> {
+        Self::derive_with_events(model, step, procedure, &[], maximum_resident_bytes)
+    }
+
+    /// The schedule of a step whose heat source is not bound yet: `source_events` are the
+    /// jumps that source will have, ordered and inside the authored interval.
+    pub(crate) fn derive_with_events(
+        model: &AnalysisModel,
+        step: &ProcedureStep,
+        procedure: ThermalProcedureControl,
+        source_events: &[f64],
         maximum_resident_bytes: u64,
     ) -> Result<Self, FeaRunError> {
         crate::pipeline::thermal::validate_step(step, procedure)?;
@@ -74,9 +89,25 @@ impl ThermalSolveSchedule {
         let before_events = remaining_bytes(ceiling, &[required_bytes, grid_bytes])?;
         let grid = ProcedureTimeGrid::from_sample_count(step, snapshot_count)
             .map_err(FeaRunError::InvalidModel)?;
-        let (events, event_construction_bytes) =
+        let (mut events, mut event_construction_bytes) =
             time_breakpoints_profiled(model, step, grid.start_s(), grid.end_s(), before_events)
                 .map_err(|error| error.into_fea_error())?;
+        if !source_events.is_empty() {
+            let count = events.len() + source_events.len();
+            let storage = |error: crate::topology::storage::TopologyStorageError| {
+                FeaRunError::InvalidModel(error.to_string())
+            };
+            let model_bytes =
+                crate::topology::storage::slots::<f64>(events.capacity()).map_err(storage)?;
+            let joined_bytes = crate::topology::storage::slots::<f64>(count).map_err(storage)?;
+            remaining_bytes(before_events, &[model_bytes, joined_bytes])?;
+            let mut joined = crate::topology::storage::reserve(count).map_err(storage)?;
+            joined.extend(events.iter().chain(source_events));
+            joined.sort_unstable_by(f64::total_cmp);
+            joined.dedup_by(|left, right| left.to_bits() == right.to_bits());
+            events = joined;
+            event_construction_bytes = event_construction_bytes.max(model_bytes + joined_bytes);
+        }
         let event_bytes = crate::topology::storage::slots::<f64>(events.capacity())
             .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
         let remaining = remaining_bytes(before_events, &[event_bytes])?;
@@ -180,7 +211,7 @@ fn schedule_error(error: TimeScheduleError) -> FeaRunError {
         TimeScheduleError::Invalid(message) => FeaRunError::InvalidModel(message.into()),
         TimeScheduleError::Ceiling { required, maximum } => {
             ResourcePlanningError::AccuracyCeiling {
-                resource: "thermal solve samples",
+                resource: THERMAL_SOLVE_SAMPLES,
                 required: required as u64,
                 maximum: maximum as u64,
             }
@@ -204,7 +235,7 @@ fn remaining_bytes(ceiling: u64, live: &[u64]) -> Result<u64, ResourcePlanningEr
 fn check_sample_count(required: usize, maximum: usize) -> Result<(), ResourcePlanningError> {
     if required > maximum {
         return Err(ResourcePlanningError::AccuracyCeiling {
-            resource: "thermal solve samples",
+            resource: THERMAL_SOLVE_SAMPLES,
             required: u64::try_from(required)
                 .map_err(|_| ResourcePlanningError::Overflow("thermal sample count"))?,
             maximum: u64::try_from(maximum)

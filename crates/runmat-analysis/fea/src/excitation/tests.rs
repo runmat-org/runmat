@@ -401,6 +401,32 @@ fn one_sided_sampling_rejects_missing_endpoint_limits() {
 }
 
 #[test]
+fn a_schedule_samples_a_signal_without_a_knot_at_its_ordinary_value() {
+    use runmat_analysis_core::{SignalExtrapolation, SignalInterpolation, SignalSampleApproach};
+    let one_sided = |value, approach| ExcitationSamplePoint::TimeSeconds { value, approach };
+    let both = [
+        SignalSampleApproach::LeftLimit,
+        SignalSampleApproach::RightLimit,
+    ];
+    let mut model = jump_force_model(runmat_analysis_core::SignalPointContinuity::Right);
+    for approach in both {
+        // Half way from 0 to 10 and from 30 to 40.
+        assert_eq!(force_x(&model, one_sided(0.25, approach)), 5.0);
+        assert_eq!(force_x(&model, one_sided(0.75, approach)), 35.0);
+    }
+    // Where the table ends, the value beyond it is the extrapolated one.
+    let before = one_sided(0.0, SignalSampleApproach::LeftLimit);
+    let after = one_sided(1.0, SignalSampleApproach::RightLimit);
+    assert_eq!(force_x(&model, after), 40.0);
+    let linear = SignalInterpolation::Linear;
+    set_table_policy(&mut model, linear, SignalExtrapolation::HoldEndpoint);
+    assert_eq!(force_x(&model, before), 0.0);
+    assert_eq!(force_x(&model, after), 40.0);
+    set_table_policy(&mut model, linear, SignalExtrapolation::Zero);
+    assert_eq!(force_x(&model, after), 0.0);
+}
+
+#[test]
 fn event_inventory_ignores_unreferenced_signal_jumps() {
     let mut model = jump_force_model(runmat_analysis_core::SignalPointContinuity::Right);
     model.sequence.steps[0].activations = vec![runmat_analysis_core::StepObjectActivation {

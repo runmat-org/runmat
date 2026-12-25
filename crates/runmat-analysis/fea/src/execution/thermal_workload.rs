@@ -201,6 +201,23 @@ impl ThermalWorkload {
         super::ThermalSolveSchedule::derive(&self.model, step, self.procedure)
     }
 
+    /// The schedule this workload has once a heat source with jumps at `source_events` is bound.
+    pub(crate) fn solve_schedule_with_source_events(
+        &self,
+        source_events: &[f64],
+    ) -> Result<super::ThermalSolveSchedule, FeaRunError> {
+        let step = self
+            .validated_step()
+            .map_err(|error| FeaRunError::InvalidModel(error.to_string()))?;
+        super::ThermalSolveSchedule::derive_with_events(
+            &self.model,
+            step,
+            self.procedure,
+            source_events,
+            step.accuracy.resources.resident_byte_budget(),
+        )
+    }
+
     /// Construct the original schedule within a caller's remaining source workspace.
     /// The authored ceiling remains an additional upper bound.
     pub fn solve_schedule_admitted(

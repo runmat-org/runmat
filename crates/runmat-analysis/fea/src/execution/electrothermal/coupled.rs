@@ -11,7 +11,11 @@
 //! time point of the thermal schedule, then the complete thermal transient with the
 //! tabulated Joule source, until the temperature history stops changing. With alpha = 0
 //! the first sweep is exact (one-way coupling) and the second confirms it.
+//!
+//! Where a voltage or current jumps, the schedule has a time point of its own and conduction is
+//! solved on both sides: the step that ends there takes the heat before the jump.
 use super::{AnalysisExecutionError, AnalysisExecutionResult, ThermalWorkload};
+use crate::excitation::ExcitationSamplePoint;
 use crate::physics::electrical::{CanonicalElectricalResponse, ElectricalConstitutiveResponse};
 use crate::topology::AnalysisProjection;
 use crate::{FeaThermalRunResult, ThermalProcedureControl};
@@ -284,38 +288,34 @@ pub type ElementHeatSourceSample = (
     runmat_types::physical::Quantity<runmat_types::physical::kind::HeatGenerationDensity, Vec<f64>>,
 );
 
-fn element_heat_signal(
-    signal_id: &str,
-    mesh_digest: runmat_execution::Digest,
-    samples: &[ElementHeatSourceSample],
-    transient: bool,
-) -> PhysicalSignal {
-    let tensor = |values: &[f64]| SignalValue::Tensor {
+fn density_tensor(values: &[f64]) -> SignalValue<HeatGenerationDensity> {
+    SignalValue::Tensor {
         shape: vec![values.len(), 1],
         values: values
             .iter()
             .copied()
             .map(HeatGenerationDensity::new)
             .collect(),
-    };
-    let representation = if transient && samples.len() > 1 {
-        SignalRepresentation::Tabulated(TabulatedSignal {
-            domain: TabulatedSignalDomain::TimeSeconds,
-            knots: samples
-                .iter()
-                .map(|(time, values)| {
-                    SignalKnot::continuous(
-                        time.canonical_value(),
-                        SignalOrdinate::Real(tensor(values.canonical_values())),
-                    )
-                })
-                .collect(),
-            interpolation: SignalInterpolation::Linear,
-            extrapolation: SignalExtrapolation::HoldEndpoint,
-        })
-    } else {
-        SignalRepresentation::Constant(tensor(samples[0].1.canonical_values()))
-    };
+    }
+}
+
+fn density_history(
+    knots: Vec<SignalKnot<HeatGenerationDensity>>,
+) -> SignalRepresentation<HeatGenerationDensity> {
+    SignalRepresentation::Tabulated(TabulatedSignal {
+        domain: TabulatedSignalDomain::TimeSeconds,
+        knots,
+        interpolation: SignalInterpolation::Linear,
+        extrapolation: SignalExtrapolation::HoldEndpoint,
+    })
+}
+
+fn element_heat_signal(
+    signal_id: &str,
+    mesh_digest: runmat_execution::Digest,
+    representation: SignalRepresentation<HeatGenerationDensity>,
+    sample_count: usize,
+) -> PhysicalSignal {
     PhysicalSignal::HeatGenerationDensity(Signal {
         signal_id: SignalId(signal_id.into()),
         shape: SignalShape::TopologyField {
@@ -330,7 +330,7 @@ fn element_heat_signal(
             max_absolute_error: None,
             max_relative_error: None,
             derivative_max_absolute_error: None,
-            sample_count: samples.len(),
+            sample_count,
         },
         provenance: SignalProvenance::Authored,
     })
@@ -349,15 +349,52 @@ pub fn bind_element_heat_source(
 ) -> AnalysisExecutionResult<()> {
     if samples.is_empty()
         || samples.iter().any(|(time, values)| {
-            !time.canonical_value().is_finite()
-                || values
-                    .canonical_values()
-                    .iter()
-                    .any(|v| !v.is_finite() || *v < 0.0)
+            !time.canonical_value().is_finite() || !is_heat_density(values.canonical_values())
         })
     {
-        return Err(invalid("heat source values must be finite and nonnegative"));
+        return Err(invalid(INVALID_HEAT_DENSITY));
     }
+    let representation = if transient && samples.len() > 1 {
+        density_history(
+            samples
+                .iter()
+                .map(|(time, values)| {
+                    SignalKnot::continuous(
+                        time.canonical_value(),
+                        SignalOrdinate::Real(density_tensor(values.canonical_values())),
+                    )
+                })
+                .collect(),
+        )
+    } else {
+        SignalRepresentation::Constant(density_tensor(samples[0].1.canonical_values()))
+    };
+    bind_element_heat_representation(
+        model,
+        step_id,
+        source_id,
+        mesh_digest,
+        representation,
+        samples.len(),
+    )
+}
+
+const INVALID_HEAT_DENSITY: &str = "heat source values must be finite and nonnegative";
+
+fn is_heat_density(values: &[f64]) -> bool {
+    values
+        .iter()
+        .all(|value| value.is_finite() && *value >= 0.0)
+}
+
+fn bind_element_heat_representation(
+    model: &mut AnalysisModel,
+    step_id: &str,
+    source_id: &str,
+    mesh_digest: runmat_execution::Digest,
+    representation: SignalRepresentation<HeatGenerationDensity>,
+    sample_count: usize,
+) -> AnalysisExecutionResult<()> {
     let signal_id = format!("{source_id}.density");
     let action_id = format!("{source_id}.source");
     let case_id = format!("{source_id}.case");
@@ -374,8 +411,8 @@ pub fn bind_element_heat_source(
     model.signals.push(element_heat_signal(
         &signal_id,
         mesh_digest,
-        samples,
-        transient,
+        representation,
+        sample_count,
     ));
     model
         .excitations
@@ -403,24 +440,73 @@ pub fn bind_element_heat_source(
     Ok(())
 }
 
+type HeatDensity =
+    runmat_types::physical::Quantity<runmat_types::physical::kind::HeatGenerationDensity, Vec<f64>>;
+
+/// Joule heat at one time point of the coupled schedule.
+struct JouleSample {
+    time_s: f64,
+    density: HeatDensity,
+    /// The heat just before a jump of an electrical signal at this time.
+    before_jump: Option<HeatDensity>,
+}
+
+impl JouleSample {
+    /// The heat a backward Euler step that ends at this time takes.
+    fn arriving(&self) -> &HeatDensity {
+        self.before_jump.as_ref().unwrap_or(&self.density)
+    }
+}
+
+/// The Joule heat over time. A history ends with the heat its last step takes: nothing after
+/// the end is heated, so a jump exactly at the end has no second value there.
+fn joule_history(samples: &[JouleSample]) -> SignalRepresentation<HeatGenerationDensity> {
+    let ordinate =
+        |density: &HeatDensity| SignalOrdinate::Real(density_tensor(density.canonical_values()));
+    let last = samples.len() - 1;
+    density_history(
+        samples
+            .iter()
+            .enumerate()
+            .map(|(index, sample)| match &sample.before_jump {
+                Some(before) if index < last => SignalKnot::jump(
+                    sample.time_s,
+                    ordinate(before),
+                    ordinate(&sample.density),
+                    SignalPointContinuity::Right,
+                ),
+                _ => SignalKnot::continuous(sample.time_s, ordinate(sample.arriving())),
+            })
+            .collect(),
+    )
+}
+
 fn bind_joule(
     template: &ThermalWorkload,
     mesh: &SolverMeshArtifact,
-    samples: &[ElementHeatSourceSample],
+    samples: &[JouleSample],
 ) -> AnalysisExecutionResult<ThermalWorkload> {
-    let transient = matches!(
-        template.procedure,
-        ThermalProcedureControl::BackwardEuler { .. }
-    );
+    if samples.iter().any(|sample| {
+        !is_heat_density(sample.density.canonical_values())
+            || !is_heat_density(sample.arriving().canonical_values())
+    }) {
+        return Err(invalid(INVALID_HEAT_DENSITY));
+    }
+    let representation = match template.procedure {
+        ThermalProcedureControl::BackwardEuler { .. } => joule_history(samples),
+        ThermalProcedureControl::Steady => {
+            SignalRepresentation::Constant(density_tensor(samples[0].density.canonical_values()))
+        }
+    };
     let mut bound = template.clone();
     let step_id = bound.step_id.0.clone();
-    bind_element_heat_source(
+    bind_element_heat_representation(
         &mut bound.model,
         &step_id,
         JOULE_SOURCE,
         runmat_execution::Digest::from_bytes(*mesh.canonical_digest.bytes()),
-        samples,
-        transient,
+        representation,
+        samples.len(),
     )?;
     bound.validate()?;
     Ok(bound)
@@ -460,8 +546,10 @@ pub fn execute_coupled_electrothermal(
         .as_ref()
         .map(|domain| domain.reference_temperature.canonical_value())
         .ok_or_else(|| invalid("electrothermal analysis needs a thermal reference temperature"))?;
-    let schedule = thermal_template.solve_schedule().map_err(invalid)?;
-    let times: Vec<f64> = schedule.points_s().to_vec();
+    let super::schedule::CoupledSchedule {
+        points_s: times,
+        jumps_s,
+    } = super::schedule::CoupledSchedule::derive(electrical_model, thermal_template)?;
     let transient = matches!(
         thermal_template.procedure,
         ThermalProcedureControl::BackwardEuler { .. }
@@ -479,27 +567,38 @@ pub fn execute_coupled_electrothermal(
                 .zip(element_temperature)
                 .map(|(law, temperature)| conductivity_at(law, *temperature))
                 .collect::<AnalysisExecutionResult<Vec<_>>>()?;
-            let sample = if transient {
-                crate::excitation::ExcitationSamplePoint::time(*time)
+            let solve = |sample| {
+                crate::physics::electrical::solve_conduction_with_conductivity(
+                    electrical_model,
+                    mesh,
+                    &conduction_step,
+                    electrical_residual_target,
+                    sample,
+                    &conductivity,
+                )
+                .map_err(invalid)
+            };
+            let at_time = if transient {
+                ExcitationSamplePoint::time(*time)
             } else {
-                crate::excitation::ExcitationSamplePoint::Static
+                ExcitationSamplePoint::Static
             };
-            let response = crate::physics::electrical::solve_conduction_with_conductivity(
-                electrical_model,
-                mesh,
-                &conduction_step,
-                electrical_residual_target,
-                sample,
-                &conductivity,
-            )
-            .map_err(invalid)?;
-            let ElectricalConstitutiveResponse::SteadyConduction {
-                joule_density_w_per_m3,
-                ..
-            } = &response.constitutive
-            else {
-                return Err(invalid("conduction response expected"));
+            let one_sided =
+                |value, approach| ExcitationSamplePoint::TimeSeconds { value, approach };
+            let (before_jump, response) = match jumps_s[index] {
+                None => (None, solve(at_time)?),
+                Some((first, last)) => {
+                    let before = solve(one_sided(first, SignalSampleApproach::LeftLimit))?;
+                    // The last time point is the published conduction state.
+                    let after = if index + 1 == times.len() {
+                        at_time
+                    } else {
+                        one_sided(last, SignalSampleApproach::RightLimit)
+                    };
+                    (Some(joule_density(&before)?.clone()), solve(after)?)
+                }
             };
+            let density = joule_density(&response)?.clone();
             crate::progress::report_step(
                 "fea.run_electrothermal_conduction",
                 index + 1,
@@ -508,10 +607,11 @@ pub fn execute_coupled_electrothermal(
                 started,
                 format_args!(" (coupling sweep {})", sweeps.len() + 1),
             );
-            samples.push((
-                runmat_types::physical::Time::new(*time),
-                joule_density_w_per_m3.clone(),
-            ));
+            samples.push(JouleSample {
+                time_s: *time,
+                density,
+                before_jump,
+            });
             electrical.push(ElectrothermalElectricalSample {
                 time_s: *time,
                 element_temperature_k: element_temperature.clone(),
@@ -565,6 +665,18 @@ pub fn execute_coupled_electrothermal(
             });
         }
         temperatures = next;
+    }
+}
+
+fn joule_density(response: &CanonicalElectricalResponse) -> AnalysisExecutionResult<&HeatDensity> {
+    match &response.constitutive {
+        ElectricalConstitutiveResponse::SteadyConduction {
+            joule_density_w_per_m3,
+            ..
+        } => Ok(joule_density_w_per_m3),
+        ElectricalConstitutiveResponse::Electrostatics { .. } => {
+            Err(invalid("conduction response expected"))
+        }
     }
 }
 

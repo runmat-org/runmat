@@ -3,7 +3,7 @@ use runmat_analysis_core::{
     SignalRepresentation, TabulatedSignalDomain,
 };
 
-use crate::excitation::{expect_vector3, sample_signal, ExcitationSamplePoint};
+use crate::excitation::{expect_vector3, initial_signal_sample_point, sample_signal};
 
 use super::{StructuralInitialStateError, StructuralInitialValueSourceEvidence};
 
@@ -61,31 +61,15 @@ pub(super) fn realize_value<Q>(
                     });
                 }
             }
-            let sample = match &signal.representation {
-                SignalRepresentation::Tabulated(table) => match &table.domain {
-                    TabulatedSignalDomain::TimeSeconds => ExcitationSamplePoint::TimeSeconds {
-                        value: *abscissa,
-                        approach: *approach,
-                    },
-                    TabulatedSignalDomain::StudyParameter { parameter_id, .. } => {
-                        ExcitationSamplePoint::StudyParameter {
-                            parameter_id,
-                            canonical_value: *abscissa,
-                            approach: *approach,
-                        }
-                    }
-                    TabulatedSignalDomain::FrequencyHertz => {
-                        return Err(StructuralInitialStateError::UnsupportedSignalDomain {
-                            initial_condition_id: id.clone(),
-                        });
-                    }
-                },
-                _ => ExcitationSamplePoint::TimeSeconds {
-                    value: *abscissa,
-                    approach: *approach,
-                },
-            };
-            let sampled = sample_signal(signal, sample, component)
+            if matches!(&signal.representation, SignalRepresentation::Tabulated(table)
+                if table.domain == TabulatedSignalDomain::FrequencyHertz)
+            {
+                return Err(StructuralInitialStateError::UnsupportedSignalDomain {
+                    initial_condition_id: id.clone(),
+                });
+            }
+            let sampled = initial_signal_sample_point(&signal.representation, *abscissa, *approach)
+                .and_then(|sample| sample_signal(signal, sample, component))
                 .and_then(expect_vector3)
                 .map_err(|error| StructuralInitialStateError::SignalSample {
                     initial_condition_id: id.clone(),
