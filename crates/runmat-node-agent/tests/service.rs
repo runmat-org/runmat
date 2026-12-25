@@ -157,7 +157,7 @@ async fn service_reaps_fixed_mode_process_releases_lease_and_completes_drain() {
         heartbeat_interval: Duration::from_millis(10),
         heartbeat_ttl: Duration::from_secs(10),
         drain_timeout: Duration::from_millis(10),
-        maximum_allocations: 1,
+        maximum_allocations: Some(1),
         trust_tier: runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
     };
     let mut service = NodeAgentService::load(config.clone(), control.clone()).unwrap();

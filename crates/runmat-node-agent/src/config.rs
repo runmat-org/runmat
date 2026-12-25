@@ -15,7 +15,9 @@ pub struct AgentConfig {
     pub heartbeat_interval: Duration,
     pub heartbeat_ttl: Duration,
     pub drain_timeout: Duration,
-    pub maximum_allocations: usize,
+    /// At most this many allocations at a time. Without it, the cores, memory, disk and GPUs of
+    /// the machine decide alone.
+    pub maximum_allocations: Option<usize>,
     pub trust_tier: runmat_execution::security::ExecutionTrustTier,
 }
 
@@ -23,7 +25,8 @@ impl AgentConfig {
     pub const DEFAULT_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
     pub const DEFAULT_HEARTBEAT_TTL: Duration = Duration::from_secs(60);
     pub const DEFAULT_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
-    pub const DEFAULT_MAXIMUM_ALLOCATIONS: usize = 1;
+    /// The most allocations of which a node keeps records, whatever its size.
+    pub(crate) const RETAINED_ALLOCATIONS: usize = 1024;
 
     pub fn default_state_directory() -> AgentResult<PathBuf> {
         dirs::data_local_dir()
@@ -39,13 +42,19 @@ impl AgentConfig {
             || self.heartbeat_interval.is_zero()
             || self.heartbeat_ttl <= self.heartbeat_interval
             || self.drain_timeout.is_zero()
-            || self.maximum_allocations == 0
+            || self.maximum_allocations == Some(0)
         {
             return Err(AgentError::Configuration(
                 "paths, heartbeat, drain, or allocation bounds are invalid".to_string(),
             ));
         }
         Ok(())
+    }
+
+    pub(crate) fn allocation_limit(&self) -> usize {
+        self.maximum_allocations
+            .unwrap_or(Self::RETAINED_ALLOCATIONS)
+            .min(Self::RETAINED_ALLOCATIONS)
     }
 }
 
@@ -58,7 +67,9 @@ pub struct AgentFileConfig {
     pub heartbeat_interval_seconds: u64,
     pub heartbeat_ttl_seconds: u64,
     pub drain_timeout_seconds: u64,
-    pub maximum_allocations: usize,
+    /// Written only if someone has set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_allocations: Option<usize>,
     pub trust_tier: runmat_execution::security::ExecutionTrustTier,
 }
 
@@ -91,6 +102,17 @@ impl AgentFileConfig {
         Ok(config)
     }
 
+    /// The settings of an installed service, for installing it again. Everything stays except a
+    /// limit of one allocation, because earlier versions wrote it into every file by themselves.
+    /// Returns whether such a limit was removed.
+    pub fn for_reinstall(mut self) -> (Self, bool) {
+        let removed = self.maximum_allocations == Some(1);
+        if removed {
+            self.maximum_allocations = None;
+        }
+        (self, removed)
+    }
+
     pub fn load(path: &std::path::Path) -> AgentResult<Self> {
         let bytes = std::fs::read(path)?;
         serde_json::from_slice(&bytes).map_err(Into::into)
@@ -98,5 +120,44 @@ impl AgentFileConfig {
 
     pub fn encode_pretty(&self) -> AgentResult<Vec<u8>> {
         serde_json::to_vec_pretty(self).map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_limit_that_was_set_is_read_and_written() {
+        let text = |limit: &str| {
+            format!(
+                r#"{{"serverUrl":"https://api.runmat.com","runmatExecutable":"/runmat",
+                "stateDirectory":"/state","heartbeatIntervalSeconds":15,
+                "heartbeatTtlSeconds":60,"drainTimeoutSeconds":30,{limit}
+                "trustTier":"customer-trusted"}}"#
+            )
+        };
+        for (limit, expected) in [("", None), (r#""maximumAllocations":1,"#, Some(1))] {
+            let config: AgentFileConfig = serde_json::from_str(&text(limit)).unwrap();
+            assert_eq!(config.maximum_allocations, expected);
+            let written = String::from_utf8(config.encode_pretty().unwrap()).unwrap();
+            assert_eq!(written.contains("maximumAllocations"), expected.is_some());
+        }
+        // Installing again removes a limit of 1 and nothing else.
+        for (limit, kept) in [(1, None), (3, Some(3))] {
+            let limit = format!(r#""maximumAllocations":{limit},"#);
+            let before: AgentFileConfig = serde_json::from_str(&text(&limit)).unwrap();
+            let (after, removed) = before.clone().for_reinstall();
+            assert_eq!(removed, kept.is_none());
+            assert_eq!(after.maximum_allocations, kept);
+            let maximum_allocations = before.maximum_allocations;
+            assert_eq!(
+                before,
+                AgentFileConfig {
+                    maximum_allocations,
+                    ..after
+                }
+            );
+        }
     }
 }

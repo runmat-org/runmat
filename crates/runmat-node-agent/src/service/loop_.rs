@@ -61,22 +61,27 @@ impl NodeAgentService {
         let pending_release = retirement::load(
             &config.state_directory,
             &credential,
-            config.maximum_allocations,
+            AgentConfig::RETAINED_ALLOCATIONS,
         )?;
         let ledger = config.state_directory.join(LAUNCH_LEDGER);
         let launched_worker_leases = own_state(&ledger, load_launch_ledger(&ledger))?;
-        if launched_worker_leases.len() > config.maximum_allocations
-            || pending_release.len() > config.maximum_allocations
-            || launched_worker_leases
-                .keys()
-                .chain(pending_release.keys())
-                .collect::<BTreeSet<_>>()
-                .len()
-                > config.maximum_allocations
+        if launched_worker_leases
+            .keys()
+            .chain(pending_release.keys())
+            .collect::<BTreeSet<_>>()
+            .len()
+            > AgentConfig::RETAINED_ALLOCATIONS
         {
             return Err(AgentError::AllocationRejected(
                 "retained worker ownership exceeds node capacity".into(),
             ));
+        }
+        if config.maximum_allocations == Some(1) {
+            eprintln!(
+                "maximumAllocations is 1 in the settings of this node: a run that needs a worker \
+                 beside its main program cannot run on this machine alone. To take as many as \
+                 fit, run `runmat node service install` again, or remove that line"
+            );
         }
         Ok(Self {
             config,
@@ -165,7 +170,7 @@ impl NodeAgentService {
 
     async fn end_overdue(&mut self) -> AgentResult<()> {
         let state_directory = &self.config.state_directory;
-        let maximum_allocations = self.config.maximum_allocations;
+        let maximum_allocations = AgentConfig::RETAINED_ALLOCATIONS;
         let pending_release = &mut self.pending_release;
         let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
             retirement::prepare(
@@ -185,7 +190,7 @@ impl NodeAgentService {
 
     async fn terminate_all(&mut self) -> AgentResult<()> {
         let state_directory = &self.config.state_directory;
-        let maximum_allocations = self.config.maximum_allocations;
+        let maximum_allocations = AgentConfig::RETAINED_ALLOCATIONS;
         let pending_release = &mut self.pending_release;
         let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
             retirement::prepare(
@@ -275,7 +280,7 @@ impl NodeAgentService {
         }
         let now_millis = Utc::now().timestamp_millis();
         let state_directory = &self.config.state_directory;
-        let maximum_allocations = self.config.maximum_allocations;
+        let maximum_allocations = AgentConfig::RETAINED_ALLOCATIONS;
         let pending_release = &mut self.pending_release;
         let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
             retirement::prepare(
@@ -293,7 +298,7 @@ impl NodeAgentService {
         self.record_retired(stale)?;
         let mut released_this_pass = BTreeSet::new();
         let state_directory = &self.config.state_directory;
-        let maximum_allocations = self.config.maximum_allocations;
+        let maximum_allocations = AgentConfig::RETAINED_ALLOCATIONS;
         let pending_release = &mut self.pending_release;
         let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
             retirement::prepare(
@@ -390,10 +395,23 @@ impl NodeAgentService {
             self.report_fault(&allocation.id, "it does not fit this node", &error);
             self.give_back(&heartbeat, allocation, &error).await?;
         }
+        // An accepted allocation takes its place before it is started.
+        let limit = self.config.allocation_limit();
+        let room = limit.saturating_sub(self.occupied_allocation_slots());
+        let (mut allocations, offered): (Vec<_>, Vec<_>) = allocations
+            .into_iter()
+            .partition(|allocation| allocation.state == "active");
+        allocations.extend(offered);
+        for allocation in allocations.split_off(room.min(allocations.len())) {
+            let error = AgentError::AllocationRejected(format!(
+                "the settings of this node allow at most {limit} at a time. To take as many as \
+                 fit, run `runmat node service install` again, or remove the line \
+                 maximumAllocations from the settings file"
+            ));
+            self.report_fault(&allocation.id, "it is one too many", &error);
+            self.give_back(&heartbeat, allocation, &error).await?;
+        }
         for &allocation in &allocations {
-            if self.occupied_allocation_slots() >= self.config.maximum_allocations {
-                break;
-            }
             if allocation.state != "active" {
                 continue;
             }
@@ -421,9 +439,6 @@ impl NodeAgentService {
             }
         }
         for allocation in allocations {
-            if self.occupied_allocation_slots() >= self.config.maximum_allocations {
-                break;
-            }
             if allocation.state != "offered" {
                 continue;
             }
@@ -662,7 +677,7 @@ impl NodeAgentService {
         }
         retirement::persist(
             &self.config.state_directory,
-            self.config.maximum_allocations,
+            AgentConfig::RETAINED_ALLOCATIONS,
             &next,
         )?;
         self.pending_release = next;
@@ -708,7 +723,7 @@ impl NodeAgentService {
     fn persist_pending_release(&self) -> AgentResult<()> {
         retirement::persist(
             &self.config.state_directory,
-            self.config.maximum_allocations,
+            AgentConfig::RETAINED_ALLOCATIONS,
             &self.pending_release,
         )
     }
@@ -722,6 +737,7 @@ impl NodeAgentService {
         let pending_other = self
             .pending_release
             .keys()
+            .chain(&self.uncertain_starts)
             .filter(|id| {
                 !self.processes.contains(id) && !self.launched_worker_leases.contains_key(*id)
             })

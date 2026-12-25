@@ -28,12 +28,15 @@ const TOO_MUCH: u8 = 3;
 const FAULTY: u8 = 4;
 /// The server lists three allocations that cannot be started before a good one.
 const REFUSED_BEFORE: u8 = 5;
+/// The server offers two drivers that fit together.
+const TWO: u8 = 6;
 
 struct Control {
     state: AtomicU8,
     after_launch: u8,
     wall: Duration,
     released: std::sync::Mutex<Vec<String>>,
+    accepted: std::sync::Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -113,12 +116,26 @@ impl NodeControlPlane for Control {
             .into_iter()
             .filter(|allocation| !released.contains(&allocation.id))
             .collect(),
+            TWO => {
+                let accepted = self.accepted.lock().unwrap();
+                let mut listed = vec![allocation.clone(), other("lease-9", AllocationRole::Driver)];
+                for allocation in &mut listed {
+                    if !accepted.contains(&allocation.id) {
+                        allocation.state = "offered".into();
+                    }
+                }
+                listed.retain(|allocation| !released.contains(&allocation.id));
+                listed
+            }
             _ => vec![allocation],
         })
     }
 
-    async fn accept(&self, _: &NodeHeartbeat, _: &NodeAllocation) -> TransportResult<()> {
-        self.state.store(ACTIVE, Ordering::SeqCst);
+    async fn accept(&self, _: &NodeHeartbeat, lease: &NodeAllocation) -> TransportResult<()> {
+        self.accepted.lock().unwrap().push(lease.id.clone());
+        if self.state.load(Ordering::SeqCst) == OFFERED {
+            self.state.store(ACTIVE, Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -223,6 +240,15 @@ struct Node {
 
 /// A node whose runs start one child in the group of the run and one in its own group.
 fn node(after_launch: u8, wall: Duration, heartbeat_interval: Duration) -> Node {
+    node_with_limit(after_launch, wall, heartbeat_interval, None)
+}
+
+fn node_with_limit(
+    after_launch: u8,
+    wall: Duration,
+    heartbeat_interval: Duration,
+    maximum_allocations: Option<usize>,
+) -> Node {
     let directory = tempfile::tempdir().unwrap();
     let executable = directory.path().join("run.sh");
     std::fs::write(
@@ -262,7 +288,7 @@ fn node(after_launch: u8, wall: Duration, heartbeat_interval: Duration) -> Node 
         heartbeat_interval,
         heartbeat_ttl: Duration::from_secs(600),
         drain_timeout: Duration::from_secs(1),
-        maximum_allocations: 3,
+        maximum_allocations,
         trust_tier: runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
     };
     let control = Arc::new(Control {
@@ -270,6 +296,7 @@ fn node(after_launch: u8, wall: Duration, heartbeat_interval: Duration) -> Node 
         after_launch,
         wall,
         released: Default::default(),
+        accepted: Default::default(),
     });
     Node {
         service: NodeAgentService::load(config, control.clone()).unwrap(),
@@ -383,6 +410,33 @@ async fn a_refused_allocation_does_not_keep_the_next_from_starting() {
     running.await.unwrap().unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_takes_what_fits_unless_a_limit_was_set() {
+    for limit in [None, Some(1)] {
+        let Node {
+            service,
+            control,
+            directory,
+        } = node_with_limit(TWO, Duration::from_secs(600), Duration::from_secs(1), limit);
+        control.state.store(TWO, Ordering::SeqCst);
+        let shutdown = Shutdown::default();
+        let running = tokio::spawn(service.run(shutdown.subscribe()));
+        let processes = launched(directory.path()).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let second = directory
+            .path()
+            .join("state/allocations/lease-9/stdout.log");
+        let second = std::fs::read_to_string(second).unwrap_or_default();
+        assert_eq!(second.contains("complete"), limit.is_none(), "{limit:?}");
+        let released = control.released.lock().unwrap().clone();
+        let returned: &[&str] = if limit.is_none() { &[] } else { &["lease-9"] };
+        assert_eq!(released, returned, "{limit:?}");
+        assert!(is_process_alive(processes[0]));
+        shutdown.trigger();
+        running.await.unwrap().unwrap();
+    }
+}
+
 /// The node agent cannot go on without its own state.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_service_ends_its_runs_and_names_the_unusable_file() {
@@ -418,6 +472,7 @@ async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
         after_launch: ACTIVE,
         wall: Duration::from_secs(1),
         released: Default::default(),
+        accepted: Default::default(),
     };
     let heartbeat = any_heartbeat();
     let mut allocation = fixture.allocations(&heartbeat).await.unwrap().remove(0);

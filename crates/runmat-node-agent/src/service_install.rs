@@ -60,6 +60,30 @@ pub fn service_state_directory() -> AgentResult<PathBuf> {
     }
 }
 
+/// The settings file of the installed service.
+pub fn service_config_path() -> AgentResult<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        Ok(PathBuf::from("/etc/runmat/node-agent.json"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(PathBuf::from(
+            "/Library/Application Support/RunMat/node-agent.json",
+        ))
+    }
+    #[cfg(windows)]
+    {
+        windows_config_path()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        Err(AgentError::Configuration(
+            "node service installation is unsupported on this platform".into(),
+        ))
+    }
+}
+
 pub fn install_plan(config: &AgentFileConfig, agent_executable: &Path) -> AgentResult<ServicePlan> {
     config.clone().into_runtime()?;
     validate_executable(agent_executable)?;
@@ -101,7 +125,7 @@ pub fn uninstall_plan() -> AgentResult<ServicePlan> {
             )],
             remove_files: vec![
                 PathBuf::from("/etc/systemd/system/runmat-node-agent.service"),
-                PathBuf::from("/etc/runmat/node-agent.json"),
+                service_config_path()?,
             ],
             post_remove_commands: vec![command("systemctl", ["daemon-reload"], false)],
         })
@@ -119,7 +143,7 @@ pub fn uninstall_plan() -> AgentResult<ServicePlan> {
             )],
             remove_files: vec![
                 PathBuf::from("/Library/LaunchDaemons/com.runmat.node-agent.plist"),
-                PathBuf::from("/Library/Application Support/RunMat/node-agent.json"),
+                service_config_path()?,
             ],
             post_remove_commands: Vec::new(),
         })
@@ -279,7 +303,7 @@ fn command<const N: usize>(
 
 #[cfg(target_os = "linux")]
 fn linux_install_plan(config_content: String, agent_executable: &Path) -> AgentResult<ServicePlan> {
-    let config_path = PathBuf::from("/etc/runmat/node-agent.json");
+    let config_path = service_config_path()?;
     let executable = systemd_quote(agent_executable)?;
     let config = systemd_quote(&config_path)?;
     let unit = format!(
@@ -302,11 +326,9 @@ fn linux_install_plan(config_content: String, agent_executable: &Path) -> AgentR
         ],
         commands: vec![
             command("systemctl", ["daemon-reload"], false),
-            command(
-                "systemctl",
-                ["enable", "--now", "runmat-node-agent.service"],
-                false,
-            ),
+            command("systemctl", ["enable", "runmat-node-agent.service"], false),
+            // Starting a service that runs already would leave it with its old settings.
+            command("systemctl", ["restart", "runmat-node-agent.service"], false),
         ],
         remove_files: Vec::new(),
         post_remove_commands: Vec::new(),
@@ -324,7 +346,7 @@ fn systemd_quote(path: &Path) -> AgentResult<String> {
 
 #[cfg(target_os = "macos")]
 fn macos_install_plan(config_content: String, agent_executable: &Path) -> AgentResult<ServicePlan> {
-    let config_path = PathBuf::from("/Library/Application Support/RunMat/node-agent.json");
+    let config_path = service_config_path()?;
     let executable = xml_escape(&path_text(agent_executable)?);
     let config = xml_escape(&path_text(&config_path)?);
     let plist = format!(
@@ -475,7 +497,7 @@ mod tests {
             heartbeat_interval_seconds: 15,
             heartbeat_ttl_seconds: 60,
             drain_timeout_seconds: 30,
-            maximum_allocations: 1,
+            maximum_allocations: None,
             trust_tier: runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
         };
         let plan = install_plan(&config, &executable).unwrap();
@@ -508,6 +530,8 @@ mod tests {
         }
         #[cfg(target_os = "linux")]
         {
+            let last = &plan.commands.last().unwrap().arguments;
+            assert_eq!(*last, ["restart", "runmat-node-agent.service"]);
             let starts: Vec<_> = plan.files[1]
                 .content
                 .lines()

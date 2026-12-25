@@ -143,6 +143,8 @@ async fn run(config: AgentConfig) -> Result<()> {
 fn config(args: &NodeOptions, service_defaults: bool) -> Result<AgentConfig> {
     let mut config = if let Some(path) = &args.node_config {
         AgentFileConfig::load(path)?.into_runtime()?
+    } else if let Some(installed) = installed_settings(args, service_defaults)? {
+        installed.into_runtime()?
     } else {
         AgentConfig {
             state_directory: if service_defaults {
@@ -158,7 +160,7 @@ fn config(args: &NodeOptions, service_defaults: bool) -> Result<AgentConfig> {
             heartbeat_interval: AgentConfig::DEFAULT_HEARTBEAT_INTERVAL,
             heartbeat_ttl: AgentConfig::DEFAULT_HEARTBEAT_TTL,
             drain_timeout: AgentConfig::DEFAULT_DRAIN_TIMEOUT,
-            maximum_allocations: AgentConfig::DEFAULT_MAXIMUM_ALLOCATIONS,
+            maximum_allocations: None,
             trust_tier: runmat_execution::security::ExecutionTrustTier::CustomerTrusted,
         }
     };
@@ -183,6 +185,40 @@ fn config(args: &NodeOptions, service_defaults: bool) -> Result<AgentConfig> {
     }
     config.validate()?;
     Ok(config)
+}
+
+/// The settings of the service that is installed already, when it is installed again.
+fn installed_settings(
+    args: &NodeOptions,
+    service_defaults: bool,
+) -> Result<Option<AgentFileConfig>> {
+    if !service_defaults {
+        return Ok(None);
+    }
+    let path = runmat_node_agent::service_install::service_config_path()?;
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let settings = AgentFileConfig::load(&path).with_context(|| {
+        format!(
+            "read the settings of the installed service in {}",
+            path.display()
+        )
+    })?;
+    let (mut settings, limit_removed) = settings.for_reinstall();
+    if limit_removed {
+        eprintln!(
+            "this machine now takes as many runs as fit. To set a number, add the line \
+             \"maximumAllocations\": NUMBER, to {} and restart the service",
+            path.display()
+        );
+    }
+    // The node agent and the program it starts must be of the same version.
+    settings.runmat_executable = match &args.runmat {
+        Some(executable) => executable.clone(),
+        None => std::env::current_exe()?,
+    };
+    Ok(Some(settings))
 }
 
 fn trust_tier(args: &NodeOptions) -> runmat_execution::security::ExecutionTrustTier {
