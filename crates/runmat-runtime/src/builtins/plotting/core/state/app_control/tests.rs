@@ -1307,17 +1307,26 @@ impl RuntimeGraphicsPresentationService for Host {
             self.callback_flush.get() || request.callbacks == GraphicsCallbackPolicy::Defer,
             "unexpected conventional Figure flush"
         );
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
         let runtime = runtime.clone();
-        let queue = runtime
-            .service_ports()
-            .graphics_callback_queue()
-            .unwrap()
-            .upgrade()
-            .unwrap();
+        #[cfg(not(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host)))]
+        let _ = runtime;
         let completion = Box::pin(async move {
             let callbacks = match request.callbacks {
+                #[cfg(not(any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    runmat_surface_host
+                )))]
                 GraphicsCallbackPolicy::Process => {
-                    queue
+                    unreachable!("headless test hosts only defer callbacks")
+                }
+                #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), runmat_surface_host))]
+                GraphicsCallbackPolicy::Process => {
+                    runtime
+                        .service_ports()
+                        .graphics_callback_queue()
+                        .and_then(crate::context::WeakRuntimeGraphicsCallbackQueue::upgrade)
+                        .expect("selected callback queue")
                         .process_selected_drawnow(&runtime)
                         .await
                         .map_err(crate::context::GraphicsCallbackDriveError::into_runtime_error)?;
