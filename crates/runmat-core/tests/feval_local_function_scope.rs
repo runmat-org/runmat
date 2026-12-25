@@ -1,4 +1,4 @@
-//! MATLAB scope of local functions reached through feval by name.
+//! MATLAB scope of indirect calls and evaluated expressions.
 #![cfg(not(target_arch = "wasm32"))]
 
 use runmat_core::RunMatSession;
@@ -57,6 +57,22 @@ fn feval_by_name_reaches_a_local_function_only_inside_its_file() {
                 .as_deref()
                 .is_some_and(|id| id.ends_with(":UndefinedFunction")),
             "{outside:?}"
+        );
+    });
+}
+
+#[test]
+fn nested_replacement_expression_reads_the_callers_workspace() {
+    gc_test_context(|| {
+        let _filesystem = runmat_filesystem::provider_override_lock();
+        let mut session = RunMatSession::with_options(false, false).expect("session");
+        run(
+            &mut session,
+            r#"
+        items.labels = {'one','two'};
+        labels = regexprep('2 1','([0-9]+)','${items.labels{str2double($1)}}');
+        assert(strcmp(labels,'two one'));
+        "#,
         );
     });
 }

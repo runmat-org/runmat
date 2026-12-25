@@ -38,9 +38,6 @@ fn compiled_replacements_pass_matches_to_local_handles_as_text() {
         label = @(x) [prefix x];
         out = regexprep('a.1 b.2','(?<key>[a-z]\.\d)','${label($<key>)}');
         assert(strcmp(out, 'id:a.1 id:b.2'));
-        items.labels = {'one','two'};
-        labels = regexprep('2 1','([0-9]+)','${items.labels{str2double($1)}}');
-        assert(strcmp(labels,'two one'));
         assert(strcmp(regexprep('o''clock','.+','${label($0)}'), 'id:o''clock'));"#,
     )
     .expect("replacement callback with captured state");
