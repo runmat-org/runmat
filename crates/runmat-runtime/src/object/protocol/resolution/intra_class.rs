@@ -40,9 +40,8 @@ pub(super) fn uses_builtin_indexing(
                                                     &runmat_types::standard::MIXIN_HETEROGENEOUS
                                                         .owned(),
                                                 )
-                                                && facts
-                                                    .method(&owner.method)
-                                                    .is_some_and(|method| method.is_sealed)
+                                                // Scalar peers can inherit the same body without
+                                                // sealing it. Admission above excludes overrides.
                                                 && super::same_method_lease(
                                                     receiver_binding,
                                                     active,

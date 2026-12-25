@@ -55,18 +55,23 @@ fn registered_plain_and_package_sources_execute_their_exact_constructor_bodies()
         .expect("package class source");
         std::fs::write(
             directory.path().join("ImplicitBase.m"),
-            "classdef ImplicitBase < handle & matlab.mixin.Heterogeneous\n properties\n n=2;\n end\n methods\n function obj=ImplicitBase()\n obj.n=obj.n+5;\n end\n end\nend",
+            "classdef ImplicitBase < handle & matlab.mixin.Heterogeneous\n properties\n n=2;\n end\n methods\n function obj=ImplicitBase()\n obj.n=obj.n+5;\n end\n function copyTo(obj,peer)\n peer.n=obj.n;\n end\n end\nend",
         ).expect("base source");
         std::fs::write(
             directory.path().join("ImplicitChild.m"),
             "classdef ImplicitChild < ImplicitBase\nend",
         )
         .expect("derived source");
+        std::fs::write(
+            directory.path().join("ImplicitPeer.m"),
+            "classdef ImplicitPeer < ImplicitBase\nend",
+        )
+        .expect("derived source");
         let _cwd = crate::tests::push_cwd(directory.path());
 
         let mut cold = RunMatSession::with_options(false, false).expect("VM session");
         let outcome = crate::execute_text_request_for_testing(
-            &mut cold, "x=feval('ImplicitChild'); assert(x.n==7); f=str2func('ImplicitChild'); y=f(); assert(y.n==7);",
+            &mut cold, "x=feval('ImplicitChild'); assert(x.n==7); f=str2func('ImplicitChild'); y=f(); assert(y.n==7); z=ImplicitPeer(); x.n=9; x.copyTo(z); assert(z.n==9);",
         ).expect("default constructor source execution");
         assert!(
             outcome.error.is_none(),
