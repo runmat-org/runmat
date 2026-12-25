@@ -1,5 +1,6 @@
 //! Leases and receipts of plans that don't meter simulation.
 use super::*;
+use runmat_simulation_usage::OperationTotal;
 
 fn lease_id() -> SimulationLeaseId {
     SimulationLeaseId::from_uuid(uuid::Uuid::from_u128(2))
