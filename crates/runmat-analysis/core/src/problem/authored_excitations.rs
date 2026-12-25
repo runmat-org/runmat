@@ -119,6 +119,18 @@ impl AuthoredExcitationKind {
         }
     }
 
+    /// Whether this action is a density over a volume, applied to a solid region or the whole
+    /// model.
+    pub fn acts_on_volume(self) -> bool {
+        matches!(
+            self,
+            Self::BodyForce
+                | Self::HeatGeneration
+                | Self::ElectricChargeDensity
+                | Self::MagneticVolumeCurrentDensity
+        )
+    }
+
     /// The signal quantity an excitation of this kind reads under `distribution`: a heat
     /// generation preserving its resultant reads a total heat rate (W), compiled to a uniform
     /// density over the meshed region volume.
@@ -320,12 +332,7 @@ fn validate_excitation(
         AuthoredExcitationKind::Force | AuthoredExcitationKind::Moment => {
             attachment || reference_point
         }
-        AuthoredExcitationKind::BodyForce
-        | AuthoredExcitationKind::HeatGeneration
-        | AuthoredExcitationKind::ElectricChargeDensity
-        | AuthoredExcitationKind::MagneticVolumeCurrentDensity => {
-            volume || (role.is_none() && !reference_point)
-        }
+        kind if kind.acts_on_volume() => volume || (role.is_none() && !reference_point),
         AuthoredExcitationKind::TemperatureField => volume,
         _ => surface,
     };

@@ -160,6 +160,14 @@ fn explicit_excitation(
             diagnostics,
         )?)
     };
+    volume_target(
+        declaration,
+        kind,
+        kind_name,
+        &target,
+        target_expression.span,
+        diagnostics,
+    )?;
     let direction = match assignment(body, "direction") {
         Some(value) => Some(direction(declaration, value, diagnostics)?),
         None => None,
@@ -420,13 +428,13 @@ fn applied_load(
     declaration: &CheckedFeaDeclaration,
     bound: &BoundFeaProgram,
     name: &str,
-    kind: &str,
+    kind_name: &str,
     target: &CheckedExpression,
     value: &CheckedExpression,
     span: runmat_types::Span,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<(LoweredLoadSignal, AuthoredExcitation)> {
-    let (kind, quantity) = kind_policy(declaration, kind, span, diagnostics)?;
+    let (kind, quantity) = kind_policy(declaration, kind_name, span, diagnostics)?;
     // `heat_generation on <solid> = <W>` is a total heat rate, distributed uniformly over the
     // region's meshed volume when the study compiles; W/m^3 stays a density.
     let total_heat_rate = kind == AuthoredExcitationKind::HeatGeneration
@@ -436,6 +444,16 @@ fn applied_load(
     } else {
         (quantity, kind.default_distribution())
     };
+    if kind == AuthoredExcitationKind::HeatGeneration && !total_heat_rate {
+        signals::unit_matches_or(
+            declaration,
+            quantity,
+            value,
+            kind.quantity().dimension(),
+            "; the region's total power in W works too",
+            diagnostics,
+        )?;
+    }
     let signal_id = format!("load.{name}.value");
     let signal = if signals::depends_on_model_input(value) {
         LoweredLoadSignal::Parameterized(Box::new(signals::parameterized_from_expression(
@@ -455,6 +473,7 @@ fn applied_load(
             diagnostics,
         )?))
     };
+    let target_span = target.span;
     let target = match coupling_reference_point(target) {
         Some(constraint_id) => AuthoredExcitationTarget::ReferencePoint { constraint_id },
         None => AuthoredExcitationTarget::Region(region_source(
@@ -464,6 +483,14 @@ fn applied_load(
             diagnostics,
         )?),
     };
+    volume_target(
+        declaration,
+        kind,
+        kind_name,
+        &target,
+        target_span,
+        diagnostics,
+    )?;
     let frame = match &signal {
         LoweredLoadSignal::Concrete(signal) => signal.frame().cloned(),
         LoweredLoadSignal::Parameterized(signal) => signal.frame.clone(),
@@ -489,6 +516,40 @@ fn applied_load(
             },
         },
     ))
+}
+
+/// Rejects a volume action (heat generation, body force, charge or current density) aimed at a
+/// region that has no volume, at the authored target.
+fn volume_target(
+    declaration: &CheckedFeaDeclaration,
+    kind: AuthoredExcitationKind,
+    kind_name: &str,
+    target: &AuthoredExcitationTarget,
+    span: runmat_types::Span,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) -> Option<()> {
+    use runmat_geometry_core::GeometryRegionRole as Role;
+    let found = match target {
+        AuthoredExcitationTarget::WholeModel => return Some(()),
+        AuthoredExcitationTarget::Region(region) => match region.role() {
+            Role::Solid => return Some(()),
+            Role::Vertex => "a vertex region",
+            Role::Edge => "an edge region",
+            Role::Face => "a face region",
+            Role::Cell => "a cell region",
+        },
+        AuthoredExcitationTarget::ReferencePoint { .. } => "a reference point",
+    };
+    if !kind.acts_on_volume() {
+        return Some(());
+    }
+    diagnostic(
+        declaration,
+        span,
+        format!("`{kind_name}` fills a volume, so it needs a solid region; this is {found}"),
+        diagnostics,
+    );
+    None
 }
 
 /// `constraint.<coupling>.reference_point`: the reference point a rigid or distributing coupling

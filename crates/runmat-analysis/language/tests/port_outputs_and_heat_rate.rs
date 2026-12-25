@@ -8,7 +8,7 @@ use support::{source_module, TestHost};
 
 /// A study of a box; `materials` is the text of the `materials.module` it imports every
 /// material of.
-fn check(materials: &str, model: &str, analysis: &str, outputs: &str) -> CheckedFeaProgram {
+fn source(materials: &str, model: &str, analysis: &str, outputs: &str) -> String {
     let names = materials
         .lines()
         .filter_map(|line| line.strip_prefix("material ")?.split_whitespace().next())
@@ -21,7 +21,7 @@ fn check(materials: &str, model: &str, analysis: &str, outputs: &str) -> Checked
             names.join(", ")
         )
     };
-    let source = format!(
+    format!(
         r#"{import}
 geometry part {{
     construct {{
@@ -46,7 +46,11 @@ study response {{
     {outputs}
 }}
 "#
-    );
+    )
+}
+
+fn check(materials: &str, model: &str, analysis: &str, outputs: &str) -> CheckedFeaProgram {
+    let source = source(materials, model, analysis, outputs);
     FeaCompiler::new(&TestHost::default().with_materials(materials)).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
@@ -197,5 +201,50 @@ fn heat_generation_in_watts_is_a_total_heat_rate() {
             watts,
             "{value}"
         );
+    }
+}
+
+// witness: FEA-PUBLIC-LANGUAGE-001/output_expression_forms @
+//   shared_infrastructure/mesh_independent/source_check; coverage: partial;
+//   boundary: a heat generation with a wrong unit, a target without volume, or both forms in
+//   one load is refused at the authored text, and the message says what to write.
+#[test]
+fn a_heat_generation_that_cannot_apply_says_why_where_it_is_written() {
+    let body = "geometry.part.region.body";
+    let face = "geometry.part.region.inlet";
+    for (load, wanted, at) in [
+        (
+            format!("heat_generation on {body} = 50 N"),
+            vec![
+                "power per volume",
+                "W/m^3",
+                "N measures force",
+                "total power in W",
+            ],
+            "50 N".to_string(),
+        ),
+        (
+            format!("heat_generation on {face} = 50 W"),
+            vec!["`heat_generation`", "solid region", "a face region"],
+            face.to_string(),
+        ),
+        (
+            format!("heat_generation on {body} = 50 W; heat_generation on {body} = 5000 W/m^3"),
+            vec!["applies one action", "lists 2"],
+            format!("heat_generation on {body} = 5000 W/m^3"),
+        ),
+    ] {
+        let model = format!(
+            "thermal {{ reference_temperature = 293.15 K }}\n    load heater {{ {load} }}\n    load_case running {{ include load.heater }}"
+        );
+        let program = check("", &model, "thermal steady {}", "");
+        let source = source("", &model, "thermal steady {}", "");
+        let found = program
+            .diagnostics
+            .iter()
+            .find(|diagnostic| wanted.iter().all(|text| diagnostic.message.contains(text)))
+            .unwrap_or_else(|| panic!("{load}: {:#?}", program.diagnostics));
+        let span = found.location.as_ref().expect("location").span;
+        assert_eq!(source[span.start..span.end].trim(), at);
     }
 }

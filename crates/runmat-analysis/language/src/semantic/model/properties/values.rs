@@ -24,7 +24,22 @@ pub(in crate::semantic::model) fn sole_kind_block<'a>(
             Some((header.trim(), statements.as_slice()))
         })
         .collect::<Vec<_>>();
-    if blocks.len() != 1 || statements.len() != 1 {
+    let applied = |statement: &CheckedFeaStatement| {
+        matches!(statement.kind, CheckedFeaStatementKind::AppliedLoad { .. })
+    };
+    if statements.len() > 1 && statements.iter().any(applied) {
+        // `load h { heat_generation on r = 50 W; heat_generation on r = 1 W/m^3 }`
+        diagnostic(
+            declaration,
+            statements[1].span,
+            format!(
+                "a {label} applies one action and this one lists {}; keep one, or give each its own {label} (separate {label}s add up)",
+                statements.len()
+            ),
+            diagnostics,
+        );
+        None
+    } else if blocks.len() != 1 || statements.len() != 1 {
         diagnostic(
             declaration,
             declaration.span,

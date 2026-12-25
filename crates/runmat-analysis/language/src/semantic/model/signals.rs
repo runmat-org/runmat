@@ -496,6 +496,18 @@ fn authored_unit_matches(
     dimension: runmat_types::PhysicalDimension,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<()> {
+    unit_matches_or(declaration, quantity, value, dimension, "", diagnostics)
+}
+
+/// [`authored_unit_matches`], whose message ends with `also`: another form the author may use.
+pub(super) fn unit_matches_or(
+    declaration: &CheckedFeaDeclaration,
+    quantity: &str,
+    value: &CheckedExpression,
+    dimension: runmat_types::PhysicalDimension,
+    also: &str,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) -> Option<()> {
     let Some((message, label)) = crate::semantic::units::unit_mismatch(quantity, value, dimension)
     else {
         return Some(());
@@ -503,7 +515,7 @@ fn authored_unit_matches(
     diagnostics.push(
         crate::FeaDiagnostic::error(
             "fea.semantic.model",
-            message,
+            format!("{message}{also}"),
             crate::FeaDiagnosticPhase::Lowering,
             Some(crate::FeaDiagnosticLocation {
                 path: declaration.module.clone(),
