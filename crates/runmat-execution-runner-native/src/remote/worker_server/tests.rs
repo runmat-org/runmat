@@ -203,3 +203,52 @@ async fn completed_attempt_releases_its_worker_reservation_once_inner() {
     assert!(state.finish_attempt(attempt_id, true, None).is_none());
     assert_eq!(state.allocated, ResourceAllocation::default());
 }
+
+/// The node agent leaves this file beside the journal just before it ends the process.
+#[tokio::test(flavor = "current_thread")]
+async fn a_worker_that_is_told_why_it_ends_ends_with_this_reason() {
+    use runmat_execution::identity::WorkerId;
+
+    let directory = tempfile::tempdir().unwrap();
+    let journal = directory.path().join("journal");
+    std::fs::create_dir(&journal).unwrap();
+    let host = runmat_core::RunMatSession::with_options(false, false)
+        .unwrap()
+        .execution_host_inventory(runmat_execution::security::ExecutionTrustTier::CustomerTrusted)
+        .unwrap();
+    let context = super::WorkerLoopContext {
+        run_identity: "run".into(),
+        worker: super::WorkerSpec {
+            id: WorkerId::derive(&[b"run", b"lease"]),
+            pool_id: runmat_execution::PoolId::derive(&[b"pool"]),
+            resources: inventory(),
+            host,
+        },
+        driver_fence: 1,
+        session_id: [3; 16],
+        run_key: runmat_execution_artifact::encryption::RunKeyMaterial::from_entropy([5; 32])
+            .unwrap(),
+        limits: Default::default(),
+        bundle_cache: None,
+        meshing_host: None,
+        ready_v1: false,
+        journal: Some(super::WorkerAttemptJournalOwner {
+            directory: journal,
+            run_id: "run".into(),
+            allocation_lease_id: "lease".into(),
+            allocation_fencing_token: 1,
+            driver_fencing_token: 1,
+            process_launch_nonce: [1; 16],
+            clock_domain_nonce: [2; 16],
+        }),
+    };
+    let worker = super::run_worker_loop(std::sync::Arc::new(SilentRoute), context);
+    tokio::pin!(worker);
+    let short = std::time::Duration::from_millis(600);
+    assert!(tokio::time::timeout(short, &mut worker).await.is_err());
+
+    let notice = runmat_execution::security::END_NOTICE_FILE;
+    std::fs::write(directory.path().join(notice), "its reason").unwrap();
+    let ended = tokio::time::timeout(short, worker).await.unwrap();
+    assert!(ended.unwrap_err().to_string().contains("its reason"));
+}

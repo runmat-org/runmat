@@ -434,7 +434,12 @@ fn end_text(run: &runmat_server_client::execution::RunResponse) -> String {
     }
     run.reason_message
         .clone()
-        .or_else(|| Some(reason_text(run.reason_code.as_deref()?)?.into()))
+        .or_else(|| {
+            let code = run.reason_code.as_deref()?;
+            reason_text(code)
+                .map(Into::into)
+                .or_else(|| ended_for_memory(code))
+        })
         .unwrap_or_else(|| match run.state.as_str() {
             "cancelled" => "The run was cancelled.".into(),
             state => format!("remote run ended in state '{state}' without a terminal result"),
@@ -476,6 +481,18 @@ fn reason_text(code: &str) -> Option<&'static str> {
         ),
         _ => None,
     }
+}
+
+/// The node agent sends the numbers in the code, such as `memory-used-9346-of-1024-mib`.
+fn ended_for_memory(code: &str) -> Option<String> {
+    let numbers = code.strip_prefix("memory-used-")?.strip_suffix("-mib")?;
+    let (used, requested) = numbers.split_once("-of-")?;
+    let gigabytes = |mebibytes: &str| Some(mebibytes.parse::<u64>().ok()? as f64 * 1.048576e-3);
+    Some(format!(
+        "The run was ended because its machine ran short of memory. It used {:.2} GB and had requested {:.2} GB. Make the job smaller, for example with a coarser mesh, or use a machine with more memory.",
+        gigabytes(used)?,
+        gigabytes(requested)?
+    ))
 }
 
 fn print_materialized_mesh(
@@ -554,4 +571,18 @@ fn print_run(run: &runmat_server_client::execution::RunResponse) {
         "{}\t{}\t{}\t{}",
         run.id, run.state, run.cluster_id, run.updated_at
     );
+}
+
+#[cfg(test)]
+mod reason_tests {
+    use super::ended_for_memory;
+
+    #[test]
+    fn a_run_ended_for_memory_names_both_numbers() {
+        assert_eq!(
+            ended_for_memory("memory-used-9346-of-1024-mib").unwrap(),
+            "The run was ended because its machine ran short of memory. It used 9.80 GB and had requested 1.07 GB. Make the job smaller, for example with a coarser mesh, or use a machine with more memory."
+        );
+        assert_eq!(ended_for_memory("cancelled"), None);
+    }
 }

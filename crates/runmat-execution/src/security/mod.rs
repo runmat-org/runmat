@@ -20,7 +20,7 @@ pub use observation::{
 };
 pub use retirement::{
     RetiredAttemptAccountingV1, RetiredResultInventoryV1, WorkerAttemptJournalEntryV1,
-    WorkerTreeRetirementEvidenceV1, MAX_RETIREMENT_ATTEMPTS,
+    WorkerTreeRetirementEvidenceV1, END_NOTICE_FILE, MAX_RETIREMENT_ATTEMPTS,
     MAX_RETIREMENT_ENCRYPTED_RECEIPT_BYTES, MAX_RETIREMENT_JOURNAL_ENTRY_BYTES,
     MAX_RETIREMENT_WIRE_BYTES, RETIREMENT_JOURNAL_STAGING_FILE,
 };

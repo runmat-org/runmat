@@ -225,6 +225,10 @@ pub(super) async fn run_worker_loop(
         ready_v1,
         journal,
     } = context;
+    let end_notice = journal.as_ref().map(|owner| {
+        let file = runmat_execution::security::END_NOTICE_FILE;
+        owner.directory.with_file_name(file)
+    });
     let attempt_journal = journal
         .map(|owner| WorkerAttemptJournal::new(owner, worker.id, run_key.clone()))
         .transpose()?
@@ -291,6 +295,8 @@ pub(super) async fn run_worker_loop(
     }));
     let drain_complete = Arc::new(tokio::sync::Notify::new());
     let mut graph_cache_reaper = tokio::time::interval(Duration::from_secs(30));
+    let mut end_notice_tick = tokio::time::interval(Duration::from_millis(250));
+    end_notice_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut graph_stage_tasks = tokio::task::JoinSet::new();
     let result: NativeExecutionResult<()> = async {
     // A QUIC receive can already own a partially read stream. Keep that
@@ -312,6 +318,28 @@ pub(super) async fn run_worker_loop(
                 frame
             },
             _ = notified => continue,
+            _ = end_notice_tick.tick(), if end_notice.is_some() => {
+                let notice = end_notice.as_ref().and_then(|file| std::fs::read_to_string(file).ok());
+                let Some(reason) = notice.filter(|reason| !reason.is_empty()) else {
+                    continue;
+                };
+                // The node agent is about to end this process. The tasks end with its reason
+                // instead of a lost worker, and are not repeated.
+                let replies = {
+                    let mut state = state.lock().await;
+                    state.draining = true;
+                    let attempts = state.attempts.values();
+                    attempts.map(|active| Arc::clone(&active.reply)).collect::<Vec<_>>()
+                };
+                for reply in replies {
+                    let report = runmat_execution_runner::AttemptReport::Failed {
+                        kind: runmat_execution_runner::AttemptFailureKind::Execution,
+                        message: reason.clone(),
+                    };
+                    reply.complete_before_drain_with_console(report, None).await;
+                }
+                return Err(protocol(reason));
+            }
             _ = graph_cache_reaper.tick() => {
                 let retired = {
                     let mut state = state.lock().await;

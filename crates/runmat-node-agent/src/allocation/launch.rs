@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use runmat_execution::security::END_NOTICE_FILE;
 use runmat_execution_transport_native::control::DriverBootstrapCredential;
 use runmat_execution_transport_native::control::NodeAllocation;
 use runmat_execution_transport_native::control::WorkerBootstrapCredential;
@@ -20,12 +21,15 @@ mod authority;
 mod descendants;
 #[path = "launch/earlier.rs"]
 mod earlier;
+#[path = "launch/memory.rs"]
+mod memory;
 use authority::ProcessLaunchAuthority;
 pub use authority::{AllocationLaunchContext, DriverClockScope, WorkerRetirementScope};
 use descendants::{Descendants, ProcessTable};
 pub use earlier::{
     end_earlier_runs, forget_earlier_runs, EarlierRun, EarlierRuns, SystemProcesses,
 };
+use memory::RunMemory;
 
 #[derive(Default)]
 pub struct AllocationProcesses {
@@ -50,6 +54,7 @@ struct ManagedProcess {
     fencing_token: u64,
     expires_at_millis: i64,
     maximum_memory_bytes: u64,
+    over_request: bool,
     maximum_wall_millis: u64,
     started_at_millis: i64,
     stderr: PathBuf,
@@ -500,6 +505,7 @@ impl AllocationProcesses {
                 fencing_token: allocation.fencing_token,
                 expires_at_millis: allocation.expires_at_millis,
                 maximum_memory_bytes: allocation.resources.memory_bytes,
+                over_request: false,
                 maximum_wall_millis: allocation.resources.maximum_wall_millis,
                 started_at_millis,
                 stderr,
@@ -703,9 +709,20 @@ impl AllocationProcesses {
         if self.children.is_empty() {
             return Ok(Vec::new());
         }
-        // The clock is checked each time, also when the processes are not looked at again.
-        let looked = self.table.refresh_if_due();
+        let own = self.children.values().flat_map(|process| {
+            std::iter::once(sysinfo::Pid::from_u32(process.process_id))
+                .chain(process.descendants.members())
+        });
+        self.table.refresh_for(own);
         let mut exceeded = Vec::new();
+        for process in self.children.values_mut() {
+            if !process.retirement_prepared && !process.stopped {
+                process
+                    .descendants
+                    .observe(&self.table, Some(process.process_id));
+            }
+        }
+        let short_of_memory = self.run_to_end_for_memory();
         for (allocation_id, process) in &mut self.children {
             if process.retirement_prepared || !process.may_be_ended_now() {
                 continue;
@@ -714,11 +731,6 @@ impl AllocationProcesses {
                 // An earlier attempt to end this run did not reach all its processes.
                 exceeded.push(allocation_id.clone());
                 continue;
-            }
-            if looked {
-                process
-                    .descendants
-                    .observe(&self.table, Some(process.process_id));
             }
             let time_over = now_millis >= process.clock_end_millis();
             let finished = time_over && process.has_finished();
@@ -737,12 +749,24 @@ impl AllocationProcesses {
                     "the run reached the end of its cluster time of {} s",
                     process.maximum_wall_millis.div_ceil(1_000)
                 )
-            } else if self
-                .table
-                .memory_bytes(process.process_id)
-                .is_some_and(|bytes| bytes > process.maximum_memory_bytes)
+            } else if let Some((_, memory)) = short_of_memory
+                .as_ref()
+                .filter(|(ended, _)| ended == allocation_id)
             {
-                "the process used more memory than its run asked for".to_owned()
+                self.ended_drivers
+                    .extend(process.driver.take().map(|driver| EndedDriver {
+                        driver,
+                        reason: memory.reason_code(),
+                        after_start: true,
+                    }));
+                if process.worker_retirement.is_some() {
+                    process
+                        .tell_worker(&format!(
+                            "A worker of the run {memory} Make the job smaller, for example with a coarser mesh, or use a machine with more memory."
+                        ))
+                        .await;
+                }
+                format!("The run {memory}")
             } else if process.descendants.process_count() > maximum_run_processes() {
                 format!(
                     "run {} was ended: it had {} processes at once, and one run may have {} on this machine; threads do not count",
@@ -757,6 +781,21 @@ impl AllocationProcesses {
             exceeded.push(allocation_id.clone());
         }
         self.terminate_each(exceeded, prepare).await
+    }
+
+    /// The run that has to end so that the others get the memory they requested.
+    fn run_to_end_for_memory(&mut self) -> Option<(String, RunMemory)> {
+        let (total, available) = self.table.machine_memory_bytes();
+        let table = &self.table;
+        let (ids, runs): (Vec<_>, Vec<_>) = self
+            .children
+            .iter_mut()
+            .filter(|(_, process)| !process.retirement_prepared && !process.stopped)
+            .map(|(allocation_id, process)| (allocation_id, process.memory(table)))
+            .unzip();
+        let ended =
+            memory::run_to_end(&runs, memory::available(available), memory::reserve(total))?;
+        Some((ids[ended].clone(), runs[ended]))
     }
 
     pub fn commit_retired(&mut self, allocation_ids: &[String]) -> AgentResult<()> {
@@ -844,6 +883,8 @@ impl AllocationProcesses {
 const CLUSTER_TIME_OVER: &str = "cluster-time-over";
 const DRIVER_START_FAILED: &str = "driver-start-failed";
 const DRIVER_UNRESPONSIVE: &str = "driver-unresponsive";
+/// How long a worker may take to pass on why it is ended.
+const END_NOTICE_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
 const PROCESSOR_TIME_REACHED: &str = "the system ended this process because it used up its processor time, which is more than all cores of this machine provide until the end of the cluster time; the clock of the node agent should have ended it before";
 
@@ -905,6 +946,57 @@ impl ManagedProcess {
         self.expires_at_millis.max(self.clock_end_millis())
     }
 
+    /// The memory all processes of the run use together.
+    fn memory(&mut self, table: &ProcessTable) -> RunMemory {
+        let processes = std::iter::once(self.process_id)
+            .chain(self.descendants.members().map(sysinfo::Pid::as_u32))
+            .collect::<Vec<_>>();
+        let resident = |process: &u32| table.memory_bytes(*process).unwrap_or(0);
+        let mut memory = RunMemory {
+            requested: self.maximum_memory_bytes,
+            used: processes.iter().map(resident).sum(),
+        };
+        if memory.used > memory.requested {
+            // The simple sum counts shared pages once for each process.
+            memory.used = processes
+                .iter()
+                .map(|process| {
+                    memory::proportional_bytes(*process).unwrap_or_else(|| resident(process))
+                })
+                .sum();
+        }
+        let over_request = memory.used > memory.requested;
+        if over_request || self.over_request {
+            for process in processes {
+                memory::prefer_to_end(process, over_request);
+            }
+        }
+        self.over_request = over_request;
+        memory
+    }
+
+    /// Leave the worker the reason why it is about to be ended. It passes it on to the driver as
+    /// the result of its tasks and ends; one that does not is ended all the same.
+    async fn tell_worker(&mut self, reason: &str) {
+        let Some(scope) = &self.worker_retirement else {
+            return;
+        };
+        let notice = scope.journal_directory.with_file_name(END_NOTICE_FILE);
+        // The worker must not read half of it.
+        let unfinished = notice.with_extension("unfinished");
+        let written = std::fs::write(&unfinished, reason)
+            .and_then(|()| std::fs::rename(&unfinished, &notice));
+        if written.is_err() {
+            return;
+        }
+        let told = std::time::Instant::now();
+        while told.elapsed() < END_NOTICE_GRACE
+            && matches!(self.child.try_wait_unreaped(), Ok(None))
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
     fn log(&self, allocation_id: &str, reason: &str) {
         eprintln!("allocation {allocation_id}: {reason}");
     }
@@ -922,7 +1014,10 @@ impl ManagedProcess {
 
 fn allocation_limits(allocation: &NodeAllocation) -> ResourceLimits {
     ResourceLimits {
-        memory_bytes: Some(allocation.resources.memory_bytes),
+        // Windows limits the memory that each process has committed. A Unix system can only
+        // limit the address space, of which a program reserves many times what it uses, so the
+        // node agent counts the memory in use instead.
+        memory_bytes: cfg!(windows).then_some(allocation.resources.memory_bytes),
         cpu_seconds: Some(processor_seconds(
             allocation.resources.maximum_wall_millis,
             machine_processor_count(),

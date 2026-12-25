@@ -1,3 +1,5 @@
+#![allow(dead_code)] // each test program uses a part of it
+
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
@@ -46,6 +48,29 @@ pub async fn add(
     expires_at_millis: i64,
     script: &str,
 ) -> (Sandbox, tempfile::TempDir) {
+    let memory_bytes = 8 * 1024 * 1024 * 1024;
+    launch_in(
+        processes,
+        id,
+        memory_bytes,
+        role,
+        wall,
+        expires_at_millis,
+        script,
+    )
+    .await
+}
+
+/// Start `script` as a run that requested `memory_bytes`.
+pub async fn launch_in(
+    processes: &mut AllocationProcesses,
+    id: &str,
+    memory_bytes: u64,
+    role: AllocationRole,
+    wall: Duration,
+    expires_at_millis: i64,
+    script: &str,
+) -> (Sandbox, tempfile::TempDir) {
     let directory = tempfile::tempdir().unwrap();
     let executable = directory.path().join("run.sh");
     std::fs::write(&executable, format!("#!/bin/bash\n{script}\n")).unwrap();
@@ -64,7 +89,7 @@ pub async fn add(
         queue: "default".into(),
         resources: ResourceRequest {
             cpu_millicores: 2_000,
-            memory_bytes: 8 * 1024 * 1024 * 1024,
+            memory_bytes,
             scratch_bytes: 1024,
             accelerators: Vec::new(),
             maximum_wall_millis: u64::try_from(wall.as_millis()).unwrap(),

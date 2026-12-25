@@ -5,7 +5,7 @@
 //! clears its environment and loses its parent between two looks at the process table.
 //!
 //! On Windows the job object of the leader holds the whole tree, so nothing is collected here.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessStatus, Signal, System, UpdateKind};
@@ -25,6 +25,14 @@ const PAUSE_PER_LOOK: u32 = 20;
 pub(super) struct ProcessTable {
     system: System,
     next_look: Option<Instant>,
+    /// Processes that ended after the last look at all of them.
+    gone: BTreeSet<Pid>,
+}
+
+fn details() -> ProcessRefreshKind {
+    ProcessRefreshKind::new()
+        .with_memory()
+        .with_environ(UpdateKind::OnlyIfNotSet)
 }
 
 impl ProcessTable {
@@ -41,15 +49,40 @@ impl ProcessTable {
     }
 
     pub(super) fn refresh(&mut self) {
-        self.system.refresh_processes_specifics(
-            ProcessRefreshKind::new()
-                .with_memory()
-                .with_environ(UpdateKind::OnlyIfNotSet),
-        );
+        self.system.refresh_processes_specifics(details());
+        self.gone.clear();
+    }
+
+    /// Between the looks at all processes, bring the table up to date for these processes and
+    /// their children. A process that left its parent before anyone saw it is found by the next
+    /// look at all of them.
+    pub(super) fn refresh_for(&mut self, processes: impl Iterator<Item = Pid>) {
+        if self.refresh_if_due() {
+            return;
+        }
+        let mut waiting = processes.collect::<Vec<_>>();
+        let mut seen = BTreeSet::new();
+        while let Some(process) = waiting.pop() {
+            if !seen.insert(process) {
+                continue;
+            }
+            if self.system.refresh_process_specifics(process, details()) {
+                self.gone.remove(&process);
+                waiting.extend(children(process));
+            } else {
+                self.gone.insert(process);
+            }
+        }
     }
 
     pub(super) fn memory_bytes(&self, process_id: u32) -> Option<u64> {
         Some(self.system.process(Pid::from_u32(process_id))?.memory())
+    }
+
+    /// The memory of this machine and the part of it that a program can still get.
+    pub(super) fn machine_memory_bytes(&mut self) -> (u64, u64) {
+        self.system.refresh_memory();
+        (self.system.total_memory(), self.system.available_memory())
     }
 
     /// Read the table with everything that identifies a process.
@@ -102,6 +135,32 @@ pub(super) fn living(process: &Process) -> bool {
         )
 }
 
+/// The children that the threads of a process started. Only Linux lists them.
+fn children(process: Pid) -> Vec<Pid> {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(threads) = std::fs::read_dir(format!("/proc/{process}/task")) else {
+            return Vec::new();
+        };
+        threads
+            .flatten()
+            .filter_map(|thread| std::fs::read_to_string(thread.path().join("children")).ok())
+            .flat_map(|children| {
+                children
+                    .split_whitespace()
+                    .filter_map(|child| child.parse().ok())
+                    .map(Pid::from_u32)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = process;
+        Vec::new()
+    }
+}
+
 pub(super) struct Descendants {
     /// The environment entry, unique for each launch, that the leader was started with.
     marker: String,
@@ -148,9 +207,10 @@ impl Descendants {
         let agent = Pid::from_u32(std::process::id());
         let processes = table.system.processes();
         self.members.retain(|id, started| {
-            processes
-                .get(id)
-                .is_some_and(|process| living(process) && process.start_time() == *started)
+            !table.gone.contains(id)
+                && processes
+                    .get(id)
+                    .is_some_and(|process| living(process) && process.start_time() == *started)
         });
         let mut added = Vec::new();
         loop {
@@ -158,6 +218,7 @@ impl Descendants {
             for (id, process) in processes {
                 if Some(*id) == leader
                     || *id == agent
+                    || table.gone.contains(id)
                     || self.members.contains_key(id)
                     || !living(process)
                 {
@@ -175,6 +236,10 @@ impl Descendants {
                 return added;
             }
         }
+    }
+
+    pub(super) fn members(&self) -> impl Iterator<Item = Pid> + '_ {
+        self.members.keys().copied()
     }
 
     /// How many processes the run had when its members were last observed, leader included.

@@ -30,6 +30,8 @@ pub const MAX_RETIREMENT_JOURNAL_ENTRY_BYTES: usize = 2 * 1024;
 /// It may remain after a process is killed; only published `.receipt` files
 /// establish durable admission or terminal accounting.
 pub const RETIREMENT_JOURNAL_STAGING_FILE: &str = ".pending";
+/// Beside the attempt journal of a worker: why the node agent is about to end it.
+pub const END_NOTICE_FILE: &str = "end-notice";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
