@@ -188,8 +188,9 @@ pub struct ResolvedObservation {
     pub spec: ObservationSpec,
     pub source_field_definition_identity: RecoveredFieldDefinitionIdentity,
     pub source_entity_domain: RecoveredFieldEntityDomain,
-    /// The other field a path reads when it crosses a thermal joint; left out of the encoding,
-    /// and so of the plan identity, of every observation that reads one field.
+    /// The other field a path, or a mean over several bodies, reads when it crosses a thermal
+    /// joint; left out of the encoding, and so of the plan identity, of every observation that
+    /// reads one field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_source: Option<ResolvedSecondSource>,
     pub target: ResolvedObservationTarget,
@@ -199,13 +200,14 @@ pub struct ResolvedObservation {
     pub resolved_cost: ObservationCostEstimate,
 }
 
-/// The field with the second side's temperature at a finite-conductance joint, and the points
-/// that read it. Every other point reads the observation's source field, which the result names.
+/// The field with the second side's temperature at a finite-conductance joint, and the points,
+/// faces or elements of the target that read it. All others read the observation's source field,
+/// which the result names.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResolvedSecondSource {
     pub field_definition_identity: RecoveredFieldDefinitionIdentity,
-    /// Ascending positions in the observation's point target; never all of them.
+    /// Ascending positions in the observation's target; never all of them.
     pub entities: Vec<usize>,
 }
 
@@ -226,16 +228,39 @@ impl ResolvedObservation {
         &self,
         partition: &super::ObservationPartitionTarget,
     ) -> RecoveredFieldDefinitionIdentity {
-        match (&self.second_source, partition) {
+        use super::ObservationPartitionTarget as Part;
+        let Some(second) = &self.second_source else {
+            return self.source_field_definition_identity;
+        };
+        let position = match (&self.target, partition) {
             (
-                Some(second),
-                super::ObservationPartitionTarget::Points {
+                ResolvedObservationTarget::Points { .. },
+                Part::Points {
                     sample_ordinals, ..
                 },
-            ) if sample_ordinals
-                .first()
-                .is_some_and(|position| second.entities.binary_search(position).is_ok()) =>
-            {
+            ) => sample_ordinals.first().copied(),
+            (
+                ResolvedObservationTarget::Volume {
+                    element_indices: all,
+                    ..
+                },
+                Part::Volume {
+                    element_indices: part,
+                    ..
+                },
+            )
+            | (
+                ResolvedObservationTarget::Boundary {
+                    face_indices: all, ..
+                },
+                Part::Boundary {
+                    face_indices: part, ..
+                },
+            ) => part.first().and_then(|index| all.binary_search(index).ok()),
+            _ => None,
+        };
+        match position {
+            Some(position) if second.entities.binary_search(&position).is_ok() => {
                 second.field_definition_identity
             }
             _ => self.source_field_definition_identity,

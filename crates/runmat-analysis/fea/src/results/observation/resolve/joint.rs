@@ -2,11 +2,11 @@
 //!
 //! The temperature jumps across such a joint, so each of its nodes carries two values: the
 //! complete temperature field holds the first side's, the interface-side field the second
-//! body's. A target reads the side of the bodies it belongs to, and each point of a path the
-//! side of the body it lies in. A target whose side cannot be determined is refused and both
-//! sides are named. A point exactly on the joint reads the first side, and the run states which
-//! body that is. In a conjugate study every output over the joint does so; the first side is the
-//! solid at a wetted wall.
+//! body's. A target reads the side of the bodies it belongs to, each point of a path the side of
+//! the body it lies in, and a mean over several bodies each element's or face's own side. A
+//! target whose side cannot be determined is refused and both sides are named. A point exactly
+//! on the joint reads the first side, and the run states which body that is. In a conjugate
+//! study every output over the joint does so; the first side is the solid at a wetted wall.
 use super::*;
 use crate::results::field::RecoveredFieldSupport;
 use runmat_analysis_core::ObservationId;
@@ -21,7 +21,8 @@ const NEGLIGIBLE_WEIGHT: f64 = 1.0e-9;
 enum Side {
     First,
     Second,
-    /// Points on both sides, with the ascending positions of those on the second.
+    /// Points, faces or elements on both sides, with the ascending positions of those on the
+    /// second.
     Split(Vec<usize>),
 }
 
@@ -84,7 +85,7 @@ impl std::fmt::Display for JointRefusal {
 /// The declared fields holding the values a target sees.
 pub(super) struct TargetFields<'a> {
     pub(super) source: &'a RecoveredFieldDefinition,
-    /// Set when some points of the target read the second side of a joint and others the first.
+    /// Set when some entities of the target read the second side of a joint and others the first.
     pub(super) second: Option<ResolvedSecondSource>,
 }
 
@@ -128,6 +129,7 @@ pub(super) fn fields_for_target<'a>(
         projection,
         regions,
         interfaces,
+        joint_reads_first_side: *joint_reads_first_side,
         nodes: joint_nodes(projection, interfaces)?,
     };
     if bound.quantity() != side.quantity() || bound.location() != side.location() {
@@ -292,6 +294,7 @@ struct Joint<'a> {
     projection: &'a AnalysisProjection,
     regions: &'a [PersistentEntityId],
     interfaces: &'a [PersistentEntityId],
+    joint_reads_first_side: bool,
     nodes: Vec<bool>,
 }
 
@@ -336,6 +339,39 @@ impl Joint<'_> {
             }
             return Ok(reach.side().unwrap_or(Side::Split(on_second_side)));
         }
+        if let ResolvedObservationTarget::Volume {
+            element_indices, ..
+        } = target
+        {
+            for &element in element_indices {
+                let nodes = &self.projection.elements[element].node_indices;
+                self.touch(&mut reach, element, nodes.iter().copied());
+            }
+            return Ok(self.each_side(&reach, element_indices, |element| self.is_second(element)));
+        }
+        if let ResolvedObservationTarget::Boundary { face_indices, .. } = target {
+            if self.reads_joint_with_other_faces(face_indices) {
+                let mut reach = Reach::default();
+                for &index in face_indices {
+                    let face = &self.projection.boundary_faces[index];
+                    if is_joint(face, self.interfaces) {
+                        reach.first_at_joint = true;
+                    } else {
+                        for &element in &face.adjacent_element_indices {
+                            self.touch(&mut reach, element, face.node_indices.iter().copied());
+                        }
+                    }
+                }
+                return Ok(self.each_side(&reach, face_indices, |index| {
+                    let face = &self.projection.boundary_faces[index];
+                    !is_joint(face, self.interfaces)
+                        && face
+                            .adjacent_element_indices
+                            .iter()
+                            .all(|&element| self.is_second(element))
+                }));
+            }
+        }
         match &self.spec.target {
             ObservationTarget::WholeModel
             | ObservationTarget::Spatial(ExcitationTarget::WholeModel) => {
@@ -367,6 +403,36 @@ impl Joint<'_> {
                 Ok(Side::First)
             }
         }
+    }
+
+    /// The side of a reduction whose entities each lie on one side of the joint.
+    fn each_side(
+        &self,
+        reach: &Reach,
+        entities: &[usize],
+        is_second: impl Fn(usize) -> bool,
+    ) -> Side {
+        reach.side().unwrap_or_else(|| {
+            let second = entities
+                .iter()
+                .enumerate()
+                .filter(|(_, &entity)| is_second(entity))
+                .map(|(position, _)| position)
+                .collect::<Vec<_>>();
+            if second.is_empty() {
+                Side::First
+            } else {
+                Side::Split(second)
+            }
+        })
+    }
+
+    /// Whether faces hold the wall of a conjugate study beside other faces. The wall reads the
+    /// solid there; in a heat study a target on the joint has no side.
+    fn reads_joint_with_other_faces(&self, faces: &[usize]) -> bool {
+        let on_joint =
+            |&index: &usize| is_joint(&self.projection.boundary_faces[index], self.interfaces);
+        self.joint_reads_first_side && faces.iter().any(on_joint) && !faces.iter().all(on_joint)
     }
 
     fn refuse_joint_nodes(

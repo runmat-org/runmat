@@ -330,6 +330,26 @@ fn a_path_through_the_joint_reads_each_body_on_its_own_side() {
 }
 
 #[test]
+fn a_mean_over_both_bodies_reads_each_element_in_its_own_body() {
+    let transfer = ThermalInterfaceTransfer::Conductance(HeatTransferCoefficient::new(H));
+    for order in [["lower", "upper"], ["upper", "lower"]] {
+        let (mesh, input) = stack(order, transfer);
+        let whole = ObservationTarget::Spatial(ExcitationTarget::WholeModel);
+        let average = Some(SpatialReduction::Average);
+        let results = observe(&mesh, &input, vec![temperature("overall", whole, average)]);
+        let [k_bottom, k_top] = order.map(conductivity);
+        let q = (HOT - COLD) / (SPLIT / k_bottom + 1.0 / H + (1.0 - SPLIT) / k_top);
+        let bottom = HOT - q * SPLIT / 2.0 / k_bottom;
+        let top = COLD + q * (1.0 - SPLIT) / 2.0 / k_top;
+        close(
+            &results[0],
+            bottom * SPLIT + top * (1.0 - SPLIT),
+            1e-7 * HOT,
+        );
+    }
+}
+
+#[test]
 fn transient_outputs_follow_a_block_charging_through_the_joint() {
     // The bottom block is held at HOT and the top one is insulated, both nearly isothermal, so
     // the top block follows rho c L dT/dt = h (HOT - T). Backward Euler multiplies the remaining
@@ -558,7 +578,6 @@ fn outputs_without_one_side_are_refused_before_the_solve_and_name_both_bodies() 
     };
     let average = Some(SpatialReduction::Average);
     let joint = || face(&mesh, "interface_lower_upper");
-    let whole = ObservationTarget::Spatial(ExcitationTarget::WholeModel);
     let mut flux = temperature("joint_flux", joint(), Some(SpatialReduction::NormalFlux));
     let ObservationRequest::Reduction(spec) = &mut flux else {
         unreachable!()
@@ -571,7 +590,6 @@ fn outputs_without_one_side_are_refused_before_the_solve_and_name_both_bodies() 
             temperature("joint_mean", joint(), average),
             "the joint itself",
         ),
-        (temperature("overall", whole, average), "both sides"),
         (flux, "the joint itself"),
     ] {
         let id = request.observation_id().0.clone();

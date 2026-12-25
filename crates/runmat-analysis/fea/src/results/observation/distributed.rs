@@ -104,7 +104,7 @@ pub struct ObservationPartitionEvidence {
     pub identity: ObservationPartitionEvidenceIdentity,
     pub partition_plan: ObservationPartitionPlanIdentity,
     pub source_field: RecoveredFieldIdentity,
-    /// The field the points on the second side of a thermal joint read, when a path crosses it.
+    /// The field read on the second side of a thermal joint, when the observation reads both.
     /// Left out of the encoding and the identity of a result that reads one field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_source_field: Option<RecoveredFieldIdentity>,

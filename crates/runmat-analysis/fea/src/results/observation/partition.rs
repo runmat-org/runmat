@@ -237,7 +237,7 @@ impl ObservationPartitionPlan {
         let partition_count = slices.len();
         let mut partitions = Vec::with_capacity(partition_count);
         for (ordinal, slice) in slices.into_iter().enumerate() {
-            let target = partition_target(&observation.target, slice.start, slice.end);
+            let target = partition_target(&observation.target, &slice);
             let ordinal = u32::try_from(ordinal)
                 .map_err(|_| ObservationError::Limit("observation partition ordinal"))?;
             let identity = derive_partition_identity(
@@ -301,12 +301,7 @@ impl ObservationPartitionPlan {
             && self.partitions.iter().zip(slices).enumerate().all(
                 |(ordinal, (partition, slice))| {
                     partition.ordinal as usize == ordinal
-                        && partition_target_matches(
-                            &observation.target,
-                            slice.start,
-                            slice.end,
-                            &partition.target,
-                        )
+                        && partition_target_matches(&observation.target, &slice, &partition.target)
                 },
             )
             && self.resource_cost == partitioned_resource_cost(observation, partition_count)?;
@@ -408,31 +403,103 @@ impl ObservationPartitionPlanContents {
     }
 }
 
-/// The canonical contiguous slices of an observation's target. One source field gives `count`
-/// equal ones. When a path crosses a joint, a slice ends wherever the next point reads the other
-/// field, so each slice reads one; the longest slices are then halved up to `count`.
-fn canonical_slices(
-    observation: &super::ResolvedObservation,
-    count: usize,
-) -> Vec<std::ops::Range<usize>> {
+/// The positions of a target's entities that one partition covers.
+enum Slice {
+    Run(std::ops::Range<usize>),
+    Listed(Vec<usize>),
+}
+
+impl Slice {
+    fn len(&self) -> usize {
+        match self {
+            Self::Run(run) => run.len(),
+            Self::Listed(positions) => positions.len(),
+        }
+    }
+
+    fn halves(&self) -> [Self; 2] {
+        match self {
+            Self::Run(run) => {
+                let middle = run.start + run.len() / 2;
+                [Self::Run(run.start..middle), Self::Run(middle..run.end)]
+            }
+            Self::Listed(positions) => {
+                let (first, second) = positions.split_at(positions.len() / 2);
+                [Self::Listed(first.to_vec()), Self::Listed(second.to_vec())]
+            }
+        }
+    }
+
+    fn positions(&self) -> impl Iterator<Item = usize> + '_ {
+        let (run, listed) = match self {
+            Self::Run(run) => (run.clone(), &[][..]),
+            Self::Listed(positions) => (0..0, &positions[..]),
+        };
+        run.chain(listed.iter().copied())
+    }
+
+    fn take<T: Clone>(&self, values: &[T]) -> Vec<T> {
+        match self {
+            Self::Run(run) => values[run.clone()].to_vec(),
+            Self::Listed(positions) => positions
+                .iter()
+                .map(|&position| values[position].clone())
+                .collect(),
+        }
+    }
+
+    /// `part` equals `take(values)`, compared in place.
+    fn covers<T: PartialEq>(&self, values: &[T], part: &[T]) -> bool {
+        match self {
+            Self::Run(run) => values.get(run.clone()) == Some(part),
+            Self::Listed(positions) => positions
+                .iter()
+                .map(|&position| values.get(position))
+                .eq(part.iter().map(Some)),
+        }
+    }
+
+    /// How many of the target's first `count` entities a run covers.
+    fn before(&self, count: usize) -> usize {
+        match self {
+            Self::Run(run) => count.clamp(run.start, run.end) - run.start,
+            Self::Listed(positions) => positions.partition_point(|&position| position < count),
+        }
+    }
+}
+
+/// The canonical slices of an observation's target. One source field gives `count` equal runs.
+/// With two source fields each slice reads one: a path, whose values keep their order, is cut
+/// wherever the next point reads the other field; a reduction, whose sums have no order, takes
+/// each field's entities together. The longest slices are then halved up to `count`.
+fn canonical_slices(observation: &super::ResolvedObservation, count: usize) -> Vec<Slice> {
     let entities = observation.target.selected_entity_count();
     let Some(second) = &observation.second_source else {
         return (0..count)
-            .map(|ordinal| ordinal * entities / count..(ordinal + 1) * entities / count)
+            .map(|ordinal| Slice::Run(ordinal * entities / count..(ordinal + 1) * entities / count))
             .collect();
     };
     let mut slices = Vec::new();
-    let mut start = 0;
-    for run in second.entities.chunk_by(|a, b| a + 1 == *b) {
-        let (first, end) = (run[0], run[0] + run.len());
-        if start < first {
-            slices.push(start..first);
+    if matches!(observation.target, ResolvedObservationTarget::Points { .. }) {
+        let mut start = 0;
+        for run in second.entities.chunk_by(|a, b| a + 1 == *b) {
+            let (first, end) = (run[0], run[0] + run.len());
+            if start < first {
+                slices.push(Slice::Run(start..first));
+            }
+            slices.push(Slice::Run(first..end));
+            start = end;
         }
-        slices.push(first..end);
-        start = end;
-    }
-    if start < entities {
-        slices.push(start..entities);
+        if start < entities {
+            slices.push(Slice::Run(start..entities));
+        }
+    } else {
+        let mut others = second.entities.iter().copied().peekable();
+        let first = (0..entities)
+            .filter(|position| others.next_if_eq(position).is_none())
+            .collect();
+        slices.push(Slice::Listed(first));
+        slices.push(Slice::Listed(second.entities.clone()));
     }
     while slices.len() < count {
         let Some(longest) = (0..slices.len())
@@ -442,9 +509,8 @@ fn canonical_slices(
         else {
             break;
         };
-        let slice = slices[longest].clone();
-        let middle = slice.start + slice.len() / 2;
-        slices.splice(longest..=longest, [slice.start..middle, middle..slice.end]);
+        let halves = slices[longest].halves();
+        slices.splice(longest..=longest, halves);
     }
     slices
 }
@@ -516,16 +582,15 @@ fn partitioned_resource_cost(
 
 fn partition_target(
     target: &ResolvedObservationTarget,
-    start: usize,
-    end: usize,
+    slice: &Slice,
 ) -> ObservationPartitionTarget {
     match target {
         ResolvedObservationTarget::Nodes {
             indices,
             identities,
         } => ObservationPartitionTarget::Nodes {
-            indices: indices[start..end].to_vec(),
-            identities: identities[start..end].to_vec(),
+            indices: slice.take(indices),
+            identities: slice.take(identities),
         },
         ResolvedObservationTarget::Elements {
             domain,
@@ -533,61 +598,60 @@ fn partition_target(
             identities,
         } => ObservationPartitionTarget::Elements {
             domain: *domain,
-            indices: indices[start..end].to_vec(),
-            identities: identities[start..end].to_vec(),
+            indices: slice.take(indices),
+            identities: slice.take(identities),
         },
         ResolvedObservationTarget::Points { samples } => ObservationPartitionTarget::Points {
-            sample_ordinals: (start..end).collect(),
-            identities: samples[start..end]
-                .iter()
-                .map(|sample| sample.identity)
+            sample_ordinals: slice.positions().collect(),
+            identities: slice
+                .positions()
+                .map(|position| samples[position].identity)
                 .collect(),
         },
         ResolvedObservationTarget::Volume {
             element_indices,
             element_identities,
         } => ObservationPartitionTarget::Volume {
-            element_indices: element_indices[start..end].to_vec(),
-            element_identities: element_identities[start..end].to_vec(),
+            element_indices: slice.take(element_indices),
+            element_identities: slice.take(element_identities),
         },
         ResolvedObservationTarget::Boundary {
             face_indices,
             face_identities,
         } => ObservationPartitionTarget::Boundary {
-            face_indices: face_indices[start..end].to_vec(),
-            face_identities: face_identities[start..end].to_vec(),
+            face_indices: slice.take(face_indices),
+            face_identities: slice.take(face_identities),
         },
         ResolvedObservationTarget::BoundaryPair {
             face_indices,
             face_identities,
             first_count,
         } => ObservationPartitionTarget::BoundaryPair {
-            face_indices: face_indices[start..end].to_vec(),
-            face_identities: face_identities[start..end].to_vec(),
-            first_count: (*first_count).clamp(start, end) - start,
+            face_indices: slice.take(face_indices),
+            face_identities: slice.take(face_identities),
+            first_count: slice.before(*first_count),
         },
         ResolvedObservationTarget::ConstraintGroups {
             indices,
             identities,
         } => ObservationPartitionTarget::ConstraintGroups {
-            indices: indices[start..end].to_vec(),
-            identities: identities[start..end].to_vec(),
+            indices: slice.take(indices),
+            identities: slice.take(identities),
         },
         ResolvedObservationTarget::Connectors {
             indices,
             identities,
         } => ObservationPartitionTarget::Connectors {
-            indices: indices[start..end].to_vec(),
-            identities: identities[start..end].to_vec(),
+            indices: slice.take(indices),
+            identities: slice.take(identities),
         },
     }
 }
 
-/// `target` equals `partition_target(resolved, start, end)`, compared in place.
+/// `target` equals `partition_target(resolved, slice)`, compared in place.
 fn partition_target_matches(
     resolved: &ResolvedObservationTarget,
-    start: usize,
-    end: usize,
+    slice: &Slice,
     target: &ObservationPartitionTarget,
 ) -> bool {
     match (resolved, target) {
@@ -640,10 +704,7 @@ fn partition_target_matches(
                 face_indices: part_indices,
                 face_identities: part_identities,
             },
-        ) => {
-            indices.get(start..end) == Some(&part_indices[..])
-                && identities.get(start..end) == Some(&part_identities[..])
-        }
+        ) => slice.covers(indices, part_indices) && slice.covers(identities, part_identities),
         (
             ResolvedObservationTarget::BoundaryPair {
                 face_indices: indices,
@@ -656,9 +717,9 @@ fn partition_target_matches(
                 first_count: part_first_count,
             },
         ) => {
-            indices.get(start..end) == Some(&part_indices[..])
-                && identities.get(start..end) == Some(&part_identities[..])
-                && (*first_count).clamp(start, end) - start == *part_first_count
+            slice.covers(indices, part_indices)
+                && slice.covers(identities, part_identities)
+                && slice.before(*first_count) == *part_first_count
         }
         (
             ResolvedObservationTarget::Elements {
@@ -673,8 +734,8 @@ fn partition_target_matches(
             },
         ) => {
             domain == part_domain
-                && indices.get(start..end) == Some(&part_indices[..])
-                && identities.get(start..end) == Some(&part_identities[..])
+                && slice.covers(indices, part_indices)
+                && slice.covers(identities, part_identities)
         }
         (
             ResolvedObservationTarget::Points { samples },
@@ -683,8 +744,11 @@ fn partition_target_matches(
                 identities,
             },
         ) => {
-            sample_ordinals.iter().copied().eq(start..end)
-                && samples.get(start..end).is_some_and(|samples| {
+            let Slice::Run(run) = slice else {
+                return false;
+            };
+            sample_ordinals.iter().copied().eq(run.clone())
+                && samples.get(run.clone()).is_some_and(|samples| {
                     samples
                         .iter()
                         .map(|sample| sample.identity)

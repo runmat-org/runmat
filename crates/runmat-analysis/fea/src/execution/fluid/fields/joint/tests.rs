@@ -552,14 +552,62 @@ fn a_path_across_two_resistive_walls_reads_the_solid_or_the_fluid_of_each() {
 }
 
 #[test]
-fn a_mean_over_the_solid_and_the_fluid_is_refused_beside_a_resistive_wall() {
-    // It would mix the two sides in the cells at the wall.
+fn a_mean_over_the_solid_and_the_fluid_reads_each_element_in_its_own_body() {
     let solved = solve(case([3, 10, 2], resistive()));
-    let mean = temperature("overall", whole_model(), Some(SpatialReduction::Average));
-    assert!(matches!(
-        solved.outputs(vec![mean]),
-        Err(ObservationError::JointSide(_))
-    ));
+    let plate = exact(PLATE / 2.0, RESISTANCE);
+    let fluid = exact((PLATE + HEIGHT) / 2.0, 0.0);
+    let mean = (plate * PLATE + fluid * (HEIGHT - PLATE)) / HEIGHT;
+    solved.assert_outputs(&[("overall", whole_model(), SpatialReduction::Average, mean)]);
+    let request = temperature("overall", whole_model(), Some(SpatialReduction::Average));
+    let results = solved.outputs(vec![request]).unwrap();
+    let evidence = &results[0].partition_evidence;
+    assert_eq!(evidence.source_field, solved.fields[0].identity());
+    assert_eq!(
+        evidence.second_source_field,
+        Some(solved.fields[1].identity())
+    );
+    assert_eq!(evidence.contributions.len(), 2);
+}
+
+#[test]
+fn a_mean_over_the_wall_and_another_face_reads_each_face_in_its_own_body() {
+    let solved = solve(case([3, 10, 2], resistive()));
+    let both = |names: [&str; 2]| {
+        let faces = names.map(|name| boundary(&solved.case.mesh, name));
+        let mut target = faces[0].clone();
+        target.cardinality = TargetCardinality::OneOrMore;
+        target
+            .bind_resolved_entities(
+                faces
+                    .iter()
+                    .flat_map(|face| face.resolved_entities().iter().cloned())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
+            )
+            .unwrap();
+        region(target)
+    };
+    let wall = exact(PLATE - 1e-15, RESISTANCE);
+    // The channel is 2 m long, 0.5 m wide and 0.8 m high; its outlet reads the coolant.
+    let (wall_area, outlet_area, end_area) = (1.0, 0.5 * (HEIGHT - PLATE), 0.5 * PLATE);
+    let outlet = exact((PLATE + HEIGHT) / 2.0, 0.0);
+    let end = exact(PLATE / 2.0, RESISTANCE);
+    let mean = |other: f64, area: f64| (wall * wall_area + other * area) / (wall_area + area);
+    solved.assert_outputs(&[
+        (
+            "wall_and_outlet",
+            both(["channel_x_max", "interface_channel_plate"]),
+            SpatialReduction::Average,
+            mean(outlet, outlet_area),
+        ),
+        (
+            "wall_and_plate_end",
+            both(["plate_x_max", "interface_channel_plate"]),
+            SpatialReduction::Average,
+            mean(end, end_area),
+        ),
+    ]);
 }
 
 #[test]

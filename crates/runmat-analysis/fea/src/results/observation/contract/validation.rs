@@ -79,22 +79,26 @@ pub(super) fn validate_resolved_observation(
         ));
     }
     if let Some(second) = &observation.second_source {
-        let ResolvedObservationTarget::Points { samples } = &observation.target else {
+        if !matches!(
+            observation.target,
+            ResolvedObservationTarget::Points { .. }
+                | ResolvedObservationTarget::Volume { .. }
+                | ResolvedObservationTarget::Boundary { .. }
+        ) {
             return Err(ObservationError::Invalid(
-                "only a point target reads two source fields".into(),
+                "only points and reductions over faces or volumes read two source fields".into(),
             ));
-        };
+        }
+        let entities = observation.target.selected_entity_count();
         if second.field_definition_identity == observation.source_field_definition_identity
             || second.entities.is_empty()
-            || second.entities.len() >= samples.len()
+            || second.entities.len() >= entities
             || !strictly_increasing(&second.entities)
-            || second
-                .entities
-                .last()
-                .is_some_and(|last| *last >= samples.len())
+            || second.entities.last().is_some_and(|last| *last >= entities)
         {
             return Err(ObservationError::Invalid(
-                "the points of a second source field are not an ordered part of the target".into(),
+                "the entities of a second source field are not an ordered part of the target"
+                    .into(),
             ));
         }
     }
