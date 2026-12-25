@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// The last temperature `run` publishes, as a start reads it from the saved run.
-fn saved(run: &ThermalWorkload, mesh: &SolverMeshArtifact) -> InitialFieldBinding {
+pub(super) fn saved(run: &ThermalWorkload, mesh: &SolverMeshArtifact) -> InitialFieldBinding {
     let result = run.execute(mesh).unwrap();
     let manifest = ThermalSolverResultManifest::from_result(&result).unwrap();
     let field = |entry: &RecoveredFieldArtifactEntry, snapshots: &[AnalysisField]| {
@@ -81,7 +81,7 @@ fn heated(mesh: &SolverMeshArtifact) -> ThermalWorkload {
 }
 
 /// `steady` as a transient step of 40 s with unchanged supports, started from `value`.
-fn continued(
+pub(super) fn continued(
     steady: &ThermalWorkload,
     value: InitialValue<Temperature>,
     fields: Vec<InitialFieldBinding>,

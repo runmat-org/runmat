@@ -232,20 +232,88 @@ fn selecting_an_initial_condition_keeps_the_heat_load() {
     }
 }
 
+/// Temperature of the insulated end of the 1 m bar and the heat leaving through its other end after
+/// `steps` steps of `step` seconds: the bar starts at `start`, that other end is held at `held` and
+/// `heat` W/m³ acts inside. Each term of the series decays by 1/(1 + λ²·α·Δt) per step, as in the
+/// implicit Euler steps of the solver, so only the mesh separates a run from it.
+fn far_end_and_held_heat(start: f64, held: f64, heat: f64, step: f64, steps: i32) -> (f64, f64) {
+    let (k, area) = (45.0, 0.01);
+    let mut kelvin = held + heat / (2.0 * k);
+    let mut slope = heat / k;
+    for n in 0..50 {
+        let rate = (f64::from(n) + 0.5) * std::f64::consts::PI;
+        let sign = if n % 2 == 0 { 1.0 } else { -1.0 };
+        let decay = (1.0 + rate * rate * k * step / (7850.0 * 500.0)).powi(-steps);
+        let share = (start - held) * 2.0 / rate - 2.0 * heat / (k * rate.powi(3));
+        kelvin += share * sign * decay;
+        slope += share * rate * decay;
+    }
+    (kelvin, k * area * slope)
+}
+
 #[test]
-fn selecting_an_initial_condition_keeps_a_held_face() {
-    // The declared 400 K start contradicts the 500 K face, so the run names the conflict whether
-    // or not the step lists the condition.
+fn a_bar_with_a_suddenly_hotter_end_follows_the_series_solution() {
+    // The bar starts at 400 K, one end is held at 500 K and 1 kW/m³ acts inside.
     let model = format!(
-        "{INSULATED}\n    constraint held {{ thermal.temperature {{ target = geometry.bar.region.end_a; value = 500 K }} }}"
+        "{HOT}
+    load source {{ heat_generation on geometry.bar.region.body = 1000 W/m^3 }}
+    load_case heated {{ include load.source }}
+    load insulated {{ thermal.heat_flux {{ target = geometry.bar.region.end_b; value = 0 W/m^2 }} }}
+    constraint held {{ thermal.temperature {{ target = geometry.bar.region.end_a; value = 500 K }} }}"
     );
-    for inside in ["", "initial_conditions = [model.initial.hot]"] {
-        let (success, stdout, stderr) = command("run", &bar(&model, &warm_up(inside, "")));
-        assert!(!success, "{stdout}");
-        assert!(
-            stderr.contains("conflicts with prescribed temperature 500 K"),
-            "{stderr}"
+    for (inside, beside) in [("", ""), (SELECTED, ""), ("", SELECTED)] {
+        let (step, _) = warm_up(inside, beside)
+            .replace("end_time = 10 s", "end_time = 40000 s")
+            .replace("time_step = 1 s", "time_step = 4000 s")
+            .split_once("    output")
+            .map(|(step, rest)| (step.to_string(), rest.to_string()))
+            .unwrap();
+        let study = format!(
+            "{step}    output far = mean(analysis.heat.field.node.temperature, over = geometry.bar.region.end_b)
+    output early = sample(output.far, over = time, at = [20000 s])
+    output late = sample(output.far, over = time, at = [40000 s])
+    output early_far = max(output.early, over = time)
+    output late_far = max(output.late, over = time)
+    assessment early {{ value = output.early_far; maximum = 1000 K; evidence = authored_samples }}
+    assessment late {{ value = output.late_far; maximum = 1000 K; evidence = authored_samples }}"
         );
+        let payload = solved(&bar(&model, &study));
+        for (index, steps) in [5, 10].into_iter().enumerate() {
+            let kelvin = payload["assessments"][index]["result"]["measured"]["value_si"]
+                .as_f64()
+                .unwrap_or_else(|| panic!("{payload:#}"));
+            let (expected, _) = far_end_and_held_heat(400.0, 500.0, 1000.0, 4000.0, steps);
+            assert_close(kelvin, expected, 0.3);
+        }
+        let balance = |name: &str| {
+            payload["thermal_energy_balance"][name]
+                .as_f64()
+                .unwrap_or_else(|| panic!("{payload:#}"))
+        };
+        // 1 kW/m³ in 0.01 m³, and the held end still gives the colder bar more than twice that.
+        let (_, leaving) = far_end_and_held_heat(400.0, 500.0, 1000.0, 4000.0, 10);
+        assert_close(balance("applied_power_w"), 10.0, 1.0e-6);
+        assert_close(balance("prescribed_boundary_power_w"), leaving, 0.3);
+        assert_close(balance("storage_rate_w"), 10.0 - leaving, 0.3);
+    }
+}
+
+#[test]
+fn a_steady_step_does_not_depend_on_the_start_of_a_held_face() {
+    // The 350 K start only gives the solver its first guess, so the 400 K face wins.
+    let start = HOT.replace("400 K", "350 K");
+    for (procedure, voltage, heat) in [
+        ("thermal steady", "", 100_000.0),
+        ("electrothermal steady", VOLTAGE, 100_000.0 + JOULE_W_PER_M3),
+    ] {
+        let model = format!("{start}{voltage}{HELD_AND_COOLED}");
+        let payload = solved(&bar(&model, &steady_step(procedure, SELECTED)));
+        let mean = if voltage.is_empty() {
+            measured(&payload)
+        } else {
+            case_measured(&payload)
+        };
+        assert_close(mean, held_and_cooled_mean_k(heat), LINEAR_SOLVE_K);
     }
 }
 

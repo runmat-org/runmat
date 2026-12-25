@@ -37,15 +37,6 @@ pub(crate) enum ThermalInitialStateError {
         initial_condition_id: String,
         node_id: u64,
     },
-    #[error(
-        "thermal initial temperature {initial_temperature_k} K conflicts with prescribed temperature {} K at solver node {node_id}", .prescribed_temperature_k.canonical_value()
-    )]
-    PrescribedTemperatureConflict {
-        node_id: u64,
-        initial_temperature_k: f64,
-        prescribed_temperature_k:
-            runmat_types::physical::Quantity<runmat_types::physical::kind::Temperature, f64>,
-    },
     #[error("thermal initial condition {initial_condition_id} cannot sample its signal: {detail}")]
     SignalSample {
         initial_condition_id: String,
@@ -214,19 +205,11 @@ pub(crate) fn realize(
     for (node_index, authored) in assigned.into_iter().enumerate() {
         let prescribed = prescribed_temperature_k.get(node_index).copied().flatten();
         match (authored, prescribed) {
-            (Some(initial), Some(boundary)) if initial != boundary => {
-                return Err(ThermalInitialStateError::PrescribedTemperatureConflict {
-                    node_id: projection.nodes[node_index].node_id,
-                    initial_temperature_k: initial,
-                    prescribed_temperature_k: runmat_types::physical::Quantity::<
-                        runmat_types::physical::kind::Temperature,
-                        _,
-                    >::new(boundary),
-                });
-            }
-            (Some(initial), Some(_)) => {
+            // The boundary acts from the start of the step: a node it holds starts at the held
+            // temperature, and the initial condition applies to the nodes that are free.
+            (Some(_), Some(boundary)) => {
                 authored_and_prescribed_node_count += usize::from(is_mesh_node(node_index));
-                temperature_k.push(initial);
+                temperature_k.push(boundary);
             }
             (Some(initial), None) => temperature_k.push(initial),
             (None, Some(boundary)) => temperature_k.push(boundary),
@@ -576,25 +559,42 @@ mod tests {
     }
 
     #[test]
-    fn conflicting_authored_and_prescribed_initial_temperatures_fail() {
+    fn a_held_node_starts_at_its_held_temperature() {
         let (mut model, _mesh, projection) = thermal_model();
         model.initial_conditions = vec![uniform_condition(
             "authored_start",
             InitialConditionTarget::WholeModel,
             300.0,
         )];
-        let prescribed = vec![Some(310.0); projection.nodes.len()];
+        let mut prescribed = vec![None; projection.nodes.len()];
+        prescribed[0] = Some(310.0);
+        prescribed[1] = Some(300.0);
 
-        assert!(matches!(
-            realize(
-                &model,
-                &projection,
-                "thermal_step",
-                293.15,
-                &prescribed,
-                &[]
-            ),
-            Err(ThermalInitialStateError::PrescribedTemperatureConflict { .. })
-        ));
+        let state = realize(
+            &model,
+            &projection,
+            "thermal_step",
+            293.15,
+            &prescribed,
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(
+            state.temperature_k.canonical_values(),
+            &[310.0, 300.0, 300.0, 300.0]
+        );
+        assert_eq!(state.evidence.authored_node_count, 4);
+        assert_eq!(state.evidence.prescribed_node_count, 2);
+        assert_eq!(state.evidence.authored_and_prescribed_node_count, 2);
+        assert_eq!(state.evidence.reference_node_count, 0);
+        assert_eq!(
+            state.evidence.minimum_temperature_k.canonical_value(),
+            300.0
+        );
+        assert_eq!(
+            state.evidence.maximum_temperature_k.canonical_value(),
+            310.0
+        );
     }
 }

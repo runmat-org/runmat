@@ -44,6 +44,8 @@ mod interface_tests;
 #[cfg(test)]
 mod conduction_tests;
 #[cfg(test)]
+mod held_start_tests;
+#[cfg(test)]
 mod joint_start_tests;
 use diagnostics::{diagnostics, ThermalDiagnosticsInput};
 use snapshots::snapshots;

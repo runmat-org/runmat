@@ -172,7 +172,7 @@ fn cold_field_input_from_real_producer_preserves_insulated_temperature_and_linea
             .constraints
             .push(runmat_analysis_core::AnalysisConstraint::Thermal(
                 runmat_analysis_core::ThermalConstraint {
-                    constraint_id: "conflicting-boundary".into(),
+                    constraint_id: "held-boundary".into(),
                     kind: runmat_analysis_core::ThermalConstraintKind::Prescribed {
                         target: runmat_analysis_core::RegionTarget::boundary(
                             projection.boundary_faces[0].provenance[0]
@@ -185,11 +185,25 @@ fn cold_field_input_from_real_producer_preserves_insulated_temperature_and_linea
                     },
                 },
             ));
-        assert!(prescribed
-            .execute(&mesh)
-            .unwrap_err()
-            .to_string()
-            .contains("conflicts with prescribed temperature"));
+        // The face is held at 310 K from the start; the saved field starts the free nodes.
+        let held = prescribed.execute(&mesh).unwrap();
+        assert_eq!(
+            held.initial_state.authored_node_count,
+            mesh.topology.nodes.len()
+        );
+        assert!(held.initial_state.prescribed_node_count > 0);
+        assert_eq!(
+            held.initial_state.authored_and_prescribed_node_count,
+            held.initial_state.prescribed_node_count
+        );
+        let first = held.temperature_snapshots[0].as_host_f64().unwrap();
+        assert_eq!(
+            first.iter().filter(|value| **value == 310.0).count(),
+            held.initial_state.prescribed_node_count
+        );
+        assert!(first
+            .iter()
+            .all(|value| *value == 310.0 || (*value - 293.15).abs() < 1e-9));
         let mut aggregate_capped = cold.clone();
         aggregate_capped.model.sequence.steps[0]
             .accuracy
