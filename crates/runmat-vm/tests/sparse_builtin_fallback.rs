@@ -68,12 +68,34 @@ fn expanding_builtins_do_not_densify_past_the_element_limit() {
         "repelem(sparse([1 0]), 34000000)",
         "repelem(sparse([1 0]), [35000000 35000000])",
         "repelem(sparse([1 0; 0 1]), 4200, 4200)",
+        "repelem(sparse([1 0]), true, 1e9)",
+        "repelem(sparse([1 0]), sparse(true), 1e9)",
+        "magic(sparse(100000))",
+        "linspace(sparse(0), 1, 1e9)",
+        "colon(sparse(0), 1e-9, 1)",
+        "randperm(sparse(1e9))",
+        "perms(sparse(ones(1, 14)))",
     ] {
         assert!(run(&format!("x = {call};")).is_err(), "{call}");
     }
     assert_all_true(
         "S = sparse([1;0;2]); ok = [issparse(diag(S)), isequal(full(diag(S)), diag([1;0;2])), ...
 isequal(full(repmat(S, 1, 2)), [1 1; 0 0; 2 2]), isequal(full(kron(S, S)), kron([1;0;2], [1;0;2]))];",
+    );
+}
+
+#[test]
+fn grid_size_estimates_use_the_number_of_outputs() {
+    for call in [
+        "[x, y, z] = meshgrid(sparse(1:1000));",
+        "[x, y, z] = ndgrid(sparse(1:1000));",
+    ] {
+        assert!(run(call).is_err(), "{call}");
+    }
+    assert_all_true(
+        "[x, y, z] = meshgrid(sparse(1:3)); [p, q] = meshgrid(sparse(1:3)); [a, b] = meshgrid(1:3);
+ok = [isequal(size(x), [3 3 3]), isequal(z(1, 1, :), reshape(1:3, 1, 1, 3)), isequal(p, a), isequal(q, b), ...
+isequal(linspace(sparse(0), 1, 3), [0 0.5 1]), isequal(magic(sparse(3)), magic(3))];",
     );
 }
 

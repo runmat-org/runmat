@@ -168,7 +168,14 @@ pub(super) fn execute_retained<'a>(
                 })
                     as std::pin::Pin<Box<dyn std::future::Future<Output = _> + 'a>>)
             }
-            Err(error) if should_retry_with_sparse_densify(implementation, &error, &execution) => {
+            Err(error)
+                if should_retry_with_sparse_densify(
+                    implementation,
+                    &error,
+                    &execution,
+                    requested_outputs,
+                ) =>
+            {
                 if let Some(observation) = observation {
                     observation.invalidate_retry();
                 }
@@ -272,6 +279,7 @@ fn should_retry_with_sparse_densify(
     implementation: SelectedImplementation,
     error: &RuntimeError,
     args: &BuiltinArguments,
+    requested_outputs: Option<usize>,
 ) -> bool {
     let SelectedImplementation::Canonical(binding) = implementation else {
         return false;
@@ -293,7 +301,8 @@ fn should_retry_with_sparse_densify(
             }
         }
     }
-    any_sparse && full_result_elements(name, args) <= SPARSE_DENSIFY_MAX_ELEMENTS
+    let outputs = requested_outputs.or_else(crate::output_count::current_output_count);
+    any_sparse && full_result_elements(name, args, outputs) <= SPARSE_DENSIFY_MAX_ELEMENTS
 }
 
 fn numeric_shape(value: &Value) -> Vec<usize> {
@@ -312,26 +321,44 @@ fn element_count(shape: &[usize]) -> usize {
         .fold(1usize, |count, extent| count.saturating_mul(*extent))
 }
 
-/// Magnitudes of a short numeric control argument such as an offset or replication factors.
-fn control_magnitudes(value: &Value) -> Vec<usize> {
-    let values = match value {
+/// Values of a short control argument such as an offset or a size; infinite when they are not known.
+fn control_values(value: &Value) -> Vec<f64> {
+    match value {
         Value::Num(value) => vec![*value],
         Value::Int(value) => vec![value.to_f64()],
+        Value::Bool(value) => vec![f64::from(u8::from(*value))],
+        Value::LogicalArray(array) => array.data.iter().map(|&flag| f64::from(flag)).collect(),
         Value::Tensor(tensor) => tensor.materialize_f64(),
-        Value::SparseTensor(sparse) => sparse
-            .to_dense()
-            .map(|tensor| tensor.materialize_f64())
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    };
-    values
+        Value::SparseTensor(_) => match densify_sparse_value(value) {
+            Ok(dense @ (Value::Tensor(_) | Value::LogicalArray(_))) => control_values(&dense),
+            _ => vec![f64::INFINITY],
+        },
+        _ => vec![f64::INFINITY],
+    }
+}
+
+fn control_magnitudes(value: &Value) -> Vec<usize> {
+    control_values(value)
         .into_iter()
         .map(|value| value.abs() as usize)
         .collect()
 }
 
+/// Size arguments up to the first class name or option.
+fn size_magnitudes<'a>(sizes: impl Iterator<Item = &'a Value>) -> Vec<usize> {
+    sizes
+        .take_while(|value| {
+            !matches!(
+                value,
+                Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+            )
+        })
+        .flat_map(control_magnitudes)
+        .collect()
+}
+
 /// Elements of the full result for builtins that can expand their operands; zero when no expansion is known.
-fn full_result_elements(name: &str, args: &BuiltinArguments) -> usize {
+fn full_result_elements(name: &str, args: &BuiltinArguments, outputs: Option<usize>) -> usize {
     let shapes = args.iter().map(numeric_shape).collect::<Vec<_>>();
     let counts = shapes.iter().map(|shape| element_count(shape));
     let square = |extent: usize| extent.saturating_mul(extent);
@@ -345,12 +372,46 @@ fn full_result_elements(name: &str, args: &BuiltinArguments) -> usize {
             square(element_count(&shapes[0]).saturating_add(offset))
         }
         "vander" | "compan" => square(element_count(&shapes[0])),
+        "meshgrid" | "ndgrid" if shapes.len() == 1 => {
+            let axis = element_count(&shapes[0]);
+            let rank = outputs
+                .unwrap_or(1)
+                .max(if name == "meshgrid" { 2 } else { 1 });
+            (0..rank).fold(1, |count, _| count.saturating_mul(axis))
+        }
         "kron" | "toeplitz" | "hankel" | "meshgrid" | "ndgrid" => {
             if shapes.len() == 1 {
                 square(element_count(&shapes[0]))
             } else {
                 counts.fold(1, usize::saturating_mul)
             }
+        }
+        "cell" | "eye" | "false" | "inf" | "magic" | "nan" | "ones" | "peaks" | "rand"
+        | "randi" | "randn" | "true" | "zeros" => {
+            let sizes = size_magnitudes(args.iter().skip(usize::from(name == "randi")));
+            match sizes.as_slice() {
+                [extent] => square(*extent),
+                sizes => element_count(sizes),
+            }
+        }
+        "primes" | "randperm" => size_magnitudes(args.iter().take(1))
+            .into_iter()
+            .fold(0, usize::max),
+        "linspace" | "logspace" => args.iter().nth(2).map_or(100, |points| {
+            control_magnitudes(points).into_iter().fold(0, usize::max)
+        }),
+        "colon" => {
+            let bounds = args.iter().flat_map(control_values).collect::<Vec<_>>();
+            let steps = match bounds.as_slice() {
+                [start, stop] => (stop - start).abs(),
+                [start, step, stop] => ((stop - start) / step).abs(),
+                _ => f64::INFINITY,
+            };
+            (steps as usize).saturating_add(1)
+        }
+        "perms" => {
+            let count = element_count(&shapes[0]);
+            (1..=count.min(64)).fold(count, usize::saturating_mul)
         }
         "repmat" => {
             let factors = args
