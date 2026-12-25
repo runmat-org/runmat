@@ -22,7 +22,10 @@ fn builtins_that_reach_outside_are_named_by_what_they_do() {
         ),
         (&["demo"], Outside::WebPage),
         (&["clipboard"], Outside::Clipboard),
-        (&["getSecret"], Outside::Secret),
+        (
+            &["getSecret", "setSecret", "importSecrets"],
+            Outside::Secret,
+        ),
     ] {
         for name in names {
             assert_eq!(outside(name), Some(what), "{name}");

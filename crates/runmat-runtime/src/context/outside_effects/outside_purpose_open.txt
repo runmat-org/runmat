@@ -24,7 +24,6 @@ hasInstallationValue
 hasPersonalValue
 hasSetting
 hasTemporaryValue
-importSecrets
 inputdlg
 isenv
 isfile
@@ -54,17 +53,12 @@ questdlg
 readstruct
 rehash
 removeGroup
-removeSecret
-removeSecretMetadata
 removeSetting
-renameSecret
 restoredefaultpath
 rmdir
 rmpath
 run
 savepath
-setSecret
-setSecretMetadata
 setenv
 setpref
 settings

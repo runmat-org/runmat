@@ -1,5 +1,5 @@
 //! What a run may do outside RunMat: start programs, load outside code, use the network, open web
-//! pages, use the clipboard, and read saved secrets.
+//! pages, use the clipboard, and use saved secrets.
 //!
 //! A host picks the rule for each run ([`RuntimeContext::set_outside_effects`]). The rule lives
 //! with the run's services, so workers, callbacks and cleanup code the run leaves behind keep
@@ -38,6 +38,16 @@ const WEB_PAGES: &[&str] = &["demo"];
 /// The clipboard holds what the person last copied, in any program.
 const CLIPBOARD: &[&str] = &["clipboard"];
 
+/// Builtins that change the saved secrets. The catalog declares only the ones that read them.
+const SECRET_CHANGES: &[&str] = &[
+    "importSecrets",
+    "removeSecret",
+    "removeSecretMetadata",
+    "renameSecret",
+    "setSecret",
+    "setSecretMetadata",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outside {
     Program,
@@ -57,6 +67,9 @@ fn outside(name: &str) -> Option<Outside> {
     }
     if CLIPBOARD.contains(&name) {
         return Some(Outside::Clipboard);
+    }
+    if SECRET_CHANGES.contains(&name) {
+        return Some(Outside::Secret);
     }
     let contract = &runmat_builtins::builtin_catalog_entry_by_name(name)?.contract;
     let needs = |need| contract.capabilities.contains(&need);
@@ -126,7 +139,7 @@ fn refused(name: &str, what: Outside) -> RuntimeError {
         Outside::Network => "uses the network",
         Outside::WebPage => "opens a web page",
         Outside::Clipboard => "uses the clipboard",
-        Outside::Secret => "reads a saved secret",
+        Outside::Secret => "uses saved secrets",
     };
     crate::runtime_error::semantic_error(
         REFUSED,
