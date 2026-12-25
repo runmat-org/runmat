@@ -1,8 +1,58 @@
 use crate::{CheckedCallArgument, CheckedExpressionKind, FeaSeriesDomain, FeaType};
 
 use super::OutputOperation;
+use runmat_analysis_core::ObservationQuantity;
+
+/// The kind of element whose own results hold the quantity.
+fn line_or_surface_element(quantity: ObservationQuantity) -> Option<&'static str> {
+    use ObservationQuantity as Q;
+    match quantity {
+        Q::BeamAxialForce
+        | Q::BeamShearForce
+        | Q::BeamTorsionMoment
+        | Q::BeamBendingMoment
+        | Q::BeamBendingStress
+        | Q::BeamTorsionStress => Some("beam"),
+        Q::ShellMembraneForce
+        | Q::ShellBendingMoment
+        | Q::ShellTransverseShear
+        | Q::ShellVonMises => Some("shell"),
+        _ => None,
+    }
+}
 
 impl OutputOperation {
+    /// Why this operation cannot reduce its field over a region. The solver has no rule yet that
+    /// weights the results of beam and shell elements, and would stop only after meshing.
+    pub(crate) fn unavailable_reduction(self, arguments: &[CheckedCallArgument]) -> Option<String> {
+        let reduction = match self {
+            Self::Minimum => "min",
+            Self::Maximum => "max",
+            Self::Mean => "mean",
+            Self::RootMeanSquare => "rms",
+            Self::Norm => "norm",
+            Self::Integral => "integral",
+            Self::Resultant => "resultant",
+            Self::Moment => "moment",
+            _ => return None,
+        };
+        let (CheckedCallArgument::Positional(source)
+        | CheckedCallArgument::Named { value: source, .. }) = arguments.first()?;
+        let FeaType::Field(field) = &source.value_type else {
+            return None;
+        };
+        let quantity = field.quantity?;
+        let element = line_or_surface_element(quantity)?;
+        let name = runmat_analysis_core::SOURCE_QUANTITIES
+            .iter()
+            .find(|row| row.quantity == quantity)?
+            .name;
+        Some(format!(
+            "`{reduction}` over a {element} isn't available yet; output the field `{name}` itself \
+             to see its values"
+        ))
+    }
+
     pub(crate) fn result_type(
         self,
         arguments: &[CheckedCallArgument],

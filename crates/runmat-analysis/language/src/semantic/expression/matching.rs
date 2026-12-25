@@ -207,7 +207,11 @@ pub(super) fn operation_output_type(
         OperationQuantityRule::NotApplicable | OperationQuantityRule::CheckedByLowering => {}
     }
     if let Some(operation) = crate::operations::OutputOperation::from_lowering(&overload.lowering) {
-        match operation.result_type(arguments) {
+        let result = match operation.unavailable_reduction(arguments) {
+            Some(message) => Err(message),
+            None => operation.result_type(arguments).map_err(str::to_string),
+        };
+        match result {
             Ok(value_type) => output = value_type,
             Err(message) => {
                 diagnostics.push(FeaDiagnostic::error(

@@ -118,42 +118,32 @@ fn a_limit_on_a_point_of_a_transient_names_its_times() {
     );
 }
 
-/// The von Mises stress on a shell's surface is a stress: a limit and a display unit are written
-/// in MPa, and a force per length is refused by name.
+fn errors(source: &str) -> Vec<(String, String)> {
+    check(source)
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.severity == FeaDiagnosticSeverity::Error)
+        .map(|d| (d.code.to_string(), d.message))
+        .collect()
+}
+
+fn shell_display(unit: &str) -> String {
+    BASE.replace(
+        "    assessment deflection",
+        &format!(
+            "    output skin = analysis.response.field.element.shell_von_mises\n    \
+             display skin {{ unit = \"{unit}\" }}\n    assessment deflection"
+        ),
+    )
+}
+
+/// The von Mises stress on a shell's surface is a stress: it is shown in MPa, and a force per
+/// length is refused by name.
 #[test]
-fn a_shell_von_mises_stress_is_read_in_a_stress_unit() {
-    let study = |limit: &str, unit: &str| {
-        BASE.replace(
-            "magnitude(analysis.response.field.node.displacement)",
-            "analysis.response.field.element.shell_von_mises",
-        )
-        .replace(
-            "    assessment deflection",
-            &format!(
-                "    output skin = analysis.response.field.element.shell_von_mises\n    \
-                 display skin {{ unit = \"{unit}\" }}\n    assessment deflection"
-            ),
-        )
-        .replace("1 mm", limit)
-    };
-    let errors = |source: &str| -> Vec<_> {
-        check(source)
-            .diagnostics
-            .into_iter()
-            .filter(|d| d.severity == FeaDiagnosticSeverity::Error)
-            .map(|d| (d.code.to_string(), d.message))
-            .collect()
-    };
-    assert_eq!(errors(&study("250 MPa", "MPa")), []);
-    let limit = errors(&study("250 kN/m", "MPa"));
-    assert!(
-        limit[0]
-            .1
-            .contains("assessment `deflection` has an invalid or dimensionally incompatible bound"),
-        "{limit:?}"
-    );
+fn a_shell_von_mises_stress_is_shown_in_a_stress_unit() {
+    assert_eq!(errors(&shell_display("MPa")), []);
     assert_eq!(
-        errors(&study("250 MPa", "kN/m")),
+        errors(&shell_display("kN/m")),
         [(
             "fea.semantic.display_unit".to_string(),
             "display unit `kN/m` does not measure this field's quantity; use a stress or pressure \
@@ -161,6 +151,66 @@ fn a_shell_von_mises_stress_is_read_in_a_stress_unit() {
                 .to_string()
         )]
     );
+}
+
+/// The solver has no rule that weights the results of beam and shell elements. The refusal is on
+/// the reduced output alone and comes before any meshing.
+#[test]
+fn a_reduction_over_a_beam_or_shell_is_refused_where_it_is_written() {
+    for row in runmat_analysis_core::SOURCE_QUANTITIES {
+        let element = match row.name.split_once('_') {
+            Some((element @ ("beam" | "shell"), _)) => element,
+            _ => continue,
+        };
+        for reduction in [
+            "min",
+            "max",
+            "mean",
+            "rms",
+            "norm",
+            "integral",
+            "resultant",
+            "moment",
+        ] {
+            let about = if reduction == "moment" {
+                "about = [0, 0, 0] m, "
+            } else {
+                ""
+            };
+            let source = BASE.replace(
+                "    assessment deflection",
+                &format!(
+                    "    output raw = analysis.response.field.element.{name}\n    \
+                     output reduced = {reduction}(analysis.response.field.element.{name}, \
+                     {about}over = geometry.part.region.body)\n    assessment deflection",
+                    name = row.name
+                ),
+            );
+            let found = errors(&source);
+            let refusal = format!(
+                "`{reduction}` over a {element} isn't available yet; output the field `{}` itself \
+                 to see its values",
+                row.name
+            );
+            assert_eq!(
+                found
+                    .iter()
+                    .filter(|(code, _)| code == "fea.semantic.output_operation")
+                    .map(|(_, message)| message.as_str())
+                    .collect::<Vec<_>>(),
+                [refusal.as_str()],
+                "{found:?}"
+            );
+        }
+        let whole = BASE.replace(
+            "    assessment deflection",
+            &format!(
+                "    output raw = analysis.response.field.element.{}\n    assessment deflection",
+                row.name
+            ),
+        );
+        assert_eq!(errors(&whole), [], "{}", row.name);
+    }
 }
 
 #[test]
