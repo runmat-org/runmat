@@ -166,6 +166,36 @@ class ScientificRoutingTests(unittest.TestCase):
             self.assertIn(b"Batch exit: 0", output_bytes.getvalue())
             self.assertEqual(error_bytes.getvalue(), "\u03f5\n".encode("utf-8"))
 
+    def test_a_windows_batch_stops_the_programs_it_left_running(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "target"
+            calls = []
+
+            def powershell(command, **options):
+                calls.append((command, options["env"]["RUNMAT_LEFTOVER_ROOT"]))
+                return runner.subprocess.CompletedProcess(command, 0, f"41 {target / 'debug' / 'runmat.exe'}\n", "")
+
+            with patch.object(runner.subprocess, "run", powershell):
+                stopped = runner.stop_leftover_processes(target)
+            self.assertEqual(stopped, [f"41 {target / 'debug' / 'runmat.exe'}"])
+            [(command, folder)] = calls
+            self.assertEqual(command[0], "powershell")
+            self.assertEqual(folder, str(target.resolve()))
+            # Only programs inside this lane's folder: other lanes share the machine.
+            self.assertIn("$_.Path.StartsWith($root", command[-1])
+            self.assertIn("RUNMAT_LEFTOVER_ROOT + '\\'", command[-1])
+
+            # The batch asks for it on Windows, and only when it reclaims its programs.
+            child = root / "child.py"
+            child.write_text("", encoding="utf-8")
+            for windows, reclaim, asked in ((True, True, 1), (True, False, 0), (False, True, 0)):
+                with patch.object(runner, "ON_WINDOWS", windows), \
+                        patch.object(runner, "compact_windows_archives"), \
+                        patch.object(runner, "stop_leftover_processes") as stop:
+                    self.assertEqual(runner.run_batch([sys.executable, str(child)], root, target, reclaim), 0)
+                self.assertEqual(stop.call_count, asked)
+
     def test_cargo_batch_selection_and_reclamation(self):
         # Exercise Cargo's actual mixed-package root selection and JSON stream.
         # A package without a selected target must keep contributing features.

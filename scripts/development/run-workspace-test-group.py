@@ -389,6 +389,38 @@ def compact_windows_archives(target_directory: Path) -> int:
     return compressed
 
 
+ON_WINDOWS = os.name == "nt"
+STOP_LEFTOVERS = (
+    "$root = $env:RUNMAT_LEFTOVER_ROOT + '\\'; "
+    "$left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and "
+    "$_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }); "
+    "if ($left) { $left | Stop-Process -Force -ErrorAction SilentlyContinue; "
+    "$left | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue }; "
+    "$left | ForEach-Object { \"$($_.Id) $($_.Path)\" }"
+)
+
+
+def stop_leftover_processes(target_directory: Path) -> list[str]:
+    """Stop programs of a finished batch that still run from this lane's target directory.
+
+    Tests that submit local jobs leave the supervisor running, as `runmat` does for a person.
+    Windows doesn't replace the file of a running program, so the next batch that builds
+    `runmat.exe` would fail with "Access is denied".
+    """
+    try:
+        listed = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", STOP_LEFTOVERS],
+            env={**os.environ, "RUNMAT_LEFTOVER_ROOT": str(target_directory.resolve())},
+            capture_output=True, encoding="utf-8", errors="replace", timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"Could not look for programs the batch left running: {error}", flush=True)
+        return []
+    stopped = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+    print(f"Stopped {len(stopped)} programs the batch left running", *stopped, sep="\n  ", flush=True)
+    return stopped
+
+
 def run_batch(command: list[str], repo_root: Path, target_directory: Path, reclaim: bool,
               environment: dict[str, str] | None = None) -> int:
     """Retain dependencies; release only completed root test executables in CI."""
@@ -448,6 +480,8 @@ def run_batch(command: list[str], repo_root: Path, target_directory: Path, recla
         with open(ledger_path, "a", encoding="utf-8") as ledger:
             ledger.writelines(f"{name}\n" for name in used_artifacts)
     if reclaim:
+        if ON_WINDOWS:
+            stop_leftover_processes(target_directory)
         for executable in executables:
             executable.unlink(missing_ok=True)
             # MSVC emits a matching root PDB; dependency PDBs stay in the cache.
