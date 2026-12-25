@@ -1,8 +1,10 @@
 //! Read-only access to one project's own files.
 //!
-//! Every path is resolved, links included, before it is compared with the project's folder, and
-//! the resolved path is the one opened. A path that lands outside the folder is refused, and so
-//! is every change. Operations not named here keep the trait's refusing defaults.
+//! A path is followed step by step from the project's folder. Text that leads outside is refused
+//! before the disk is asked about it, so a network folder is never contacted. A link is read, and
+//! where it points is judged the same way before it is followed. The provider's own resolved path
+//! is then compared with the folder once more, and that path is the one opened. Every change is
+//! refused. Operations not named here keep the trait's refusing defaults.
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::NativePathIntent;
@@ -20,8 +22,14 @@ use std::{
 
 pub struct ProjectReadProvider {
     inner: Arc<dyn FsProvider>,
+    /// The project's folder as the host named it.
+    named: PathBuf,
+    /// The same folder with links resolved.
     root: PathBuf,
 }
+
+/// How many links one path may go through.
+const MAX_LINKS: usize = 40;
 
 impl ProjectReadProvider {
     /// `root` is the project's folder in `inner`'s namespace. It is resolved here, so the project
@@ -33,6 +41,7 @@ impl ProjectReadProvider {
                 "a project folder must be an absolute path",
             ));
         }
+        let named = root.to_path_buf();
         let root = inner.canonicalize(root).await?;
         if !inner.metadata(&root).await?.is_dir() {
             return Err(io::Error::new(
@@ -40,7 +49,7 @@ impl ProjectReadProvider {
                 "a project folder must be a folder",
             ));
         }
-        Ok(Self { inner, root })
+        Ok(Self { inner, named, root })
     }
 
     /// The project's folder with links resolved.
@@ -48,11 +57,67 @@ impl ProjectReadProvider {
         &self.root
     }
 
-    fn admit_lexically(&self, path: &Path) -> io::Result<()> {
+    /// `path` as steps from the project's own folder when its text starts with that folder, else
+    /// the path itself.
+    fn within_root(&self, path: &Path) -> PathBuf {
+        [&self.root, &self.named]
+            .into_iter()
+            .find_map(|folder| below(path, folder))
+            .map_or_else(|| path.to_path_buf(), |rest| self.root.join(rest))
+    }
+
+    /// Follows `path` without asking about anything outside the project. The answer is in the
+    /// project and goes through no link.
+    async fn follow(&self, path: &Path) -> io::Result<PathBuf> {
         if !self.inner.path_namespace().is_absolute(path) {
             return Err(outside(path));
         }
-        Ok(())
+        let mut steps = steps(&self.within_root(path));
+        let mut at = PathBuf::new();
+        let mut links = 0;
+        while let Some(step) = steps.pop() {
+            let name = match step {
+                Step::Start(start) => {
+                    at = start;
+                    continue;
+                }
+                Step::Up => {
+                    if !at.pop() {
+                        return Err(outside(path));
+                    }
+                    continue;
+                }
+                Step::Into(name) => name,
+            };
+            let next = at.join(name);
+            // Outside the project only the text counts, and it may still lead back in.
+            if below(&next, &self.root).is_none_or(|rest| rest.as_os_str().is_empty()) {
+                at = next;
+                continue;
+            }
+            match self.inner.symlink_metadata(&next).await {
+                Ok(found) if found.is_symlink() => {
+                    links += 1;
+                    if links > MAX_LINKS {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("{} goes through too many links", path.display()),
+                        ));
+                    }
+                    let target = self.inner.read_link(&next).await?;
+                    steps.extend(self::steps(&self.within_root(&target)));
+                }
+                Ok(_) => at = next,
+                // A provider without links has nothing to follow.
+                Err(error) if error.kind() == io::ErrorKind::Unsupported => at = next,
+                Err(error) => return Err(error),
+            }
+        }
+        if below(&at, &self.root).is_some() {
+            Ok(at)
+        } else {
+            Err(outside(path))
+        }
     }
 
     fn admit_resolved(&self, asked: &Path, resolved: PathBuf) -> io::Result<PathBuf> {
@@ -67,11 +132,8 @@ impl ProjectReadProvider {
     }
 
     async fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
-        self.admit_lexically(path)?;
-        let resolved = match self.inner.canonicalize(path).await {
-            Ok(resolved) => resolved,
-            Err(error) => return Err(self.hide_outside(path, error)),
-        };
+        let followed = self.follow(path).await?;
+        let resolved = self.inner.canonicalize(&followed).await?;
         self.admit_resolved(path, resolved)
     }
 
@@ -86,23 +148,6 @@ impl ProjectReadProvider {
         })
     }
 
-    /// Whether a file outside the project exists is not reported either.
-    fn hide_outside(&self, path: &Path, error: io::Error) -> io::Error {
-        let plain = !path
-            .components()
-            .any(|part| matches!(part, Component::ParentDir));
-        if plain && path.starts_with(&self.root) && error.kind() == io::ErrorKind::NotFound {
-            error
-        } else if error.kind() == io::ErrorKind::NotFound {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{} is not a file of this project", path.display()),
-            )
-        } else {
-            error
-        }
-    }
-
     /// A folder, pipe or device in a project is not a file to read; opening a pipe would wait.
     async fn resolve_file(&self, path: &Path) -> io::Result<PathBuf> {
         let resolved = self.resolve(path).await?;
@@ -115,6 +160,50 @@ impl ProjectReadProvider {
             ))
         }
     }
+}
+
+/// One step of a path.
+enum Step {
+    /// The start of an absolute path: `/`, `C:\` or a network folder.
+    Start(PathBuf),
+    Up,
+    Into(std::ffi::OsString),
+}
+
+/// The steps of `path`, the last one first.
+fn steps(path: &Path) -> Vec<Step> {
+    let mut steps = Vec::new();
+    let mut start = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::Prefix(_) | Component::RootDir => start.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => steps.push(Step::Up),
+            Component::Normal(name) => steps.push(Step::Into(name.to_owned())),
+        }
+    }
+    if !start.as_os_str().is_empty() {
+        steps.insert(0, Step::Start(start));
+    }
+    steps.reverse();
+    steps
+}
+
+/// The rest of `path` after `folder`, by text alone. Upper and lower case are the same where
+/// file systems usually treat them so.
+fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
+    let same = |a: Component, b: Component| {
+        a == b
+            || cfg!(any(windows, target_os = "macos"))
+                && a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+    };
+    let mut parts = path.components();
+    for part in folder.components() {
+        if !same(parts.next()?, part) {
+            return None;
+        }
+    }
+    Some(parts.as_path().to_path_buf())
 }
 
 fn outside(path: &Path) -> io::Error {
@@ -214,6 +303,8 @@ impl FsProvider for ProjectReadProvider {
         intent: NativePathIntent,
     ) -> io::Result<Option<crate::NativePathGrant>> {
         match intent {
+            // Whoever takes the path opens the file itself. It has to check that the file names no
+            // other one, as the HDF5 readers do.
             NativePathIntent::Read => {
                 let resolved = self.resolve_now(path)?;
                 self.inner.acquire_native_path(&resolved, intent)
@@ -270,6 +361,9 @@ impl FsProvider for ProjectReadProvider {
     }
 }
 
+#[cfg(test)]
+mod outside_tests;
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -297,13 +391,21 @@ mod tests {
         link("data/lift.csv", "inside");
         link("../private.txt", "file");
         link("..", "folder");
+        link("data", "same");
         let files = block_on(ProjectReadProvider::open_project(
             Arc::new(NativeFsProvider),
             &project,
         ))
         .unwrap();
 
-        for path in ["data/lift.csv", "inside", "data/../data/lift.csv"] {
+        for path in [
+            "data/lift.csv",
+            "inside",
+            "same/lift.csv",
+            "same/../inside",
+            "data/../data/lift.csv",
+            "../project/data/lift.csv",
+        ] {
             assert_eq!(block_on(files.read(&project.join(path))).unwrap(), b"1,2");
             files.open(&project.join(path), &read_flags()).unwrap();
         }

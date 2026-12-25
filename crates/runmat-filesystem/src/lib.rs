@@ -825,6 +825,14 @@ pub trait FsProvider: Send + Sync + 'static {
     async fn remove_file(&self, path: &Path) -> io::Result<()>;
     async fn metadata(&self, path: &Path) -> io::Result<FsMetadata>;
     async fn symlink_metadata(&self, path: &Path) -> io::Result<FsMetadata>;
+    /// Where the link at `path` points, as it is written in the link. Nothing is opened there.
+    /// An absolute target is a path of this provider's namespace.
+    async fn read_link(&self, _path: &Path) -> io::Result<PathBuf> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "this filesystem doesn't show where a link points",
+        ))
+    }
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>>;
     async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
     async fn create_dir(&self, path: &Path) -> io::Result<()>;

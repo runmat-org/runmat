@@ -460,6 +460,11 @@ impl FsProvider for SelectedFsProvider {
         self.require_absolute(path)?;
         self.inner.symlink_metadata(path).await
     }
+    async fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
+        self.require_read()?;
+        self.require_absolute(path)?;
+        self.inner.read_link(path).await
+    }
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
         self.require_read()?;
         self.require_absolute(path)?;

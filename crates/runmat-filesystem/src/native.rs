@@ -357,6 +357,10 @@ impl FsProvider for NativeFsProvider {
         fs::symlink_metadata(path).map(FsMetadata::from)
     }
 
+    async fn read_link(&self, path: &Path) -> io::Result<std::path::PathBuf> {
+        fs::read_link(path)
+    }
+
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
         let entries = fs::read_dir(path)?;
         let mut out = Vec::new();

@@ -116,6 +116,10 @@ impl FsProvider for SourceOverlayProvider {
         }
     }
 
+    async fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
+        self.base.read_link(&normalize_virtual_path(path)?).await
+    }
+
     async fn symlink_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         let path = normalize_virtual_path(path)?;
         if self.is_source(&path) {

@@ -586,6 +586,26 @@ impl FsProvider for SandboxFsProvider {
         fs::symlink_metadata(target).map(FsMetadata::from)
     }
 
+    async fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
+        let _guard = crate::workspace_native::guard(self.journal_root(), false)?;
+        let link = self.resolve(path);
+        if let Some(parent) = link.parent().filter(|at| at.starts_with(&self.root)) {
+            crate::workspace_native::ensure_no_symlink(&self.root, parent)?;
+        }
+        let target = fs::read_link(link)?;
+        if target.is_absolute() && !target.starts_with(&self.root) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "path escapes the filesystem sandbox",
+            ));
+        }
+        Ok(if target.is_absolute() {
+            self.virtualize(&target)
+        } else {
+            target
+        })
+    }
+
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
         let _guard = crate::workspace_native::guard(self.journal_root(), false)?;
         let target = self.resolve(path);
