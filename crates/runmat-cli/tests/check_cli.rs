@@ -1583,22 +1583,18 @@ fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
         "thermal steady {}",
         "thermal transient { start_time = 0 s; end_time = 100 s; time_step = 10 s }",
     ));
-    let times = "0.01 s, 0.05 s, 0.1 s";
     let peak = "function = verify_peak; parameters = [1 m]";
     let floor = "function = verify_floor; parameters = [0 m]";
-    let transient = |rule, on_smallest, on_largest| {
-        let example = "structural-transient";
-        (example, None, tip, times, rule, on_smallest, on_largest)
-    };
     for (example, change, value, samples, rule, on_smallest, on_largest) in [
-        transient("maximum = 1 m", None, Some("maximum = 1 m")),
-        transient("minimum = 0 m", Some("minimum = 0 m"), None),
-        transient(
-            "minimum = 0 m; maximum = 1 m",
-            Some("minimum = 0 m"),
-            Some("maximum = 1 m"),
+        (
+            "structural-transient",
+            None,
+            tip,
+            "0.01 s, 0.05 s, 0.1 s",
+            peak,
+            Some(floor),
+            Some(peak),
         ),
-        transient(peak, Some(floor), Some(peak)),
         (
             "two-material-conduction",
             warming,

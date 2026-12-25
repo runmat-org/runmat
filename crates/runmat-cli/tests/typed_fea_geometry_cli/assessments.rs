@@ -346,74 +346,70 @@ fn a_limit_on_a_transient_output_judges_every_computed_time() {
     assert_eq!(report("deflection").judged_samples, None);
 }
 
-/// Writing the lines that the message on an end value gives, with times for `[...]`, and moving
-/// the limit to them gives a verdict. The lines are read from the message itself.
+/// A function gets one value, so an end value leaves it without a verdict. Writing the lines that
+/// the message gives, with times for `[...]`, and giving the function the largest sample decides
+/// it. The lines are read from the message itself.
 #[test]
 fn following_the_message_on_an_end_value_gives_a_verdict() {
     let fixture = include_str!("../fixtures/typed_box_transient_assessments.fea");
     let (before, _) = fixture.split_once("    output peak_history").unwrap();
-    let limit = |name: &str, output: &str, rule: &str| {
+    let limit = |output: &str| {
         format!(
-            "    assessment {name} {{
+            "    assessment deflection {{
         value = output.{output}
-        {rule}
+        function = verify_peak
+        parameters = [1 mm]
         evidence = authored_samples
     }}
 "
         )
     };
-    let (low, high) = ("minimum = -1 mm", "maximum = 1 mm");
-    let range = format!("{low}\n        {high}");
-    let largest = limit("upper", "largest", high);
-    for (rule, moved) in [
-        (high, largest.clone()),
-        (range.as_str(), limit("lower", "smallest", low) + &largest),
+    let project = TempDir::new().unwrap();
+    fs::create_dir_all(project.path().join("src/geometry")).unwrap();
+    for (path, contents) in [
+        (
+            "runmat.toml",
+            b"[package]\nname = \"end-value\"\n[sources]\nroots = [\"src\"]\n".as_slice(),
+        ),
+        (
+            "src/geometry/box.brep",
+            include_bytes!("../../../runmat-geometry/io/tests/fixtures/box.brep").as_slice(),
+        ),
+        (
+            "src/verify_peak.m",
+            include_bytes!("../fixtures/verify_peak.m").as_slice(),
+        ),
+        (
+            "src/materials.module",
+            include_bytes!("../fixtures/materials.module").as_slice(),
+        ),
     ] {
-        let project = TempDir::new().unwrap();
-        fs::create_dir_all(project.path().join("src/geometry")).unwrap();
-        for (path, contents) in [
-            (
-                "runmat.toml",
-                b"[package]\nname = \"end-value\"\n[sources]\nroots = [\"src\"]\n".as_slice(),
-            ),
-            (
-                "src/geometry/box.brep",
-                include_bytes!("../../../runmat-geometry/io/tests/fixtures/box.brep").as_slice(),
-            ),
-            (
-                "src/verify_peak.m",
-                include_bytes!("../fixtures/verify_peak.m").as_slice(),
-            ),
-            (
-                "src/materials.module",
-                include_bytes!("../fixtures/materials.module").as_slice(),
-            ),
-        ] {
-            fs::write(project.path().join(path), contents).unwrap();
-        }
-        let reports = |body: &str| -> Vec<PublishedStudyAssessment> {
-            fs::write(
-                project.path().join("src/main.fea"),
-                format!("{before}{body}}}\n"),
-            )
-            .unwrap();
-            let checked = invoke(&project, &["--offline", "check", "src/main.fea", "--json"]);
-            assert_eq!(checked["status"], "valid");
-            let run = invoke(&project, &["--offline", "run", "src/main.fea", "--json"]);
-            serde_json::from_value(run["assessments"].clone()).unwrap()
-        };
-        let end = reports(&limit("deflection", "spatial_peak", rule));
-        assert_eq!(end[0].result.status, AssessmentStatus::Indeterminate);
-        let message = end[0].last_value_only.as_ref().unwrap();
-        let lines: String = message
-            .split('`')
-            .filter(|text| text.starts_with("output "))
-            .map(|line| format!("    {}\n", line.replace("[...]", "[0.01 s, 0.02 s, 0.1 s]")))
-            .collect();
-        let followed = reports(&(lines + &moved));
-        assert_eq!(followed.len(), moved.matches("assessment ").count());
-        for report in followed {
-            assert_eq!(report.result.status, AssessmentStatus::Passed, "{report:?}");
-        }
+        fs::write(project.path().join(path), contents).unwrap();
     }
+    let reports = |body: &str| -> Vec<PublishedStudyAssessment> {
+        fs::write(
+            project.path().join("src/main.fea"),
+            format!("{before}{body}}}\n"),
+        )
+        .unwrap();
+        let checked = invoke(&project, &["--offline", "check", "src/main.fea", "--json"]);
+        assert_eq!(checked["status"], "valid");
+        let run = invoke(&project, &["--offline", "run", "src/main.fea", "--json"]);
+        serde_json::from_value(run["assessments"].clone()).unwrap()
+    };
+    let end = reports(&limit("spatial_peak"));
+    assert_eq!(end[0].result.status, AssessmentStatus::Indeterminate);
+    let message = end[0].last_value_only.as_ref().unwrap();
+    let lines: String = message
+        .split('`')
+        .filter(|text| text.starts_with("output "))
+        .map(|line| format!("    {}\n", line.replace("[...]", "[0.01 s, 0.02 s, 0.1 s]")))
+        .collect();
+    let followed = reports(&(lines + &limit("largest")));
+    assert_eq!(followed.len(), 1);
+    assert_eq!(
+        followed[0].result.status,
+        AssessmentStatus::Passed,
+        "{followed:?}"
+    );
 }
