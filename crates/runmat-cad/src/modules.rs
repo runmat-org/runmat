@@ -36,17 +36,17 @@ pub use file_form::relative;
 use written::from_text;
 pub use written::{file_text, import_path, with_written_froms, written_froms};
 
+use runmat_language::semantic::workspace_path::{self, host_root_len, package_path, stem};
 /// The workspace paths every design file type names files by.
 pub use runmat_language::semantic::workspace_path::{
     ancestors, folder_of, is_file_path, kind_of_file, normalize, stem_name, DESIGN_KINDS,
 };
-use runmat_language::semantic::workspace_path::{host_root_len, package_path, stem};
 
 fn join(folder: &str, rel: &str) -> String {
     if folder.is_empty() || host_root_len(rel) > 0 {
         normalize(rel)
     } else {
-        normalize(&format!("{folder}/{rel}"))
+        workspace_path::join(folder, rel)
     }
 }
 
@@ -162,7 +162,7 @@ impl ModuleScope {
         for (path, text) in files {
             let folder = folder_of(path).to_string();
             if path.ends_with("/runmat.toml") || path == "runmat.toml" {
-                s.manifests.insert(normalize(path));
+                s.manifests.insert(join(&folder, "runmat.toml"));
                 roots.push(folder);
                 continue;
             }

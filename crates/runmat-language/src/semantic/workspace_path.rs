@@ -48,6 +48,24 @@ pub fn normalize(path: &str) -> String {
     } else {
         host_root_len(path)
     };
+    normalize_below(path, root_len)
+}
+
+/// `rel` in `folder`, normalized. Unlike [`normalize`] on the joined text, it keeps the host root
+/// of a `folder` on a network share (`//server/share/p`).
+pub fn join(folder: &str, rel: &str) -> String {
+    if folder.is_empty() {
+        return normalize(rel);
+    }
+    let path = format!("{folder}/{rel}");
+    if folder.starts_with("//") {
+        normalize_below(&path, host_root_len(&path))
+    } else {
+        normalize(&path)
+    }
+}
+
+fn normalize_below(path: &str, root_len: usize) -> String {
     let (root, body) = path.split_at(root_len);
     let mut out: Vec<&str> = Vec::new();
     for seg in body.split('/') {
@@ -188,19 +206,16 @@ pub fn project_root_relative(from: &str) -> Option<&str> {
 }
 
 /// Each folder at or above `folder`, nearest first, with the `runmat.toml` path that would make
-/// it the project root. An absolute folder (`/w/p`, `C:/w/p`) ends at its root; a relative one
-/// at the workspace's (`""`).
+/// it the project root. An absolute folder (`/w/p`, `C:/w/p`, `//server/share/p`) ends at its
+/// root; a relative one at the workspace's (`""`).
 pub fn project_root_markers(folder: &str) -> Vec<(String, String)> {
-    let absolute = host_root_len(folder) > 0;
+    let root_len = host_root_len(folder);
     ancestors(folder)
         .into_iter()
-        .filter(|at| !(absolute && at.is_empty()))
+        // The root is written with its `/` and a folder without.
+        .filter(|at| at.len() + 1 >= root_len)
         .map(|at| {
-            let marker = if at.is_empty() {
-                normalize(PROJECT_MANIFEST)
-            } else {
-                normalize(&format!("{at}/{PROJECT_MANIFEST}"))
-            };
+            let marker = join(&at, PROJECT_MANIFEST);
             (at, marker)
         })
         .collect()
@@ -244,6 +259,45 @@ mod tests {
             ("a.m", ""),
         ] {
             assert_eq!(&path[..host_root_len(path)], root, "{path}");
+        }
+    }
+
+    #[test]
+    fn project_root_markers_end_at_the_host_root() {
+        let markers = |folder| -> Vec<String> {
+            project_root_markers(folder)
+                .into_iter()
+                .map(|(_, marker)| marker)
+                .collect()
+        };
+        assert_eq!(markers("p"), ["p/runmat.toml", "runmat.toml"]);
+        assert_eq!(markers("/p"), ["/p/runmat.toml", "/runmat.toml"]);
+        assert_eq!(markers("C:/p"), ["C:/p/runmat.toml", "C:/runmat.toml"]);
+        assert_eq!(
+            markers("//server/share/p"),
+            ["//server/share/p/runmat.toml", "//server/share/runmat.toml"]
+        );
+        assert_eq!(
+            markers("//?/UNC/server/share/p"),
+            [
+                "//?/UNC/server/share/p/runmat.toml",
+                "//?/UNC/server/share/runmat.toml"
+            ]
+        );
+    }
+
+    #[test]
+    fn joins_keep_the_host_root() {
+        for (folder, rel, joined) in [
+            ("", "a.part", "a.part"),
+            ("/", "a.part", "/a.part"),
+            ("/", "/a.part", "/a.part"),
+            ("/w/p", "../a.part", "/w/a.part"),
+            ("C:/w", "lib/a.part", "C:/w/lib/a.part"),
+            ("//server/share", "a.part", "//server/share/a.part"),
+            ("//server/share/p", "../../a.part", "//server/share/a.part"),
+        ] {
+            assert_eq!(join(folder, rel), joined, "{folder} + {rel}");
         }
     }
 

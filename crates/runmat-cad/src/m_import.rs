@@ -22,7 +22,7 @@
 use crate::units::{QuantityKindId, Units};
 use crate::value::{Evaluator, NoDynamicValues, ValueEnv, ValueExpr};
 use runmat_language::document::UseItem;
-use runmat_language::semantic::workspace_path::{self, folder_of, normalize, resolve_path};
+use runmat_language::semantic::workspace_path::{self, folder_of, join, resolve_path};
 use runmat_language::shared::material::Material;
 use runmat_language::shared::resolve::{self, ModuleFiles};
 use runmat_language::shared::{read_module, SharedDecl, SharedKind, SharedValue};
@@ -78,7 +78,7 @@ impl ModuleFiles for ProjectFiles<'_> {
 
     fn locate(&self, importer: &str, from: &str) -> Option<String> {
         match workspace_path::project_root_relative(from) {
-            Some(rest) => project_root(self.0, importer).map(|root| under(&root, rest)),
+            Some(rest) => project_root(self.0, importer).map(|root| join(&root, rest)),
             None => self.0.locate(importer, from),
         }
     }
@@ -103,17 +103,9 @@ pub fn candidates(importer: &str, from: &str) -> Vec<String> {
     match workspace_path::project_root_relative(from) {
         Some(rest) => root_markers(importer)
             .into_iter()
-            .flat_map(|(folder, marker)| [marker, under(&folder, rest)])
+            .flat_map(|(folder, marker)| [marker, join(&folder, rest)])
             .collect(),
         None => vec![resolve_path(importer, from)],
-    }
-}
-
-fn under(folder: &str, rest: &str) -> String {
-    if folder.is_empty() {
-        normalize(rest)
-    } else {
-        normalize(&format!("{folder}/{rest}"))
     }
 }
 
