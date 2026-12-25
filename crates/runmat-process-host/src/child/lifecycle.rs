@@ -24,6 +24,20 @@ pub struct ProcessExit {
     pub success: bool,
 }
 
+impl ProcessExit {
+    /// Whether the system ended the process because its processor time was used up.
+    pub fn reached_processor_time(&self) -> bool {
+        #[cfg(unix)]
+        let reached = self.signal == Some(libc::SIGXCPU);
+        // ERROR_NOT_ENOUGH_QUOTA and STATUS_QUOTA_EXCEEDED.
+        #[cfg(windows)]
+        let reached = matches!(self.code.map(|code| code as u32), Some(1816 | 0xC000_0044));
+        #[cfg(not(any(unix, windows)))]
+        let reached = false;
+        reached
+    }
+}
+
 pub struct ChildProcess {
     child: ProcessHandle,
     process_id: Option<u32>,

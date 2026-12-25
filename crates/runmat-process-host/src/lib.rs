@@ -47,11 +47,11 @@ pub enum LaunchOutcome {
 
 pub use capability::HostCapability;
 pub use child::{
-    is_process_alive, release_startup_stderr, terminate_process_tree, BootstrapBoundChild,
-    CapturedProcessOutput, ChildOutput, ChildProcess, ChildStdio, ContainedChildRetirement,
-    MemberRetirementBoundChild, ProcessExit, ProcessOutputCaptureWriter, ProcessOutputCompletion,
-    ProcessOutputSnapshot, ProcessRetirementLease, ProcessSpawnEvidence, ResourceLimits,
-    RetirementBoundChild,
+    is_process_alive, machine_processor_count, release_startup_stderr, terminate_process_tree,
+    BootstrapBoundChild, CapturedProcessOutput, ChildOutput, ChildProcess, ChildStdio,
+    ContainedChildRetirement, MemberRetirementBoundChild, ProcessExit, ProcessOutputCaptureWriter,
+    ProcessOutputCompletion, ProcessOutputSnapshot, ProcessRetirementLease, ProcessSpawnEvidence,
+    ResourceLimits, RetirementBoundChild,
 };
 pub use command::{
     ChildLifetime, CompleteProcessOutput, HostCommand, ProcessGroupPlacement, StdioPolicy,

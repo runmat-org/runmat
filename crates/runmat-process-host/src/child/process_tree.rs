@@ -164,12 +164,9 @@ pub(super) fn contain(
     }
     if let Some(cpu_seconds) = limits.cpu_seconds {
         information.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME;
-        information.BasicLimitInformation.PerProcessUserTimeLimit = i64::try_from(
-            cpu_seconds
-                .checked_mul(10_000_000)
-                .ok_or_else(|| std::io::Error::other("CPU limit"))?,
-        )
-        .map_err(|_| std::io::Error::other("CPU limit"))?;
+        // In units of 100 ns. A longer time than the field holds is no limit in practice.
+        information.BasicLimitInformation.PerProcessUserTimeLimit =
+            i64::try_from(cpu_seconds.saturating_mul(10_000_000)).unwrap_or(i64::MAX);
     }
     if let Some(process_count) = limits.process_count {
         information.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;

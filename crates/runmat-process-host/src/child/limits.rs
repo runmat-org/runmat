@@ -5,6 +5,7 @@ use crate::{ProcessHostError, ProcessHostResult};
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ResourceLimits {
     pub memory_bytes: Option<u64>,
+    /// Processor time of one process, added up over all cores it uses.
     pub cpu_seconds: Option<u64>,
     pub process_count: Option<u64>,
 }
@@ -21,6 +22,25 @@ impl ResourceLimits {
         }
         Ok(self)
     }
+}
+
+/// The processors of this machine, including those this process may not use itself.
+pub fn machine_processor_count() -> u64 {
+    let usable = std::thread::available_parallelism().map_or(1, |count| count.get() as u64);
+    #[cfg(unix)]
+    // SAFETY: sysconf takes no pointer and only reads a system value.
+    let machine = u64::try_from(unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }).unwrap_or(1);
+    #[cfg(windows)]
+    // SAFETY: the call takes no pointer. It counts every processor group; the standard
+    // library counts only the group of this process.
+    let machine = u64::from(unsafe {
+        windows_sys::Win32::System::Threading::GetActiveProcessorCount(
+            windows_sys::Win32::System::Threading::ALL_PROCESSOR_GROUPS,
+        )
+    });
+    #[cfg(not(any(unix, windows)))]
+    let machine = 1;
+    usable.max(machine)
 }
 
 /// Observe the current process limit used by the owned native child

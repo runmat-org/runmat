@@ -7,8 +7,8 @@ use runmat_execution_transport_native::control::WorkerBootstrapCredential;
 use runmat_process_host::{
     clock::observe_monotonic,
     environment::{EnvironmentAllowlist, EnvironmentPolicy},
-    ChildLifetime, ChildProcess, HiddenMode, HostCommand, ProcessSpawnEvidence, ResourceLimits,
-    StdioPolicy,
+    machine_processor_count, ChildLifetime, ChildProcess, HiddenMode, HostCommand,
+    ProcessSpawnEvidence, ResourceLimits, StdioPolicy,
 };
 
 use crate::{AgentError, AgentResult};
@@ -31,6 +31,7 @@ struct ManagedProcess {
     maximum_memory_bytes: u64,
     maximum_wall_millis: u64,
     started_at_millis: i64,
+    stderr: PathBuf,
     worker_retirement: Option<WorkerRetirementScope>,
     driver_clock: Option<DriverClockScope>,
     /// The owned tree has retired, but its durable retirement record has not
@@ -195,6 +196,7 @@ impl AllocationProcesses {
             .spawn(
                 allocation,
                 command,
+                sandbox.stderr.clone(),
                 ProcessLaunchAuthority::Worker {
                     bootstrap,
                     spawn_evidence,
@@ -343,6 +345,7 @@ impl AllocationProcesses {
         self.spawn(
             allocation,
             command,
+            sandbox.stderr.clone(),
             ProcessLaunchAuthority::Driver { clock },
         )
         .await
@@ -352,6 +355,7 @@ impl AllocationProcesses {
         &mut self,
         allocation: &NodeAllocation,
         command: HostCommand,
+        stderr: PathBuf,
         authority: ProcessLaunchAuthority<'_>,
     ) -> AgentResult<u32> {
         let child = match &authority {
@@ -397,6 +401,7 @@ impl AllocationProcesses {
                 maximum_memory_bytes: allocation.resources.memory_bytes,
                 maximum_wall_millis: allocation.resources.maximum_wall_millis,
                 started_at_millis: chrono::Utc::now().timestamp_millis(),
+                stderr,
                 worker_retirement,
                 driver_clock,
                 retirement_prepared: false,
@@ -459,7 +464,10 @@ impl AllocationProcesses {
             }
             // Observe without reaping the leader: wait_and_retire_tree still
             // owns the process group and certifies descendants.
-            if process.child.try_wait_unreaped()?.is_some() {
+            if let Some(exit) = process.child.try_wait_unreaped()? {
+                if exit.reached_processor_time() {
+                    process.report(allocation_id, PROCESSOR_TIME_REACHED);
+                }
                 completed.push(allocation_id.clone());
             }
         }
@@ -583,16 +591,55 @@ impl AllocationProcesses {
     }
 }
 
+const PROCESSOR_TIME_REACHED: &str = "the system ended this process because it used up its processor time, which is more than all cores of this machine provide until the end of the cluster time; the clock of the node agent should have ended it before";
+
+impl ManagedProcess {
+    /// Say why the process ended, in its own log and in that of the node agent.
+    fn report(&self, allocation_id: &str, reason: &str) {
+        use std::io::Write as _;
+        eprintln!("allocation {allocation_id}: {reason}");
+        let log = std::fs::OpenOptions::new().append(true).open(&self.stderr);
+        if let Err(error) = log.and_then(|mut log| writeln!(log, "{reason}")) {
+            eprintln!("allocation {allocation_id}: its log could not be written: {error}");
+        }
+    }
+}
+
 fn allocation_limits(allocation: &NodeAllocation) -> ResourceLimits {
     ResourceLimits {
         memory_bytes: Some(allocation.resources.memory_bytes),
-        cpu_seconds: Some(
-            allocation
-                .resources
-                .maximum_wall_millis
-                .div_ceil(1_000)
-                .max(1),
-        ),
+        cpu_seconds: Some(processor_seconds(
+            allocation.resources.maximum_wall_millis,
+            machine_processor_count(),
+        )),
         process_count: Some(64),
+    }
+}
+
+/// How much later than the clock the processor time may run out. The clock ends a run at its
+/// next tick, and that tick can be late while the agent waits for the server.
+const CLOCK_ROOM_SECONDS: u64 = 120;
+
+/// The processor time a process can use until shortly after its clock has ended it.
+///
+/// Processor time adds up over cores, and nothing keeps a process on the cores its run asked
+/// for, so this counts every processor of the machine.
+fn processor_seconds(maximum_wall_millis: u64, processors: u64) -> u64 {
+    maximum_wall_millis
+        .div_ceil(1_000)
+        .saturating_add(CLOCK_ROOM_SECONDS)
+        .saturating_mul(processors.max(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::processor_seconds;
+
+    #[test]
+    fn processor_time_covers_every_core_until_after_the_clock() {
+        assert_eq!(processor_seconds(3_600_000, 1), 3_720);
+        assert_eq!(processor_seconds(3_600_000, 64), 3_720 * 64);
+        assert_eq!(processor_seconds(1, 2), 242);
+        assert_eq!(processor_seconds(u64::MAX, 1 << 62), u64::MAX);
     }
 }
