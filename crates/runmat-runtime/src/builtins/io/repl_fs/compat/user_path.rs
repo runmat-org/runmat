@@ -23,6 +23,9 @@ pub(super) async fn run(
 ) -> BuiltinResult<Value> {
     let request = decode(args)?;
     let runtime = runtime.ok_or_else(unavailable)?;
+    if matches!(request, Request::Change(_)) {
+        crate::context::outside_effects::admit_kept_setting(&runtime, "userpath")?;
+    }
     let service = runtime
         .service_ports()
         .user_path()

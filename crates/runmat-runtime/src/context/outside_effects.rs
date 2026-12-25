@@ -1,5 +1,5 @@
 //! What a run may do outside RunMat: start programs, load outside code, use the network, open web
-//! pages, use the clipboard, and use saved secrets.
+//! pages, use the clipboard, use saved secrets, and change settings that later runs use.
 //!
 //! A host picks the rule for each run ([`RuntimeContext::set_outside_effects`]). The rule lives
 //! with the run's services, so workers, callbacks and cleanup code the run leaves behind keep
@@ -10,7 +10,9 @@
 //!   ([`admit_builtin`]).
 //!
 //! Remote file names (`s3://`, `https://`, …) are checked where they are opened, and so is the
-//! address `web` opens: a page in the project still opens ([`admit_web_page`]).
+//! address `web` opens: a page in the project still opens ([`admit_web_page`]). Settings are
+//! checked where a value is kept, so reading them and temporary values stay open
+//! ([`admit_kept_setting`]).
 
 use super::RuntimeContext;
 use crate::RuntimeError;
@@ -56,6 +58,7 @@ enum Outside {
     WebPage,
     Clipboard,
     Secret,
+    KeptSetting,
 }
 
 fn outside(name: &str) -> Option<Outside> {
@@ -124,6 +127,15 @@ pub(super) fn admit_web_page(context: &RuntimeContext) -> Result<(), RuntimeErro
     Ok(())
 }
 
+/// Refuses to change a setting that outlasts the session: the user path, and the personal and
+/// installation layers of the settings.
+pub(crate) fn admit_kept_setting(context: &RuntimeContext, name: &str) -> Result<(), RuntimeError> {
+    if refuses(Some(context)) {
+        return Err(refused(name, Outside::KeptSetting));
+    }
+    Ok(())
+}
+
 /// The refusal for a MEX function, Python, Java or a native library.
 pub(crate) fn refuse_foreign(context: &RuntimeContext, name: &str) -> Result<(), RuntimeError> {
     match context.outside_effects() {
@@ -140,6 +152,7 @@ fn refused(name: &str, what: Outside) -> RuntimeError {
         Outside::WebPage => "opens a web page",
         Outside::Clipboard => "uses the clipboard",
         Outside::Secret => "uses saved secrets",
+        Outside::KeptSetting => "changes settings that later runs use",
     };
     crate::runtime_error::semantic_error(
         REFUSED,

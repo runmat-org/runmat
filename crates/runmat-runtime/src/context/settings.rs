@@ -82,6 +82,11 @@ fn installed_setting<'a>(
     }
     group.settings.get(name)
 }
+/// Personal and installation values, groups and settings are kept for later runs.
+fn admit_kept(runtime: &RuntimeContext) -> Result<(), PreferenceServiceError> {
+    super::outside_effects::admit_kept_setting(runtime, "settings")
+        .map_err(PreferenceServiceError::Validation)
+}
 fn invalid(message: &str) -> PreferenceServiceError {
     PreferenceServiceError::InvalidTransaction(message.into())
 }
@@ -411,6 +416,7 @@ impl SettingsReceiver {
     > {
         let roots = self
             .check(runtime)
+            .and_then(|_| admit_kept(runtime))
             .and_then(|_| {
                 let definition = match &mutation {
                     CustomSettingsMutation::AddGroup { validation_function, .. }
@@ -653,7 +659,7 @@ impl SettingsReceiver {
         runtime: &'a RuntimeContext,
         value: RootedValue,
     ) -> futures::future::LocalBoxFuture<'a, Result<(), PreferenceServiceError>> {
-        let checked = self.check(runtime);
+        let checked = self.check(runtime).and_then(|_| admit_kept(runtime));
         let captured = if checked.is_ok() {
             self.capture_validators(runtime, None)
         } else {
@@ -715,6 +721,7 @@ impl SettingsReceiver {
         &self,
         runtime: &RuntimeContext,
     ) -> Result<(), PreferenceServiceError> {
+        admit_kept(runtime)?;
         if self.installation(runtime).await?.is_none() {
             return Err(invalid("setting has no installation value"));
         }

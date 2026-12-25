@@ -1,13 +1,15 @@
 //! A run that may not reach outside RunMat: math and files work, a program, outside code, the
-//! network, web pages, the clipboard and saved secrets are refused, and the next run has its own
-//! rule.
+//! network, web pages, the clipboard, saved secrets and changes to settings that later runs use
+//! are refused, and the next run has its own rule.
 #![cfg(not(target_arch = "wasm32"))]
 
 use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
 use runmat_core::RunMatSession;
 use runmat_gc::gc_test_context;
 use runmat_runtime::context::outside_effects::{OutsideEffects, REFUSED};
+use runmat_runtime::context::IsolatedMemoryPreferenceService;
 use std::path::Path;
+use std::rc::Rc;
 
 /// Runs `text` and returns the code and message of its error, if it ended with one.
 fn run(session: &mut RunMatSession, rule: OutsideEffects, text: &str) -> Result<(), String> {
@@ -116,6 +118,53 @@ fn a_refused_run_stops_at_that_line_and_is_not_repeated() {
         );
         assert_eq!(std::fs::read_to_string(&count).unwrap(), "x");
         assert!(!Path::new(&after).exists());
+    });
+}
+
+/// The person's run before and after the refused one can change them, and finds its own values.
+#[test]
+fn settings_later_runs_use_are_kept_and_temporary_ones_change() {
+    gc_test_context(|| {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().to_string_lossy().into_owned();
+        let settings = || Rc::new(IsolatedMemoryPreferenceService::new());
+        let mut session = RunMatSession::new().unwrap();
+        session.install_application_settings(settings()).unwrap();
+        session.install_installation_settings(settings()).unwrap();
+        run(
+            &mut session,
+            OutsideEffects::Open,
+            "s = settings(); g = addGroup(s, 'tool'); x = addSetting(g, 'Width', 'PersonalValue', 7); x.InstallationValue = 5; before = userpath;",
+        )
+        .unwrap();
+        for text in [
+            "x.PersonalValue = 8;",
+            "clearPersonalValue(x);",
+            "x.InstallationValue = 8;",
+            "clearInstallationValue(x);",
+            "addGroup(s, 'other');",
+            "addSetting(g, 'Height');",
+            "removeSetting(g, 'Width');",
+            "removeGroup(s, 'tool');",
+            "s.matlab.commandwindow.NumericFormat.PersonalValue = 'long';",
+            &format!("userpath('{folder}');"),
+            "userpath('clear');",
+            "userpath('reset');",
+        ] {
+            let error = run(&mut session, OutsideEffects::Refused, text).expect_err(text);
+            assert!(error.contains(REFUSED), "{text}: {error}");
+            let says = "changes settings that later runs use";
+            assert!(error.contains(says), "{text}: {error}");
+        }
+        let read_and_temporary = "assert(isequal(userpath, before)); assert(x.PersonalValue == 7); assert(x.InstallationValue == 5); assert(hasSetting(g, 'Width')); x.TemporaryValue = 9; assert(x.ActiveValue == 9); clearTemporaryValue(x); assert(x.ActiveValue == 7);";
+        run(&mut session, OutsideEffects::Refused, read_and_temporary).unwrap();
+        run(&mut session, OutsideEffects::Open, read_and_temporary).unwrap();
+        run(
+            &mut session,
+            OutsideEffects::Open,
+            &format!("x.PersonalValue = 8; assert(x.PersonalValue == 8); clearInstallationValue(x); assert(~hasInstallationValue(x)); removeGroup(s, 'tool'); assert(~hasGroup(s, 'tool')); userpath('{folder}'); assert(isequal(userpath, '{folder}'));"),
+        )
+        .unwrap();
     });
 }
 
