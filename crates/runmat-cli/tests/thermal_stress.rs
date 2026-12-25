@@ -15,6 +15,8 @@ const NEWTONS_PER_KELVIN: f64 = 24_000.0;
 const UNREAD: &str = "fea.admission.unread_thermal_input";
 const REFERENCE: &str = "fea.admission.reference_temperature";
 
+const WITHOUT_HEAT: &str = "To leave the heat out, use `";
+
 const HOT_WALLS: &str = "
     constraint hot_a { thermal.temperature { target = geometry.bar.region.end_a; value = 373.15 K } }
     constraint hot_b { thermal.temperature { target = geometry.bar.region.end_b; value = 373.15 K } }";
@@ -264,6 +266,14 @@ study stack {{
         self.pushes_like_and_warns(rise_k, &[]);
     }
 
+    /// The bar solves without a warning, and only its weight of 770 N pushes on its two walls.
+    #[track_caller]
+    fn carries_its_weight(&self) {
+        let [along, down, _] = self.first_support_force_n();
+        assert!(along.abs() < 1.0, "{along}");
+        assert!((down.abs() - 385.0).abs() < 1.0, "{down}");
+    }
+
     #[track_caller]
     fn pushes_like_and_warns(&self, rise_k: f64, expected: &[&str]) {
         let (force, warnings) = self.solved();
@@ -287,6 +297,15 @@ fn analyses_in(message: &str) -> String {
         .filter(|quoted| quoted.starts_with("analysis ") && quoted.ends_with('}'))
         .collect::<Vec<_>>()
         .join("\n    ")
+}
+
+/// The `analysis` line with the procedure a message names for the mechanical loads alone.
+#[track_caller]
+fn step_without_heat(message: &str) -> String {
+    let (_, procedure) = message.split_once(WITHOUT_HEAT).expect(message);
+    let (procedure, end) = procedure.split_once('`').unwrap();
+    assert_eq!(end, "", "{message}");
+    format!("analysis stress {{ {procedure} }}")
 }
 
 #[test]
@@ -320,6 +339,28 @@ fn the_lines_of_the_refusal_give_the_thermal_stress() {
     }
 }
 
+/// The last sentence is for a study that wants its mechanical loads only.
+#[test]
+fn the_refusal_names_the_step_for_the_mechanical_loads_alone() {
+    for input in [HOT_WALLS, HOT_AIR, FLUX, SKY] {
+        let model = format!("{input}{WEIGHT}");
+        let message = Study::bar("293.15 K", "293.15 K", &model, STRESS).refused(UNREAD);
+        Study::bar("293.15 K", "293.15 K", &model, &step_without_heat(&message))
+            .carries_its_weight();
+    }
+    // A load without a load case is in the case `default`, which both routes can select.
+    let model = format!(
+        "{HOT_WALLS}{}",
+        WEIGHT.split("\n    load_case").next().unwrap()
+    );
+    let message = Study::bar("293.15 K", "293.15 K", &model, STRESS).refused(UNREAD);
+    Study::bar("293.15 K", "293.15 K", &model, &step_without_heat(&message)).carries_its_weight();
+    Study::bar("293.15 K", "293.15 K", &model, &analyses_in(&message)).pushes_like(80.0);
+    // Without a mechanical load a structural step has nothing to solve.
+    let message = Study::bar("293.15 K", "293.15 K", HOT_WALLS, STRESS).refused(UNREAD);
+    assert!(!message.contains(WITHOUT_HEAT), "{message}");
+}
+
 /// The refusal keeps every load: the heat loads go to the heat step, the others to the preload.
 #[test]
 fn the_lines_of_the_refusal_share_the_load_cases_between_the_steps() {
@@ -340,6 +381,9 @@ fn the_lines_of_the_refusal_share_the_load_cases_between_the_steps() {
     // The heat raises the mean by q L^2 / 12 k = 18.52 K above the walls' 80 K.
     Study::bar("293.15 K", "293.15 K", &model, &analyses).pushes_like(98.52);
 
+    // The step for the mechanical loads alone leaves the heating out of its load cases.
+    Study::bar("293.15 K", "293.15 K", &model, &step_without_heat(&message)).carries_its_weight();
+
     let together = format!(
         "{HOT_WALLS}{}{}
     load_case both {{
@@ -351,7 +395,7 @@ fn the_lines_of_the_refusal_share_the_load_cases_between_the_steps() {
     );
     let message = Study::bar("293.15 K", "293.15 K", &together, STRESS).refused(UNREAD);
     assert!(
-        message.contains("Split `load_case.both` first"),
+        message.contains("Split `load_case.both` first") && !message.contains(WITHOUT_HEAT),
         "{message}"
     );
 }
@@ -519,6 +563,8 @@ fn an_unlinked_heat_step_is_named_in_the_line_to_write() {
         message.contains("`analysis stress after analysis.warm_up { thermomechanical preload { temperature = analysis.warm_up.state.hot } }`"),
         "{message}"
     );
+    // A structural step does not run beside the heat step.
+    assert!(!message.contains(WITHOUT_HEAT), "{message}");
 }
 
 /// Inputs that a heat step of the study reads stay accepted, and so do steps that need none.

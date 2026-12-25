@@ -397,17 +397,17 @@ impl RouteCases {
     }
 }
 
-/// The lines that solve the temperature and give it to `step`.
-fn solved_route(realized: &RealizedStudy, step: &ProcedureStep, cases: &RouteCases) -> String {
-    let models = || std::iter::once(&realized.model).chain(&realized.included_models);
-    let selection = |ids: &[String]| {
-        if models().all(|model| model.excitation_cases.is_empty()) {
-            return None;
-        }
-        Some(format!("load_cases = [{}]", ids.join(", ")))
-    };
-    // A study that already solves the temperature only lacks the link to it.
-    let solved = realized.sequence.steps.iter().find_map(|heat| {
+/// The option that selects `ids`, for a model that has load cases.
+fn selection(realized: &RealizedStudy, ids: &[String]) -> Option<String> {
+    std::iter::once(&realized.model)
+        .chain(&realized.included_models)
+        .any(|model| !model.excitation_cases.is_empty())
+        .then(|| format!("load_cases = [{}]", ids.join(", ")))
+}
+
+/// The step and the state of the first temperature the study solves.
+fn solved_temperature(realized: &RealizedStudy) -> Option<(String, String)> {
+    realized.sequence.steps.iter().find_map(|heat| {
         let state = heat
             .state_outputs
             .iter()
@@ -418,12 +418,39 @@ fn solved_route(realized: &RealizedStudy, step: &ProcedureStep, cases: &RouteCas
                 state.state_id.0.to_string(),
             )
         })
-    });
+    })
+}
+
+/// The procedure for the mechanical loads of `step` alone. A structural step takes no heat load,
+/// needs a load of its own and does not run beside a heat step, so it is named only where the
+/// study needs no other change.
+fn without_heat(realized: &RealizedStudy, step: &ProcedureStep, cases: &RouteCases) -> String {
+    if matches!(
+        step.procedure,
+        AnalysisProcedure::Nonlinear | AnalysisProcedure::TransientResponse
+    ) || cases.mechanical.is_empty()
+        || !cases.mixed.is_empty()
+        || solved_temperature(realized).is_some()
+    {
+        return String::new();
+    }
+    selection(realized, &cases.mechanical)
+        .map(|selection| {
+            format!(". To leave the heat out, use `structural static {{ {selection} }}`")
+        })
+        .unwrap_or_default()
+}
+
+/// The lines that solve the temperature and give it to `step`.
+fn solved_route(realized: &RealizedStudy, step: &ProcedureStep, cases: &RouteCases) -> String {
+    let models = || std::iter::once(&realized.model).chain(&realized.included_models);
+    // A study that already solves the temperature only lacks the link to it.
+    let solved = solved_temperature(realized);
     let mut route = String::new();
     if solved.is_none() {
         route.push_str(&format!(
             "add `analysis heat {{ thermal steady {{{}}} retain warmed }}`, and ",
-            selection(&cases.heat)
+            selection(realized, &cases.heat)
                 .map(|selection| format!(" {selection} "))
                 .unwrap_or_default()
         ));
@@ -432,7 +459,7 @@ fn solved_route(realized: &RealizedStudy, step: &ProcedureStep, cases: &RouteCas
     route.push_str(&format!(
         "write `analysis {} after analysis.{heat} {{ thermomechanical preload {{ temperature = analysis.{heat}.state.{state}{} }} }}`",
         step.step_id.as_str(),
-        selection(&cases.mechanical)
+        selection(realized, &cases.mechanical)
             .map(|selection| format!("; {selection}"))
             .unwrap_or_default()
     ));
@@ -526,7 +553,7 @@ fn admit_thermal_inputs(
     };
     let cases = RouteCases::of(realized, step);
     let route = solved_route(realized, step, &cases);
-    let message = format!("{unread}. Solve the temperature first: {route}. For a known uniform temperature, use a `temperature_field` load instead");
+    let message = format!("{unread}. Solve the temperature first: {route}. For a known uniform temperature, use a `temperature_field` load instead{}", without_heat(realized, step, &cases));
     issues.push(AdmissionIssue {
         code: UNREAD_THERMAL_INPUT_CODE,
         pending: None,
