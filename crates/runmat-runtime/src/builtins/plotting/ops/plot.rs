@@ -69,6 +69,20 @@ pub async fn plot_builtin_registered(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    // LIME returns the owning figure, not a series of line IDs.
+    if matches!(args.len(), 1 | 2) {
+        let results = &args[args.len() - 1];
+        if crate::builtins::stats::ml::lime::is_lime_object(results) {
+            crate::output_count::validate_fixed_outputs(
+                &PLOT_DESCRIPTOR,
+                &runmat_builtins::PLOT_ERROR_TOO_MANY_OUTPUTS,
+                BUILTIN_NAME,
+            )?;
+            let axes = (args.len() == 2).then(|| args[0].clone());
+            return crate::builtins::stats::ml::lime::plot_lime(runtime.as_ref(), axes, results)
+                .await;
+        }
+    }
     let ids = plot_handles_with_runtime(runtime.as_ref(), args).await?;
     if ids.is_empty() {
         return Ok(line_handles_value(ids));
@@ -174,24 +188,6 @@ async fn render_series(
         BUILTIN_NAME,
     )?;
     if !geographic {
-        if let Some(results) = args
-            .first()
-            .filter(|value| crate::builtins::stats::ml::lime::is_lime_object(value))
-        {
-            return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results)
-                .await
-                .map(|handle| vec![handle]);
-        }
-        if args.len() == 2
-            && args
-                .get(1)
-                .is_some_and(crate::builtins::stats::ml::lime::is_lime_object)
-        {
-            let axes = args.first().cloned();
-            return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1])
-                .await
-                .map(|handle| vec![handle]);
-        }
         // R2026a plot(lgraph) and plot(net) draw the network architecture.
         if args.len() == 1
             && args

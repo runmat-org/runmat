@@ -66,7 +66,7 @@ fn ancestor_impl(
 
     match &args[0] {
         Value::Tensor(tensor) => ancestor_array(tensor, &types, toplevel),
-        value @ Value::HandleObject(_) => ancestor_app_control(runtime, value, &types, toplevel),
+        value @ Value::HandleObject(_) => ancestor_object(runtime, value, &types, toplevel),
         value => Ok(
             match scalar_handle(value).and_then(|handle| ancestor_scalar(handle, &types, toplevel))
             {
@@ -77,26 +77,49 @@ fn ancestor_impl(
     }
 }
 
-fn ancestor_app_control(
+fn ancestor_object(
     runtime: Option<&RuntimeContext>,
     value: &Value,
     types: &TypeSelector,
     toplevel: bool,
 ) -> crate::BuiltinResult<Value> {
     let selection = match select_graphics_property(value, BUILTIN_NAME) {
-        Ok(Some(selection))
-            if matches!(
-                selection.receiver().kind(),
-                GraphicsReceiverKind::AppControl { .. }
-            ) =>
-        {
-            selection
-        }
+        Ok(Some(selection)) => selection,
         Err(error) if error.identifier() != Some("RunMat:graphics:ReceiverRetired") => {
             return Err(error);
         }
         _ => return Ok(empty_handle_array()),
     };
+    match selection.receiver().kind() {
+        GraphicsReceiverKind::Axes { figure, .. } | GraphicsReceiverKind::Figure { figure } => {
+            let is_axes = matches!(
+                selection.receiver().kind(),
+                GraphicsReceiverKind::Axes { .. }
+            );
+            let matches_self = types.matches(if is_axes {
+                AncestorKind::Axes
+            } else {
+                AncestorKind::Figure
+            });
+            let matches_figure = types.matches(AncestorKind::Figure);
+            if types.matches(AncestorKind::Root) && (toplevel || !(matches_self || matches_figure))
+            {
+                return Ok(Value::Num(0.0));
+            }
+            if matches_self && !(toplevel && is_axes && matches_figure) {
+                return Ok(value.clone());
+            }
+            if matches_figure {
+                let receiver = super::state::figure_graphics_receiver(FigureHandle::from(figure))
+                    .map_err(|_| invalid_argument("figure identity is unavailable"))?
+                    .ok_or_else(|| invalid_argument("figure is no longer available"))?;
+                return super::state::retain_figure_object(receiver, runtime, BUILTIN_NAME);
+            }
+            return Ok(empty_handle_array());
+        }
+        GraphicsReceiverKind::AppControl { .. } => {}
+        _ => return Ok(empty_handle_array()),
+    }
     let runtime = runtime.ok_or_else(|| invalid_argument("app control requires its Runtime"))?;
     let result = app_control::find_ancestor(
         runtime,

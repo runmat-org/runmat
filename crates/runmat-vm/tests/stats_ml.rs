@@ -1322,10 +1322,12 @@ fn compiled_lime_explanations() {
         assert(isempty(r.CategoricalPredictors) && isequal(r.X, X));
         % Properties are read-only.
         try
-            r.KernelWidth = 2;
-            assert(false);
+            r.NumImportantPredictors = 2;
+            readonly = false;
         catch
+            readonly = true;
         end
+        assert(readonly);
         try
             fit(r, [0.5 -0.5 0]);
             assert(false);
@@ -1339,7 +1341,10 @@ fn compiled_lime_explanations() {
         assert(abs(r.BlackboxFitted - 2.5) < 1e-12 && abs(r.SimpleModelFitted - 2.5) < 0.05);
         assert(isequal(r.QueryPoint, [0.5 -0.5 0]));
         reused = fit(r, [0.5 -0.5 0], 'KernelWidth', 2);
-        assert(reused.NumImportantPredictors == 2 && reused.KernelWidth == 2);
+        explicit = fit(r, [0.5 -0.5 0], 2, 'KernelWidth', 2);
+        assert(reused.NumImportantPredictors == 2);
+        assert(isequal(reused.ImportantPredictors, explicit.ImportantPredictors));
+        assert(max(abs(reused.SimpleModel.Beta - explicit.SimpleModel.Beta)) < 1e-10);
         % QueryPoint and NumImportantPredictors fit at construction; they go together.
         r2 = lime(f, X, 'Type', 'regression', 'QueryPoint', [0 0 1], 'NumImportantPredictors', 1, 'NumSyntheticData', 500);
         assert(isequal(r2.ImportantPredictors, 1));
@@ -1480,10 +1485,12 @@ fn compiled_lime_classification_and_tables() {
         assert(a.ImportantPredictors == 2);
         % plot draws bars with the documented labels.
         fig = plot(t);
+        assert(isequal(fig, gcf()));
         bars = findobj(gca, 'Type', 'bar');
         assert(numel(bars) == 1);
         assert(strcmp(get(get(gca, 'Title'), 'String'), 'LIME with Decision Tree Model'));
-        fig = plot(s);
+        fig = plot(gca(), s);
+        assert(isequal(fig, gcf()));
         assert(strcmp(get(get(gca, 'XLabel'), 'String'), 'Coefficient'));
         "#,
     )

@@ -16,7 +16,7 @@ pub(crate) async fn plot_lime(
     runtime: Option<&RuntimeContext>,
     axes: Option<Value>,
     results: &Value,
-) -> BuiltinResult<f64> {
+) -> BuiltinResult<Value> {
     let runtime =
         runtime.ok_or_else(|| invalid("plot of a lime object requires an execution context"))?;
     let fields = Fields::read(results)?;
@@ -91,12 +91,9 @@ pub(crate) async fn plot_lime(
         .map_err(invalid)?,
     );
     call(runtime, "subtitle", &with_axes(vec![lines])).await?;
-    let figure = call(runtime, "gcf", &[]).await?;
-    match figure {
-        Value::Num(handle) => Ok(handle),
-        other => numeric_matrix(runtime, &other, "figure")
-            .await
-            .map(|m| m.2.first().copied().unwrap_or(f64::NAN)),
+    match axes {
+        Some(target) => call(runtime, "ancestor", &[target, Value::from("figure")]).await,
+        None => call(runtime, "gcf", &[]).await,
     }
 }
 
