@@ -70,7 +70,7 @@ pub(super) fn infer_which(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             unresolved = true;
             continue;
         };
-        match which_option_token(text) {
+        match which_option_token(&text) {
             None if known_name_before => result.diagnostics.push(argument_error(
                 "RM.WHICH.ARG_COUNT_MAX",
                 "expected one name",
