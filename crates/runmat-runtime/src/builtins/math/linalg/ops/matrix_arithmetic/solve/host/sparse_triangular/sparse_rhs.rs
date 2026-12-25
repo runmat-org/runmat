@@ -98,6 +98,46 @@ async fn general(
             .await
         }};
     }
+    // Real coefficients act independently on each component. Write each
+    // solve into the same private result column before collecting nonzeros.
+    macro_rules! split {
+        ($native:ty, $out:ty) => {{
+            let mut lu = ManagedSparseLu::<$native>::factor(a, context)
+                .await
+                .map_err(|e| factor_error(e, context))?;
+            collect::<ComplexElement<$out>>(
+                b,
+                context,
+                async |input: &[ComplexElement<$out>], output: &mut [ComplexElement<$out>]| {
+                    lu.solve_with_output(
+                        input,
+                        1,
+                        context,
+                        |v| v.0 as $native,
+                        |i, v| {
+                            output[i].0 = v as $out;
+                            Ok(())
+                        },
+                    )
+                    .await
+                    .map_err(|e| factor_error(e, context))?;
+                    lu.solve_with_output(
+                        input,
+                        1,
+                        context,
+                        |v| v.1 as $native,
+                        |i, v| {
+                            output[i].1 = v as $out;
+                            Ok(())
+                        },
+                    )
+                    .await
+                    .map_err(|e| factor_error(e, context))
+                },
+            )
+            .await
+        }};
+    }
     use runmat_value::NumericDType::{F32, F64};
     match (a.numeric_dtype(), a.is_complex(), b.single()) {
         (Some(F32), true, _) => solve!(
@@ -121,6 +161,9 @@ async fn general(
         (Some(F32), false, _) if !b.complex() => solve!(f32, f32, std::convert::identity, Some),
         (Some(F64), false, false) if !b.complex() => solve!(f64, f64, std::convert::identity, Some),
         (Some(F64), false, true) if !b.complex() => solve!(f64, f32, f64::from, |v| Some(v as f32)),
+        (Some(F32), false, _) => split!(f32, f32),
+        (Some(F64), false, false) => split!(f64, f64),
+        (Some(F64), false, true) => split!(f64, f32),
         _ => Err(invalid("unsupported sparse operand classes")),
     }
 }

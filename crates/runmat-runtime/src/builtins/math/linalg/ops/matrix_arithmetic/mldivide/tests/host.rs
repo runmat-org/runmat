@@ -25,7 +25,7 @@ fn solves_square_system() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
-fn solves_native_precision_sparse_triangles_without_densifying_coefficients() {
+fn solves_native_precision_sparse_systems_without_densifying_coefficients() {
     let _accel_guard = test_support::accel_test_lock();
     clear_accel_provider_state();
     let context = RuntimeContext::new(std::rc::Rc::new(
@@ -65,6 +65,40 @@ fn solves_native_precision_sparse_triangles_without_densifying_coefficients() {
         panic!("sparse single triangular solve must retain a dense single result");
     };
     assert_eq!(solution.as_f32_slice(), Some(&[1.0, 1.0, 2.0, 2.0][..]));
+
+    let general = runmat_value::SparseTensor::new_f32(
+        2,
+        2,
+        vec![0, 2, 4],
+        vec![0, 1, 0, 1],
+        vec![2., 1., 1., 1.],
+    )
+    .unwrap();
+    let complex_rhs = runmat_value::SparseTensor::new_complex(
+        2,
+        3,
+        vec![0, 2, 2, 3],
+        vec![0, 1, 0],
+        vec![(0., 1.), (2., 0.), (1., 0.)],
+    )
+    .unwrap();
+    let Value::SparseTensor(x) = solve(
+        Value::SparseTensor(general),
+        Value::SparseTensor(complex_rhs),
+    )
+    .unwrap() else {
+        panic!("expected sparse solution")
+    };
+    assert_eq!(x.col_ptrs.as_ref(), &[0, 2, 2, 4]);
+    assert_eq!(
+        x.as_complex_f32_slice()
+            .unwrap()
+            .iter()
+            .map(|v| (v.0, v.1))
+            .collect::<Vec<_>>()
+            .as_slice(),
+        &[(-2., 1.), (4., -1.), (1., 0.), (-1., 0.)]
+    );
 
     let empty_lower = runmat_value::SparseTensor::new_f32(
         2,
