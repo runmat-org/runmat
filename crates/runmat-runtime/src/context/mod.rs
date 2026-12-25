@@ -49,6 +49,7 @@ mod callable_artifacts;
 mod cleanup_completion;
 mod cleanup_lifecycle;
 pub mod computation_only;
+pub mod outside_effects;
 pub use cleanup_completion::RuntimeFunctionCleanup;
 mod current_class_product;
 mod graphics_presentation;

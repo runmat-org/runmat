@@ -1246,6 +1246,7 @@ struct ExecuteRequestPayload {
     host_policy: Option<ExecuteHostPolicyPayload>,
     requested_outputs: Option<u32>,
     retain_figures: Option<bool>,
+    refuse_outside_effects: Option<bool>,
     #[cfg(target_arch = "wasm32")]
     allow_active_app_graphics_input: Option<bool>,
 }
@@ -1339,6 +1340,10 @@ impl RunMatWasm {
             runmat_core::abi::HostExecutionPolicy::default(),
             session.workspace_handle(),
         );
+        if request_payload.refuse_outside_effects == Some(true) {
+            request.outside_effects =
+                runmat_runtime::context::outside_effects::OutsideEffects::Refused;
+        }
         let compatibility_override = request_payload
             .compatibility
             .as_deref()

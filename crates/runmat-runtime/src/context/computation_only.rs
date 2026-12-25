@@ -307,14 +307,14 @@ pub(crate) fn admit_builtin(
     context: Option<&RuntimeContext>,
     name: impl FnOnce() -> &'static str,
 ) -> Result<(), RuntimeError> {
+    let name = std::cell::LazyCell::new(name);
     let check = |session: &RuntimeContext| {
-        let name = name();
-        if admits_builtin(name) {
+        if admits_builtin(*name) {
             return Ok(());
         }
-        match outside_code_kind(name) {
-            Some(kind) => session.admit_outside_code(kind, name),
-            None => Err(refused(name)),
+        match outside_code_kind(*name) {
+            Some(kind) => session.admit_outside_code(kind, *name),
+            None => Err(refused(*name)),
         }
     };
     match context.filter(|context| context.is_computation_only()) {
@@ -324,7 +324,9 @@ pub(crate) fn admit_builtin(
                 .filter(|active| active.is_computation_only())
                 .map_or(Ok(()), check)
         }),
-    }
+    }?;
+    // The run's own rule holds too, also where a session's host allows outside code.
+    super::outside_effects::admit_builtin(context, || *name)
 }
 
 /// Refuses to change a file, where the file would be opened for it.
@@ -617,10 +619,10 @@ pub(crate) fn admit_foreign(
     kind: OutsideCodeKind,
     name: &str,
 ) -> Result<(), RuntimeError> {
-    if !context.is_computation_only() {
-        return Ok(());
+    if context.is_computation_only() {
+        context.admit_outside_code(kind, name)?;
     }
-    context.admit_outside_code(kind, name)
+    super::outside_effects::refuse_foreign(context, name)
 }
 
 #[cfg(test)]

@@ -264,6 +264,14 @@ pub(in crate::session) fn ordinary_native_route(
     Rc::new(SelectedNativeRoute::new(observer, invoker))
 }
 
+/// Preparing a host for outside code can already start a program: finding Java runs it. A run
+/// that may not reach outside RunMat has no host, and neither has a session whose host doesn't
+/// allow outside code. The call is refused on its own line.
+fn prepares_outside_code(runtime: &RuntimeContext) -> bool {
+    use runmat_runtime::context::outside_effects::OutsideEffects;
+    runtime.outside_effects() == OutsideEffects::Open && !runtime.refuses_outside_code()
+}
+
 impl SelectedForeignHostCache {
     fn existing(
         &self,
@@ -514,9 +522,8 @@ impl SessionSourceEvaluator {
             .map_err(|error| selected_error(error.to_string()))?
             .without_selected_graph_program()
             .with_selected_graph_program(SelectedGraphSnapshot::program(Rc::clone(&primary), self));
-        // Where outside code is refused the session gets no foreign host, so none is prepared.
         let installed = receipt
-            .filter(|_| !runtime.refuses_outside_code())
+            .filter(|_| prepares_outside_code(&runtime))
             .map(|receipt| {
                 self.selected_foreign_hosts.install(
                     receipt,
@@ -562,7 +569,7 @@ impl SessionSourceEvaluator {
         let runtime = basis.bind_runtime(runtime, self)?;
         let installed = product
             .interop_receipt()
-            .filter(|_| !runtime.refuses_outside_code())
+            .filter(|_| prepares_outside_code(&runtime))
             .map(|receipt| {
                 if !receipt.matches_selected_unit(product.canonical_bytes(), product.source_owner())
                 {

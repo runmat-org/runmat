@@ -1156,6 +1156,8 @@ export interface ExecuteRequest {
   };
   requestedOutputs?: number;
   retainFigures?: boolean;
+  /** Refuse programs, outside code, the network and saved secrets for this run. */
+  refuseOutsideEffects?: boolean;
   /** Opt in to the input-only bridge for this selected Browser run. */
   allowActiveAppGraphicsInput?: true;
 }

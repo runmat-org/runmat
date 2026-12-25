@@ -630,6 +630,9 @@ impl RunMatSession {
         selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
         let _input = self.install_lifecycle_input();
+        // Every run sets its own rule, so a run that was dropped halfway leaves none behind.
+        self.runtime_context
+            .set_outside_effects(request.outside_effects);
         let mut response = if self.runtime_context.is_computation_only() {
             // Source lookup before the program starts reads files too: it runs under the
             // session's own filesystem, never the host's.
@@ -666,6 +669,7 @@ impl RunMatSession {
                 tracing::warn!(%error, "cleanup callback failed after an execution error");
             }
         }
+        self.runtime_context.set_outside_effects(Default::default());
         response
     }
 

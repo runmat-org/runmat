@@ -260,6 +260,21 @@ pub fn remote_locations_enabled() -> bool {
             .is_none_or(|value| !matches!(value.as_str(), "0" | "off" | "false"))
 }
 
+type NetworkRefused = fn() -> bool;
+static NETWORK_REFUSED: std::sync::OnceLock<NetworkRefused> = std::sync::OnceLock::new();
+
+/// Installs the runtime's answer to whether the running code may not use the network. The first
+/// installed answer stays.
+pub fn register_network_refusal(refused: fn() -> bool) {
+    let _ = NETWORK_REFUSED.set(refused);
+}
+
+fn network_refused() -> bool {
+    NETWORK_REFUSED.get().is_some_and(|refused| refused())
+}
+
+const NETWORK_REFUSAL: &str = "it uses the network, which this run isn't allowed to do";
+
 fn denied(location: &RemoteLocation, reason: &str) -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
@@ -286,6 +301,9 @@ fn route_location(location: &RemoteLocation) -> io::Result<(Arc<dyn FsProvider>,
             location,
             "remote locations are turned off on this host",
         ));
+    }
+    if network_refused() {
+        return Err(denied(location, NETWORK_REFUSAL));
     }
     if crate::invocation::snapshot().is_some() || crate::captured_read::snapshot().is_some() {
         // A pinned run reads a remote location only when its input
@@ -316,6 +334,9 @@ pub(crate) fn pinned_backend(path: &Path) -> Option<io::Result<Arc<dyn FsProvide
             &location,
             "remote locations are turned off on this host",
         )));
+    }
+    if network_refused() {
+        return Some(Err(denied(&location, NETWORK_REFUSAL)));
     }
     Some(backend_for(&location))
 }

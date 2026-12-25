@@ -88,6 +88,8 @@ pub struct ExecutionRequest {
     pub host_policy: HostExecutionPolicy,
     pub requested_outputs: runmat_hir::RequestedOutputCount,
     pub workspace: WorkspaceHandle,
+    /// What the run may do outside RunMat.
+    pub outside_effects: runmat_runtime::context::outside_effects::OutsideEffects,
 }
 
 impl ExecutionRequest {
@@ -103,7 +105,17 @@ impl ExecutionRequest {
             host_policy,
             requested_outputs: runmat_hir::RequestedOutputCount::One,
             workspace,
+            outside_effects: Default::default(),
         }
+    }
+
+    /// The same request under `rule`.
+    pub fn with_outside_effects(
+        mut self,
+        rule: runmat_runtime::context::outside_effects::OutsideEffects,
+    ) -> Self {
+        self.outside_effects = rule;
+        self
     }
 }
 

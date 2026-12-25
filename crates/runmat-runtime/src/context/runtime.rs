@@ -513,6 +513,9 @@ impl RuntimeContext {
         );
         runmat_filesystem::register_invocation_filesystem_resolver(selected_invocation_filesystem)
             .expect("Runtime filesystem selection callback must be unique");
+        runmat_filesystem::remote_location::register_network_refusal(
+            super::outside_effects::refused_here,
+        );
         let state = Rc::new(RuntimeContextState::new(
             RuntimeContextLocalId::next(),
             startup_mode,
@@ -2641,8 +2644,20 @@ impl RuntimeContext {
         } else {
             services
         };
+        // Services installed during a run don't widen it, and neither do a worker's.
+        let services = match self.outside_effects() {
+            super::outside_effects::OutsideEffects::Open => services,
+            refused => services.with_outside_effects(refused),
+        };
         self.fields_mut().services = services;
         self
+    }
+
+    /// Sets the rule of the run this context starts next. A context made from this one keeps
+    /// the rule it was made under.
+    pub fn set_outside_effects(&mut self, rule: super::outside_effects::OutsideEffects) {
+        let services = self.services.clone().with_outside_effects(rule);
+        self.fields_mut().services = services;
     }
 
     /// Bind language policy to this invocation and its clones. This does not
@@ -2701,6 +2716,11 @@ impl RuntimeContext {
             .without_clipboard()
             .without_web_viewer()
             .without_callable_artifacts();
+        // A worker keeps its run's rule, whichever services it is given.
+        let services = match self.outside_effects() {
+            super::outside_effects::OutsideEffects::Open => services,
+            refused => services.with_outside_effects(refused),
+        };
         let mut child = if inherit_language_state {
             Self::with_startup_mode(
                 self.execution.clone(),

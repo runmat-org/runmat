@@ -154,6 +154,7 @@ impl RuntimeServicePorts {
         // Every field is named: a new port does not compile until it is decided here.
         let kept = super::ServicePortSnapshot {
             deny_ambient_local: true,
+            outside_effects: ports.outside_effects,
             selected_local: Some(files),
 
             // The session's own language state and calls.

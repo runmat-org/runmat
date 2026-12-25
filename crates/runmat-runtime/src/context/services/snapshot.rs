@@ -5,6 +5,8 @@ use super::*;
 #[derive(Clone)]
 pub(super) struct ServicePortSnapshot {
     pub(super) deny_ambient_local: bool,
+    /// The rule of the run these services belong to ([`crate::context::outside_effects`]).
+    pub(super) outside_effects: crate::context::outside_effects::OutsideEffects,
     pub(super) call: Option<Rc<dyn RuntimeCallService>>,
     pub(super) builtin: Option<Rc<dyn RuntimeBuiltinService>>,
     pub(super) base_workspace: Option<Rc<dyn RuntimeBaseWorkspaceService>>,

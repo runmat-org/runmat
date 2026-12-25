@@ -1,0 +1,110 @@
+//! What a run may do outside RunMat: start programs, load outside code, use the network, and
+//! read saved secrets.
+//!
+//! A host picks the rule for each run ([`RuntimeContext::set_outside_effects`]). The rule lives
+//! with the run's services, so workers, callbacks and cleanup code the run leaves behind keep
+//! it. Two checks hold:
+//!
+//! - The run's services for programs, outside code, the network and secrets are absent.
+//! - A builtin whose catalog entry declares one of these effects stops before it starts
+//!   ([`admit_builtin`]).
+//!
+//! Remote file names (`s3://`, `https://`, …) are checked where they are opened.
+
+use super::RuntimeContext;
+use crate::RuntimeError;
+use runmat_types::{CapabilityRequirement, EffectKind};
+
+/// The identifier of every refusal.
+pub const REFUSED: &str = "RunMat:OutsideEffects:NotAllowed";
+
+/// What a run may do outside RunMat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OutsideEffects {
+    /// Everything the host offers. A person's own run.
+    #[default]
+    Open,
+    /// Nothing. Math, plots and the project's files work as usual.
+    Refused,
+}
+
+/// Builtins that start a program on this computer. The catalog has no effect of that name.
+const PROGRAMS: &[&str] = &["system", "unix", "dos", "perl"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outside {
+    Program,
+    Code,
+    Network,
+    Secret,
+}
+
+fn outside(name: &str) -> Option<Outside> {
+    if PROGRAMS.contains(&name) {
+        return Some(Outside::Program);
+    }
+    let contract = &runmat_builtins::builtin_catalog_entry_by_name(name)?.contract;
+    let needs = |need| contract.capabilities.contains(&need);
+    let has = |effect| contract.effects.contains(&effect);
+    if needs(CapabilityRequirement::ForeignRuntime) || needs(CapabilityRequirement::NativeCode) {
+        Some(Outside::Code)
+    } else if has(EffectKind::SecretRead) {
+        Some(Outside::Secret)
+    } else if has(EffectKind::Network) || needs(CapabilityRequirement::Network) {
+        Some(Outside::Network)
+    } else {
+        None
+    }
+}
+
+impl RuntimeContext {
+    pub fn outside_effects(&self) -> OutsideEffects {
+        self.service_ports().outside_effects()
+    }
+}
+
+/// Whether the running code may not reach outside RunMat.
+pub(crate) fn refused_here() -> bool {
+    super::scope::with_active_runtime_context(|active| {
+        active.is_some_and(|active| active.outside_effects() == OutsideEffects::Refused)
+    })
+}
+
+/// Refuses a builtin that reaches outside RunMat, whether the rule is the call's own context's
+/// or that of the context the call is made under.
+pub(crate) fn admit_builtin(
+    context: Option<&RuntimeContext>,
+    name: impl FnOnce() -> &'static str,
+) -> Result<(), RuntimeError> {
+    if !context.is_some_and(|context| context.outside_effects() == OutsideEffects::Refused)
+        && !refused_here()
+    {
+        return Ok(());
+    }
+    let name = name();
+    outside(name).map_or(Ok(()), |what| Err(refused(name, what)))
+}
+
+/// The refusal for a MEX function, Python, Java or a native library.
+pub(crate) fn refuse_foreign(context: &RuntimeContext, name: &str) -> Result<(), RuntimeError> {
+    match context.outside_effects() {
+        OutsideEffects::Open => Ok(()),
+        OutsideEffects::Refused => Err(refused(name, Outside::Code)),
+    }
+}
+
+fn refused(name: &str, what: Outside) -> RuntimeError {
+    let what = match what {
+        Outside::Program => "starts another program",
+        Outside::Code => "runs code from outside RunMat",
+        Outside::Network => "uses the network",
+        Outside::Secret => "reads a saved secret",
+    };
+    crate::runtime_error::semantic_error(
+        REFUSED,
+        format!("'{name}' {what}, which this run isn't allowed to do. Changes made before this line remain."),
+    )
+}
+
+#[cfg(test)]
+mod tests;

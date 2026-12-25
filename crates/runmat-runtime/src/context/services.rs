@@ -2141,6 +2141,7 @@ impl RuntimeServicePorts {
             foreign: None,
             shared: Rc::new(ServicePortSnapshot {
                 deny_ambient_local: false,
+                outside_effects: Default::default(),
                 call: None,
                 builtin: None,
                 base_workspace: None,
@@ -2293,7 +2294,51 @@ macro_rules! port_accessors {
     };
 }
 
+/// Accessors of a port that reaches outside RunMat: absent while the run's rule refuses it.
+macro_rules! outside_port_accessors {
+    ($with:ident, $get:ident, $require:ident, $field:ident, $trait_name:ident, $cap:ident) => {
+        pub fn $with(mut self, service: Rc<dyn $trait_name>) -> Self {
+            Rc::make_mut(&mut self.shared).$field = Some(service);
+            self
+        }
+
+        pub fn $get(&self) -> Option<&Rc<dyn $trait_name>> {
+            self.reaches_outside()
+                .then_some(self.shared.$field.as_ref())
+                .flatten()
+        }
+
+        pub fn $require(
+            &self,
+            operation: impl Into<String>,
+        ) -> Result<&Rc<dyn $trait_name>, RuntimeCapabilityError> {
+            self.$get()
+                .ok_or_else(|| RuntimeCapabilityError::new(RuntimeCapability::$cap, operation))
+        }
+    };
+}
+
 impl RuntimeServicePorts {
+    pub(in crate::context) fn outside_effects(
+        &self,
+    ) -> crate::context::outside_effects::OutsideEffects {
+        self.shared.outside_effects
+    }
+
+    pub(in crate::context) fn with_outside_effects(
+        mut self,
+        rule: crate::context::outside_effects::OutsideEffects,
+    ) -> Self {
+        if self.shared.outside_effects != rule {
+            Rc::make_mut(&mut self.shared).outside_effects = rule;
+        }
+        self
+    }
+
+    fn reaches_outside(&self) -> bool {
+        self.shared.outside_effects == crate::context::outside_effects::OutsideEffects::Open
+    }
+
     pub fn sync_fea_run_admission(
         &self,
     ) -> Option<&Arc<dyn crate::analysis::fea_run_admission::FeaRunAdmission>> {
@@ -2864,7 +2909,9 @@ impl RuntimeServicePorts {
     }
 
     pub fn http(&self) -> Option<&Rc<dyn RuntimeHttpService>> {
-        self.shared.http.as_ref()
+        self.reaches_outside()
+            .then_some(self.shared.http.as_ref())
+            .flatten()
     }
 
     pub fn require_http(
@@ -2878,13 +2925,11 @@ impl RuntimeServicePorts {
                 operation,
             ));
         }
-        self.shared
-            .http
-            .as_ref()
+        self.http()
             .ok_or_else(|| RuntimeCapabilityError::new(RuntimeCapability::Http, operation))
     }
     #[cfg(not(target_arch = "wasm32"))]
-    port_accessors!(
+    outside_port_accessors!(
         with_process,
         process,
         require_process,
@@ -2908,7 +2953,7 @@ impl RuntimeServicePorts {
         RuntimePreferenceService,
         Preferences
     );
-    port_accessors!(
+    outside_port_accessors!(
         with_secret_vault,
         secret_vault,
         require_secret_vault,
@@ -2930,7 +2975,9 @@ impl RuntimeServicePorts {
     }
 
     pub fn tcp(&self) -> Option<&Rc<dyn RuntimeTcpService>> {
-        self.shared.tcp.as_ref()
+        self.reaches_outside()
+            .then_some(self.shared.tcp.as_ref())
+            .flatten()
     }
 
     pub fn require_tcp(
@@ -2944,9 +2991,7 @@ impl RuntimeServicePorts {
                 operation,
             ));
         }
-        self.shared
-            .tcp
-            .as_ref()
+        self.tcp()
             .ok_or_else(|| RuntimeCapabilityError::new(RuntimeCapability::Tcp, operation))
     }
     port_accessors!(
@@ -2995,15 +3040,16 @@ impl RuntimeServicePorts {
     }
 
     pub fn foreign(&self) -> Option<&Rc<dyn RuntimeForeignService>> {
-        self.foreign.as_ref()
+        self.reaches_outside()
+            .then_some(self.foreign.as_ref())
+            .flatten()
     }
 
     pub fn require_foreign(
         &self,
         operation: impl Into<String>,
     ) -> Result<&Rc<dyn RuntimeForeignService>, RuntimeCapabilityError> {
-        self.foreign
-            .as_ref()
+        self.foreign()
             .ok_or_else(|| RuntimeCapabilityError::new(RuntimeCapability::Foreign, operation))
     }
 
