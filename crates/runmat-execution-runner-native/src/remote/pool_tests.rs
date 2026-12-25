@@ -48,6 +48,7 @@ mod source_lifetime;
 mod environment;
 mod input_inventory;
 mod program;
+mod release_placement;
 
 struct FakeWorker {
     node: String,
