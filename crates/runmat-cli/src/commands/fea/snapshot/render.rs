@@ -133,6 +133,7 @@ pub(in crate::commands::fea) async fn render_saved(
         &presentation,
         &saved.displays,
         &outputs,
+        &[],
     )
     .await
 }

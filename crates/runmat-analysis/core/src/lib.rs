@@ -56,9 +56,9 @@ pub use execution_policy::{
     PlacementPreference, ResiliencePolicy, MAX_CPU_THREADS_PER_WORKER,
 };
 pub use study::{
-    attach_authored_outputs, authored_output_root, authored_output_types,
+    assessed_output, attach_authored_outputs, authored_output_root, authored_output_types,
     geometry_parameter_input_type, lower_authored_observations, retain_authored_outputs,
-    validate_authored_outputs, AuthoredCaseOutputRef, AuthoredExtremaTiePolicy,
+    validate_authored_outputs, AssessedOutput, AuthoredCaseOutputRef, AuthoredExtremaTiePolicy,
     AuthoredFieldDomain, AuthoredFieldProjection, AuthoredGeometryArgument,
     AuthoredGeometryArgumentValue, AuthoredGeometryInstance, AuthoredMeshRef,
     AuthoredModelArgument, AuthoredModelArgumentValue, AuthoredModelInstance,

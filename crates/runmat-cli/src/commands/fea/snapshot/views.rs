@@ -36,6 +36,9 @@ pub(super) struct LegendTerms {
         String,
         std::collections::BTreeMap<String, runmat_runtime::analysis::AnalysisFieldDescriptor>,
     >,
+    /// What each assessed output of the study reads of its field. Empty for a redraw, which has
+    /// no study source.
+    pub assessed: Vec<runmat_analysis_core::AssessedOutput>,
 }
 
 impl LegendTerms {
@@ -51,6 +54,7 @@ impl LegendTerms {
         let study = runmat_runtime::analysis::field_scene::legend::FieldLegendTerms {
             display: display.cloned(),
             assessments: self.assessments.get(run_id).cloned().unwrap_or_default(),
+            assessed: self.assessed.clone(),
             component: None,
         };
         let field = |field_id: &str| self.fields.get(run_id)?.get(field_id).cloned();
@@ -802,7 +806,8 @@ mod tests {
         }]);
         let field = |id: &str, layout| (id.to_string(), published(id, layout, vec![1]));
         let scalar = AnalysisFieldLayout::scalar;
-        let terms = LegendTerms {
+        let displacement = "structural.displacement";
+        let mut terms = LegendTerms {
             assessments: [("run".to_string(), serde_json::from_value(limit).unwrap())].into(),
             fields: [(
                 "run".to_string(),
@@ -819,6 +824,14 @@ mod tests {
                         "contact.pressure",
                         scalar(Quantity::ContactPressure, L::Node),
                     ),
+                    (
+                        displacement.to_string(),
+                        published(
+                            displacement,
+                            AnalysisFieldLayout::vector3(Quantity::Displacement, L::Node),
+                            vec![1, 3],
+                        ),
+                    ),
                 ]
                 .into(),
             )]
@@ -830,5 +843,21 @@ mod tests {
         assert_eq!(stated(&terms, "structural.von_mises"), 1);
         assert_eq!(stated(&terms, "structural.nodal_von_mises"), 1);
         assert_eq!(stated(&terms, "contact.pressure"), 0);
+        // A poster shows a displacement's magnitude: a limit on that is drawn, one on z is not.
+        let limits = terms.assessments.get_mut("run").unwrap();
+        limits[0].evidence.as_mut().unwrap().source_field_id = Some(displacement.into());
+        for (projection, drawn) in [
+            (serde_json::json!("magnitude"), 1),
+            (serde_json::json!({ "component": "z" }), 0),
+        ] {
+            let read = serde_json::json!([
+                { "output_id": "peak_stress", "quantity": "displacement", "projection": projection }
+            ]);
+            terms.assessed = serde_json::from_value(read).unwrap();
+            assert_eq!(stated(&terms, displacement), drawn, "{projection}");
+        }
+        // A redraw of a saved snapshot has no study to say which.
+        terms.assessed.clear();
+        assert_eq!(stated(&terms, displacement), 0);
     }
 }

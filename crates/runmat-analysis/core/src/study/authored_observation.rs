@@ -4,11 +4,10 @@ use runmat_geometry_core::GeometryRegionRole;
 
 use crate::{
     AnalysisSequence, AuthoredExtremaTiePolicy, AuthoredFieldDomain, AuthoredFieldProjection,
-    AuthoredOutput, AuthoredOutputExpression, AuthoredPortReduction, AuthoredPrincipalSelection,
-    AuthoredRegionSource, AuthoredSeriesReduction, AuthoredSpatialReduction,
-    AuthoredVectorComponent, ComplexRepresentation, CompressionPolicy, CoordinateFrame,
-    EntityDimension, ExcitationTarget, ExpectedTopology, ExtremaTiePolicy, FieldLocation,
-    ObservationComponent, ObservationCostPolicy, ObservationId, ObservationPurpose,
+    AuthoredOutput, AuthoredOutputExpression, AuthoredPortReduction, AuthoredRegionSource,
+    AuthoredSeriesReduction, AuthoredSpatialReduction, ComplexRepresentation, CompressionPolicy,
+    CoordinateFrame, EntityDimension, ExcitationTarget, ExpectedTopology, ExtremaTiePolicy,
+    FieldLocation, ObservationComponent, ObservationCostPolicy, ObservationId, ObservationPurpose,
     ObservationQuantity, ObservationRequest, ObservationSpec, ObservationStoragePolicy,
     ObservationTarget, ObservationValueShape, PartialAccessPolicy, ProcedureStep, ProcedureStepId,
     RecoveryPolicy, ReductionPolicy, RegionTarget, RetentionPolicy, SamplingPolicy,
@@ -448,13 +447,7 @@ fn apply_projection(
                 spec.complex_representation = ComplexRepresentation::Magnitude;
             }
         }
-        AuthoredFieldProjection::Component(component) => {
-            spec.component = match component {
-                AuthoredVectorComponent::X => ObservationComponent::X,
-                AuthoredVectorComponent::Y => ObservationComponent::Y,
-                AuthoredVectorComponent::Z => ObservationComponent::Z,
-            };
-        }
+        AuthoredFieldProjection::Component(_) => {}
         AuthoredFieldProjection::Real => spec.complex_representation = ComplexRepresentation::Real,
         AuthoredFieldProjection::Imaginary => {
             spec.complex_representation = ComplexRepresentation::Imaginary;
@@ -472,7 +465,7 @@ fn apply_projection(
             }
             spec.complex_representation = ComplexRepresentation::SoundPressureLevel;
         }
-        AuthoredFieldProjection::Principal(which) => {
+        AuthoredFieldProjection::Principal(_) => {
             if !matches!(
                 spec.quantity,
                 ObservationQuantity::Stress | ObservationQuantity::Strain
@@ -481,10 +474,6 @@ fn apply_projection(
                     "principal requires stress or strain".into(),
                 ));
             }
-            spec.component = match which {
-                AuthoredPrincipalSelection::Maximum => ObservationComponent::MaximumPrincipal,
-                AuthoredPrincipalSelection::Minimum => ObservationComponent::MinimumPrincipal,
-            };
         }
         AuthoredFieldProjection::VonMises => {
             if spec.quantity != ObservationQuantity::Stress {
@@ -492,8 +481,14 @@ fn apply_projection(
                     "von_mises requires stress".into(),
                 ));
             }
-            spec.component = ObservationComponent::VonMises;
         }
+    }
+    // A scalar has no component to read; its magnitude is set above.
+    if let Some(component) = projection
+        .component()
+        .filter(|component| *component != ObservationComponent::Magnitude)
+    {
+        spec.component = component;
     }
     spec.storage.precision = if spec.complex_representation == ComplexRepresentation::Complex {
         SignalPrecision::Complex128

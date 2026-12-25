@@ -132,6 +132,7 @@ async fn write_snapshot(
     presentation: &views::Presentation,
     displays: &[runmat_analysis_core::AuthoredOutputDisplay],
     outputs: &views::OutputNames,
+    assessed_outputs: &[runmat_analysis_core::AssessedOutput],
 ) -> Result<()> {
     let (primary, others) = runs
         .split_first()
@@ -209,6 +210,7 @@ async fn write_snapshot(
                     (run.run_id.clone(), fields)
                 })
                 .collect(),
+            assessed: assessed_outputs.to_vec(),
         },
         outputs,
     )
@@ -344,6 +346,14 @@ pub(super) async fn capture(
         runs.iter()
             .map(|run| (run.run_id.as_str(), run.step.as_str())),
     );
+    let assessed_outputs: Vec<_> = study
+        .study
+        .outputs
+        .iter()
+        .filter_map(|output| {
+            runmat_analysis_core::assessed_output(&study.study.outputs, &output.output_id)
+        })
+        .collect();
     write_snapshot(
         &runs,
         selected_views,
@@ -351,6 +361,7 @@ pub(super) async fn capture(
         &presentation,
         &study.study.displays,
         &outputs,
+        &assessed_outputs,
     )
     .await?;
     std::fs::remove_file(accepted_checkpoint)?;

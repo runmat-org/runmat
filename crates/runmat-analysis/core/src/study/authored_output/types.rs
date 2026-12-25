@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AuthoredRegionSource, CompressionPolicy, FieldLocation, ObservationPurpose,
-    ObservationQuantity, ObservationValueShape, PartialAccessPolicy, Position, RetentionPolicy,
-    SamplingPolicy, SeriesWeighting, SignalPrecision,
+    AuthoredRegionSource, CompressionPolicy, FieldLocation, ObservationComponent,
+    ObservationPurpose, ObservationQuantity, ObservationValueShape, PartialAccessPolicy, Position,
+    RetentionPolicy, SamplingPolicy, SeriesWeighting, SignalPrecision,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,6 +115,39 @@ pub enum AuthoredFieldProjection {
     Level,
     Principal(AuthoredPrincipalSelection),
     VonMises,
+}
+
+impl AuthoredFieldProjection {
+    /// The component of a vector or a tensor the projection reads. A projection of a complex
+    /// value (its real part, its phase) names none.
+    pub fn component(self) -> Option<ObservationComponent> {
+        Some(match self {
+            Self::Magnitude => ObservationComponent::Magnitude,
+            Self::Component(AuthoredVectorComponent::X) => ObservationComponent::X,
+            Self::Component(AuthoredVectorComponent::Y) => ObservationComponent::Y,
+            Self::Component(AuthoredVectorComponent::Z) => ObservationComponent::Z,
+            Self::Principal(AuthoredPrincipalSelection::Maximum) => {
+                ObservationComponent::MaximumPrincipal
+            }
+            Self::Principal(AuthoredPrincipalSelection::Minimum) => {
+                ObservationComponent::MinimumPrincipal
+            }
+            Self::VonMises => ObservationComponent::VonMises,
+            Self::Real | Self::Imaginary | Self::Phase | Self::Level => return None,
+        })
+    }
+}
+
+/// The number of its field an output reads: what a limit set on the output is a limit on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssessedOutput {
+    pub output_id: String,
+    /// The quantity of the field it reads.
+    pub quantity: ObservationQuantity,
+    /// `None` when the output reads the field's stored value, with no projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection: Option<AuthoredFieldProjection>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

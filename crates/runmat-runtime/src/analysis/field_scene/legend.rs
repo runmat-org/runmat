@@ -3,8 +3,8 @@
 //! quantity in), and the line that states the run's result against the study's limit on it.
 //! The snapshot posters and the live result view both write their legend here.
 use runmat_analysis_core::{
-    AssessmentRule, AssessmentStatus, AuthoredOutputDisplay, FieldStatistic, ObservationComponent,
-    ObservationQuantity,
+    AssessedOutput, AssessmentRule, AssessmentStatus, AuthoredOutputDisplay, FieldStatistic,
+    ObservationComponent, ObservationQuantity,
 };
 use runmat_analysis_fea::results::field::RecoveredFieldSample;
 use runmat_plot::geometry_scene::{GeometrySceneScalarLegend, ScalarRangeSource};
@@ -25,6 +25,10 @@ pub struct FieldLegendTerms {
     pub display: Option<AuthoredOutputDisplay>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assessments: Vec<PublishedStudyAssessment>,
+    /// What each assessed output of the study reads of its field (`assessed_output`), so a limit
+    /// on a displacement's z is drawn on that and not on its magnitude.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assessed: Vec<AssessedOutput>,
     /// The component of a vector or a stress the view shows, as the point reads take it: it
     /// colors the surface and gives the legend its name and range. Without one the view shows
     /// the component a point read defaults to.
@@ -45,8 +49,9 @@ impl FieldLegendTerms {
     /// output's own number (a von Mises stress, a magnitude), so another component of the field
     /// takes the range of its values. An assessment holds for the number it reads: a von Mises
     /// limit is not a limit on a principal stress or a contact pressure, though all are in MPa.
-    /// `describe` gives the run field an assessment reads; an assessment of a field or a
-    /// component that isn't known states no limit here. The unit and precision hold for every
+    /// `describe` gives the run field an assessment reads; one reduced over the times or
+    /// frequencies of a run names none, and its output says what it reads. An assessment of a
+    /// field or a component that isn't known states no limit here. The unit and precision hold for every
     /// component.
     pub fn applying_to(
         &self,
@@ -60,20 +65,46 @@ impl FieldLegendTerms {
             }
         }
         terms.assessments.retain(|assessment| {
-            assessment
-                .evidence
-                .as_ref()
-                .and_then(|evidence| evidence.source_field_id.as_deref())
-                .and_then(describe)
-                .and_then(|field| ShownQuantity::stored(&field))
-                .is_some_and(|read| {
-                    read.number.is_some()
-                        && read.number == shown.number
-                        && read.statistic == shown.statistic
-                })
+            let Some(evidence) = &assessment.evidence else {
+                return false;
+            };
+            let output = self
+                .assessed
+                .iter()
+                .find(|output| output.output_id == assessment.definition.output_id);
+            match &evidence.source_field_id {
+                Some(field_id) => describe(field_id)
+                    .and_then(|field| assessed_quantity(output, &field))
+                    .is_some_and(|read| {
+                        read.number.is_some()
+                            && read.number == shown.number
+                            && read.statistic == shown.statistic
+                    }),
+                None => output.is_some_and(|output| shown.is_read_by(output)),
+            }
         });
         terms
     }
+}
+
+/// The number an assessed `output` reads of `field`: the component it projects. Without the
+/// output (a run stored before it was kept), a scalar field is its own number and a vector,
+/// stress or strain has none.
+fn assessed_quantity(
+    output: Option<&AssessedOutput>,
+    field: &AnalysisFieldDescriptor,
+) -> Option<ShownQuantity> {
+    let projection = output.and_then(|output| output.projection);
+    let component = projection.and_then(|projection| projection.component());
+    let scalar = field.component_count.unwrap_or(1) == 1;
+    // The real part or the phase of a complex value is not the modulus a view shows.
+    if component.is_none() && (projection.is_some() || !scalar) {
+        return None;
+    }
+    let component = component.map(AnalysisResultsComponent::Named);
+    ShownComponent::of(field, is_complex(field), component)
+        .ok()
+        .map(|read| ShownQuantity::of(&read))
 }
 
 /// The number a view shows or an assessment reads.
@@ -95,12 +126,25 @@ impl ShownQuantity {
         }
     }
 
-    /// The number a scalar field holds. A vector, a stress or a strain holds several, and which one
-    /// an assessment reads isn't known here.
-    fn stored(field: &AnalysisFieldDescriptor) -> Option<Self> {
-        (field.component_count.unwrap_or(1) == 1)
-            .then(|| Self::unpicked(field))
-            .flatten()
+    /// Whether `output` reads this number, when no field of the run tells its shape.
+    fn is_read_by(&self, output: &AssessedOutput) -> bool {
+        let Some((quantity, component)) = self.number.filter(|_| self.statistic.is_none()) else {
+            return false;
+        };
+        let read = match output.projection.map(|projection| projection.component()) {
+            // The real part or the phase of a complex value is not the modulus a view shows.
+            Some(None) => return false,
+            Some(component) => component,
+            None => None,
+        };
+        let mises = read == Some(ObservationComponent::VonMises)
+            && output.quantity == ObservationQuantity::Stress;
+        if mises {
+            return quantity == ObservationQuantity::VonMisesStress;
+        }
+        // The magnitude of a complex scalar is the scalar's own number in a view.
+        let whole = component.is_none() && read == Some(ObservationComponent::Magnitude);
+        quantity == output.quantity && (component == read || whole)
     }
 
     /// The number a view of the field shows when no component is picked.

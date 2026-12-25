@@ -74,6 +74,7 @@ fn the_busbar_legend_reads_in_celsius_and_leads_with_its_peak() {
             },
             336.5473805835758,
         )],
+        assessed: Vec::new(),
         component: None,
     };
     assert_eq!(
@@ -123,6 +124,7 @@ fn a_broken_limit_still_states_the_result_first() {
             },
             336.5473805835758,
         )],
+        assessed: Vec::new(),
         component: None,
     };
     assert_eq!(
@@ -160,6 +162,7 @@ fn a_stress_limit_states_its_factor_and_overflows_convert_to_the_display_unit() 
             ..AuthoredOutputDisplay::unit_only("von_mises", DisplayUnitSource::Display)
         }),
         assessments: vec![stress],
+        assessed: Vec::new(),
         component: None,
     };
     assert_eq!(terms.fixed_range(), Some((0.0, 12e6)));
@@ -237,6 +240,7 @@ fn yaw_arm_legend_of(
     let terms = FieldLegendTerms {
         display: Some(yaw_arm_display()),
         assessments: vec![stress],
+        assessed: Vec::new(),
         component: None,
     };
     let mut legend =
