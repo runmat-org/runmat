@@ -90,7 +90,9 @@ pub fn unavailable_quantity_message(step: &ProcedureStep, quantity: ObservationQ
 /// (`analysis.<step>.field.<location>.<quantity>`), read from the source-name table
 /// ([`crate::SOURCE_QUANTITIES`]). A coupled family publishes what its physics
 /// publish, plus the rows keyed to the coupled family itself. Empty when the family publishes no field of the quantity. The checker refuses any
-/// other location, and Simulation setup offers only these.
+/// other location, and Simulation setup offers only these. The relative residual of a whole step
+/// (`global`) is a figure of its run record, which no output evaluator reads, so the residual is
+/// an output per mode only.
 pub fn published_locations(
     family: PhysicsFamily,
     quantity: ObservationQuantity,
@@ -111,7 +113,9 @@ pub fn published_locations(
         for (owner, published) in row.fields {
             if *owner == family || physics.contains(owner) {
                 for location in *published {
-                    if !locations.contains(location) {
+                    let run_figure = quantity == ObservationQuantity::Residual
+                        && *location == FieldLocation::Global;
+                    if !run_figure && !locations.contains(location) {
                         locations.push(*location);
                     }
                 }

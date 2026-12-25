@@ -188,7 +188,6 @@ impl ObservationQuantity {
             | Self::ReynoldsNumber
             | Self::IterationCount
             | Self::ModalParticipation
-            | Self::Eigenvalue
             | Self::Residual
             | Self::BackwardError
             | Self::Balance
@@ -249,6 +248,8 @@ impl ObservationQuantity {
             Self::StrainEnergyDensity => D::ENERGY.divide(D::VOLUME).expect("static dimension"),
             Self::AngularVelocity | Self::Frequency => D::FREQUENCY,
             Self::AngularAcceleration => D::FREQUENCY.divide(D::TIME).expect("static dimension"),
+            // ω², per mode.
+            Self::Eigenvalue => D::FREQUENCY.power(2).expect("static dimension"),
             Self::ModalMass => D::MASS,
             Self::ModalStiffness => D::FORCE.divide(D::LENGTH).expect("static dimension"),
             Self::TemperatureJump => D::TEMPERATURE,
@@ -346,11 +347,9 @@ impl ObservationQuantity {
             Self::ModalFrequency => Some(K::Frequency),
             Self::MassFlowRate => Some(K::MassFlowRate),
             Self::VolumeFlowRate => Some(K::VolumeFlowRate),
-            Self::ModalParticipation
-            | Self::Eigenvalue
-            | Self::Residual
-            | Self::Balance
-            | Self::ConstraintViolation => return None,
+            // rad²/s², the square of the angular frequency.
+            Self::Eigenvalue => return D::quantity_type(K::AngularVelocity).power(2),
+            Self::Balance | Self::ConstraintViolation => return None,
             _ => None,
         };
         Some(match known {
@@ -461,6 +460,7 @@ impl ObservationQuantity {
             | Self::Traction
             | Self::AngularVelocity
             | Self::AngularAcceleration
+            | Self::ModalParticipation
             | Self::WallShearStress => ObservationValueShape::Vector3,
             Self::Strain | Self::Stress | Self::PlasticStrain => {
                 ObservationValueShape::SymmetricTensor3
@@ -569,6 +569,37 @@ mod electromagnetic_native_quantity_tests {
                 serde_json::from_slice::<ObservationQuantity>(&bytes).unwrap(),
                 quantity
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod per_mode_quantity_tests {
+    use super::*;
+    use runmat_types::physical::{parse_unit_expression, DynamicDimension};
+
+    #[test]
+    fn per_mode_quantities_have_the_units_of_the_modal_run_fields() {
+        let eigenvalue = ObservationQuantity::Eigenvalue
+            .quantity_descriptor()
+            .unwrap();
+        let unit = parse_unit_expression("rad^2/s^2").unwrap();
+        assert_eq!(eigenvalue, DynamicDimension::from_unit(unit));
+        assert_eq!(
+            eigenvalue.dimension(),
+            ObservationQuantity::Eigenvalue.physical_dimension()
+        );
+        // The participation factor divides by the modal mass, so it has no unit, and it has one
+        // component per direction of base motion. The residual norm is relative.
+        for (quantity, shape) in [
+            (
+                ObservationQuantity::ModalParticipation,
+                ObservationValueShape::Vector3,
+            ),
+            (ObservationQuantity::Residual, ObservationValueShape::Scalar),
+        ] {
+            assert!(quantity.quantity_descriptor().unwrap().is_dimensionless());
+            assert_eq!(quantity.canonical_value_shape(), shape);
         }
     }
 }

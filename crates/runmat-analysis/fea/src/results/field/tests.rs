@@ -555,11 +555,11 @@ fn physical_storage_admission_retains_quantity_and_rejects_nonfinite_values() {
         )
     )
     .is_err());
-    // A diagnostic name alone does not define physical units: modal eigenvalues
-    // and buckling factors, for example, cannot share an invented Ratio header.
+    // A diagnostic name alone does not define physical units: an energy balance in joules
+    // and a relative one, for example, cannot share an invented Ratio header.
     assert!(RecoveredFieldDefinition::new(
-        "eigenvalue",
-        ObservationQuantity::Eigenvalue,
+        "balance",
+        ObservationQuantity::Balance,
         FieldLocation::Node,
         RecoveredFieldEntityDomain::Nodes,
         ObservationValueShape::Scalar,

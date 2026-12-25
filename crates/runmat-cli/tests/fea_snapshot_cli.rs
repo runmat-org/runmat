@@ -435,9 +435,9 @@ fn multi_step_snapshot_captures_the_final_step_or_the_named_step() {
 fn structural_modal_snapshot_shows_only_mode_shapes_and_verifies() {
     let study = STRUCTURAL_MODAL.replace(
         "retain basis }\n",
-        "retain basis }\n    output frequencies = analysis.modes.field.mode.modal_frequency\n",
+        "retain basis }\n    output frequencies = analysis.modes.field.mode.modal_frequency\n    output participation = analysis.modes.field.mode.modal_participation\n",
     );
-    assert!(study.contains("output frequencies"));
+    assert!(study.contains("output participation"));
     let project = project(&study);
     let snapshot = snapshot(&project, &[]);
     assert_eq!(view_ids(&snapshot), ["geometry", "mode-1", "mode-2"]);
@@ -470,6 +470,11 @@ fn structural_modal_snapshot_shows_only_mode_shapes_and_verifies() {
     assert_eq!(
         descriptor(&snapshot, "modal.frequency_hz")["shape"],
         serde_json::json!([2])
+    );
+    // One participation factor per mode and direction of base motion.
+    assert_eq!(
+        descriptor(&snapshot, "modal.participation_factor")["shape"],
+        serde_json::json!([2, 3])
     );
     // The mode basis is mesh-sized and stays in its paged artifact.
     assert!(snapshot["results"]["modal_results"].is_null());

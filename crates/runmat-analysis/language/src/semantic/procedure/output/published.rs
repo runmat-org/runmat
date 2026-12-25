@@ -185,12 +185,28 @@ mod tests {
                 "field.node.displacement",
                 "field.mode.modal_frequency",
                 "field.mode.backward_error",
+                "field.mode.eigenvalue",
+                "field.mode.modal_participation",
+                "field.mode.residual",
             ] {
                 assert!(
                     modes.iter().any(|field| field == expected),
                     "{procedure:?} {expected}: {modes:?}"
                 );
             }
+        }
+        // A whole-step residual is a run figure, never an output.
+        for family in [
+            PhysicsFamily::Structural,
+            PhysicsFamily::Thermal,
+            PhysicsFamily::Fluid,
+        ] {
+            assert!(step_field_admission(
+                family,
+                AnalysisProcedure::Static,
+                "field.global.residual"
+            )
+            .is_err());
         }
         // An acoustic modal step publishes no mode-located outputs.
         assert!(

@@ -329,9 +329,9 @@ fn modal_study_without_mass_density_is_refused_by_check_and_run_alike() {
 fn mode_located_field_output_checks_on_a_modal_step_only() {
     let modal = example("cantilever-modal.fea").replace(
         "output shapes = analysis.modes.field.node.displacement",
-        "output shapes = analysis.modes.field.node.displacement\n    output frequencies = analysis.modes.field.mode.modal_frequency\n    output backward_errors = analysis.modes.field.mode.backward_error",
+        "output shapes = analysis.modes.field.node.displacement\n    output frequencies = analysis.modes.field.mode.modal_frequency\n    output backward_errors = analysis.modes.field.mode.backward_error\n    output eigenvalues = analysis.modes.field.mode.eigenvalue\n    output participation = analysis.modes.field.mode.modal_participation\n    output residuals = analysis.modes.field.mode.residual",
     );
-    assert!(modal.contains("output frequencies"));
+    assert!(modal.contains("output residuals"));
     let temp = TempDir::new().unwrap();
     let project = project_with(&temp, "study.fea", &modal);
     let checked = runmat(&temp, &project, &["check", "study.fea", "--json"]);

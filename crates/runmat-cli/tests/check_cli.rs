@@ -1277,6 +1277,11 @@ fn mode_located_output_checks_and_runs_with_one_frequency_per_mode() {
     let extra = concat!(
         "    output frequencies = analysis.modes.field.mode.modal_frequency\n",
         "    output backward_errors = analysis.modes.field.mode.backward_error\n",
+        "    output eigenvalues = analysis.modes.field.mode.eigenvalue\n",
+        "    output participation = analysis.modes.field.mode.modal_participation\n",
+        "    output residuals = analysis.modes.field.mode.residual\n",
+        "    assessment lowest_eigenvalue { value = output.eigenvalues; minimum = 1 rad^2/s^2; evidence = authored_samples }\n",
+        "    assessment largest_residual { value = output.residuals; maximum = 1e-6; evidence = authored_samples }\n",
         "    assessment lowest_mode { value = output.frequencies; minimum = 1 Hz; evidence = authored_samples }\n",
         "    assessment mode_ceiling { value = output.frequencies; maximum = 1 Hz; evidence = authored_samples }\n",
     );
@@ -1301,6 +1306,15 @@ fn mode_located_output_checks_and_runs_with_one_frequency_per_mode() {
     );
     // Every mode clears the minimum, so the lowest mode governs and passes.
     assert_eq!(passed_assessment(&payload, "lowest_mode"), frequencies[0]);
+    // The eigenvalue is the squared angular frequency of its mode, in rad^2/s^2.
+    let omega = std::f64::consts::TAU * frequencies[0];
+    let eigenvalue = passed_assessment(&payload, "lowest_eigenvalue");
+    assert!(
+        (eigenvalue / omega.powi(2) - 1.0).abs() < 1e-12,
+        "{eigenvalue} against {}",
+        omega.powi(2)
+    );
+    assert!(passed_assessment(&payload, "largest_residual") >= 0.0);
     // Every mode exceeds the maximum: the assessment fails and the highest mode governs.
     let ceiling = payload["assessments"]
         .as_array()
