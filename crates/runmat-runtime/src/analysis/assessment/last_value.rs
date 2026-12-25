@@ -1,12 +1,12 @@
 //! Outputs that hold only the last value of a run, which a limit on the run can't be read from.
 use runmat_analysis_core::{
-    AnalysisProcedure, AssessmentRule, AuthoredAssessment, IndependentDomain,
-    LoweredAuthoredObservation, ObservationRequest, PhysicsFamily, ProcedureStep, SamplingPolicy,
+    AssessmentRule, AuthoredAssessment, IndependentDomain, LoweredAuthoredObservation,
+    ObservationRequest, ProcedureStep, SamplingPolicy,
 };
 
-/// Why the assessed output doesn't cover the run, and how to make it: set when a structural run
-/// through time publishes the output at its end time only. A load pulse can peak long before
-/// that, so a limit on such a value has no verdict.
+/// Why the assessed output doesn't cover the run, and how to make it: set when a run through
+/// time or over several frequencies publishes the output at the last one only. The peak can lie
+/// at any other, so a limit on such a value has no verdict. A run at one frequency is covered.
 pub(super) fn message(
     definition: &AuthoredAssessment,
     producer: &LoweredAuthoredObservation,
@@ -17,16 +17,14 @@ pub(super) fn message(
             .request
             .spec()
             .is_some_and(|spec| spec.sampling == SamplingPolicy::Final);
-    let through_time = step.family == PhysicsFamily::Structural
-        && matches!(
-            step.procedure,
-            AnalysisProcedure::TransientResponse | AnalysisProcedure::Impact
-        )
-        && matches!(
-            step.independent_domain,
-            IndependentDomain::TimeSeconds { .. }
-        );
-    (last_only && through_time).then(|| sentence(definition, "end time", "time"))
+    let (last, axis) = match &step.independent_domain {
+        IndependentDomain::TimeSeconds { .. } => ("end time", "time"),
+        IndependentDomain::FrequencyHertz(values) if values.len() > 1 => {
+            ("last frequency", "frequency")
+        }
+        _ => return None,
+    };
+    last_only.then(|| sentence(definition, last, axis))
 }
 
 fn sentence(definition: &AuthoredAssessment, last: &str, axis: &str) -> String {
@@ -105,5 +103,33 @@ mod tests {
             let sentence = sentence(&definition, "end time", "time");
             assert!(sentence.ends_with(advice), "{sentence}");
         }
+    }
+
+    #[test]
+    fn only_a_run_with_more_than_its_last_value_leaves_a_limit_open() {
+        let (compiled, _, definition) = super::super::tests::fixture();
+        let producer = runmat_analysis_core::lower_authored_observations(
+            &compiled.outputs,
+            &compiled.model.sequence.steps,
+        )
+        .unwrap()
+        .remove(0);
+        let last = |domain: IndependentDomain| {
+            let mut step = compiled.model.sequence.steps[0].clone();
+            step.independent_domain = domain;
+            message(&definition, &producer, &step)
+        };
+        let time = IndependentDomain::TimeSeconds {
+            origin: 0.0,
+            start: 0.0,
+            end: 1.0,
+            interval_count: 10,
+        };
+        assert!(last(time).unwrap().contains("the value at the end time"));
+        assert!(last(IndependentDomain::FrequencyHertz(vec![20.0, 40.0]))
+            .unwrap()
+            .contains("the value at the last frequency"));
+        assert_eq!(last(IndependentDomain::FrequencyHertz(vec![20.0])), None);
+        assert_eq!(last(IndependentDomain::Static), None);
     }
 }

@@ -152,6 +152,65 @@ fn authored_transient_and_frequency_assessments_reopen_without_re_solving_the_nu
     }
 }
 
+/// A sweep with a limit on an output that names no frequency: the value at the last one, which
+/// says nothing about the others. The same limit on the largest sample has a verdict.
+#[test]
+fn a_limit_on_the_last_frequency_of_a_sweep_has_no_verdict() {
+    let project = TempDir::new().unwrap();
+    fs::create_dir_all(project.path().join("src/geometry")).unwrap();
+    let source = include_str!("../fixtures/typed_box_frequency_assessments.fea").replace(
+        "    assessment deflection {",
+        "    assessment last_deflection {\n        value = output.spatial_peak\n        maximum = 1 mm\n        evidence = authored_samples\n    }\n    assessment deflection {",
+    );
+    for (path, contents) in [
+        (
+            "runmat.toml",
+            b"[package]\nname = \"last-frequency\"\n[sources]\nroots = [\"src\"]\n".as_slice(),
+        ),
+        (
+            "src/geometry/box.brep",
+            include_bytes!("../../../runmat-geometry/io/tests/fixtures/box.brep").as_slice(),
+        ),
+        (
+            "src/verify_peak.m",
+            include_bytes!("../fixtures/verify_peak.m").as_slice(),
+        ),
+        (
+            "src/materials.module",
+            include_bytes!("../fixtures/materials.module").as_slice(),
+        ),
+        ("src/main.fea", source.as_bytes()),
+    ] {
+        fs::write(project.path().join(path), contents).unwrap();
+    }
+    let run = invoke(
+        &project,
+        &[
+            "--offline",
+            "run",
+            "src/main.fea",
+            "--study",
+            "structural_harmonic",
+            "--json",
+        ],
+    );
+    let reports: Vec<PublishedStudyAssessment> =
+        serde_json::from_value(run["assessments"].clone()).unwrap();
+    for report in &reports {
+        let last = report.definition.assessment_id == "last_deflection";
+        assert_eq!(
+            (report.result.status, report.last_value_only.is_some()),
+            if last {
+                (AssessmentStatus::Indeterminate, true)
+            } else {
+                (AssessmentStatus::Passed, false)
+            },
+            "{report:?}"
+        );
+    }
+    assert_eq!(reports.len(), 3);
+}
+
 /// An output without `sample` is the value at the end time: here, the last point of the history
 /// that reads the same reduction. The pulse has its peak long before that, so a limit on the
 /// end value has no verdict, however wide; the limit on the largest sample has one.
