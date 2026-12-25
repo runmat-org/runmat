@@ -89,6 +89,10 @@ pub(in crate::analysis) fn unreadable_record_format(run_id: &str) -> Option<Stri
     let listed = reads(|| {
         let guard = capture_artifact_store()?;
         let run_id = guard.resolve_run_attempt(run_id)?;
+        // Listing decodes every stored result, so a result that opens is answered without it.
+        if matches!(guard.record_origin(&run_id), Ok(Some(_))) {
+            return Ok(None);
+        }
         Ok(guard
             .list_stored_runs()?
             .unreadable
