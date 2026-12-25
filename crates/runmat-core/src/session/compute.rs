@@ -32,6 +32,28 @@ impl ComputeError {
             callstack: Vec::new(),
         }
     }
+
+    /// The error of a script that never ran.
+    fn before_running(error: RunError) -> Self {
+        let (message, at) = match &error {
+            RunError::Syntax(error) => (error.message.clone(), Some(error.position)),
+            RunError::Semantic(error) => (error.message.clone(), error.span.map(|s| s.start)),
+            // A span in another source is no place in this script.
+            RunError::Compile(error) if error.source.is_none() => {
+                (error.message.clone(), error.span.map(|s| s.start))
+            }
+            _ => return Self::new(error),
+        };
+        // Without a place the whole text of the error is the most that can be said.
+        match at {
+            Some(_) => Self {
+                message,
+                at,
+                callstack: Vec::new(),
+            },
+            None => Self::new(error),
+        }
+    }
 }
 
 impl std::fmt::Display for ComputeError {
@@ -81,7 +103,7 @@ async fn compute(
         session.workspace_handle(),
     );
     let response = session.execute_request(request).await;
-    let rooted = response.result.map_err(ComputeError::new)?;
+    let rooted = response.result.map_err(ComputeError::before_running)?;
     // Read the result while it is still rooted.
     let outcome = rooted.value();
     if let Some(d) = outcome

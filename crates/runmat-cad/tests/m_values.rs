@@ -285,3 +285,56 @@ fn rebuilding_a_mex_binary_recomputes_the_value() {
     assert!((pitch(&ev) - 0.010).abs() < 1e-15);
     assert!(runner.calls.get() > ran);
 }
+
+/// Keeps the names of the files a call was given.
+struct Given(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+
+impl MRunner for Given {
+    fn call(&self, sources: &[(String, String)], _: &str, _: &[f64]) -> Result<Vec<f64>, String> {
+        *self.0.borrow_mut() = sources.iter().map(|(path, _)| path.clone()).collect();
+        Ok(vec![1.0])
+    }
+    fn runtime_version(&self) -> String {
+        "test".into()
+    }
+}
+
+/// A folder's other functions don't run with a value, so they don't count toward its limits.
+#[test]
+fn a_call_is_given_the_functions_it_uses() {
+    let function = |name: &str, body: &str| {
+        (
+            format!("cam/{name}.m"),
+            format!("function v = {name}()\nv = {body};\nend\n"),
+        )
+    };
+    let mut files: BTreeMap<_, _> = [
+        ("runmat.toml".to_owned(), "[project]\n".to_owned()),
+        (
+            "cam/cam.part".to_owned(),
+            "part cam {\n    let a = first() as m\n}\n".to_owned(),
+        ),
+        function("first", "second()"),
+        function("second", "feval('third')"),
+        function("third", "1"),
+    ]
+    .into();
+    files.extend((0..600).map(|n| function(&format!("unused{n}"), "1")));
+    let given = std::rc::Rc::<std::cell::RefCell<Vec<String>>>::default();
+    let scope = scope(&files);
+    let runner = Given(given.clone());
+    let m = MFunctions::new(&scope, &files, "cam/cam.part", &runner);
+    let doc = parse_part("cam/cam.part", &files["cam/cam.part"])
+        .document
+        .unwrap();
+    let ev = Evaluator {
+        units: &Units,
+        dynamic: &m,
+    };
+    let env = ev.evaluate_env(&doc.inputs, &doc.lets, &BTreeMap::new());
+    assert!(env.failed.is_empty(), "{:?}", env.failed);
+    assert_eq!(
+        *given.borrow(),
+        ["cam/first.m", "cam/second.m", "cam/third.m"]
+    );
+}

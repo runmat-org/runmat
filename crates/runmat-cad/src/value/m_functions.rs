@@ -248,7 +248,7 @@ impl DynamicValueEvaluator for MFunctions<'_> {
         let resolved = self.resolve(&call.function);
         let (function_digest, callees, reads, effect) = match &resolved {
             Ok(f) => {
-                let sources = reachable(self.sources(f));
+                let sources = reachable(self.sources(f), words_of);
                 let callees = sources[1..].iter().map(|(p, t)| digest(p, t)).collect();
                 let effect = sources
                     .iter()
@@ -289,7 +289,7 @@ impl DynamicValueEvaluator for MFunctions<'_> {
         if let Some(hit) = self.cache.borrow().get(&key) {
             return hit.clone().map(|value| DynamicOutput::Double { value });
         }
-        let sources = self.sources(&f);
+        let sources = joined(self.sources(&f));
         let run = || -> Result<f64, String> {
             match self.runner.call(&sources, &f.name, &ordered)?.as_slice() {
                 [v] => Ok(*v),
@@ -323,7 +323,10 @@ impl DynamicValueEvaluator for MFunctions<'_> {
 
 /// The function's file and the folder functions it calls, directly or through each other: the
 /// callees whose digests and effects count.
-fn reachable(sources: Vec<(String, String)>) -> Vec<(String, String)> {
+fn reachable(
+    sources: Vec<(String, String)>,
+    words_of: impl Fn(&str) -> BTreeSet<String>,
+) -> Vec<(String, String)> {
     let mut taken = vec![false; sources.len()];
     taken[0] = true;
     let mut queue = vec![0];
@@ -341,6 +344,17 @@ fn reachable(sources: Vec<(String, String)>) -> Vec<(String, String)> {
         .zip(taken)
         .filter_map(|(s, t)| t.then_some(s))
         .collect()
+}
+
+/// The function's file and the folder functions that run with it. A name in text counts too
+/// (`feval('helper', x)`), so no function is left out that a call could reach.
+fn joined(sources: Vec<(String, String)>) -> Vec<(String, String)> {
+    reachable(sources, |text| {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
 }
 
 fn words_of(text: &str) -> BTreeSet<String> {

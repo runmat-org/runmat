@@ -505,3 +505,30 @@ fn a_value_reads_a_text_file_line_by_line() {
         "1 2\n3 4\n"
     );
 }
+
+/// A limit that is passed names the file where that happens.
+#[test]
+fn a_limit_names_the_file_that_passes_it() {
+    let project = Project::new();
+    let at = |name: &str| project.root().join(name).display().to_string();
+    let many = "function v = c()\nv = 1;\nend\n".repeat(500);
+    let sources = [
+        (at("a.m"), "function v = a()\nv = b();\nend\n".to_owned()),
+        (at("b.m"), format!("function v = b()\nv = 1;\nend\n{many}")),
+    ];
+    let error = SessionRunner::default()
+        .call(&sources, "a", &[])
+        .unwrap_err();
+    assert!(error.contains("b.m:"), "{error}");
+    assert!(
+        error.contains("more than 500 functions together"),
+        "{error}"
+    );
+    let long = format!("function v = b()\nv = 1;\n% {}\nend\n", "x".repeat(1 << 20));
+    let sources = [sources[0].clone(), (at("b.m"), long)];
+    let error = SessionRunner::default()
+        .call(&sources, "a", &[])
+        .unwrap_err();
+    assert!(error.contains("b.m:3: "), "{error}");
+    assert!(error.contains("bytes together"), "{error}");
+}

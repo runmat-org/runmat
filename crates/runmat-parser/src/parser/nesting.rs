@@ -59,8 +59,14 @@ impl Level {
 pub fn check_nesting(source: &str) -> Result<(), SyntaxError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(SyntaxError {
-            message: format!("This file is longer than {MAX_SOURCE_BYTES} bytes."),
-            position: 0,
+            message: format!(
+                "This function and the ones it uses are longer than {MAX_SOURCE_BYTES} bytes together. Move data into a file and read it."
+            ),
+            // The place where it becomes too long.
+            position: (0..=MAX_SOURCE_BYTES)
+                .rev()
+                .find(|at| source.is_char_boundary(*at))
+                .unwrap_or(0),
             found_token: None,
             expected: None,
         });
@@ -237,7 +243,9 @@ fn too_deep(token: &TokenInfo, what: &str, limit: usize) -> SyntaxError {
         "operators" => format!(
             "This expression has more than {limit} operators in a row. Split it into several statements."
         ),
-        "functions" => format!("This file has more than {limit} functions."),
+        "functions" => format!(
+            "This function and the ones it uses are more than {limit} functions together."
+        ),
         _ => format!("More than {limit} {what} are open here. Split this code into functions."),
     };
     SyntaxError {
