@@ -377,11 +377,17 @@ mod compatibility_tests {
         };
         let initial = SessionConfig::from_options(&InitOptions {
             runtime_settings: Some(HostRuntimeSettings {
-                user_settings_json: Some("{\"runtime\":{\"runtime\":{\"callstack_limit\":91},\"language\":{\"compat\":\"strict\"}}}".into()),
-                project: Some(document("matlab")), ..Default::default()
+                user_settings_json: Some(
+                    "{\"runtime\":{\"callstack_limit\":91,\"language\":{\"compat\":\"strict\"}}}"
+                        .into(),
+                ),
+                project: Some(document("matlab")),
+                ..Default::default()
             }),
-            enable_gpu: Some(false), ..Default::default()
-        }).unwrap();
+            enable_gpu: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
         let next = initial.for_project(document("runmat"), None).unwrap();
         assert_eq!(next.language_compat, CompatMode::RunMat);
         assert_eq!(next.callstack_limit, 91);
@@ -389,7 +395,7 @@ mod compatibility_tests {
         let next = next
             .for_project(
                 document("matlab"),
-                Some("{\"runtime\":{\"runtime\":{\"callstack_limit\":37}}}".into()),
+                Some("{\"runtime\":{\"callstack_limit\":37}}".into()),
             )
             .unwrap();
         assert_eq!(next.language_compat, CompatMode::Matlab);
