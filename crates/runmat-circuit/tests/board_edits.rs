@@ -190,24 +190,95 @@ fn a_part_moved_beside_another_moves_its_designator() {
     assert_eq!(designator(board(&session), "R1"), before);
 }
 
-#[test]
-fn a_pending_part_is_offered_the_place_a_moved_part_leaves() {
-    // The schematic's C3 is not on the board yet: its change says where it would go.
-    let (mut session, mut files) = open_project("io/io", |t| {
+/// The board the schematic's C3 is not on yet, with `room` as its channel's outline.
+fn without_c3(room: &str) -> (Session, Files) {
+    open_project("io/io", |t| {
         let kept = |l: &&str| !l.trim_start().starts_with("footprint C3 ");
-        t.split_inclusive('\n').filter(kept).collect()
-    });
+        let text: String = t.split_inclusive('\n').filter(kept).collect();
+        text.replacen(ROOM, room, 1)
+    })
+}
+
+const ROOM: &str = "[[33.21, 16.32], [46.79, 16.32], [46.79, 23.68], [33.21, 23.68]]";
+const ADD_C3: &str = "add_component:/ch[0]/CF";
+
+#[test]
+fn a_pending_part_is_offered_a_free_place_in_its_room() {
+    let (mut session, mut files) = without_c3(ROOM);
     let place = |index: &CircuitIndex| {
-        let place = impact(index, "add_component:/ch[0]/CF").placement.clone();
+        let place = impact(index, ADD_C3).placement.clone();
         let place = place.expect("a place for it");
-        (place.x_mm, place.y_mm)
+        assert!(!place.staged, "in its room");
+        // Its courtyard is 1.58 by 0.88 mm about its middle.
+        let (x, y) = (place.x_mm, place.y_mm);
+        assert!(x - 0.79 >= 33.21 && x + 0.79 <= 46.79, "{x}");
+        assert!(y - 0.44 >= 16.32 && y + 0.44 <= 23.68, "{y}");
+        for p in &index.board.as_ref().unwrap().pads {
+            let clear = (p.x_mm - x).abs() > 0.79 || (p.y_mm - y).abs() > 0.44;
+            assert!(clear, "{} is at ({x}, {y})", p.id);
+        }
+        (x, y)
     };
     let first = place(session.index().unwrap());
-    // Its channel's room is full until U1 makes way.
-    drag(&mut session, &mut files, "U1", 1.0, 0.0);
+    // R1 goes to that place: another is offered.
+    let r1 = board(&session)
+        .footprints
+        .iter()
+        .find(|f| f.reference == "R1");
+    let (dx, dy) = r1.map(|f| (first.0 - f.x_mm, first.1 - f.y_mm)).unwrap();
+    drag(&mut session, &mut files, "R1", dx, dy);
     let whole = place(&compiled(&files));
-    assert_ne!(whole, first, "there is space in the room now");
+    assert_ne!(whole, first, "R1 is there now");
     assert_eq!(place(session.index().unwrap()), whole);
+}
+
+#[test]
+fn a_pending_part_with_no_place_left_in_its_room_says_so() {
+    // The room is cut back to U1.
+    let (session, _) = without_c3("[[36, 17], [44, 17], [44, 23], [36, 23]]");
+    let index = session.index().unwrap();
+    let mut rows = index.eco.groups.iter().flat_map(|g| &g.rows);
+    let row = rows
+        .find(|r| r.id == ADD_C3)
+        .expect("the change is pending");
+    let place = row.impact.placement.as_ref().expect("a place for it");
+    assert!(place.staged && place.x_mm > 107.0, "beside the board");
+    assert_eq!(row.status, "warning");
+    let says = |r: &str| r.contains("room ch[0] has no free place for C3");
+    assert!(
+        row.issues.iter().any(|i| says(&i.reason)),
+        "{:?}",
+        row.issues
+    );
+}
+
+#[test]
+fn a_pending_net_change_lists_the_copper_the_net_has_now() {
+    // The schematic calls the board's `-5V` net `VNEG`: the change lists the net's tracks.
+    let (mut session, mut files) = open_project("io/io", |t| t);
+    let renamed = "rename_net:-5V";
+    let before = impact(session.index().unwrap(), renamed).tracks;
+    let text = &files[LAYOUT];
+    let route = text.find("    route \"-5V\" = {").expect("its route");
+    let at = route + text[route..].find("            { id = ").expect("a track");
+    let track = text[at..at + text[at..].find('\n').unwrap() + 1].to_owned();
+    retype(&mut session, &mut files, &track, "");
+    let whole = compiled(&files);
+    assert_eq!(impact(&whole, renamed).tracks, before - 1, "one is deleted");
+    let now = impact(session.index().unwrap(), renamed);
+    assert_eq!(now, impact(&whole, renamed));
+}
+
+#[test]
+fn pads_that_touch_are_marked_at_the_same_one() {
+    let (mut session, mut files) = open(|t| t);
+    // The first two-pad package's first pad goes onto its second, a little past it.
+    let line = |x: &str| format!("at = [{x}, 0] mm, layers = smd }}");
+    retype(&mut session, &mut files, &line("-0.3775"), &line("0.6"));
+    let whole = fresh(&files);
+    let touching = rows(&whole, "clearance");
+    assert!(!touching.is_empty(), "the pads touch");
+    assert_eq!(rows(board(&session), "clearance"), touching);
 }
 
 #[test]
@@ -286,33 +357,4 @@ fn a_pour_stays_clear_of_a_via_that_a_whole_read_gives_another_net() {
     assert!(session.timings.whole);
     let pours = |board: &BoardIndex| serde_json::to_value(&board.zones).unwrap();
     assert!(pours(board(&session)) == pours(&fresh(&files)), "the pours");
-}
-
-#[test]
-fn a_pending_net_change_lists_the_copper_the_net_has_now() {
-    // The schematic calls the board's `-5V` net `VNEG`: the change lists the net's tracks.
-    let (mut session, mut files) = open_project("io/io", |t| t);
-    let renamed = "rename_net:-5V";
-    let before = impact(session.index().unwrap(), renamed).tracks;
-    let text = &files[LAYOUT];
-    let route = text.find("    route \"-5V\" = {").expect("its route");
-    let at = route + text[route..].find("            { id = ").expect("a track");
-    let track = text[at..at + text[at..].find('\n').unwrap() + 1].to_owned();
-    retype(&mut session, &mut files, &track, "");
-    let whole = compiled(&files);
-    assert_eq!(impact(&whole, renamed).tracks, before - 1, "one is deleted");
-    let now = impact(session.index().unwrap(), renamed);
-    assert_eq!(now, impact(&whole, renamed));
-}
-
-#[test]
-fn pads_that_touch_are_marked_at_the_same_one() {
-    let (mut session, mut files) = open(|t| t);
-    // The first two-pad package's first pad goes onto its second, a little past it.
-    let line = |x: &str| format!("at = [{x}, 0] mm, layers = smd }}");
-    retype(&mut session, &mut files, &line("-0.3775"), &line("0.6"));
-    let whole = fresh(&files);
-    let touching = rows(&whole, "clearance");
-    assert!(!touching.is_empty(), "the pads touch");
-    assert_eq!(rows(board(&session), "clearance"), touching);
 }

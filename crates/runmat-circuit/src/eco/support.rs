@@ -245,9 +245,12 @@ impl Placer {
         } else {
             (b.max.x + mm(10.0), b.min.y)
         };
+        // Above the parts already there.
+        let there = board.footprints.values().map(|f| f.bbox());
+        let top = there.filter(|r| r.max.x >= x).map(|r| r.max.y).max();
         Placer {
             staging: Point::new(x, y),
-            next_y: y,
+            next_y: top.map_or(y, |top| y.max(top + mm(4.0))),
         }
     }
     /// Grid positions for `sizes` inside `area` (row-major, 1 mm gaps), avoiding `occupied`.

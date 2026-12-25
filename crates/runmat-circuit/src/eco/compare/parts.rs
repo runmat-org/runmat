@@ -2,7 +2,8 @@
 //! the schematic dropped, and their values, footprints, pins and nets.
 
 use super::*;
-use crate::geom::{Coord, Rect};
+use crate::eco::room_places::{package_box, Taken};
+use crate::geom::{Coord, Point, Rect};
 use crate::index::{component_value, param_display};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,40 +34,40 @@ pub(super) fn compare_parts(x: &Inputs, nets: &Nets, b: &mut Builder) -> BTreeMa
             .push(ci);
         }
     }
-    let room_rect = |name: &str| {
-        board
-            .rooms
-            .iter()
-            .find(|r| r.name == name)
-            .map(|r| r.outline.bbox())
+    let outline_of = |name: &str| {
+        let room = board.rooms.iter().find(|r| r.name == name);
+        room.map(|r| &r.outline)
     };
+    let mut taken = Taken::new(board);
     let mut new_rooms: BTreeMap<String, Rect> = BTreeMap::new();
     for (room, cis) in &adds {
-        let sizes: Vec<(Coord, Coord)> = cis
+        // Each part in its channel's room; beside the board when there is no room, or no place left in it.
+        let outline = room.as_deref().and_then(outline_of);
+        let mut spots: Vec<Option<Point>> = cis
             .iter()
-            .map(|ci| package_extent(s.pool, nl.components[*ci].package))
+            .map(|ci| {
+                let part = package_box(s.pool, nl.components[*ci].package);
+                outline.and_then(|o| taken.place(o, part))
+            })
             .collect();
-        let (spots, placed_room, staged) = match room.as_deref().and_then(room_rect) {
-            Some(area) => {
-                let occupied: Vec<Rect> = board
-                    .footprints
-                    .values()
-                    .filter(|f| area.intersects(&f.bbox()))
-                    .map(|f| f.bbox())
-                    .collect();
-                (Placer::grid(area, &sizes, &occupied), room.clone(), false)
+        let beside: Vec<usize> = (0..cis.len()).filter(|k| spots[*k].is_none()).collect();
+        let inside: Vec<bool> = spots.iter().map(Option::is_some).collect();
+        if !beside.is_empty() {
+            let sizes: Vec<(Coord, Coord)> = beside
+                .iter()
+                .map(|k| package_extent(s.pool, nl.components[cis[*k]].package))
+                .collect();
+            let (staged, area) = placer.stage(&sizes);
+            for (k, at) in beside.iter().zip(staged) {
+                spots[*k] = Some(at);
             }
-            None => {
-                let (spots, area) = placer.stage(&sizes);
-                if let Some(r) = room {
-                    new_rooms.insert(r.clone(), area);
-                }
-                (spots, room.clone(), true)
+            if let (Some(r), None) = (room, outline) {
+                new_rooms.insert(r.clone(), area);
             }
-        };
+        }
         for (k, ci) in cis.iter().enumerate() {
             let c = &nl.components[*ci];
-            let at = spots.get(k).copied().unwrap_or(placer.staging);
+            let at = spots[k].unwrap_or(placer.staging);
             let pads: BTreeMap<String, String> = sch_pads(nl, c)
                 .into_iter()
                 .filter_map(|(p, n)| n.map(|n| (p, n)))
@@ -94,8 +95,8 @@ pub(super) fn compare_parts(x: &Inputs, nets: &Nets, b: &mut Builder) -> BTreeMa
                     nets: pads.values().cloned().collect(),
                     placement: Some(Placement {
                         at,
-                        room: placed_room.clone(),
-                        staged,
+                        room: room.clone(),
+                        staged: !inside[k],
                     }),
                     ..Impact::default()
                 },
@@ -115,6 +116,15 @@ pub(super) fn compare_parts(x: &Inputs, nets: &Nets, b: &mut Builder) -> BTreeMa
                 },
             );
             ch.requires = requires;
+            if let (Some(room), Some(_), false) = (room, outline, inside[k]) {
+                ch.issues.push((
+                    Status::Warning,
+                    format!(
+                        "room {room} has no free place for {}: it goes beside the board. Make the room larger or move parts in it aside",
+                        c.designator
+                    ),
+                ));
+            }
             match c.package.map(|u| s.pool.packages.get(&u)) {
                 None => ch.issues.push((
                     Status::Error,

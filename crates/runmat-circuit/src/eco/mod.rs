@@ -37,6 +37,7 @@ use crate::item_ref::ItemRef;
 use crate::library::Pool;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod room_places;
 mod support;
 pub(crate) use support::Placer;
 mod compare;
@@ -291,9 +292,9 @@ pub struct Cause {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placement {
     pub at: Point,
-    /// The room it was placed in, when its channel has one.
+    /// Its channel's room, when it has one.
     pub room: Option<String>,
-    /// In the staging area beside the board (no room yet).
+    /// In the staging area beside the board: no room yet, or no place left in it.
     pub staged: bool,
 }
 
