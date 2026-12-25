@@ -1080,6 +1080,11 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "timetable2table",
+        "pagefun",
+        "squeezenet",
+        "sym",
+        "strjust",
         "lime",
         "fit",
         "setSecret",
@@ -1130,6 +1135,11 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "timetable2table" => matches!(inputs, 1 | 3) && outputs <= 1,
+                    "pagefun" => inputs == 3 && outputs <= 1,
+                    "squeezenet" => matches!(inputs, 0 | 2) && outputs <= 1,
+                    "sym" => inputs == 1 && outputs <= 1,
+                    "strjust" => matches!(inputs, 1 | 2) && outputs <= 1,
                     "lime" => inputs >= 1 && outputs <= 1,
                     "fit" => inputs >= 2 && outputs <= 1,
                     "setSecret" | "removeSecretMetadata" | "importSecrets" => {

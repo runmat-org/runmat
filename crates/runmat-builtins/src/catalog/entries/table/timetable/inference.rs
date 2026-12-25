@@ -93,7 +93,26 @@ pub(super) fn table2timetable(request: &CallRequest, entry: &BuiltinCatalogEntry
 
 pub(super) fn timetable2table(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    required_input(request, &mut diagnostics);
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
+        diagnostics.push(argument_error(
+            "RM-TIMETABLE-ARITY",
+            "expected a timetable and an optional ConvertRowTimes name-value pair",
+            0,
+        ));
+    } else if request
+        .literals
+        .literal_string_at(1)
+        .is_some_and(|name| !super::is_convert_row_times(&name))
+    {
+        diagnostics.push(argument_error(
+            "RM-TIMETABLE2TABLE-OPTION",
+            "expected ConvertRowTimes",
+            1,
+        ));
+    }
     input_class(request, runmat_types::standard::TIMETABLE, &mut diagnostics);
     finish_fixed(
         entry,

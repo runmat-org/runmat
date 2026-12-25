@@ -367,18 +367,10 @@ pub(crate) async fn timetable2table_builtin(
     value: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    if rest.chunks_exact(2).any(|pair| {
-        scalar_text(&pair[0], "timetable2table option").is_ok_and(|name| {
-            runmat_builtins::resolve_option_name(&name, &[("ConvertRowTimes", ())]).is_ok()
-                && crate::builtins::common::validation::value_contains_native_integer_class(
-                    &pair[1],
-                )
-        })
-    }) {
-        crate::compatibility::ensure_builtin_extension_enabled(
-            &TIMETABLE2TABLE_INTEGER_OPTION_EXTENSION,
-            "timetable2table",
-        )?;
+    if !runmat_builtins::TIMETABLE2TABLE_DESCRIPTOR.accepts_input_count(1 + rest.len()) {
+        return Err(invalid_argument(
+            "timetable2table: ConvertRowTimes must be supplied as one name-value pair",
+        ));
     }
     if crate::builtins::common::validation::value_contains_explicit_gpu(&value)
         || rest
@@ -437,16 +429,18 @@ fn parse_timetable2table_convert_row_times(
     if args.is_empty() {
         return Ok(true);
     }
-    if args.len() != 2 {
-        return Err(invalid_argument(
-            "timetable2table: ConvertRowTimes must be supplied as one name-value pair",
-        ));
-    }
+
     let name = scalar_text(&args[0], "timetable2table option")?;
-    if runmat_builtins::resolve_option_name(&name, &[("ConvertRowTimes", ())]).is_err() {
+    if !runmat_builtins::is_convert_row_times(&name) {
         return Err(invalid_argument(format!(
             "timetable2table: unsupported option '{name}'"
         )));
+    }
+    if crate::builtins::common::validation::value_contains_native_integer_class(&args[1]) {
+        crate::compatibility::ensure_builtin_extension_enabled(
+            &TIMETABLE2TABLE_INTEGER_OPTION_EXTENSION,
+            "timetable2table",
+        )?;
     }
     zero_one_bool_scalar(&args[1], "ConvertRowTimes")
 }

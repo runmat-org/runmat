@@ -49,28 +49,44 @@ const TIMETABLE2TABLE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescrip
     default: None,
     description: "Output table.",
 }];
-const TIMETABLE2TABLE_INPUTS: [BuiltinParamDescriptor; 2] = [
-    BuiltinParamDescriptor {
-        name: "TT",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Input timetable.",
+const TIMETABLE_SOURCE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "TT",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Input timetable.",
+};
+pub fn is_convert_row_times(name: &str) -> bool {
+    crate::resolve_option_name(name, &[("ConvertRowTimes", ())]).is_ok()
+}
+const TIMETABLE2TABLE_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "T = timetable2table(TT)",
+        inputs: &[TIMETABLE_SOURCE],
+        outputs: &TIMETABLE2TABLE_OUTPUT,
     },
-    BuiltinParamDescriptor {
-        name: "ConvertRowTimes",
-        ty: BuiltinParamType::PropertyValue,
-        arity: BuiltinParamArity::Optional,
-        default: Some("true"),
-        description:
-            "Logical flag that controls whether row times become the first table variable.",
+    BuiltinSignatureDescriptor {
+        label: "T = timetable2table(TT, ConvertRowTimes=value)",
+        inputs: &[
+            TIMETABLE_SOURCE,
+            BuiltinParamDescriptor {
+                name: "ConvertRowTimes",
+                ty: BuiltinParamType::PropertyName,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Option name for converting row times.",
+            },
+            BuiltinParamDescriptor {
+                name: "value",
+                ty: BuiltinParamType::PropertyValue,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Include row times as the first variable. The default is true.",
+            },
+        ],
+        outputs: &TIMETABLE2TABLE_OUTPUT,
     },
 ];
-const TIMETABLE2TABLE_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "T = timetable2table(TT, ConvertRowTimes=value)",
-    inputs: &TIMETABLE2TABLE_INPUTS,
-    outputs: &TIMETABLE2TABLE_OUTPUT,
-}];
 pub const TIMETABLE2TABLE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &TIMETABLE2TABLE_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
