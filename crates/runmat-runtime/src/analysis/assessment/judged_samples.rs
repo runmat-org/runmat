@@ -12,7 +12,10 @@ use runmat_analysis_core::{
 use runmat_analysis_fea::results::{
     assessment::{scalar_observation_evidence, ScalarObservationEvidence},
     field::RecoveredFieldSample,
-    observation::{ObservationError, SavedSampleOutput, SavedSampleTopology},
+    observation::{
+        solid_observation_topology_resident_bytes_for_mesh, ObservationError, SavedSampleOutput,
+        SavedSampleTopology,
+    },
 };
 use runmat_analysis_fea::study::CompiledAnalysisStudy;
 use runmat_execution::Digest;
@@ -112,12 +115,7 @@ pub(super) fn evaluate(
         Ok(mesh) => mesh,
         Err(reason) => return Ok(all(Judged::Unreadable(reason))),
     };
-    let topology_bytes =
-        runmat_analysis_fea::results::observation::solid_observation_topology_resident_bytes_for_mesh(
-            &mesh,
-        )
-        ;
-    let topology_bytes = match topology_bytes {
+    let topology_bytes = match solid_observation_topology_resident_bytes_for_mesh(&mesh) {
         Ok(bytes) => bytes,
         Err(error) => return Ok(all(Judged::Unreadable(error.to_string()))),
     };

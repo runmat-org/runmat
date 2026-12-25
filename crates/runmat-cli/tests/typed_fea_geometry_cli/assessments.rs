@@ -344,6 +344,58 @@ fn a_limit_on_a_transient_output_judges_every_computed_time() {
     assert_eq!(function.judged_samples, None);
     // A limit on a written sample judges that sample alone.
     assert_eq!(report("deflection").judged_samples, None);
+
+    // Without one of the computed times the run can't show that the limit held.
+    let field_id = "transient.displacement.5";
+    let publications = project.path().join(".artifacts/publications");
+    let mut lost = 0;
+    for publication in fs::read_dir(publications).unwrap() {
+        for record in fs::read_dir(publication.unwrap().path().join("runs")).unwrap() {
+            let record: Value =
+                serde_json::from_slice(&fs::read(record.unwrap().path()).unwrap()).unwrap();
+            for field in record["fields"].as_array().unwrap() {
+                if field["field_id"] != field_id {
+                    continue;
+                }
+                for chunk in field["manifest"]["chunks"].as_array().unwrap() {
+                    let digest = chunk["digest"].as_str().unwrap();
+                    let object = digest.strip_prefix("sha256:").unwrap();
+                    fs::remove_file(project.path().join(".artifacts/objects").join(object))
+                        .unwrap();
+                    lost += 1;
+                }
+            }
+        }
+    }
+    assert!(lost > 0);
+    let again = invoke(
+        &project,
+        &[
+            "--offline",
+            "reassess",
+            "src/main.fea",
+            "--study",
+            "structural_transient",
+            "--original-definition",
+            run["study_definition_digest"].as_str().unwrap(),
+            "--result-manifest",
+            run["result_manifest_artifact_path"].as_str().unwrap(),
+            "--json",
+        ],
+    );
+    let again: PublishedStudyReassessment = serde_json::from_value(again).unwrap();
+    let within = again
+        .assessments
+        .iter()
+        .find(|report| report.definition.assessment_id == "within")
+        .unwrap();
+    assert_eq!(within.result.status, AssessmentStatus::Indeterminate);
+    assert_eq!(within.judged_samples, None);
+    let message = within.last_value_only.as_ref().unwrap();
+    assert!(
+        message.contains("The rest of the run couldn't be judged: "),
+        "{message}"
+    );
 }
 
 /// A function gets one value, so an end value leaves it without a verdict. Writing the lines that
