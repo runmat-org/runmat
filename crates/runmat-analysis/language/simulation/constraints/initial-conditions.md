@@ -26,7 +26,7 @@ match the state type and solution space of the consuming procedure.
 | `fluid.velocity` | vector velocity | fluid region or whole model |
 
 ```fea
-model warmed_part {
+model released_part {
     initial at_rest {
         structural.velocity {
             target = whole_model
@@ -34,37 +34,30 @@ model warmed_part {
             frame = global
         }
     }
-    initial room_temperature {
-        thermal.temperature {
-            target = geometry.part.region.body
-            uniform = 293.15 K
-        }
-    }
 }
 ```
 
-Declaring an initial condition does not activate it. The consuming procedure selects one or more
-unique `model.initial.<name>` references:
+The consuming procedure selects one or more unique `model.initial.<name>` references:
 
 ```fea
 study release_test {
     geometry = geometry.part
     mesh = mesh.part
-    model = model.warmed_part
+    model = model.released_part
 
     analysis response {
         structural transient {
             start_time = 0 s
             end_time = 20 ms
             time_step = 0.1 ms
-            initial_conditions = [model.initial.at_rest]
         }
+        initial_conditions = [model.initial.at_rest]
     }
 }
 ```
 
 The compiler checks that the procedure's physics family can consume every selected state kind and
-rejects duplicate references. An unselected declaration has no effect on the solve.
+rejects duplicate references. Write `initial_conditions` after the procedure's closing brace.
 
 ## What exact value sources can an initial condition use?
 
