@@ -42,6 +42,12 @@ pub(crate) struct HistoryFieldSeries<'a> {
     pub snapshots: &'a [AnalysisField],
 }
 
+/// A field recovered only at the coordinates its histories sample; `None` at the others.
+pub(crate) struct RequestedHistorySeries<'a> {
+    pub definition: &'a RecoveredFieldDefinition,
+    pub snapshots: Vec<Option<&'a AnalysisField>>,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum HistoryTopology<'a> {
     Solid(&'a AnalysisProjection),
@@ -66,6 +72,18 @@ pub(crate) fn evaluate_field_histories(
     coordinates: &[RecoveredFieldSample],
     events: Option<&[ObservationEventAttribution]>,
     series: &[HistoryFieldSeries<'_>],
+) -> Result<EvaluatedObservationHistories, ObservationError> {
+    evaluate_requested_field_histories(step, topology, coordinates, events, series, &[])
+}
+
+/// [`evaluate_field_histories`] with fields the producer holds only where histories sample them.
+pub(crate) fn evaluate_requested_field_histories(
+    step: &ProcedureStep,
+    topology: HistoryTopology<'_>,
+    coordinates: &[RecoveredFieldSample],
+    events: Option<&[ObservationEventAttribution]>,
+    series: &[HistoryFieldSeries<'_>],
+    requested: &[RequestedHistorySeries<'_>],
 ) -> Result<EvaluatedObservationHistories, ObservationError> {
     let mut history_step = step.clone();
     history_step
@@ -93,6 +111,9 @@ pub(crate) fn evaluate_field_histories(
     if coordinates.is_empty()
         || series.is_empty()
         || series
+            .iter()
+            .any(|source| source.snapshots.len() != coordinates.len())
+        || requested
             .iter()
             .any(|source| source.snapshots.len() != coordinates.len())
     {
@@ -128,6 +149,7 @@ pub(crate) fn evaluate_field_histories(
             )
             .map_err(|error| ObservationError::Invalid(error.to_string()))
         })
+        .chain(requested.iter().map(|source| Ok(source.definition.clone())))
         .collect::<Result<Vec<_>, _>>()?;
     let (plan, topology_digest, entity_counts, mut borders) = match topology {
         HistoryTopology::Solid(projection) => {
@@ -194,9 +216,19 @@ pub(crate) fn evaluate_field_histories(
     for (sample_index, &coordinate) in coordinates.iter().enumerate() {
         let fields = definitions
             .iter()
-            .zip(series)
-            .map(|(definition, source)| {
-                let mut storage = source.snapshots[sample_index].clone();
+            .zip(
+                series
+                    .iter()
+                    .map(|source| Some(&source.snapshots[sample_index]))
+                    .chain(
+                        requested
+                            .iter()
+                            .map(|source| source.snapshots[sample_index]),
+                    ),
+            )
+            .filter_map(|(definition, snapshot)| Some((definition, snapshot?)))
+            .map(|(definition, snapshot)| {
+                let mut storage = snapshot.clone();
                 storage.field_id = definition.field_id().to_owned();
                 RecoveredField::new(definition.clone(), coordinate, storage)
                     .map_err(|error| ObservationError::Invalid(error.to_string()))

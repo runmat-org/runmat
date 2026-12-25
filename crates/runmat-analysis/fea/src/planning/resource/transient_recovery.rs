@@ -8,7 +8,9 @@ use crate::{
         StructuralTransientNumericalReceipt, StructuralTransientSolverPlan,
         StructuralTransientSolverResult, StructuralTransientWorkload,
     },
-    pipeline::transient::prepare_transient_preassembly,
+    pipeline::transient::{
+        prepare_transient_preassembly, RequestedHistoryDemand, RequestedHistoryFields,
+    },
 };
 
 use super::{
@@ -33,6 +35,10 @@ const FIELDS_PER_SAMPLE: u64 = 32;
 const FIELDS_PER_OBSERVATION: u64 = 4;
 const RECOVERY_SCRATCH_BYTES_PER_ELEMENT: u64 = 4 * 1024;
 const REPORTING_OPERATOR_COPIES: u64 = 4;
+// Averaging the element stresses at the nodes of one state. A Tet10 element costs 347 operations
+// and its volume, a node 23 for the average and its von Mises stress, more where regions meet.
+const NODE_AVERAGE_OPERATIONS_PER_ELEMENT: u64 = 512;
+const NODE_AVERAGE_OPERATIONS_PER_NODE: u64 = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct HistoryProjection {
@@ -118,6 +124,56 @@ fn project_history(
     })
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct RequestedProjection {
+    held_values: u64,
+    held_bytes: u64,
+    operations: u64,
+}
+
+/// What fields recovered only for histories add; zero when no history asks for one.
+fn project_requested_histories(
+    demand: RequestedHistoryDemand,
+    nodes: u64,
+    elements: u64,
+    recovery_entities: u64,
+) -> Result<RequestedProjection, ResourcePlanningError> {
+    let held_values = multiply(
+        demand.held_values_per_entity,
+        recovery_entities,
+        "transient requested history values",
+    )?;
+    Ok(RequestedProjection {
+        held_values,
+        held_bytes: add(
+            multiply(held_values, 8, "transient requested history bytes")?,
+            multiply(
+                demand.held_fields,
+                FIELD_METADATA_BYTES,
+                "transient requested history metadata",
+            )?,
+            "transient requested history storage",
+        )?,
+        operations: multiply(
+            demand.complete_recoveries,
+            add(
+                multiply(
+                    elements,
+                    NODE_AVERAGE_OPERATIONS_PER_ELEMENT,
+                    "transient node average elements",
+                )?,
+                multiply(
+                    nodes,
+                    NODE_AVERAGE_OPERATIONS_PER_NODE,
+                    "transient node average nodes",
+                )?,
+                "transient node average operations",
+            )?,
+            "transient requested recovery operations",
+        )?,
+    })
+}
+
 pub fn build_structural_transient_recovery_resource_plan(
     workload: &StructuralTransientWorkload,
     mesh: &SolverMeshArtifact,
@@ -193,6 +249,31 @@ pub fn build_structural_transient_recovery_resource_plan(
         field_values,
         field_bytes,
     } = project_history(sample_count, physical_dofs, recovery_entities, observations)?;
+    let RequestedProjection {
+        held_values,
+        held_bytes,
+        operations: requested_operations,
+    } = project_requested_histories(
+        RequestedHistoryFields::for_step(&prepared.execution_step)
+            .and_then(|requested| {
+                requested.demand(
+                    result
+                        .samples()
+                        .iter()
+                        .map(|sample| sample.time_s.canonical_value()),
+                )
+            })
+            .map_err(|error| ResourcePlanningError::Invalid(error.to_string()))?,
+        nodes,
+        elements,
+        recovery_entities,
+    )?;
+    let field_values = add(
+        field_values,
+        held_values,
+        "transient requested field values",
+    )?;
+    let field_bytes = add(field_bytes, held_bytes, "transient requested field bytes")?;
     let manifest_bytes = count(
         result
             .manifest()
@@ -300,7 +381,11 @@ pub fn build_structural_transient_recovery_resource_plan(
         source_entity_count: Count(recovery_entities),
         output_entity_count: Count(recovery_entities),
         topology_incidence_count: operator.topology.element_node_references,
-        arithmetic_operation_count: Count(field_values),
+        arithmetic_operation_count: Count(add(
+            field_values,
+            requested_operations,
+            "transient recovery operations",
+        )?),
     };
     operator.observations = ObservationResourceFacts {
         maximum_samples_per_observation: Count(sample_count),
@@ -388,5 +473,33 @@ mod tests {
             project_history(u64::MAX, 24, 16, 0),
             Err(ResourcePlanningError::Overflow(_))
         ));
+    }
+
+    #[test]
+    fn only_requested_history_fields_add_memory_and_work() {
+        let none =
+            project_requested_histories(RequestedHistoryDemand::default(), 10, 4, 20).unwrap();
+        assert_eq!(
+            none,
+            RequestedProjection {
+                held_values: 0,
+                held_bytes: 0,
+                operations: 0
+            }
+        );
+        let averaged = project_requested_histories(
+            RequestedHistoryDemand {
+                complete_recoveries: 3,
+                held_values_per_entity: 3,
+                held_fields: 3,
+            },
+            10,
+            4,
+            20,
+        )
+        .unwrap();
+        assert_eq!(averaged.held_values, 60);
+        assert_eq!(averaged.held_bytes, 480 + 3 * FIELD_METADATA_BYTES);
+        assert_eq!(averaged.operations, 3 * (4 * 512 + 10 * 64));
     }
 }

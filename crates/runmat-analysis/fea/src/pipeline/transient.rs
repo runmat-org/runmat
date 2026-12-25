@@ -24,7 +24,8 @@ use crate::{
         StructuralInitialConstraintView, StructuralInitialStateRealizationBasis,
     },
     pipeline::observation_history::{
-        evaluate_field_histories, HistoryFieldSeries, HistoryTopology,
+        evaluate_requested_field_histories, HistoryFieldSeries, HistoryTopology,
+        RequestedHistorySeries,
     },
     progress::{check_cancelled, emit_phase, FeaProgressPhase, FeaProgressStatus},
     solve::transient::{
@@ -50,6 +51,7 @@ pub use original_fields::original_transient_field_source;
 mod preassembly_tests;
 mod reconstruction;
 mod recovery;
+mod requested_history;
 #[cfg(test)]
 mod rod_qualification;
 
@@ -59,6 +61,7 @@ pub(crate) use final_observations::{
 };
 use finalization::{finish_transient_run, TransientRunFinalization};
 pub(crate) use preassembly::{prepare_transient_preassembly, PreparedTransientPreassembly};
+pub(crate) use requested_history::{RequestedHistoryDemand, RequestedHistoryFields};
 
 pub use reconstruction::{recover_completed_transient_run, CompletedStructuralTransientRunInput};
 

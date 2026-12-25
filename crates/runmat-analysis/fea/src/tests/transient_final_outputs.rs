@@ -134,3 +134,116 @@ fn final_fields_and_reductions_of_a_transient_read_its_last_state() {
     };
     assert_eq!(sorted(&result.run), sorted(&plain.run));
 }
+
+/// The largest value of `quantity` over the model, at the sampled times or at the end.
+fn largest(
+    id: &str,
+    quantity: ObservationQuantity,
+    source: FieldLocation,
+    component: ObservationComponent,
+    times: Option<Vec<f64>>,
+) -> ObservationRequest {
+    let ObservationRequest::Reduction(mut spec) =
+        final_output(id, quantity, source, Some(component))
+    else {
+        unreachable!()
+    };
+    if quantity == ObservationQuantity::VonMisesStress && id.starts_with("nodal_") {
+        spec.output_location = FieldLocation::Node;
+        spec.recovery = RecoveryPolicy::VolumeWeightedAverage;
+    }
+    match times {
+        Some(times) => {
+            spec.sampling = SamplingPolicy::TimeSeconds(times);
+            ObservationRequest::History(spec)
+        }
+        None => ObservationRequest::Reduction(spec),
+    }
+}
+
+#[test]
+fn histories_of_recovered_stress_and_reactions_read_the_states_they_sample() {
+    use ObservationQuantity as Q;
+    let mut model = fixture_model(FixtureId::StructuralTransientTet4Reference);
+    let IndependentDomain::TimeSeconds { end, .. } = model.sequence.steps[0].independent_domain
+    else {
+        panic!("the fixture is a transient")
+    };
+    // Exact times of the 40-interval grid: the middle and the end.
+    let times = vec![0.5 * end, end];
+    let outputs = |suffix: &str, times: Option<Vec<f64>>| {
+        let magnitude = ObservationComponent::Magnitude;
+        let all = ObservationComponent::All;
+        let (node, element) = (FieldLocation::Node, FieldLocation::Element);
+        let point = FieldLocation::IntegrationPoint;
+        let von_mises = ObservationComponent::VonMises;
+        [
+            ("stress", Q::VonMisesStress, element, all),
+            ("nodal_stress", Q::VonMisesStress, element, all),
+            ("reaction", Q::ReactionForce, node, magnitude),
+            ("point_stress", Q::Stress, point, von_mises),
+        ]
+        .map(|(id, quantity, source, component)| {
+            let id = format!("{id}{suffix}");
+            largest(&id, quantity, source, component, times.clone())
+        })
+    };
+    let mesh = single_tetrahedron_solver_mesh_for_model(&model);
+    let run = |model: &AnalysisModel, interval_count| {
+        crate::run_transient_with_options(
+            model,
+            ComputeBackend::Cpu,
+            TransientSolveOptions {
+                time_step_policy: StructuralTimeStepPolicy::Fixed { interval_count },
+                residual_target: 1.0e-10,
+                solver_mesh: Some(mesh.clone()),
+                ..baseline_transient_options()
+            },
+        )
+        .expect("the transient should solve and evaluate its outputs")
+    };
+    let last = |result: &crate::FeaTransientRunResult, id: &str| {
+        let output = result
+            .run
+            .observations
+            .iter()
+            .find(|observation| observation.observation_id.0 == id)
+            .unwrap_or_else(|| panic!("output `{id}` was not published"));
+        output.field.as_host_f64().unwrap()[0]
+    };
+    let mut sampled = model.clone();
+    sampled.sequence.steps[0].observations = outputs("", Some(times.clone()))
+        .into_iter()
+        .chain(outputs("_last", None))
+        .collect();
+    let sampled = run(&sampled, 40);
+    assert_eq!(sampled.time_points_s[20], times[0]);
+    assert_eq!(sampled.run.observation_histories.len(), 4);
+
+    // The same outputs at the end of a run that stops halfway.
+    let step = &mut model.sequence.steps[0];
+    step.observations = outputs("", None).into();
+    let IndependentDomain::TimeSeconds { end, .. } = &mut step.independent_domain else {
+        unreachable!()
+    };
+    *end = times[0];
+    let halfway = run(&model, 20);
+    for history in &sampled.run.observation_histories {
+        let id = &history.manifest().observation_id.0;
+        let [middle, end] = history.samples() else {
+            panic!("`{id}` has two samples")
+        };
+        let value = |sample: &crate::results::observation::ObservationHistorySample| {
+            sample.result.field.as_host_f64().unwrap()[0]
+        };
+        assert_eq!(value(end), last(&sampled, &format!("{id}_last")), "{id}");
+        let expected = last(&halfway, id);
+        assert!(expected > 0.0, "{id}");
+        assert!(
+            (value(middle) - expected).abs() <= 1.0e-12 * expected,
+            "{id}: {} against {expected}",
+            value(middle)
+        );
+        assert_ne!(value(middle), value(end), "{id}");
+    }
+}

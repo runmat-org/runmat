@@ -116,6 +116,7 @@ pub(super) fn finish_transient_run(
         "residual norm",
         transient.residual_norms.len(),
     )?;
+    let requested = super::RequestedHistoryFields::for_step(execution_step)?;
     let recovered = if let Some(assemble) = reassemble {
         let terminal_index = transient.time_points_s.len() - 1;
         let times = transient.time_points_s.clone();
@@ -132,6 +133,7 @@ pub(super) fn finish_transient_run(
             &mut transient,
             empty_connector_plan.as_ref(),
             initial_assembly,
+            &requested,
             summaries,
         )?
     } else {
@@ -142,6 +144,7 @@ pub(super) fn finish_transient_run(
             &mut transient,
             empty_connector_plan.as_ref(),
             initial_assembly,
+            &requested,
             summaries,
         )?
     };
@@ -176,6 +179,7 @@ pub(super) fn finish_transient_run(
         von_mises_snapshots,
         strain_energy_density_snapshots,
         spatial_projection_evidence,
+        requested_histories,
     } = recovered;
     let mut run = FeaRunResult {
         identity,
@@ -439,7 +443,24 @@ pub(super) fn finish_transient_run(
                 snapshots: &connector_stored_energy_snapshots,
             });
         }
-        evaluate_field_histories(
+        let requested_series = requested_histories
+            .iter()
+            // A field this model does not have stays out, so binding it names the output.
+            .filter(|history| !history.absent)
+            .map(|history| RequestedHistorySeries {
+                definition: &history.definition,
+                snapshots: match history.definition.field_id() {
+                    crate::contracts::FEA_FIELD_STRUCTURAL_VON_MISES => {
+                        von_mises_snapshots.iter().map(Some).collect()
+                    }
+                    FEA_FIELD_STRUCTURAL_REACTION_FORCE => {
+                        reaction_force_snapshots.iter().map(Some).collect()
+                    }
+                    _ => history.snapshots.iter().map(Option::as_ref).collect(),
+                },
+            })
+            .collect::<Vec<_>>();
+        evaluate_requested_field_histories(
             execution_step,
             HistoryTopology::Structural {
                 model: active_model,
@@ -449,6 +470,7 @@ pub(super) fn finish_transient_run(
             &coordinates,
             None,
             &series,
+            &requested_series,
         )
         .map_err(|error| FeaRunError::Observation(error.to_string()))?
     } else {

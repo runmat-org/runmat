@@ -42,12 +42,14 @@ pub(super) struct TransientFieldRecovery {
     pub von_mises_snapshots: Vec<AnalysisField>,
     pub strain_energy_density_snapshots: Vec<AnalysisField>,
     pub spatial_projection_evidence: Vec<SpatialProjectionEvidence>,
+    pub requested_histories: Vec<super::requested_history::RequestedHistorySnapshots>,
 }
 
 pub(super) fn recover_transient_fields<I>(
     transient: &mut TransientSolveResult,
     empty_connector_plan: Option<&crate::connectors::CanonicalStructuralConnectorPlan>,
     reference: &AssemblySummary,
+    requested: &super::RequestedHistoryFields,
     summaries: I,
 ) -> Result<TransientFieldRecovery, FeaRunError>
 where
@@ -102,6 +104,7 @@ where
     let mut connector_force_snapshots = Vec::with_capacity(snapshot_count);
     let mut connector_stored_energy_snapshots = Vec::with_capacity(snapshot_count);
     let mut spatial_projection_evidence = Vec::new();
+    let mut requested_histories = requested.snapshots(snapshot_count);
     // Raw solver vectors are no longer needed after their accepted state is
     // recovered. Consume them alongside the assemblies so processed vectors
     // do not stay resident alongside the retained typed field histories.
@@ -126,12 +129,14 @@ where
             &acceleration,
             &reaction,
         )?;
-        let mut fields = if index + 1 == snapshot_count {
-            recover_deformation_result_fields(&summary, &displacement)
-        } else {
-            recover_transient_history_deformation_fields(&summary, &displacement)
-        }
-        .map_err(|error| FeaRunError::Assembly(error.to_string()))?;
+        let time_s = transient.time_points_s[index];
+        let mut fields =
+            if index + 1 == snapshot_count || requested.needs_complete_recovery_at(time_s)? {
+                recover_deformation_result_fields(&summary, &displacement)
+            } else {
+                recover_transient_history_deformation_fields(&summary, &displacement)
+            }
+            .map_err(|error| FeaRunError::Assembly(error.to_string()))?;
         if index + 1 == snapshot_count {
             final_deformation_fields = fields
                 .iter()
@@ -139,6 +144,7 @@ where
                 .cloned()
                 .collect();
         }
+        requested.hold(time_s, &fields, &mut requested_histories)?;
         move_snapshot_field(
             &mut fields,
             FEA_FIELD_STRUCTURAL_DISPLACEMENT,
@@ -342,6 +348,7 @@ where
         von_mises_snapshots,
         strain_energy_density_snapshots,
         spatial_projection_evidence,
+        requested_histories,
     })
 }
 

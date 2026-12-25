@@ -229,7 +229,15 @@ fn recovery_consumes_reporting_assemblies_in_accepted_order() {
     let assemblies = std::mem::take(&mut solved.assembly_snapshots)
         .into_iter()
         .map(Ok);
-    let recovered = recover_transient_fields(&mut solved, None, &summary, assemblies).unwrap();
+    let recovered = recover_transient_fields(
+        &mut solved,
+        None,
+        &summary,
+        &crate::pipeline::transient::RequestedHistoryFields::for_step(&model.sequence.steps[0])
+            .unwrap(),
+        assemblies,
+    )
+    .unwrap();
     assert!(solved.assembly_snapshots.is_empty());
     assert!(solved.displacement_snapshots.is_empty());
     assert!(solved.velocity_snapshots.is_empty());
