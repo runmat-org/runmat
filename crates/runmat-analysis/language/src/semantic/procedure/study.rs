@@ -9,10 +9,10 @@ use runmat_analysis_core::{
     geometry_parameter_input_type, AuthoredGeometryArgument, AuthoredGeometryArgumentValue,
     AuthoredGeometryInstance, AuthoredMeshRef, AuthoredModel, AuthoredModelArgument,
     AuthoredModelArgumentValue, AuthoredModelInstance, AuthoredModelRef, AuthoredStudy,
-    AuthoredStudyInputRef,
+    AuthoredStudyInputRef, ProcedureStep, StateKind,
 };
 use runmat_geometry_core::GeometryDefinition;
-use runmat_meshing_core::MeshDefinition;
+use runmat_meshing_core::{MeshDefinition, MeshDimension};
 
 use super::{lower, values};
 
@@ -101,6 +101,7 @@ pub(super) fn lower(
         None => vec![model],
     };
     let mut sequence = lower::lower_study(declaration, &model_closure, diagnostics)?;
+    require_solid_mesh_for_preload(declaration, mesh_definition, &sequence.steps, diagnostics);
     if let Some((model, expression)) = bound_model {
         require_model_domains(
             declaration,
@@ -198,6 +199,38 @@ fn reject_formulation_setting(
                 declaration,
                 statement.span,
                 "`formulation` is not a study setting; remove this line",
+                diagnostics,
+            );
+        }
+    }
+}
+
+/// Preload publishes the geometric stiffness of the stressed state, which exists for solid
+/// elements only. A shell or beam study would stop at that step after meshing.
+fn require_solid_mesh_for_preload(
+    declaration: &CheckedFeaDeclaration,
+    mesh: &MeshDefinition,
+    steps: &[ProcedureStep],
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) {
+    let elements = match mesh.settings.dimension {
+        MeshDimension::Solid => return,
+        MeshDimension::Surface => "shell",
+        MeshDimension::Curve => "beam",
+    };
+    for step in steps {
+        if step
+            .state_outputs
+            .iter()
+            .any(|state| state.kind == StateKind::GeometricStiffness)
+        {
+            lower::error(
+                declaration,
+                declaration.span,
+                format!(
+                    "`analysis.{}` is a preload, and `mesh.{}` is a {elements} mesh. Preload, and the buckling and prestressed analyses that use it, need a solid mesh of `tetrahedra`.",
+                    step.step_id.0, mesh.mesh_id,
+                ),
                 diagnostics,
             );
         }

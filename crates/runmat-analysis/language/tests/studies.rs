@@ -568,3 +568,57 @@ study response {{
             && diagnostic.message.contains("time quantity `time_step`")
     }));
 }
+
+/// Preload has no shell or beam form, so the check names it before anything is meshed.
+#[test]
+fn preload_on_a_shell_or_beam_mesh_is_named_by_the_check() {
+    let study = |mesh: &str| {
+        format!(
+            r#"
+geometry part {{
+    construct {{
+        feature body = box(width = 1 m, depth = 1 m, height = 1 m)
+        result = feature.body
+    }}
+}}
+mesh part on geometry.part {{
+    {mesh} {{
+        target_size = 0.1 m
+        maximum_deviation = 0.01 m
+    }}
+}}
+model part {{}}
+study column {{
+    geometry = geometry.part
+    mesh = mesh.part
+    model = model.part
+    analysis squeeze {{ structural preload {{}} }}
+    analysis buckling after analysis.squeeze {{
+        structural buckling {{
+            prestress = analysis.squeeze.state.geometric_stiffness
+            modes = 3
+        }}
+    }}
+}}
+"#
+        )
+    };
+    let messages = |mesh: &str| {
+        check(&study(mesh))
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.message)
+            .filter(|message| message.contains("is a preload"))
+            .collect::<Vec<_>>()
+    };
+    assert!(messages("tetrahedra").is_empty());
+    for (mesh, elements) in [("triangles", "shell"), ("lines", "beam")] {
+        let found = messages(mesh);
+        assert_eq!(found.len(), 1, "{mesh}: {found:?}");
+        assert!(found[0].contains("`analysis.squeeze`"), "{found:?}");
+        assert!(
+            found[0].contains(&format!("`mesh.part` is a {elements} mesh")),
+            "{found:?}"
+        );
+    }
+}
