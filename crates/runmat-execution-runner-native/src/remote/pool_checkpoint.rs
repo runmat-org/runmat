@@ -152,7 +152,11 @@ impl RestoredPoolCheckpoint {
             ));
         }
         let prior = control
-            .clock_heartbeat(authority, 30, ClockDriverHeartbeatRequestV1::default())
+            .clock_heartbeat(
+                authority,
+                super::driver::lease::LEASE_SECONDS,
+                ClockDriverHeartbeatRequestV1::default(),
+            )
             .await
             .map_err(invalid)?;
         if let Some(manifest) = prior.latest_accepted_release_manifest {
@@ -188,7 +192,7 @@ impl RestoredPoolCheckpoint {
         let response = control
             .clock_heartbeat(
                 authority,
-                30,
+                super::driver::lease::LEASE_SECONDS,
                 ClockDriverHeartbeatRequestV1 {
                     release_manifest: Some(ClockObservationReleaseManifestV1 {
                         checkpoint_sequence: original_sequence,

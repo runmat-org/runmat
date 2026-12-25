@@ -168,7 +168,7 @@ pub(super) async fn observe_end(
     let initial = control
         .clock_heartbeat(
             authority,
-            30,
+            super::driver::lease::LEASE_SECONDS,
             ClockDriverHeartbeatRequestV1 {
                 lookup_ids: vec![start.owner.observation_id],
                 ..Default::default()
@@ -211,7 +211,7 @@ pub(super) async fn observe_end(
         let response = control
             .clock_heartbeat(
                 authority,
-                30,
+                super::driver::lease::LEASE_SECONDS,
                 ClockDriverHeartbeatRequestV1 {
                     end_demands: vec![ClockEndDemandV1 {
                         observation_id: start.owner.observation_id,

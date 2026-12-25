@@ -2695,6 +2695,13 @@ pub(in crate::remote) async fn executable_bundle() -> (ProgramExecutionRequest, 
     build_executable_bundle(false, Vec::new()).await
 }
 
+/// A program that takes no input, such as `function y = answer(); y = 42; end`.
+pub(in crate::remote) async fn executable_bundle_of(
+    source: &str,
+) -> (ProgramExecutionRequest, ArtifactId, Vec<u8>) {
+    program::build(source, Vec::new(), Vec::new()).await
+}
+
 async fn executable_bundle_with_input() -> (ProgramExecutionRequest, ArtifactId, Vec<u8>) {
     build_executable_bundle(true, Vec::new()).await
 }

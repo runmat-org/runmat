@@ -95,6 +95,7 @@ pub enum CheckpointDisposition {
     Indeterminate,
 }
 
+#[derive(Clone)]
 pub struct StoreDriverArtifact<'a> {
     pub kind: DriverArtifactKind,
     pub ciphertext: &'a [u8],
@@ -120,6 +121,7 @@ pub enum DriverRunTarget {
     Indeterminate,
 }
 
+#[derive(Debug, Clone)]
 pub struct DriverRunTransition {
     pub target: DriverRunTarget,
     pub reason_code: Option<String>,

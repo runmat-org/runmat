@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::time::Duration;
+
 use async_trait::async_trait;
 use base64::Engine as _;
 use futures_util::StreamExt as _;
@@ -24,6 +27,8 @@ pub struct HttpDriverControlPlane {
     base_url: String,
     client: public_api::Client,
     http: reqwest::Client,
+    /// Two renewals of one lease must not meet at the server, which refuses the later one.
+    renewal: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[cfg(test)]
@@ -69,6 +74,17 @@ mod clock_wire_bound_tests {
     }
 }
 
+/// The longest wait for another renewal of the same lease.
+const RENEWAL_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The time for a whole request depends on its size, so the caller limits it.
+fn connections() -> TransportResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|error| TransportError::Unavailable(error.to_string()))
+}
+
 impl HttpDriverControlPlane {
     pub fn new(base_url: impl Into<String>) -> TransportResult<Self> {
         let base_url = base_url.into().trim_end_matches('/').to_string();
@@ -76,10 +92,29 @@ impl HttpDriverControlPlane {
             return Err(TransportError::Unavailable("Server URL is empty".into()));
         }
         Ok(Self {
-            client: public_api::Client::new(&base_url),
+            client: public_api::Client::new_with_client(&base_url, connections()?),
             base_url,
-            http: reqwest::Client::new(),
+            http: connections()?,
+            renewal: Arc::default(),
         })
+    }
+
+    /// The same control plane with connections of its own, for use on another runtime. A
+    /// connection stands still while the runtime that opened it does.
+    pub fn on_its_own(&self) -> TransportResult<Self> {
+        Ok(Self {
+            client: public_api::Client::new_with_client(&self.base_url, connections()?),
+            base_url: self.base_url.clone(),
+            http: connections()?,
+            renewal: Arc::clone(&self.renewal),
+        })
+    }
+
+    /// Wait for a renewal under way, but not for one whose runtime stands still.
+    async fn one_renewal(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        tokio::time::timeout(RENEWAL_TIMEOUT, self.renewal.lock())
+            .await
+            .ok()
     }
 }
 
@@ -253,6 +288,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
         authority: &DriverAuthority,
         ttl_seconds: u64,
     ) -> TransportResult<DriverHeartbeat> {
+        let _one = self.one_renewal().await;
         let response = self
             .client
             .driver_heartbeat(
@@ -336,6 +372,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
             "clockLookupIds": request.lookup_ids.iter().map(encode_clock_id).collect::<Vec<_>>(),
             "clockObservationReleaseManifest": manifest,
         });
+        let _one = self.one_renewal().await;
         let response = self
             .http
             .post(format!(
@@ -351,12 +388,12 @@ impl DriverControlPlane for HttpDriverControlPlane {
             )
             .send()
             .await
-            .map_err(|error| TransportError::Unavailable(error.to_string()))?;
+            .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         if !response.status().is_success() {
-            return Err(TransportError::Unavailable(format!(
-                "clock heartbeat returned {}",
-                response.status()
-            )));
+            return Err(no_success(
+                response.status(),
+                format!("clock heartbeat returned {}", response.status()),
+            ));
         }
         let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
@@ -519,7 +556,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
         let response = request
             .send()
             .await
-            .map_err(|error| TransportError::Unavailable(error.to_string()))?;
+            .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         if !response.status().is_success() {
             return Err(TransportError::Unavailable(format!(
                 "artifact download returned {}",
@@ -565,12 +602,15 @@ impl DriverControlPlane for HttpDriverControlPlane {
             .header("x-runmat-driver-credential", &authority.credential)
             .send()
             .await
-            .map_err(|error| TransportError::Unavailable(error.to_string()))?;
+            .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         if !response.status().is_success() {
-            return Err(TransportError::Unavailable(format!(
-                "execution artifact authorization returned {}",
-                response.status()
-            )));
+            return Err(no_success(
+                response.status(),
+                format!(
+                    "execution artifact authorization returned {}",
+                    response.status()
+                ),
+            ));
         }
         let artifact = response
             .json::<types::DriverArtifactDownloadResponse>()
@@ -761,12 +801,12 @@ impl DriverControlPlane for HttpDriverControlPlane {
             ])
             .send()
             .await
-            .map_err(|error| TransportError::Unavailable(error.to_string()))?;
+            .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         if !response.status().is_success() {
-            return Err(TransportError::Unavailable(format!(
-                "worker retirement retrieval status {}",
-                response.status()
-            )));
+            return Err(no_success(
+                response.status(),
+                format!("worker retirement retrieval status {}", response.status()),
+            ));
         }
         // The response wraps one bounded certificate as {"evidence": ...}.
         // 64 bytes cover that fixed JSON envelope without excluding a
@@ -938,8 +978,22 @@ fn map_error<E: std::fmt::Debug>(error: public_api::Error<E>) -> TransportError 
         .is_some_and(|status| matches!(status.as_u16(), 401 | 403 | 404 | 409))
     {
         TransportError::StaleAuthority
+    } else if matches!(error, public_api::Error::CommunicationError(_)) {
+        TransportError::Unreachable(error.to_string())
     } else {
-        TransportError::Unavailable(error.to_string())
+        match error.status() {
+            Some(status) => no_success(status, error.to_string()),
+            None => TransportError::Unavailable(error.to_string()),
+        }
+    }
+}
+
+/// These states come from what stands before the server while it is away or busy.
+fn no_success(status: reqwest::StatusCode, text: String) -> TransportError {
+    if matches!(status.as_u16(), 429 | 502 | 503 | 504) {
+        TransportError::Unreachable(text)
+    } else {
+        TransportError::Unavailable(text)
     }
 }
 

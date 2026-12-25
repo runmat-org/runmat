@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use runmat_execution::security::{
@@ -51,6 +52,47 @@ struct FakeState {
     usage: Vec<u64>,
     fail_store_at: Option<usize>,
     usage_fails: bool,
+    server: FakeServer,
+    started: Option<Instant>,
+    renewed: Option<Instant>,
+}
+
+/// What the server does over time, counted from the first request.
+#[derive(Clone, Default)]
+struct FakeServer {
+    /// Requests are refused once the last renewal is older than this.
+    lease: Option<Duration>,
+    away: Option<std::ops::Range<Duration>>,
+    cancels_after: Option<Duration>,
+    /// The run is closed, or another driver has it: every request is refused.
+    closes_after: Option<Duration>,
+}
+
+impl FakeState {
+    fn answer(&mut self) -> TransportResult<Duration> {
+        let now = Instant::now();
+        let elapsed = now - *self.started.get_or_insert(now);
+        if self
+            .server
+            .away
+            .as_ref()
+            .is_some_and(|away| away.contains(&elapsed))
+        {
+            return Err(TransportError::Unreachable("away".into()));
+        }
+        if self
+            .server
+            .closes_after
+            .is_some_and(|after| elapsed >= after)
+        {
+            return Err(TransportError::StaleAuthority);
+        }
+        let renewed = *self.renewed.get_or_insert(now);
+        if self.server.lease.is_some_and(|lease| now - renewed > lease) {
+            return Err(TransportError::StaleAuthority);
+        }
+        Ok(elapsed)
+    }
 }
 
 struct FakeStoredArtifact {
@@ -75,9 +117,15 @@ impl DriverControlPlane for FakeControl {
         _authority: &DriverAuthority,
         _ttl_seconds: u64,
     ) -> TransportResult<DriverHeartbeat> {
+        let mut state = self.state.lock().unwrap();
+        let elapsed = state.answer()?;
+        state.renewed = Some(Instant::now());
         Ok(DriverHeartbeat {
             run_state: "running".into(),
-            cancellation_requested: false,
+            cancellation_requested: state
+                .server
+                .cancels_after
+                .is_some_and(|after| elapsed >= after),
             expires_at_millis: i64::MAX,
         })
     }
@@ -88,6 +136,7 @@ impl DriverControlPlane for FakeControl {
         source_sequence: u64,
     ) -> TransportResult<bool> {
         let mut state = self.state.lock().unwrap();
+        state.answer()?;
         if state.usage_fails {
             return Err(TransportError::Unavailable("injected usage failure".into()));
         }
@@ -147,6 +196,7 @@ impl DriverControlPlane for FakeControl {
             return Err(TransportError::Integrity);
         }
         let mut state = self.state.lock().unwrap();
+        state.answer()?;
         let store_index = state.stored.len() + 1;
         if state.fail_store_at == Some(store_index) {
             return Err(TransportError::Unavailable(
@@ -179,6 +229,7 @@ impl DriverControlPlane for FakeControl {
         transition: DriverRunTransition,
     ) -> TransportResult<()> {
         let mut state = self.state.lock().unwrap();
+        state.answer()?;
         state
             .diagnostics
             .push((transition.reason_code, transition.diagnostic_artifact_id));
@@ -211,6 +262,100 @@ async fn remote_driver_executes_exact_encrypted_program_and_commits_once() {
     );
 }
 
+/// How a run ends whose script keeps the thread of the driver busy for `seconds`.
+async fn busy_run(seconds: u32, end: RunEnd) -> (DriverRunTarget, bool) {
+    let _gc = runmat_gc::gc_test_guard();
+    let source = format!(
+        "function y = answer(); t = tic; y = 0; while toc(t) < {seconds}; y = y + 1; end; end\n"
+    );
+    let (program, _, bytes) = super::pool_tests::executable_bundle_of(&source).await;
+    let bundle =
+        runmat_execution_artifact::archive::read_bundle(bytes.as_slice(), ArchiveLimits::default())
+            .unwrap();
+    let (control, _) =
+        drive_encrypted_request("run-busy", bundle, None, Some(program.callable), end).await;
+    let state = control.state.lock().unwrap();
+    let (target, result) = state.transitions.last().unwrap();
+    (*target, result.is_some())
+}
+
+fn served_by(server: FakeServer) -> RunEnd {
+    RunEnd {
+        server,
+        ..RunEnd::default()
+    }
+}
+
+/// The server is away for `seconds` while the script computes and when its result is ready.
+async fn run_with_outage(seconds: u64) {
+    let server = FakeServer {
+        lease: Some(Duration::from_secs(super::driver::lease::LEASE_SECONDS)),
+        away: Some(Duration::from_secs(2)..Duration::from_secs(2 + seconds)),
+        ..FakeServer::default()
+    };
+    let end = busy_run(6, served_by(server)).await;
+    assert_eq!(end, (DriverRunTarget::Succeeded, true));
+}
+
+#[tokio::test]
+async fn a_script_that_computes_longer_than_the_lease_delivers_its_result() {
+    let server = FakeServer {
+        lease: Some(Duration::from_secs(8)),
+        ..FakeServer::default()
+    };
+    let end = busy_run(12, served_by(server)).await;
+    assert_eq!(end, (DriverRunTarget::Succeeded, true));
+}
+
+#[tokio::test]
+async fn an_outage_of_the_server_does_not_lose_the_result() {
+    run_with_outage(10).await;
+}
+
+#[tokio::test]
+#[ignore = "takes two minutes"]
+async fn an_outage_of_90_s_does_not_lose_the_result() {
+    run_with_outage(90).await;
+}
+
+#[tokio::test]
+async fn use_that_cannot_be_reported_does_not_end_the_run() {
+    let end = RunEnd {
+        usage_fails: true,
+        ..RunEnd::default()
+    };
+    assert_eq!(busy_run(6, end).await, (DriverRunTarget::Succeeded, true));
+}
+
+/// The script stops long before its end, and nothing is published.
+#[tokio::test]
+async fn a_run_that_the_server_gave_up_ends() {
+    let server = FakeServer {
+        closes_after: Some(Duration::from_secs(2)),
+        ..FakeServer::default()
+    };
+    let end = RunEnd {
+        server,
+        refused: true,
+        ..RunEnd::default()
+    };
+    let begin = Instant::now();
+    assert_eq!(busy_run(120, end).await, (DriverRunTarget::Running, false));
+    assert!(begin.elapsed() < Duration::from_secs(60));
+}
+
+#[tokio::test]
+async fn a_cancellation_stops_a_script_that_computes() {
+    let server = FakeServer {
+        cancels_after: Some(Duration::from_secs(3)),
+        ..FakeServer::default()
+    };
+    let begin = Instant::now();
+    let end = busy_run(60, served_by(server)).await;
+    assert_eq!(end, (DriverRunTarget::Cancelled, false));
+    assert!(begin.elapsed() < Duration::from_secs(30));
+}
+
 #[tokio::test]
 async fn a_driver_reports_the_end_of_its_cluster_time() {
     let _gc = runmat_gc::gc_test_guard();
@@ -231,6 +376,8 @@ async fn a_driver_reports_the_end_of_its_cluster_time() {
             finished_file: Some(finished.clone()),
             usage_fails,
             fail_store_at,
+            server: FakeServer::default(),
+            refused: false,
         };
         let (control, run_key) =
             drive_encrypted_request(run_id, bundle, None, Some(program.callable), end).await;
@@ -1174,6 +1321,9 @@ struct RunEnd {
     finished_file: Option<std::path::PathBuf>,
     usage_fails: bool,
     fail_store_at: Option<usize>,
+    server: FakeServer,
+    /// The server accepts no end of the run from this driver.
+    refused: bool,
 }
 
 async fn drive_encrypted_request(
@@ -1316,6 +1466,7 @@ async fn drive_encrypted_request(
                 .collect(),
             usage_fails: end.usage_fails,
             fail_store_at: end.fail_store_at,
+            server: end.server,
             ..Default::default()
         }),
     });
@@ -1328,7 +1479,8 @@ async fn drive_encrypted_request(
         clock_parent: None,
     };
 
-    run_remote_driver(config, control.clone()).await.unwrap();
+    let ended = run_remote_driver(config, control.clone()).await;
+    assert_eq!(ended.is_err(), end.refused, "{ended:?}");
     (control, run_key)
 }
 

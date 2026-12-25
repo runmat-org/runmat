@@ -30,6 +30,8 @@ use crate::{
 };
 
 const WORKER_READY_TIMEOUT: Duration = Duration::from_secs(90);
+/// Requests to the server outlast an outage while the workers compute. The run ends before this.
+const SERVER_PATIENCE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(1);
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(2);
 const DRIVER_TICK_INTERVAL: Duration = Duration::from_millis(250);
@@ -826,7 +828,7 @@ async fn execute_with_allocated_workers(
                     &pool,
                     &mut cancellation,
                     &mut cancellation_requested,
-                    tokio::time::Instant::now() + WORKER_READY_TIMEOUT,
+                    tokio::time::Instant::now() + SERVER_PATIENCE,
                 ).await? {
                     RunningWait::Execution(result) => {
                         return super::pool_tasks::observed_execution(&pool, result, cancellation_requested);
@@ -870,7 +872,7 @@ async fn execute_with_allocated_workers(
                     &pool,
                     &mut cancellation,
                     &mut cancellation_requested,
-                    tokio::time::Instant::now() + WORKER_READY_TIMEOUT,
+                    tokio::time::Instant::now() + SERVER_PATIENCE,
                 ).await? {
                     RunningWait::Execution(result) => {
                         return super::pool_tasks::observed_execution(&pool, result, cancellation_requested);
@@ -937,7 +939,7 @@ async fn execute_with_allocated_workers(
                     &pool,
                     &mut cancellation,
                     &mut cancellation_requested,
-                    tokio::time::Instant::now() + WORKER_READY_TIMEOUT,
+                    tokio::time::Instant::now() + SERVER_PATIENCE,
                 ).await? {
                     RunningWait::Execution(result) => {
                         return super::pool_tasks::observed_execution(&pool, result, cancellation_requested);

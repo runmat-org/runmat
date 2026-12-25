@@ -11,7 +11,7 @@ use runmat_execution_artifact::{
 use runmat_execution_transport_native::control::{
     CheckpointDisposition, DriverArtifactDownload, DriverArtifactKind, DriverAuthority,
     DriverControlPlane, DriverRunTarget, DriverRunTransition, HttpDriverControlPlane,
-    StoreDriverArtifact,
+    PatientControl, StoreDriverArtifact, StoredDriverArtifact,
 };
 use runmat_execution_transport_native::identity::EndpointIdentityMaterial;
 
@@ -20,6 +20,7 @@ use super::config::RemoteDriverConfig;
 use super::crypto::{ciphertext_digest, open_object, seal_object};
 use crate::{NativeExecutionError, NativeExecutionResult};
 
+pub(super) mod lease;
 pub(super) mod program;
 pub(super) use program::AdmittedRemoteProgram;
 #[path = "local_graph.rs"]
@@ -28,6 +29,8 @@ pub(super) mod local_graph;
 const MEDIA_TYPE: &str = "application/vnd.runmat.execution+ciphertext";
 /// A host recognizes these words and adds the length of the cluster time and its own setting.
 const CLUSTER_TIME_OVER: &str = "the run reached the end of its cluster time";
+/// The driver of a pool waits for this report, so it stays short.
+const USAGE_TIMEOUT: Duration = Duration::from_secs(5);
 const RETAIN_FOR_SECONDS: u64 = 7 * 24 * 60 * 60;
 
 pub async fn run_remote_driver_from_env() -> NativeExecutionResult<()> {
@@ -35,14 +38,26 @@ pub async fn run_remote_driver_from_env() -> NativeExecutionResult<()> {
     let control = Arc::new(
         HttpDriverControlPlane::new(config.authority.server_url.clone()).map_err(protocol)?,
     );
-    run_remote_driver(config, control).await
+    let lease_control = Arc::new(control.on_its_own().map_err(protocol)?);
+    run_with_lease(config, control, lease_control).await
 }
 
+#[cfg(test)]
 pub(super) async fn run_remote_driver(
     config: RemoteDriverConfig,
     control: Arc<dyn DriverControlPlane>,
 ) -> NativeExecutionResult<()> {
+    let lease_control = Arc::clone(&control);
+    run_with_lease(config, control, lease_control).await
+}
+
+async fn run_with_lease(
+    config: RemoteDriverConfig,
+    control: Arc<dyn DriverControlPlane>,
+    lease_control: Arc<dyn DriverControlPlane>,
+) -> NativeExecutionResult<()> {
     let original_clock = super::fea_admission::AllocationClock::begin();
+    let control: Arc<dyn DriverControlPlane> = Arc::new(PatientControl(control));
     let material_bytes = std::fs::read(&config.endpoint_identity_file).map_err(protocol)?;
     let material: EndpointIdentityMaterial =
         serde_json::from_slice(&material_bytes).map_err(protocol)?;
@@ -59,6 +74,14 @@ pub(super) async fn run_remote_driver(
         .bootstrap(&config.authority)
         .await
         .map_err(protocol)?;
+    let direct_cancellation = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (cancellation_sender, cancellation_receiver) = tokio::sync::watch::channel(false);
+    let lease = lease::LeaseKeeper::start(
+        lease_control,
+        config.authority.clone(),
+        Arc::clone(&direct_cancellation),
+        cancellation_sender,
+    )?;
     if bootstrap.endpoint_fingerprint != material.evidence.recipient.fingerprint {
         return Err(protocol("driver endpoint fingerprint was substituted"));
     }
@@ -264,12 +287,6 @@ pub(super) async fn run_remote_driver(
     .await?;
 
     let mut usage_sequence = 0_u64;
-    let (cancellation_sender, cancellation_receiver) = tokio::sync::watch::channel(false);
-    let direct_cancellation = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let supports_owned_cancellation = bootstrap.desired_worker_count > 0
-        || matches!(&admitted, AdmittedRemoteProgram::Graph(_))
-        || matches!(&admitted, AdmittedRemoteProgram::Direct(program) if matches!(program.request.artifact.form,
-            runmat_execution_artifact::ExecutableForm::ExecutableUnitV4 | runmat_execution_artifact::ExecutableForm::InterpreterRegionSourcesV1));
     let execution = async {
         if bootstrap.desired_worker_count == 0 {
             match admitted {
@@ -354,7 +371,7 @@ pub(super) async fn run_remote_driver(
                             control.as_ref(),
                             &config,
                             &mut usage_sequence,
-                        ).await?;
+                        ).await;
                         transition(
                             control.as_ref(),
                             &config,
@@ -380,7 +397,7 @@ pub(super) async fn run_remote_driver(
                             control.as_ref(),
                             &config,
                             &mut usage_sequence,
-                        ).await?;
+                        ).await;
                         transition(
                             control.as_ref(),
                             &config,
@@ -394,20 +411,13 @@ pub(super) async fn run_remote_driver(
                 }
             },
             _ = tokio::time::sleep(Duration::from_secs(5)) => {
-                let report = async {
-                    report_usage(control.as_ref(), &config, &mut usage_sequence).await?;
-                    control
-                        .heartbeat(&config.authority, 60)
-                        .await
-                        .map_err(protocol)
-                };
                 // A server that answers slowly must not hide the end of the cluster time.
-                let heartbeat = tokio::select! {
+                let reported = tokio::select! {
                     biased;
                     () = &mut run_end => None,
-                    heartbeat = report => Some(heartbeat?),
+                    () = report_usage(control.as_ref(), &config, &mut usage_sequence) => Some(()),
                 };
-                let Some(heartbeat) = heartbeat else {
+                if reported.is_none() {
                     return end_with_cluster_time(
                         control.as_ref(),
                         &config,
@@ -415,27 +425,9 @@ pub(super) async fn run_remote_driver(
                         &mut usage_sequence,
                     )
                     .await;
-                };
-                if heartbeat.cancellation_requested {
-                    if supports_owned_cancellation {
-                        direct_cancellation.store(true, std::sync::atomic::Ordering::Release);
-                        cancellation_sender.send_replace(true);
-                        continue;
-                    }
-                    report_usage(
-                        control.as_ref(),
-                        &config,
-                        &mut usage_sequence,
-                    ).await?;
-                    transition(
-                        control.as_ref(),
-                        &config,
-                        DriverRunTarget::Indeterminate,
-                        Some("cancelled-during-execution"),
-                        None,
-                        None,
-                    ).await?;
-                    return Ok(());
+                }
+                if let Some(reason) = lease.lost() {
+                    return Err(protocol(reason));
                 }
             }
         }
@@ -446,22 +438,8 @@ pub(super) async fn run_remote_driver(
             eprintln!("the node agent could not be told that the run has finished: {error}");
         }
     }
-    report_usage(control.as_ref(), &config, &mut usage_sequence).await?;
-    let commit = commit_response(control.as_ref(), &config, &run_key, response);
-    tokio::pin!(commit);
-    loop {
-        tokio::select! {
-            biased;
-            committed = &mut commit => return committed,
-            _ = tokio::time::sleep(Duration::from_secs(20)) => {
-                // Storing a large result can take longer than the driver lease, which the
-                // server prolongs up to the end of the allocation.
-                if let Err(error) = control.heartbeat(&config.authority, 60).await {
-                    eprintln!("the driver lease was not prolonged: {error}");
-                }
-            }
-        }
-    }
+    report_usage(control.as_ref(), &config, &mut usage_sequence).await;
+    commit_response(control.as_ref(), &config, &run_key, response).await
 }
 
 /// Tell the server that the cluster time is over. The node agent ends this process shortly
@@ -477,7 +455,7 @@ async fn end_with_cluster_time(
         report_usage(control, config, usage_sequence),
     )
     .await;
-    if !matches!(usage, Ok(Ok(()))) {
+    if usage.is_err() {
         eprintln!("the last use of the run could not be reported");
     }
     let text = tokio::time::timeout(
@@ -676,15 +654,15 @@ async fn report_usage(
     control: &dyn DriverControlPlane,
     config: &RemoteDriverConfig,
     sequence: &mut u64,
-) -> NativeExecutionResult<()> {
-    *sequence = sequence
-        .checked_add(1)
-        .ok_or_else(|| protocol("remote usage sequence overflow"))?;
-    control
-        .record_usage(&config.authority, *sequence)
-        .await
-        .map_err(protocol)?;
-    Ok(())
+) {
+    *sequence = sequence.saturating_add(1);
+    // The server counts from its own clock, so the next report makes up for this one.
+    let report = control.record_usage(&config.authority, *sequence);
+    match tokio::time::timeout(USAGE_TIMEOUT, report).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => eprintln!("the use of the run was not reported: {error}"),
+        Err(_) => eprintln!("the use of the run was not reported: the server does not answer"),
+    }
 }
 
 pub(super) async fn commit_response(
@@ -788,20 +766,15 @@ pub(super) async fn commit_response(
             EncryptionPurpose::Result,
             &object.bytes,
         )?;
-        let artifact = control
-            .store_artifact(
-                &config.authority,
-                StoreDriverArtifact {
-                    kind: DriverArtifactKind::Result,
-                    ciphertext_digest: ciphertext_digest(&ciphertext),
-                    ciphertext: &ciphertext,
-                    media_type: MEDIA_TYPE.into(),
-                    retain_for_seconds: RETAIN_FOR_SECONDS,
-                    checkpoint: None,
-                },
-            )
-            .await
-            .map_err(protocol)?;
+        let artifact = store_ciphertext(
+            control,
+            &config.authority,
+            DriverArtifactKind::Result,
+            &ciphertext,
+            &ciphertext_digest(&ciphertext),
+            None,
+        )
+        .await?;
         locations.push(ProgramExecutionObjectLocation {
             reference: object.reference,
             artifact_id: artifact.artifact_id,
@@ -941,20 +914,15 @@ pub(super) async fn store_driver_checkpoint_with_identity(
         &plaintext,
     )?;
     let digest = ciphertext_digest(&ciphertext);
-    let artifact = control
-        .store_artifact(
-            authority,
-            StoreDriverArtifact {
-                kind: DriverArtifactKind::Checkpoint,
-                ciphertext_digest: digest.clone(),
-                ciphertext: &ciphertext,
-                media_type: MEDIA_TYPE.into(),
-                retain_for_seconds: RETAIN_FOR_SECONDS,
-                checkpoint: Some((checkpoint.sequence, checkpoint.phase.disposition())),
-            },
-        )
-        .await
-        .map_err(protocol)?;
+    let artifact = store_ciphertext(
+        control,
+        authority,
+        DriverArtifactKind::Checkpoint,
+        &ciphertext,
+        &digest,
+        Some((checkpoint.sequence, checkpoint.phase.disposition())),
+    )
+    .await?;
     Ok(StoredDriverCheckpoint {
         artifact_id: artifact.artifact_id,
         ciphertext_digest: digest,
@@ -971,21 +939,38 @@ pub(super) async fn store_encrypted(
     checkpoint: Option<(u64, CheckpointDisposition)>,
 ) -> NativeExecutionResult<String> {
     let ciphertext = seal_object(run_key, &authority.run_id, purpose, plaintext)?;
-    let artifact = control
-        .store_artifact(
-            authority,
-            StoreDriverArtifact {
-                kind,
-                ciphertext_digest: ciphertext_digest(&ciphertext),
-                ciphertext: &ciphertext,
-                media_type: MEDIA_TYPE.into(),
-                retain_for_seconds: RETAIN_FOR_SECONDS,
-                checkpoint,
-            },
-        )
-        .await
-        .map_err(protocol)?;
+    let artifact = store_ciphertext(
+        control,
+        authority,
+        kind,
+        &ciphertext,
+        &ciphertext_digest(&ciphertext),
+        checkpoint,
+    )
+    .await?;
     Ok(artifact.artifact_id)
+}
+
+async fn store_ciphertext(
+    control: &dyn DriverControlPlane,
+    authority: &DriverAuthority,
+    kind: DriverArtifactKind,
+    ciphertext: &[u8],
+    digest: &str,
+    checkpoint: Option<(u64, CheckpointDisposition)>,
+) -> NativeExecutionResult<StoredDriverArtifact> {
+    let artifact = StoreDriverArtifact {
+        kind,
+        ciphertext_digest: digest.into(),
+        ciphertext,
+        media_type: MEDIA_TYPE.into(),
+        retain_for_seconds: RETAIN_FOR_SECONDS,
+        checkpoint,
+    };
+    control
+        .store_artifact(authority, artifact)
+        .await
+        .map_err(protocol)
 }
 
 async fn transition(
@@ -996,16 +981,14 @@ async fn transition(
     result_artifact_id: Option<String>,
     diagnostic_artifact_id: Option<String>,
 ) -> NativeExecutionResult<()> {
+    let transition = DriverRunTransition {
+        target,
+        reason_code: reason_code.map(str::to_string),
+        result_artifact_id,
+        diagnostic_artifact_id,
+    };
     control
-        .transition(
-            &config.authority,
-            DriverRunTransition {
-                target,
-                reason_code: reason_code.map(str::to_string),
-                result_artifact_id,
-                diagnostic_artifact_id,
-            },
-        )
+        .transition(&config.authority, transition)
         .await
         .map_err(protocol)
 }

@@ -61,7 +61,7 @@ impl DriverClockParent {
         let reserved = control
             .clock_heartbeat(
                 authority,
-                30,
+                super::driver::lease::LEASE_SECONDS,
                 ClockDriverHeartbeatRequestV1 {
                     start_reservations: vec![observation_id],
                     ..Default::default()
@@ -150,7 +150,7 @@ impl DriverClockParent {
                     let accepted = control
                         .clock_heartbeat(
                             authority,
-                            30,
+                            super::driver::lease::LEASE_SECONDS,
                             ClockDriverHeartbeatRequestV1 {
                                 start_receipts: vec![start.clone()],
                                 ..Default::default()

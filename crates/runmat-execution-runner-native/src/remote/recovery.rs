@@ -217,7 +217,7 @@ impl<'a> RemoteRecoveryPublisher<'a> {
             .control
             .clock_heartbeat(
                 self.authority,
-                30,
+                super::driver::lease::LEASE_SECONDS,
                 ClockDriverHeartbeatRequestV1 {
                     release_manifest: Some(ClockObservationReleaseManifestV1 {
                         checkpoint_sequence: sequence,
