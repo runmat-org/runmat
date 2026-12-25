@@ -204,6 +204,44 @@ fn a_value_sampled_at_one_point_is_assessed() {
     }
 }
 
+/// Samples over any series are refused with the reduction over that series.
+#[test]
+fn samples_name_their_series_and_the_reduction_over_it() {
+    use crate::AuthoredSeriesDomain as Series;
+    let mut definition = assessment(AssessmentEvidenceRequirement::AuthoredSamples);
+    definition.output_id = "tip".into();
+    for (domain, one, over) in [
+        (Series::Time, "time", "time"),
+        (Series::Frequency, "frequency", "frequency"),
+        (Series::Mode, "mode", "mode"),
+        (Series::LoadFactor, "load factor", "load_factor"),
+        (
+            Series::StudyParameter {
+                input_id: "gap".into(),
+            },
+            "gap",
+            "input.gap",
+        ),
+    ] {
+        let output = AuthoredOutputType::History {
+            sample: Box::new(AuthoredOutputType::SpatialExtremum {
+                value: AuthoredOutputValue::Physical(crate::ObservationQuantity::Displacement),
+            }),
+            domain,
+        };
+        let message = validate_assessments(
+            &[definition.clone()],
+            &BTreeMap::from([("tip".into(), output)]),
+        )
+        .unwrap_err();
+        let reason = format!(
+            "`tip` has one value per {one}, so put the limit on the largest sample, `output \
+             largest = max(output.tip, over = {over})`"
+        );
+        assert!(message.ends_with(&reason), "{message}");
+    }
+}
+
 #[test]
 fn a_per_mode_output_holds_every_mode_to_the_bounds() {
     let frequency = |hz: f64| AssessmentMeasurement {

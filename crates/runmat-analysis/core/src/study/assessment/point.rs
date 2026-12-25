@@ -89,9 +89,17 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
     } else {
         (format!("output.{output}"), String::new())
     };
-    let largest = format!("`output largest = max(output.history, over = {every})`");
-    let smallest = format!("`output smallest = min(output.history, over = {every})`");
-    let limit = match &assessment.rule {
+    let limit = limit_on_samples(&assessment.rule, "history", every);
+    Some(format!(
+        "gives one value there for every {every}. Sample it, `output history = sample({source}, over = {every}, at = [...])`{place}, and {limit}"
+    ))
+}
+
+/// Where a limit goes when `history` holds one value per sample over `series`.
+pub(super) fn limit_on_samples(rule: &AssessmentRule, history: &str, series: &str) -> String {
+    let largest = format!("`output largest = max(output.{history}, over = {series})`");
+    let smallest = format!("`output smallest = min(output.{history}, over = {series})`");
+    match rule {
         AssessmentRule::Maximum { .. } => format!("put the limit on the largest sample, {largest}"),
         AssessmentRule::Minimum { .. } => {
             format!("put the limit on the smallest sample, {smallest}")
@@ -102,10 +110,7 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
         AssessmentRule::Function { .. } => format!(
             "give the function the sample its rule needs, the largest, {largest}, or the smallest, {smallest}"
         ),
-    };
-    Some(format!(
-        "gives one value there for every {every}. Sample it, `output history = sample({source}, over = {every}, at = [...])`{place}, and {limit}"
-    ))
+    }
 }
 
 #[cfg(test)]

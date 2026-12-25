@@ -144,7 +144,8 @@ pub fn validate_assessments(
                 "assessment `{}` requires a declared real scalar output",
                 assessment.assessment_id
             );
-            if let Some(reason) = output.and_then(not_one_real_number) {
+            if let Some(reason) = output.and_then(|output| not_one_real_number(assessment, output))
+            {
                 message.push_str(&format!("; `{}` {reason}", assessment.output_id));
             }
             message
@@ -213,8 +214,13 @@ pub fn assessment_output_is_per_mode(output: Option<&AuthoredOutputType>) -> boo
 }
 
 /// Why an output is not one real number per run, and the form that is.
-fn not_one_real_number(output: &AuthoredOutputType) -> Option<String> {
-    use crate::{AuthoredFieldDomain as Domain, ObservationValueShape as Shape};
+fn not_one_real_number(
+    assessment: &AuthoredAssessment,
+    output: &AuthoredOutputType,
+) -> Option<String> {
+    use crate::{
+        AuthoredFieldDomain as Domain, AuthoredSeriesDomain, ObservationValueShape as Shape,
+    };
     Some(match output {
         AuthoredOutputType::Probe { points, .. } if *points != 1 => {
             format!("samples {points} points along a path, so assess one point at a time")
@@ -237,8 +243,18 @@ fn not_one_real_number(output: &AuthoredOutputType) -> Option<String> {
         AuthoredOutputType::Field { .. } | AuthoredOutputType::Envelope { .. } => {
             "is a whole field, so assess its maximum over a region or its value at a point".into()
         }
-        AuthoredOutputType::History { .. } => {
-            "is a history, so assess its maximum over time".into()
+        AuthoredOutputType::History { domain, .. } => {
+            let (one, series) = match domain {
+                AuthoredSeriesDomain::Time => ("time", "time".into()),
+                AuthoredSeriesDomain::Frequency => ("frequency", "frequency".into()),
+                AuthoredSeriesDomain::LoadFactor => ("load factor", "load_factor".into()),
+                AuthoredSeriesDomain::Mode => ("mode", "mode".into()),
+                AuthoredSeriesDomain::StudyParameter { input_id } => {
+                    (input_id.as_str(), format!("input.{input_id}"))
+                }
+            };
+            let limit = point::limit_on_samples(&assessment.rule, &assessment.output_id, &series);
+            format!("has one value per {one}, so {limit}")
         }
         _ => return None,
     })
