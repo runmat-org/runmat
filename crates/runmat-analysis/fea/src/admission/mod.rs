@@ -15,6 +15,7 @@ mod static_structure;
 mod step_loads;
 mod step_physics;
 mod structural;
+mod structural_chain;
 mod study;
 mod thermal_advice;
 mod thermal_stress;
@@ -65,6 +66,7 @@ pub use structural::{
     structural_exact_realization, thermomechanical_exact_realization, StructuralRealizationInput,
     ThermomechanicalRealizationInput,
 };
+pub use structural_chain::structural_chain_refusal;
 pub use study::{
     admit_accelerator_policy, admit_study, is_electrothermal, select_family, AdmissionIssue,
     AdmittedFamily, StaticRule, ACCELERATOR_REQUIRED_CODE, ACOUSTIC_ROTATED_PERIODIC,

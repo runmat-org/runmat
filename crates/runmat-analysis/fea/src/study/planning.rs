@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::execution::{
-    AnalysisExecutionError, StructuralLinearWorkload, StructuralStudyWorkloads,
+    is_linear_static_step, AnalysisExecutionError, StructuralLinearWorkload, StructuralStudyShape,
+    StructuralStudyWorkloads,
 };
 use crate::results::observation::ObservationExecutionPolicy;
 use crate::solve::backend::kind::LinearAlgebraBackendKind;
@@ -105,21 +106,11 @@ pub fn plan_structural_study_with_fields(
 ) -> Result<StructuralStudyWorkloads, StructuralStudyPlanningError> {
     policy.numerics.validate()?;
     initial_fields::validate_inventory(&study.model, fields)?;
-    if study.model.sequence.steps.iter().all(is_linear_static_step) {
+    if StructuralStudyShape::of(&study.model.sequence) == Some(StructuralStudyShape::LinearSequence)
+    {
         return plan_linear_sequence(study, policy);
     }
     dynamics::plan(study, policy, fields)
-}
-
-/// Linear static structural steps, including thermal stress from a prescribed temperature
-/// field (a thermomechanical static step that consumes no solved thermal state).
-fn is_linear_static_step(step: &ProcedureStep) -> bool {
-    let prescribed_thermal_stress = step.family
-        == PhysicsFamily::Coupled(runmat_analysis_core::CoupledPhysicsFamily::Thermomechanical)
-        && step.state_inputs.is_empty();
-    (step.family == PhysicsFamily::Structural || prescribed_thermal_stress)
-        && step.procedure == AnalysisProcedure::Static
-        && step.solution_space == SolutionSpace::Direct
 }
 
 fn plan_linear_sequence(

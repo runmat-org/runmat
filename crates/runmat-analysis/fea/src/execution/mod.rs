@@ -315,6 +315,7 @@ mod structural_state_profiles;
 pub use structural_state_profiles::{
     structural_state_publication_profiles_encoding_profile, structural_state_publication_requests,
 };
+pub(crate) use study_workloads::{is_linear_static_step, StructuralStepKind, StructuralStudyShape};
 pub use study_workloads::{
     StructuralPrestressPrefix, StructuralStepWorkload, StructuralStudyWorkloads,
     StructuralTransientBlockPlan,

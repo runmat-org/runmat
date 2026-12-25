@@ -14,17 +14,18 @@
 use super::beam_and_shell_regions::{outputs_without_elements, Regions};
 use runmat_analysis_core::AuthoredStudyInputBinding;
 use runmat_analysis_fea::admission::{
-    admit_accelerator_policy, admit_study, load_warnings, unused_input_warnings, AdmissionIssue,
-    InputKind, UnusedInput,
+    admit_accelerator_policy, admit_study, load_warnings, structural_chain_refusal,
+    unused_input_warnings, AdmissionIssue, InputKind, UnusedInput,
 };
 use runmat_analysis_fea::diagnostics::{
     FeaDiagnostic as RunDiagnostic, FeaDiagnosticSeverity as RunSeverity,
 };
 use runmat_analysis_fea::properties::undetermined_beam_stresses_of_study;
 use runmat_analysis_language::{
-    CheckedFeaProgram, CheckedFeaStatementKind, FeaDiagnostic, FeaDiagnosticLocation,
-    FeaDiagnosticPhase, FeaDiagnosticSeverity, FeaModelDefinitionKind, FeaRelatedDiagnostic,
-    FeaSymbolKey, FeaSymbolKind, GeometryInspection, LogicalSourcePath, ResolvedAnalysisStudy,
+    CheckedFeaProgram, CheckedFeaStatement, CheckedFeaStatementKind, FeaDiagnostic,
+    FeaDiagnosticLocation, FeaDiagnosticPhase, FeaDiagnosticSeverity, FeaModelDefinitionKind,
+    FeaRelatedDiagnostic, FeaSymbolKey, FeaSymbolKind, GeometryInspection, LogicalSourcePath,
+    ResolvedAnalysisStudy,
 };
 
 /// Sweep cases admitted per sweep. Admission depends on the authored shape, which inputs rarely
@@ -124,6 +125,42 @@ fn inspection_of<'a>(
                 && *geometry == resolved.geometry.geometry_id
         })
         .map(|(_, inspection)| &inspection.facts)
+}
+
+/// The analysis a refusal is about, when it is about one: a study whose analyses can't run
+/// together is refused at the analysis that doesn't fit.
+fn refused_analysis<'a>(
+    program: &'a CheckedFeaProgram,
+    root: &LogicalSourcePath,
+    study: &str,
+    issue: &AdmissionIssue,
+) -> Option<&'a CheckedFeaStatement> {
+    let sequence = &program
+        .studies
+        .values()
+        .find(|checked| checked.module_path == root.as_str() && checked.study_id == study)?
+        .sequence;
+    let (step, refusal) = structural_chain_refusal(sequence)?;
+    if refusal != *issue {
+        return None;
+    }
+    let declaration = program.declarations.get(&(
+        root.clone(),
+        FeaSymbolKey {
+            kind: FeaSymbolKind::Study,
+            name: study.to_string(),
+        },
+    ))?;
+    declaration
+        .statements
+        .iter()
+        .find(|statement| match &statement.kind {
+            CheckedFeaStatementKind::Block { header, .. } => {
+                let mut words = header.split_whitespace();
+                words.next() == Some("analysis") && words.next() == Some(step.as_str())
+            }
+            _ => false,
+        })
 }
 
 /// A warning about a study that runs, with the inputs it is about when it names some.
@@ -274,11 +311,21 @@ fn push(
         _ => "study",
     };
     for issue in issues {
+        let analysis = match kind {
+            FeaSymbolKind::Study => refused_analysis(program, root, id, &issue),
+            _ => None,
+        };
+        let location = analysis
+            .map(|statement| FeaDiagnosticLocation {
+                path: root.clone(),
+                span: statement.span,
+            })
+            .or_else(|| location.clone());
         let mut diagnostic = FeaDiagnostic::error(
             issue.code,
             root_message(noun, id, issue.display_message()),
             FeaDiagnosticPhase::Lowering,
-            location.clone(),
+            location,
         );
         if let Some(pending) = issue.pending {
             diagnostic = diagnostic.with_label(format!("pending:{pending}"));

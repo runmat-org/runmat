@@ -491,3 +491,51 @@ study response {
     output displacement = analysis.solve.field.node.displacement
 }
 "#;
+
+/// `check` refuses analyses the run can't solve together, at the line of the analysis.
+#[test]
+fn analyses_that_cannot_share_a_study_are_refused_at_their_line() {
+    let project = TempDir::new().unwrap();
+    fs::write(
+        project.path().join("m.module"),
+        "material steel = {\n    mass_density = 7850 kg/m^3\n    elastic = { youngs_modulus = 200 GPa, \
+         poisson_ratio = 0.3 }\n}\n",
+    )
+    .unwrap();
+    let source = r#"import { steel } from "./m.module"
+geometry part {
+    construct {
+        feature body = box(width = 1 m, depth = 1 m, height = 1 m)
+        result = feature.body
+    }
+    region body : solid { select result; expect exactly_one }
+}
+mesh part on geometry.part {
+    tetrahedra { order = linear; target_size = 1 m; maximum_deviation = 0.1 m }
+}
+model block { assign material.steel to geometry.part.region.body }
+study s {
+    geometry = geometry.part
+    mesh = mesh.part
+    model = model.block
+    analysis hold { structural static {} }
+    analysis modes { structural modal { modes = 3 } }
+}
+"#;
+    fs::write(project.path().join("main.fea"), source).unwrap();
+    let line = 1 + source
+        .lines()
+        .position(|line| line.contains("analysis modes"))
+        .unwrap();
+    let checked = runmat(&project, &["check", "main.fea"]);
+    let printed = String::from_utf8_lossy(&checked.stderr).to_string()
+        + &String::from_utf8_lossy(&checked.stdout);
+    assert!(!checked.status.success(), "{printed}");
+    assert!(
+        printed.contains(
+            "study `s`: Analysis `hold` can't run in the same study as `modes` yet. Write a study \
+             for each: one with `hold`, one with `modes`."
+        ) && printed.contains(&format!("main.fea:{line}:")),
+        "{printed}"
+    );
+}

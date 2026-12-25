@@ -936,6 +936,9 @@ pub fn select_family(
         });
     }
     if structural_root_sequence(sequence) {
+        if let Some((_, refusal)) = super::structural_chain::structural_chain_refusal(sequence) {
+            return Err(refusal);
+        }
         return Ok(AdmittedFamily::Structural);
     }
     let [step] = sequence.steps.as_slice() else {
@@ -1089,8 +1092,8 @@ pub fn is_electrothermal(sequence: &AnalysisSequence) -> bool {
 }
 
 /// The structural study root owns structural graphs, thermomechanical steps, and a thermal
-/// producer that feeds a thermomechanical step. The exact thermal-to-preload binding and the
-/// supported consumers are validated by structural workload planning, not by this family gate.
+/// producer that feeds a thermomechanical step. `structural_chain_refusal` decides which of
+/// their sequences run.
 fn structural_root_sequence(sequence: &AnalysisSequence) -> bool {
     let mechanical = |step: &runmat_analysis_core::ProcedureStep| {
         matches!(

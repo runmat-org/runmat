@@ -19,7 +19,9 @@ const STUDY_WORKLOADS_LIMITS: CanonicalLimits =
     crate::contracts::canonical_digest::wire_bounded(CanonicalLimits::new(0, 0, 65_536, 64));
 const MAXIMUM_TRANSIENT_BLOCK_INTERVALS: u64 = 1_000_000;
 
+mod chain;
 mod prestress_prefix;
+pub(crate) use chain::{is_linear_static_step, StructuralStepKind, StructuralStudyShape};
 pub use prestress_prefix::StructuralPrestressPrefix;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -124,6 +126,28 @@ pub enum StructuralStepWorkload {
 }
 
 impl StructuralStepWorkload {
+    fn kind(&self) -> StructuralStepKind {
+        match self {
+            Self::Thermal { .. } => StructuralStepKind::Thermal,
+            Self::Linear { .. } => StructuralStepKind::Linear,
+            Self::ModalExtraction { .. } => StructuralStepKind::ModalExtraction,
+            Self::ModalTransient { .. } => StructuralStepKind::ModalTransient,
+            Self::ModalFrequency { .. } => StructuralStepKind::ModalFrequency,
+            Self::ModalResponseSpectrum { .. } => StructuralStepKind::ModalResponseSpectrum,
+            Self::RandomResponse { .. } => StructuralStepKind::RandomResponse,
+            Self::PrestressedModal { .. } => StructuralStepKind::PrestressedModal,
+            Self::Buckling { .. } => StructuralStepKind::Buckling,
+            Self::PrestressedFrequency { template } => match &template.solver {
+                StructuralPrestressedFrequencySolverTemplate::Direct { .. } => {
+                    StructuralStepKind::PrestressedFrequencyDirect
+                }
+                StructuralPrestressedFrequencySolverTemplate::ModalReduced => {
+                    StructuralStepKind::PrestressedFrequencyModal
+                }
+            },
+        }
+    }
+
     pub fn validate(&self) -> AnalysisExecutionResult<()> {
         match self {
             Self::Thermal { workload } => workload
@@ -438,15 +462,24 @@ fn validate_heterogeneous_sequence(
     let ordered = order
         .iter()
         .map(|step_id| {
-            workloads
-                .get(step_id)
-                .ok_or(AnalysisExecutionError::Identity(
-                    "validated heterogeneous step is absent from its workload inventory",
-                ))
+            let step = model
+                .sequence
+                .steps
+                .iter()
+                .find(|step| step.step_id == *step_id);
+            match (step, workloads.get(step_id)) {
+                (Some(step), Some(workload))
+                    if StructuralStepKind::of(step) == Some(workload.kind()) =>
+                {
+                    Ok(step)
+                }
+                _ => Err(AnalysisExecutionError::Identity(
+                    "structural step workload differs from its authored step",
+                )),
+            }
         })
         .collect::<AnalysisExecutionResult<Vec<_>>>()?;
-    let (thermal_prefix, mechanical) = prestress_prefix::mechanical_suffix(model, &ordered)?;
-    prestress_prefix::validate_consumer_chain(thermal_prefix, mechanical)?;
+    chain::validate_chain(&model.sequence, &ordered).map_err(invalid)?;
     Ok(model)
 }
 

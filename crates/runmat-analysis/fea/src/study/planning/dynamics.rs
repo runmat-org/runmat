@@ -12,8 +12,8 @@ use crate::execution::{
     StructuralModalTransientTemplate, StructuralModalWorkload, StructuralModalWorkloadInput,
     StructuralPrestressedFrequencySolverTemplate, StructuralPrestressedFrequencyTemplate,
     StructuralPrestressedModalTemplate, StructuralRandomResponseTemplate, StructuralStepWorkload,
-    StructuralStudyWorkloads, StructuralTransientBlockPlan, StructuralTransientSolverPlan,
-    StructuralTransientWorkload,
+    StructuralStudyShape, StructuralStudyWorkloads, StructuralTransientBlockPlan,
+    StructuralTransientSolverPlan, StructuralTransientWorkload,
 };
 use crate::frequency::FrequencyResponsePlan;
 use crate::pipeline::modal_governance::{ModalConvergencePolicy, ModalTruncationPolicy};
@@ -31,20 +31,15 @@ pub(super) fn plan(
     policy: StructuralStudyPlanningPolicy,
     fields: &[crate::execution::InitialFieldBinding],
 ) -> Result<StructuralStudyWorkloads, StructuralStudyPlanningError> {
-    match study.model.sequence.steps.as_slice() {
-        [step]
-            if step.procedure == AnalysisProcedure::TransientResponse
-                && step.solution_space == SolutionSpace::Direct =>
-        {
+    let shape = StructuralStudyShape::of(&study.model.sequence);
+    match (shape, study.model.sequence.steps.as_slice()) {
+        (Some(StructuralStudyShape::DirectTransient), [step]) => {
             plan_direct_transient(study, step, policy, fields)
         }
-        [step]
-            if step.procedure == AnalysisProcedure::HarmonicResponse
-                && step.solution_space == SolutionSpace::Direct =>
-        {
+        (Some(StructuralStudyShape::DirectFrequency), [step]) => {
             plan_direct_frequency(study, step, policy)
         }
-        [step] if step.procedure == AnalysisProcedure::ModalExtraction => {
+        (Some(StructuralStudyShape::Modal), [step]) => {
             let workload = modal_workload(study, step, policy, Vec::new())?;
             let planned = StructuralStudyWorkloads::StructuralModal {
                 workload: Box::new(workload),
