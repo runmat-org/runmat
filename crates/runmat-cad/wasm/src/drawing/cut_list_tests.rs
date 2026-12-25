@@ -55,3 +55,31 @@ fn a_cut_list_on_a_part_without_members_says_so() {
         "{out}"
     );
 }
+
+#[test]
+fn a_cut_list_at_the_sheets_corner_is_told_to_take_its_standard_place() {
+    let files: Files = [("/p/frame.part".to_owned(), crate::analyze::tests::frame())].into();
+    let files = crate::test_materials::with(files);
+    let off = |at: &str| -> Vec<String> {
+        let text = drawing(
+            "frame",
+            &format!("    table cuts = cut_list(view = front{at})\n"),
+        );
+        let out: Value =
+            serde_json::from_str(&compile_json("/p/frame.drawing", &text, &files)).unwrap();
+        out["projection"]["data"]["layouts"]["s1"]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["code"] == "off_sheet" && f["item"] == "cuts")
+            .map(|f| f["message"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let told = off(", at = [0, 0] mm");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("delete the table's `at`"), "{told:?}");
+    let told = off(", at = [4, 4] mm");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].ends_with("; move it inside"), "{told:?}");
+    assert_eq!(off(""), Vec::<String>::new());
+}
