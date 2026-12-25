@@ -267,11 +267,9 @@ fn recover_beam_result_values(
         let f_local = multiply_beam_matrix_vector(&k_local, &q_local);
 
         let axial = signed_peak_pair(f_local[0], f_local[6]);
-        let shear_y = signed_peak_pair(f_local[1], f_local[7]);
-        let shear_z = signed_peak_pair(f_local[2], f_local[8]);
-        let torsion = signed_peak_pair(f_local[3], f_local[9]);
-        let bending_y = signed_peak_pair(f_local[4], f_local[10]);
-        let bending_z = signed_peak_pair(f_local[5], f_local[11]);
+        let [near, far] = section_actions(beam, &f_local);
+        let [shear_y, shear_z, torsion, bending_y, bending_z] =
+            std::array::from_fn(|action| peak_along_member(near[action], far[action]));
 
         values.axial_force.push(axial);
         values.shear_force.extend([shear_y, shear_z]);
@@ -334,6 +332,57 @@ fn multiply_beam_matrix_vector(
             .sum();
     }
     out
+}
+
+/// A member whose direction cosine with an axis is smaller than this is normal to it.
+const NORMAL_DIRECTION_COSINE: f64 = 1.0e-9;
+
+/// Shear y and z, torsion moment, and bending moment about y and z at both ends of an element,
+/// first the end that comes first along the member.
+///
+/// The signs belong to the section and not to the element, whose node order the mesh chooses. The
+/// member runs toward increasing global x, or y where it is normal to x, or z where it is normal to
+/// both; within 1e-9 of a right angle (as a direction cosine) counts as normal. Local y follows the assigned orientation and local z completes the right-handed frame. A
+/// bending moment is positive where it pulls the +z side (about y) or the +y side (about z); shear
+/// and torsion are positive as the part further along the member acts on the part before it.
+fn section_actions(
+    beam: &BeamRecoveryElementSummary,
+    f_local: &[f64; BEAM_ELEMENT_DOF_COUNT],
+) -> [[f64; 5]; 2] {
+    let axis = &beam.transform_global_to_local[0][..3];
+    let forward = axis
+        .iter()
+        .find(|component| component.abs() > NORMAL_DIRECTION_COSINE)
+        .is_none_or(|component| *component > 0.0);
+    let along = if forward { 1.0 } else { -1.0 };
+    let at = |end: &[f64], face: f64| {
+        [
+            along * face * end[1],
+            face * end[2],
+            face * end[3],
+            along * face * end[4],
+            -face * end[5],
+        ]
+    };
+    let (first, last) = (at(&f_local[..6], -1.0), at(&f_local[6..], 1.0));
+    if forward {
+        [first, last]
+    } else {
+        [last, first]
+    }
+}
+
+/// The value of larger magnitude. Equal magnitudes take the sign of the end that comes first along
+/// the member, so that rounding doesn't choose it.
+fn peak_along_member(near: f64, far: f64) -> f64 {
+    let magnitude = near.abs().max(far.abs());
+    let peak = if near.abs() >= magnitude * (1.0 - 1.0e-9) {
+        magnitude.copysign(near)
+    } else {
+        far
+    };
+    // A zero has no sign.
+    peak + 0.0
 }
 
 fn signed_peak_pair(a: f64, b: f64) -> f64 {

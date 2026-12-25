@@ -4,7 +4,8 @@ use crate::{
         assemble_structural_system, dofs::StructuralDofKind, StructuralFormulationRequirement,
     },
     contracts::{
-        FEA_FIELD_STRUCTURAL_BEAM_AXIAL_FORCE, FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE,
+        FEA_FIELD_STRUCTURAL_BEAM_AXIAL_FORCE, FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT,
+        FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE,
         FEA_FIELD_STRUCTURAL_CONSTRAINT_REACTION_FORCE, FEA_FIELD_STRUCTURAL_SHELL_BENDING_MOMENT,
         FEA_FIELD_STRUCTURAL_SHELL_MEMBRANE_FORCE,
     },
@@ -818,4 +819,167 @@ fn host_field<'a>(fields: &'a [AnalysisField], field_id: &str) -> &'a [f64] {
 
 fn tetrahedron4_mesh() -> SolverMeshArtifact {
     crate::assembly::solver_solid::tests::artifact(ElementOrder::Tet4)
+}
+
+/// The recovered fields of one element of a straight member from `from` to `to`.
+fn beam_element_values(
+    summary: &AssemblySummary,
+    [from, to]: [[f64; 3]; 2],
+    displacement: impl Fn([f64; 3]) -> [f64; 6],
+) -> std::collections::BTreeMap<String, Vec<f64>> {
+    use crate::assembly::elements::beam::{transformation_matrix, BeamElementGeometry};
+    use crate::post::fields::formulation::recover_beam_result_fields;
+    use runmat_types::physical::Position;
+
+    let mut summary = summary.clone();
+    let beam = &mut summary.structural_beam_recovery[0];
+    // A Cartesian orientation gives a beam the global y axis.
+    let frame = BeamElementGeometry {
+        node_i_m: Position::new(from),
+        node_j_m: Position::new(to),
+        reference_axis: [0.0, 1.0, 0.1],
+    }
+    .local_frame()
+    .unwrap();
+    beam.length_m = frame.length_m;
+    beam.transform_global_to_local = transformation_matrix(frame);
+    let mut solution = vec![0.0; summary.dof_count];
+    for (node, point) in [(beam.node_i_index, from), (beam.node_j_index, to)] {
+        for (kind, value) in StructuralDofKind::ORDER.iter().zip(displacement(point)) {
+            let row = summary.structural_dof_layout.index(node, *kind).unwrap();
+            solution[row] = value;
+        }
+    }
+    recover_beam_result_fields(&summary, &solution, LocalExecutionPlan::serial())
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|field| {
+            let values = field.as_host_f64().unwrap().to_vec();
+            (field.field_id, values)
+        })
+        .collect()
+}
+
+/// A cantilever pushed across its free end, along each kind of direction, in one element and in
+/// five, with every element drawn from either end. The reference is F (L - s) at the section `s`
+/// from the root. Positive moments pull the +y and +z sides of the axes that belong to `along`.
+#[test]
+fn beam_signs_belong_to_the_member_and_not_to_its_elements() {
+    let summary = explicit_recovery_summary(FixtureId::StructuralBeamCantileverEndMomentReference);
+    let beam = &summary.structural_beam_recovery[0];
+    let section = beam.section;
+    let modulus = beam.material.youngs_modulus_pa.canonical_value();
+    let (iy, iz) = (
+        section.iy_m4.canonical_value(),
+        section.iz_m4.canonical_value(),
+    );
+    let (length, push_y, push_z) = (2.0, 10.0, 4.0);
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let unit = |a: [f64; 3]| {
+        let norm = a.iter().map(|value| value * value).sum::<f64>().sqrt();
+        a.map(|value| value / norm)
+    };
+    let (sin, cos) = 89.9999_f64.to_radians().sin_cos();
+    // The direction a member runs, by the rule: toward +x, else +y, else +z.
+    for along in [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [3.0, 4.0, -2.0],
+        [cos, 0.0, sin],
+        [cos, 0.0, -sin],
+        [cos, -sin, 0.0],
+        // Normal to x up to rounding, with either sign of the rounding.
+        [6.0e-17, 0.0, 1.0],
+        [-6.0e-17, 0.0, 1.0],
+        [-6.0e-17, 1.0, 0.0],
+    ] {
+        let x = unit(along);
+        let reference = [0.0, 1.0, 0.1];
+        let normal = cross(cross(x, reference), x);
+        let y = unit(normal);
+        let z = cross(x, y);
+        let displacement = |point: [f64; 3]| {
+            let s = (0..3).map(|axis| point[axis] * x[axis]).sum::<f64>();
+            let deflection = s * s * (3.0 * length - s) / (6.0 * modulus);
+            let slope = s * (2.0 * length - s) / (2.0 * modulus);
+            std::array::from_fn(|row| {
+                let axis = row % 3;
+                if row < 3 {
+                    deflection * (push_y / iz * y[axis] + push_z / iy * z[axis])
+                } else {
+                    slope * (push_y / iz * z[axis] - push_z / iy * y[axis])
+                }
+            })
+        };
+        for count in [1, 5] {
+            for element in 0..count {
+                let at = |index: usize| {
+                    let s = length * index as f64 / count as f64;
+                    x.map(|component| component * s)
+                };
+                // The moment is largest at the end toward the root, and pulls the side away from
+                // the push.
+                let arm = length * (1.0 - element as f64 / count as f64);
+                let moment = [-push_z * arm, -push_y * arm];
+                let stress = [
+                    moment[0] * section.outer_fiber_z_m.canonical_value() / iy,
+                    moment[1] * section.outer_fiber_y_m.canonical_value() / iz,
+                ];
+                let ends = [at(element), at(element + 1)];
+                for drawn in [ends, [ends[1], ends[0]]] {
+                    let values = beam_element_values(&summary, drawn, displacement);
+                    for (field, expected) in [
+                        (FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE, [push_y, push_z]),
+                        (FEA_FIELD_STRUCTURAL_BEAM_BENDING_MOMENT, moment),
+                        (FEA_FIELD_STRUCTURAL_BEAM_BENDING_STRESS, stress),
+                    ] {
+                        for (value, expected) in values[field].iter().zip(expected) {
+                            assert!(
+                                (value - expected).abs() <= 1.0e-6 * expected.abs(),
+                                "{field} along {along:?}, element {element} of {count}, drawn \
+                                 {drawn:?}: {value} against {expected}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Torsion is positive where the part further along the member turns the part before it about +x.
+#[test]
+fn beam_torsion_sign_belongs_to_the_member() {
+    let summary = explicit_recovery_summary(FixtureId::StructuralBeamCantileverEndMomentReference);
+    let beam = &summary.structural_beam_recovery[0];
+    let stiffness = beam.material.shear_modulus_pa.canonical_value()
+        * beam.section.torsion_j_m4.canonical_value();
+    for x in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+        let turn = |point: [f64; 3]| {
+            let s = (0..3).map(|axis| point[axis] * x[axis]).sum::<f64>();
+            std::array::from_fn(|row| {
+                if row < 3 {
+                    0.0
+                } else {
+                    7.0 * s / stiffness * x[row - 3]
+                }
+            })
+        };
+        for drawn in [[[0.0; 3], x], [x, [0.0; 3]]] {
+            let values = beam_element_values(&summary, drawn, turn);
+            let value = values[crate::contracts::FEA_FIELD_STRUCTURAL_BEAM_TORSION_MOMENT][0];
+            for shear in &values[FEA_FIELD_STRUCTURAL_BEAM_SHEAR_FORCE] {
+                assert_eq!(shear.to_bits(), 0.0_f64.to_bits(), "{drawn:?}");
+            }
+            assert!((value - 7.0).abs() <= 1.0e-6, "{drawn:?}: {value}");
+        }
+    }
 }
