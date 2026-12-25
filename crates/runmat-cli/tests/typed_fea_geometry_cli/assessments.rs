@@ -153,14 +153,15 @@ fn authored_transient_and_frequency_assessments_reopen_without_re_solving_the_nu
 }
 
 /// A sweep with a limit on an output that names no frequency: the value at the last one, which
-/// says nothing about the others. The same limit on the largest sample has a verdict.
+/// says nothing about the others. The same limit on the largest sample has a verdict, and so has
+/// a limit that the last value already breaks.
 #[test]
 fn a_limit_on_the_last_frequency_of_a_sweep_has_no_verdict() {
     let project = TempDir::new().unwrap();
     fs::create_dir_all(project.path().join("src/geometry")).unwrap();
     let source = include_str!("../fixtures/typed_box_frequency_assessments.fea").replace(
         "    assessment deflection {",
-        "    assessment last_deflection {\n        value = output.spatial_peak\n        maximum = 1 mm\n        evidence = authored_samples\n    }\n    assessment deflection {",
+        "    assessment last_deflection {\n        value = output.spatial_peak\n        maximum = 1 mm\n        evidence = authored_samples\n    }\n    assessment last_broken {\n        value = output.spatial_peak\n        maximum = 0.000000000001 m\n        evidence = authored_samples\n    }\n    assessment deflection {",
     );
     for (path, contents) in [
         (
@@ -197,29 +198,29 @@ fn a_limit_on_the_last_frequency_of_a_sweep_has_no_verdict() {
     let reports: Vec<PublishedStudyAssessment> =
         serde_json::from_value(run["assessments"].clone()).unwrap();
     for report in &reports {
-        let last = report.definition.assessment_id == "last_deflection";
         assert_eq!(
             (report.result.status, report.last_value_only.is_some()),
-            if last {
-                (AssessmentStatus::Indeterminate, true)
-            } else {
-                (AssessmentStatus::Passed, false)
+            match report.definition.assessment_id.as_str() {
+                "last_deflection" => (AssessmentStatus::Indeterminate, true),
+                "last_broken" => (AssessmentStatus::Failed, true),
+                _ => (AssessmentStatus::Passed, false),
             },
             "{report:?}"
         );
     }
-    assert_eq!(reports.len(), 3);
+    assert_eq!(reports.len(), 4);
 }
 
 /// An output without `sample` is the value at the end time: here, the last point of the history
 /// that reads the same reduction. The pulse has its peak long before that, so a limit on the
-/// end value has no verdict, however wide; the limit on the largest sample has one.
+/// end value has no verdict, however wide, unless the end value itself breaks it; the limit on the
+/// largest sample has one.
 #[test]
 fn a_transient_reduction_publishes_its_value_at_the_end_time() {
     let project = TempDir::new().unwrap();
     fs::create_dir_all(project.path().join("src/geometry")).unwrap();
     let source = include_str!("../fixtures/typed_box_transient_assessments.fea")
-        .replace("    output peak = max(output.peak_history, over = time)", "    output last = sample(output.spatial_peak, over = time, at = [0.1 s])\n    output last_peak = max(output.last, over = time)\n    output peak = max(output.peak_history, over = time)\n    assessment end_deflection {\n        value = output.spatial_peak\n        maximum = 1 mm\n        evidence = authored_samples\n    }\n    assessment end_function {\n        value = output.spatial_peak\n        function = verify_peak\n        parameters = [1 mm]\n        evidence = authored_samples\n    }");
+        .replace("    output peak = max(output.peak_history, over = time)", "    output last = sample(output.spatial_peak, over = time, at = [0.1 s])\n    output last_peak = max(output.last, over = time)\n    output peak = max(output.peak_history, over = time)\n    assessment end_deflection {\n        value = output.spatial_peak\n        maximum = 1 mm\n        evidence = authored_samples\n    }\n    assessment end_broken {\n        value = output.spatial_peak\n        maximum = 0.000000000001 m\n        evidence = authored_samples\n    }\n    assessment end_function {\n        value = output.spatial_peak\n        function = verify_peak\n        parameters = [1 mm]\n        evidence = authored_samples\n    }");
     for (path, contents) in [
         (
             "runmat.toml",
@@ -272,6 +273,7 @@ fn a_transient_reduction_publishes_its_value_at_the_end_time() {
     );
     assert_eq!(result("end_deflection"), end_only);
     assert_eq!(result("end_function"), end_only);
+    assert_eq!(result("end_broken"), (AssessmentStatus::Failed, None));
     assert_eq!(result("deflection"), (AssessmentStatus::Passed, None));
     for report in &reports {
         assert_eq!(
@@ -279,6 +281,18 @@ fn a_transient_reduction_publishes_its_value_at_the_end_time() {
             report.definition.output_id == "spatial_peak"
         );
     }
+    let broken = reports
+        .iter()
+        .find(|report| report.definition.assessment_id == "end_broken")
+        .unwrap();
+    let line = broken.summary_line.as_ref().unwrap();
+    assert!(line.starts_with("Last value "), "{line}");
+    let sentence = broken.last_value_only.as_ref().unwrap();
+    assert!(
+        sentence
+            .starts_with("`spatial_peak` is the value at the end time, and it breaks the limit"),
+        "{sentence}"
+    );
 }
 
 /// Writing the lines that the message on an end value gives, with times for `[...]`, and moving

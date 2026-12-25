@@ -3,7 +3,7 @@
 use super::{storage, AnalysisStudyRunData};
 use runmat_analysis_core::{
     evaluate_assessment, lower_authored_observations, AssessmentMeasurement, AssessmentQuantity,
-    AssessmentResult, AuthoredAssessment,
+    AssessmentResult, AssessmentStatus, AuthoredAssessment,
 };
 use runmat_analysis_fea::{
     results::assessment::ScalarObservationEvidence, study::CompiledAnalysisStudy,
@@ -35,8 +35,8 @@ pub struct PublishedStudyAssessment {
     /// no claim: the peak passed the check, or the check does not apply to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsettled_peak: Option<UnsettledPeak>,
-    /// The output holds only the last value of the run, so the limit has no verdict: the reason
-    /// and the way to cover the run, in words.
+    /// The output holds only the last value of the run, which can break the limit but not show
+    /// that it held: what it says about the limit and the way to cover the run, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_value_only: Option<String>,
     /// The run's movement warnings: a part moves as one block on soft supports
@@ -302,8 +302,7 @@ pub(in crate::analysis) fn evaluate_with_source(
         let mut evidence = None;
         let mut measurement = None;
         let mut per_mode_result = None;
-        let last_value =
-            step.and_then(|step| last_value::message(definition, producer, &step.procedure_step));
+        let last_value = step.and_then(|step| last_value::of(producer, &step.procedure_step));
         if let Some(step) = step {
             if !metadata_by_run.contains_key(step.run_id.as_str())
                 && metadata_by_run.len() >= limits.maximum_runs
@@ -383,7 +382,7 @@ pub(in crate::analysis) fn evaluate_with_source(
                         .map_err(|error| {
                             Error::InvalidEvidence(format!("invalid assessment quantity: {error}"))
                         })?,
-                        complete: last_value.is_none(),
+                        complete: true,
                         numerically_acceptable: step.numerically_acceptable
                             && metadata.numerically_acceptable,
                         absolute_error_bound: None,
@@ -416,9 +415,16 @@ pub(in crate::analysis) fn evaluate_with_source(
             step.map(|step| &step.run_id),
             movement_warnings,
         ))?;
+        let result = per_mode_result.unwrap_or_else(|| match last_value {
+            Some(_) => last_value::evaluate(definition, measurement),
+            None => evaluate_assessment(definition, measurement),
+        });
+        let last_value_only = last_value.map(|last| {
+            last_value::sentence(definition, last, result.status == AssessmentStatus::Failed)
+        });
         let mut report = PublishedStudyAssessment {
             definition: definition.clone(),
-            result: per_mode_result.unwrap_or_else(|| evaluate_assessment(definition, measurement)),
+            result,
             study_definition,
             run_id: step.map(|s| s.run_id.clone()),
             evidence,
@@ -426,7 +432,7 @@ pub(in crate::analysis) fn evaluate_with_source(
             function_execution_diagnostic: None,
             summary_line: None,
             unsettled_peak: None,
-            last_value_only: last_value,
+            last_value_only,
             movement_warnings: movement_warnings.cloned().unwrap_or_default(),
         };
         report.unsettled_peak = unsettled_peak::of(&report, producer);

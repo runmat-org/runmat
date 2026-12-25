@@ -162,6 +162,14 @@ fn numbers(value: &Value) -> Vec<f64> {
 #[test]
 fn dropped_assembly_publishes_part_loads_and_a_closed_energy_balance() {
     let project = project("");
+    let study = project.path().join("fall.fea");
+    let limit = "    assessment lid_strength {";
+    let broken = format!(
+        "    assessment lid_broken {{\n        value = output.peak_stress\n        \
+         maximum = 1 Pa\n        evidence = authored_samples\n    }}\n{limit}"
+    );
+    let source = std::fs::read_to_string(&study).unwrap();
+    std::fs::write(&study, source.replace(limit, &broken)).unwrap();
     let output = runmat(&project, &["run", "fall.fea", "--json"]);
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
@@ -195,9 +203,16 @@ fn dropped_assembly_publishes_part_loads_and_a_closed_energy_balance() {
     // The declared `max` over the lid reaches the run record.
     let peak = published_scalar(project.path(), "peak_stress");
     assert!(peak.is_finite() && peak > 0.0, "peak stress {peak} Pa");
-    // It is the stress at the end time, so the limit on it has no verdict.
+    // It is the stress at the end time: a limit it breaks has failed, and one it is within has no
+    // verdict.
     let run: Value = serde_json::from_str(&text).unwrap();
-    let verdict = &run["assessments"][0]["result"];
+    let verdict = |name: &str| {
+        let assessments = run["assessments"].as_array().unwrap();
+        let named = |entry: &&Value| entry["definition"]["assessment_id"] == name;
+        assessments.iter().find(named).unwrap()["result"].clone()
+    };
+    assert_eq!(verdict("lid_broken")["status"], "failed");
+    let verdict = verdict("lid_strength");
     assert_eq!(verdict["status"], "indeterminate", "{verdict}");
     assert_eq!(verdict["issue"], "incomplete_output", "{verdict}");
 

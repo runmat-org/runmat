@@ -18,6 +18,8 @@ pub(crate) struct Bound<'a> {
     pub canonical: f64,
     pub maximum: bool,
     pub measured: Option<f64>,
+    /// The result is only the last value of the run, not its largest or smallest.
+    pub last_value: bool,
     /// The run field the assessed result reads (G77 evidence), when it reads one. Only the
     /// field legend reads it, and the legend exists only with `plot-core`.
     #[cfg_attr(not(feature = "plot-core"), allow(dead_code))]
@@ -78,6 +80,7 @@ pub(crate) fn bounds_of(
                 canonical: *bound.canonical_values(),
                 maximum,
                 measured,
+                last_value: assessment.last_value_only.is_some(),
                 source_field_id,
                 unsettled_peak: assessment.unsettled_peak.is_some(),
                 moves_as_block,
@@ -120,6 +123,7 @@ pub(crate) fn bound_line(
     let limit = in_unit(bound.canonical)?;
     let line = assessment_line(&AssessedResult {
         maximum: bound.maximum,
+        last_value: bound.last_value,
         measured: bound.measured.map(in_unit).transpose()?,
         limit,
         unit: symbol,

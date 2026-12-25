@@ -132,6 +132,8 @@ pub const OVERFLOW_BELOW_MARK: char = '▼';
 pub struct AssessedResult<'a> {
     /// A maximum (the result is a peak) or a minimum (the result is the lowest value).
     pub maximum: bool,
+    /// The result is only the last value of the run, so the line says "Last value" and not "Peak".
+    pub last_value: bool,
     /// The assessed result; `None` when the run has none.
     pub measured: Option<f64>,
     pub limit: f64,
@@ -159,13 +161,18 @@ pub struct AssessedResult<'a> {
 /// 85 °C · margin 21.6 K" ("… · 5.00 K over" when the result breaks the limit). A peak the mesh
 /// has not settled is marked before the limit: "Peak 14.9 MPa (element), not settled · limit
 /// 55 MPa · factor 3.68". The run's movement warnings are marked in the same place: "Peak
-/// 5.03 mm, moves as a block · limit 6 mm · factor 1.19". Without a result, "Limit 184 MPa".
+/// 5.03 mm, moves as a block · limit 6 mm · factor 1.19". A result that is only the last value of
+/// the run leads with that: "Last value 200 MPa · limit 184 MPa · factor 0.920". Without a result, "Limit 184 MPa".
 pub fn assessment_line(result: &AssessedResult<'_>) -> String {
     let limit = with_unit(format_stated(result.limit), result.unit);
     let Some(measured) = result.measured.filter(|value| value.is_finite()) else {
         return format!("Limit {limit}");
     };
-    let lead = if result.maximum { "Peak" } else { "Lowest" };
+    let lead = match (result.last_value, result.maximum) {
+        (true, _) => "Last value",
+        (false, true) => "Peak",
+        (false, false) => "Lowest",
+    };
     let mut shown = with_unit(format_significant(measured, result.digits), result.unit);
     if let Some(location) = result.location {
         shown = format!("{shown} ({location})");
@@ -294,6 +301,7 @@ mod tests {
     fn the_assessment_line_leads_with_the_result() {
         let stress = AssessedResult {
             maximum: true,
+            last_value: false,
             measured: Some(17.7),
             limit: 184.0,
             unit: "MPa",
@@ -345,6 +353,14 @@ mod tests {
             assessment_line(&broken),
             "Peak 200 MPa · limit 184 MPa · factor 0.920"
         );
+        let last = AssessedResult {
+            last_value: true,
+            ..broken
+        };
+        assert_eq!(
+            assessment_line(&last),
+            "Last value 200 MPa · limit 184 MPa · factor 0.920"
+        );
         let gap = AssessedResult {
             maximum: false,
             measured: Some(2.1),
@@ -358,6 +374,7 @@ mod tests {
         );
         let busbar = AssessedResult {
             maximum: true,
+            last_value: false,
             measured: Some(63.3973805835758),
             limit: 85.0,
             unit: "degC",
