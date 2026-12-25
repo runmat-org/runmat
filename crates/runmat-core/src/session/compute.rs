@@ -128,3 +128,7 @@ async fn compute(
         None => Err(ComputeError::new("returned no value")),
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "compute_tests.rs"]
+mod tests;

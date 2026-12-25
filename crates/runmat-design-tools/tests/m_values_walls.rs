@@ -113,15 +113,19 @@ const REFUSED: &[(&str, &str)] = &[
 #[test]
 fn each_kind_of_outside_action_is_refused_with_its_place() {
     let project = Project::new();
+    let mut wrong = Vec::new();
     for (statement, says) in REFUSED {
-        let error = project
-            .value(&format!("v = 1;\n{statement}"), "")
-            .expect_err(statement);
-        assert!(error.contains(says), "{statement} -> {error}");
-        assert!(error.contains("value.m:3: "), "{statement} -> {error}");
-        assert!(!project.root().join("out.csv").exists());
-        assert!(!project.root().join("out.txt").exists());
+        match project.value(&format!("v = 1;\n{statement}"), "") {
+            Err(error) if error.contains(says) && error.contains("value.m:3: ") => {}
+            other => wrong.push(format!("{statement} -> {other:?}")),
+        }
+        for file in ["out.csv", "out.txt"] {
+            if std::fs::remove_file(project.root().join(file)).is_ok() {
+                wrong.push(format!("{statement} wrote {file}"));
+            }
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
@@ -314,106 +318,6 @@ fn a_value_leaves_the_process_as_it_was() {
     assert_eq!(std::env::vars_os().collect::<Vec<_>>(), vars);
 }
 
-/// A version 7.3 MAT-file and an HDF5 file that hold their own data.
-#[test]
-fn a_value_loads_mat_files() {
-    let project = Project::new();
-    let mut session = runmat_core::RunMatSession::with_options(false, false).unwrap();
-    let at = |name: &str| project.root().join("data").join(name).display().to_string();
-    let text = format!(
-        "a = 5; s.b = {{6, 'x'}}; save('{}', 'a', 's'); save('{}', 'a', 's', '-v7.3'); h5write('{}', '/g/x', [1 2 3]);",
-        at("old.mat"), at("new.mat"), at("x.h5"),
-    );
-    let request = runmat_core::abi::ExecutionRequest::for_source(
-        runmat_core::abi::SourceInput::Text {
-            name: "<person>".into(),
-            text,
-        },
-        session.compat_mode(),
-        runmat_core::abi::HostExecutionPolicy::default(),
-        session.workspace_handle(),
-    );
-    futures::executor::block_on(session.execute_request(request))
-        .result
-        .map_err(|e| e.to_string())
-        .unwrap();
-    for name in ["old.mat", "new.mat"] {
-        let body = format!("m = load('data/{name}'); v = m.a + m.s.b{{1}};");
-        assert_eq!(project.value(&body, ""), Ok(vec![11.0]), "{name}");
-    }
-    assert_eq!(
-        project.value("v = sum(h5read('data/x.h5', '/g/x'), 'all');", ""),
-        Ok(vec![6.0])
-    );
-}
-
-/// Relative names start at the project's root, wherever the function and the command are.
-#[test]
-fn a_function_in_a_subfolder_reads_from_the_projects_root() {
-    let project = Project::new();
-    let parts = project.root().join("parts");
-    std::fs::create_dir_all(parts.join("+cams")).unwrap();
-    std::fs::write(
-        parts.join("Bore.m"),
-        "classdef Bore\nproperties\nd = 10;\nend\nend\n",
-    )
-    .unwrap();
-    std::fs::write(
-        parts.join("+cams/other.m"),
-        "function v = other()\nv = 100;\nend\n",
-    )
-    .unwrap();
-    let call = |name: &str, file: &str, text: &str| {
-        let path = parts.join(file);
-        std::fs::write(&path, text).unwrap();
-        SessionRunner::default().call(&[(path.display().to_string(), text.into())], name, &[])
-    };
-    assert_eq!(
-        call(
-            "width",
-            "width.m",
-            "function v = width()\nbore = Bore();\nv = sum(readmatrix('data/lift.csv')) + bore.d;\nend\n"
-        ),
-        Ok(vec![17.0])
-    );
-    assert_eq!(
-        call(
-            "cams.lift",
-            "+cams/lift.m",
-            "function v = lift()\nv = sum(readmatrix('data/lift.csv')) + cams.other();\nend\n"
-        ),
-        Ok(vec![107.0])
-    );
-}
-
-/// The same project read from disk, as the command line does, and through the files a window has
-/// open. The browser runs the same script over its own files.
-#[test]
-fn a_value_is_the_same_on_the_command_line_and_in_a_window() {
-    let project = Project::new();
-    let text = "function v = width()\nv = sum(readmatrix('data/lift.csv'));\nif v > 8\nerror('too wide');\nend\nend\n";
-    let file = project.root().join("parts/width.m");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, text).unwrap();
-    let answers = || {
-        let files = runmat_filesystem::SandboxFsProvider::new(project.root()).unwrap();
-        let window = SessionRunner::for_project(std::sync::Arc::new(files), PathBuf::from("/"));
-        [
-            SessionRunner::default().call(
-                &[(file.display().to_string(), text.into())],
-                "width",
-                &[],
-            ),
-            window.call(&[("/parts/width.m".into(), text.into())], "width", &[]),
-        ]
-    };
-    assert_eq!(answers(), [Ok(vec![7.0]), Ok(vec![7.0])]);
-    std::fs::write(project.root().join("data/lift.csv"), "5,4\n").unwrap();
-    let [disk, window] = answers().map(Result::unwrap_err);
-    assert!(disk.ends_with("parts/width.m:4: too wide"), "{disk}");
-    assert_eq!(window, "/parts/width.m:4: too wide");
-}
-
 /// Functions that calculate, and also have a drawing, a setting or a cache.
 #[test]
 fn a_value_uses_optimizers_responses_and_settings() {
@@ -488,6 +392,78 @@ fn what_an_allowed_function_calls_is_checked_too() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Relative names start at the project's root, wherever the function and the command are.
+#[test]
+fn a_function_in_a_subfolder_reads_from_the_projects_root() {
+    let project = Project::new();
+    let parts = project.root().join("parts");
+    std::fs::create_dir_all(parts.join("+cams")).unwrap();
+    std::fs::write(
+        parts.join("Bore.m"),
+        "classdef Bore\nproperties\nd = 10;\nend\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        parts.join("+cams/other.m"),
+        "function v = other()\nv = 100;\nend\n",
+    )
+    .unwrap();
+    let call = |name: &str, file: &str, text: &str| {
+        let path = parts.join(file);
+        std::fs::write(&path, text).unwrap();
+        SessionRunner::default().call(&[(path.display().to_string(), text.into())], name, &[])
+    };
+    assert_eq!(
+        call(
+            "width",
+            "width.m",
+            "function v = width()\nbore = Bore();\nv = sum(readmatrix('data/lift.csv')) + bore.d;\nend\n"
+        ),
+        Ok(vec![17.0])
+    );
+    assert_eq!(
+        call(
+            "cams.lift",
+            "+cams/lift.m",
+            "function v = lift()\nv = sum(readmatrix('data/lift.csv')) + cams.other();\nend\n"
+        ),
+        Ok(vec![107.0])
+    );
+}
+
+/// A version 7.3 MAT-file and an HDF5 file that hold their own data.
+#[test]
+fn a_value_loads_mat_files() {
+    let project = Project::new();
+    let mut session = runmat_core::RunMatSession::with_options(false, false).unwrap();
+    let at = |name: &str| project.root().join("data").join(name).display().to_string();
+    let text = format!(
+        "a = 5; s.b = {{6, 'x'}}; save('{}', 'a', 's'); save('{}', 'a', 's', '-v7.3'); h5write('{}', '/g/x', [1 2 3]);",
+        at("old.mat"), at("new.mat"), at("x.h5"),
+    );
+    let request = runmat_core::abi::ExecutionRequest::for_source(
+        runmat_core::abi::SourceInput::Text {
+            name: "<person>".into(),
+            text,
+        },
+        session.compat_mode(),
+        runmat_core::abi::HostExecutionPolicy::default(),
+        session.workspace_handle(),
+    );
+    futures::executor::block_on(session.execute_request(request))
+        .result
+        .map_err(|e| e.to_string())
+        .unwrap();
+    for name in ["old.mat", "new.mat"] {
+        let body = format!("m = load('data/{name}'); v = m.a + m.s.b{{1}};");
+        assert_eq!(project.value(&body, ""), Ok(vec![11.0]), "{name}");
+    }
+    assert_eq!(
+        project.value("v = sum(h5read('data/x.h5', '/g/x'), 'all');", ""),
+        Ok(vec![6.0])
+    );
+}
+
 #[test]
 fn a_value_reads_a_text_file_line_by_line() {
     let project = Project::new();
@@ -504,6 +480,150 @@ fn a_value_reads_a_text_file_line_by_line() {
         std::fs::read_to_string(project.root().join("data/t.txt")).unwrap(),
         "1 2\n3 4\n"
     );
+}
+
+/// Every way to call a function comes to the same check.
+#[test]
+fn a_refusal_holds_however_the_function_is_called() {
+    let project = Project::alone();
+    std::fs::write(
+        project.root().join("Runs.m"),
+        "classdef Runs < handle\nevents\nGo\nend\nmethods\nfunction v = go(h)\nsystem('true');\nv = 1;\nend\nfunction fire(h)\nnotify(h, 'Go');\nend\nend\nend\n",
+    )
+    .unwrap();
+    let mut wrong = Vec::new();
+    for body in [
+        "v = cellfun(@(x) system('true'), {1});",
+        "v = arrayfun(@(x) system('true'), 1);",
+        "v = feval('system', 'true');",
+        "v = feval(@system, 'true');",
+        "f = str2func('system'); v = f('true');",
+        "v = eval('system(''true'')');",
+        "v = builtin('system', 'true');",
+        "h = Runs(); v = h.go();",
+    ] {
+        match project.value(body, "") {
+            Err(error) if error.contains("'system' runs another program") => {}
+            other => wrong.push(format!("{body} -> {other:?}")),
+        }
+    }
+    // A listener's and a cleanup's error becomes a warning, so what they got is kept here.
+    let keep = "function keep(c)\ntry\nsystem('true');\nc('ran') = 1;\ncatch e\nc('id') = e.identifier;\nend\nend\n";
+    for body in [
+        "c = containers.Map(); h = Runs(); l = addlistener(h, 'Go', @(source, event) keep(c)); h.fire();\nv = double(strcmp(c('id'), 'RunMat:ComputationOnly:NotAvailable'));",
+        "c = containers.Map(); o = onCleanup(@() keep(c)); clear o;\nv = double(strcmp(c('id'), 'RunMat:ComputationOnly:NotAvailable'));",
+    ] {
+        let answer = project.value(body, keep);
+        if answer != Ok(vec![1.0]) {
+            wrong.push(format!("{body} -> {answer:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Outside code by its name, which is not a builtin's.
+#[test]
+fn outside_code_is_refused_by_name() {
+    let project = Project::new();
+    for body in [
+        "v = py.len({1});",
+        "v = java.lang.Math.abs(-1);",
+        "v = clib.lib.f(1);",
+    ] {
+        let error = project.value(body, "").expect_err(body);
+        assert!(
+            error.contains("compiled or outside code"),
+            "{body} -> {error}"
+        );
+        assert!(error.contains("value.m:2: "), "{body} -> {error}");
+    }
+    // A MEX file beside the function, under this system's name for it. It is refused before
+    // anything opens it.
+    for system in ["mexa64", "mexw64", "mexmaca64", "mexmaci64"] {
+        std::fs::write(project.root().join(format!("twice.{system}")), "").unwrap();
+    }
+    let error = project.value("v = twice(1);", "").expect_err("MEX");
+    assert!(error.contains("compiled or outside code"), "{error}");
+}
+
+/// An address is not a file of the project.
+#[test]
+fn a_reader_takes_no_address() {
+    let project = Project::new();
+    for address in ["http://127.0.0.1:9/lift.csv", "s3://bucket/lift.csv"] {
+        for read in ["readmatrix", "fileread", "imread"] {
+            let body = format!("v = {read}('{address}');");
+            let error = project.value(&body, "").expect_err(&body);
+            assert!(error.contains("value.m:2: "), "{body} -> {error}");
+            assert!(
+                error.contains("design values can't") || error.contains("a file in the project"),
+                "{body} -> {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_parfor_loop_calculates() {
+    let project = Project::new();
+    assert_eq!(
+        project.value("v = 0;\nparfor i = 1:10\nv = v + i;\nend", ""),
+        Ok(vec![55.0])
+    );
+    // `spmd` needs workers, which a value has none of.
+    let error = project.value("spmd\nv = 1;\nend", "").unwrap_err();
+    assert!(
+        error.contains("'spmd' service, which design values can't use"),
+        "{error}"
+    );
+}
+
+/// The same project read from disk, as the command line does, and through the files a window has
+/// open. The browser runs the same script over its own files.
+#[test]
+fn a_value_is_the_same_on_the_command_line_and_in_a_window() {
+    let project = Project::new();
+    let text = "function v = width()\nv = sum(readmatrix('data/lift.csv'));\nif v > 8\nerror('too wide');\nend\nend\n";
+    let file = project.root().join("parts/width.m");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, text).unwrap();
+    let answers = || {
+        let files = runmat_filesystem::SandboxFsProvider::new(project.root()).unwrap();
+        let window = SessionRunner::for_project(std::sync::Arc::new(files), PathBuf::from("/"));
+        [
+            SessionRunner::default().call(
+                &[(file.display().to_string(), text.into())],
+                "width",
+                &[],
+            ),
+            window.call(&[("/parts/width.m".into(), text.into())], "width", &[]),
+        ]
+    };
+    assert_eq!(answers(), [Ok(vec![7.0]), Ok(vec![7.0])]);
+    std::fs::write(project.root().join("data/lift.csv"), "5,4\n").unwrap();
+    let [disk, window] = answers().map(Result::unwrap_err);
+    assert!(disk.ends_with("parts/width.m:4: too wide"), "{disk}");
+    assert_eq!(window, "/parts/width.m:4: too wide");
+}
+
+/// Only the command line can be told another limit.
+#[test]
+fn the_time_limit_advice_fits_the_program() {
+    let project = Project::new();
+    let text = "function v = value()\nv = 0;\nwhile true\nv = v + 1;\nend\nend\n";
+    let sources = [(
+        project.root().join("value.m").display().to_string(),
+        text.to_owned(),
+    )];
+    let advice = |runner: SessionRunner| {
+        runner
+            .with_time_limit(Duration::from_millis(300))
+            .call(&sources, "value", &[])
+            .expect_err("stopped")
+    };
+    let app = advice(SessionRunner::in_app());
+    assert!(app.ends_with("Make the function faster."), "{app}");
+    assert!(advice(SessionRunner::default()).contains("RUNMAT_DESIGN_VALUE_TIME_LIMIT"));
 }
 
 /// A limit that is passed names the file where that happens.
@@ -531,24 +651,4 @@ fn a_limit_names_the_file_that_passes_it() {
         .unwrap_err();
     assert!(error.contains("b.m:3: "), "{error}");
     assert!(error.contains("bytes together"), "{error}");
-}
-
-/// Only the command line can be told another limit.
-#[test]
-fn the_time_limit_advice_fits_the_program() {
-    let project = Project::new();
-    let text = "function v = value()\nv = 0;\nwhile true\nv = v + 1;\nend\nend\n";
-    let sources = [(
-        project.root().join("value.m").display().to_string(),
-        text.to_owned(),
-    )];
-    let advice = |runner: SessionRunner| {
-        runner
-            .with_time_limit(Duration::from_millis(300))
-            .call(&sources, "value", &[])
-            .expect_err("stopped")
-    };
-    let app = advice(SessionRunner::in_app());
-    assert!(app.ends_with("Make the function faster."), "{app}");
-    assert!(advice(SessionRunner::default()).contains("RUNMAT_DESIGN_VALUE_TIME_LIMIT"));
 }

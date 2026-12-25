@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { computeDesignValue, createInMemoryFsProvider, initRunMat } from "../dist/index.js";
+
+// A design value in the built browser package. The project, the answers and the messages are the
+// ones of runmat-design-tools/tests/m_values_walls.rs, which runs them on disk and in a window.
+const wasmModule = await readFile(new URL("../dist/pkg-web/runmat_wasm_web_bg.wasm", import.meta.url));
+const filesystem = createInMemoryFsProvider();
+const write = (path, text) => filesystem.writeFile(path, new TextEncoder().encode(text));
+await write("/runmat.toml", "");
+for (const folder of ["/data", "/parts"]) await filesystem.createDirAll(folder);
+await write("/data/lift.csv", "3,4\n");
+await initRunMat({ applicationSettings: "isolatedMemory", enableGpu: false, enableJit: false, telemetryConsent: false, fsProvider: filesystem, wasmModule });
+
+const value = async (path, name, body, ...values) => {
+  const text = `function v = ${name}(x)\n${body}\nend\n`;
+  await write(path, text);
+  try {
+    return await computeDesignValue({ root: "/", sources: [[path, text]], function: name, arguments: values }, wasmModule);
+  } catch (error) {
+    return typeof error === "string" ? error : error.message;
+  }
+};
+
+// A path starts at the project's root, also for a function in a subfolder.
+const total = "v = sum(readmatrix('data/lift.csv'));\nif v > 8\nerror('too wide');\nend";
+assert.deepEqual(await value("/parts/total.m", "total", total), [7]);
+await write("/data/lift.csv", "5,4\n");
+assert.equal(await value("/parts/total.m", "total", total), "/parts/total.m:4: too wide");
+await write("/data/lift.csv", "3,4\n");
+
+assert.deepEqual(await value("/twice.m", "twice", "v = 2 * x;", 0.1 + 0.2), [2 * (0.1 + 0.2)]);
+assert.deepEqual(await value("/value.m", "value", "h = freqz([1 1], 1, 8); v = abs(h(1));"), [2]);
+assert.deepEqual(await value("/value.m", "value", "f = fopen('data/lift.csv'); l = fgetl(f); fclose(f); v = numel(l);"), [3]);
+for (const [body, says] of [
+  ["v = 1;\nwritematrix(1, 'out.csv');", "/value.m:3: 'writematrix' can change files"],
+  ["v = 1;\nfopen('out.txt', 'w');", "/value.m:3: 'fopen' can change files"],
+  ["v = 1;\nwebread('http://127.0.0.1:9/');", "/value.m:3: 'webread' uses the network"],
+  ["v = 1;\nfea.results('run');", "/value.m:3: 'fea.results' reads saved simulation results"],
+]) {
+  const error = await value("/value.m", "value", body);
+  assert.ok(String(error).startsWith(says), `${body} -> ${error}`);
+}
+console.log("Design values in the browser package: passed");
+process.exit(0);
