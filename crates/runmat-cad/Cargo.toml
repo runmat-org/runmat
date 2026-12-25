@@ -1,6 +1,6 @@
 [package]
 name = "runmat-cad"
-version = "0.7.8"
+version = "0.7.9"
 edition = "2021"
 authors = ["Dystr Team"]
 license-file = "../../LICENSE.md"
@@ -26,14 +26,14 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 thiserror = { workspace = true }
 # A1's solver (itself dependency-free). Used only behind the `SketchSolver` seam.
-runmat-constraint = { path = "../runmat-constraint", version = "=0.7.8" }
+runmat-constraint = { path = "../runmat-constraint", version = "=0.7.9" }
 # Selector, precedence and explain engine for `check` packs (dependency-free).
-runmat-rules = { path = "../runmat-rules", version = "=0.7.8" }
+runmat-rules = { path = "../runmat-rules", version = "=0.7.9" }
 # The kernel contract (kernel-neutral: serde and thiserror only). `regen::kernel`,
 # `refs::history` and the analysis seam re-export it; K1's OCCT backend implements it.
 runmat-geometry-kernel = { workspace = true }
 # The design-command descriptor schema shared with runmat-circuit.
-runmat-design-commands = { path = "../runmat-design-commands", version = "=0.7.8" }
+runmat-design-commands = { path = "../runmat-design-commands", version = "=0.7.9" }
 # JSON Schema for the types other crates' schemas embed (`index::FileState`), behind `schema`.
 schemars = { version = "0.8", optional = true }
 

@@ -1,6 +1,6 @@
 [package]
 name = "runmat-logging"
-version = "0.7.8"
+version = "0.7.9"
 edition = "2021"
 description = "Logging, tracing and OpenTelemetry (OTLP) export for RunMat hosts on native and browser targets"
 license-file = "../../LICENSE.md"

@@ -1,6 +1,6 @@
 [package]
 name = "runmat-analysis-qualification"
-version = "0.7.8"
+version = "0.7.9"
 edition = "2021"
 # Repository-only crate: nothing publishable depends on it, so it stays off crates.io.
 publish = false

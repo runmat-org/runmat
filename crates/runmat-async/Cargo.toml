@@ -1,6 +1,6 @@
 [package]
 name = "runmat-async"
-version = "0.7.8"
+version = "0.7.9"
 edition = "2021"
 description = "RunMat runtime error type with identifiers, call frames and source diagnostics, plus host input interaction kinds"
 license-file = "../../LICENSE.md"

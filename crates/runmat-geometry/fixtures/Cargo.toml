@@ -1,6 +1,6 @@
 [package]
 name = "runmat-geometry-fixtures"
-version = "0.7.8"
+version = "0.7.9"
 license-file = "../../../LICENSE.md"
 edition = "2021"
 publish = false

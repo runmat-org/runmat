@@ -1,6 +1,6 @@
 [package]
 name = "runmat-accelerate-api"
-version = "0.7.8"
+version = "0.7.9"
 edition = "2021"
 description = "Provider trait, GPU tensor handles and residency hooks shared by RunMat GPU acceleration backends"
 license-file = "../../LICENSE.md"
