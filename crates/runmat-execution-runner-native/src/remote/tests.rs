@@ -60,6 +60,8 @@ struct FakeState {
 /// What the server does over time, counted from the first request.
 #[derive(Clone, Default)]
 struct FakeServer {
+    /// The refused artifact is larger than the server accepts.
+    takes_less_data: bool,
     /// Requests are refused once the last renewal is older than this.
     lease: Option<Duration>,
     away: Option<std::ops::Range<Duration>>,
@@ -199,6 +201,10 @@ impl DriverControlPlane for FakeControl {
         state.answer()?;
         let store_index = state.stored.len() + 1;
         if state.fail_store_at == Some(store_index) {
+            state.fail_store_at = None;
+            if state.server.takes_less_data {
+                return Err(TransportError::DataTooLarge(21_400_000));
+            }
             return Err(TransportError::Unavailable(
                 "injected artifact store failure".into(),
             ));
@@ -356,6 +362,55 @@ async fn a_cancellation_stops_a_script_that_computes() {
     assert!(begin.elapsed() < Duration::from_secs(30));
 }
 
+/// The driver stores its first artifacts as checkpoints. `refused` counts from 1.
+async fn failure_of_the_driver(refused: usize, server: FakeServer) -> (Option<String>, String) {
+    let _gc = runmat_gc::gc_test_guard();
+    let (program, _, bytes) = super::pool_tests::executable_bundle().await;
+    let bundle =
+        runmat_execution_artifact::archive::read_bundle(bytes.as_slice(), ArchiveLimits::default())
+            .unwrap();
+    let end = RunEnd {
+        fail_store_at: Some(refused),
+        reported: true,
+        server,
+        ..RunEnd::default()
+    };
+    let run_id = "run-driver-failed";
+    let (control, run_key) =
+        drive_encrypted_request(run_id, bundle, None, Some(program.callable), end).await;
+    let state = control.state.lock().unwrap();
+    let last = state.transitions.last().unwrap();
+    assert_eq!(*last, (DriverRunTarget::Failed, None));
+    let (reason, text) = state.diagnostics.last().unwrap();
+    let encrypted = &state.downloads[text.as_ref().unwrap()];
+    let purpose = EncryptionPurpose::DetailedEvent;
+    let text = open_object(&run_key, encrypted, run_id, purpose).unwrap();
+    (reason.clone(), String::from_utf8(text).unwrap())
+}
+
+#[tokio::test]
+async fn a_driver_that_fails_itself_tells_the_person_why() {
+    let (reason, text) = failure_of_the_driver(1, FakeServer::default()).await;
+    assert_eq!(reason.as_deref(), Some("driver-failed"));
+    assert!(text.contains("store failure"), "{text}");
+}
+
+#[tokio::test]
+async fn data_that_the_server_does_not_take_ends_the_run_with_a_sentence() {
+    // Before the program starts, and when its result is ready.
+    for refused in [1, 3] {
+        let server = FakeServer {
+            takes_less_data: true,
+            ..FakeServer::default()
+        };
+        let begin = Instant::now();
+        let (reason, text) = failure_of_the_driver(refused, server).await;
+        assert!(begin.elapsed() < Duration::from_secs(20));
+        assert_eq!(reason.as_deref(), Some("data-too-large"));
+        assert_eq!(text, TransportError::DataTooLarge(21_400_000).to_string());
+    }
+}
+
 #[tokio::test]
 async fn a_driver_reports_the_end_of_its_cluster_time() {
     let _gc = runmat_gc::gc_test_guard();
@@ -378,6 +433,7 @@ async fn a_driver_reports_the_end_of_its_cluster_time() {
             fail_store_at,
             server: FakeServer::default(),
             refused: false,
+            reported: false,
         };
         let (control, run_key) =
             drive_encrypted_request(run_id, bundle, None, Some(program.callable), end).await;
@@ -1324,6 +1380,8 @@ struct RunEnd {
     server: FakeServer,
     /// The server accepts no end of the run from this driver.
     refused: bool,
+    /// The driver fails and reports it.
+    reported: bool,
 }
 
 async fn drive_encrypted_request(
@@ -1479,8 +1537,14 @@ async fn drive_encrypted_request(
         clock_parent: None,
     };
 
-    let ended = run_remote_driver(config, control.clone()).await;
-    assert_eq!(ended.is_err(), end.refused, "{ended:?}");
+    if end.reported {
+        let lease_control = control.clone();
+        let ended = super::driver::run_and_report(config, control.clone(), lease_control).await;
+        assert!(ended.is_err());
+    } else {
+        let ended = run_remote_driver(config, control.clone()).await;
+        assert_eq!(ended.is_err(), end.refused, "{ended:?}");
+    }
     (control, run_key)
 }
 

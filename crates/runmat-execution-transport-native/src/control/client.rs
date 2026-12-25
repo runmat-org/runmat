@@ -171,6 +171,32 @@ pub trait NodeControlPlane: Send + Sync {
             "driver bootstrap is not implemented".into(),
         ))
     }
+    /// Whether the run of this driver was cancelled. `StaleAuthority` means that the driver no
+    /// longer holds its lease or that its run has ended.
+    async fn driver_cancellation(
+        &self,
+        driver: &DriverBootstrapCredential,
+    ) -> TransportResult<bool> {
+        let _ = driver;
+        Err(crate::TransportError::Unavailable(
+            "asking for the cancellation of a driver is not implemented".into(),
+        ))
+    }
+    /// Report the end of a driver that ended without reporting it itself. `reason` holds at most
+    /// 64 lower-case letters, digits and hyphens. A driver whose run has started is reported only
+    /// if `after_start` is set, because its run may continue from a checkpoint. The run becomes
+    /// cancelled if its cancellation was requested, and failed otherwise.
+    async fn report_driver_end(
+        &self,
+        driver: &DriverBootstrapCredential,
+        reason: &str,
+        after_start: bool,
+    ) -> TransportResult<()> {
+        let _ = (driver, reason, after_start);
+        Err(crate::TransportError::Unavailable(
+            "reporting the end of a driver is not implemented".into(),
+        ))
+    }
     async fn worker_bootstrap(
         &self,
         heartbeat: &NodeHeartbeat,

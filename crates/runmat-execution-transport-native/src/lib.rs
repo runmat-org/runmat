@@ -11,4 +11,4 @@ pub mod identity;
 pub mod overlay;
 pub mod transfer;
 
-pub use error::{TransportError, TransportResult};
+pub use error::{TransportError, TransportResult, OBJECT_TOO_LARGE};

@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use runmat_execution::security::{EndpointIdentitySigner, WorkerTreeRetirementEvidenceV1};
@@ -9,11 +9,13 @@ use runmat_execution_transport_native::control::{
 };
 use runmat_execution_transport_native::TransportError;
 use runmat_process_host::ProcessSpawnEvidence;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use super::clock_observer::{
     acknowledge as acknowledge_clocks, acknowledge_release_confirms, observe_ends, observe_starts,
     pending_ends, pending_release_confirms, pending_starts,
 };
+use super::driver_watch::{self, UnresponsiveDriver};
 use super::retirement::{self, PendingRetirementRecord};
 use crate::allocation::{
     fitting, forget_earlier_runs, prepare as prepare_sandbox, prepare_endpoint_identity,
@@ -22,6 +24,12 @@ use crate::allocation::{
 };
 use crate::enrollment::{decode_secret, CredentialStore, NodeCredential, OwnedCredentialStore};
 use crate::{inventory, own_state, AgentConfig, AgentError, AgentResult};
+
+/// A server that is restarted answers again within this many attempts.
+const DRIVER_REPORT_ATTEMPTS: u32 = 30;
+/// A server that answers with a failure gets fewer, because the allocation is held meanwhile.
+const FAILED_REPORT_ATTEMPTS: u32 = 3;
+const DRIVER_REPORT_PAUSE: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub struct NodeAgentService {
     config: AgentConfig,
@@ -42,6 +50,16 @@ pub struct NodeAgentService {
     faults: BTreeMap<String, String>,
     /// Live process-generation observation domain; never restored from disk.
     clock_domain_nonce: [u8; 16],
+    unresponsive_drivers: (
+        UnboundedSender<UnresponsiveDriver>,
+        UnboundedReceiver<UnresponsiveDriver>,
+    ),
+    /// Allocations whose driver this agent ended. Before their release the server decides about
+    /// the run, should the lease of the driver have expired.
+    unsettled_drivers: BTreeSet<String>,
+    /// Allocations whose driver's end is being reported. The server closes a run without its
+    /// reason when the allocation is given back, so the report goes first.
+    reports_on_the_way: Arc<Mutex<BTreeSet<String>>>,
     // Declared last: process/state fields drop before the credential writer lease.
     store: OwnedCredentialStore,
 }
@@ -108,6 +126,9 @@ impl NodeAgentService {
                     break nonce;
                 }
             },
+            unresponsive_drivers: unbounded_channel(),
+            unsettled_drivers: BTreeSet::new(),
+            reports_on_the_way: Arc::default(),
         })
     }
 
@@ -160,6 +181,7 @@ impl NodeAgentService {
                         }
                         Err(error) => return Err(error),
                     }
+                    self.report_ended_drivers();
                 }
                 _ = resource_tick.tick() => {
                     let refused = observe_starts(&self.config.state_directory, &self.credential, &self.processes.driver_clock_scopes())?;
@@ -167,6 +189,8 @@ impl NodeAgentService {
                         self.report_fault(&allocation_id, "its clock request was refused", &error);
                     }
                     self.end_overdue().await?;
+                    self.end_unresponsive_drivers().await;
+                    self.report_ended_drivers();
                 }
             }
         }
@@ -222,6 +246,101 @@ impl NodeAgentService {
             eprintln!("{line}");
             self.faults.insert(allocation_id.to_owned(), fault);
         }
+    }
+
+    /// Tell the server about drivers that could not report their end, beside the clock of the
+    /// other runs. Without a report the person waits for a run that nothing works on.
+    fn report_ended_drivers(&mut self) {
+        for ended in self.processes.take_ended_drivers() {
+            let control = Arc::clone(&self.control);
+            let on_the_way = Arc::clone(&self.reports_on_the_way);
+            let allocation_id = ended.driver.allocation_lease_id.clone();
+            on_the_way
+                .lock()
+                .expect("no holder of this lock panics")
+                .insert(allocation_id.clone());
+            tokio::spawn(async move {
+                let mut attempt = 1;
+                while let Err(error) = control
+                    .report_driver_end(&ended.driver, &ended.reason, ended.after_start)
+                    .await
+                {
+                    let attempts = match error {
+                        TransportError::Unreachable(_) => DRIVER_REPORT_ATTEMPTS,
+                        TransportError::Unavailable(_) => FAILED_REPORT_ATTEMPTS,
+                        _ => 0,
+                    };
+                    if attempt >= attempts {
+                        // Without its authority the driver has reported its end itself.
+                        if error != TransportError::StaleAuthority {
+                            eprintln!(
+                                "allocation {}: the end of its driver ({}) could not be reported: {error}",
+                                ended.driver.allocation_lease_id, ended.reason
+                            );
+                        }
+                        break;
+                    }
+                    attempt += 1;
+                    tokio::time::sleep(DRIVER_REPORT_PAUSE).await;
+                }
+                on_the_way
+                    .lock()
+                    .expect("no holder of this lock panics")
+                    .remove(&allocation_id);
+            });
+        }
+    }
+
+    /// An end that fails is tried again at the next tick. It must not stop the other runs.
+    async fn end_unresponsive_drivers(&mut self) {
+        let mut again = Vec::new();
+        while let Ok(driver) = self.unresponsive_drivers.1.try_recv() {
+            if let Err(error) = self.end_unresponsive_driver(&driver).await {
+                eprintln!(
+                    "allocation {}: its processes could not be ended: {error}",
+                    driver.allocation_id
+                );
+                again.push(driver);
+            }
+        }
+        for driver in again {
+            // The receiver lives as long as this service.
+            let _ = self.unresponsive_drivers.0.send(driver);
+        }
+    }
+
+    async fn end_unresponsive_driver(&mut self, driver: &UnresponsiveDriver) -> AgentResult<()> {
+        let state_directory = &self.config.state_directory;
+        let maximum_allocations = AgentConfig::RETAINED_ALLOCATIONS;
+        let pending_release = &mut self.pending_release;
+        let mut prepare = |allocation_id: &str, scope: Option<&WorkerRetirementScope>| {
+            retirement::prepare(
+                state_directory,
+                maximum_allocations,
+                pending_release,
+                allocation_id,
+                scope,
+            )
+        };
+        let reason = if driver.cancelled {
+            "its run was cancelled and it did not end by itself"
+        } else {
+            "it no longer answers the server"
+        };
+        let ended = self
+            .processes
+            .end_driver(
+                &driver.allocation_id,
+                driver.fencing_token,
+                reason,
+                &mut prepare,
+            )
+            .await?;
+        if ended {
+            self.unsettled_drivers.insert(driver.allocation_id.clone());
+            self.record_retired(vec![(driver.allocation_id.clone(), None)])?;
+        }
+        Ok(())
     }
 
     async fn end_overdue(&mut self) -> AgentResult<()> {
@@ -368,6 +487,7 @@ impl NodeAgentService {
         };
         let finished = self.processes.reap_finished(&mut prepare).await?;
         self.record_retired(finished)?;
+        self.report_ended_drivers();
         let pending = self.pending_release.clone();
         for (allocation_id, pending) in pending {
             let PendingRetirementRecord::Certified { evidence } = pending else {
@@ -393,7 +513,39 @@ impl NodeAgentService {
                         .release_retired_worker_evidence(&heartbeat, evidence)
                         .await
                 }
-                (Some(allocation), None) => self.control.release(&heartbeat, allocation).await,
+                (Some(allocation), None) => {
+                    let on_the_way = self.reports_on_the_way.lock();
+                    if on_the_way
+                        .expect("no holder of this lock panics")
+                        .contains(&allocation_id)
+                    {
+                        // Given back in the next pass.
+                        continue;
+                    }
+                    if self.unsettled_drivers.contains(&allocation_id) {
+                        // The server settles a run whose driver lease has expired only when it is
+                        // asked for a new one. It refuses that for every run that has an end.
+                        match self.control.driver_bootstrap(&heartbeat, allocation).await {
+                            Ok(driver) => {
+                                let reason = "driver-unresponsive";
+                                let reported =
+                                    self.control.report_driver_end(&driver, reason, true).await;
+                                if let Err(error) = reported {
+                                    eprintln!(
+                                        "allocation {allocation_id}: its end could not be reported: {error}"
+                                    );
+                                }
+                            }
+                            // Asked again in the next pass, before the release.
+                            Err(
+                                TransportError::Unavailable(_) | TransportError::Unreachable(_),
+                            ) => continue,
+                            Err(_) => {}
+                        }
+                        self.unsettled_drivers.remove(&allocation_id);
+                    }
+                    self.control.release(&heartbeat, allocation).await
+                }
                 (None, None) => {
                     // Ordinary driver release has no certified worker record.
                     // Authoritative absence is its terminal release state.
@@ -571,7 +723,8 @@ impl NodeAgentService {
                     Err(error) => return Err(error.into()),
                 };
                 validate_driver_bootstrap(&self.credential, allocation, &bootstrap, now_millis)?;
-                self.processes
+                let launched = self
+                    .processes
                     .launch_driver(
                         AllocationLaunchContext {
                             runmat_executable: &self.config.runmat_executable,
@@ -584,7 +737,16 @@ impl NodeAgentService {
                         &self.credential.identity_fingerprint,
                         spawn_evidence,
                     )
-                    .await
+                    .await;
+                if launched.is_ok() {
+                    driver_watch::watch(
+                        Arc::clone(&self.control),
+                        bootstrap,
+                        allocation.fencing_token,
+                        self.unresponsive_drivers.0.clone(),
+                    );
+                }
+                launched
             }
             AllocationRole::Worker => {
                 if self.launched_worker_leases.contains_key(&allocation.id) {

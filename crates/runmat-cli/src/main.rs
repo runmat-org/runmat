@@ -19,23 +19,40 @@ fn main() -> ExitCode {
         .name("runmat-main".into())
         .stack_size(COMMAND_STACK_BYTES)
         .spawn(move || {
-            tokio::runtime::Builder::new_multi_thread()
+            let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .thread_stack_size(COMMAND_STACK_BYTES)
                 .build()
-                .expect("start the tokio runtime")
-                .block_on(run(
-                    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-                    graphics_port,
-                ))
+                .unwrap_or_else(|error| cannot_start(&error));
+            runtime.block_on(run(
+                #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+                graphics_port,
+            ))
         })
-        .expect("start the command thread");
+        .unwrap_or_else(|error| cannot_start(&error));
     // Headless and hidden-worker launches retire the port without making a loop.
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     graphics_owner.serve();
+    // A panic has already printed its message. It also ends a process that cannot start the
+    // threads of its runtime.
     command
         .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        .unwrap_or_else(|_| runmat_process_host::end_process_at_once(PANIC_EXIT_CODE))
+}
+
+/// The exit code of a Rust program whose main thread panics.
+const PANIC_EXIT_CODE: i32 = 101;
+
+fn cannot_start(error: &std::io::Error) -> ! {
+    eprintln!("RunMat could not start its threads: {error}. The process or its user has reached a limit of the system on memory or threads.");
+    runmat_process_host::end_process_at_once(2)
+}
+
+/// End a driver or worker that has failed. It may have failed for lack of memory, and then the
+/// exit handler of OpenBLAS does not return.
+fn end_failed_worker<T>(observability: T) -> ! {
+    drop(observability);
+    runmat_process_host::end_process_at_once(2)
 }
 
 async fn run(
@@ -64,7 +81,7 @@ async fn run(
             };
         }
         Ok(Some(runmat_process_host::HiddenMode::ExecutionWorker)) => {
-            let _otel = runmat::observability::init_from_env();
+            let otel = runmat::observability::init_from_env();
             let remote = std::env::var_os("RUNMAT_EXECUTION_WORKER_REMOTE").is_some();
             if runmat_execution_runner_native::cooperative::is_cooperative_rank_process() {
                 let result = tokio::task::spawn_blocking(
@@ -75,11 +92,11 @@ async fn run(
                     Ok(Ok(())) => ExitCode::SUCCESS,
                     Ok(Err(error)) => {
                         eprintln!("runmat cooperative rank failed: {error}");
-                        ExitCode::from(2)
+                        end_failed_worker(otel)
                     }
                     Err(error) => {
                         eprintln!("runmat cooperative rank panicked: {error}");
-                        ExitCode::from(2)
+                        end_failed_worker(otel)
                     }
                 };
             }
@@ -92,7 +109,7 @@ async fn run(
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("runmat execution worker failed: {error}");
-                    ExitCode::from(2)
+                    end_failed_worker(otel)
                 }
             };
         }
@@ -126,13 +143,13 @@ async fn run(
             };
         }
         Ok(Some(runmat_process_host::HiddenMode::ExecutionDriver)) => {
-            let _otel = runmat::observability::init_from_env();
+            let otel = runmat::observability::init_from_env();
             if std::env::var_os("RUNMAT_EXECUTION_DRIVER_LEASE_ID").is_some() {
                 return match runmat_execution_runner_native::run_remote_driver_from_env().await {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => {
                         eprintln!("runmat remote execution driver failed: {error}");
-                        ExitCode::from(2)
+                        end_failed_worker(otel)
                     }
                 };
             }

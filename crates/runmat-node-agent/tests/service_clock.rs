@@ -33,14 +33,20 @@ const REFUSED_BEFORE: u8 = 5;
 const TWO: u8 = 6;
 /// The server lists a worker as well, until it takes its allocation back.
 const WITH_WORKER: u8 = 7;
+/// The run is active and its cancellation was requested.
+const CANCELLED: u8 = 200;
 
 struct Control {
     state: AtomicU8,
     after_launch: u8,
+    cancelled: bool,
     wall: Duration,
     released: std::sync::Mutex<Vec<String>>,
     accepted: std::sync::Mutex<Vec<String>>,
     refuses_evidence: std::sync::atomic::AtomicBool,
+    reports: std::sync::Mutex<Vec<(String, String, bool)>>,
+    /// The answers to the next reports of an end, last one first.
+    report_errors: std::sync::Mutex<Vec<TransportError>>,
 }
 
 #[async_trait]
@@ -174,7 +180,7 @@ impl NodeControlPlane for Control {
             org_id: heartbeat.org_id.clone(),
             project_id: allocation.project_id.clone(),
             allocation_lease_id: allocation.id.clone(),
-            driver_lease_id: "driver-lease-1".into(),
+            driver_lease_id: format!("driver-{}", allocation.id),
             fencing_token: 1,
             credential: "driver-credential".into(),
             ready_v1: false,
@@ -202,6 +208,26 @@ impl NodeControlPlane for Control {
             relay_ticket: "ticket".into(),
             ready_v1: false,
         })
+    }
+
+    async fn driver_cancellation(&self, _: &DriverBootstrapCredential) -> TransportResult<bool> {
+        Ok(self.cancelled)
+    }
+
+    async fn report_driver_end(
+        &self,
+        driver: &DriverBootstrapCredential,
+        reason: &str,
+        after_start: bool,
+    ) -> TransportResult<()> {
+        // Longer than the pause between two looks of the agent.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if let Some(error) = self.report_errors.lock().unwrap().pop() {
+            return Err(error);
+        }
+        let report = (driver.driver_lease_id.clone(), reason.into(), after_start);
+        self.reports.lock().unwrap().push(report);
+        Ok(())
     }
 
     async fn release(&self, _: &NodeHeartbeat, lease: &NodeAllocation) -> TransportResult<()> {
@@ -257,6 +283,10 @@ struct Node {
     config: AgentConfig,
 }
 
+/// Starts one child in the group of the run and one in its own group.
+const FAMILY: &str =
+    "echo $$\nsleep 300 & echo $!\nset -m\nsleep 300 & echo $!\necho complete\nwait\n";
+
 /// A node whose runs start one child in the group of the run and one in its own group.
 fn node(after_launch: u8, wall: Duration, heartbeat_interval: Duration) -> Node {
     node_with_limit(after_launch, wall, heartbeat_interval, None)
@@ -268,13 +298,29 @@ fn node_with_limit(
     heartbeat_interval: Duration,
     maximum_allocations: Option<usize>,
 ) -> Node {
+    let script = format!(
+        "case $PWD in */lease-7) echo $$; exec sleep 300;; esac\n[ -z \"$RUNMAT_EXECUTION_WORKER_REMOTE\" ] || {{ touch attempt-journal/foreign; exit; }}\n{FAMILY}"
+    );
+    node_running(
+        &script,
+        after_launch,
+        wall,
+        heartbeat_interval,
+        maximum_allocations,
+    )
+}
+
+/// A node whose runs execute `script`.
+fn node_running(
+    script: &str,
+    after_launch: u8,
+    wall: Duration,
+    heartbeat_interval: Duration,
+    maximum_allocations: Option<usize>,
+) -> Node {
     let directory = tempfile::tempdir().unwrap();
     let executable = directory.path().join("run.sh");
-    std::fs::write(
-        &executable,
-        "#!/bin/bash\ncase $PWD in */lease-7) echo $$; exec sleep 300;; esac\n[ -z \"$RUNMAT_EXECUTION_WORKER_REMOTE\" ] || { touch attempt-journal/foreign; exit; }\necho $$\nsleep 300 & echo $!\nset -m\nsleep 300 & echo $!\necho complete\nwait\n",
-    )
-    .unwrap();
+    std::fs::write(&executable, format!("#!/bin/bash\n{script}")).unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
     let state_directory = directory.path().join("state");
     std::fs::create_dir(&state_directory).unwrap();
@@ -312,11 +358,18 @@ fn node_with_limit(
     };
     let control = Arc::new(Control {
         state: AtomicU8::new(OFFERED),
-        after_launch,
+        after_launch: if after_launch == CANCELLED {
+            ACTIVE
+        } else {
+            after_launch
+        },
+        cancelled: after_launch == CANCELLED,
         wall,
         released: Default::default(),
         accepted: Default::default(),
         refuses_evidence: Default::default(),
+        reports: Default::default(),
+        report_errors: Default::default(),
     });
     Node {
         service: NodeAgentService::load(config.clone(), control.clone()).unwrap(),
@@ -637,6 +690,9 @@ async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
         released: Default::default(),
         accepted: Default::default(),
         refuses_evidence: Default::default(),
+        reports: Default::default(),
+        report_errors: Default::default(),
+        cancelled: false,
     };
     let heartbeat = any_heartbeat();
     let mut allocation = fixture.allocations(&heartbeat).await.unwrap().remove(0);
@@ -649,6 +705,127 @@ async fn an_answer_about_one_allocation_differs_from_a_silent_server() {
             "{status}: {answer:?}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_driver_that_fails_at_its_start_is_reported() {
+    let Node {
+        service,
+        control,
+        directory: _directory,
+        ..
+    } = node_running(
+        "echo no memory >&2\nexit 2\n",
+        ACTIVE,
+        Duration::from_secs(600),
+        Duration::from_millis(200),
+        None,
+    );
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let waiting = Instant::now();
+    while control.reports.lock().unwrap().is_empty() {
+        assert!(
+            waiting.elapsed() < Duration::from_secs(10),
+            "nobody learns that the driver failed"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+    assert_eq!(
+        control.reports.lock().unwrap()[0],
+        ("driver-lease-1".into(), "driver-start-failed".into(), false)
+    );
+}
+
+/// The server closes the run when its allocation is given back, so its reason has to arrive first.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_a_failed_driver_is_reported_before_its_allocation_is_given_back() {
+    let Node {
+        service,
+        control,
+        directory: _directory,
+        ..
+    } = node_running(
+        "sleep 1\nexit 1\n",
+        ACTIVE,
+        Duration::from_secs(600),
+        Duration::from_millis(200),
+        None,
+    );
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let waiting = Instant::now();
+    while control.released.lock().unwrap().is_empty() {
+        assert!(waiting.elapsed() < Duration::from_secs(10));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(control.released.lock().unwrap()[0], "lease-1");
+    assert_eq!(control.reports.lock().unwrap().len(), 1);
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+}
+
+/// The pauses between the attempts make this test last half a minute.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_outlasts_a_restart_of_the_server_and_a_refusal_does_not_hold_the_allocation() {
+    let gone = TransportError::Unreachable("502 Bad Gateway".into());
+    let failing = TransportError::Unavailable("500 Internal Server Error".into());
+    let case = |error: TransportError, answers: usize, reported: usize| async move {
+        let Node {
+            service,
+            control,
+            directory: _directory,
+            ..
+        } = node_running(
+            "exit 1\n",
+            ACTIVE,
+            Duration::from_secs(600),
+            Duration::from_millis(200),
+            None,
+        );
+        *control.report_errors.lock().unwrap() = vec![error; answers];
+        let shutdown = Shutdown::default();
+        let running = tokio::spawn(service.run(shutdown.subscribe()));
+        let waiting = Instant::now();
+        while control.released.lock().unwrap().is_empty() {
+            assert!(waiting.elapsed() < Duration::from_secs(60));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(control.reports.lock().unwrap().len(), reported);
+        shutdown.trigger();
+        running.await.unwrap().unwrap();
+    };
+    tokio::join!(case(gone, 3, 1), case(failing, 99, 0));
+}
+
+/// The processes ignore the cancellation: they have not come far enough to read it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_driver_that_does_not_follow_is_ended_and_reported() {
+    let Node {
+        service,
+        control,
+        directory,
+        ..
+    } = node_running(
+        FAMILY,
+        CANCELLED,
+        Duration::from_secs(600),
+        Duration::from_millis(200),
+        None,
+    );
+    let shutdown = Shutdown::default();
+    let running = tokio::spawn(service.run(shutdown.subscribe()));
+    let processes = launched(directory.path()).await;
+    gone_within(&processes, Duration::from_secs(45)).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    shutdown.trigger();
+    running.await.unwrap().unwrap();
+    assert_eq!(
+        control.reports.lock().unwrap()[0],
+        ("driver-lease-1".into(), "driver-unresponsive".into(), true)
+    );
 }
 
 #[tokio::test]

@@ -3,9 +3,10 @@ use base64::Engine as _;
 use futures_util::StreamExt as _;
 
 use runmat_execution_transport_native::control::{
-    AllocationRole, DriverBootstrapCredential, EnrolledNode, EnrollmentRequest, NodeAllocation,
-    NodeControlPlane, NodeHeartbeat, NodeStatus, ResourceRequest, RotatedCredential,
-    WorkerBootstrapCredential,
+    AllocationRole, DriverAuthority, DriverBootstrapCredential, DriverControlPlane as _,
+    DriverRunTarget, DriverRunTransition, EnrolledNode, EnrollmentRequest, HttpDriverControlPlane,
+    NodeAllocation, NodeControlPlane, NodeHeartbeat, NodeStatus, ResourceRequest,
+    RotatedCredential, WorkerBootstrapCredential,
 };
 use runmat_execution_transport_native::{TransportError, TransportResult};
 use runmat_server_client::public_api::{self, types};
@@ -13,6 +14,8 @@ use runmat_server_client::public_api::{self, types};
 use crate::server_api::{inventory_to_api, map_allocation_error, map_error, to_i64, to_u64};
 
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+/// The lease of an ended driver covers the report of its end.
+const DRIVER_REPORT_LEASE_SECONDS: u64 = 60;
 
 #[derive(Clone)]
 pub struct HttpNodeControlPlane {
@@ -39,6 +42,30 @@ impl HttpNodeControlPlane {
                 .map_err(|error| TransportError::Unavailable(error.to_string()))?,
         })
     }
+}
+
+async fn in_time<T>(
+    request: impl std::future::Future<Output = TransportResult<T>>,
+) -> TransportResult<T> {
+    tokio::time::timeout(REQUEST_TIMEOUT, request)
+        .await
+        .unwrap_or_else(|_| Err(TransportError::Unreachable("no answer in time".into())))
+}
+
+fn driver_authority(
+    server_url: &str,
+    driver: &DriverBootstrapCredential,
+) -> TransportResult<DriverAuthority> {
+    Ok(DriverAuthority {
+        server_url: server_url.to_owned(),
+        run_id: driver.run_id.clone(),
+        org_id: DriverAuthority::parse_org_id(&driver.org_id)?,
+        project_id: driver.project_id.clone(),
+        allocation_lease_id: driver.allocation_lease_id.clone(),
+        driver_lease_id: DriverAuthority::parse_driver_lease_id(&driver.driver_lease_id)?,
+        fencing_token: driver.fencing_token,
+        credential: driver.credential.clone(),
+    })
 }
 
 #[async_trait]
@@ -354,6 +381,43 @@ impl NodeControlPlane for HttpNodeControlPlane {
             expires_at_millis: response.expires_at.timestamp_millis(),
             ready_v1: response.ready_v1.unwrap_or(false),
         })
+    }
+
+    async fn driver_cancellation(
+        &self,
+        driver: &DriverBootstrapCredential,
+    ) -> TransportResult<bool> {
+        let authority = driver_authority(&self.base_url, driver)?;
+        // Only reads: a heartbeat of the node agent could collide with one of the driver.
+        let control = HttpDriverControlPlane::new(self.base_url.clone())?;
+        let bootstrap = in_time(control.bootstrap(&authority)).await?;
+        Ok(bootstrap.cancellation_requested)
+    }
+
+    async fn report_driver_end(
+        &self,
+        driver: &DriverBootstrapCredential,
+        reason: &str,
+        after_start: bool,
+    ) -> TransportResult<()> {
+        let authority = driver_authority(&self.base_url, driver)?;
+        let control = HttpDriverControlPlane::new(self.base_url.clone())?;
+        let lease = control.heartbeat(&authority, DRIVER_REPORT_LEASE_SECONDS);
+        let state = in_time(lease).await?.run_state;
+        let target = match state.as_str() {
+            "starting" => DriverRunTarget::Failed,
+            "running" if after_start => DriverRunTarget::Failed,
+            "cancelling" => DriverRunTarget::Cancelled,
+            // The run may continue, or the driver reported its end itself.
+            _ => return Ok(()),
+        };
+        let transition = DriverRunTransition {
+            target,
+            reason_code: Some(reason.into()),
+            result_artifact_id: None,
+            diagnostic_artifact_id: None,
+        };
+        in_time(control.transition(&authority, transition)).await
     }
 
     async fn worker_bootstrap(

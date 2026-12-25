@@ -31,6 +31,8 @@ const MEDIA_TYPE: &str = "application/vnd.runmat.execution+ciphertext";
 const CLUSTER_TIME_OVER: &str = "the run reached the end of its cluster time";
 /// The driver of a pool waits for this report, so it stays short.
 const USAGE_TIMEOUT: Duration = Duration::from_secs(5);
+/// The server closes the run when the node agent releases it, should this report not arrive.
+const FAILURE_REPORT_TIMEOUT: Duration = Duration::from_secs(120);
 const RETAIN_FOR_SECONDS: u64 = 7 * 24 * 60 * 60;
 
 pub async fn run_remote_driver_from_env() -> NativeExecutionResult<()> {
@@ -39,7 +41,87 @@ pub async fn run_remote_driver_from_env() -> NativeExecutionResult<()> {
         HttpDriverControlPlane::new(config.authority.server_url.clone()).map_err(protocol)?,
     );
     let lease_control = Arc::new(control.on_its_own().map_err(protocol)?);
-    run_with_lease(config, control, lease_control).await
+    run_and_report(config, control, lease_control).await
+}
+
+/// What the report of a failed driver needs from the run.
+#[derive(Default)]
+struct Progress {
+    run_key: std::sync::OnceLock<runmat_execution_artifact::encryption::RunKeyMaterial>,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Run the program, and tell the server when the driver itself fails: the person waits for the
+/// run, and learns nothing from the log of the node.
+pub(super) async fn run_and_report(
+    config: RemoteDriverConfig,
+    control: Arc<dyn DriverControlPlane>,
+    lease_control: Arc<dyn DriverControlPlane>,
+) -> NativeExecutionResult<()> {
+    let progress = Progress::default();
+    let ended = run_with_lease(&config, Arc::clone(&control), lease_control, &progress).await;
+    if let Err(error) = &ended {
+        let control = PatientControl(control);
+        let error = error.to_string();
+        let report = report_failure(&control, &config, &progress, &error);
+        match tokio::time::timeout(FAILURE_REPORT_TIMEOUT, report).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => eprintln!("the failure of the run was not reported: {error}"),
+            Err(_) => eprintln!("the failure of the run was not reported: no answer in time"),
+        }
+    }
+    ended
+}
+
+async fn report_failure(
+    control: &dyn DriverControlPlane,
+    config: &RemoteDriverConfig,
+    progress: &Progress,
+    error: &str,
+) -> NativeExecutionResult<()> {
+    if progress
+        .cancelled
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        let reason = Some("cancelled-during-execution");
+        return transition(
+            control,
+            config,
+            DriverRunTarget::Cancelled,
+            reason,
+            None,
+            None,
+        )
+        .await;
+    }
+    // The error passes through several layers, which put their own words before it.
+    let (reason, error) = match error.find(runmat_execution_transport_native::OBJECT_TOO_LARGE) {
+        Some(begin) => ("data-too-large", &error[begin..]),
+        None => ("driver-failed", error),
+    };
+    let text = match progress.run_key.get() {
+        Some(run_key) => store_encrypted(
+            control,
+            &config.authority,
+            run_key,
+            DriverArtifactKind::Diagnostic,
+            EncryptionPurpose::DetailedEvent,
+            error.as_bytes(),
+            None,
+        )
+        .await
+        .ok(),
+        None => None,
+    };
+    transition(
+        control,
+        config,
+        DriverRunTarget::Failed,
+        Some(reason),
+        None,
+        text,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -48,13 +130,14 @@ pub(super) async fn run_remote_driver(
     control: Arc<dyn DriverControlPlane>,
 ) -> NativeExecutionResult<()> {
     let lease_control = Arc::clone(&control);
-    run_with_lease(config, control, lease_control).await
+    run_with_lease(&config, control, lease_control, &Progress::default()).await
 }
 
 async fn run_with_lease(
-    config: RemoteDriverConfig,
+    config: &RemoteDriverConfig,
     control: Arc<dyn DriverControlPlane>,
     lease_control: Arc<dyn DriverControlPlane>,
+    progress: &Progress,
 ) -> NativeExecutionResult<()> {
     let original_clock = super::fea_admission::AllocationClock::begin();
     let control: Arc<dyn DriverControlPlane> = Arc::new(PatientControl(control));
@@ -74,7 +157,7 @@ async fn run_with_lease(
         .bootstrap(&config.authority)
         .await
         .map_err(protocol)?;
-    let direct_cancellation = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let direct_cancellation = Arc::clone(&progress.cancelled);
     let (cancellation_sender, cancellation_receiver) = tokio::sync::watch::channel(false);
     let lease = lease::LeaseKeeper::start(
         lease_control,
@@ -96,10 +179,11 @@ async fn run_with_lease(
             1,
         )
         .map_err(protocol)?;
+    let _ = progress.run_key.set(run_key.clone());
     if bootstrap.cancellation_requested {
         transition(
             control.as_ref(),
-            &config,
+            config,
             DriverRunTarget::Cancelled,
             Some("cancelled-before-start"),
             None,
@@ -260,7 +344,7 @@ async fn run_with_lease(
     .await?;
     transition(
         control.as_ref(),
-        &config,
+        config,
         DriverRunTarget::Running,
         None,
         None,
@@ -355,7 +439,7 @@ async fn run_with_lease(
             () = &mut run_end => {
                 return end_with_cluster_time(
                     control.as_ref(),
-                    &config,
+                    config,
                     &run_key,
                     &mut usage_sequence,
                 )
@@ -369,12 +453,12 @@ async fn run_with_lease(
                     Err(crate::remote::pool_execution::RemoteExecutionStop::Cancelled) => {
                         report_usage(
                             control.as_ref(),
-                            &config,
+                            config,
                             &mut usage_sequence,
                         ).await;
                         transition(
                             control.as_ref(),
-                            &config,
+                            config,
                             DriverRunTarget::Cancelled,
                             Some("cancelled-during-execution"),
                             None,
@@ -395,12 +479,12 @@ async fn run_with_lease(
                         .await?;
                         report_usage(
                             control.as_ref(),
-                            &config,
+                            config,
                             &mut usage_sequence,
                         ).await;
                         transition(
                             control.as_ref(),
-                            &config,
+                            config,
                             DriverRunTarget::Indeterminate,
                             Some("worker-lost"),
                             None,
@@ -415,12 +499,12 @@ async fn run_with_lease(
                 let reported = tokio::select! {
                     biased;
                     () = &mut run_end => None,
-                    () = report_usage(control.as_ref(), &config, &mut usage_sequence) => Some(()),
+                    () = report_usage(control.as_ref(), config, &mut usage_sequence) => Some(()),
                 };
                 if reported.is_none() {
                     return end_with_cluster_time(
                         control.as_ref(),
-                        &config,
+                        config,
                         &run_key,
                         &mut usage_sequence,
                     )
@@ -438,8 +522,8 @@ async fn run_with_lease(
             eprintln!("the node agent could not be told that the run has finished: {error}");
         }
     }
-    report_usage(control.as_ref(), &config, &mut usage_sequence).await;
-    commit_response(control.as_ref(), &config, &run_key, response).await
+    report_usage(control.as_ref(), config, &mut usage_sequence).await;
+    commit_response(control.as_ref(), config, &run_key, response).await
 }
 
 /// Tell the server that the cluster time is over. The node agent ends this process shortly

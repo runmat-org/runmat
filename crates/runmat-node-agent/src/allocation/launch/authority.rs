@@ -1,7 +1,9 @@
 //! Immutable allocation authority and role-specific child launch evidence.
 use std::path::{Path, PathBuf};
 
-use runmat_execution_transport_native::control::{NodeAllocation, WorkerBootstrapCredential};
+use runmat_execution_transport_native::control::{
+    DriverBootstrapCredential, NodeAllocation, WorkerBootstrapCredential,
+};
 use runmat_process_host::{clock::HostMonotonicReading, ProcessSpawnEvidence};
 
 use super::super::Sandbox;
@@ -52,6 +54,7 @@ pub(super) enum ProcessLaunchAuthority<'a> {
         journal: WorkerJournalLaunch,
     },
     Driver {
+        bootstrap: &'a DriverBootstrapCredential,
         spawn_evidence: &'a ProcessSpawnEvidence,
         /// The cluster time counts from here, also if this is not the first launch.
         first_start: i64,

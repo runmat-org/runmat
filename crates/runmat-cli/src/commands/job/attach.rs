@@ -54,8 +54,11 @@ pub async fn show(run_id: &str, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string(&run)?);
     } else {
         print_run(&run);
-        if let Some(reason) = run.reason_code {
-            println!("  {}", crate::presentation::stdout().muted(&reason));
+        if let Some(reason) = &run.reason_code {
+            println!("  {}", crate::presentation::stdout().muted(reason));
+        }
+        if terminal(&run.state) && run.result_artifact_id.is_none() {
+            println!("  {}", end_text(&run));
         }
     }
     Ok(())
@@ -113,25 +116,7 @@ pub(crate) async fn await_outputs(run_id: &str) -> Result<ProgramExecutionOutput
             )?;
             return Ok(outputs);
         }
-        if let Some(artifact_id) = &run.diagnostic_artifact_id {
-            let ciphertext = client
-                .download_artifact(&saved.project_id, artifact_id, &saved.endpoint_fingerprint)
-                .await?;
-            let diagnostic = super::crypto::open_run_object(
-                &saved.key()?,
-                &run.id,
-                EncryptionPurpose::DetailedEvent,
-                &ciphertext,
-            )?;
-            bail!(
-                "{}",
-                String::from_utf8(diagnostic).context("remote diagnostic is not valid UTF-8")?
-            );
-        }
-        bail!(
-            "remote test attempt ended in state '{}' without a result",
-            run.state
-        );
+        bail!("{}", error_of(&client, &saved, &run).await);
     }
 }
 
@@ -395,40 +380,102 @@ async fn print_terminal(
         }
         return Ok(());
     }
-    if let Some(artifact_id) = &run.diagnostic_artifact_id {
-        let ciphertext = client
-            .download_artifact(&saved.project_id, artifact_id, &saved.endpoint_fingerprint)
-            .await?;
-        let diagnostic = super::crypto::open_run_object(
-            &key,
-            &run.id,
-            EncryptionPurpose::DetailedEvent,
-            &ciphertext,
-        )?;
-        let message =
-            String::from_utf8(diagnostic).context("remote diagnostic is not valid UTF-8")?;
-        if json {
-            println!(
-                "{}",
-                serde_json::to_string(&serde_json::json!({
-                    "run": run,
-                    "diagnostic": message,
-                }))?
-            );
-        } else {
-            print_run(&run);
-        }
-        bail!("{message}");
-    }
-    if json {
+    let error = error_of(client, saved, &run).await;
+    if json && run.diagnostic_artifact_id.is_some() {
+        println!(
+            "{}",
+            serde_json::to_string(&serde_json::json!({ "run": run, "diagnostic": error }))?
+        );
+    } else if json {
         println!("{}", serde_json::to_string(&run)?);
     } else {
         print_run(&run);
     }
-    bail!(
-        "remote run ended in state '{}' without a terminal result",
-        run.state
+    bail!("{error}");
+}
+
+/// The error text of a run without a result. A text that cannot be read, for example because the
+/// server refused the program's upload, leaves the reason that the server knows.
+async fn error_of(
+    client: &ExecutionClient,
+    saved: &secret::SavedRemoteRun,
+    run: &runmat_server_client::execution::RunResponse,
+) -> String {
+    let Some(artifact_id) = &run.diagnostic_artifact_id else {
+        return end_text(run);
+    };
+    match diagnostic(client, saved, &run.id, artifact_id).await {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("The error text of the run could not be read: {error:#}");
+            end_text(run)
+        }
+    }
+}
+
+async fn diagnostic(
+    client: &ExecutionClient,
+    saved: &secret::SavedRemoteRun,
+    run_id: &str,
+    artifact_id: &str,
+) -> Result<String> {
+    let ciphertext = client
+        .download_artifact(&saved.project_id, artifact_id, &saved.endpoint_fingerprint)
+        .await?;
+    let purpose = EncryptionPurpose::DetailedEvent;
+    let text = super::crypto::open_run_object(&saved.key()?, run_id, purpose, &ciphertext)?;
+    String::from_utf8(text).context("remote diagnostic is not valid UTF-8")
+}
+
+/// Why a run ended without a result. A server that knows a sentence for the reason sends it.
+fn end_text(run: &runmat_server_client::execution::RunResponse) -> String {
+    if run.reason_code.as_deref() == Some("cluster-time-over") {
+        return cluster_time_reached(run.resources.maximum_wall_millis);
+    }
+    run.reason_message
+        .clone()
+        .or_else(|| Some(reason_text(run.reason_code.as_deref()?)?.into()))
+        .unwrap_or_else(|| match run.state.as_str() {
+            "cancelled" => "The run was cancelled.".into(),
+            state => format!("remote run ended in state '{state}' without a terminal result"),
+        })
+}
+
+fn cluster_time_reached(maximum_wall_millis: i64) -> String {
+    let time = if maximum_wall_millis % 60_000 == 0 {
+        format!("{} min", maximum_wall_millis / 60_000)
+    } else {
+        format!("{} s", maximum_wall_millis / 1_000)
+    };
+    format!(
+        "The run reached the end of its cluster time of {time}. Run it again with a longer `--time-limit`."
     )
+}
+
+/// A reason that the server or the node agent gave because the run could not send a message of
+/// its own.
+fn reason_text(code: &str) -> Option<&'static str> {
+    match code {
+        "data-too-large" => Some(
+            "The run had to store data that is larger than the server accepts, so it was ended. Save or return less data.",
+        ),
+        "start-failed" | "driver-start-failed" => Some(
+            "The cluster machine couldn't start the run, so nothing was computed. The log of the node agent on that machine says why.",
+        ),
+        "machine-gone" => Some(
+            "The cluster machine stopped answering before the run started, so nothing was computed. Send the run again.",
+        ),
+        "program-ended" | "driver-failed" => Some(
+            "The run's program ended before it reported a result. The log of the node agent on that machine says more.",
+        ),
+        "driver-unresponsive" => Some(
+            "The run's program stopped responding, so the cluster machine ended it. The log of the node agent on that machine says more.",
+        ),
+        "worker-lost" => Some(
+            "A worker of the run stopped answering, so the run was ended. Send the run again.",
+        ),
+        _ => None,
+    }
 }
 
 fn print_materialized_mesh(

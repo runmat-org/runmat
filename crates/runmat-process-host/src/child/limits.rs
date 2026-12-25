@@ -31,6 +31,24 @@ impl ResourceLimits {
     }
 }
 
+/// End this process now, without the exit handlers of its libraries.
+///
+/// A process that ran out of memory or threads while it started cannot rely on them: OpenBLAS
+/// then waits without end for threads that never ran.
+pub fn end_process_at_once(code: i32) -> ! {
+    use std::io::Write as _;
+    // Nobody is left to tell if the last output cannot be written.
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    #[cfg(unix)]
+    // SAFETY: _exit takes no pointer and does not return.
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    std::process::exit(code)
+}
+
 /// The processors of this machine, including those this process may not use itself.
 pub fn machine_processor_count() -> u64 {
     let usable = std::thread::available_parallelism().map_or(1, |count| count.get() as u64);

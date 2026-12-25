@@ -12,7 +12,9 @@ mod startup;
 mod output_capture;
 
 pub use lifecycle::{ChildOutput, ChildProcess, ChildStdio, ProcessExit};
-pub use limits::{current_process_memory_limit, machine_processor_count, ResourceLimits};
+pub use limits::{
+    current_process_memory_limit, end_process_at_once, machine_processor_count, ResourceLimits,
+};
 pub use output_capture::{
     CapturedProcessOutput, ProcessOutputCaptureWriter, ProcessOutputCompletion,
     ProcessOutputSnapshot,

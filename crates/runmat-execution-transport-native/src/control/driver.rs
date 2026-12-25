@@ -658,6 +658,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
             ),
             None => (None, None),
         };
+        let size = artifact.ciphertext.len() as u64;
         let response = self
             .client
             .store_artifact(
@@ -684,7 +685,7 @@ impl DriverControlPlane for HttpDriverControlPlane {
                 },
             )
             .await
-            .map_err(map_error)?
+            .map_err(|error| map_store_error(error, size))?
             .into_inner();
         Ok(StoredDriverArtifact {
             artifact_id: response.artifact_id,
@@ -983,6 +984,14 @@ fn to_u64(value: i64) -> TransportResult<u64> {
     u64::try_from(value).map_err(|_| TransportError::Overflow)
 }
 
+fn map_store_error<E: std::fmt::Debug>(error: public_api::Error<E>, size: u64) -> TransportError {
+    if error.status() == Some(reqwest::StatusCode::PAYLOAD_TOO_LARGE) {
+        TransportError::DataTooLarge(size)
+    } else {
+        map_error(error)
+    }
+}
+
 fn map_error<E: std::fmt::Debug>(error: public_api::Error<E>) -> TransportError {
     if error
         .status()
@@ -993,7 +1002,7 @@ fn map_error<E: std::fmt::Debug>(error: public_api::Error<E>) -> TransportError 
         TransportError::Unreachable(error.to_string())
     } else {
         match error.status() {
-            Some(status) => no_success(status, error.to_string()),
+            Some(status) => no_success(status, format!("the server answered {status}")),
             None => TransportError::Unavailable(error.to_string()),
         }
     }
@@ -1214,5 +1223,26 @@ mod clock_heartbeat_tests {
                 .collect::<Vec<_>>(),
             [encode_clock_id(&[2; 16]), encode_clock_id(&[5; 16])]
         );
+    }
+}
+
+#[cfg(test)]
+mod store_error_tests {
+    use super::*;
+
+    #[test]
+    fn an_object_that_is_too_large_is_not_sent_again_and_its_size_is_named() {
+        let answer = |status| {
+            let answer = public_api::ResponseValue::new((), status, Default::default());
+            map_store_error(public_api::Error::ErrorResponse(answer), 21_400_000)
+        };
+        assert_eq!(
+            answer(reqwest::StatusCode::PAYLOAD_TOO_LARGE).to_string(),
+            "The run had to store 21.4 MB in one piece, which is more than the server accepts, so it was ended. Save or return less data."
+        );
+        assert!(matches!(
+            answer(reqwest::StatusCode::BAD_GATEWAY),
+            TransportError::Unreachable(_)
+        ));
     }
 }

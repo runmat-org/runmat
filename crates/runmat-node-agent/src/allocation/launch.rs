@@ -32,6 +32,15 @@ pub struct AllocationProcesses {
     children: BTreeMap<String, ManagedProcess>,
     table: ProcessTable,
     records: Option<earlier::Records>,
+    ended_drivers: Vec<EndedDriver>,
+}
+
+/// A driver whose end the node agent has to report, because the driver could not.
+pub struct EndedDriver {
+    pub driver: DriverBootstrapCredential,
+    pub reason: String,
+    /// The node agent ended it, so its run does not continue from a checkpoint.
+    pub after_start: bool,
 }
 
 struct ManagedProcess {
@@ -53,6 +62,7 @@ struct ManagedProcess {
     finished_file: Option<PathBuf>,
     worker_retirement: Option<WorkerRetirementScope>,
     driver_clock: Option<DriverClockScope>,
+    driver: Option<DriverBootstrapCredential>,
     /// The owned tree has retired, but its durable retirement record has not
     /// yet been committed by the service.
     retirement_prepared: bool,
@@ -399,6 +409,7 @@ impl AllocationProcesses {
             command,
             sandbox.stderr.clone(),
             ProcessLaunchAuthority::Driver {
+                bootstrap,
                 spawn_evidence,
                 first_start,
                 clock,
@@ -448,7 +459,7 @@ impl AllocationProcesses {
             ProcessLaunchAuthority::Driver { first_start, .. } => *first_start,
             ProcessLaunchAuthority::Worker { .. } => chrono::Utc::now().timestamp_millis(),
         };
-        let (worker_retirement, driver_clock, finished_file) = match authority {
+        let (worker_retirement, driver_clock, finished_file, driver) = match authority {
             ProcessLaunchAuthority::Worker {
                 bootstrap, journal, ..
             } => (
@@ -466,12 +477,19 @@ impl AllocationProcesses {
                 }),
                 None,
                 None,
+                None,
             ),
             ProcessLaunchAuthority::Driver {
+                bootstrap,
                 clock,
                 finished_file,
                 ..
-            } => (None, Some(clock), Some(finished_file)),
+            } => (
+                None,
+                Some(clock),
+                Some(finished_file),
+                Some(bootstrap.clone()),
+            ),
         };
         self.children.insert(
             allocation.id.clone(),
@@ -491,6 +509,7 @@ impl AllocationProcesses {
                 finished_file,
                 worker_retirement,
                 driver_clock,
+                driver,
                 retirement_prepared: false,
             },
         );
@@ -593,6 +612,24 @@ impl AllocationProcesses {
                 Ok(Some(exit)) => {
                     if exit.reached_processor_time() {
                         process.report(allocation_id, PROCESSOR_TIME_REACHED);
+                    } else if !exit.success {
+                        let how = exit
+                            .code
+                            .map(|code| format!("exit code {code}"))
+                            .or(exit.signal.map(|signal| format!("signal {signal}")))
+                            .unwrap_or_else(|| "no exit code".into());
+                        let output = process.stderr.display();
+                        process.log(
+                            allocation_id,
+                            &format!("its process failed ({how}); its output is in {output}"),
+                        );
+                    }
+                    if let Some(driver) = process.driver.take().filter(|_| !exit.success) {
+                        self.ended_drivers.push(EndedDriver {
+                            driver,
+                            reason: DRIVER_START_FAILED.into(),
+                            after_start: false,
+                        });
                     }
                     completed.push(allocation_id.clone());
                 }
@@ -689,6 +726,13 @@ impl AllocationProcesses {
                 "the run had finished, but its result was not stored before its allocation ended"
                     .to_owned()
             } else if time_over && !finished {
+                // A program that computes keeps the driver from reporting this itself.
+                self.ended_drivers
+                    .extend(process.driver.take().map(|driver| EndedDriver {
+                        driver,
+                        reason: CLUSTER_TIME_OVER.into(),
+                        after_start: true,
+                    }));
                 format!(
                     "the run reached the end of its cluster time of {} s",
                     process.maximum_wall_millis.div_ceil(1_000)
@@ -746,6 +790,40 @@ impl AllocationProcesses {
         }
     }
 
+    /// End a driver that did not follow the cancellation of its run or lost its authority.
+    pub async fn end_driver(
+        &mut self,
+        allocation_id: &str,
+        fencing_token: u64,
+        reason: &str,
+        prepare: &mut impl FnMut(&str, Option<&WorkerRetirementScope>) -> AgentResult<()>,
+    ) -> AgentResult<bool> {
+        let Some(process) = self
+            .children
+            .get_mut(allocation_id)
+            .filter(|process| process.fencing_token == fencing_token)
+        else {
+            return Ok(false);
+        };
+        process.log(allocation_id, reason);
+        self.terminate(allocation_id, prepare).await?;
+        let driver = self
+            .children
+            .get_mut(allocation_id)
+            .and_then(|process| process.driver.take());
+        self.ended_drivers.extend(driver.map(|driver| EndedDriver {
+            driver,
+            reason: DRIVER_UNRESPONSIVE.into(),
+            after_start: true,
+        }));
+        Ok(true)
+    }
+
+    /// The drivers that ended since the last call without being able to report it.
+    pub fn take_ended_drivers(&mut self) -> Vec<EndedDriver> {
+        std::mem::take(&mut self.ended_drivers)
+    }
+
     pub fn active_count(&self) -> usize {
         self.children.len()
     }
@@ -761,6 +839,11 @@ impl AllocationProcesses {
         self.children.contains_key(allocation_id)
     }
 }
+
+/// The reason of a run whose driver ended before the run started.
+const CLUSTER_TIME_OVER: &str = "cluster-time-over";
+const DRIVER_START_FAILED: &str = "driver-start-failed";
+const DRIVER_UNRESPONSIVE: &str = "driver-unresponsive";
 
 const PROCESSOR_TIME_REACHED: &str = "the system ended this process because it used up its processor time, which is more than all cores of this machine provide until the end of the cluster time; the clock of the node agent should have ended it before";
 
@@ -822,10 +905,14 @@ impl ManagedProcess {
         self.expires_at_millis.max(self.clock_end_millis())
     }
 
+    fn log(&self, allocation_id: &str, reason: &str) {
+        eprintln!("allocation {allocation_id}: {reason}");
+    }
+
     /// Say why the process ended, in its own log and in that of the node agent.
     fn report(&self, allocation_id: &str, reason: &str) {
         use std::io::Write as _;
-        eprintln!("allocation {allocation_id}: {reason}");
+        self.log(allocation_id, reason);
         let log = std::fs::OpenOptions::new().append(true).open(&self.stderr);
         if let Err(error) = log.and_then(|mut log| writeln!(log, "{reason}")) {
             eprintln!("allocation {allocation_id}: its log could not be written: {error}");

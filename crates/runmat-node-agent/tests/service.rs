@@ -56,7 +56,7 @@ impl NodeControlPlane for Control {
                 queue: "default".into(),
                 resources: ResourceRequest {
                     cpu_millicores: 1,
-                    memory_bytes: 1024,
+                    memory_bytes: 1 << 30,
                     scratch_bytes: 1024,
                     accelerators: Vec::new(),
                     maximum_wall_millis: 10_000,
