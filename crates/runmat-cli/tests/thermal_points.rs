@@ -430,3 +430,57 @@ fn a_limit_at_a_point_on_a_joint_names_the_body_it_judges() {
         assert!(!printed.contains("joint"), "{printed}");
     }
 }
+
+/// A limit on a plain point judges every computed time, and each point reads its own side of the
+/// joint at all of them: the verdict's value is that of the study's own samples, for the body
+/// that warms and at the joint itself. A region reads its side in the same way.
+#[test]
+fn a_limit_at_a_point_beside_a_joint_judges_every_computed_time() {
+    let times = (0..=8).map(|step| format!("{} s", f64::from(step) * 0.5));
+    let times = times.collect::<Vec<_>>().join(", ");
+    let steel = format!("interpolate({TEMPERATURE}, at = [10 mm, 10 mm, 9.9 mm])");
+    let contact = format!("interpolate({TEMPERATURE}, at = [10 mm, 10 mm, 10 mm])");
+    let study = [("steel", steel), ("contact", contact)]
+        .map(|(name, point)| {
+            format!(
+                "    output {name} = {point}
+    output {name}_history = sample({point}, over = time, at = [{times}])
+    output {name}_largest = max(output.{name}_history, over = time)
+    output {name}_smallest = min(output.{name}_history, over = time)
+    assessment {name}_most {{ value = output.{name}; maximum = 340 K; evidence = authored_samples }}
+    assessment {name}_least {{ value = output.{name}; minimum = 200 K; evidence = authored_samples }}
+    assessment {name}_most_sampled {{ value = output.{name}_largest; maximum = 340 K; evidence = authored_samples }}
+    assessment {name}_least_sampled {{ value = output.{name}_smallest; minimum = 200 K; evidence = authored_samples }}
+"
+            )
+        })
+        .concat();
+    let project = Project::jointed(&study);
+    let path = project.temp.path().join("project/study.fea");
+    let source = fs::read_to_string(&path).unwrap();
+    let steady = "analysis heat { thermal steady {} }";
+    assert!(source.contains(steady));
+    let transient =
+        "analysis heat { thermal transient { start_time = 0 s; end_time = 4 s; time_step = 0.5 s } }";
+    fs::write(&path, source.replace(steady, transient)).unwrap();
+    let payload = project.solved();
+    let mut largest = Vec::new();
+    for name in ["steel", "contact"] {
+        for limit in ["most", "least"] {
+            let judged = verdict(&payload, &format!("{name}_{limit}"));
+            let sampled = verdict(&payload, &format!("{name}_{limit}_sampled"));
+            assert_eq!(judged, sampled, "{name}_{limit}");
+            if limit == "most" {
+                largest.push(judged.1);
+            }
+            let entries = payload["assessments"].as_array().unwrap();
+            let entry = entries
+                .iter()
+                .find(|entry| entry["result"]["assessment_id"] == format!("{name}_{limit}"))
+                .unwrap();
+            assert_eq!(entry["judged_samples"]["count"], 9, "{entry:#}");
+        }
+    }
+    // Copper is on the hot side of the joint.
+    assert!(largest[1] > largest[0] + 5.0, "{largest:?}");
+}
