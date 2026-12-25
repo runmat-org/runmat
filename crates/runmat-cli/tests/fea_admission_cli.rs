@@ -35,6 +35,7 @@ fn plain_script_needs_no_session_or_server() {
 }
 
 /// A port that was free a moment ago and has no listener: any connection attempt fails.
+#[cfg(feature = "occt-native")]
 fn closed_local_port_url() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
