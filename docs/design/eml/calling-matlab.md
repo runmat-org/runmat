@@ -87,7 +87,7 @@ Change `lift` from 8 mm to 10 mm and the base circle grows to keep the pressure 
 | `camRadius(0 deg, base, input.lift, input.rise, input.dwell) as m` | positional arguments, in the order of the `function` line |
 | `cams.lift(2 mm) as m` | `+cams/lift.m` in this folder or a folder above it |
 | `lib.offset(input.width) as m` | a function of a folder brought in with `import * as lib from "./lib"` |
-| `volatile liveWind() as m` | a function with side effects, marked at the call |
+| `volatile liveWind() as m` | a function whose result can change from run to run, marked at the call |
 
 - **Resolution.** A bare name is a function in the calling file's folder (its `private/` folder included), then a function on the project's MATLAB path. `pkg.fn` is `+pkg/fn.m`, found in the referring folder or the nearest folder above it, as in MATLAB. A name the folder does not define is an error at the call.
 - **Files.** Paths in the function start at the project's folder, e.g. `readmatrix("tables/data.csv")`.
@@ -99,11 +99,45 @@ Change `lift` from 8 mm to 10 mm and the base circle grows to keep the pressure 
 
 A design must regenerate the same way every time, so a value function must be deterministic.
 
-- **Effects need `volatile`.** A function whose code calls the clock (`tic`, `toc`, `clock`, `now`, `datetime`), reads or writes files (`fopen`, `load`, `save`, `readtable`, `readmatrix`), uses the network (`webread`, `websave`), reads the environment (`getenv`), asks for input, runs a shell command (`system`) or draws unseeded random numbers (`rand`, `randn`, `randi`, `randperm`) is an error at the call unless the call is marked `volatile`. Functions it calls in its folder are checked the same way.
+- **Results that can change need `volatile`.** A function whose code reads the clock (`tic`, `toc`, `clock`, `now`, `datetime`), reads files (`load`, `readtable`, `readmatrix`), runs a shell command (`system`) or draws unseeded random numbers (`rand`, `randn`, `randi`, `randperm`) is an error at the call unless the call is marked `volatile`. Functions it calls in its folder are checked the same way. `volatile` changes when a function runs. What it may use stays the same: see [What a value function can use](#what-a-value-function-can-use).
 - **The audit.** On first use, the compiler evaluates each deterministic call twice. Results that differ bit for bit fail as `design.value.nondeterministic`.
-- **Interop wrappers.** A value function can call a library through interop: a MEX function, Python (`py.*`), a native library or Java. The compiler can't see inside those calls, so it treats the wrapper as a function of its arguments and relies on the audit: the library must return the same result for the same arguments. A library that reads the clock, files or the network belongs behind a `volatile` call. The cache key includes the digests of the library files beside the wrapper (the MEX binary, the `py.<module>` files, the libraries named in `loadlibrary` and `calllib`), so rebuilding one recomputes every value that reaches it.
+- **Interop wrappers.** A value function can call a library through interop: a MEX function, Python (`py.*`), a native library or Java. The compiler can't see inside those calls, so it treats the wrapper as a function of its arguments and relies on the audit: the library must return the same result for the same arguments. A library that reads the clock, files or the network belongs behind a `volatile` call. These calls run after you [allow them for the project](#python-and-external-programs). The cache key includes the digests of the library files beside the wrapper (the MEX binary, the `py.<module>` files, the libraries named in `loadlibrary` and `calllib`), so rebuilding one recomputes every value that reaches it.
 - **Folder files.** Only function files in the function's folder and its `private/` folder join the call. A script beside them, such as a `try.m` that tests the wrapper, is left out.
 - **Volatile values** are evaluated each time the part or assembly regenerates, and a release records the value it used in `runmat.lock`, so the released part or assembly reproduces bit for bit [not yet in the current release](pending:design.language.volatile-lock).
+
+## What a value function can use
+
+Each value is computed in a session of its own, which starts empty and ends with the result. It doesn't see the variables, search path or settings of your Command Window, and it can't change them.
+
+- **Calculations.** All functions that only calculate work as they do in a script.
+- **Files.** A function can read the files of its project. Relative paths start at the project's root folder, wherever the function is and whichever app computes the value. A design file outside any project uses its own folder as the project, so the function can read everything in that folder and the folders inside it. Files elsewhere are refused.
+- **Refused.** Writing files, the network (`webread`), environment variables (`getenv`), saved secrets, questions to the person, new windows and plots are refused, also in a `volatile` call. The error names the function, the file and the line. To use such data in a design, save it to a file in the project from a script you run, and read that file.
+- **Limits.** A value may run for 60 seconds, and calls may be 200 deep. On the command line, `RUNMAT_DESIGN_VALUE_TIME_LIMIT` sets another time limit in seconds.
+- **Python, Java, MEX files and other programs** need your permission, as the next section describes.
+
+## Python and external programs
+
+A value function that uses Python, Java, a compiled MEX file, a native library or another program runs only after you allow it for the project. Such a program can do anything you can on your computer, including reading saved passwords and deleting files, so allow it only if you trust everyone who can edit the project.
+
+**In the desktop app**, the app asks the first time a value needs one of these. Until you allow it, the value stays unresolved with a message in the editor, and the rest of the design keeps working. After *Don't allow*, the button on that message asks again. To change your answer later, open *Project settings* and use *Allow running Python and external programs*. Turning it off also stops the values that are running. A program that has detached itself from the app can keep running.
+
+The permission is yours, for this project folder on this computer. It isn't stored in the project, so a copy, a moved folder or another person's computer asks again. A folder without a project file, such as `runmat.toml`, is allowed until you close the app.
+
+**On the command line**, the command asks when it runs in a terminal. In a script or a CI job, name the project folder on the command:
+
+```sh
+runmat check cam/disc_cam.part --allow-programs cam
+```
+
+The option allows that one project for that one command and saves nothing. `runmat design` and `runmat test` take it too.
+
+**The Agent and MCP clients** can't give this permission. They get the same message, and the value waits for your answer in the app.
+
+**In a browser**, these programs can't run, and the value says so.
+
+The function finds Python modules and MEX files that are in its own folder. A `system` call also needs `volatile`, as [Determinism](#determinism) describes.
+
+Allowing programs doesn't change what `.m` code itself may do in a value function: it still can't read saved secrets, change files or use the network. A program it starts has no such limits.
 
 ## Caching
 

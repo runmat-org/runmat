@@ -15,6 +15,7 @@ pub mod mesh;
 pub mod mex;
 pub mod models;
 pub mod native_interface;
+pub mod outside_code;
 pub mod package;
 pub(crate) mod piped_input;
 pub mod repl;

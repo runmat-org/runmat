@@ -1,3 +1,4 @@
+use crate::commands::outside_code;
 use clap::parser::ValueSource;
 use clap::{ArgMatches, Parser, Subcommand};
 use runmat_config::runtime::{PlotBackend, PlotMode};
@@ -419,11 +420,15 @@ pub enum Commands {
         /// project, the nearest folder up holding a runmat.toml, else its folder)
         #[arg(long = "root", value_name = "DIRECTORY")]
         design_root: Option<PathBuf>,
+        #[arg(long = outside_code::OPTION_NAME, value_name = "PROJECT", help = outside_code::HELP)]
+        allow_outside_code: Option<PathBuf>,
     },
     /// Run a design catalog command or export a design file:
     /// `runmat design run <file> <command> …` and `runmat design export <file> --format … …`
     Design {
-        /// `run` or `export`, the file and the command's flags
+        /// `run` or `export`, the file and the command's flags. `--allow-programs <project>`
+        /// lets the design's values run Python, Java, MEX files and external programs, for this
+        /// command only
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 1..)]
         args: Vec<String>,
     },

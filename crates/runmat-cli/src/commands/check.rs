@@ -8,6 +8,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 use crate::cli::Cli;
+use crate::commands::outside_code;
 use crate::commands::script::resolve_script_input;
 use crate::diagnostics::parser_compat;
 use crate::presentation::{self, StreamStyles, Tone};
@@ -26,6 +27,8 @@ pub struct CheckRequest {
     pub interference: bool,
     /// Design files: the workspace folder (default: the file's project, else its folder).
     pub design_root: Option<PathBuf>,
+    /// Parts, assemblies, drawings and circuits: the project whose values may run outside code.
+    pub allow_outside_code: Option<PathBuf>,
 }
 
 pub async fn execute_check(
@@ -43,6 +46,7 @@ pub async fn execute_check(
         no_simulate,
         interference,
         design_root,
+        allow_outside_code,
     } = request;
     let deny_warnings = parse_denied_levels(&deny)?;
     if is_mechanical_design(&file) {
@@ -59,8 +63,9 @@ pub async fn execute_check(
             args.push("--root".into());
             args.push(root.to_string_lossy().into_owned());
         }
-        let code =
-            runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::check(&args, io));
+        let code = outside_code::with_permission(allow_outside_code.as_deref(), || {
+            runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::check(&args, io))
+        })?;
         return if code == std::process::ExitCode::SUCCESS {
             Ok(())
         } else {
@@ -80,7 +85,9 @@ pub async fn execute_check(
                 file.display()
             );
         }
-        let report = crate::commands::circuit_checks::check_file(&file, !no_simulate)?;
+        let report = outside_code::with_permission(allow_outside_code.as_deref(), || {
+            crate::commands::circuit_checks::check_file(&file, !no_simulate)
+        })??;
         let mut passed =
             crate::commands::circuit_checks::print_reports(std::slice::from_ref(&report), json)?;
         if deny_warnings && report.0.warnings > 0 {
@@ -91,6 +98,13 @@ pub async fn execute_check(
         } else {
             Err(AlreadyReportedCliError.into())
         };
+    }
+    if allow_outside_code.is_some() {
+        anyhow::bail!(
+            "{} applies to parts, assemblies, drawings and circuits; got {}",
+            outside_code::OPTION,
+            file.display()
+        );
     }
     let file = resolve_script_input(file)?;
     if crate::commands::fea::source::is_fea_source_path(&file) {

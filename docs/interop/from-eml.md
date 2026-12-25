@@ -51,6 +51,12 @@ part shaft {
 
 Change `allowable_shear` and the part regenerates with the new diameter. A value function must be deterministic, so the library call must return the same result for the same arguments; [Calling MATLAB from EML](/docs/eml/calling-matlab#determinism) describes the audit.
 
+One more step is needed: allow Python for the project. The first time the part needs it, the app asks whether to [allow Python and external programs](/docs/eml/calling-matlab#python-and-external-programs). Choose *Allow for this project*, and the part gets its diameter. On the command line, name the project folder:
+
+```sh
+runmat check shaft.part --allow-programs .
+```
+
 ## A study load from a Fortran routine
 
 `shakerForce.m` computes a shaker force at each sample time. The waveform comes from `times_two`, the Fortran MEX gateway on the [Fortran](/docs/interop/fortran) page; a load-spectrum routine in an existing Fortran library is wrapped the same way:
@@ -92,6 +98,8 @@ model shaker_test {
     }
 }
 ```
+
+The wrapper calls a compiled MEX file, so the project needs the [same permission](/docs/eml/calling-matlab#python-and-external-programs) as the shaft above. Allow it once and it covers every design file in the project.
 
 RunMat samples the wrapper at the times the signal declares, in SI units. [Calling MATLAB from EML: In a .fea file](/docs/eml/calling-matlab#in-a-fea-file) describes generated signals, spectra and geometry.
 

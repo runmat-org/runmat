@@ -25,6 +25,7 @@ use runmat_test_runner_native::{
 };
 
 use crate::cli::{Cli, TestArgs, TestCoverageFormatArg, TestIsolationArg, TestReportArg};
+use crate::commands::outside_code;
 use crate::presentation;
 
 use super::discovery::prepare;
@@ -43,7 +44,11 @@ pub async fn execute(args: TestArgs, cli: &Cli, runtime: &RunMatRuntimeConfig) -
     if !circuits.is_empty() {
         let mut reports = Vec::new();
         for file in &circuits {
-            match crate::commands::circuit_checks::check_file(file, true) {
+            let checked =
+                outside_code::with_permission(args.allow_outside_code.as_deref(), || {
+                    crate::commands::circuit_checks::check_file(file, true)
+                })?;
+            match checked {
                 Ok(report) => reports.push(report),
                 Err(error) => {
                     eprintln!("{}: {error:#}", presentation::stderr().error("Error"));

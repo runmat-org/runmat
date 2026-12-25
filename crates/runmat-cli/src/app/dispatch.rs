@@ -5,7 +5,7 @@ use crate::cli::{Cli, Commands};
 use crate::commands::session::future::boxed_command;
 use crate::commands::{
     accel, batch, benchmark, buildtool, check, compile, config, fea, gc, job, mesh, mex,
-    native_interface, package, repl, script, test, version,
+    native_interface, outside_code, package, repl, script, test, version,
 };
 use crate::remote;
 
@@ -239,6 +239,7 @@ async fn execute_command(
             no_simulate,
             interference,
             design_root,
+            allow_outside_code,
         } => {
             boxed_command(|| {
                 check::execute_check(
@@ -254,14 +255,17 @@ async fn execute_command(
                         no_simulate,
                         interference,
                         design_root,
+                        allow_outside_code,
                     },
                 )
             })
             .await
         }
-        Commands::Design { args } => {
-            let code =
-                runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::design(&args, io));
+        Commands::Design { mut args } => {
+            let allowed = outside_code::take_option(&mut args)?;
+            let code = outside_code::with_permission(allowed.as_deref(), || {
+                runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::design(&args, io))
+            })?;
             if code == std::process::ExitCode::SUCCESS {
                 Ok(())
             } else {

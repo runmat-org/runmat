@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::commands::outside_code;
 use clap::{Args, ValueEnum};
 use uuid::Uuid;
 
@@ -9,6 +10,9 @@ pub struct TestArgs {
     /// runs its circuit checks
     #[arg(value_name = "PATH")]
     pub targets: Vec<PathBuf>,
+
+    #[arg(long = outside_code::OPTION_NAME, value_name = "PROJECT", help = outside_code::HELP)]
+    pub allow_outside_code: Option<PathBuf>,
 
     /// Retain tests whose display name contains this value
     #[arg(long = "name", value_name = "PATTERN")]
