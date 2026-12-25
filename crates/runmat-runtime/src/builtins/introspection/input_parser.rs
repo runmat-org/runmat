@@ -101,23 +101,63 @@ fn validate_parameter_name(value: &Value) -> BuiltinResult<()> {
     }
 }
 
-fn parameter_name_matches(value: &Value, name: &str) -> bool {
-    match value {
-        Value::String(runmat_value::StringElement::Text(value)) => value.as_str() == name,
-        Value::StringArray(strings)
-            if strings.data().len() == 1 && !strings.data()[0].is_missing() =>
-        {
-            strings.data()[0]
-                .text_ref()
-                .expect("checked nonmissing scalar string")
-                .as_str()
-                == name
-        }
-        Value::CharArray(chars) if chars.rows == 1 => {
-            runmat_value::decode_utf16_code_units(chars.data()).is_ok_and(|text| text == name)
-        }
-        _ => false,
+const UNMATCHED: &str = "Unmatched";
+const FLAGS: [(&str, bool); 4] = [
+    ("CaseSensitive", false),
+    ("PartialMatching", true),
+    ("KeepUnmatched", false),
+    ("StructExpand", true),
+];
+
+pub(crate) fn is_setting(obj: &runmat_value::ObjectInstance, field: &str) -> bool {
+    obj.class_name().is(CLASS_IDENTITY)
+        && obj.property(PARAMETERS_PROPERTY).is_some()
+        && FLAGS.iter().any(|(key, _)| *key == field)
+}
+
+pub(crate) fn setting_value(value: &Value) -> BuiltinResult<Value> {
+    match crate::builtins::common::tensor::scalar_f64_from_host_value(value)
+        .ok()
+        .flatten()
+    {
+        Some(0.) => Ok(Value::Bool(false)),
+        Some(1.) => Ok(Value::Bool(true)),
+        _ => Err(input_parser_error_with_detail(
+            INPUT_PARSER_NAME,
+            &INPUT_PARSER_ERROR_VALIDATION,
+            "expected a logical scalar or 0 or 1",
+        )),
     }
+}
+
+fn flag(obj: &runmat_value::ObjectInstance, field: &str) -> bool {
+    matches!(obj.property(field), Some(Value::Bool(true)))
+}
+
+fn same_name(a: &str, b: &str, sensitive: bool) -> bool {
+    a == b || (!sensitive && a.eq_ignore_ascii_case(b))
+}
+
+/// Exact names take precedence over every abbreviation. A non-unique
+/// prefix follows the same KeepUnmatched policy as an unknown name.
+fn resolve_name<'a>(
+    keys: &'a [String],
+    name: &str,
+    sensitive: bool,
+    partial: bool,
+) -> Option<&'a str> {
+    if let Some(key) = keys.iter().find(|k| same_name(k, name, sensitive)) {
+        return Some(key);
+    }
+    if !partial || name.is_empty() {
+        return None;
+    }
+    let mut candidates = keys.iter().filter(|k| {
+        k.get(..name.len())
+            .is_some_and(|prefix| same_name(prefix, name, sensitive))
+    });
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first.as_str())
 }
 
 fn parser_handle(value: &Value, builtin: &'static str) -> BuiltinResult<HandleRef> {
@@ -163,6 +203,7 @@ fn with_parser_object_mut<R>(
             VALIDATORS_PROPERTY,
             PARAMETERS_PROPERTY,
             RESULTS_PROPERTY,
+            UNMATCHED,
             USING_DEFAULTS,
         ] {
             if let Some(value) = obj.property(key) {
@@ -197,7 +238,10 @@ fn parameters(
 pub(crate) fn is_read_only_property(obj: &runmat_value::ObjectInstance, field: &str) -> bool {
     obj.class_name().is(CLASS_IDENTITY)
         && obj.property(PARAMETERS_PROPERTY).is_some()
-        && matches!(field, ARGUMENT_NAMES | RESULTS_PROPERTY | USING_DEFAULTS)
+        && matches!(
+            field,
+            ARGUMENT_NAMES | RESULTS_PROPERTY | USING_DEFAULTS | UNMATCHED
+        )
 }
 
 fn default_names(names: Vec<Value>) -> BuiltinResult<Value> {
@@ -222,6 +266,7 @@ async fn input_parser_builtin(
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let fields = [
         (RESULTS_PROPERTY, Value::Struct(StructValue::new())),
+        (UNMATCHED, Value::Struct(StructValue::new())),
         (USING_DEFAULTS, default_names(Vec::new())?),
         (ARGUMENT_NAMES, default_names(Vec::new())?),
         (REQUIRED_PROPERTY, default_names(Vec::new())?),
@@ -229,10 +274,14 @@ async fn input_parser_builtin(
         (PARAMETERS_PROPERTY, Value::Struct(StructValue::new())),
         (VALIDATORS_PROPERTY, Value::Struct(StructValue::new())),
     ];
+    let flags = FLAGS.map(|(k, v)| (k, Value::Bool(v)));
     let object = crate::execution::object::construct_object_from_borrowed_fields(
         runtime.as_ref(),
         CLASS_IDENTITY.display_name(),
-        fields.iter().map(|(name, value)| (*name, value)),
+        fields
+            .iter()
+            .chain(flags.iter())
+            .map(|(name, value)| (*name, value)),
     )?;
     let Value::Object(instance) = object.value() else {
         unreachable!("constructed parser object")
@@ -354,11 +403,14 @@ fn register(
     let name = text_scalar(&name, builtin)?;
     with_parser_object_mut(&parser, builtin, |obj| {
         let parameters = parameters(obj, builtin)?;
-        if parameters.fields.contains_key(name.as_ref())
+        let sensitive = flag(obj, "CaseSensitive");
+        if parameters
+            .field_names()
+            .any(|key| same_name(key, &name, sensitive))
             || positional_names(obj, REQUIRED_PROPERTY)?
                 .data()
                 .iter()
-                .any(|key| parameter_name_matches(key, &name))
+                .any(|key| text_scalar(key, builtin).is_ok_and(|k| same_name(&k, &name, sensitive)))
         {
             return Err(input_parser_error_with_detail(
                 builtin,
@@ -464,19 +516,25 @@ async fn parse_builtin(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     // Release the GC borrow before invoking any user callback.
-    let (validators, required, optional) = with_parser_object_mut(&parser, PARSE_NAME, |obj| {
-        let Some(Value::Struct(validators)) = obj.property(VALIDATORS_PROPERTY) else {
-            return Err(input_parser_error(
-                PARSE_NAME,
-                &INPUT_PARSER_ERROR_INVALID_PARSER,
-            ));
-        };
-        Ok((
-            validators.clone(),
-            positional_names(obj, REQUIRED_PROPERTY)?.clone(),
-            positional_names(obj, OPTIONAL_PROPERTY)?.clone(),
-        ))
-    })?;
+    let (validators, required, optional, keys, [sensitive, partial, keep, expand]) =
+        with_parser_object_mut(&parser, PARSE_NAME, |obj| {
+            let Some(Value::Struct(validators)) = obj.property(VALIDATORS_PROPERTY) else {
+                return Err(input_parser_error(
+                    PARSE_NAME,
+                    &INPUT_PARSER_ERROR_INVALID_PARSER,
+                ));
+            };
+            Ok((
+                validators.clone(),
+                positional_names(obj, REQUIRED_PROPERTY)?.clone(),
+                positional_names(obj, OPTIONAL_PROPERTY)?.clone(),
+                parameters(obj, PARSE_NAME)?
+                    .field_names()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+                FLAGS.map(|(key, _)| flag(obj, key)),
+            ))
+        })?;
     let names = required
         .data()
         .iter()
@@ -525,61 +583,68 @@ async fn parse_builtin(
                     name.as_ref(),
                 ));
             }
-        } else if text {
+        } else if text || (expand && matches!(value, Value::Struct(_))) {
             break;
         }
         supplied.push((name, value));
     }
-    let named = rest
-        .range(count + supplied.len()..)
-        .expect("checked positional count");
-    if !named.len().is_multiple_of(2) {
-        return Err(input_parser_error(
-            PARSE_NAME,
-            &INPUT_PARSER_ERROR_NAME_VALUE_PAIRS,
-        ));
+    let keys =
+        keys.into_iter()
+            .filter(|key| {
+                !optional.data().iter().any(|v| {
+                    text_scalar(v, PARSE_NAME).is_ok_and(|s| same_name(&s, key, sensitive))
+                })
+            })
+            .collect::<Vec<_>>();
+    let mut named = std::collections::BTreeMap::new();
+    let mut unmatched = std::collections::BTreeMap::new();
+    let mut args = rest.iter().skip(count + supplied.len());
+    let mut pairs = Vec::new();
+    while let Some(arg) = args.next() {
+        if let Value::Struct(fields) = arg {
+            if expand {
+                pairs.extend(
+                    fields
+                        .fields
+                        .iter()
+                        .map(|(key, value)| (key.to_owned(), value, false)),
+                );
+                continue;
+            }
+        }
+        validate_parameter_name(arg)?;
+        let value = args
+            .next()
+            .ok_or_else(|| input_parser_error(PARSE_NAME, &INPUT_PARSER_ERROR_NAME_VALUE_PAIRS))?;
+        pairs.push((text_scalar(arg, PARSE_NAME)?.into_owned(), value, partial));
     }
-    for pair in named.chunks_exact(2) {
-        validate_parameter_name(&pair[0])?;
-        let name = text_scalar(&pair[0], PARSE_NAME)?;
-        if optional
-            .data()
-            .iter()
-            .chain(required.data().iter())
-            .any(|key| parameter_name_matches(key, &name))
-        {
+    for (name, value, allow_partial) in pairs {
+        if let Some(key) = resolve_name(&keys, &name, sensitive, allow_partial) {
+            validate(key, value).await?;
+            named.insert(key, value);
+        } else if keep {
+            unmatched.insert(name, value);
+        } else {
             return Err(input_parser_error_with_detail(
                 PARSE_NAME,
                 &INPUT_PARSER_ERROR_UNKNOWN_PARAMETER,
                 format!("'{name}'"),
             ));
         }
-        validate(&name, &pair[1]).await?;
     }
+    let extras = crate::execution::structure::construct_struct_from_fields_in_optional_context(
+        runtime.as_ref(),
+        unmatched.iter().map(|(key, value)| (key.as_str(), *value)),
+    )?;
     with_parser_object_mut(&parser, PARSE_NAME, |obj| {
         let parameters = parameters(obj, PARSE_NAME)?;
-        for pair in named.chunks_exact(2) {
-            if !parameters
-                .field_names()
-                .any(|name| parameter_name_matches(&pair[0], name))
-            {
-                let name = text_scalar(&pair[0], PARSE_NAME)?;
-                return Err(input_parser_error_with_detail(
-                    PARSE_NAME,
-                    &INPUT_PARSER_ERROR_UNKNOWN_PARAMETER,
-                    format!("'{name}'"),
-                ));
-            }
-        }
         // Presence matters even when a supplied value equals its default.
         let defaults = default_names(
             parameters
                 .field_names()
                 .filter(|name| {
                     !supplied.iter().any(|(key, _)| key.as_ref() == *name)
-                        && !named
-                            .chunks_exact(2)
-                            .any(|pair| parameter_name_matches(&pair[0], name))
+                        && !named.contains_key(*name)
                 })
                 .map(|name| Value::CharArray(CharArray::new_row(name)))
                 .collect(),
@@ -593,13 +658,7 @@ async fn parse_builtin(
                     let value = supplied
                         .iter()
                         .find_map(|(key, value)| (key.as_ref() == name).then_some(*value))
-                        .or_else(|| {
-                            named.chunks_exact(2).rev().find_map(|pair| {
-                                parameter_name_matches(&pair[0], name)
-                                    .then(|| pair.get(1))
-                                    .flatten()
-                            })
-                        })
+                        .or_else(|| named.get(name).copied())
                         .unwrap_or(default);
                     (name, value)
                 }));
@@ -613,6 +672,7 @@ async fn parse_builtin(
             obj,
             [
                 (RESULTS_PROPERTY, results.value()),
+                (UNMATCHED, extras.value()),
                 (USING_DEFAULTS, &defaults),
             ]
             .into_iter(),
@@ -749,7 +809,7 @@ mod tests {
         run_add_parameter(parser.clone(), Value::from("offset"), Value::Num(10.0))
             .expect("add offset");
 
-        run_parse(parser.clone(), vec![Value::from("scale"), Value::Num(4.0)])
+        run_parse(parser.clone(), vec![Value::from("ScA"), Value::Num(4.0)])
             .expect("parse override");
         assert_eq!(result_number(&parser, "scale"), 4.0);
         assert_eq!(result_number(&parser, "offset"), 10.0);

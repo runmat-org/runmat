@@ -50,6 +50,12 @@ fn admit(
             &format!("{field} is read-only"),
         ));
     }
+    if selected.is_none()
+        && handle.is_some()
+        && crate::builtins::introspection::input_parser::is_setting(obj, field)
+    {
+        return Ok(Store::Stored);
+    }
     // Solver options are value objects. Only slots supplied by the
     // constructor can be changed, and Solver identifies their fixed class.
     if selected.is_none()
@@ -305,6 +311,11 @@ pub(super) fn replace_stored_property(
     field: &str,
     rhs: Value,
 ) -> Result<Option<Value>, RuntimeError> {
+    let rhs = if crate::builtins::introspection::input_parser::is_setting(object, field) {
+        crate::builtins::introspection::input_parser::setting_value(&rhs)?
+    } else {
+        rhs
+    };
     crate::execution::object::replacement::replace_property(
         context,
         object,

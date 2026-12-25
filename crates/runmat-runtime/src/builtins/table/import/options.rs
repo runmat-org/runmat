@@ -265,7 +265,9 @@ impl ReadTableOptions {
             };
         } else if name.eq_ignore_ascii_case("Sheet") {
             self.sheet = optional_sheet_selector(value)?;
-        } else if name.eq_ignore_ascii_case("TreatAsMissing") {
+        } else if name.eq_ignore_ascii_case("TreatAsMissing")
+            || name.eq_ignore_ascii_case("TreatAsEmpty")
+        {
             for token in string_list(value)? {
                 self.treat_as_missing
                     .insert(token.trim().to_ascii_lowercase());

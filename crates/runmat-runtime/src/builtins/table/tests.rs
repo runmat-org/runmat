@@ -1068,23 +1068,25 @@ fn readtable_supports_explicit_names_and_missing_tokens() {
     fs::write(&path, "1,NA\n2,4\n").expect("write sample");
     let names =
         StringArray::new(vec!["A".to_string(), "B".to_string()], vec![1, 2]).expect("names");
-    let table = object(read_table(
-        &path,
-        vec![
-            Value::from("ReadVariableNames"),
-            Value::Bool(false),
-            Value::from("VariableNames"),
-            Value::StringArray(names),
-            Value::from("TreatAsMissing"),
-            Value::from("NA"),
-        ],
-    ));
-    match table_member_get(&table, &Value::from("B")).unwrap() {
-        Value::Tensor(tensor) => {
-            assert!(tensor.materialize_f64()[0].is_nan());
-            assert_eq!(tensor.materialize_f64()[1], 4.0);
+    for option in ["TreatAsMissing", "TreatAsEmpty"] {
+        let table = object(read_table(
+            &path,
+            vec![
+                Value::from("ReadVariableNames"),
+                Value::Bool(false),
+                Value::from("VariableNames"),
+                Value::StringArray(names.clone()),
+                Value::from(option),
+                Value::from("NA"),
+            ],
+        ));
+        match table_member_get(&table, &Value::from("B")).unwrap() {
+            Value::Tensor(tensor) => {
+                assert!(tensor.materialize_f64()[0].is_nan());
+                assert_eq!(tensor.materialize_f64()[1], 4.0);
+            }
+            other => panic!("expected tensor, got {other:?}"),
         }
-        other => panic!("expected tensor, got {other:?}"),
     }
     let _ = fs::remove_file(&path);
 }
