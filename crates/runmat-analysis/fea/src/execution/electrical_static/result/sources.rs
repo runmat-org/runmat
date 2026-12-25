@@ -1,7 +1,7 @@
 //! Retained source/physical-work consistency. Never reconstruct an electric field.
 use super::*;
 use crate::excitation::ProjectionSample;
-use runmat_analysis_core::{PhysicalQuantityKind, StaticElectricalEquation};
+use runmat_analysis_core::{PhysicalQuantityKind, SignalSampleApproach, StaticElectricalEquation};
 
 pub(super) fn validate(r: &CanonicalElectricalResponse) -> AnalysisExecutionResult<()> {
     if let Some(source) = &r.charge_sources {
@@ -33,11 +33,25 @@ pub(super) fn validate(r: &CanonicalElectricalResponse) -> AnalysisExecutionResu
                 "retained nodal charge disagrees with source integral",
             ));
         }
+        // A transient's conduction is published at one time, so every source is read there.
+        // `validate_for` compares that time with the workload.
+        let sample = source
+            .projection_evidence
+            .first()
+            .map(|evidence| &evidence.sample);
         for evidence in &source.projection_evidence {
             evidence.validate().map_err(invalid)?;
             if !evidence.accepted
                 || evidence.quantity != quantity
-                || evidence.sample != ProjectionSample::Static
+                || !matches!(
+                    evidence.sample,
+                    ProjectionSample::Static
+                        | ProjectionSample::TimeSeconds {
+                            approach: SignalSampleApproach::At,
+                            ..
+                        }
+                )
+                || Some(&evidence.sample) != sample
             {
                 return Err(invalid(
                     "invalid retained electrical source projection evidence",

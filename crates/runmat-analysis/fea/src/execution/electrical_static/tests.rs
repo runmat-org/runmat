@@ -4,6 +4,7 @@ use runmat_analysis_core::{RegionTarget, RestartPolicy};
 use runmat_meshing_core::ElementOrder;
 
 mod charge_density;
+mod current_time;
 mod publication;
 
 fn workload(equation: StaticElectricalEquation) -> ElectricalStaticWorkload {

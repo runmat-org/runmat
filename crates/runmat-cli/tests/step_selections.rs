@@ -315,6 +315,49 @@ fn selecting_an_initial_condition_keeps_the_joule_heat_of_a_warm_up() {
     }
 }
 
+/// The bar's Joule heat of [`JOULE_W_PER_M3`] from a terminal current: 1.8 MA/m² over 0.01 m².
+fn current(samples: &str) -> String {
+    format!(
+        "
+    electromagnetic {{ equation = steady_conduction }}
+    constraint ground {{ electrical.potential {{ target = geometry.bar.region.end_a; value = 0 V }} }}
+    signal supply : electric_current over time {{
+        samples = [{samples}]
+        interpolation = linear
+        extrapolation = reject
+    }}
+    excitation supply {{
+        electric_current {{ target = geometry.bar.region.end_b; signal = signal.supply }}
+    }}
+    load insulated {{ thermal.heat_flux {{ target = geometry.bar.region.end_b; value = 0 W/m^2 }} }}
+    load_case heated {{ include excitation.supply }}"
+    )
+}
+
+#[test]
+fn a_current_over_time_heats_a_bar() {
+    let warmed = |joule_j_per_m3: f64| 400.0 + joule_j_per_m3 / (7850.0 * 500.0);
+    // Each 1 s step takes the loss at its end, and the loss follows the current squared.
+    let ramp = (1..=10)
+        .map(|step| (step as f64 / 10.0).powi(2))
+        .sum::<f64>();
+    for (samples, expected) in [
+        (
+            "{ at = 0 s, value = 18000 A }, { at = 10 s, value = 18000 A }",
+            warmed(JOULE_W_PER_M3 * 10.0),
+        ),
+        (
+            "{ at = 0 s, value = 0 A }, { at = 10 s, value = 18000 A }",
+            warmed(JOULE_W_PER_M3 * ramp),
+        ),
+    ] {
+        let model = format!("{HOT}{}", current(samples));
+        let study = warm_up(SELECTED, "").replace("thermal transient", "electrothermal transient");
+        let payload = solved(&bar(&model, &study));
+        assert_close(case_measured(&payload), expected, 1.0e-6);
+    }
+}
+
 #[test]
 fn selecting_an_initial_condition_keeps_a_heat_flux_excitation() {
     // The mean temperature follows the stored heat, whatever the profile:
