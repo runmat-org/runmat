@@ -28,11 +28,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         class: NumericClass::Double,
         domain: NumericDomain::Real,
     }));
-    let mut contract = CallContract::fixed(vec![embedding, loss.clone()]);
-    // The current runtime pads requests beyond the documented two outputs
-    // with double zeros. Preserve that carrier until a reviewed policy change.
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(loss));
+    let mut contract = CallContract::fixed(vec![embedding, loss]);
+    contract.maximum_outputs = entry.descriptor.output_limit(None);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

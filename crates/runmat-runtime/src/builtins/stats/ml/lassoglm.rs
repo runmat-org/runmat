@@ -172,6 +172,7 @@ pub(crate) async fn lassoglm_builtin(
     distr: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs(&runmat_builtins::LASSOGLM_CATALOG_ENTRY)?;
     let distribution = parse_distribution(&distr)?;
     let rest = admit_options(rest)?;
     ensure_extensions(&x, &y, &distr, &rest)?;

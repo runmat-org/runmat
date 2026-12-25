@@ -13,6 +13,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ResidencyFact::Host,
         )],
         diagnostics,
-        false,
     )
 }

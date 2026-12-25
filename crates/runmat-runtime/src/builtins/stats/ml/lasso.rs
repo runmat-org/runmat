@@ -147,6 +147,7 @@ pub(crate) async fn lasso_builtin(
     y: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs(&runmat_builtins::LASSO_CATALOG_ENTRY)?;
     let rest = admit_options(rest)?;
     ensure_extensions(&x, &y, &rest)?;
     let (rows, cols) = predictor_matrix_dimensions(&x)

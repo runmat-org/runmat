@@ -360,6 +360,7 @@ async fn knnsearch_builtin(
     y: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs(&runmat_builtins::KNNSEARCH_CATALOG_ENTRY)?;
     let parsed = parse_knnsearch_options(rest.view())?;
     let columns = preflight_knnsearch_geometry(&x, &y, parsed.options.k)?;
     preflight_knn_metric_parameter(

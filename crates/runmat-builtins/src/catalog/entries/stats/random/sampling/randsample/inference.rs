@@ -54,5 +54,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     };
     output.alias = AliasFact::Unique;
     output.view = ViewFact::Materialized;
-    finish(entry, request, vec![output], diagnostics, false)
+    finish(entry, request, vec![output], diagnostics)
 }

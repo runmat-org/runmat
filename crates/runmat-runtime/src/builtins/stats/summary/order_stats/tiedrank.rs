@@ -39,6 +39,7 @@ pub(crate) async fn tiedrank_builtin(
     value: Value,
     flags: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs(&runmat_builtins::TIEDRANK_CATALOG_ENTRY)?;
     if flags.len() > 2 {
         return Err(order_error(
             "tiedrank",

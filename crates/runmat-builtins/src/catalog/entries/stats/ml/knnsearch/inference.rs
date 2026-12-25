@@ -87,13 +87,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         output.certainty = CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
     }
     let mut contract = CallContract::fixed(vec![output.clone(), output]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(ValueFact::scalar(ValueKindFact::Numeric(
-        NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        },
-    ))));
+    contract.maximum_outputs = entry.descriptor.output_limit(None);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);

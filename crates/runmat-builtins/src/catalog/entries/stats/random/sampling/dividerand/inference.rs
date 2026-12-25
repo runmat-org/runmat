@@ -13,6 +13,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         request,
         vec![row.clone(), row.clone(), row],
         diagnostics,
-        false,
     )
 }

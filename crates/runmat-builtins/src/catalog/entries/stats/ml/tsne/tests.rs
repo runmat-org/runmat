@@ -142,12 +142,10 @@ fn unknown_and_invalid_options_do_not_invent_shapes() {
 }
 
 #[test]
-fn current_extra_output_padding_is_reflected_in_facts() {
+fn rejects_outputs_beyond_loss() {
     let result = infer(vec![observations(8, 4)], vec![], 3);
-    assert_eq!(result.outputs.len(), 3);
-    assert_eq!(
-        result.outputs[2].numeric().unwrap().class,
-        NumericClass::Double
-    );
-    assert_eq!(result.outputs[2].shape, ShapeFact::Scalar);
+    assert!(result
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-TYPE-CALL-ARITY"));
 }

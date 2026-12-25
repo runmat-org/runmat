@@ -46,13 +46,9 @@ fn finish(
     request: &CallRequest,
     outputs: Vec<ValueFact>,
     diagnostics: Vec<InferenceDiagnostic>,
-    padded: bool,
 ) -> CallInference {
     let mut contract = CallContract::fixed(outputs);
-    if padded {
-        contract.maximum_outputs = None;
-        contract.variadic_output = Some(Box::new(double_output(ShapeFact::Scalar)));
-    }
+    contract.maximum_outputs = entry.descriptor.output_limit(None);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
@@ -274,13 +270,7 @@ pub(super) fn infer_quantile(
         .map_or(ShapeFact::Unknown, |value| {
             reduced_shape(&value.shape, count, axis)
         });
-    finish(
-        entry,
-        request,
-        vec![double_output(shape)],
-        diagnostics,
-        false,
-    )
+    finish(entry, request, vec![double_output(shape)], diagnostics)
 }
 
 pub(super) fn infer_tiedrank(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -361,7 +351,6 @@ pub(super) fn infer_tiedrank(request: &CallRequest, entry: &BuiltinCatalogEntry)
         request,
         vec![double_output(shape), double_output(tie_shape)],
         diagnostics,
-        true,
     )
 }
 
@@ -415,7 +404,7 @@ pub(super) fn infer_iqr(request: &CallRequest, entry: &BuiltinCatalogEntry) -> C
             output
         })
         .collect();
-    finish(entry, request, outputs, diagnostics, false)
+    finish(entry, request, outputs, diagnostics)
 }
 
 #[test]

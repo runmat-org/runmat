@@ -4,7 +4,7 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     // The Runtime zero-output form exits before argument/callback validation.
     if request.outputs.requested.known_count() == Some(0) {
-        return finish(entry, request, Vec::new(), Vec::new(), false);
+        return finish(entry, request, Vec::new(), Vec::new());
     }
     let diagnostics = arity(request, 3, None);
     let nboot = literal_count(request, 0);
@@ -17,5 +17,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         Some(NumericClass::Double),
         ResidencyFact::Host,
     );
-    finish(entry, request, vec![output, indices], diagnostics, false)
+    finish(entry, request, vec![output, indices], diagnostics)
 }

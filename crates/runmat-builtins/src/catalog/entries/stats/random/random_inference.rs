@@ -10,17 +10,9 @@ pub(super) fn finish(
     request: &CallRequest,
     outputs: Vec<ValueFact>,
     diagnostics: Vec<InferenceDiagnostic>,
-    padded: bool,
 ) -> CallInference {
     let mut contract = CallContract::fixed(outputs);
-    if padded {
-        contract.maximum_outputs = None;
-        contract.variadic_output = Some(Box::new(numeric(
-            ShapeFact::from(vec![Some(0), Some(0)]),
-            Some(NumericClass::Double),
-            ResidencyFact::Host,
-        )));
-    }
+    contract.maximum_outputs = entry.descriptor.output_limit(None);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
@@ -211,7 +203,6 @@ pub(super) fn scalar_distribution(
         request,
         vec![numeric(dimensions(request, 2), class, residency)],
         diagnostics,
-        false,
     )
 }
 

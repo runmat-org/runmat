@@ -121,6 +121,7 @@ async fn mnrfit_in_runtime(
     y: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs(&runmat_builtins::MNRFIT_CATALOG_ENTRY)?;
     check_cancellation(runtime)?;
     let mut cooperation = FitCooperation::new(runtime);
     let inspected = options::inspect(rest.view())?;

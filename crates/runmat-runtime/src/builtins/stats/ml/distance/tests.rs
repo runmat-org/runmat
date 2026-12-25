@@ -52,7 +52,7 @@ fn knnsearch_documented_floating_gpu_fallback_preserves_explicit_residency() {
 }
 
 #[test]
-fn knnsearch_requested_outputs_preserve_padding_and_distinct_resident_allocations() {
+fn knnsearch_requested_outputs_enforce_limits_and_preserve_distinct_resident_allocations() {
     {
         let _requested =
             crate::output_count::push_output_count(Some(0)).expect("output-count scope");
@@ -67,17 +67,13 @@ fn knnsearch_requested_outputs_preserve_padding_and_distinct_resident_allocation
     {
         let _requested =
             crate::output_count::push_output_count(Some(3)).expect("output-count scope");
-        let output = block_on(knnsearch_builtin(
+        let err = block_on(knnsearch_builtin(
             tensor(vec![0.0, 2.0], 2, 1),
             tensor(vec![1.0], 1, 1),
             crate::builtins::common::test_support::builtin_arguments(Vec::new()),
         ))
-        .unwrap();
-        let Value::OutputList(values) = output else {
-            panic!("expected padded outputs");
-        };
-        assert_eq!(values.len(), 3);
-        assert!(matches!(values[2], Value::Num(0.0)));
+        .unwrap_err();
+        assert_eq!(err.identifier(), Some("RunMat:knnsearch:TooManyOutputs"));
     }
     crate::builtins::common::test_support::with_test_provider(|provider| {
         let source = crate::builtins::common::gpu_helpers::upload_tensor(

@@ -178,6 +178,7 @@ async fn tsne_in_runtime(
     x: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs(&runmat_builtins::TSNE_CATALOG_ENTRY)?;
     let mut cooperation = cooperation::TsneCooperation::new(runtime);
     cooperation.completed(0).await?;
     preflight_observations(&x)?;

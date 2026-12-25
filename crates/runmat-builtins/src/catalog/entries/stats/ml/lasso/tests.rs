@@ -53,7 +53,7 @@ fn option_spellings_have_one_typed_decoder() {
 #[test]
 fn output_count_and_lambda_dedup_uncertainty_are_sound() {
     let scalar = inference::infer(
-        &call(Some((numeric(1, 1), LiteralValue::Number(0.1))), 3),
+        &call(Some((numeric(1, 1), LiteralValue::Number(0.1))), 2),
         &LASSO_CATALOG_ENTRY,
     );
     assert!(scalar.diagnostics.is_empty());
@@ -62,7 +62,7 @@ fn output_count_and_lambda_dedup_uncertainty_are_sound() {
         ShapeFact::from(vec![Some(3), Some(1)])
     );
     assert!(matches!(scalar.outputs[1].kind, ValueKindFact::Struct(_)));
-    assert_eq!(scalar.outputs[2].shape, ShapeFact::Scalar);
+    assert_eq!(scalar.outputs.len(), 2);
     let vector = inference::infer(
         &call(Some((numeric(1, 3), LiteralValue::Unknown)), 1),
         &LASSO_CATALOG_ENTRY,

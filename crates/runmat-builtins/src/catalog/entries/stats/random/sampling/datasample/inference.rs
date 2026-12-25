@@ -38,5 +38,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         Some(NumericClass::Double),
         ResidencyFact::Host,
     );
-    finish(entry, request, vec![sample, indices], diagnostics, true)
+    finish(entry, request, vec![sample, indices], diagnostics)
 }

@@ -11,6 +11,27 @@ pub(crate) use validation::{
     validate_fixed_outputs,
 };
 
+/// Reject extra outputs before parsing inputs, drawing samples or starting provider work.
+pub(crate) fn validate_catalog_outputs(
+    entry: &runmat_builtins::BuiltinCatalogEntry,
+) -> crate::BuiltinResult<()> {
+    if let (Some(requested), Some(limit)) =
+        (current_output_count(), entry.descriptor.output_limit(None))
+    {
+        if requested > limit {
+            let name = entry.identity.name;
+            return Err(crate::build_runtime_error(format!(
+                "{name}: too many output arguments (maximum {limit})"
+            ))
+            .with_identifier(format!("RunMat:{name}:TooManyOutputs"))
+            .with_builtin(name)
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build());
+        }
+    }
+    Ok(())
+}
+
 runmat_thread_local! {
     static OUTPUT_COUNT_PROJECTION: RefCell<InvocationOutputProjection> =
         const { RefCell::new(InvocationOutputProjection::new()) };

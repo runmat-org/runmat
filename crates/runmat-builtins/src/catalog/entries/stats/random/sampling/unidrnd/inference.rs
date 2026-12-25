@@ -18,6 +18,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         request,
         vec![numeric(shape, class, residency)],
         diagnostics,
-        false,
     )
 }

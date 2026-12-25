@@ -744,6 +744,7 @@ pub mod datasample {
     pub(crate) async fn datasample_builtin(
         args: crate::call::BuiltinArguments,
     ) -> BuiltinResult<Value> {
+        crate::output_count::validate_catalog_outputs(&runmat_builtins::DATASAMPLE_CATALOG_ENTRY)?;
         let data = args
             .first()
             .ok_or_else(|| sampling_error("datasample", "datasample: data and k are required"))?;

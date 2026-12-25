@@ -16,5 +16,5 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     ]);
     let mut output = ValueFact::scalar(ValueKindFact::Struct(StructFact::scalar(fields, true)));
     output.residency = ResidencyFact::Host;
-    finish(entry, request, vec![output], diagnostics, false)
+    finish(entry, request, vec![output], diagnostics)
 }

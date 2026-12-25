@@ -13,7 +13,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Vector inputs are ranked across all elements. Matrix inputs are ranked within each column. N-dimensional inputs are ranked along the second dimension.",
             "For each tie group of size t, `tieadj` accumulates (t^3-t)/2. It is scalar for vectors and has the ranked dimension reduced to length one for arrays.",
             "`tiedrank(X,1)` requests Kendall corrections; its second output has three components, including pair and triplet corrections. `tiedrank(X,0,1)` assigns Ansari's symmetric positional scores, averaging occupied scores across ties.",
-            "A call requesting no outputs performs input validation and returns no values; additional requested outputs currently receive scalar-zero padding.",
+            "A call requesting no outputs validates its inputs. Request at most two outputs for ranks and tie adjustment.",
         ]},
         BuiltinDocumentationSection { heading: "Classes and execution", paragraphs: &[
             "Ranks and tie adjustments are double values. All eight real typed-integer data classes are RunMat extensions; exact same-class comparisons preserve ties above flintmax.",

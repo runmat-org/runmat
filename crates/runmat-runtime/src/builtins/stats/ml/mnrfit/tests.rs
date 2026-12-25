@@ -138,19 +138,16 @@ fn mnrfit_binary_logistic_returns_coefficients_stats() {
 }
 
 #[test]
-fn mnrfit_requested_fourth_output_is_runtime_zero_padding() {
+fn mnrfit_rejects_fourth_output() {
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let _guard = crate::output_count::push_output_count(Some(4)).expect("output-count scope");
-    let values = output_list(
-        block_on(mnrfit_builtin(
-            tensor_value(vec![0.0, 1.0, 2.0, 3.0, 4.0], 5, 1),
-            tensor_value(vec![1.0, 1.0, 2.0, 2.0, 2.0], 5, 1),
-            Vec::new(),
-        ))
-        .expect("fourth output padding"),
-    );
-    assert_eq!(values.len(), 4);
-    assert!(matches!(values[3], Value::Num(0.0)));
+    let err = block_on(mnrfit_builtin(
+        tensor_value(vec![0.0, 1.0, 2.0, 3.0, 4.0], 5, 1),
+        tensor_value(vec![1.0, 1.0, 2.0, 2.0, 2.0], 5, 1),
+        Vec::new(),
+    ))
+    .unwrap_err();
+    assert_eq!(err.identifier(), Some("RunMat:mnrfit:TooManyOutputs"));
 }
 
 #[test]
