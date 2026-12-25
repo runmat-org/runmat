@@ -70,10 +70,14 @@ pub fn check(ctx: &mut Ctx<'_>) {
             "table" => format!("The {} table", name.replace('_', " ")),
             _ => format!("Annotation {name}"),
         };
-        let remedy = if kind == "view" {
-            "move it inside, give it a smaller scale, or use a larger sheet"
-        } else {
-            "move it inside"
+        let remedy = match kind {
+            "view" => "move it inside, give it a smaller scale, or use a larger sheet",
+            // The position once meant "not placed", so older files carry it.
+            "table" if ctx.table_at(name) == Some([0.0, 0.0]) => {
+                "delete the table's `at`, which is [0, 0], to put it in its standard place, or \
+                 move it inside"
+            }
+            _ => "move it inside",
         };
         let name = name.to_owned();
         ctx.finding(

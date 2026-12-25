@@ -332,6 +332,17 @@ impl<'a> Ctx<'a> {
         });
     }
 
+    /// Where the drawing's text places this sheet's table `name`; `None` for its standard place.
+    fn table_at(&self, name: &str) -> Option<Xy> {
+        let tables = self.doc()["tables"].as_array()?;
+        let on_sheet = |t: &&Value| t["sheet"].as_str() == Some(self.sheet.as_str());
+        let table = tables
+            .iter()
+            .filter(on_sheet)
+            .find(|t| t["name"].as_str() == Some(name))?;
+        xy(&table["at"])
+    }
+
     /// A view's scale as its label prints it, in the format's units (`1:2`, `3" = 1'-0"`,
     /// `FULL SIZE` for 1:1 in inches or feet and inches).
     pub fn scale_label(&self, scale: f64) -> String {

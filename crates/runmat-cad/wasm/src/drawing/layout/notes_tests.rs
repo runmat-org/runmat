@@ -316,3 +316,41 @@ fn a_note_with_no_room_on_the_sheet_is_reported_with_what_to_change() {
     );
     assert!(m.contains("`width`") && m.contains("larger sheet"), "{m}");
 }
+
+/// A table at [0, 0] runs off the sheet: the finding says that deleting `at` puts it in its standard
+/// place, and it does. A table past the border at another position is only to be moved.
+#[test]
+fn a_table_at_the_sheets_corner_is_told_to_take_its_standard_place() {
+    let start = LISTED.find("        table notes = notes(").unwrap();
+    let end = start + LISTED[start..].find("\n        )\n").unwrap() + "\n        )\n".len();
+    let with = |table: &str, at: &str| {
+        let table = table.replace("AT", at);
+        let text = format!("{}        {table}\n{}", &LISTED[..start], &LISTED[end..]);
+        let layout = sheet(&compile("l_bracket_notes", &text), "s1");
+        let id = format!("table:{}", table.split(' ').nth(1).unwrap());
+        assert!(prims(&layout).iter().any(|p| p.id == id), "{id} is drawn");
+        let findings = layout["findings"].as_array().unwrap().clone();
+        let off = findings.iter().filter(|f| f["code"] == "off_sheet");
+        off.map(|f| f["message"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    for table in [
+        r#"table general = notes(rows = ["DEBURR ALL HOLES."]AT)"#,
+        r#"table revisions = revision(rows = [{ rev = "A", description = "Initial release", date = "2026-11-05", by = "RunMat" }]AT)"#,
+        "table holes = hole(view = top, origin = feature.base_holes.face.wall(a), spec = { features = [base_holes] }AT)",
+    ] {
+        for corner in [", at = [0, 0] mm", ", at = [0, 0] in"] {
+            let told = with(table, corner);
+            assert_eq!(told.len(), 1, "{table}: {told:?}");
+            assert!(
+                told[0].ends_with("; delete the table's `at`, which is [0, 0], to put it in its standard place, or move it inside"),
+                "{told:?}"
+            );
+        }
+        let told = with(table, ", at = [4, 4] mm");
+        assert_eq!(told.len(), 1, "{table}: {told:?}");
+        assert!(told[0].ends_with(" mm past the sheet's border at the left; move it inside")
+            || told[0].ends_with(" mm past the sheet's border at the bottom; move it inside"), "{told:?}");
+        assert_eq!(with(table, ""), Vec::<String>::new(), "{table}");
+    }
+}

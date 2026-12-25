@@ -183,3 +183,26 @@ fn a_table_or_a_balloon_past_the_border_is_a_finding() {
         );
     }
 }
+
+#[test]
+fn a_parts_list_at_the_sheets_corner_is_told_to_take_its_standard_place() {
+    let text = drawing(", exploded = service");
+    let off = |at: &str| -> Vec<String> {
+        let table = format!("bom(view = service{at})");
+        let out = compile_text(&text.replace("bom(view = service)", &table));
+        let findings = out["projection"]["data"]["layouts"]["s1"]["findings"].as_array();
+        let off = findings
+            .unwrap()
+            .iter()
+            .filter(|f| f["code"] == "off_sheet");
+        off.map(|f| f["message"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let told = off(", at = [0, 0] mm");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("delete the table's `at`"), "{told:?}");
+    let told = off(", at = [60, 12] mm");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].ends_with("; move it inside"), "{told:?}");
+    assert_eq!(off(""), Vec::<String>::new());
+}
