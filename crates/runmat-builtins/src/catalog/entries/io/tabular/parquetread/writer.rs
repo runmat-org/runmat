@@ -70,7 +70,19 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "parquetwrite(filename, T, Name, Value, ...)",
-            inputs: &[FILE, TABLE, NAME, VALUE],
+            inputs: &[
+                FILE,
+                TABLE,
+                NAME,
+                VALUE,
+                BuiltinParamDescriptor {
+                    name: "options",
+                    ty: BuiltinParamType::NameValuePairs,
+                    arity: BuiltinParamArity::Variadic,
+                    default: None,
+                    description: "Additional name-value pairs.",
+                },
+            ],
             outputs: &[],
         },
     ],
@@ -148,7 +160,10 @@ fn infer(
     use runmat_types::*;
     let count = request.arguments.len();
     let mut diagnostics = Vec::new();
-    if count < 2 || !count.is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-PARQUETWRITE-ARITY",
             "parquetwrite requires a filename, table, and complete name-value pairs",

@@ -272,7 +272,7 @@ const NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "One exact child name as a nonmissing string scalar or character row vector.",
 };
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "NameValue", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic,
+    name: "NameValue", ty: BuiltinParamType::NameValuePairs, arity: BuiltinParamArity::Variadic,
     default: None, description: "Hidden logical and a named ValidationFcn; addSetting also accepts ReadOnly logical and PersonalValue. A setting's own validator overrides its group default.",
 };
 const OBJECT: BuiltinParamDescriptor = BuiltinParamDescriptor {

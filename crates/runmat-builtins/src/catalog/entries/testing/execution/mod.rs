@@ -20,7 +20,7 @@ const HANDLES: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Cell array of named local function handles, normally from localfunctions.",
 }];
-const OPTION_PAIRS: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "nameValue", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Optional OutputDetail and LoggingLevel pairs. Use a numeric level from 0 to 4, its name, or a Verbosity member." };
+const OPTION_PAIRS: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "nameValue", ty: BuiltinParamType::NameValuePairs, arity: BuiltinParamArity::Variadic, default: None, description: "Optional OutputDetail and LoggingLevel pairs. Use a numeric level from 0 to 4, its name, or a Verbosity member." };
 const OPTIONS: &[BuiltinParamDescriptor] = &[OPTION_PAIRS];
 const PRESET_OPTIONS: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {

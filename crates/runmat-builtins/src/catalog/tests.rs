@@ -1100,6 +1100,17 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "exportONNXNetwork",
         "padsequences",
         "fread",
+        "parquetread",
+        "parquetwrite",
+        "spreadsheetImportOptions",
+        "setvaropts",
+        "addGroup",
+        "addSetting",
+        "memmapfile",
+        "varfun",
+        "rowfun",
+        "matlab.unittest.TestRunner.withDefaultPlugins",
+        "matlab.unittest.TestRunner.withTextOutput",
         "mean",
         "median",
         "std",
@@ -1110,6 +1121,17 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "parquetread" | "memmapfile" => !inputs.is_multiple_of(2) && outputs <= 1,
+                    "parquetwrite" => inputs >= 2 && inputs.is_multiple_of(2) && outputs == 0,
+                    "setvaropts" => inputs >= 3 && outputs <= 1,
+                    "addGroup" | "addSetting" | "varfun" | "rowfun" => {
+                        inputs >= 2 && inputs.is_multiple_of(2) && outputs <= 1
+                    }
+                    "spreadsheetImportOptions"
+                    | "matlab.unittest.TestRunner.withDefaultPlugins"
+                    | "matlab.unittest.TestRunner.withTextOutput" => {
+                        inputs.is_multiple_of(2) && outputs <= 1
+                    }
                     "mean" => (1..=6).contains(&inputs) && outputs <= 1,
                     "median" => (1..=5).contains(&inputs) && outputs <= 1,
                     "std" | "var" => (1..=4).contains(&inputs) && outputs <= 2,

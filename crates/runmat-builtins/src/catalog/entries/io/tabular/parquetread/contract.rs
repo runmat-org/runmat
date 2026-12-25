@@ -24,7 +24,7 @@ const PARQUETREAD_INPUTS_NAME_VALUE: [BuiltinParamDescriptor; 2] = [
     },
     BuiltinParamDescriptor {
         name: "nameValuePairs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Options such as SelectedVariableNames, RowGroups, or OutputType.",

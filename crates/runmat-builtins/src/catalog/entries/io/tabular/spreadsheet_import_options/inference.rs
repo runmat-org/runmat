@@ -4,9 +4,11 @@ use crate::{
 };
 use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let count = request.arguments.len();
     let mut diagnostics = Vec::new();
-    if !count.is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-SPREADSHEET_IMPORT_OPTIONS-ARITY",
             "unsupported spreadsheetImportOptions argument count",

@@ -13,14 +13,14 @@ const FILENAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const OPTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name",
     ty: BuiltinParamType::StringScalar,
-    arity: BuiltinParamArity::Variadic,
+    arity: BuiltinParamArity::Required,
     default: None,
     description: "Writable, Offset, Format, or Repeat; every name requires one value.",
 };
 const VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Value",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
+    arity: BuiltinParamArity::Required,
     default: None,
     description: "Typed property value; Format can be a scalar type or an n-by-3 record table.",
 };
@@ -40,7 +40,18 @@ const SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     },
     BuiltinSignatureDescriptor {
         label: "m = memmapfile(filename, Name, Value, ...)",
-        inputs: &[FILENAME, OPTION, VALUE],
+        inputs: &[
+            FILENAME,
+            OPTION,
+            VALUE,
+            BuiltinParamDescriptor {
+                name: "options",
+                ty: BuiltinParamType::NameValuePairs,
+                arity: BuiltinParamArity::Variadic,
+                default: None,
+                description: "Additional name-value pairs.",
+            },
+        ],
         outputs: &[RESULT],
     },
 ];

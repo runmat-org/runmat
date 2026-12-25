@@ -101,6 +101,7 @@ const INPUTS: &[BuiltinParamDescriptor] = &[
     param("T", "Input table or timetable."),
     BuiltinParamDescriptor {
         arity: BuiltinParamArity::Variadic,
+        ty: BuiltinParamType::NameValuePairs,
         ..param("options", "Name-value pairs.")
     },
 ];
