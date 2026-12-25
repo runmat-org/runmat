@@ -35,3 +35,23 @@ pub const STRJUST_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &[],
 };
 pub const STRJUST_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "strjust operates on character, string, or cell text and an optional textual alignment. Numeric, integer and provider-resident inputs reject before provider access; integers are not treated as character codes." };
+
+#[derive(Clone, Copy)]
+pub enum StrjustAlignment {
+    Left,
+    Right,
+    Center,
+}
+impl StrjustAlignment {
+    pub fn parse(side: &str) -> Option<Self> {
+        if side.eq_ignore_ascii_case("left") {
+            Some(Self::Left)
+        } else if side.eq_ignore_ascii_case("right") {
+            Some(Self::Right)
+        } else if side.eq_ignore_ascii_case("center") || side.eq_ignore_ascii_case("centre") {
+            Some(Self::Center)
+        } else {
+            None
+        }
+    }
+}

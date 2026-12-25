@@ -65,7 +65,7 @@ impl PageOperation {
     pub(super) fn validate_arity(&self, arg_count: usize) -> BuiltinResult<()> {
         match self {
             Self::Mtimes => {
-                if arg_count != 2 {
+                if !PAGEFUN_DESCRIPTOR.accepts_input_count(arg_count + 1) {
                     return Err(pagefun_error(&PAGEFUN_ERROR_INVALID_ARITY));
                 }
                 Ok(())

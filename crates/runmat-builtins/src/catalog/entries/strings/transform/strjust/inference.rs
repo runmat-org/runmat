@@ -9,19 +9,27 @@ use runmat_types::{
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-CATALOG-STRJUST-ARITY",
-            "strjust requires text input",
+            "strjust takes text and an optional alignment",
             0,
         ));
     }
     if let Some(side) = request.arguments.get(1) {
-        if !matches!(
-            &side.kind,
-            ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
-        ) || matches!(&side.kind, ValueKindFact::String)
-            && side.shape.element_count().is_some_and(|count| count != 1)
+        if request
+            .literals
+            .literal_string_at(1)
+            .is_some_and(|s| super::StrjustAlignment::parse(&s).is_none())
+            || !matches!(
+                &side.kind,
+                ValueKindFact::String | ValueKindFact::Character | ValueKindFact::Unknown
+            )
+            || matches!(&side.kind, ValueKindFact::String)
+                && side.shape.element_count().is_some_and(|count| count != 1)
             || matches!(&side.kind, ValueKindFact::Character)
                 && side.shape.known_dims().is_some_and(|dims| {
                     dims.first().copied().flatten().is_some_and(|rows| rows > 1)
@@ -29,7 +37,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         {
             diagnostics.push(argument_error(
                 "RM-CATALOG-STRJUST-SIDE",
-                "strjust alignment must be scalar text",
+                "strjust requires a scalar text alignment of left, right or center",
                 1,
             ));
         }

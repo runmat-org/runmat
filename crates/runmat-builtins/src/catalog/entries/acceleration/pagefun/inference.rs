@@ -5,7 +5,10 @@ use runmat_types::*;
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
-    if request.arguments.len() != 3 {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-PAGEFUN-ARITY",
             "expected a matrix-product selector and two operands",

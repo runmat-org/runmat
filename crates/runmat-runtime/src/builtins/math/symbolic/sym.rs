@@ -26,7 +26,7 @@ async fn sym_builtin(value: Value, rest: crate::call::BuiltinArguments) -> Built
         &SYM_ERROR_TOO_MANY_OUTPUTS,
         "sym",
     )?;
-    if !rest.is_empty() {
+    if !SYM_DESCRIPTOR.accepts_input_count(rest.len() + 1) {
         return Err(sym_error(&SYM_ERRORS[0]));
     }
     if matches!(&value, Value::CharArray(chars) if chars.shape.iter().skip(2).any(|dimension| *dimension != 1))

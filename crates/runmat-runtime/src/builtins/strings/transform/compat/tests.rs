@@ -791,6 +791,17 @@ fn splitlines_reverse_deblank_and_matches_work() {
         }
         other => panic!("expected cell array, got {other:?}"),
     }
+    for args in [
+        vec![Value::String("north".into())],
+        vec![Value::String("left".into()), Value::String("right".into())],
+    ] {
+        assert!(block(strjust_builtin(
+            None,
+            Value::CharArray(CharArray::new_row("  x")),
+            crate::builtins::common::test_support::builtin_arguments(args)
+        ))
+        .is_err());
+    }
     assert_eq!(
         block(strjust_builtin(
             None,

@@ -288,6 +288,12 @@ async fn strjust_builtin(
     text: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    if !runmat_builtins::STRJUST_DESCRIPTOR.accepts_input_count(rest.len() + 1) {
+        return Err(transform_error(
+            "strjust",
+            "strjust takes text and an optional alignment",
+        ));
+    }
     if contains_numeric_or_resident_text_input(&text)
         || rest
             .first()
@@ -309,7 +315,9 @@ async fn strjust_builtin(
     } else {
         TextInput::Borrowed("right")
     };
-    map_text_preserve(text, "strjust", |s| justify(s, side.as_str()))
+    let alignment = runmat_builtins::StrjustAlignment::parse(side.as_str())
+        .ok_or_else(|| transform_error("strjust", "strjust requires left, right or center"))?;
+    map_text_preserve(text, "strjust", |s| justify(s, alignment))
 }
 
 #[runtime_builtin(
@@ -1712,18 +1720,18 @@ fn strings_from_lines(text: &str) -> BuiltinResult<Value> {
         .map_err(|e| transform_error("splitlines", e))
 }
 
-fn justify(text: &str, side: &str) -> String {
+fn justify(text: &str, side: runmat_builtins::StrjustAlignment) -> String {
     let width = text.chars().count();
     let trimmed = text.trim().to_string();
     let pad = width.saturating_sub(trimmed.chars().count());
-    if side.eq_ignore_ascii_case("left") {
-        format!("{trimmed}{}", " ".repeat(pad))
-    } else if side.eq_ignore_ascii_case("center") || side.eq_ignore_ascii_case("centre") {
-        let left = pad / 2;
-        let right = pad - left;
-        format!("{}{}{}", " ".repeat(left), trimmed, " ".repeat(right))
-    } else {
-        format!("{}{}", " ".repeat(pad), trimmed)
+    match side {
+        runmat_builtins::StrjustAlignment::Left => format!("{trimmed}{}", " ".repeat(pad)),
+        runmat_builtins::StrjustAlignment::Center => {
+            let left = pad / 2;
+            let right = pad - left;
+            format!("{}{}{}", " ".repeat(left), trimmed, " ".repeat(right))
+        }
+        runmat_builtins::StrjustAlignment::Right => format!("{}{}", " ".repeat(pad), trimmed),
     }
 }
 

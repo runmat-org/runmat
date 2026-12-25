@@ -10,13 +10,22 @@ use runmat_types::{
 use super::IMPORT_CAFFE_LAYERS_CATALOG_ENTRY;
 
 const NAME: &str = "squeezenet";
-const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "'Weights','imagenet'",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Variadic,
-    default: Some("'imagenet'"),
-    description: "Pretrained weights; 'imagenet' is the supported value.",
-};
+const OPTIONS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "Weights",
+        ty: BuiltinParamType::PropertyName,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "The Weights option name.",
+    },
+    BuiltinParamDescriptor {
+        name: "weightsValue",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Pretrained weights ('imagenet').",
+    },
+];
 const NETWORK: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "net",
     ty: BuiltinParamType::Any,
@@ -57,7 +66,7 @@ pub const SQUEEZENET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "net = squeezenet('Weights','imagenet')",
-            inputs: &[OPTIONS],
+            inputs: &OPTIONS,
             outputs: &[NETWORK],
         },
     ],
@@ -142,7 +151,10 @@ pub const SQUEEZENET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !matches!(request.arguments.len(), 0 | 2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-DL-SQUEEZENET-ARITY",
             "squeezenet takes no arguments or 'Weights' and a value",

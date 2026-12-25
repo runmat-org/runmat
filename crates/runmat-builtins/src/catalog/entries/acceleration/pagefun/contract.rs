@@ -72,42 +72,11 @@ const PAGEFUN_INPUTS_MT: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const PAGEFUN_INPUTS_VARIADIC: [BuiltinParamDescriptor; 3] = [
-    BuiltinParamDescriptor {
-        name: "func",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Operator/function handle.",
-    },
-    BuiltinParamDescriptor {
-        name: "A1",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "First paged input array.",
-    },
-    BuiltinParamDescriptor {
-        name: "An",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Additional paged input arrays.",
-    },
-];
-
-const PAGEFUN_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
-    BuiltinSignatureDescriptor {
-        label: "Y = pagefun(func, A, B)",
-        inputs: &PAGEFUN_INPUTS_MT,
-        outputs: &PAGEFUN_OUTPUT,
-    },
-    BuiltinSignatureDescriptor {
-        label: "Y = pagefun(func, A1, An...)",
-        inputs: &PAGEFUN_INPUTS_VARIADIC,
-        outputs: &PAGEFUN_OUTPUT,
-    },
-];
+const PAGEFUN_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "Y = pagefun(func, A, B)",
+    inputs: &PAGEFUN_INPUTS_MT,
+    outputs: &PAGEFUN_OUTPUT,
+}];
 
 pub const PAGEFUN_ERROR_INVALID_CALLABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PAGEFUN.INVALID_CALLABLE",
