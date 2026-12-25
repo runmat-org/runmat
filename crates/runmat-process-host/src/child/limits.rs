@@ -7,6 +7,10 @@ pub struct ResourceLimits {
     pub memory_bytes: Option<u64>,
     /// Processor time of one process, added up over all cores it uses.
     pub cpu_seconds: Option<u64>,
+    /// Elapsed time after which the system ends the started process, also when the process that
+    /// started it is gone. Unix only: on Windows an owned tree ends with its owner. Processes
+    /// that the started process starts itself do not inherit this limit and are not ended.
+    pub elapsed_seconds: Option<u64>,
     /// On Windows the processes of the owned tree. On Linux all threads of the user, whatever
     /// started them: the machine-wide number that the child may not exceed. Unused on macOS.
     pub process_count: Option<u64>,
@@ -16,6 +20,7 @@ impl ResourceLimits {
     pub fn validate(self) -> ProcessHostResult<Self> {
         if self.memory_bytes == Some(0)
             || self.cpu_seconds == Some(0)
+            || self.elapsed_seconds == Some(0)
             || self.process_count == Some(0)
         {
             return Err(ProcessHostError::Configuration(
@@ -113,6 +118,10 @@ pub(super) fn configure(command: &mut Command, limits: ResourceLimits) {
             #[cfg(any(target_os = "linux", target_os = "android"))]
             set(limits.memory_bytes, libc::RLIMIT_AS)?;
             set(limits.cpu_seconds, libc::RLIMIT_CPU)?;
+            if let Some(seconds) = limits.elapsed_seconds {
+                // A pending alarm survives exec. macOS accepts at most 100,000,000 s.
+                libc::alarm(seconds.min(100_000_000) as libc::c_uint);
+            }
             #[cfg(any(target_os = "linux", target_os = "android"))]
             set(limits.process_count, libc::RLIMIT_NPROC)?;
             Ok(())

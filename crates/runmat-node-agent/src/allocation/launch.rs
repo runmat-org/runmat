@@ -797,6 +797,14 @@ fn allocation_limits(allocation: &NodeAllocation) -> ResourceLimits {
             allocation.resources.maximum_wall_millis,
             machine_processor_count(),
         )),
+        // Ends the process if the node agent is gone. A new agent does not take over a process
+        // of an earlier one, and the process then goes on until its time is over. This reaches
+        // only the driver or worker process itself. Programs it started, such as Python, stay
+        // unless they stop when their parent is gone; a system service that runs the node agent
+        // ends them with it by default.
+        elapsed_seconds: Some(clock_guard_seconds(
+            allocation.resources.maximum_wall_millis,
+        )),
         // Windows counts the processes of the run, as the node agent does elsewhere. The limit
         // of a Unix system counts all threads of the user, also those of other runs and
         // programs, so the one the administrator chose stays as it is.
