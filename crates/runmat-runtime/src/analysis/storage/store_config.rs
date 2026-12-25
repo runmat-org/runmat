@@ -12,6 +12,12 @@ use super::{
 
 pub(super) fn global_store() -> &'static RwLock<Arc<dyn AnalysisArtifactStore>> {
     static STORE: OnceLock<RwLock<Arc<dyn AnalysisArtifactStore>>> = OnceLock::new();
+    // The store keeps the files of whoever makes it. A computation-only session has a view that
+    // only reads, so it never makes or sees the program's store: it finds an empty one.
+    static EMPTY: OnceLock<RwLock<Arc<dyn AnalysisArtifactStore>>> = OnceLock::new();
+    if crate::context::computation_only::active() {
+        return EMPTY.get_or_init(|| RwLock::new(Arc::new(InMemoryAnalysisArtifactStore::new())));
+    }
     STORE.get_or_init(|| {
         let default = store_from_config(config_from_env());
         RwLock::new(default)

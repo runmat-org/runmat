@@ -84,6 +84,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("f = parfeval(@sin, 1, 1);", "design values can't"),
     ("j = batch('x = 1');", "design values can't"),
     ("t = timer();", "isn't known to only calculate"),
+    ("r = fea.results('run');", "reads saved simulation results"),
 ];
 
 #[test]

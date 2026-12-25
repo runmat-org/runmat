@@ -24,6 +24,16 @@ pub const TOO_DEEP: &str = "RunMat:ComputationOnly:TooManyCalls";
 /// Builtins that report where the session runs. A design value is the same on every machine.
 const MACHINE: &[&str] = &["getenv", "matlabroot", "pwd", "tempdir", "tempname"];
 
+/// Builtins that read the simulation results the whole program shares. What they return depends
+/// on what ran before.
+const SHARED_RESULTS: &[&str] = &[
+    "fea.results",
+    "fea.field",
+    "fea.fieldPage",
+    "fea.trends",
+    "fea.compare",
+];
+
 /// Builtins the catalog can't clear by their declared effects, each read and found to stay
 /// inside the session.
 const REVIEWED: &[&str] = &[
@@ -198,7 +208,7 @@ fn provided(need: CapabilityRequirement) -> bool {
 
 /// Whether a computation-only session runs the builtin `name`.
 pub fn admits_builtin(name: &str) -> bool {
-    if MACHINE.contains(&name) {
+    if MACHINE.contains(&name) || SHARED_RESULTS.contains(&name) {
         return false;
     }
     REVIEWED.contains(&name)
@@ -241,7 +251,9 @@ fn refusal(name: &str) -> String {
     let entry = runmat_builtins::builtin_catalog_entry_by_name(name);
     let has = |effect| entry.is_some_and(|entry| entry.contract.effects.contains(&effect));
     let needs = |need| entry.is_some_and(|entry| entry.contract.capabilities.contains(&need));
-    if PROGRAMS.contains(&name) {
+    if SHARED_RESULTS.contains(&name) {
+        format!("'{name}' reads saved simulation results, which design values can't do. Save the number in a file in this project and read that file, or enter the number here.")
+    } else if PROGRAMS.contains(&name) {
         format!("'{name}' runs another program, which design values can't do. Write the calculation in a .m function, or enter the number here.")
     } else if needs(CapabilityRequirement::ForeignRuntime)
         || needs(CapabilityRequirement::NativeCode)

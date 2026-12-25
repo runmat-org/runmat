@@ -138,6 +138,33 @@ fn a_refusal_says_what_is_not_allowed_and_what_to_do_instead() {
     }
 }
 
+/// The names are not in the catalog's effects: they read what the whole program shares.
+#[test]
+fn saved_simulation_results_are_refused() {
+    for name in SHARED_RESULTS {
+        assert!(runmat_builtins::builtin_catalog_entry_by_name(name).is_some());
+        assert!(!admits_builtin(name), "{name}");
+        let text = refusal(name);
+        assert!(text.contains("reads saved simulation results"), "{text}");
+    }
+}
+
+/// A builtin that reads files has to read them through the session's view of its project. A new
+/// one is added to this list after its reading was looked at.
+#[test]
+fn a_new_builtin_that_reads_files_has_to_be_classified() {
+    let mut admitted: Vec<_> = catalog()
+        .filter(|entry| entry.contract.effects.contains(&EffectKind::FilesystemRead))
+        .map(|entry| entry.identity.name)
+        .filter(|name| admits_builtin(name))
+        .collect();
+    admitted.sort_unstable();
+    assert_eq!(
+        admitted.join("\n"),
+        include_str!("reads_files.txt").trim_end()
+    );
+}
+
 /// The catalog's own category says what a builtin is for. One in a category that reaches outside
 /// is admitted only from this list, so a new one is classified by hand.
 #[test]
