@@ -1070,3 +1070,45 @@ fn an_acoustic_transient_says_that_it_starts_from_rest() {
         "{text}"
     );
 }
+
+#[test]
+fn an_electric_output_over_time_names_the_outputs_a_warm_up_gives() {
+    let model = format!("{INSULATED}{VOLTAGE}");
+    let study = |joule: &str| {
+        let step = warm_up("", "").replace("thermal transient", "electrothermal transient");
+        let (step, _) = step.split_once("    assessment").unwrap();
+        bar(
+            &model,
+            &format!(
+                "{step}    output joule = max(analysis.heat.field.element.joule_power_density, over = geometry.bar.region.body)
+    output warming = sample(output.mean_temperature, over = time, at = [0 s, 5 s, 10 s])
+    {joule}"
+            ),
+        )
+    };
+    let sampled = study("output heating = sample(output.joule, over = time, at = [5 s, 10 s])");
+    let (success, stdout, stderr) = command("check", &sampled);
+    let text = format!("{stdout}\n{stderr}");
+    assert!(!success, "{text}");
+    assert!(
+        text.contains("heating")
+            && text.contains("at its end time only")
+            && text.contains("without `sample`"),
+        "{text}"
+    );
+    // What the message offers instead runs: the value at the end and the temperature over time.
+    let payload = solved(&study(
+        "assessment heat { value = output.joule; maximum = 1 MW/m^3; evidence = authored_samples }",
+    ));
+    let conduction = payload["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["case_id"] == "heat/conduction")
+        .unwrap_or_else(|| panic!("{payload:#}"));
+    assert_close(
+        measured(&conduction["result"]),
+        JOULE_W_PER_M3,
+        1.0e-6 * JOULE_W_PER_M3,
+    );
+}

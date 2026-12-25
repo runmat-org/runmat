@@ -27,6 +27,7 @@ mod buckling_result;
 mod buckling_workload;
 mod electrical_static;
 mod electrothermal;
+pub(crate) use electrothermal::is_unavailable_electrical_history;
 pub use electrothermal::{
     bind_element_heat_source, bind_retained_joule_heat, conduction_operating_temperatures,
     conductivity_at, electrical_part, electrothermal_conduction_study, element_temperatures,
@@ -35,7 +36,7 @@ pub use electrothermal::{
     CoupledElectrothermalCompletion, ElectrothermalCouplingControls,
     ElectrothermalElectricalSample, ElectrothermalOperatingPoint, ElectrothermalSweep,
     ElementHeatSourceSample, RetainedJouleHeatSource, RetainedJouleHeatTransfer,
-    SteadyElectrothermalCompletion,
+    SteadyElectrothermalCompletion, ELECTRICAL_TRANSIENT_OUTPUTS,
 };
 mod magnetic_static;
 mod maxwell_harmonic;

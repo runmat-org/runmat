@@ -24,9 +24,10 @@ pub use coupled::{
 };
 mod operating_point;
 mod schedule;
+pub(crate) use operating_point::is_unavailable_electrical_history;
 pub use operating_point::{
     conduction_operating_temperatures, electrothermal_conduction_study, is_electrothermal_study,
-    solve_electrothermal_heat_study, ElectrothermalOperatingPoint,
+    solve_electrothermal_heat_study, ElectrothermalOperatingPoint, ELECTRICAL_TRANSIENT_OUTPUTS,
 };
 mod transfer;
 pub use transfer::RetainedJouleHeatTransfer;

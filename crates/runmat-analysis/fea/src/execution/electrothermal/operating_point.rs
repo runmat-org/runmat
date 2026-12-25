@@ -221,6 +221,22 @@ fn is_thermal_quantity(quantity: ObservationQuantity) -> bool {
     )
 }
 
+/// What an electrothermal `transient` gives of its electric quantities, for an output that asks
+/// for them over time.
+pub const ELECTRICAL_TRANSIENT_OUTPUTS: &str = "an electrothermal transient gives its electric outputs, such as `field.element.joule_power_density`, at its end time only: use the output without `sample` for that value. `field.node.temperature` can be sampled over time";
+
+/// Whether `request` samples an electric quantity of an electrothermal transient over time.
+pub(crate) fn is_unavailable_electrical_history(
+    step: &runmat_analysis_core::ProcedureStep,
+    request: &runmat_analysis_core::ObservationRequest,
+) -> bool {
+    step.procedure == runmat_analysis_core::AnalysisProcedure::TransientResponse
+        && request.spec().is_some_and(|spec| {
+            is_electrical_quantity(spec.quantity)
+                && spec.sampling != runmat_analysis_core::SamplingPolicy::Final
+        })
+}
+
 fn is_electrical_quantity(quantity: ObservationQuantity) -> bool {
     use ObservationQuantity as Q;
     matches!(

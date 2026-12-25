@@ -774,7 +774,31 @@ fn admit_observations(
             }
         }
     }
+    if is_electrothermal(&realized.sequence) {
+        admit_electrothermal_outputs(realized, issues);
+    }
     super::observation::admit_observation_bindings(realized, family, issues);
+}
+
+/// The conduction side of an electrothermal transient is published at the end time only, so an
+/// electric output sampled over time has no states to read.
+fn admit_electrothermal_outputs(realized: &RealizedStudy, issues: &mut Vec<AdmissionIssue>) {
+    for step in &realized.sequence.steps {
+        for request in &step.observations {
+            if crate::execution::is_unavailable_electrical_history(step, request) {
+                issues.push(AdmissionIssue {
+                    code: OBSERVATION_CODE,
+                    pending: None,
+                    message: format!(
+                        "analysis `{}`: output `{}`: {}",
+                        step.step_id.as_str(),
+                        request.observation_id().0,
+                        crate::execution::ELECTRICAL_TRANSIENT_OUTPUTS
+                    ),
+                });
+            }
+        }
+    }
 }
 
 /// Strict accelerator placement (`accelerators = required`) on a study whose families have no
