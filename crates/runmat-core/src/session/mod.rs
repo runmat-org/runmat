@@ -153,6 +153,13 @@ type SessionLocalTaskSupervisor = runmat_runtime::context::RuntimeLocalTaskSuper
 #[cfg(target_arch = "wasm32")]
 type SessionLocalTaskSupervisor = runmat_runtime::context::BrowserLocalTaskSupervisor;
 
+/// One RunMat session. It stays on the thread that made it, and so do the objects of its
+/// values: a session can't be sent to another thread, so its work never resumes on one.
+///
+/// ```compile_fail,E0277
+/// fn send<T: Send>() {}
+/// send::<runmat_core::RunMatSession>();
+/// ```
 pub struct RunMatSession {
     /// Verbose output for debugging
     verbose: bool,
