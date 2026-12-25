@@ -49,30 +49,28 @@ fn a_step_with_several_values_at_a_point_asks_which_to_judge() {
     assert_eq!(reason(&harmonic, maximum()), None);
     harmonic.family = PhysicsFamily::Acoustic;
     harmonic.independent_domain = IndependentDomain::FrequencyHertz(vec![100.0, 200.0]);
-    for (step, source, place, over) in [
-        (
-            Step::thermal_transient("s"),
-            "interpolate(...)",
-            " in place of `tip`",
-            "time",
-        ),
-        (harmonic, "output.tip", "", "frequency"),
-        (Step::structural_modal("s"), "output.tip", "", "mode"),
+    for (step, over) in [
+        (harmonic, "frequency"),
+        (Step::structural_modal("s"), "mode"),
     ] {
         assert_eq!(
             reason(&step, maximum()).unwrap(),
-            format!("gives one value there for every {over}. Sample it, `output history = sample({source}, over = {over}, at = [...])`{place}, and put the limit on the largest sample, `output largest = max(output.history, over = {over})`")
+            format!("gives one value there for every {over}. Sample it, `output history = sample(output.tip, over = {over}, at = [...])`, and put the limit on the largest sample, `output largest = max(output.history, over = {over})`")
         );
     }
 }
 
-/// The verdict judges a point at every computed time of a structural run. A function gets one
-/// value, so it still has to be told which.
+/// The verdict judges a point at every computed time of a run. A function gets one value, so it
+/// still has to be told which.
 #[test]
-fn a_structural_run_through_time_is_judged_at_every_time() {
+fn a_run_through_time_is_judged_at_every_time() {
     let mut drop = Step::structural_transient("s");
     drop.procedure = AnalysisProcedure::Impact;
-    for step in [drop, Step::structural_transient("s")] {
+    for step in [
+        drop,
+        Step::structural_transient("s"),
+        Step::thermal_transient("s"),
+    ] {
         assert_eq!(reason(&step, maximum()), None);
         let refused = reason(&step, function()).unwrap();
         assert!(
