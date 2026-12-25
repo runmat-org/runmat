@@ -13,6 +13,8 @@ mod local_offline;
 #[path = "support/fea_admission.rs"]
 mod fea_admission;
 
+#[path = "typed_fea_geometry_cli/shell_stress.rs"]
+mod shell_stress;
 #[path = "typed_fea_geometry_cli/acoustic.rs"]
 mod acoustic;
 

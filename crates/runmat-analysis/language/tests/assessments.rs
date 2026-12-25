@@ -143,8 +143,9 @@ fn a_shell_von_mises_stress_is_shown_in_a_stress_unit() {
     );
 }
 
-/// The solver has no rule that weights the results of beam and shell elements. The refusal is on
-/// the reduced output alone and comes before any meshing.
+/// The solver has no rule that weights the results of beam and shell elements, and an extremum of a
+/// signed one could hide a larger value of the other sign. The refusal is on the reduced output
+/// alone and comes before any meshing. The von Mises stress of a shell has a largest value.
 #[test]
 fn a_reduction_over_a_beam_or_shell_is_refused_where_it_is_written() {
     for row in runmat_analysis_core::SOURCE_QUANTITIES {
@@ -177,6 +178,10 @@ fn a_reduction_over_a_beam_or_shell_is_refused_where_it_is_written() {
                 ),
             );
             let found = errors(&source);
+            if row.name == "shell_von_mises" && matches!(reduction, "min" | "max") {
+                assert_eq!(found, [], "{reduction}");
+                continue;
+            }
             let refusal = format!(
                 "`{reduction}` over a {element} isn't available yet; output the field `{}` itself \
                  to see its values",

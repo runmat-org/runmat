@@ -103,6 +103,29 @@ pub(super) fn resolve_field_target(
                         maximum,
                     )
                 }
+                // The triangles of a shell are the elements of its face.
+                (EntityDimension::Face, ExpectedTopology::BoundaryFace, FieldLocation::Element)
+                    if field_domain == RecoveredFieldEntityDomain::ShellElements =>
+                {
+                    let indices = matching_elements(
+                        region,
+                        field_domain,
+                        topology,
+                        limits,
+                        selection_output_bytes(topology.shell_elements.len(), maximum)?,
+                    )?;
+                    enforce_cardinality(
+                        TargetCardinality::OneOrMore,
+                        indices.clone().count(),
+                        spec,
+                    )?;
+                    elements_target(
+                        selected_indices(indices, maximum)?,
+                        field_domain,
+                        topology,
+                        maximum,
+                    )
+                }
                 (EntityDimension::Face, ExpectedTopology::BoundaryFace, FieldLocation::Face) => {
                     if field_domain != RecoveredFieldEntityDomain::OrientedFaces
                         || topology.finite_volume.is_none()

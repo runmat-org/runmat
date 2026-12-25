@@ -23,7 +23,8 @@ fn line_or_surface_element(quantity: ObservationQuantity) -> Option<&'static str
 
 impl OutputOperation {
     /// Why this operation cannot reduce its field over a region. The solver has no rule yet that
-    /// weights the results of beam and shell elements, and would stop only after meshing.
+    /// weights the results of beam and shell elements, and would stop only after meshing. An
+    /// extremum of a signed force, moment or stress could hide a larger one of the other sign.
     pub(crate) fn unavailable_reduction(self, arguments: &[CheckedCallArgument]) -> Option<String> {
         let reduction = match self {
             Self::Minimum => "min",
@@ -43,6 +44,12 @@ impl OutputOperation {
         };
         let quantity = field.quantity?;
         let element = line_or_surface_element(quantity)?;
+        // The largest value of each triangle over both surfaces of the shell, never signed.
+        if quantity == ObservationQuantity::ShellVonMises
+            && matches!(self, Self::Minimum | Self::Maximum)
+        {
+            return None;
+        }
         let name = runmat_analysis_core::SOURCE_QUANTITIES
             .iter()
             .find(|row| row.quantity == quantity)?
