@@ -79,33 +79,7 @@ pub(super) fn compare_nets(x: &Inputs, b: &mut Builder) -> Nets {
         }
     }
     for (old, new) in &renamed {
-        let nid = board.net(old).unwrap();
-        let (_, n) = nl.net(new).unwrap();
-        let (sheet, sheet_path) = sheet_of(&n.path, root);
-        let mut impact = copper_on_net(board, nid);
-        impact.nets.push(new.clone());
-        b.push(
-            ChangeKind::RenameNet,
-            old,
-            net_label(new),
-            Some(net_label(old)),
-            Some(net_label(new)),
-            Cause {
-                sheet,
-                sheet_path,
-                source: None,
-                reason: if n.renamed_from.is_some() {
-                    format!("net renamed from {old} in the schematic")
-                } else {
-                    format!("the pins of {old} are now named {new}")
-                },
-            },
-            impact,
-            Op::RenameNet {
-                from: old.clone(),
-                to: new.clone(),
-            },
-        );
+        renamed_net(x, old, new, b);
     }
     let renamed_to: BTreeSet<&str> = renamed.values().map(|s| s.as_str()).collect();
     for new in &new_nets {
@@ -144,37 +118,76 @@ pub(super) fn compare_nets(x: &Inputs, b: &mut Builder) -> Nets {
         );
     }
     for old in &gone_nets {
-        if renamed.contains_key(*old) {
-            continue;
-        }
-        let nid = board.net(old).unwrap();
-        let impact = copper_on_net(board, nid);
-        let ch = b.push(
-            ChangeKind::RemoveNet,
-            old,
-            net_label(old),
-            Some(net_label(old)),
-            None,
-            root_cause(
-                root,
-                None,
-                format!("{} is no longer in the schematic", net_label(old)),
-            ),
-            impact,
-            Op::RemoveNet {
-                name: (*old).to_owned(),
-            },
-        );
-        if ch.impact.copper() > 0 {
-            let n = ch.impact.copper();
-            ch.issues.push((
-                Status::Warning,
-                format!("{n} routed items on {} lose their net", net_label(old)),
-            ));
+        if !renamed.contains_key(*old) {
+            dropped_net(x, old, b);
         }
     }
     Nets {
         renamed,
         new: new_nets.iter().map(|n| (*n).to_owned()).collect(),
+    }
+}
+
+/// Board net `old`, which the schematic now calls `new`.
+pub(super) fn renamed_net(x: &Inputs, old: &str, new: &str, b: &mut Builder) {
+    let Inputs {
+        nl, board, root, ..
+    } = *x;
+    let nid = board.net(old).unwrap();
+    let (_, n) = nl.net(new).unwrap();
+    let (sheet, sheet_path) = sheet_of(&n.path, root);
+    let mut impact = copper_on_net(board, nid);
+    impact.nets.push(new.to_owned());
+    b.push(
+        ChangeKind::RenameNet,
+        old,
+        net_label(new),
+        Some(net_label(old)),
+        Some(net_label(new)),
+        Cause {
+            sheet,
+            sheet_path,
+            source: None,
+            reason: if n.renamed_from.is_some() {
+                format!("net renamed from {old} in the schematic")
+            } else {
+                format!("the pins of {old} are now named {new}")
+            },
+        },
+        impact,
+        Op::RenameNet {
+            from: old.to_owned(),
+            to: new.to_owned(),
+        },
+    );
+}
+
+/// Board net `old`, which the schematic no longer has.
+pub(super) fn dropped_net(x: &Inputs, old: &str, b: &mut Builder) {
+    let Inputs { board, root, .. } = *x;
+    let nid = board.net(old).unwrap();
+    let impact = copper_on_net(board, nid);
+    let ch = b.push(
+        ChangeKind::RemoveNet,
+        old,
+        net_label(old),
+        Some(net_label(old)),
+        None,
+        root_cause(
+            root,
+            None,
+            format!("{} is no longer in the schematic", net_label(old)),
+        ),
+        impact,
+        Op::RemoveNet {
+            name: old.to_owned(),
+        },
+    );
+    if ch.impact.copper() > 0 {
+        let n = ch.impact.copper();
+        ch.issues.push((
+            Status::Warning,
+            format!("{n} routed items on {} lose their net", net_label(old)),
+        ));
     }
 }

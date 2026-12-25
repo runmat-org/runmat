@@ -4,7 +4,7 @@
 use super::*;
 use crate::geom::poly::{rect_ring, Polygon};
 use crate::geom::{mm, Rect};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b: &mut Builder) {
     let Inputs {
@@ -12,7 +12,6 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
         board,
         o,
         root,
-        links,
         base,
         ..
     } = *x;
@@ -27,34 +26,6 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
             authored.entry(cls.clone()).or_default().push(ci);
         }
     }
-    let designators = |cis: &[usize]| -> Vec<String> {
-        let mut v: Vec<String> = cis
-            .iter()
-            .map(|ci| nl.components[*ci].designator.clone())
-            .collect();
-        v.sort_by_key(|d| natural(d));
-        v
-    };
-    let add_comp_req = |cis: &[usize]| -> Vec<String> {
-        cis.iter()
-            .filter(|ci| !links.by_comp.contains_key(ci))
-            .map(|ci| format!("add_component:{}", nl.components[*ci].path))
-            .collect()
-    };
-    let first_comp = |cis: &[usize], why: String| -> Cause {
-        cis.first()
-            .map(|ci| {
-                let c = &nl.components[*ci];
-                let (sheet, sheet_path) = sheet_of(&c.path, root);
-                Cause {
-                    sheet,
-                    sheet_path,
-                    source: None,
-                    reason: why.clone(),
-                }
-            })
-            .unwrap_or_else(|| root_cause(root, None, why))
-    };
     if !o.ignore_component_classes {
         let mut want: BTreeMap<String, Vec<usize>> = authored.clone();
         if o.classes_per_channel {
@@ -63,7 +34,7 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
             }
         }
         for (name, cis) in &want {
-            let members = designators(cis);
+            let members = designators(x, cis);
             let have = base.component_classes.get(name);
             if have == Some(&members) {
                 continue;
@@ -80,6 +51,7 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
                 have.map(|m| format!("{} members", m.len())),
                 Some(format!("{} members", members.len())),
                 first_comp(
+                    x,
                     cis,
                     if channels.contains_key(name) {
                         format!("channel {name} of a repeated sheet")
@@ -96,7 +68,7 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
                     members: Some(members),
                 },
             );
-            ch.requires = add_comp_req(cis);
+            ch.requires = add_comp_req(x, cis);
         }
         for name in base
             .component_classes
@@ -123,9 +95,8 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
         }
     }
     if !o.ignore_rooms && o.rooms_per_channel {
-        let fp_ref_of = |ci: usize| links.by_comp.get(&ci).map(|f| board.footprints[f].bbox());
         for (name, cis) in &channels {
-            let members = designators(cis);
+            let members = designators(x, cis);
             let existing = board.rooms.iter().find(|r| &r.name == name);
             match existing {
                 Some(r) => {
@@ -140,7 +111,11 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
                         name.clone(),
                         Some(format!("{} parts", have.len())),
                         Some(format!("{} parts", members.len())),
-                        first_comp(cis, format!("channel {name} has {} parts", members.len())),
+                        first_comp(
+                            x,
+                            cis,
+                            format!("channel {name} has {} parts", members.len()),
+                        ),
                         Impact {
                             footprints: members.clone(),
                             ..Impact::default()
@@ -151,50 +126,9 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
                             members,
                         },
                     );
-                    ch.requires = add_comp_req(cis);
+                    ch.requires = add_comp_req(x, cis);
                 }
-                None => {
-                    // Around the channel's placed parts, else its staging block.
-                    let placed = cis
-                        .iter()
-                        .filter_map(|ci| fp_ref_of(*ci))
-                        .fold(Rect::EMPTY, |a, r| a.union(r));
-                    let area = if placed.is_empty() {
-                        new_rooms.get(name).copied().unwrap_or(Rect::EMPTY)
-                    } else {
-                        placed.inflate(mm(1.0))
-                    };
-                    if area.is_empty() {
-                        continue;
-                    }
-                    let staged = placed.is_empty();
-                    let ch = b.push(
-                        ChangeKind::AddRoom,
-                        name,
-                        name.clone(),
-                        None,
-                        Some(format!("{} parts", members.len())),
-                        first_comp(
-                            cis,
-                            format!("channel {name} of a repeated sheet gets a room"),
-                        ),
-                        Impact {
-                            footprints: members.clone(),
-                            placement: Some(Placement {
-                                at: area.center(),
-                                room: Some(name.clone()),
-                                staged,
-                            }),
-                            ..Impact::default()
-                        },
-                        Op::SetRoom {
-                            name: name.clone(),
-                            outline: Some(Polygon::from_ring(rect_ring(area))),
-                            members,
-                        },
-                    );
-                    ch.requires = add_comp_req(cis);
-                }
+                None => new_room(x, new_rooms, name, cis, b),
             }
         }
         for r in board
@@ -222,4 +156,105 @@ pub(super) fn compare_channels(x: &Inputs, new_rooms: &BTreeMap<String, Rect>, b
             );
         }
     }
+}
+
+fn designators(x: &Inputs, cis: &[usize]) -> Vec<String> {
+    let designator = |ci: &usize| x.nl.components[*ci].designator.clone();
+    let mut v: Vec<String> = cis.iter().map(designator).collect();
+    v.sort_by_key(|d| natural(d));
+    v
+}
+
+fn add_comp_req(x: &Inputs, cis: &[usize]) -> Vec<String> {
+    cis.iter()
+        .filter(|ci| !x.links.by_comp.contains_key(ci))
+        .map(|ci| format!("add_component:{}", x.nl.components[*ci].path))
+        .collect()
+}
+
+fn first_comp(x: &Inputs, cis: &[usize], why: String) -> Cause {
+    let Some(ci) = cis.first() else {
+        return root_cause(x.root, None, why);
+    };
+    let (sheet, sheet_path) = sheet_of(&x.nl.components[*ci].path, x.root);
+    Cause {
+        sheet,
+        sheet_path,
+        source: None,
+        reason: why,
+    }
+}
+
+/// The rooms proposed for the channels `names`.
+pub(super) fn new_rooms(
+    x: &Inputs,
+    staged: &BTreeMap<String, Rect>,
+    names: &BTreeSet<&str>,
+    b: &mut Builder,
+) {
+    if names.is_empty() {
+        return;
+    }
+    let mut channels: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (ci, c) in x.nl.components.iter().enumerate() {
+        if let Some(name) = channel_of(c).filter(|n| names.contains(n.as_str())) {
+            channels.entry(name).or_default().push(ci);
+        }
+    }
+    for (name, cis) in &channels {
+        new_room(x, staged, name, cis, b);
+    }
+}
+
+/// The room proposed for channel `name`, whose components are `cis`.
+pub(super) fn new_room(
+    x: &Inputs,
+    new_rooms: &BTreeMap<String, Rect>,
+    name: &str,
+    cis: &[usize],
+    b: &mut Builder,
+) {
+    let Inputs { board, links, .. } = *x;
+    let members = designators(x, cis);
+    // Around the channel's placed parts, else its staging block.
+    let placed = cis
+        .iter()
+        .filter_map(|ci| links.by_comp.get(ci).map(|f| board.footprints[f].bbox()))
+        .fold(Rect::EMPTY, |a, r| a.union(r));
+    let area = if placed.is_empty() {
+        new_rooms.get(name).copied().unwrap_or(Rect::EMPTY)
+    } else {
+        placed.inflate(mm(1.0))
+    };
+    if area.is_empty() {
+        return;
+    }
+    let staged = placed.is_empty();
+    let ch = b.push(
+        ChangeKind::AddRoom,
+        name,
+        name.to_owned(),
+        None,
+        Some(format!("{} parts", members.len())),
+        first_comp(
+            x,
+            cis,
+            format!("channel {name} of a repeated sheet gets a room"),
+        ),
+        Impact {
+            footprints: members.clone(),
+            placement: Some(Placement {
+                at: area.center(),
+                room: Some(name.to_owned()),
+                staged,
+            }),
+            ..Impact::default()
+        },
+        Op::SetRoom {
+            name: name.to_owned(),
+            outline: Some(Polygon::from_ring(rect_ring(area))),
+            members,
+        },
+    );
+    ch.requires = add_comp_req(x, cis);
 }

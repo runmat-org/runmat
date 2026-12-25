@@ -8,8 +8,11 @@ use std::collections::BTreeMap;
 
 mod channels;
 mod classes;
+mod after_edit;
 mod nets;
 mod parts;
+
+pub use after_edit::{after_edit, Edited};
 
 /// The inputs every phase reads.
 #[derive(Clone, Copy)]

@@ -467,7 +467,7 @@ impl Session {
             mut fills,
             _,
             mut drc,
-            _,
+            eco,
             plans,
             mut designators,
             mut index,
@@ -589,16 +589,26 @@ impl Session {
         self.timings.drc = t.elapsed();
         let s = self.schematic.as_ref().expect("synced");
         let t = now();
-        // A pending change lists the copper it touches and where a new part would go, so it follows
-        // every edit. With none pending, copper and places alone can't make one.
-        let pending = !(plans.0.changes.is_empty() && plans.1.changes.is_empty());
-        let plans = if footprints_changed
-            || pending
-            || options.eco != self.board.as_ref().and_then(|b| b.eco.clone())
-        {
+        let plans = if footprints_changed || options.eco != eco {
             super::plans(&s.project, board, options.eco.as_ref())
         } else {
-            plans
+            // A pending change lists the copper it touches and where a new part would go: those
+            // follow the edit. Copper and places alone neither make a change nor settle one.
+            let nets = nets.iter().map(|n| board.net_name(*n).to_owned());
+            let mut edited = crate::eco::Edited {
+                nets: nets.collect(),
+                ..Default::default()
+            };
+            let now_there = delta.changed.iter();
+            let now_there = now_there.filter_map(|id| crate::syntax::board::item_of(board, *id));
+            for item in delta.replaced.iter().cloned().chain(now_there) {
+                let part = matches!(item, BoardItem::Footprint(_));
+                edited.parts |= part;
+                if part || matches!(item, BoardItem::Track(_) | BoardItem::Via(_)) {
+                    edited.boxes.push(item_bbox(board, &item));
+                }
+            }
+            crate::eco::after_edit(&s.project.schematic(), board, plans, &edited)
         };
         self.timings.eco = t.elapsed();
         let t = now();

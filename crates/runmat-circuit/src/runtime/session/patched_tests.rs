@@ -362,3 +362,155 @@ fn random_edits_with_schematic_changes_pending_equal_the_whole_check() {
     files.insert(layout.clone(), without);
     run(&mut files, &layout, 17, 12);
 }
+
+/// The two-channel board with each kind of change pending that lists copper or offers a place.
+fn with_all_pending() -> (Files, String) {
+    let (mut files, layout) = read("tests/projects/io", "io");
+    let mut text = files[&layout].clone();
+    let mut put = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        text = text.replacen(from, to, 1);
+    };
+    // A part to add with a room to go in, and one without.
+    let before = files[&layout].clone();
+    for start in [
+        "    footprint C3 = {",
+        "        footprint C3 = ",
+        "    footprint C6 = {",
+        "        footprint C6 = ",
+        "    room \"ch[1]\" = {",
+        // A part the schematic doesn't have.
+        "        footprint R900 = ",
+    ] {
+        let line = before.split_inclusive('\n').find(|l| l.starts_with(start));
+        put(line.expect("the line"), "");
+    }
+    put("footprint R900 = {", "footprint R901 = {");
+    // Another package.
+    put(
+        "footprint C900 = { package = C_0402_1005Metric_IPCN",
+        "footprint C900 = { package = R_0402_1005Metric_IPCN",
+    );
+    // Two pins swapped on the board.
+    put(
+        "pads = { \"1\" = \"/ch[1]/FBK\", \"2\" = ADC1 }, properties",
+        "pads = { \"1\" = ADC1, \"2\" = \"/ch[1]/FBK\" }, properties",
+    );
+    // A net the schematic doesn't have.
+    put(
+        "    net GND : power\n",
+        "    net GND : power\n    net OLD\n",
+    );
+    put(
+        "    route AIN1 = {\n",
+        "    route OLD = {\n        tracks = [\n            { id = 9001, layer = F.Cu, width = 0.15 mm, from = [80, 30] mm, to = [84, 30] mm },\n        ]\n    }\n    route AIN1 = {\n",
+    );
+    files.insert(layout.clone(), text);
+    (files, layout)
+}
+
+/// What each pending change that depends on copper or places says now, by its kind and id.
+fn followed(session: &Session) -> BTreeMap<(&'static str, String), String> {
+    use crate::eco::ChangeKind::*;
+    let plans = &session.board.as_ref().expect("a board").plans;
+    let changes = plans.0.changes.iter().chain(&plans.1.changes);
+    let depends = changes.filter(|c| {
+        matches!(
+            c.kind,
+            AddComponent
+                | RemoveComponent
+                | ChangeFootprint
+                | ChangePinNet
+                | RenameNet
+                | RemoveNet
+                | AddRoom
+                | SwapPins
+                | SwapGates
+        )
+    });
+    depends
+        .map(|c| {
+            (
+                (c.kind.as_str(), format!("{:?} {}", c.direction, c.id)),
+                format!("{:?}", c.impact),
+            )
+        })
+        .collect()
+}
+
+/// Makes each edit `wanted` names (a layout's line, and the route it is in) and takes it back: a
+/// part moves, a track or via goes. The plans have to equal new ones each time. Returns the kinds
+/// of change that followed, and the ones that never said anything else.
+fn follow(
+    files: &mut Files,
+    layout: &str,
+    wanted: impl Fn(&str, &str) -> bool,
+) -> (BTreeSet<&'static str>, BTreeSet<&'static str>) {
+    let options = CompileOptions::default();
+    let mut session = Session::new();
+    let first = session.compile(layout, &files[layout], files, &options);
+    assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
+    let opened = files[layout].clone();
+    let lines: Vec<&str> = opened.split_inclusive('\n').collect();
+    let mut last = followed(&session);
+    let mut still: BTreeSet<&str> = last.keys().map(|(kind, _)| *kind).collect();
+    let mut moving = BTreeSet::new();
+    let mut random = Random(1);
+    let mut route = "";
+    for (i, line) in lines.iter().enumerate() {
+        if let Some(name) = line.strip_prefix("    route ") {
+            route = name.split(" = ").next().unwrap_or_default();
+        }
+        let part = line.starts_with("    footprint ");
+        if !(part || line.contains("{ id = ")) || !wanted(line, route) {
+            continue;
+        }
+        let edited = if part {
+            moved(line, "at = [", &mut random).expect("a place")
+        } else {
+            String::new()
+        };
+        let next = [lines[..i].concat(), edited, lines[i + 1..].concat()].concat();
+        for text in [next, opened.clone()] {
+            files.insert(layout.to_owned(), text);
+            session.compile(layout, &files[layout], files, &options);
+            assert!(!session.timings.whole, "{line} patches the board");
+            let state = session.board.as_ref().expect("a board");
+            let board = state.parsed.board.as_ref().expect("read");
+            let project = &session.schematic.as_ref().expect("a schematic").project;
+            let whole = crate::runtime::plans(project, board, None);
+            assert!(state.plans == whole, "the plans differ after {line}");
+            let now = followed(&session);
+            for (change, said) in &now {
+                if last.get(change) != Some(said) {
+                    still.remove(change.0);
+                    moving.insert(change.0);
+                }
+            }
+            last = now;
+        }
+    }
+    (moving, still)
+}
+
+#[test]
+fn every_kind_of_pending_change_follows_the_edit_beside_it() {
+    let (mut files, layout) = with_all_pending();
+    let (moving, still) = follow(&mut files, &layout, |line, route| {
+        let part = line.starts_with("    footprint ");
+        // At the part to remove, the one with another package and the gates swapped; the net's own.
+        let ids = [56, 55, 185, 9001];
+        let named = ids
+            .iter()
+            .any(|id| line.contains(&format!("{{ id = {id},")));
+        part || named || route == "\"-5V\"" || route.starts_with("\"/ch[1]/")
+    });
+    assert_eq!(still, BTreeSet::new(), "no edit changed what these say");
+    assert_eq!(moving.len(), 9, "{moving:?}");
+}
+
+#[test]
+fn random_edits_with_every_kind_of_change_pending_equal_the_whole_check() {
+    let (mut files, layout) = with_all_pending();
+    run(&mut files, &layout, 19, 12);
+}
