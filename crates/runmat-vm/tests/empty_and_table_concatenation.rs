@@ -122,7 +122,7 @@ Z = [A(:, []); B(:, [])]; g = height(Z); h = width(Z);"#;
 
 #[test]
 fn row_selection_and_deletion_keep_all_pages_of_cell_and_string_variables() {
-    let source = r#"A = reshape(1:8, [2 2 2]); T = table(num2cell(A), string(A), A);
+    let source = r#"A = reshape(1:8, [2 2 2]); T = table(reshape(num2cell(1:8), [2 2 2]), string(A), A);
 U = T(2, :); T(1, :) = []; c = T.Var1; s = T.Var2;
 a = double(isequal(size(c), [1 2 2])); b = double(isequal(size(s), [1 2 2]));
 d = c{1, 1, 1} * 1000 + c{1, 2, 1} * 100 + c{1, 1, 2} * 10 + c{1, 2, 2};
