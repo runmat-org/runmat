@@ -32,12 +32,17 @@ fn vector_matrix_nd_and_requested_outputs_match_rank_geometry() {
         matrix.outputs[1].shape,
         ShapeFact::from(vec![Some(1), Some(2)])
     );
-    let nd = infer(ShapeFact::from(vec![Some(3), Some(2), Some(4)]), 3);
+    let shape = ShapeFact::from(vec![Some(3), Some(2), Some(4)]);
+    let nd = infer(shape.clone(), 2);
+    assert!(nd.diagnostics.is_empty());
     assert_eq!(
         nd.outputs[1].shape,
         ShapeFact::from(vec![Some(3), Some(1), Some(4)])
     );
-    assert_eq!(nd.outputs[2].shape, ShapeFact::Scalar);
+    assert!(infer(shape, 3)
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "RM-TYPE-CALL-ARITY"));
     assert_eq!(nd.outputs[0].numeric().unwrap().class, NumericClass::Double);
     assert!(infer(ShapeFact::Unknown, 0).outputs.is_empty());
 }

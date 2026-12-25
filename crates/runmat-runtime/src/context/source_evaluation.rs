@@ -261,13 +261,7 @@ impl SessionSourceEvaluation {
         )
     }
 
-    fn prepare_for_purpose(
-        runtime: &RuntimeContext,
-        source: Arc<str>,
-        source_label: Arc<str>,
-        requested_outputs: usize,
-        purpose: SessionSourcePurpose,
-    ) -> Result<Self, RuntimeError> {
+    pub(crate) fn check_dynamic_eval(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         if !runtime.dynamic_eval_enabled() {
             return Err(crate::build_runtime_error(
                 "dynamic source evaluation is disabled by host policy",
@@ -275,6 +269,17 @@ impl SessionSourceEvaluation {
             .with_identifier("RunMat:DynamicEvalDisabled")
             .build());
         }
+        Ok(())
+    }
+
+    fn prepare_for_purpose(
+        runtime: &RuntimeContext,
+        source: Arc<str>,
+        source_label: Arc<str>,
+        requested_outputs: usize,
+        purpose: SessionSourcePurpose,
+    ) -> Result<Self, RuntimeError> {
+        Self::check_dynamic_eval(runtime)?;
         if runtime.is_cancelled() {
             return Err(crate::execution::ExecutionServiceError::Cancelled.into_runtime_error());
         }

@@ -638,12 +638,19 @@ impl CaptureRef {
 // Two adjacent quotes end and immediately reopen a literal.
 fn expression_tokens(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
     let mut quote = None;
-    text.char_indices().filter(move |&(_, c)| {
+    text.char_indices().filter(move |&(i, c)| {
         if let Some(end) = quote {
             if c == end {
                 quote = None;
             }
             false
+        } else if c == '\''
+            && text[..i].ends_with(|ch: char| {
+                ch.is_alphanumeric() || matches!(ch, '_' | ')' | ']' | '}' | '.')
+            })
+        {
+            // A postfix transpose leaves the closing delimiter visible.
+            true
         } else if matches!(c, '\'' | '"') {
             quote = Some(c);
             false
@@ -912,6 +919,11 @@ impl ReplacementTemplate {
         use ReplacementPart::*;
         let mut out = String::new();
         for part in self.0.iter() {
+            if matches!(part, Call { .. } | Expression(_)) {
+                if let Some(rt) = runtime {
+                    crate::context::SessionSourceEvaluation::check_dynamic_eval(rt)?;
+                }
+            }
             match part {
                 Text(s) => out.push_str(s),
                 Before => out.push_str(&subject[..span.start]),
@@ -1441,6 +1453,31 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexprep_basic_replacement() {
+        for raw in [
+            "{x'}",
+            "{x.'}",
+            "{f('}')}",
+            "{s.data{1}'}",
+            "{f('it''s }')}",
+        ] {
+            assert_eq!(expression_end(raw), Some(raw.len() - 1), "{raw}");
+        }
+        let rt = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        rt.set_dynamic_eval_enabled(false);
+        for replacement in ["${upper($1)}", "${upper(lower($1))}"] {
+            let error = futures::executor::block_on(regexprep_builtin(
+                Some(rt.clone()),
+                Value::string("a"),
+                Value::string("(a)"),
+                Value::string(replacement),
+                crate::builtins::common::test_support::builtin_arguments(vec![]),
+            ))
+            .unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:DynamicEvalDisabled"));
+        }
+
         for (replacement, expected) in [
             ("$$", "a$$c"),
             ("$1x", "abxc"),

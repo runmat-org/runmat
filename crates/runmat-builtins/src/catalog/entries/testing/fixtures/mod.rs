@@ -19,9 +19,9 @@ const PATH_INPUT: &[BuiltinParamDescriptor] = &[
         description: "Existing folders as a character vector, string array or cell array of character vectors.",
     },
     BuiltinParamDescriptor::option_name("name1", "Optional IncludingSubfolders and Position controls."),
-BuiltinParamDescriptor::option_value("value1"),
-BuiltinParamDescriptor::option_name("name2", "Optional IncludingSubfolders and Position controls."),
-BuiltinParamDescriptor::option_value("value2"),
+    BuiltinParamDescriptor::option_value("value1"),
+    BuiltinParamDescriptor::option_name("name2", "Optional IncludingSubfolders and Position controls."),
+    BuiltinParamDescriptor::option_value("value2"),
 ];
 const NO_INPUTS: &[BuiltinParamDescriptor] = &[];
 const TEST_CASE_RECEIVER: BuiltinParamDescriptor = BuiltinParamDescriptor {
