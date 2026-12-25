@@ -129,7 +129,7 @@ async fn csvwrite_builtin(
     let owner = TabularFsOwner::capture(known_path.as_deref()).map_err(|source| {
         csvwrite_error_with_source(
             &CSVWRITE_ERROR_IO_OPEN,
-            "csvwrite: unable to capture filesystem authority",
+            format!("csvwrite: can't use this file: {source}"),
             source,
         )
     })?;

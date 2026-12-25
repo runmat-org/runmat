@@ -99,7 +99,7 @@ async fn writematrix_builtin(
     let owner = TabularFsOwner::capture(Some(&path)).map_err(|source| {
         writematrix_error_with_source(
             &WRITEMATRIX_ERROR_IO,
-            "writematrix: unable to capture filesystem authority",
+            format!("writematrix: can't use this file: {source}"),
             source,
         )
     })?;

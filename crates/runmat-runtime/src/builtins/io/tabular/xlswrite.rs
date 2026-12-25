@@ -128,7 +128,7 @@ async fn write_spreadsheet(
     let owner = TabularFsOwner::capture(Some(&path)).map_err(|source| {
         xlswrite_error_with_source(
             &XLSWRITE_ERROR_IO,
-            "xlswrite: unable to capture filesystem authority",
+            format!("xlswrite: can't use this file: {source}"),
             source,
         )
     })?;

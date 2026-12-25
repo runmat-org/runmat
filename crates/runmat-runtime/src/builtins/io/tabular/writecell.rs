@@ -121,7 +121,7 @@ async fn writecell_builtin(
     let owner = TabularFsOwner::capture(Some(&path)).map_err(|source| {
         writecell_error_with_source(
             &WRITECELL_ERROR_IO,
-            "writecell: unable to capture filesystem authority",
+            format!("writecell: can't use this file: {source}"),
             source,
         )
     })?;

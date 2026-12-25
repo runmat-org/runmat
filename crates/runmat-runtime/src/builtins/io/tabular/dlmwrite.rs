@@ -119,7 +119,7 @@ async fn dlmwrite_builtin(
     let owner = TabularFsOwner::capture(Some(&known_path)).map_err(|source| {
         dlmwrite_error_with_source(
             &DLMWRITE_ERROR_IO,
-            "dlmwrite: unable to capture filesystem authority",
+            format!("dlmwrite: can't use this file: {source}"),
             source,
         )
     })?;
