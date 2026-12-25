@@ -1,4 +1,4 @@
-use crate::catalog::inference::{default_double_scalar, numeric_kind};
+use crate::catalog::inference::numeric_kind;
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     infer_call, CallContract, CallInference, CallRequest, DynamicReason, NumericClass,
@@ -73,11 +73,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     id.shape = ShapeFact::from(vec![None, Some(1)]);
     id.storage = StorageFact::Dense;
     id.residency = ResidencyFact::Host;
-    // The extraction form pads requested outputs beyond [B,d] with empties.
-    // Other forms produce only one output and retain the fixed contract.
     let mut contract = CallContract::fixed(vec![output, id]);
-    contract.maximum_outputs = None;
-    contract.variadic_output = Some(Box::new(default_double_scalar()));
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     infer_call(&contract, request)
@@ -89,17 +85,20 @@ mod tests {
     use runmat_types::{LiteralContext, LiteralValue, OutputSelection, RequestedOutputCount};
 
     #[test]
-    fn extraction_pads_only_the_one_argument_form() {
+    fn only_one_argument_extraction_returns_offsets() {
         let matrix = ValueFact::unknown(DynamicReason::RuntimeValue);
         let mut request = CallRequest {
             arguments: vec![matrix.clone()],
             literals: LiteralContext::new(vec![LiteralValue::Unknown]),
-            outputs: OutputSelection::new(RequestedOutputCount::Exactly(3)),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(2)),
         };
         let result = infer(&request, &super::super::SPDIAGS_CATALOG_ENTRY);
         assert!(result.diagnostics.is_empty());
-        assert_eq!(result.outputs.len(), 3);
-        assert_eq!(result.outputs[2], default_double_scalar());
+        assert_eq!(result.outputs.len(), 2);
+        assert_eq!(
+            result.outputs[1].shape,
+            ShapeFact::from(vec![None, Some(1)])
+        );
 
         request.arguments.push(matrix);
         request.literals.literal_args.push(LiteralValue::Unknown);

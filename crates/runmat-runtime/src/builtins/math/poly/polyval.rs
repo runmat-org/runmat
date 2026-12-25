@@ -81,6 +81,10 @@ async fn polyval_builtin(
     x: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs_for_inputs(
+        &runmat_builtins::POLYVAL_CATALOG_ENTRY,
+        Some(2 + rest.len()),
+    )?;
     if let Some(out_count) = crate::output_count::current_output_count() {
         let eval = evaluate_view(p, x, rest.view(), out_count >= 2).await?;
         if out_count == 0 {

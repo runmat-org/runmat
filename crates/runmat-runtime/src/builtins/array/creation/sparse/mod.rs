@@ -279,6 +279,10 @@ async fn spdiags_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs_for_inputs(
+        &runmat_builtins::SPDIAGS_CATALOG_ENTRY,
+        Some(args.len()),
+    )?;
     if let Some(data) = args.first() {
         if crate::builtins::common::validation::value_has_native_integer_class(data) {
             crate::compatibility::ensure_builtin_extension_enabled(

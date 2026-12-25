@@ -259,6 +259,14 @@ impl BuiltinDescriptor {
         };
         self.signatures.iter().filter_map(|s|{
             let extension=match s.inputs{
+                // A required name/value pair within an existing varargin
+                // selects an output form without adding fixed inputs.
+                [base @ ..,key,value,tail] if key.ty == BuiltinParamType::StringScalar &&
+                    key.arity == BuiltinParamArity::Required && value.arity == BuiltinParamArity::Required &&
+                    tail.arity == BuiltinParamArity::Variadic =>
+                    self.signatures.iter().any(|other|matches!(other.inputs,
+                        [prefix @ ..,rest] if same_prefix(prefix,base) && rest.arity == tail.arity &&
+                        rest.ty == tail.ty && rest.name == tail.name)),
                 [base @ ..,key,prototype] if key.ty==BuiltinParamType::StringScalar && prototype.ty==BuiltinParamType::LikePrototype =>
                     self.signatures.iter().any(|other|same_prefix(other.inputs,base)),
                 [base @ ..,key,value] if key.arity==BuiltinParamArity::Variadic && value.arity==BuiltinParamArity::Variadic && key.ty==BuiltinParamType::StringScalar && value.ty==BuiltinParamType::Any =>

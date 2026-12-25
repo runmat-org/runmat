@@ -61,15 +61,27 @@ const PDIST_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
         outputs: &OUTPUTS_D,
     },
 ];
-const PDIST2_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+const INPUTS_SELECTED: [BuiltinParamDescriptor; 5] = [
+    X,
+    Y,
+    BuiltinParamDescriptor::option_name("selection", "Smallest or Largest"),
+    BuiltinParamDescriptor::option_value("count"),
+    PDIST2_OPTIONS,
+];
+const PDIST2_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "D = pdist2(X, Y)",
         inputs: &INPUTS_X_Y,
         outputs: &OUTPUTS_D,
     },
     BuiltinSignatureDescriptor {
-        label: "[D,I] = pdist2(X, Y, Distance, DistParameter, Name, Value)",
+        label: "D = pdist2(X, Y, Distance, DistParameter)",
         inputs: &INPUTS_X_Y_OPTIONS,
+        outputs: &OUTPUTS_D,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[D,I] = pdist2(X, Y, 'Smallest' or 'Largest', K, ...)",
+        inputs: &INPUTS_SELECTED,
         outputs: &OUTPUTS_D_I,
     },
 ];

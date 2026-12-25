@@ -16,7 +16,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ] },
         BuiltinDocumentationSection { heading: "Prediction intervals", paragraphs: &[
             "`[y,delta] = polyval(p,x,S)` and the four-input form require nonempty polyfit statistics S with fields R, df, and normr. R must be square with one row per coefficient; df and normr are real scalars. Without S, requesting delta is an argument error, not a zero interval.",
-            "The interval uses the fit's QR factor in the same coordinate basis as p. For `[p,S] = polyfit(...)`, pass S without mu; for `[p,S,mu] = polyfit(...)`, pass both S and mu. If df is nonpositive or normr is zero, delta is zero. Further requested output slots are padded with scalar zero values.",
+            "The interval uses the fit's QR factor in the same coordinate basis as p. For `[p,S] = polyfit(...)`, pass S without mu; for `[p,S,mu] = polyfit(...)`, pass both S and mu. If df is nonpositive or normr is zero, delta is zero. You can request up to two outputs (y and delta).",
         ] },
         BuiltinDocumentationSection { heading: "Provider execution", paragraphs: &[
             "A compatible real workload with resident coefficient or point input may use the owning provider's Horner hook. The current adapter first converts operands to host numerical vectors, then uploads provider-precision buffers for the hook; this is not zero-copy resident evaluation. Complex and prediction-interval routes execute on the host.",

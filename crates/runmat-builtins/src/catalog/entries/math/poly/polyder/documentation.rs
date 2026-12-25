@@ -12,7 +12,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Coefficient forms", paragraphs: &[
             "Accepts real or complex scalar, row, column, empty, and singleton-extended vector coefficient arrays. Logical coefficients convert to double. Typed fixed-width integers are a RunMat-mode extension and cross to floating arithmetic only after exact-binary64 validation.",
             "Leading zeros in outputs are trimmed; an identically zero result retains one zero coefficient. Empty inputs represent the zero polynomial. The first input determines orientation for the one-output forms and quotient numerator; the quotient denominator follows the second input.",
-            "One output with two input polynomials uses the product rule. Two outputs with two inputs use the quotient rule. Requested outputs after the second receive scalar zero padding; requesting a quotient output with only one input is an error.",
+            "One output with two input polynomials uses the product rule. Two outputs with two inputs use the quotient rule. The quotient form requires both input polynomials.",
         ] },
         BuiltinDocumentationSection { heading: "Provider and precision behavior", paragraphs: &[
             "Compatible real provider-resident inputs use dedicated single, product, or quotient hooks when available and retain device residency. Complex, mixed-location, and unsupported provider cases gather through their owners and compute on the host; that fallback returns host output in the current implementation.",
@@ -35,7 +35,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationFaq { question: "Are logical and integer coefficients accepted?", answer: "Logical values convert to double. Fixed-width integers require RunMat mode and exact representation at the floating-point boundary." },
         BuiltinDocumentationFaq { question: "How do I differentiate a ratio?", answer: "Request two outputs: `[num,den] = polyder(u,v)` returns the quotient-rule numerator and squared denominator coefficients." },
         BuiltinDocumentationFaq { question: "Do provider hooks run for complex coefficients?", answer: "The current hooks cover real coefficients. Complex work gathers and uses the host implementation." },
-        BuiltinDocumentationFaq { question: "What if I request more than two outputs?", answer: "The first two are quotient numerator and denominator, and further requested slots receive scalar zeros." },
+        BuiltinDocumentationFaq { question: "What if I request more than two outputs?", answer: "RunMat raises an error. The quotient form returns only the numerator and denominator." },
     ],
     links: &[
         BuiltinDocumentationLink { label: "polyval", target: BuiltinDocumentationLinkTarget::Builtin("polyval") },

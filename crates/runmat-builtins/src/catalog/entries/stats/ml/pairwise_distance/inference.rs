@@ -145,16 +145,6 @@ pub(super) fn infer_pdist2(request: &CallRequest, entry: &BuiltinCatalogEntry) -
         ));
     }
     let mut contract = CallContract::fixed(outputs);
-    if !matches!(selection, SelectionFact::None) {
-        // The runtime pads requested output slots beyond [D,I] with zero double scalars.
-        contract.maximum_outputs = None;
-        contract.variadic_output = Some(Box::new(ValueFact::scalar(ValueKindFact::Numeric(
-            NumericFact {
-                class: NumericClass::Double,
-                domain: NumericDomain::Real,
-            },
-        ))));
-    }
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
@@ -223,7 +213,7 @@ fn selection_fact(
             index += 1;
         }
     }
-    if unknown {
+    if unknown && request.arguments.len() >= 4 {
         SelectionFact::Unknown
     } else {
         selected.unwrap_or(SelectionFact::None)

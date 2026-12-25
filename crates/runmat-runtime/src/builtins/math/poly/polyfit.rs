@@ -107,6 +107,10 @@ async fn polyfit_builtin(
     degree: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs_for_inputs(
+        &runmat_builtins::POLYFIT_CATALOG_ENTRY,
+        Some(3 + rest.len()),
+    )?;
     let requested_count = crate::output_count::current_output_count();
     let outputs = requested_outputs(requested_count);
     let eval = evaluate_requested(x, y, degree, rest.view(), outputs).await?;

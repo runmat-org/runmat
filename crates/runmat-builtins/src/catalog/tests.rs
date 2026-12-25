@@ -1087,6 +1087,11 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
         "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
         "matlab.unittest.TestCase.onFailure",
+        "polyfit",
+        "polyval",
+        "polyder",
+        "spdiags",
+        "pdist2",
         "find",
         "checkcode",
         "getfield",
@@ -1184,6 +1189,15 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                         matches!(inputs, 0 | 2 | 4 | 6) && outputs <= 1
                     }
                     "matlab.unittest.TestCase.onFailure" => matches!(inputs, 2 | 4) && outputs == 0,
+                    "polyfit" => (3..=4).contains(&inputs) && outputs <= 3,
+                    "polyval" => {
+                        (2..=4).contains(&inputs) && outputs <= if inputs == 2 { 1 } else { 2 }
+                    }
+                    "polyder" => (1..=2).contains(&inputs) && outputs <= inputs,
+                    "spdiags" => {
+                        (1..=4).contains(&inputs) && outputs <= if inputs == 1 { 2 } else { 1 }
+                    }
+                    "pdist2" => inputs >= 2 && outputs <= if inputs < 4 { 1 } else { 2 },
                     "find" => (1..=3).contains(&inputs) && outputs <= 3,
                     "checkcode" => inputs >= 1 && outputs <= 2,
                     "getfield" => inputs >= 2 && outputs <= 1,

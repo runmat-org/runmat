@@ -16,7 +16,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ] },
         BuiltinDocumentationSection { heading: "Outputs and evaluation", paragraphs: &[
             "The coefficient row p has n+1 entries in descending power order. With one or two outputs, p and S.R use the original X basis, so use `polyval(p,X)` or `polyval(p,X,S)`. Requesting `[p,S,mu]` changes p and S.R to the centered, scaled basis; mu records mean(X) and scale(X), and `polyval(p,X,[],mu)` or `polyval(p,X,S,mu)` applies it during evaluation. S also contains degrees of freedom df and residual norm normr.",
-            "Host output storage is double or complex double. For requested outputs after p, S, and mu, RunMat supplies scalar zero padding. The fit uses numerical QR; rank-deficient or ill-conditioned data can affect accuracy.",
+            "Host output storage is double or complex double. You can request up to three outputs (p, S and mu). The fit uses numerical QR; rank-deficient or ill-conditioned data can affect accuracy.",
         ] },
         BuiltinDocumentationSection { heading: "Provider execution", paragraphs: &[
             "Compatible resident X/Y/weight inputs may use the owning provider's `polyfit` hook. The current WGPU provider gathers within this hook and runs the shared Householder QR solver; the returned p, S, and mu are host values. Unsupported provider routes gather through the exact owners and run the same host solver.",

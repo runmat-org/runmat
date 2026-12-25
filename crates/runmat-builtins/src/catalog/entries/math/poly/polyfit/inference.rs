@@ -61,14 +61,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let coefficients = coefficient_fact(request.arguments.get(1), width);
     let outputs = match request.outputs.requested.known_count() {
         Some(0) => Vec::new(),
-        Some(count) => (0..count)
-            .map(|index| match index {
-                0 => coefficients.clone(),
-                1 => statistics_fact(width),
-                2 => double_array(ShapeFact::from(vec![Some(1), Some(2)])),
-                _ => double_scalar(),
-            })
-            .collect(),
+        Some(1) => vec![coefficients],
+        Some(2) => vec![coefficients, statistics_fact(width)],
+        Some(_) => vec![
+            coefficients,
+            statistics_fact(width),
+            double_array(ShapeFact::from(vec![Some(1), Some(2)])),
+        ],
         None => vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
     };
     let mut contract = CallContract::fixed(outputs);

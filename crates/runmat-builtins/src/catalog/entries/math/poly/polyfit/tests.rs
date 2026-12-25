@@ -31,7 +31,7 @@ fn named_outputs_have_host_double_contract_and_structure_fields() {
             class: NumericClass::Double,
             domain: NumericDomain::Real,
         })),
-        4,
+        3,
     );
     call.literals = LiteralContext::new(vec![
         LiteralValue::Unknown,
@@ -61,7 +61,6 @@ fn named_outputs_have_host_double_contract_and_structure_fields() {
         result.outputs[2].shape,
         ShapeFact::from(vec![Some(1), Some(2)])
     );
-    assert_eq!(result.outputs[3].shape, ShapeFact::Scalar);
 }
 
 #[test]

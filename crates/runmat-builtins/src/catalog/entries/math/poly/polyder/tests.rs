@@ -53,12 +53,11 @@ fn binary_form_switches_from_product_to_quotient_with_requested_count() {
         product.outputs[0].shape,
         ShapeFact::from(vec![Some(1), None])
     );
-    let quotient = infer(vec![left, right], 3);
+    let quotient = infer(vec![left, right], 2);
     assert_eq!(
         quotient.outputs[1].shape,
         ShapeFact::from(vec![None, Some(1)])
     );
-    assert_eq!(quotient.outputs[2].shape, ShapeFact::Scalar);
 }
 
 #[test]

@@ -192,6 +192,10 @@ async fn pdist2_builtin_registered(
     y: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs_for_inputs(
+        &runmat_builtins::PDIST2_CATALOG_ENTRY,
+        Some(2 + rest.len()),
+    )?;
     ensure_pdist_integer_boundaries(PairwiseDistanceBuiltin::Pdist2, &x, Some(&y), rest.view())
         .await?;
     let (metric_args, selection) = split_pdist2_options(rest, runtime.as_ref()).await?;

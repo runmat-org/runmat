@@ -27,7 +27,7 @@ fn request(arguments: Vec<ValueFact>, count: usize) -> CallRequest {
 }
 
 #[test]
-fn host_real_output_preserves_query_geometry_and_padding() {
+fn host_real_output_preserves_query_geometry() {
     let points = numeric(ShapeFact::from(vec![Some(2), Some(3), Some(4)]));
     let coeffs = numeric(ShapeFact::from(vec![Some(1), Some(3)]));
     let result =
@@ -68,7 +68,7 @@ fn delta_requires_s_and_closed_stats_fields() {
     );
     let result = crate::infer_catalog_call(
         &POLYVAL_CATALOG_ENTRY,
-        &request(vec![coeffs, points, structure], 3),
+        &request(vec![coeffs, points, structure], 2),
     );
     assert_eq!(
         result
@@ -79,7 +79,6 @@ fn delta_requires_s_and_closed_stats_fields() {
         2
     );
     assert_eq!(result.outputs[1].shape, ShapeFact::Scalar);
-    assert_eq!(result.outputs[2].shape, ShapeFact::Scalar);
 }
 
 #[test]

@@ -80,6 +80,10 @@ async fn polyder_builtin(
     first: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_catalog_outputs_for_inputs(
+        &runmat_builtins::POLYDER_CATALOG_ENTRY,
+        Some(1 + rest.len()),
+    )?;
     if rest.len() > 1 {
         return Err(polyder_argument_error("polyder: too many input arguments"));
     }

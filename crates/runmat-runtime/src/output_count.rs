@@ -15,9 +15,17 @@ pub(crate) use validation::{
 pub(crate) fn validate_catalog_outputs(
     entry: &runmat_builtins::BuiltinCatalogEntry,
 ) -> crate::BuiltinResult<()> {
-    if let (Some(requested), Some(limit)) =
-        (current_output_count(), entry.descriptor.output_limit(None))
-    {
+    validate_catalog_outputs_for_inputs(entry, None)
+}
+
+pub(crate) fn validate_catalog_outputs_for_inputs(
+    entry: &runmat_builtins::BuiltinCatalogEntry,
+    inputs: Option<usize>,
+) -> crate::BuiltinResult<()> {
+    if let (Some(requested), Some(limit)) = (
+        current_output_count(),
+        entry.descriptor.output_limit(inputs),
+    ) {
         if requested > limit {
             let name = entry.identity.name;
             return Err(crate::build_runtime_error(format!(

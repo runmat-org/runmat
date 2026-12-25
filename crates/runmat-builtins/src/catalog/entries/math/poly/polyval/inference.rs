@@ -30,13 +30,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let delta = numeric_output(request.arguments.first(), request.arguments.get(1), true);
     let outputs = match count {
         Some(0) => Vec::new(),
-        Some(count) => (0..count)
-            .map(|index| match index {
-                0 => primary.clone(),
-                1 => delta.clone(),
-                _ => double_scalar(),
-            })
-            .collect(),
+        Some(1) => vec![primary],
+        Some(_) => vec![primary, delta],
         None => vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
     };
     let mut contract = CallContract::fixed(outputs);
@@ -249,11 +244,4 @@ fn complex_numeric(value: &ValueFact) -> bool {
             ..
         })
     )
-}
-
-fn double_scalar() -> ValueFact {
-    ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-        class: NumericClass::Double,
-        domain: NumericDomain::Real,
-    }))
 }

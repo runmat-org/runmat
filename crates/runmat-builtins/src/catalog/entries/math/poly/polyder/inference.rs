@@ -32,19 +32,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let outputs = match count {
         Some(0) => Vec::new(),
         Some(1) => vec![output],
-        Some(count) => {
-            let denominator = coefficient_output(second, second);
-            (0..count)
-                .map(|index| match index {
-                    0 => output.clone(),
-                    1 => denominator.clone(),
-                    _ => ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-                        class: NumericClass::Double,
-                        domain: NumericDomain::Real,
-                    })),
-                })
-                .collect()
-        }
+        Some(_) => vec![output, coefficient_output(second, second)],
         None => vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
     };
     let mut contract = CallContract::fixed(outputs);
