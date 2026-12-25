@@ -273,13 +273,27 @@ fn admit_clear_scene(
 fn staged_clear(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
-    service: &dyn RuntimeGraphicsPresentationService,
     selection: &GraphicsPropertySelection,
     source: ClearSource,
     mode: AppClearMode,
     name: &'static str,
 ) -> BuiltinResult<ClearCandidate> {
     let original = &source.source;
+    // A headless session retains ordinary plots in its registry. Clearing
+    // them still uses the same ownership, retirement and commit checks.
+    let ports = runtime.service_ports();
+    let service = if original.kind() == FigureKind::Ui
+        || !original.app_control_frames().is_empty()
+        || original.app_menu_bar().is_some()
+    {
+        Some(
+            ports
+                .require_graphics_presentation(name)
+                .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?,
+        )
+    } else {
+        ports.graphics_presentation()
+    };
     let (figure, retained_plot_remap, prior_admission) = if source.grid_axes.is_empty() {
         (
             replacement_figure(original, source.kept, mode, name)?,
@@ -302,7 +316,9 @@ fn staged_clear(
         let bytes = original
             .grid_clear_retention_upper_bound(active, remove.len())
             .ok_or_else(|| failure(name, "clear scene retention overflowed"))?;
-        admit_clear_scene(runtime, service, selection, original, bytes)?;
+        if let Some(service) = service {
+            admit_clear_scene(runtime, service.as_ref(), selection, original, bytes)?;
+        }
         work.check()?;
         let mut figure = original.as_ref().clone();
         if figure.active_axes_index != active {
@@ -348,9 +364,13 @@ fn staged_clear(
             ));
         }
     } else {
-        admit_clear_scene(runtime, service, selection, original, bytes)?;
+        if let Some(service) = service {
+            admit_clear_scene(runtime, service.as_ref(), selection, original, bytes)?;
+        }
     }
-    stage_successor_for_flush(runtime, work, service, selection, name)?;
+    if let Some(service) = service {
+        stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
+    }
     Ok(ClearCandidate {
         source,
         figure,
@@ -374,19 +394,7 @@ pub(crate) async fn clear_selected_figure(
         #[cfg(any(test, feature = "app-ui"))]
         None,
     )?;
-    let service = runtime
-        .service_ports()
-        .require_graphics_presentation(name)
-        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    let candidate = staged_clear(
-        runtime,
-        work,
-        service.as_ref(),
-        selection,
-        source,
-        mode,
-        name,
-    )?;
+    let candidate = staged_clear(runtime, work, selection, source, mode, name)?;
     #[cfg(any(test, feature = "app-ui"))]
     let (mut menu_reservation, mut control_reservation) = {
         let mut guard = registry();
@@ -441,15 +449,7 @@ pub(crate) async fn clear_selected_figure(
                 controls,
             }),
         )?;
-        let latest = staged_clear(
-            runtime,
-            work,
-            service.as_ref(),
-            &selected,
-            latest,
-            mode,
-            name,
-        )?;
+        let latest = staged_clear(runtime, work, &selected, latest, mode, name)?;
         (Some(selected), latest, menu_error.or(control_error))
     } else {
         (None, candidate, None)
