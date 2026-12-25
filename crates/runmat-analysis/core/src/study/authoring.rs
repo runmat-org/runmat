@@ -222,6 +222,12 @@ impl AuthoredStudy {
                 .map_err(|e| AuthoredStudyError::InvalidOutput(e.to_string()))?,
         )
         .map_err(AuthoredStudyError::InvalidOutput)?;
+        super::assessment::validate_point_assessments(
+            &self.assessments,
+            &self.outputs,
+            &self.sequence.steps,
+        )
+        .map_err(AuthoredStudyError::InvalidOutput)?;
         lower_authored_observations(&self.outputs, &self.sequence.steps)
             .map_err(|error| AuthoredStudyError::InvalidOutput(error.to_string()))?;
         for output in &self.outputs {

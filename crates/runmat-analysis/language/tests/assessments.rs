@@ -89,6 +89,35 @@ fn wrong_units_and_duplicate_settings_are_rejected() {
     }
 }
 
+/// The end time alone can miss the largest value, so a limit on a point of a transient names the
+/// times it judges.
+#[test]
+fn a_limit_on_a_point_of_a_transient_names_its_times() {
+    let errors = |source: &str| {
+        check(source)
+            .diagnostics
+            .into_iter()
+            .filter(|d| d.severity == FeaDiagnosticSeverity::Error)
+            .map(|d| d.message)
+            .collect::<Vec<_>>()
+    };
+    let point =
+        "interpolate(magnitude(analysis.response.field.node.displacement), at = [1, 0.5, 0.5] m)";
+    let sampled = BASE.replace(
+        "max(magnitude(analysis.response.field.node.displacement), over = geometry.part.region.body)",
+        point,
+    );
+    assert_eq!(errors(&sampled), Vec::<String>::new());
+    let end_only = sampled.replace("value = output.peak", "value = output.spatial_peak");
+    let messages = errors(&end_only).join("\n");
+    assert!(
+        messages.contains("step `response` gives one value there for every time")
+            && messages
+                .contains("output history = sample(output.spatial_peak, over = time, at = ["),
+        "{messages}"
+    );
+}
+
 #[test]
 fn imported_assessment_requires_a_complete_logical_record() {
     use runmat_types::{OperationParameter, OperationParameterArity, OperationTypePattern};
