@@ -1,5 +1,5 @@
 //! Which limits on a value sampled at a point have one value to judge.
-use super::AuthoredAssessment;
+use super::{AssessmentRule, AuthoredAssessment};
 use crate::{
     lower_authored_observations, AnalysisProcedure, AuthoredOutput, IndependentDomain,
     ObservationTarget, PhysicsFamily, ProcedureStep, SeriesReduction,
@@ -52,7 +52,8 @@ pub(crate) fn validate_point_assessments(
 }
 
 /// Why `step` has no single value at a point, and what to write instead where a series of
-/// samples at a point runs.
+/// samples at a point runs. A study that already has an output with a suggested name needs another
+/// one; the check refuses a second output of the same name.
 fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Option<String> {
     use AnalysisProcedure::{Impact, ModalExtraction, TransientResponse};
     use PhysicsFamily::{Acoustic, Structural, Thermal};
@@ -83,12 +84,22 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
     } else {
         (format!("output.{output}"), String::new())
     };
-    let (word, reduction) = match assessment.rule.bounds() {
-        (Some(_), None) => ("smallest", "min"),
-        _ => ("largest", "max"),
+    let largest = format!("`output largest = max(output.history, over = {every})`");
+    let smallest = format!("`output smallest = min(output.history, over = {every})`");
+    let limit = match &assessment.rule {
+        AssessmentRule::Maximum { .. } => format!("put the limit on the largest sample, {largest}"),
+        AssessmentRule::Minimum { .. } => {
+            format!("put the limit on the smallest sample, {smallest}")
+        }
+        AssessmentRule::Range { .. } => format!(
+            "use two limits, the lower one on the smallest sample, {smallest}, and the upper one on the largest, {largest}"
+        ),
+        AssessmentRule::Function { .. } => format!(
+            "give the function the sample its rule needs, the largest, {largest}, or the smallest, {smallest}"
+        ),
     };
     Some(format!(
-        "gives one value there for every {every}. Sample it, `output history = sample({source}, over = {every}, at = [...])`{place}, and put the limit on the {word} sample, `output peak = {reduction}(output.history, over = {every})`"
+        "gives one value there for every {every}. Sample it, `output history = sample({source}, over = {every}, at = [...])`{place}, and {limit}"
     ))
 }
 
