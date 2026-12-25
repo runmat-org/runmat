@@ -393,6 +393,7 @@ fn a_path_history_through_the_joint_is_published_from_both_fields() {
             end: 200.0,
             interval_count: 2,
         };
+        step.accuracy.resources.maximum_samples = 3;
         let position = |y: f64| Position::new([0.2, y, 0.2]);
         let heights = [SPLIT + 0.03, SPLIT, SPLIT - 0.03, 0.9];
         let history = |id: &str, target: ObservationTarget| {
