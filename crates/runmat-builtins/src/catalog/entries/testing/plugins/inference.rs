@@ -288,7 +288,10 @@ pub(super) fn xml_plugin_for_junit(
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !matches!(request.arguments.len(), 1 | 3) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-TESTING-XML-PLUGIN-ARITY",
             "expected an XML filename and optional OutputDetail",
@@ -321,7 +324,10 @@ pub(super) fn diagnostics_recording_plugin(
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !request.arguments.len().is_multiple_of(2) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-TESTING-RECORDING-PLUGIN-PAIRS",
             "expected diagnostic recording option pairs",

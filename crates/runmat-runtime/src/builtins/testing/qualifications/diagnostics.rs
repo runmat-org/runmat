@@ -219,7 +219,7 @@ fn on_failure(
         "matlab.unittest.TestCase.onFailure",
         runtime,
     )?;
-    if !matches!(args.len(), 2 | 4) {
+    if !runmat_builtins::TEST_CASE_ON_FAILURE_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(error(
             "expected TestCase, diagnostic, and optional IncludingAssumptionFailures",
         ));

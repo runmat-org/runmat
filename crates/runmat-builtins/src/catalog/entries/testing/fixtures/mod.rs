@@ -18,13 +18,10 @@ const PATH_INPUT: &[BuiltinParamDescriptor] = &[
         default: None,
         description: "Existing folders as a character vector, string array or cell array of character vectors.",
     },
-    BuiltinParamDescriptor {
-        name: "Name,Value",
-        ty: BuiltinParamType::PropertyValue,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Optional IncludingSubfolders and Position controls.",
-    },
+    BuiltinParamDescriptor::option_name("name1", "Optional IncludingSubfolders and Position controls."),
+BuiltinParamDescriptor::option_value("value1"),
+BuiltinParamDescriptor::option_name("name2", "Optional IncludingSubfolders and Position controls."),
+BuiltinParamDescriptor::option_value("value2"),
 ];
 const NO_INPUTS: &[BuiltinParamDescriptor] = &[];
 const TEST_CASE_RECEIVER: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -92,11 +89,24 @@ const EMPTY_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     description: "Empty double matrix; teardown registration is an effect.",
 }];
 
-const PATH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
-    label: "fixture = matlab.unittest.fixtures.PathFixture(folders, Name, Value)",
-    inputs: PATH_INPUT,
-    outputs: OBJECT_OUTPUT,
-}];
+const PATH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
+    BuiltinSignatureDescriptor {
+        label: "fixture = matlab.unittest.fixtures.PathFixture(folders)",
+        inputs: PATH_INPUT.split_at(1).0,
+        outputs: OBJECT_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "fixture = matlab.unittest.fixtures.PathFixture(folders, Name, Value)",
+        inputs: PATH_INPUT.split_at(3).0,
+        outputs: OBJECT_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label:
+            "fixture = matlab.unittest.fixtures.PathFixture(folders, Name1, Value1, Name2, Value2)",
+        inputs: PATH_INPUT.split_at(5).0,
+        outputs: OBJECT_OUTPUT,
+    },
+];
 const TEMP_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "fixture = matlab.unittest.fixtures.TemporaryFolderFixture()",
     inputs: NO_INPUTS,

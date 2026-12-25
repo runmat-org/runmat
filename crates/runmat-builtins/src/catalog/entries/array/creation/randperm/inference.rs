@@ -7,10 +7,13 @@ use runmat_types::{
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.is_empty() {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-RANDPERM-ARITY",
-            "randperm requires a population size",
+            "randperm expects N, optional K and an optional output selector",
             0,
         ));
     }

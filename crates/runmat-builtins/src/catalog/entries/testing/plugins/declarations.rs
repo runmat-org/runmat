@@ -80,13 +80,11 @@ const XML_INPUTS: &[BuiltinParamDescriptor] = &[
         default: None,
         description: "Text filename ending in .xml, resolved when the suite runs.",
     },
-    BuiltinParamDescriptor {
-        name: "outputDetail",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Optional OutputDetail name-value pair; the default level is Detailed.",
-    },
+    BuiltinParamDescriptor::option_name(
+        "name1",
+        "Optional OutputDetail name-value pair; the default level is Detailed.",
+    ),
+    BuiltinParamDescriptor::option_value("value1"),
 ];
 pub const STOP_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
@@ -152,11 +150,18 @@ pub const TAP_PLUGIN_13_CATALOG_ENTRY: BuiltinCatalogEntry = {
     tap
 };
 pub const XML_PLUGIN_FOR_JUNIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(filename, ...)",
-        inputs: XML_INPUTS,
-        outputs: OBJECT_OUTPUT,
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(filename)",
+            inputs: XML_INPUTS.split_at(1).0,
+            outputs: OBJECT_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(filename, 'OutputDetail', detail)",
+            inputs: XML_INPUTS.split_at(3).0,
+            outputs: OBJECT_OUTPUT,
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[
@@ -170,19 +175,46 @@ pub const XML_PLUGIN_FOR_JUNIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor
     ],
 };
 
+const RECORDING_INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor::option_name(
+        "name1",
+        "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs.",
+    ),
+    BuiltinParamDescriptor::option_value("value1"),
+    BuiltinParamDescriptor::option_name(
+        "name2",
+        "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs.",
+    ),
+    BuiltinParamDescriptor::option_value("value2"),
+    BuiltinParamDescriptor::option_name(
+        "name3",
+        "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs.",
+    ),
+    BuiltinParamDescriptor::option_value("value3"),
+];
 pub const DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin(nameValue...)",
-        inputs: &[BuiltinParamDescriptor {
-            name: "nameValue",
-            ty: BuiltinParamType::Any,
-            arity: BuiltinParamArity::Variadic,
-            default: None,
-            description:
-                "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs.",
-        }],
-        outputs: OBJECT_OUTPUT,
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin()",
+            inputs: RECORDING_INPUTS.split_at(0).0,
+            outputs: OBJECT_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin(Name1, Value1)",
+            inputs: RECORDING_INPUTS.split_at(2).0,
+            outputs: OBJECT_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin(Name1, Value1, Name2, Value2)",
+            inputs: RECORDING_INPUTS.split_at(4).0,
+            outputs: OBJECT_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin(Name1, Value1, Name2, Value2, Name3, Value3)",
+            inputs: RECORDING_INPUTS.split_at(6).0,
+            outputs: OBJECT_OUTPUT,
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[

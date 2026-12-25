@@ -99,6 +99,26 @@ impl DeclaredArity {
 }
 
 impl BuiltinParamDescriptor {
+    pub(crate) const fn option_name(name: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            ty: BuiltinParamType::StringScalar,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description,
+        }
+    }
+
+    pub(crate) const fn option_value(name: &'static str) -> Self {
+        Self {
+            name,
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Value for the preceding option.",
+        }
+    }
+
     /// Indices of option names within an already selected argument tail.
     pub fn pair_offsets(&self, count: usize) -> Option<std::iter::StepBy<std::ops::Range<usize>>> {
         (self.ty == BuiltinParamType::NameValuePairs

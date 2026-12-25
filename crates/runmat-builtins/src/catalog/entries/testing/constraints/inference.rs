@@ -81,7 +81,9 @@ fn named(
     field: &str,
 ) -> CallInference {
     let arity = if class == runmat_types::standard::UNIT_TEST_EVENTUALLY {
-        matches!(request.arguments.len(), 1 | 3)
+        entry
+            .descriptor
+            .accepts_input_count(request.arguments.len())
     } else {
         request.arguments.len() == 1
     };

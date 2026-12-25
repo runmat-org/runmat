@@ -1080,6 +1080,13 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "randperm",
+        "matlab.unittest.constraints.Eventually",
+        "matlab.unittest.diagnostics.FigureDiagnostic",
+        "matlab.unittest.fixtures.PathFixture",
+        "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
+        "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
+        "matlab.unittest.TestCase.onFailure",
         "find",
         "checkcode",
         "getfield",
@@ -1164,6 +1171,19 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "randperm" => (1..=4).contains(&inputs) && outputs <= 1,
+                    "matlab.unittest.constraints.Eventually"
+                    | "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat" => {
+                        matches!(inputs, 1 | 3) && outputs <= 1
+                    }
+                    "matlab.unittest.diagnostics.FigureDiagnostic"
+                    | "matlab.unittest.fixtures.PathFixture" => {
+                        matches!(inputs, 1 | 3 | 5) && outputs <= 1
+                    }
+                    "matlab.unittest.plugins.DiagnosticsRecordingPlugin" => {
+                        matches!(inputs, 0 | 2 | 4 | 6) && outputs <= 1
+                    }
+                    "matlab.unittest.TestCase.onFailure" => matches!(inputs, 2 | 4) && outputs == 0,
                     "find" => (1..=3).contains(&inputs) && outputs <= 3,
                     "checkcode" => inputs >= 1 && outputs <= 2,
                     "getfield" => inputs >= 2 && outputs <= 1,

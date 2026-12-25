@@ -67,7 +67,10 @@ fn possible_callback(value: &ValueFact) -> bool {
 
 pub(super) fn path_fixture(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if !matches!(request.arguments.len(), 1 | 3 | 5) {
+    if !entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         diagnostics.push(argument_error(
             "RM-TESTING-PATH-FIXTURE-ARITY",
             "PathFixture requires folders and optional name/value pairs",

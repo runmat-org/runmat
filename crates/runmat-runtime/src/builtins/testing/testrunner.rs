@@ -356,7 +356,7 @@ async fn diagnostics_recording_plugin(
             .with_builtin(identity)
             .build()
     };
-    if !options.len().is_multiple_of(2) {
+    if !DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR.accepts_input_count(options.len()) {
         return Err(error(
             "diagnostic recording options require name-value pairs",
         ));

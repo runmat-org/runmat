@@ -215,7 +215,13 @@ pub const EVENTUALLY_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.constraints.Eventually",
     documentation::EVENTUALLY,
     &BuiltinDescriptor {
-        signatures: &[BuiltinSignatureDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {label:"c = matlab.unittest.constraints.Eventually(constraint)", inputs:&[BuiltinParamDescriptor {
+                    name: "constraint",
+                    ty: BuiltinParamType::Any,
+                    arity: BuiltinParamArity::Required,
+                    default: None,
+                    description: "Constraint to apply to each return value.",
+                },],outputs:OBJECT_OUTPUT},BuiltinSignatureDescriptor {
             label:
                 "c = matlab.unittest.constraints.Eventually(constraint, 'WithTimeoutOf', seconds)",
             inputs: &[
@@ -229,14 +235,14 @@ pub const EVENTUALLY_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
                 BuiltinParamDescriptor {
                     name: "option",
                     ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Optional,
+                    arity: BuiltinParamArity::Required,
                     default: None,
                     description: "WithTimeoutOf",
                 },
                 BuiltinParamDescriptor {
                     name: "seconds",
                     ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Optional,
+                    arity: BuiltinParamArity::Required,
                     default: None,
                     description: "Nonnegative timeout in seconds.",
                 },

@@ -80,13 +80,16 @@ const FIGURE_DIAGNOSTIC_INPUTS: &[BuiltinParamDescriptor] = &[
         default: None,
         description: "A live Figure from figure or uifigure.",
     },
-    BuiltinParamDescriptor {
-        name: "options",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Optional Formats and Prefix name-value pairs. Defaults to FIG and PNG with prefix Figure_.",
-    },
+    BuiltinParamDescriptor::option_name(
+        "name1",
+        "Formats or Prefix. Defaults to FIG and PNG with prefix Figure_.",
+    ),
+    BuiltinParamDescriptor::option_value("value1"),
+    BuiltinParamDescriptor::option_name(
+        "name2",
+        "Formats or Prefix. Defaults to FIG and PNG with prefix Figure_.",
+    ),
+    BuiltinParamDescriptor::option_value("value2"),
 ];
 pub const FIGURE_DIAGNOSTIC_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.TESTING.FIGURE_DIAGNOSTIC_OUTPUT",
@@ -101,11 +104,23 @@ const FIGURE_DIAGNOSTIC_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescri
     message: "FigureDiagnostic requires the plot-core runtime feature",
 };
 pub const FIGURE_DIAGNOSTIC_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "diagnostic = matlab.unittest.diagnostics.FigureDiagnostic(figure, ...)",
-        inputs: FIGURE_DIAGNOSTIC_INPUTS,
-        outputs: OBJECT_OUTPUT,
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "diagnostic = matlab.unittest.diagnostics.FigureDiagnostic(figure)",
+            inputs: FIGURE_DIAGNOSTIC_INPUTS.split_at(1).0,
+            outputs: OBJECT_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "diagnostic = matlab.unittest.diagnostics.FigureDiagnostic(figure, Name, Value)",
+            inputs: FIGURE_DIAGNOSTIC_INPUTS.split_at(3).0,
+            outputs: OBJECT_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "diagnostic = matlab.unittest.diagnostics.FigureDiagnostic(figure, Name1, Value1, Name2, Value2)",
+            inputs: FIGURE_DIAGNOSTIC_INPUTS.split_at(5).0,
+            outputs: OBJECT_OUTPUT,
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[
@@ -213,13 +228,11 @@ const ON_FAILURE_INPUTS: &[BuiltinParamDescriptor] = &[
         description:
             "Text, a string array, a function handle, StringDiagnostic, or FigureDiagnostic.",
     },
-    BuiltinParamDescriptor {
-        name: "options",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Variadic,
-        default: None,
-        description: "Optional IncludingAssumptionFailures logical control.",
-    },
+    BuiltinParamDescriptor::option_name(
+        "name1",
+        "Optional IncludingAssumptionFailures logical control.",
+    ),
+    BuiltinParamDescriptor::option_value("value1"),
 ];
 pub const TEST_CASE_ON_FAILURE_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.TESTING.ON_FAILURE_OUTPUTS",
@@ -228,11 +241,18 @@ pub const TEST_CASE_ON_FAILURE_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErr
     message: "onFailure does not return a value",
 };
 pub const TEST_CASE_ON_FAILURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "onFailure(testCase, diagnostic, ...)",
-        inputs: ON_FAILURE_INPUTS,
-        outputs: &[],
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "onFailure(testCase, diagnostic)",
+            inputs: ON_FAILURE_INPUTS.split_at(2).0,
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "onFailure(testCase, diagnostic, 'IncludingAssumptionFailures', flag)",
+            inputs: ON_FAILURE_INPUTS.split_at(4).0,
+            outputs: &[],
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[

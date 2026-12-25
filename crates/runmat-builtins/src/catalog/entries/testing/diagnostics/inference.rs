@@ -99,7 +99,10 @@ pub(super) fn figure_diagnostic(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let diagnostics = if matches!(request.arguments.len(), 1 | 3 | 5) {
+    let diagnostics = if entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
+    {
         Vec::new()
     } else {
         vec![argument_error(
@@ -226,7 +229,9 @@ pub(super) fn log(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
 }
 
 pub(super) fn on_failure(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let diagnostics = if matches!(request.arguments.len(), 2 | 4)
+    let diagnostics = if entry
+        .descriptor
+        .accepts_input_count(request.arguments.len())
         && request.arguments.first().is_some_and(is_test_case)
     {
         Vec::new()

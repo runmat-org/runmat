@@ -70,7 +70,7 @@ pub(crate) fn construct(
             .with_source(source)
             .build()
     })?;
-    if options.len() > 4 || !options.len().is_multiple_of(2) {
+    if !runmat_builtins::FIGURE_DIAGNOSTIC_DESCRIPTOR.accepts_input_count(args.len()) {
         return Err(
             invalid("expected a Figure and optional Formats and Prefix name-value pairs").build(),
         );
