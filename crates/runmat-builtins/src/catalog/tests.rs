@@ -1080,6 +1080,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         RequestedOutputCount, ValueFact,
     };
     for name in [
+        "lime",
+        "fit",
         "setSecret",
         "setSecretMetadata",
         "removeSecretMetadata",
@@ -1128,6 +1130,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         for inputs in 0usize..=11 {
             for outputs in 0..=8 {
                 let expected = match name {
+                    "lime" => inputs >= 1 && outputs <= 1,
+                    "fit" => inputs >= 2 && outputs <= 1,
                     "setSecret" | "removeSecretMetadata" | "importSecrets" => {
                         !inputs.is_multiple_of(2) && outputs == 0
                     }

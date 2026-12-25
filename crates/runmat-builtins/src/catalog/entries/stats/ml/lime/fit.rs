@@ -27,7 +27,7 @@ const QUERY: BuiltinParamDescriptor = BuiltinParamDescriptor {
 const COUNT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "numImportantPredictors",
     ty: BuiltinParamType::IntegerScalar,
-    arity: BuiltinParamArity::Required,
+    arity: BuiltinParamArity::Optional,
     default: None,
     description: "The number of predictors the simple model uses (default: the object's NumImportantPredictors).",
 };
@@ -47,7 +47,7 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 COUNT,
                 BuiltinParamDescriptor {
                     name: "Name,Value",
-                    ty: BuiltinParamType::Any,
+                    ty: BuiltinParamType::NameValuePairs,
                     arity: BuiltinParamArity::Variadic,
                     default: None,
                     description: "BetaTolerance, Cov, Distance, KernelWidth, NumNeighbors, NumSyntheticData, P, Scale, SimpleModelType.",

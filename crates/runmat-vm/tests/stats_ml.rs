@@ -1326,12 +1326,20 @@ fn compiled_lime_explanations() {
             assert(false);
         catch
         end
+        try
+            fit(r, [0.5 -0.5 0]);
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
         % fit: linear simple model recovers the local slopes.
         r = fit(r, [0.5 -0.5 0], 2);
         assert(isequal(r.ImportantPredictors, [1; 2]) && r.NumImportantPredictors == 2);
         assert(all(abs(r.SimpleModel.Beta - [3; -2]) < 0.05));
         assert(abs(r.BlackboxFitted - 2.5) < 1e-12 && abs(r.SimpleModelFitted - 2.5) < 0.05);
         assert(isequal(r.QueryPoint, [0.5 -0.5 0]));
+        reused = fit(r, [0.5 -0.5 0], 'KernelWidth', 2);
+        assert(reused.NumImportantPredictors == 2 && reused.KernelWidth == 2);
         % QueryPoint and NumImportantPredictors fit at construction; they go together.
         r2 = lime(f, X, 'Type', 'regression', 'QueryPoint', [0 0 1], 'NumImportantPredictors', 1, 'NumSyntheticData', 500);
         assert(isequal(r2.ImportantPredictors, 1));

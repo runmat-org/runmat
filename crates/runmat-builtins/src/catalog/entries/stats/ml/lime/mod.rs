@@ -8,7 +8,7 @@ mod lime_entry;
 pub use fit::FIT_CATALOG_ENTRY;
 pub use lime_entry::LIME_CATALOG_ENTRY;
 
-use crate::catalog::inference::finish_fixed;
+use crate::catalog::inference::finish_positional;
 use crate::*;
 use runmat_types::{CallInference, CallRequest, DynamicReason, ValueFact};
 
@@ -16,11 +16,10 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] =
     &[&LIME_CATALOG_ENTRY, &FIT_CATALOG_ENTRY];
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed(
+    finish_positional(
         entry,
         request,
         ValueFact::unknown(DynamicReason::Unspecified),
-        Vec::new(),
     )
 }
 

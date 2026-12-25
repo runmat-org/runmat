@@ -16,12 +16,20 @@ const BLACKBOX: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "A regression or classification model object, or a function handle that returns one prediction per row of its input.",
 };
 
+const X: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "X",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Predictor data: a numeric matrix or a table, one row per observation.",
+};
+
 const REST: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "Name,Value",
-    ty: BuiltinParamType::Any,
+    ty: BuiltinParamType::NameValuePairs,
     arity: BuiltinParamArity::Variadic,
     default: None,
-    description: "Options: QueryPoint, NumImportantPredictors, Type, DataLocality, NumNeighbors, NumSyntheticData, KernelWidth, BetaTolerance, SimpleModelType, CategoricalPredictors, Distance, Cov, P, Scale.",
+    description: "Options: CustomSyntheticData, QueryPoint, NumImportantPredictors, Type, DataLocality, NumNeighbors, NumSyntheticData, KernelWidth, BetaTolerance, SimpleModelType, CategoricalPredictors, Distance, Cov, P, Scale.",
 };
 
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
@@ -33,62 +41,32 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
         BuiltinSignatureDescriptor {
             label: "results = lime(blackbox,X)",
-            inputs: &[
-                BLACKBOX,
-                BuiltinParamDescriptor {
-                    name: "X",
-                    ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Required,
-                    default: None,
-                    description: "Predictor data: a numeric matrix or a table, one row per observation.",
-                },
-            ],
+            inputs: &[BLACKBOX, X],
             outputs: &OUTPUT,
         },
         BuiltinSignatureDescriptor {
             label: "results = lime(blackbox,'CustomSyntheticData',customSyntheticData)",
-            inputs: &[
-                BLACKBOX,
-                BuiltinParamDescriptor {
-                    name: "customSyntheticData",
-                    ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Required,
-                    default: None,
-                    description: "Pregenerated synthetic predictor data: a numeric matrix or a table.",
-                },
-            ],
+            inputs: &[BLACKBOX, BuiltinParamDescriptor {
+                name: "CustomSyntheticData",
+                ty: BuiltinParamType::StringScalar,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "The CustomSyntheticData option name.",
+            }, BuiltinParamDescriptor {
+                name: "customSyntheticData",
+                description: "Pregenerated synthetic predictor data: a numeric matrix or a table.",
+                ..X
+            }],
             outputs: &OUTPUT,
         },
         BuiltinSignatureDescriptor {
-            label: "results = lime(___,'QueryPoint',queryPoint,'NumImportantPredictors',numImportantPredictors)",
-            inputs: &[
-                BuiltinParamDescriptor {
-                    name: "___",
-                    ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Variadic,
-                    default: None,
-                    description: "Any of the input combinations above.",
-                },
-                BuiltinParamDescriptor {
-                    name: "queryPoint",
-                    ty: BuiltinParamType::Any,
-                    arity: BuiltinParamArity::Required,
-                    default: None,
-                    description: "One observation: a row vector or a one-row table.",
-                },
-                BuiltinParamDescriptor {
-                    name: "numImportantPredictors",
-                    ty: BuiltinParamType::IntegerScalar,
-                    arity: BuiltinParamArity::Required,
-                    default: None,
-                    description: "The number of predictors the simple model uses.",
-                },
-            ],
-            outputs: &OUTPUT,
-        },
-        BuiltinSignatureDescriptor {
-            label: "results = lime(___,Name,Value)",
+            label: "results = lime(blackbox,Name,Value)",
             inputs: &[BLACKBOX, REST],
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "results = lime(blackbox,X,Name,Value)",
+            inputs: &[BLACKBOX, X, REST],
             outputs: &OUTPUT,
         },
     ],

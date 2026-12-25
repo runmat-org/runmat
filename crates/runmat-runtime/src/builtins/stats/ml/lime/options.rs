@@ -139,7 +139,11 @@ pub(super) fn parse_construct(mut args: Vec<Value>) -> BuiltinResult<ConstructAr
         num_synthetic_given: false,
         num_neighbors_given: false,
     };
-    for (name, value) in pairs(args)? {
+    for (name, value) in pairs(
+        args,
+        runmat_builtins::LIME_CATALOG_ENTRY.descriptor,
+        1 + usize::from(parsed.x.is_some()),
+    )? {
         match name.as_str() {
             "customsyntheticdata" => {
                 if parsed.x.is_some() {
@@ -213,14 +217,19 @@ pub(super) fn parse_fit(
     }
     let query = args.remove(0);
     let mut num_important = stored_important;
-    if !args.is_empty() && name_of(&args[0])?.is_none() {
+    let explicit_count = !args.is_empty() && name_of(&args[0])?.is_none();
+    if explicit_count {
         num_important = Some(positive_integer(&args.remove(0), "numImportantPredictors")?);
     }
     let mut controls = stored;
     // Metric parameters belong to the metric they were given with; a new
     // Distance in this call starts without them.
     let mut num_neighbors_given = false;
-    let pairs = pairs(args)?;
+    let pairs = pairs(
+        args,
+        runmat_builtins::FIT_CATALOG_ENTRY.descriptor,
+        2 + usize::from(explicit_count),
+    )?;
     if pairs.iter().any(|(name, _)| name == "distance") {
         controls.cov = None;
         controls.p = None;
@@ -325,8 +334,12 @@ pub(super) fn is_mixed_metric(name: &str) -> bool {
     MIXED_METRICS.contains(&name)
 }
 
-fn pairs(args: Vec<Value>) -> BuiltinResult<Vec<(String, Value)>> {
-    if !args.len().is_multiple_of(2) {
+fn pairs(
+    args: Vec<Value>,
+    descriptor: &runmat_builtins::BuiltinDescriptor,
+    prefix: usize,
+) -> BuiltinResult<Vec<(String, Value)>> {
+    if descriptor.option_offsets(prefix, args.len()).is_none() {
         return Err(invalid("name-value arguments must come in pairs"));
     }
     let mut out = Vec::with_capacity(args.len() / 2);
