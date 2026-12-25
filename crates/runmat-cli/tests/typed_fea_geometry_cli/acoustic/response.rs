@@ -69,6 +69,14 @@ impl AnalysisRunResultView {
     }
 }
 
+/// Five modes of the unit cube with rigid walls.
+fn rigid_cavity(outputs: &str) -> TempDir {
+    project(&study("acoustic modal { modes = 5 }", outputs).replace(
+        "    constraint drive {\n        acoustic.pressure { target = geometry.part.region.surface; value = signal.pulse }\n    }\n",
+        "    load walls {\n        acoustic.rigid_wall { target = geometry.part.region.surface }\n    }\n",
+    ))
+}
+
 // witness: FEA-ACOUSTIC-MODAL-001/rigid_box_modes @ acoustic_modal/tet10/public_study; coverage:
 //   partial;
 //   boundary: A rigid unit cube on a quadratic mesh run through the CLI returns a zero-frequency
@@ -81,13 +89,8 @@ impl AnalysisRunResultView {
 //   not run.
 #[test]
 fn rigid_cube_cavity_modes_match_rectangular_room_frequencies() {
-    let project = project(&study(
-        "acoustic modal { modes = 5 }",
-        "    output mode_shapes = analysis.sound.field.node.acoustic_pressure\n",
-    ).replace(
-        "    constraint drive {\n        acoustic.pressure { target = geometry.part.region.surface; value = signal.pulse }\n    }\n",
-        "    load walls {\n        acoustic.rigid_wall { target = geometry.part.region.surface }\n    }\n",
-    ));
+    let project =
+        rigid_cavity("    output mode_shapes = analysis.sound.field.node.acoustic_pressure\n");
     let (summary, run) = run(&project, "response");
     assert_eq!(summary["procedure"], "acoustic_modal");
     let frequencies = run.field("modal.frequency_hz");
@@ -112,6 +115,26 @@ fn rigid_cube_cavity_modes_match_rectangular_room_frequencies() {
             .all(|value| value.is_finite()));
     }
     assert!(run.0.numerically_acceptable);
+}
+
+#[test]
+fn check_refuses_a_reduced_cavity_mode_output_and_says_what_the_analysis_gives() {
+    let project = rigid_cavity(
+        "    output peak = max(analysis.sound.field.node.acoustic_pressure, over = geometry.part.region.surface)\n",
+    );
+    let output = runmat(&project, &["check", "src/main.fea"]);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "{text}");
+    for part in [
+        "output `peak`",
+        "an acoustic modal analysis gives its mode shapes",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
 }
 
 // witness: FEA-ACOUSTIC-TRANSIENT-001/pressure_time_history_publication @
