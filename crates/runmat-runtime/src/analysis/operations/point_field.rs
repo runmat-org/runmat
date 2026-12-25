@@ -229,9 +229,7 @@ fn read_saved_page(
         storage::AnalysisFieldPageLookup::SampleSelectionRequired(samples) => {
             Err(PointError::input(
                 "SAMPLE_REQUIRED",
-                format!(
-                    "requested FEA field '{field_id}' has more than one published sample; give `mode`"
-                ),
+                several_samples::refusal(field_id, &samples),
             )
             .with("requested_field", field_id)
             .with(
@@ -340,39 +338,25 @@ impl SelectedField {
         field_id: &str,
         mode: Option<usize>,
     ) -> Result<Self, PointError> {
-        let mut matches = collect_analysis_result_fields(run_result)
+        // The collected fields hold each field id once.
+        let field = collect_analysis_result_fields(run_result)
             .into_iter()
             .filter(|field| field.field_id == field_id)
-            .filter(|field| {
-                mode.is_none_or(|mode| field.layout.ordinal == FieldOrdinal::Mode(mode))
-            })
-            .collect::<Vec<_>>();
-        let field = match matches.len() {
-            0 if mode.is_some() => {
-                return Err(PointError::input(
+            .find(|field| mode.is_none_or(|mode| field.layout.ordinal == FieldOrdinal::Mode(mode)));
+        let Some(field) = field else {
+            return Err(if mode.is_some() {
+                PointError::input(
                     "SAMPLE_NOT_FOUND",
                     format!("requested mode was not produced for FEA field '{field_id}'"),
                 )
-                .with("requested_field", field_id))
-            }
-            0 => {
-                return Err(PointError::input(
+            } else {
+                PointError::input(
                     "FIELD_NOT_FOUND",
                     format!("requested FEA field '{field_id}' was not produced by run"),
                 )
                 .with("run_id", &run_result.run_id)
-                .with("requested_field", field_id))
             }
-            1 => matches.remove(0),
-            _ => {
-                return Err(PointError::input(
-                    "SAMPLE_REQUIRED",
-                    format!(
-                        "requested FEA field '{field_id}' has more than one published state; give `mode`"
-                    ),
-                )
-                .with("requested_field", field_id))
-            }
+            .with("requested_field", field_id));
         };
         let descriptor = AnalysisFieldDescriptor::from_field(&field);
         supported_location(field_id, descriptor.location)?;

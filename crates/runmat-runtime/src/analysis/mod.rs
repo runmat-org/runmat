@@ -88,6 +88,7 @@ mod policy;
 mod prepared_study_publication;
 pub mod render_tiles;
 mod response_study_result;
+mod several_samples;
 mod shown_frequency;
 pub use shown_frequency::largest_peak;
 mod result_policy;

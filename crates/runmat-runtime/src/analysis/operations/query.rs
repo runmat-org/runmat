@@ -1338,7 +1338,7 @@ fn field_page_by_run_id(
                     retryable: false,
                     severity: OperationErrorSeverity::Error,
                 },
-                format!("requested FEA field '{field_id}' has more than one published sample"),
+                several_samples::refusal(&field_id, &samples),
                 BTreeMap::from([
                     ("run_id".to_string(), run_id.to_string()),
                     ("requested_field".to_string(), field_id.clone()),

@@ -250,8 +250,9 @@ fn a_study_at_one_frequency_is_shown_in_colour() {
 fn a_complex_tensor_is_still_refused() {
     with_run("sweep", |run, mesh| {
         for field in TENSORS {
-            let several =
-                format!("requested FEA field '{field}' has more than one published sample");
+            let several = format!(
+                "FEA field '{field}' has values at 2 frequencies; only one can be shown at a time"
+            );
             for mode in ["undeformed", "true", "exaggerated"] {
                 let error = try_view(run, field, mode).err().unwrap();
                 assert_eq!(error, format!("RM.FEA.RESULTS.SAMPLE_REQUIRED: {several}"));
@@ -265,7 +266,7 @@ fn a_complex_tensor_is_still_refused() {
                 region: None,
             };
             let error = analysis_results_extrema_by_run_id_op(request, context()).unwrap_err();
-            assert_eq!(error.message, format!("{several}; give `mode`"));
+            assert_eq!(error.message, several);
             assert_eq!(error.error_code, "RM.FEA.RESULTS_EXTREMA.SAMPLE_REQUIRED");
             let request = AnalysisResultsProbeRequest {
                 run_id: run.into(),
@@ -278,7 +279,7 @@ fn a_complex_tensor_is_still_refused() {
                 )),
             };
             let error = analysis_results_probe_by_run_id_op(request, context()).unwrap_err();
-            assert_eq!(error.message, format!("{several}; give `mode`"));
+            assert_eq!(error.message, several);
             assert_eq!(error.error_code, "RM.FEA.RESULTS_PROBE.SAMPLE_REQUIRED");
         }
     });
