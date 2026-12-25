@@ -8,7 +8,7 @@ mod listing;
 mod local;
 use contracts::*;
 
-const FEA_CLUSTER_LIMITATION: &str = "Browser FEA cluster preparation has no portable typed-FEA geometry/mesh/artifact producer. The native OCCT-enabled CLI owns this route: runmat fea run <named-entrypoint> --cluster <cluster>, with admitted cluster access. Desktop caller integration is not established by this API.";
+const FEA_CLUSTER_LIMITATION: &str = "Simulations can't be sent to a cluster from the browser yet. In a terminal, use `runmat run <file>.fea --cluster <cluster>`.";
 
 async fn capture(start: &Path) -> Result<CapturedProjectEntrypoints, JsValue> {
     CapturedProjectEntrypoints::capture(start)
