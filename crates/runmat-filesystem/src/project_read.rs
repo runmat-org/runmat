@@ -17,7 +17,7 @@ use futures::FutureExt;
 use std::{
     future::Future,
     io,
-    path::{Component, Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
     sync::Arc,
 };
 
@@ -259,10 +259,13 @@ fn steps(path: &Path) -> Vec<Step> {
 /// The rest of `path` after `folder`, by text alone. Upper and lower case are the same where
 /// file systems usually treat them so.
 fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
-    let same = |a: Component, b: Component| {
-        a == b
-            || cfg!(any(windows, target_os = "macos"))
-                && a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+    let same = |a: Component, b: Component| match (a, b) {
+        (Component::Prefix(a), Component::Prefix(b)) => same_place(a.kind(), b.kind()),
+        _ => {
+            a == b
+                || cfg!(any(windows, target_os = "macos"))
+                    && a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+        }
     };
     let mut parts = path.components();
     for part in folder.components() {
@@ -271,6 +274,19 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
         }
     }
     Some(parts.as_path().to_path_buf())
+}
+
+/// Whether two Windows paths start on the same drive or shared folder. Windows writes each in two
+/// ways: `C:\` and `\\?\C:\`, `\\server\share` and `\\?\UNC\server\share`.
+fn same_place(a: Prefix, b: Prefix) -> bool {
+    use Prefix::{Disk, VerbatimDisk, VerbatimUNC, UNC};
+    match (a, b) {
+        (Disk(a) | VerbatimDisk(a), Disk(b) | VerbatimDisk(b)) => a.eq_ignore_ascii_case(&b),
+        (UNC(a, x) | VerbatimUNC(a, x), UNC(b, y) | VerbatimUNC(b, y)) => {
+            a.eq_ignore_ascii_case(b) && x.eq_ignore_ascii_case(y)
+        }
+        _ => a == b,
+    }
 }
 
 fn outside(path: &Path) -> io::Error {

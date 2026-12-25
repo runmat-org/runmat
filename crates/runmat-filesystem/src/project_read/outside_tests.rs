@@ -182,3 +182,70 @@ fn read_only_flags() -> OpenFlags {
         ..OpenFlags::default()
     }
 }
+
+/// Windows writes a drive and a shared folder in two ways.
+#[test]
+fn both_ways_to_write_a_windows_folder_are_the_same_place() {
+    use std::path::Prefix::*;
+    let name = std::ffi::OsStr::new;
+    let (server, other) = (name("server"), name("other"));
+    let share = name("share");
+    for (a, b, same) in [
+        (Disk(b'C'), VerbatimDisk(b'C'), true),
+        (VerbatimDisk(b'c'), Disk(b'C'), true),
+        (Disk(b'C'), VerbatimDisk(b'D'), false),
+        (UNC(server, share), VerbatimUNC(server, share), true),
+        (UNC(name("SERVER"), share), VerbatimUNC(server, share), true),
+        (UNC(other, share), VerbatimUNC(server, share), false),
+        (UNC(server, other), VerbatimUNC(server, share), false),
+        (Disk(b'C'), VerbatimUNC(server, share), false),
+        (DeviceNS(name("C:")), Disk(b'C'), false),
+    ] {
+        assert_eq!(same_place(a, b), same, "{a:?} {b:?}");
+        assert_eq!(same_place(b, a), same, "{b:?} {a:?}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_path_is_below_a_folder_written_the_other_way() {
+    for (path, folder, rest) in [
+        (
+            r"C:\work\data\lift.csv",
+            r"\\?\C:\work",
+            Some(r"data\lift.csv"),
+        ),
+        (r"\\?\C:\work\lift.csv", r"c:\work", Some("lift.csv")),
+        (
+            r"\\server\share\a.csv",
+            r"\\?\UNC\server\share",
+            Some("a.csv"),
+        ),
+        (
+            r"\\?\UNC\server\share\a.csv",
+            r"\\server\share",
+            Some("a.csv"),
+        ),
+        (r"C:\workshop\lift.csv", r"\\?\C:\work", None),
+        (r"D:\work\lift.csv", r"\\?\C:\work", None),
+        (r"\\other\share\a.csv", r"\\?\UNC\server\share", None),
+    ] {
+        let found = below(Path::new(path), Path::new(folder));
+        assert_eq!(found, rest.map(PathBuf::from), "{path} in {folder}");
+    }
+}
+
+/// The project was opened through another name, and a link in it names the real folder.
+#[cfg(windows)]
+#[test]
+fn a_link_that_names_the_real_folder_stays_in_the_project() {
+    let root = PathBuf::from(r"\\?\C:\work\project");
+    let disk = Arc::new(Recording {
+        root: root.clone(),
+        elsewhere: r"C:\work\project\lift.csv".into(),
+        asked: Mutex::default(),
+    });
+    let mut files = block_on(ProjectReadProvider::open_project(disk, &root)).unwrap();
+    files.named = PathBuf::from(r"P:\");
+    assert_eq!(block_on(files.read(Path::new(r"P:\away"))).unwrap(), b"1,2");
+}
