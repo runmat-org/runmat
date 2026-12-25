@@ -219,6 +219,7 @@ fn results_of_earlier_releases_show_the_numbers_those_releases_show() {
                 let mut shown = shown.clone();
                 // Checked above. A preview build named itself by its package version.
                 shown.as_object_mut().unwrap().remove("saved_by");
+                describe_complex_values(&mut shown);
                 if let Some(omitted) = shown.as_object_mut().unwrap().remove("omitted_fields") {
                     let omitted = omitted.as_array().unwrap();
                     let fields = now["fields"].as_array_mut().unwrap();
@@ -245,6 +246,132 @@ fn results_of_earlier_releases_show_the_numbers_those_releases_show() {
             assert_eq!(tree(root), before, "{label}: reading changed a file");
         });
     }
+}
+
+/// Up to 0.7.8 the description of a complex field outside a frequency sweep counts the stored
+/// real and imaginary parts. Now it counts complex values, as the description of a sweep's field
+/// always did.
+fn describe_complex_values(shown: &mut Value) {
+    let descriptors = shown.get_mut("field_descriptors");
+    let mut imaginary = 0;
+    for descriptor in descriptors
+        .into_iter()
+        .flat_map(|d| d.as_array_mut().unwrap())
+    {
+        if descriptor["layout"]["representation"] != "complex" {
+            continue;
+        }
+        let parts = descriptor["value_count"].as_u64().unwrap();
+        assert_eq!(descriptor["size_bytes"].as_u64(), Some(8 * parts));
+        assert_eq!(
+            descriptor["shape"].as_array_mut().unwrap().pop(),
+            Some(2.into())
+        );
+        descriptor["dtype"] = "complex".into();
+        for count in ["value_count", "element_count"] {
+            descriptor[count] = (parts / 2).into();
+        }
+        imaginary += parts / 2;
+        descriptor["paging"] = serde_json::to_value(
+            crate::analysis::AnalysisFieldPagingDescriptor::for_value_count(parts as usize / 2),
+        )
+        .unwrap();
+    }
+    // The summary adds up the counts of the descriptions.
+    if imaginary > 0 {
+        let total = &mut shown["summary"]["total_elements"];
+        *total = (total.as_u64().unwrap() - imaginary).into();
+    }
+}
+
+/// Views that are drawn together, and every later one, share one read of the values.
+#[test]
+fn the_range_of_an_earlier_complex_field_is_read_once() {
+    use crate::analysis::field_range::tests::{forget_ranges, reads_during};
+    use crate::analysis::field_scene::build_scene_view;
+    const FIELD: &str = "maxwell.element_electric_field";
+    let _guard = tests::analysis_test_guard();
+    let mut seen = 0;
+    for study in studies() {
+        if study.name != "rotating-field" {
+            continue;
+        }
+        with_copy(&study, |_, _| {
+            let run_id = study.shown[0].0.as_str();
+            let draw = || {
+                let terms = Default::default();
+                build_scene_view(run_id, Some(FIELD), "undeformed", 1.0, false, None, &terms)
+                    .unwrap();
+            };
+            forget_ranges();
+            let reads = reads_during(|| {
+                std::thread::scope(|scope| {
+                    for _ in 0..6 {
+                        scope.spawn(draw);
+                    }
+                });
+                draw();
+            });
+            assert_eq!(reads, [(run_id.to_string(), FIELD.to_string(), None)]);
+            seen += 1;
+        });
+    }
+    assert!(seen > 0 || std::env::var_os("RUNMAT_SAVED_RESULTS").is_some());
+}
+
+/// 0.7.8 stored a wrong plot range for each complex field of a harmonic electromagnetic run. Its
+/// stored values are right, and so are the extremes its study outputs hold. Every reader shows
+/// those, and the stored range is not shown.
+#[test]
+fn a_complex_field_of_an_earlier_release_is_drawn_in_the_range_of_its_values() {
+    use crate::analysis::field_scene::{build_scene_view, extrema::field_extrema};
+    const FIELD: &str = "maxwell.element_electric_field";
+    let _guard = tests::analysis_test_guard();
+    let mut seen = 0;
+    for study in studies() {
+        if study.name != "rotating-field" {
+            continue;
+        }
+        with_copy(&study, |_, _| {
+            let (run_id, shown) = &study.shown[0];
+            let output = |id: &str| {
+                let fields = shown["fields"].as_array().unwrap();
+                let field = fields.iter().find(|field| field["field_id"] == id).unwrap();
+                let value = &field["values"]["host_f64"];
+                value.as_f64().or(value[0].as_f64()).unwrap()
+            };
+            let expected = (output("e_min"), output("e_max"));
+            let index = load_render_tile_index(run_id).unwrap().unwrap();
+            let stored = index.field_summaries.iter();
+            let stored = stored.clone().find(|s| s.field_id == FIELD).unwrap();
+            assert!(
+                stored.maximum < 0.7 * expected.1,
+                "the stored range is wrong"
+            );
+
+            let near = |value: f64, expected: f64| {
+                assert!(
+                    (value - expected).abs() <= 1e-12 * expected,
+                    "{value} {expected}"
+                );
+            };
+            for field in [FIELD, "electric"] {
+                let terms = Default::default();
+                let (scene, _, _) =
+                    build_scene_view(run_id, Some(field), "undeformed", 1.0, false, None, &terms)
+                        .unwrap();
+                let legend = scene.overlay.unwrap().scalar_legend.unwrap();
+                near(legend.minimum, expected.0);
+                near(legend.maximum, expected.1);
+                let selection = AnalysisFieldSelection::new(field, None);
+                let extremes = field_extrema(run_id, &selection, None, None).unwrap();
+                near(extremes.minimum.value, expected.0);
+                near(extremes.maximum.value, expected.1);
+            }
+            seen += 1;
+        });
+    }
+    assert!(seen > 0 || std::env::var_os("RUNMAT_SAVED_RESULTS").is_some());
 }
 
 /// Reads every page a frequency sweep lists; its results data holds no field values.

@@ -404,11 +404,7 @@ pub(super) fn field_magnitude(
             .and_then(|value| value.checked_mul(field.components))
             .ok_or("field index overflow")?;
         let values = field.range(start, field.components)?;
-        total += if field.components == 1 {
-            values[0]
-        } else {
-            values.iter().map(|value| value * value).sum::<f64>().sqrt()
-        };
+        total += crate::analysis::field_range::set_magnitude(&values);
     }
     let magnitude = total / stride as f64;
     if !magnitude.is_finite() {

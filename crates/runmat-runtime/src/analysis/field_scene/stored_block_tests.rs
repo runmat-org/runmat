@@ -83,11 +83,8 @@ fn paged(node: usize) -> [f32; 3] {
     })
 }
 
-#[test]
-fn a_view_draws_the_paged_values_across_stored_blocks_and_refuses_a_damaged_block() {
-    let _host = analysis_test_guard();
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path().join("results");
+/// Saves a run that holds `field` and opens its store.
+fn save(root: &std::path::Path, field: AnalysisField) {
     let mut run = analysis_run_linear_static_with_options(
         &sample_model(),
         ComputeBackend::Cpu,
@@ -97,18 +94,29 @@ fn a_view_draws_the_paged_values_across_stored_blocks_and_refuses_a_damaged_bloc
     .unwrap()
     .data;
     run.run_id = RUN.into();
-    run.run.fields = vec![AnalysisField::host_f64(
-        FIELD,
-        AnalysisFieldLayout::vector3(ObservationQuantity::Displacement, FieldLocation::Node),
-        vec![NODES, 3],
-        (0..NODES * 3).map(|index| index as f64 + 0.25).collect(),
-    )];
-    let store = storage::FilesystemAnalysisArtifactStore::new(root.clone());
+    run.run.fields = vec![field];
+    let store = storage::FilesystemAnalysisArtifactStore::new(root.to_path_buf());
     storage::AnalysisArtifactStore::persist_run(&store, &run).unwrap();
     storage::configure_artifact_store(storage::AnalysisArtifactStoreConfig::Filesystem {
-        root: root.clone(),
+        root: root.to_path_buf(),
     })
     .unwrap();
+}
+
+#[test]
+fn a_view_draws_the_paged_values_across_stored_blocks_and_refuses_a_damaged_block() {
+    let _host = analysis_test_guard();
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("results");
+    save(
+        &root,
+        AnalysisField::host_f64(
+            FIELD,
+            AnalysisFieldLayout::vector3(ObservationQuantity::Displacement, FieldLocation::Node),
+            vec![NODES, 3],
+            (0..NODES * 3).map(|index| index as f64 + 0.25).collect(),
+        ),
+    );
 
     assert_eq!(draw().unwrap(), drawn_nodes().map(paged));
 
@@ -135,4 +143,43 @@ fn a_view_draws_the_paged_values_across_stored_blocks_and_refuses_a_damaged_bloc
         std::fs::write(&path, saved).unwrap();
     }
     assert!(draw().is_ok());
+}
+
+/// A stored block holds half as many complex values as real ones, so the view's pages and the
+/// blocks have different sizes.
+#[test]
+fn a_view_reads_a_complex_field_across_stored_blocks() {
+    let _host = analysis_test_guard();
+    let directory = tempfile::tempdir().unwrap();
+    let layout =
+        AnalysisFieldLayout::vector3(ObservationQuantity::ElectricField, FieldLocation::Node);
+    // Value k is (3 + 4i) (k + 1), of size 5 (k + 1).
+    let size = |index: usize| 5.0 * (index + 1) as f64;
+    save(
+        &directory.path().join("results"),
+        AnalysisField::host_f64(
+            FIELD,
+            layout.representation(runmat_analysis_core::ComplexRepresentation::Complex),
+            vec![NODES, 3, 2],
+            (1..=NODES * 3)
+                .flat_map(|index| [3.0 * index as f64, 4.0 * index as f64])
+                .collect(),
+        ),
+    );
+    let selection = AnalysisFieldSelection::new(FIELD, None);
+    let field = load_field(RUN, &selection).unwrap();
+    assert_eq!(field.value_count, 3 * NODES);
+    for node in drawn_nodes() {
+        assert_eq!(
+            field.range(node * 3, 3).unwrap(),
+            [0, 1, 2].map(|component| size(node * 3 + component))
+        );
+    }
+    assert!(field.range(3 * NODES - 2, 3).is_err());
+    let extremes = extrema::field_extrema(RUN, &selection, None, None).unwrap();
+    assert_eq!(extremes.minimum.entity, 0);
+    assert_eq!(extremes.maximum.entity, NODES - 1);
+    let last = [1, 2, 3].map(|back| size(3 * NODES - back).powi(2));
+    let expected = last.iter().sum::<f64>().sqrt();
+    assert!((extremes.maximum.value / expected - 1.0).abs() < 1e-14);
 }

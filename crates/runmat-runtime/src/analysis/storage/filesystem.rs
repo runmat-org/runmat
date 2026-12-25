@@ -408,6 +408,26 @@ impl access::FilesystemAccess<'_> {
             .and_then(|run| ResultOrigin::of(&run.schema_version, run.runmat_version.as_deref())))
     }
 
+    pub(in crate::analysis::storage) fn record_digest(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<Digest>, AnalysisPublicationError> {
+        let Some((path, committed)) = self.publication_record_path(run_id)? else {
+            return Ok(None);
+        };
+        // A committed publication names the digest its record is checked against when it is read.
+        if committed.is_some() {
+            return Ok(committed);
+        }
+        match self.fs_read(&path) {
+            Ok(bytes) => Ok(Some(Digest::sha256(bytes))),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => {
+                Err(AnalysisPublicationError::from_io(error).context("failed to read run artifact"))
+            }
+        }
+    }
+
     pub(in crate::analysis::storage) fn load_structural_frequency(
         &self,
         run_id: &str,

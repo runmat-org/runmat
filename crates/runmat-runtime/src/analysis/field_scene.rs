@@ -42,6 +42,8 @@ struct FieldData {
     second_side: Option<Box<FieldData>>,
     /// A nodal displacement (or displacement mode shape) that can displace the drawn shape.
     deforms: bool,
+    /// The stored values are complex; the pages held here are their amplitudes.
+    complex: bool,
 }
 
 enum FieldValues {
@@ -169,6 +171,7 @@ impl FieldData {
             mode: None,
             second_side: None,
             deforms: location == AnalysisFieldLocation::Node && components == 3,
+            complex: false,
         }
     }
 
@@ -406,6 +409,7 @@ fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<Fi
     if components == 0 || page.total_count == 0 {
         return Err(format!("field '{field_id}' has no values or components"));
     }
+    let complex = matches!(page.values, AnalysisFieldPageValues::ComplexInterleaved(_));
     let first = page_real_values(page.values);
     if page.offset != 0
         || page.count != FIELD_PAGE_VALUES.min(page.total_count)
@@ -435,12 +439,15 @@ fn load_one_field(run_id: &str, selection: &AnalysisFieldSelection) -> Result<Fi
         mode,
         second_side: None,
         deforms,
+        complex,
     })
 }
 
 mod geometry;
 use geometry::*;
 
+#[cfg(test)]
+mod complex_tests;
 #[cfg(test)]
 mod region_tests;
 #[cfg(test)]

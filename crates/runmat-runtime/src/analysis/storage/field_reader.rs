@@ -1,5 +1,6 @@
 //! Materialize or page original numerical objects through their shared chunk manifests.
 use super::*;
+use runmat_analysis_core::ComplexRepresentation;
 
 pub(super) fn materialize_run(
     persisted: &PersistedRunArtifact,
@@ -277,7 +278,23 @@ pub(super) fn field_page_from_artifact(
     if resolved_sample.is_some() {
         descriptor.sample = resolved_sample;
     }
-    let total_count = checked_element_count(&template.shape)?;
+    // A page counts logical values: one complex value is two stored numbers.
+    let complex = template.layout.representation == ComplexRepresentation::Complex;
+    let width = template.layout.storage_width();
+    let stored_count = checked_element_count(&template.shape)?;
+    if !stored_count.is_multiple_of(width) {
+        return Err(format!(
+            "complex analysis field `{field_id}` does not store (re, im) pairs"
+        ));
+    }
+    let total_count = stored_count / width;
+    let page_values = |values: Vec<f64>| {
+        if complex {
+            AnalysisFieldPageValues::ComplexInterleaved(values)
+        } else {
+            AnalysisFieldPageValues::Real(values)
+        }
+    };
     let offset = options.offset.unwrap_or(0).min(total_count);
     let limit = options
         .limit
@@ -289,7 +306,7 @@ pub(super) fn field_page_from_artifact(
                 run_id: persisted.metadata.run_id.clone(),
                 field_id: selected_field_id,
                 descriptor,
-                values: AnalysisFieldPageValues::Real(Vec::new()),
+                values: page_values(Vec::new()),
                 offset,
                 count: 0,
                 total_count,
@@ -306,14 +323,15 @@ pub(super) fn field_page_from_artifact(
             "analysis field `{field_id}` is device-resident and has no materialized host artifact"
         ));
     };
+    let value_bytes = width * std::mem::size_of::<f64>();
     let start_byte = offset
-        .checked_mul(std::mem::size_of::<f64>())
+        .checked_mul(value_bytes)
         .ok_or_else(|| "analysis field page byte offset overflow".to_string())?;
     let end_byte = offset
         .checked_add(count)
-        .and_then(|end| end.checked_mul(std::mem::size_of::<f64>()))
+        .and_then(|end| end.checked_mul(value_bytes))
         .ok_or_else(|| "analysis field page byte end overflow".to_string())?;
-    let mut page = Vec::with_capacity(count * std::mem::size_of::<f64>());
+    let mut page = Vec::with_capacity(count * value_bytes);
     let mut chunk_start = 0_usize;
     for chunk in &stored.manifest.chunks {
         let chunk_len = usize::try_from(chunk.encoded_length)
@@ -339,9 +357,10 @@ pub(super) fn field_page_from_artifact(
         }
     }
     let values = decode_field_values(&page)?;
-    if values.len() != count {
+    if values.len() != count * width {
         return Err(format!(
-            "analysis field `{field_id}` page is incomplete: expected {count} values, found {}",
+            "analysis field `{field_id}` page is incomplete: expected {} stored values, found {}",
+            count * width,
             values.len()
         ));
     }
@@ -350,7 +369,7 @@ pub(super) fn field_page_from_artifact(
             run_id: persisted.metadata.run_id.clone(),
             field_id: selected_field_id,
             descriptor,
-            values: AnalysisFieldPageValues::Real(values),
+            values: page_values(values),
             offset,
             count,
             total_count,

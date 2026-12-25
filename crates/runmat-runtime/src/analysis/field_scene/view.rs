@@ -4,6 +4,7 @@ use super::{
     legend, load_field, scene_from_topology_with_stats, storage, AnalysisFieldLocation,
     AnalysisFieldSelection, AnalysisRenderTopology, FieldSceneError, SceneStats,
 };
+use crate::analysis::field_range::drawn_range;
 use crate::analysis::render_tiles::RenderViewRequest;
 use crate::analysis::AnalysisRenderMesh;
 use glam::Vec3;
@@ -108,8 +109,17 @@ fn scene_view(
         .filter(|field| field.deforms)
         .or(additional_deformation.as_ref())
         .filter(|field| field.location == AnalysisFieldLocation::Node && field.components >= 3);
-    let stats =
+    let mut stats =
         SceneStats::from_selection(&selection, field.as_ref(), deformation).with_terms(terms);
+    if let Some(field) = field.as_ref().filter(|field| field.complex) {
+        // Earlier versions took the plot range they stored for a complex field from the real and
+        // imaginary parts as if each were a component. The stored values are right, so the range
+        // comes from them.
+        if storage::record_origin(run_id)?.is_some_and(|origin| origin.view_only) {
+            let selection = AnalysisFieldSelection::new(&field.label, None);
+            stats.scale.extremes = Some(drawn_range(run_id, &selection)?);
+        }
+    }
     if field.is_some() && stats.scale.extremes.is_none() {
         return Err("the selected field has no persisted global plot range".into());
     }

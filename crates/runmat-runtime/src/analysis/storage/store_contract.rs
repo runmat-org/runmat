@@ -60,6 +60,8 @@ pub trait AnalysisArtifactStore: Send + Sync {
     fn load_run_metadata(&self, run_id: &str) -> Result<Option<AnalysisRunResult>, String>;
     /// Which RunMat saved a stored result; `None` when no result has this run id.
     fn record_origin(&self, run_id: &str) -> Result<Option<ResultOrigin>, String>;
+    /// The content digest of a stored result's record; `None` when no result has this run id.
+    fn record_digest(&self, run_id: &str) -> Result<Option<Digest>, String>;
     /// A definition run id resolves to its latest committed attempt; any other id is itself.
     fn resolve_run_attempt(&self, run_id: &str) -> Result<String, String> {
         Ok(run_id.to_owned())

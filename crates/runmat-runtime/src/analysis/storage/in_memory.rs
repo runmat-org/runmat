@@ -343,6 +343,22 @@ impl AnalysisArtifactStore for InMemoryAnalysisArtifactStore {
         Ok(runs.get(run_id).and_then(PersistedAnalysisArtifact::origin))
     }
 
+    fn record_digest(&self, run_id: &str) -> Result<Option<Digest>, String> {
+        validate_run_id_token(run_id)?;
+        let runs = self
+            .runs
+            .read()
+            .map_err(|_| "analysis artifact store lock poisoned")?;
+        let encoded = match runs.get(run_id) {
+            None => return Ok(None),
+            Some(PersistedAnalysisArtifact::Standard(run)) => serde_json::to_vec(run),
+            Some(PersistedAnalysisArtifact::StructuralFrequency(run)) => serde_json::to_vec(run),
+            Some(PersistedAnalysisArtifact::AcousticFrequency(run)) => serde_json::to_vec(run),
+        };
+        let encoded = encoded.map_err(|error| error.to_string())?;
+        Ok(Some(Digest::sha256(encoded)))
+    }
+
     fn list_stored_runs(&self) -> Result<StoredRunList, String> {
         let runs = self
             .runs

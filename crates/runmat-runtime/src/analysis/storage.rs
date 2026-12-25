@@ -788,6 +788,8 @@ pub use async_access::{
     with_artifact_access, with_artifact_access_async, with_result_reads,
     with_selected_artifact_publication, AnalysisArtifactSealJournal, ArtifactAccessScope,
 };
+#[cfg(feature = "plot-core")]
+pub(in crate::analysis) use source_access::record_digest;
 pub use source_access::{
     load_acoustic_frequency_result, load_assessment_metadata, load_run_metadata, load_run_result,
     load_structural_frequency_result, resolve_run_attempt, result_origin, run_attempts,

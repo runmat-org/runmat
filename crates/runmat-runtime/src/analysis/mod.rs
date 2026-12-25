@@ -68,6 +68,7 @@ mod execution_dispatch;
 mod execution_error;
 mod validation_error;
 use validation_error::map_validate_error;
+mod field_range;
 #[cfg(feature = "plot-core")]
 pub mod field_scene;
 pub(crate) mod field_selection;

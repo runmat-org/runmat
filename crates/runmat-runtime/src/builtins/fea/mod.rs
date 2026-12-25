@@ -1032,7 +1032,17 @@ fn field_to_object(
     field: &AnalysisField,
     descriptor: &AnalysisFieldDescriptor,
 ) -> BuiltinResult<ObjectInstance> {
-    field_object(descriptor, Some(field_values_value(field)?))
+    // Inline values are the stored numbers: a complex field keeps its (re, im) pairs on the
+    // last axis of `values`, and `shape` and the counts describe `values`.
+    let descriptor = AnalysisFieldDescriptor {
+        shape: field.shape.clone(),
+        element_count: field.element_count(),
+        value_count: field.element_count(),
+        numeric_representation: None,
+        dtype: "double".to_string(),
+        ..descriptor.clone()
+    };
+    field_object(&descriptor, Some(field_values_value(field)?))
 }
 
 fn field_object(

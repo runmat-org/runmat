@@ -1,5 +1,6 @@
 //! Original immutable run construction, field chunks and disposable tile preparation.
 use super::*;
+use crate::analysis::field_range::{amplitudes, drawn_value};
 pub(super) fn prepare_run_artifact(
     run: &AnalysisRunResult,
     created_at: String,
@@ -426,11 +427,14 @@ fn summarize_render_fields(
             return;
         };
         let components = descriptor.component_count.unwrap_or(1);
-        if components == 0 || values.is_empty() || values.len() % components != 0 {
+        let width = descriptor.layout.storage_width();
+        // The numbers of one stored value set: a complex component holds two.
+        let stored = components * width;
+        if stored == 0 || values.is_empty() || values.len() % stored != 0 {
             return;
         }
         let stride = if descriptor.location == crate::analysis::AnalysisFieldLocation::Element {
-            let entities = values.len() / components;
+            let entities = values.len() / stored;
             if volume_element_count == 0 || !entities.is_multiple_of(volume_element_count) {
                 return;
             }
@@ -440,22 +444,15 @@ fn summarize_render_fields(
         };
         let mut minimum = f64::INFINITY;
         let mut maximum = f64::NEG_INFINITY;
-        for samples in values.chunks_exact(components * stride) {
-            let value = samples
-                .chunks_exact(components)
-                .map(|components| {
-                    if components.len() == 1 {
-                        components[0]
-                    } else {
-                        components
-                            .iter()
-                            .map(|value| value * value)
-                            .sum::<f64>()
-                            .sqrt()
-                    }
-                })
-                .sum::<f64>()
-                / stride as f64;
+        let mut parts = Vec::new();
+        for sets in values.chunks_exact(stored * stride) {
+            let value = if width == 1 {
+                drawn_value(sets, components)
+            } else {
+                parts.clear();
+                parts.extend(amplitudes(sets));
+                drawn_value(&parts, components)
+            };
             if !value.is_finite() {
                 failure = Some(format!(
                     "field '{}' contains a non-finite plotted value",

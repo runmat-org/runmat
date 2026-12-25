@@ -416,6 +416,13 @@ impl AnalysisArtifactStore for FilesystemAnalysisArtifactStore {
                 .map_err(|error| error.to_string())
         })
     }
+    fn record_digest(&self, run_id: &str) -> Result<Option<Digest>, String> {
+        self.access(false).and_then(|scope| {
+            scope
+                .record_digest(run_id)
+                .map_err(|error| error.to_string())
+        })
+    }
     fn list_stored_runs(&self) -> Result<StoredRunList, String> {
         self.access(false)
             .and_then(|scope| scope.list_stored_runs().map_err(|error| error.to_string()))

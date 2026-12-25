@@ -1198,17 +1198,27 @@ impl AnalysisFieldDescriptor {
         .to_string();
         let location = AnalysisFieldLocation::from(layout.location);
         let component_count = layout.component_count();
-        let value_count = field.element_count();
+        // Counts and shape are logical, as for a frequency sample's field: a complex value is
+        // one value of two stored numbers.
+        let complex = layout.representation == runmat_analysis_core::ComplexRepresentation::Complex;
+        let stored_count = field.element_count();
+        let value_count = stored_count / layout.storage_width();
+        let shape = match field.shape.split_last() {
+            Some((2, logical)) if complex => logical.to_vec(),
+            _ => field.shape.clone(),
+        };
         // A layout that does not fit its storage is rejected where runs are published
         // (`AnalysisField::validate_layout`); descriptors of such a field report no entities.
         let entity_count = layout.entity_count(&field.shape).unwrap_or(0);
-        let size_bytes = value_count
+        let size_bytes = stored_count
             .checked_mul(std::mem::size_of::<f64>())
             .map(|bytes| bytes as u64);
         Self {
             field_id: field.field_id.clone(),
             sample: None,
-            numeric_representation: None,
+            numeric_representation: complex.then_some(
+                runmat_analysis_fea::results::field::RecoveredFieldNumericRepresentation::ComplexInterleaved,
+            ),
             family: infer_field_family(&field.field_id).to_string(),
             layout: layout.clone(),
             statistic: layout.statistic,
@@ -1216,13 +1226,13 @@ impl AnalysisFieldDescriptor {
             element_kind: infer_field_element_kind(&field.field_id, location).map(str::to_string),
             class_name,
             kind,
-            dtype: "double".to_string(),
+            dtype: if complex { "complex" } else { "double" }.to_string(),
             unit: layout
                 .normalized_unit()
                 .or_else(|| infer_field_unit(&field.field_id))
                 .map(str::to_string),
             location,
-            shape: field.shape.clone(),
+            shape,
             element_count: value_count,
             entity_count,
             value_count,

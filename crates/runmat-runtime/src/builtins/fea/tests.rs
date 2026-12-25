@@ -815,6 +815,60 @@ fn symmetric_tensor_field_values_have_one_column_per_component_in_the_published_
     assert_eq!(column(5), vec![6.0, 60.0], "s(:,6) is the xy component");
 }
 
+/// Inline values of a complex field are the stored numbers, so the object describes those: every
+/// property is the one that 0.7.8 gave. The descriptor below is the one it published.
+#[test]
+fn inline_values_of_a_complex_field_keep_their_object() {
+    let descriptor: AnalysisFieldDescriptor = serde_json::from_value(serde_json::json!({
+        "class_name": "fea.Field",
+        "component_count": 3,
+        "dtype": "double",
+        "element_count": 1998,
+        "entity_count": 333,
+        "family": "maxwell",
+        "field_id": "maxwell.element_electric_field",
+        "kind": "vector",
+        "layout": {
+            "location": "element",
+            "ordinal": { "kind": "single" },
+            "quantity": "electric_field",
+            "representation": "complex",
+            "value_shape": "vector3"
+        },
+        "location": "element",
+        "paging": {
+            "defaultMaterializeLimit": 256,
+            "mode": "paged",
+            "pageCount": 1,
+            "pageSize": 4096,
+            "totalCount": 1998,
+            "valueUnit": "scalar_component"
+        },
+        "residency": "cpu",
+        "shape": [333, 3, 2],
+        "size_bytes": 15984,
+        "storage": "host_f64",
+        "storageRef": {
+            "fieldId": "maxwell.element_electric_field",
+            "kind": "chunked_field",
+            "sizeBytes": 15984,
+            "storage": "host_f64"
+        },
+        "unit": "V/m",
+        "value_count": 1998
+    }))
+    .unwrap();
+    let field = AnalysisField {
+        field_id: descriptor.field_id.clone(),
+        layout: descriptor.layout.clone(),
+        shape: descriptor.shape.clone(),
+        values: AnalysisFieldValues::HostF64((0..1998).map(f64::from).collect()),
+    };
+    let before = field_object(&descriptor, Some(field_values_value(&field).unwrap())).unwrap();
+    let now = field_to_object(&field, &AnalysisFieldDescriptor::from_field(&field)).unwrap();
+    assert_eq!(now.properties(), before.properties());
+}
+
 #[test]
 fn fea_field_metadata_remains_exact_in_public_objects() {
     let field = AnalysisField {
