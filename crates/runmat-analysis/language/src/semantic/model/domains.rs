@@ -7,9 +7,6 @@ use runmat_analysis_core::{
 };
 use std::collections::BTreeSet;
 
-/// The physics domain blocks a model declares.
-pub(super) const BLOCKS: [&str; 3] = ["thermal", "thermomechanical", "electromagnetic"];
-
 pub(super) fn lower(
     declaration: &CheckedFeaDeclaration,
     diagnostics: &mut Vec<FeaDiagnostic>,

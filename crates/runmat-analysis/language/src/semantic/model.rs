@@ -115,7 +115,9 @@ fn model(
     let initial_conditions = initial_conditions::lower(declaration, bound, &signals, diagnostics);
     let spectral_inputs = spectral_inputs::lower(bound, declaration, diagnostics);
     signals.extend(lowered_excitations.signals);
-    reject_unknown_members(declaration, diagnostics);
+    for (statement, message) in super::members::MODEL.unread(declaration) {
+        diagnostic(declaration, statement.span, message, diagnostics);
+    }
     AuthoredModel {
         module_path: declaration.module.as_str().to_string(),
         model_id: declaration.key.name.clone(),
@@ -140,51 +142,6 @@ fn model(
         thermal,
         electromagnetic,
         thermo_mechanical,
-    }
-}
-
-/// A model holds named definitions, `include`, `assign` and the domain blocks. Any other name
-/// would be dropped without a word.
-fn reject_unknown_members(
-    declaration: &CheckedFeaDeclaration,
-    diagnostics: &mut Vec<FeaDiagnostic>,
-) {
-    for statement in &declaration.statements {
-        let name = match &statement.kind {
-            CheckedFeaStatementKind::Assignment { target, .. } => target.first().cloned(),
-            CheckedFeaStatementKind::Block { header, .. } => header
-                .split_whitespace()
-                .next()
-                .filter(|name| *name != "input" && !domains::BLOCKS.contains(name))
-                .map(str::to_string),
-            _ => None,
-        };
-        let Some(name) = name else {
-            continue;
-        };
-        let accepted = domains::BLOCKS.into_iter().chain([
-            "assign",
-            "connector",
-            "constraint",
-            "excitation",
-            "include",
-            "initial",
-            "input",
-            "interface",
-            "layup",
-            "load",
-            "load_case",
-            "orientation",
-            "section",
-            "signal",
-        ]);
-        diagnostic(
-            declaration,
-            statement.span,
-            format!("`{name}` is not a member of a model")
-                + &super::suggestion::did_you_mean(&name, accepted),
-            diagnostics,
-        );
     }
 }
 

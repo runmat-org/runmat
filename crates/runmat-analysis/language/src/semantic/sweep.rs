@@ -99,6 +99,9 @@ fn lower_sweep(
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<AuthoredSweep> {
     let initial_errors = diagnostics.len();
+    for (statement, message) in super::members::SWEEP.unread(declaration) {
+        error_at(declaration, statement, message, diagnostics);
+    }
     let source = declaration.source.as_ref().and_then(|path| {
         super::procedure::resolve_symbol_key(bound, declaration, path, FeaSymbolKind::Study)
     });

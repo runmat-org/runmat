@@ -7,6 +7,7 @@ mod input;
 mod inspection;
 mod lowering;
 mod material;
+mod members;
 mod mesh;
 mod model;
 mod procedure;

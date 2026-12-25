@@ -30,6 +30,9 @@ pub(super) fn lower(
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<AuthoredStudy> {
     let initial_errors = diagnostics.len();
+    for (statement, message) in crate::semantic::members::STUDY.unread(declaration) {
+        lower::error(declaration, statement.span, message, diagnostics);
+    }
     let (geometry, geometry_expression) =
         geometry_binding(context.bound, declaration, diagnostics)?;
     let geometry_definition = context.geometries.get(&geometry)?;

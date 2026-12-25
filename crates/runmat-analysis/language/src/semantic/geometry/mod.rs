@@ -76,6 +76,9 @@ fn definition(
     inspection: Option<&CheckedGeometryInspection>,
     diagnostics: &mut Vec<FeaDiagnostic>,
 ) -> Option<GeometryDefinition> {
+    for (statement, message) in super::members::GEOMETRY.unread(declaration) {
+        error(declaration, statement.span, message, diagnostics);
+    }
     let regions = declaration
         .statements
         .iter()
