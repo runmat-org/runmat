@@ -17,24 +17,48 @@ use super::{
 use crate::{
     contracts::{
         fea_thermal_energy_storage_rate_field_id, fea_thermal_heat_flux_field_id,
-        fea_thermal_temperature_field_id, fea_thermal_temperature_gradient_field_id,
-        fea_transient_acceleration_field_id, fea_transient_snapshot_field_id,
-        fea_transient_velocity_field_id,
+        fea_thermal_interface_temperature_field_id, fea_thermal_temperature_field_id,
+        fea_thermal_temperature_gradient_field_id, fea_transient_acceleration_field_id,
+        fea_transient_snapshot_field_id, fea_transient_velocity_field_id,
     },
     results::field::{
         RecoveredField, RecoveredFieldCatalog, RecoveredFieldDefinition, RecoveredFieldSample,
+        RecoveredFieldSupport,
     },
 };
 
 /// The entities of the solved mesh that saved fields hold values on.
-pub struct SavedSampleTopology(ObservationTopology<'static>);
+pub struct SavedSampleTopology {
+    entities: ObservationTopology<'static>,
+    /// The bodies on the second side of joints that resist heat, when a heat study has one. Their
+    /// temperatures at the joint are saved in a field of their own.
+    second_side: Option<RecoveredFieldSupport>,
+}
 
 impl SavedSampleTopology {
     pub fn derive(
         model: &AnalysisModel,
         mesh: &SolverMeshArtifact,
     ) -> Result<Self, ObservationError> {
-        ObservationTopology::derive(model, Some(mesh)).map(Self)
+        let entities = ObservationTopology::derive(model, Some(mesh))?;
+        let heat = model
+            .sequence
+            .steps
+            .iter()
+            .any(|step| step.family == PhysicsFamily::Thermal);
+        let second_side = match entities.solid_projection.as_deref().filter(|_| heat) {
+            Some(projection) => {
+                crate::physics::thermal_interface::solid_conduction(projection, &model.interfaces)
+                    .and_then(|(_, dofs)| dofs.second_side(projection, &model.interfaces))
+                    .map_err(ObservationError::Invalid)?
+                    .map(|side| side.support)
+            }
+            None => None,
+        };
+        Ok(Self {
+            entities,
+            second_side,
+        })
     }
 }
 
@@ -47,6 +71,9 @@ pub struct SavedSampleOutput {
 /// The saved field that carries `definition` at computed time `index`, when a run through time
 /// saves one there.
 fn saved_field_id(definition: &RecoveredFieldDefinition, index: usize) -> Option<String> {
+    if definition.support().is_interface_side() {
+        return Some(fea_thermal_interface_temperature_field_id(index));
+    }
     match (definition.quantity(), definition.location()) {
         (ObservationQuantity::Temperature, _) => Some(fea_thermal_temperature_field_id(index)),
         (ObservationQuantity::TemperatureGradient, _) => {
@@ -115,14 +142,37 @@ impl SavedSampleOutput {
             Ok(None) | Err(ObservationError::Field { .. }) => return Ok(None),
             Err(error) => return Err(error),
         };
+        let mut candidates = vec![definition];
+        if step.family == PhysicsFamily::Thermal
+            && candidates[0].quantity() == ObservationQuantity::Temperature
+        {
+            if let Some(side) = &topology.second_side {
+                use crate::physics::thermal::history_fields::{snapshot_definition, INTERFACE};
+                candidates.push(
+                    snapshot_definition(INTERFACE, 0, Some(side))
+                        .map_err(|error| ObservationError::Invalid(error.to_string()))?,
+                );
+            }
+        }
+        // The plan reads the side of the joint that the target's bodies belong to.
         let plan = resolve_observation_plan_for_topology(
             &step,
-            &topology.0,
+            &topology.entities,
             None,
             None,
-            std::slice::from_ref(&definition),
+            &candidates,
             ObservationLimits::default(),
         )?;
+        let read = plan
+            .observations
+            .first()
+            .map(|observation| observation.source_field_definition_identity);
+        let definition = candidates
+            .into_iter()
+            .find(|definition| Some(definition.identity()) == read)
+            .ok_or(ObservationError::Identity(
+                "an output reads a field its run does not save",
+            ))?;
         Ok(Some(Self { plan, definition }))
     }
 
@@ -142,7 +192,10 @@ impl SavedSampleOutput {
         topology: &SavedSampleTopology,
     ) -> Result<Vec<usize>, ObservationError> {
         self.definition
-            .storage_shape(self.definition.stored_entities(topology.0.entity_counts()))
+            .storage_shape(
+                self.definition
+                    .stored_entities(topology.entities.entity_counts()),
+            )
             .map_err(|error| ObservationError::Invalid(error.to_string()))
     }
 
@@ -170,8 +223,8 @@ impl SavedSampleOutput {
         )
         .map_err(invalid)?;
         RecoveredFieldCatalog::new_for_topology(
-            topology.0.digest(),
-            topology.0.entity_counts(),
+            topology.entities.digest(),
+            topology.entities.entity_counts(),
             vec![field],
         )
         .map_err(invalid)
@@ -183,7 +236,7 @@ impl SavedSampleOutput {
         topology: &SavedSampleTopology,
         field: &RecoveredFieldCatalog,
     ) -> Result<ObservationResult, ObservationError> {
-        evaluate_observations_for_topology(&self.plan, &topology.0, field)?
+        evaluate_observations_for_topology(&self.plan, &topology.entities, field)?
             .pop()
             .ok_or(ObservationError::Identity(
                 "a saved sample gave no value for its output",

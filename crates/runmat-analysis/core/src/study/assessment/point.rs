@@ -64,11 +64,11 @@ fn no_single_value(assessment: &AuthoredAssessment, step: &ProcedureStep) -> Opt
         (IndependentDomain::Static, ..) => return None,
         (IndependentDomain::FrequencyHertz(values), ..) if values.len() == 1 => return None,
         // The verdict judges the point at every computed time.
-        (IndependentDomain::TimeSeconds { .. }, Structural, TransientResponse | Impact)
-            if !matches!(assessment.rule, AssessmentRule::Function { .. }) =>
-        {
-            return None
-        }
+        (
+            IndependentDomain::TimeSeconds { .. },
+            Structural | Thermal,
+            TransientResponse | Impact,
+        ) if !matches!(assessment.rule, AssessmentRule::Function { .. }) => return None,
         (
             IndependentDomain::TimeSeconds { .. },
             Structural | Thermal,

@@ -30,17 +30,10 @@ impl From<&super::AnalysisRunResult> for AssessmentRunEvidence {
     }
 }
 
-/// The times at which one saved field holds all that an output reads. A heat run with a joint that
-/// resists the heat has none: it saves the joint's second side in a field of its own.
 fn saved_times_s(run: &super::AnalysisRunResult) -> Vec<f64> {
-    if let Some(transient) = &run.transient_results {
-        return transient.time_points_s.clone();
-    }
-    run.thermal_results
-        .as_ref()
-        .filter(|thermal| thermal.interface_node_ids.is_empty())
-        .map(|thermal| thermal.time_points_s.clone())
-        .unwrap_or_default()
+    let structural = run.transient_results.as_ref().map(|run| &run.time_points_s);
+    let thermal = run.thermal_results.as_ref().map(|run| &run.time_points_s);
+    structural.or(thermal).cloned().unwrap_or_default()
 }
 
 /// One value per mode of a run's per-mode scalar field (`field.mode.<quantity>`), in mode order.
