@@ -13,15 +13,23 @@ pub enum LegendPrecision {
 }
 
 impl LegendPrecision {
+    /// Ends closer than this share of the larger one's magnitude differ by the rounding of the
+    /// solve, not by the field.
+    const FLAT_SHARE: f64 = 1e-9;
+
     /// The precision for a legend from `minimum` to `maximum`: two significant digits of the
-    /// span, more only when the ends would otherwise print the same.
+    /// span, more only when the ends would otherwise print the same. A constant field, or one
+    /// that varies by rounding only, prints the same number at both ends.
     pub fn for_range(minimum: f64, maximum: f64) -> Self {
         let magnitude = minimum.abs().max(maximum.abs());
         if !magnitude.is_finite() || magnitude == 0.0 {
             return Self::Fixed(0);
         }
-        let span = (maximum - minimum).abs();
-        // A flat field has no span to resolve: three significant digits of its value.
+        let span = match (maximum - minimum).abs() {
+            span if span < magnitude * Self::FLAT_SHARE => 0.0,
+            span => span,
+        };
+        // A flat field has no span to resolve: digits down to a thousandth of its value.
         let resolution = if span > 0.0 && span.is_finite() {
             span
         } else {
@@ -302,6 +310,28 @@ mod tests {
         assert_eq!(ends(0.0, 1.0), ("0".into(), "1.0".into()));
         let flat = LegendPrecision::for_range(293.15, 293.15);
         assert_eq!(flat.format(293.15), "293.15");
+    }
+
+    #[test]
+    fn ends_that_differ_by_rounding_print_as_a_constant_field() {
+        // The electric displacement between two parallel plates: 2e-14 of its value apart.
+        assert_eq!(
+            ends(1.8593794194810e-5, 1.8593794194810e-5 * (1.0 + 2e-14)),
+            ("1.8594e-5".into(), "1.8594e-5".into())
+        );
+        assert_eq!(
+            ends(499_999.999_999_987_2, 500_000.000_000_015_8),
+            ("5.0000e5".into(), "5.0000e5".into())
+        );
+        assert_eq!(
+            ends(-293.15, -293.15 * (1.0 - 0.9e-9)),
+            ("-293.15".into(), "-293.15".into())
+        );
+        // Just above a billionth of the value the ends are still told apart.
+        let (low, high) = ends(1.0, 1.0 + 1.1e-9);
+        assert_ne!(low, high);
+        // Around zero the span is as large as the ends, however small they are.
+        assert_eq!(ends(-1e-12, 1e-12), ("-1.0e-12".into(), "1.0e-12".into()));
     }
 
     #[test]

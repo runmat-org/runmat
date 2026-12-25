@@ -5,7 +5,6 @@
 
 use crate::core::{plot_utils, PlotRenderer};
 use crate::geometry_scene::GeometrySceneScalarLegend;
-use crate::legend_text::with_unit;
 use crate::overlay::cad_overlay::{CadOverlayActions, CadOverlayRenderInput, CadOverlayState};
 use crate::plots::app_geometry::{
     AppGeometrySurface, ContextPopup, SecondaryContact, SecondaryContacts, SecondaryMap,
@@ -4101,10 +4100,19 @@ impl PlotOverlay {
         // The note wraps to the panel's width: at a large text scale it would otherwise run
         // left over the plot.
         let note_rows = legend.note_rows(plot_rect.width(), scale);
+        let text_width = |text: &str, points: f32| {
+            ui.fonts(|fonts| {
+                fonts
+                    .layout_no_wrap(text.into(), FontId::proportional(points), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        };
+        let stacks_range_ends = legend.stacks_range_ends(plot_rect.width(), scale, &text_width);
         let panel = crate::scalar_legend::ScalarLegendPanel::for_plot(
             plot_rect.width(),
             scale,
-            legend.lines_under_range(plot_rect.width(), scale),
+            legend.lines_under_range(plot_rect.width(), scale, &text_width),
         );
         let scale = scale.max(0.75);
         let bar_height = panel.bar_height;
@@ -4181,17 +4189,21 @@ impl PlotOverlay {
             );
         }
         let precision = legend.number_precision();
+        let line = crate::scalar_legend::ScalarLegendPanel::LINE_POINTS * scale;
+        let [lowest, highest] = legend.range_ends();
         ui.painter().text(
             bar_rect.left_bottom() + egui::vec2(0.0, 3.0 * scale),
             Align2::LEFT_TOP,
-            with_unit(precision.format(legend.minimum), &legend.unit),
+            lowest,
             detail_font.clone(),
             muted,
         );
+        // Ends too long to stand side by side take a line each.
+        let highest_drop = if stacks_range_ends { line } else { 0.0 };
         ui.painter().text(
-            bar_rect.right_bottom() + egui::vec2(0.0, 3.0 * scale),
+            bar_rect.right_bottom() + egui::vec2(0.0, 3.0 * scale + highest_drop),
             Align2::RIGHT_TOP,
-            with_unit(precision.format(legend.maximum), &legend.unit),
+            highest,
             detail_font.clone(),
             muted,
         );
@@ -4211,7 +4223,6 @@ impl PlotOverlay {
         }
         // Lines under the range, bottom up: the note, then a fixed range's overflow lines, each
         // led by a triangle in the end colour the overflowing values take.
-        let line = crate::scalar_legend::ScalarLegendPanel::LINE_POINTS * scale;
         let mut bottom = rect.max.y;
         for row in note_rows.iter().rev() {
             ui.painter().text(

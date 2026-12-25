@@ -189,9 +189,13 @@ impl Presentation {
         &self,
         legend: &runmat_plot::geometry_scene::GeometrySceneScalarLegend,
     ) -> usize {
+        let pixels_per_point = self.pixels_per_point().max(0.5);
         legend.lines_under_range(
-            self.poster_width as f32 / self.pixels_per_point().max(0.5),
+            self.poster_width as f32 / pixels_per_point,
             runmat_plot::scalar_legend::EXPORT_FONT_SCALE,
+            &|text, points| {
+                runmat_plot::scalar_legend::exported_text_width(text, points, pixels_per_point)
+            },
         )
     }
 

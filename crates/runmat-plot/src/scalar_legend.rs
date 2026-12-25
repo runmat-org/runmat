@@ -62,13 +62,50 @@ impl GeometrySceneScalarLegend {
             .unwrap_or_default()
     }
 
-    /// Text lines under the range on a plot `plot_width` points wide at `font_scale`: one per
-    /// overflow and the note's wrapped lines.
-    pub fn lines_under_range(&self, plot_width: f32, font_scale: f32) -> usize {
-        usize::from(self.above.is_some())
+    /// The range's two ends as the legend prints them, lowest first.
+    pub fn range_ends(&self) -> [String; 2] {
+        let precision = self.number_precision();
+        [self.minimum, self.maximum]
+            .map(|end| crate::legend_text::with_unit(precision.format(end), &self.unit))
+    }
+
+    /// Whether the two ends don't fit side by side under the bar on a plot `plot_width` points
+    /// wide at `font_scale`: the highest is then drawn on a line of its own. `text_width` is the
+    /// drawn width of a text at a size in points.
+    pub fn stacks_range_ends(
+        &self,
+        plot_width: f32,
+        font_scale: f32,
+        text_width: &dyn Fn(&str, f32) -> f32,
+    ) -> bool {
+        let panel = ScalarLegendPanel::for_plot(plot_width, font_scale, 0);
+        let [lowest, highest] = self
+            .range_ends()
+            .map(|end| text_width(&end, panel.label_points));
+        lowest + highest + RANGE_GAP_EM * panel.label_points > panel.width
+    }
+
+    /// Text lines under the range's first line on a plot `plot_width` points wide at
+    /// `font_scale`: the highest end when it has its own line, one per overflow and the note's
+    /// wrapped lines. `text_width` is as for [`Self::stacks_range_ends`].
+    pub fn lines_under_range(
+        &self,
+        plot_width: f32,
+        font_scale: f32,
+        text_width: &dyn Fn(&str, f32) -> f32,
+    ) -> usize {
+        usize::from(self.stacks_range_ends(plot_width, font_scale, text_width))
+            + usize::from(self.above.is_some())
             + usize::from(self.below.is_some())
             + self.note_rows(plot_width, font_scale).len()
     }
+}
+
+/// Drawn width of a line of legend text, `points` high, in an image exported at
+/// `pixels_per_point`: glyphs are placed on whole pixels, so the width depends on the density.
+#[cfg(feature = "egui-overlay")]
+pub fn exported_text_width(text: &str, points: f32, pixels_per_point: f32) -> f32 {
+    crate::overlay::ui_font::plot_text_width(text, points, pixels_per_point)
 }
 
 /// `note` broken at spaces into lines no wider than `width` points in text `text_points` high.
@@ -93,6 +130,9 @@ pub fn wrap_note(note: &str, width: f32, text_points: f32) -> Vec<String> {
     }
     lines
 }
+
+/// Gap kept free between two range ends that stand side by side, in em.
+const RANGE_GAP_EM: f32 = 0.5;
 
 /// Size of the legend's label and range values, in points, before the overlay's font scale.
 pub const LABEL_POINTS: f32 = 11.0;
@@ -229,8 +269,130 @@ mod note_wrap_tests {
                 );
             }
             assert_eq!(rows.join(" "), legend.note.clone().unwrap());
-            assert_eq!(legend.lines_under_range(960.0, scale), rows.len());
+            assert_eq!(
+                legend.lines_under_range(960.0, scale, &|_, _| 0.0),
+                rows.len()
+            );
         }
         assert!(legend.note_rows(960.0, 1.6).len() > legend.note_rows(960.0, 1.0).len());
+    }
+}
+
+#[cfg(all(test, feature = "egui-overlay"))]
+mod range_end_tests {
+    use super::*;
+
+    fn legend(unit: &str, minimum: f64, maximum: f64) -> GeometrySceneScalarLegend {
+        GeometrySceneScalarLegend::of_data("Field".into(), unit.into(), minimum, maximum)
+    }
+
+    /// Whatever the unit, plot width, text scale and pixel density: ends that fit stand side by
+    /// side as they always have, and only ends that would run into each other take a line each.
+    #[test]
+    fn only_range_ends_that_do_not_fit_take_a_line_each() {
+        let ranges = [
+            (0.0, 0.25),
+            (-12.345, 98.7),
+            (300.001, 300.004),
+            (1.859_379_419e-5, 1.859_379_419e-5 * (1.0 + 2e-14)),
+            (-1.859_379_419e-5, -1.859_379_419e-5 * (1.0 - 1.5e-9)),
+            (-1e-12, 1e-12),
+            (499_999.0, 500_000.0),
+        ];
+        let units = [
+            "",
+            "m",
+            "MPa",
+            "degC",
+            "um",
+            "C/m^2",
+            "W/(mm*K)",
+            "J/(kg*K)",
+            "kg/(m*(s^2))",
+        ];
+        let (mut side_by_side, mut stacked) = (0, 0);
+        for density in [1.0, 2.0] {
+            let context = crate::overlay::ui_font::overlay_context();
+            context.set_pixels_per_point(density);
+            for _ in 0..2 {
+                let _ = context.run(egui::RawInput::default(), |_| {});
+            }
+            let drawn = |text: &str, points: f32| {
+                context.fonts(|fonts| {
+                    fonts
+                        .layout_no_wrap(
+                            text.into(),
+                            egui::FontId::proportional(points),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                })
+            };
+            for (unit, (minimum, maximum)) in units
+                .iter()
+                .flat_map(|unit| ranges.iter().map(move |range| (*unit, *range)))
+            {
+                let legend = legend(unit, minimum, maximum);
+                let shown = legend.range_ends();
+                for (width, scale) in [(280.0, 1.0), (450.0, 1.0), (1200.0, 1.0), (960.0, 1.25)] {
+                    let panel = ScalarLegendPanel::for_plot(width, scale, 0);
+                    let ends = [0, 1].map(|end| drawn(&shown[end], panel.label_points));
+                    let case = format!("{shown:?} at {width}: {ends:?} of {}", panel.width);
+                    let fits = ends[0] + ends[1] + RANGE_GAP_EM * panel.label_points <= panel.width;
+                    assert_eq!(
+                        legend.stacks_range_ends(width, scale, &drawn),
+                        !fits,
+                        "{case}"
+                    );
+                    assert_eq!(
+                        legend.lines_under_range(width, scale, &drawn),
+                        usize::from(!fits)
+                    );
+                    // A picture's layout reserves the same lines as its drawing takes.
+                    let reserved =
+                        |text: &str, points: f32| exported_text_width(text, points, density);
+                    assert_eq!(
+                        legend.stacks_range_ends(width, scale, &reserved),
+                        !fits,
+                        "{case}"
+                    );
+                    if fits {
+                        side_by_side += 1;
+                    } else {
+                        stacked += 1;
+                        assert!(ends.iter().all(|end| *end <= panel.width), "{case}");
+                    }
+                }
+            }
+        }
+        assert!(
+            side_by_side > stacked && stacked > 0,
+            "{side_by_side} {stacked}"
+        );
+    }
+
+    /// Ordinary legends keep their text and their panel: the ends as printed before constant
+    /// fields and long ends were treated specially, side by side in the narrowest panel.
+    #[test]
+    fn ordinary_legends_are_unchanged() {
+        for (unit, minimum, maximum, lowest, highest) in [
+            ("MPa", 0.0, 184.0, "0 MPa", "184 MPa"),
+            ("MPa", 0.0123, 17.7349, "0 MPa", "18 MPa"),
+            ("mm", -0.123, 0.456, "-0.12 mm", "0.46 mm"),
+            ("degC", 56.8142, 63.3974, "56.8 °C", "63.4 °C"),
+            ("K", 300.001, 300.004, "300.0010 K", "300.0040 K"),
+            ("Pa", 2.1e7, 3.38e8, "2.1e7 Pa", "3.4e8 Pa"),
+            ("m", 0.0, 1.234e-5, "0 m", "1.2e-5 m"),
+            ("V", 0.0, 1000.0, "0 V", "1000 V"),
+            ("C/m^2", 0.0, 1.859e-5, "0 C/m²", "1.9e-5 C/m²"),
+        ] {
+            let legend = legend(unit, minimum, maximum);
+            assert_eq!(legend.range_ends(), [lowest, highest]);
+            for density in [1.0, 2.0] {
+                let width = |text: &str, points: f32| exported_text_width(text, points, density);
+                assert_eq!(legend.lines_under_range(280.0, 1.0, &width), 0);
+            }
+        }
     }
 }

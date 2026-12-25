@@ -35,6 +35,32 @@ pub(crate) fn overlay_context() -> egui::Context {
     context
 }
 
+/// Width of one line of plot text at `points` on a surface of `pixels_per_point`, before anything
+/// is drawn: an exported picture's layout needs it outside a frame.
+pub(crate) fn plot_text_width(text: &str, points: f32, pixels_per_point: f32) -> f32 {
+    const TEXTURE_SIDE: usize = 1024;
+    static FONTS: std::sync::Mutex<Option<egui::epaint::text::Fonts>> = std::sync::Mutex::new(None);
+    // Held until the width is read, so another thread's density can't come between.
+    let mut fonts = FONTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let fonts = fonts.get_or_insert_with(|| {
+        let mut definitions = FontDefinitions::default();
+        add_ui_fonts(&mut definitions);
+        egui::epaint::text::Fonts::new(pixels_per_point, TEXTURE_SIDE, definitions)
+    });
+    // Takes over a new density, and drops the layouts of texts that are no longer asked for.
+    fonts.begin_pass(pixels_per_point, TEXTURE_SIDE);
+    fonts
+        .layout_no_wrap(
+            text.to_owned(),
+            FontId::proportional(points),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+}
+
 /// Add the UI faces to `fonts` as named families. Each family falls back to
 /// egui's proportional fonts for glyphs Inter does not have, and last to the
 /// TeX symbol face.
@@ -103,6 +129,20 @@ pub(crate) fn is_ui_face(font: &FontId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_width_belongs_to_its_own_pixel_density_when_threads_measure_together() {
+        let widths = || {
+            [1.0, 1.5, 2.0, 3.0].map(|density| plot_text_width("-1.8594e-5 kg/m", 13.0, density))
+        };
+        let alone = widths();
+        assert!(alone.iter().any(|width| *width != alone[0]), "{alone:?}");
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| (0..200).for_each(|_| assert_eq!(widths(), alone)));
+            }
+        });
+    }
 
     #[test]
     fn overlay_contexts_carry_the_ui_faces_and_font_name_still_resolves() {
