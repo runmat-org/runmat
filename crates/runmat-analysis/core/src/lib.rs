@@ -267,14 +267,15 @@ pub use study::output::{
 };
 pub use study::sequence::{
     ActivationLifecycle, AnalysisSequence, ExcitationCaseSelection, FluidSettings, ImpactDrop,
-    IndependentDomain, InitialStateConflictPolicy, ModalStaticCorrection, ProcedureSettings,
-    ProcedureStep, ProcedureStepId, ReferenceStatePolicy, RestartPolicy, SequenceBranch,
-    SequenceBranchId, SequenceDependency, SequenceDependencyReason, StateCompleteness, StateId,
-    StateInput, StateKind, StateOutput, StatePersistence, StateSource, StateTransition,
-    StateTransitionMethod, StateUse, StepObjectActivation, StepObjectRef, StructuralImpactSettings,
-    StructuralKinematics, StructuralModalBasisSettings, StructuralModalFrequencySettings,
-    StructuralNonlinearSettings, StructuralRandomResponseSettings, TopologyTransitionPolicy,
-    TransitionId, ValidatedAnalysisSequence, STANDARD_GRAVITY_M_PER_S2,
+    IndependentDomain, InitialConditionOwnerError, InitialStateConflictPolicy, InitialStateUse,
+    ModalStaticCorrection, ProcedureSettings, ProcedureStep, ProcedureStepId, ReferenceStatePolicy,
+    RestartPolicy, SequenceBranch, SequenceBranchId, SequenceDependency, SequenceDependencyReason,
+    StateCompleteness, StateId, StateInput, StateKind, StateOutput, StatePersistence, StateSource,
+    StateTransition, StateTransitionMethod, StateUse, StepObjectActivation, StepObjectRef,
+    StructuralImpactSettings, StructuralKinematics, StructuralModalBasisSettings,
+    StructuralModalFrequencySettings, StructuralNonlinearSettings,
+    StructuralRandomResponseSettings, TopologyTransitionPolicy, TransitionId,
+    ValidatedAnalysisSequence, STANDARD_GRAVITY_M_PER_S2,
 };
 pub use study::{
     analysis_identity_status, family_label, is_exposed_analysis_identity, procedure_label,

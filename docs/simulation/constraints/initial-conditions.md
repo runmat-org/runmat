@@ -67,6 +67,12 @@ Structural static, modal, buckling and frequency-response steps have no start. T
 result with and without `initial_conditions`. `structural nonlinear` always starts unloaded and
 undeformed, so it refuses the line, and its model must not declare an initial condition.
 
+A procedure without an `initial_conditions` field takes every declared condition it can start from.
+In a study of several analyses, only the analysis that starts from the declared state takes it. In a
+warm-up followed by a stress analysis, a declared temperature starts the warm-up, and the stress
+analysis reads the temperatures the warm-up leaves. The study is refused when none of its analyses
+starts from the declared state, or when one declaration would start several of them.
+
 ## What exact value sources can an initial condition use?
 
 Every initial condition requires exactly one source: `uniform`, a `sample { ... }` block, or a

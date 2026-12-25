@@ -1,10 +1,9 @@
 use super::{header::ProcedureHeader, lower::error, values};
 use crate::{CheckedExpressionKind, CheckedFeaDeclaration, CheckedFeaStatement, FeaDiagnostic};
 use runmat_analysis_core::{
-    physics_family_can_consume_state, ActivationLifecycle, AnalysisProcedure,
-    AuthoredInitialConditionKind, AuthoredModel, CoupledPhysicsFamily, InitialStateConflictPolicy,
-    PhysicsFamily, ProcedureStep, StateInput, StateKind, StateSource, StateUse,
-    StepObjectActivation, StepObjectRef,
+    physics_family_can_consume_state, ActivationLifecycle, AuthoredModel,
+    InitialStateConflictPolicy, InitialStateUse, ProcedureStep, StateInput, StateKind, StateSource,
+    StateUse, StepObjectActivation, StepObjectRef,
 };
 use std::collections::HashSet;
 
@@ -37,7 +36,7 @@ pub(super) fn bind(
         );
         return None;
     }
-    let starts_from_state = match initial_state_use(&step) {
+    let starts_from_state = match step.initial_state_use() {
         InitialStateUse::Selected => true,
         InitialStateUse::Unused => false,
         InitialStateUse::Unsupported => {
@@ -80,7 +79,7 @@ pub(super) fn bind(
             );
             return None;
         };
-        let (state_kind, input_id) = state_binding(&condition.kind);
+        let state_kind = condition.kind.state_kind();
         if !physics_family_can_consume_state(step.family, state_kind) {
             error(
                 declaration,
@@ -102,7 +101,7 @@ pub(super) fn bind(
         });
         if state_kinds.insert(state_kind) {
             step.state_inputs.push(StateInput {
-                input_id: input_id.to_owned(),
+                input_id: state_input_id(state_kind).to_owned(),
                 required_kind: state_kind,
                 source: StateSource::InitialConditions,
                 use_as: StateUse::PhysicalInitialState,
@@ -113,61 +112,15 @@ pub(super) fn bind(
     Some(step)
 }
 
-enum InitialStateUse {
-    /// The step starts from the listed conditions.
-    Selected,
-    /// The step has the same solution with or without the list, or its admission refuses every
-    /// declared initial condition; the lowered step carries no selection.
-    Unused,
-    /// The solution depends on the start, and the solver cannot take one.
-    Unsupported,
-}
-
-fn initial_state_use(step: &ProcedureStep) -> InitialStateUse {
-    match (step.family, step.procedure) {
-        (
-            PhysicsFamily::Structural
-            | PhysicsFamily::Coupled(CoupledPhysicsFamily::Thermomechanical),
-            AnalysisProcedure::Nonlinear,
-        ) => InitialStateUse::Unsupported,
-        // Both refuse declared initial conditions at admission, with the reason.
-        (PhysicsFamily::Acoustic, _)
-        | (PhysicsFamily::Coupled(CoupledPhysicsFamily::FluidStructureInteraction), _) => {
-            InitialStateUse::Unused
-        }
-        // A steady heat step iterates from its initial temperature.
-        (
-            PhysicsFamily::Thermal | PhysicsFamily::Coupled(CoupledPhysicsFamily::Electrothermal),
-            _,
-        )
-        | (_, AnalysisProcedure::TransientResponse | AnalysisProcedure::Impact) => {
-            InitialStateUse::Selected
-        }
-        _ => InitialStateUse::Unused,
-    }
-}
-
-fn state_binding(kind: &AuthoredInitialConditionKind) -> (StateKind, &'static str) {
+fn state_input_id(kind: StateKind) -> &'static str {
     match kind {
-        AuthoredInitialConditionKind::Displacement(_) => {
-            (StateKind::StructuralPrimary, "initial_structural_primary")
-        }
-        AuthoredInitialConditionKind::Velocity(_)
-        | AuthoredInitialConditionKind::AngularVelocity(_) => (
-            StateKind::StructuralKinematics,
-            "initial_structural_kinematics",
-        ),
-        AuthoredInitialConditionKind::Temperature(_) => (StateKind::Thermal, "initial_thermal"),
-        AuthoredInitialConditionKind::ElectricPotential(_)
-        | AuthoredInitialConditionKind::MagneticVectorPotential(_) => (
-            StateKind::ElectromagneticStatic,
-            "initial_electromagnetic_static",
-        ),
-        AuthoredInitialConditionKind::AcousticPressure(_) => {
-            (StateKind::AcousticComplex, "initial_acoustic_complex")
-        }
-        AuthoredInitialConditionKind::FluidPressure(_)
-        | AuthoredInitialConditionKind::FluidVelocity(_) => (StateKind::Fluid, "initial_fluid"),
+        StateKind::StructuralPrimary => "initial_structural_primary",
+        StateKind::StructuralKinematics => "initial_structural_kinematics",
+        StateKind::Thermal => "initial_thermal",
+        StateKind::ElectromagneticStatic => "initial_electromagnetic_static",
+        StateKind::AcousticComplex => "initial_acoustic_complex",
+        StateKind::Fluid => "initial_fluid",
+        _ => unreachable!("no initial condition declares this state"),
     }
 }
 

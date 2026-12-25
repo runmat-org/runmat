@@ -299,24 +299,8 @@ fn realize_initial_condition(
     model: &AnalysisModel,
     targets: &TargetResolver<'_>,
 ) -> Result<Option<InitialCondition>, AnalysisModelRealizationError> {
-    let activation = model
-        .sequence
-        .steps
-        .iter()
-        .filter(|step| {
-            step.object_is_active(&crate::StepObjectRef::InitialCondition(
-                value.initial_condition_id.clone(),
-            ))
-        })
-        .map(|step| step.step_id.0.as_str())
-        .collect::<Vec<_>>();
-    if activation.is_empty() {
+    let Some(step) = model.sequence.step_started_by(value)? else {
         return Ok(None);
-    }
-    let [step_id] = activation.as_slice() else {
-        return Err(AnalysisModelRealizationError::InitialConditionActivation(
-            value.initial_condition_id.clone(),
-        ));
     };
     let target = match &value.target {
         AuthoredInitialConditionTarget::Region(source) => InitialConditionTarget::Region(
@@ -331,7 +315,7 @@ fn realize_initial_condition(
                 target,
                 frame: value.frame.clone(),
                 value: $initial.clone(),
-                applies_before_step_id: (*step_id).to_string(),
+                applies_before_step_id: step.step_id.0.clone(),
             })
         };
     }

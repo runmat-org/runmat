@@ -1,4 +1,8 @@
 use super::*;
+use crate::{
+    AuthoredInitialCondition, AuthoredInitialConditionKind, AuthoredInitialConditionTarget,
+    CoordinateFrame, Displacement, InitialValue, Temperature,
+};
 
 #[test]
 fn static_electrical_template_is_direct_and_publishes_static_state() {
@@ -202,4 +206,71 @@ fn a_selection_of_one_kind_never_deactivates_another_kind() {
         };
         assert!(!step.object_is_active(&select("listed".into())));
     }
+}
+
+fn declared(id: &str, kind: AuthoredInitialConditionKind) -> AuthoredInitialCondition {
+    AuthoredInitialCondition {
+        initial_condition_id: id.into(),
+        target: AuthoredInitialConditionTarget::WholeModel,
+        frame: CoordinateFrame::Global,
+        kind,
+    }
+}
+
+#[test]
+fn only_the_step_that_starts_from_a_state_takes_a_declared_initial_condition() {
+    let warm = declared(
+        "warm",
+        AuthoredInitialConditionKind::Temperature(InitialValue::Uniform(Temperature::new(313.0))),
+    );
+    let rest = declared(
+        "rest",
+        AuthoredInitialConditionKind::Displacement(InitialValue::Uniform(Displacement::new(0.0))),
+    );
+    let started = |steps: &[ProcedureStep], condition: &AuthoredInitialCondition| {
+        AnalysisSequence::from_steps("study", steps.to_vec())
+            .step_started_by(condition)
+            .map(|step| step.map(|step| step.step_id.as_str().to_owned()))
+    };
+    let heat = ProcedureStep::thermal_transient("heat");
+    let stress = ProcedureStep::structural_static("stress");
+    let again = ProcedureStep::structural_static("again");
+
+    // Whatever its place, the heat step is the one that starts; a single step decides itself.
+    for steps in [
+        [heat.clone(), stress.clone(), again.clone()],
+        [stress.clone(), again.clone(), heat.clone()],
+    ] {
+        assert_eq!(started(&steps, &warm), Ok(Some("heat".into())));
+        assert_eq!(
+            started(&steps, &rest),
+            Err(InitialConditionOwnerError::NoStep {
+                condition: "rest".into()
+            })
+        );
+    }
+    assert_eq!(
+        started(std::slice::from_ref(&stress), &rest),
+        Ok(Some("stress".into()))
+    );
+
+    // Two steps that would both start from it are named.
+    let cooling = ProcedureStep::thermal_transient("cooling");
+    let error = started(&[heat.clone(), cooling.clone()], &warm).unwrap_err();
+    assert!(
+        error.to_string().contains("steps `heat`, `cooling`"),
+        "{error}"
+    );
+
+    // A step that names another condition leaves this one unused.
+    let mut selective = heat;
+    selective.activations = vec![StepObjectActivation {
+        object: StepObjectRef::InitialCondition("other".into()),
+        lifecycle: ActivationLifecycle::Activate,
+    }];
+    assert_eq!(started(&[selective.clone(), stress], &warm), Ok(None));
+    assert_eq!(
+        started(&[selective, cooling], &warm),
+        Ok(Some("cooling".into()))
+    );
 }

@@ -795,3 +795,103 @@ fn different_model_blocks_are_refused_only_when_the_step_reads_a_solved_temperat
     same.pushes_like(80.0);
     differing(FIELD, STRESS).pushes_like(80.0);
 }
+
+/// A bar at 313.15 K that gains 60 K in 10 s: 23.55 MW/m^3 over 3.925 MJ/m^3/K, without losses.
+const WARMED: &str = "
+    initial start { thermal.temperature { target = whole_model; uniform = 313.15 K } }
+    load heater { heat_generation on geometry.bar.region.body = 23550000 W/m^3 }
+    load_case heating { include load.heater }";
+const WARM_UP: &str = "analysis heat {
+        thermal transient {
+            start_time = 0 s
+            end_time = 10 s
+            time_step = 5 s
+            load_cases = [load_case.heating]
+            initial_conditions = [model.initial.start]
+        }
+        retain warmed
+    }";
+const STRESS_AFTER_WARM_UP: &str = "analysis stress after analysis.heat { thermomechanical preload { temperature = analysis.heat.state.warmed; load_cases = [] } }";
+
+/// Only the warm-up starts from the declared temperature; the stress step reads the state it
+/// leaves. The clamped bar is 80 K above its stress-free temperature at the end.
+#[test]
+fn a_warm_up_from_a_declared_start_gives_the_thermal_stress() {
+    let listed = format!("{WARM_UP}\n    {STRESS_AFTER_WARM_UP}");
+    let unlisted = listed.replace(
+        "            initial_conditions = [model.initial.start]\n",
+        "",
+    );
+    assert_ne!(listed, unlisted);
+    for analyses in [listed, unlisted] {
+        Study::bar("293.15 K", "293.15 K", WARMED, &analyses).pushes_like(80.0);
+    }
+
+    // Two declared starts of the same bar: the warm-up names its own.
+    let two = format!(
+        "{WARMED}
+    initial cold {{ thermal.temperature {{ target = whole_model; uniform = 293.15 K }} }}"
+    );
+    let analyses = format!("{WARM_UP}\n    {STRESS_AFTER_WARM_UP}");
+    Study::bar("293.15 K", "293.15 K", &two, &analyses).pushes_like(80.0);
+}
+
+/// Free to grow, the 1 m bar gets 12e-6 /K x 80 K x 1 m = 0.96 mm longer and needs no force.
+#[test]
+fn a_warm_up_from_a_declared_start_lengthens_a_free_bar() {
+    let analyses = format!("{WARM_UP}\n    {STRESS_AFTER_WARM_UP}");
+    let mut study = Study::bar("293.15 K", "293.15 K", WARMED, &analyses);
+    study.source = study
+        .source
+        .replace(
+            "    constraint clamp_b { structural.fixed { target = geometry.bar.region.end_b } }",
+            "",
+        )
+        .replace(
+            "    output displacement = analysis.stress.field.node.displacement\n",
+            "    output growth = max(magnitude(analysis.stress.field.node.displacement), over = geometry.bar.region.end_b)
+    assessment by_hand {
+        value = output.growth
+        minimum = 0.96 mm
+        maximum = 0.98 mm
+        evidence = authored_samples
+    }\n",
+        );
+    assert!(!study.source.contains("clamp_b"));
+    let (success, payload) = study.command("run");
+    assert!(success, "{payload:#}");
+    assert_eq!(
+        payload["assessments"][0]["result"]["status"], "passed",
+        "{payload:#}"
+    );
+    let force = &payload["load_balance"][0]["supports"][0]["reaction_force_n"][0];
+    assert!(force.as_f64().unwrap().abs() < 1.0, "{payload:#}");
+}
+
+/// Two steps read the warmed bar: its stress, and its frequencies under that stress.
+#[test]
+fn two_steps_read_the_bar_warmed_from_a_declared_start() {
+    let analyses = format!(
+        "{WARM_UP}
+    {STRESS_AFTER_WARM_UP}
+    analysis tuned after analysis.stress {{ structural prestressed_modal {{ prestress = analysis.stress.state.geometric_stiffness; modes = 1; load_cases = [] }} }}"
+    );
+    Study::bar("293.15 K", "293.15 K", WARMED, &analyses).pushes_like(80.0);
+}
+
+/// A declared start that no step of the study starts from.
+#[test]
+fn a_declared_start_that_no_step_uses_is_refused() {
+    let analyses = "analysis stress { thermomechanical steady {} }
+    analysis again { thermomechanical steady {} }";
+    let model = format!(
+        "{FIELD}
+    initial start {{ thermal.temperature {{ target = whole_model; uniform = 313.15 K }} }}"
+    );
+    let message = Study::bar("293.15 K", "293.15 K", &model, analyses)
+        .refused("fea.admission.initial_condition_step");
+    assert!(
+        message.contains("Initial condition `start` isn't used: no step of this study starts from it. Remove it from the model."),
+        "{message}"
+    );
+}

@@ -6,10 +6,12 @@ use crate::ResponseSpectrumId;
 
 mod activation;
 mod electrical;
+mod initial_state;
 mod settings;
 pub use activation::{
     ActivationLifecycle, ExcitationCaseSelection, StepObjectActivation, StepObjectRef,
 };
+pub use initial_state::{InitialConditionOwnerError, InitialStateUse};
 pub use settings::{
     FluidSettings, ImpactDrop, ModalStaticCorrection, ProcedureSettings, StructuralImpactSettings,
     StructuralKinematics, StructuralModalBasisSettings, StructuralModalFrequencySettings,

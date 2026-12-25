@@ -60,6 +60,7 @@ impl std::fmt::Display for AdmissionIssue {
 impl std::error::Error for AdmissionIssue {}
 
 pub const FAMILY_PROCEDURE_CODE: &str = "fea.admission.family_procedure";
+pub const INITIAL_CONDITION_STEP_CODE: &str = "fea.admission.initial_condition_step";
 pub const INITIAL_CONDITION_CONFLICT_CODE: &str = "fea.admission.initial_condition_conflict";
 pub const PROCEDURE_GRAPH_CODE: &str = "fea.admission.procedure_graph";
 
@@ -303,13 +304,16 @@ fn admit_unambiguous_initial_conditions(
         .chain(&realized.included_models)
         .flat_map(|model| &model.initial_conditions)
         .collect::<Vec<_>>();
+    let several_steps = realized.sequence.steps.len() > 1;
     for step in &realized.sequence.steps {
         let active = conditions
             .iter()
             .filter(|condition| {
-                step.object_is_active(&StepObjectRef::InitialCondition(
-                    condition.initial_condition_id.clone(),
-                ))
+                // Beside other steps, one without a start of its own takes none of them.
+                (!several_steps || step.starts_from(condition.kind.state_kind()))
+                    && step.object_is_active(&StepObjectRef::InitialCondition(
+                        condition.initial_condition_id.clone(),
+                    ))
             })
             .collect::<Vec<_>>();
         for (index, first) in active.iter().enumerate() {
@@ -343,6 +347,18 @@ fn admit_initial_conditions(
     issues: &mut Vec<AdmissionIssue>,
 ) {
     admit_unambiguous_initial_conditions(realized, issues);
+    for condition in std::iter::once(&realized.model)
+        .chain(&realized.included_models)
+        .flat_map(|model| &model.initial_conditions)
+    {
+        if let Err(error) = realized.sequence.step_started_by(condition) {
+            issues.push(AdmissionIssue {
+                code: INITIAL_CONDITION_STEP_CODE,
+                pending: None,
+                message: error.to_string(),
+            });
+        }
+    }
     let conditions = &realized.model.initial_conditions;
     if family == AdmittedFamily::Fluid {
         if let Some(step) = realized.sequence.steps.iter().find(|step| {

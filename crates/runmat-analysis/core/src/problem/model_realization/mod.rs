@@ -152,6 +152,6 @@ pub enum AnalysisModelRealizationError {
         module_path: String,
         geometry_id: String,
     },
-    #[error("initial condition `{0}` must be activated by exactly one procedure step")]
-    InitialConditionActivation(String),
+    #[error(transparent)]
+    InitialConditionOwner(#[from] crate::InitialConditionOwnerError),
 }
