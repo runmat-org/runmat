@@ -1362,7 +1362,7 @@ fn a_point_sample_is_assessed_on_the_cantilever() {
 
 /// Copper on steel, joined with shared mesh nodes and pulled apart: at a point of the joint each
 /// part has its own stress. Without a limit the run gives a value; with one it stops, names both
-/// parts and leaves no verdict.
+/// parts and leaves no verdict. Doing what the message says gives a verdict on either side.
 #[test]
 fn a_limit_on_a_point_between_two_parts_stops_and_names_them() {
     let temp = TempDir::new().unwrap();
@@ -1380,7 +1380,7 @@ fn a_limit_on_a_point_between_two_parts_stops_and_names_them() {
         ),
     )
     .unwrap();
-    let study = |limit: &str| {
+    let study = |field: &str, height: &str, limit: &str| {
         format!(
             r#"import {{ copper, steel }} from "./pulled.materials.module"
 {geometry_and_mesh}
@@ -1396,25 +1396,165 @@ study pulled {{
     mesh = mesh.stack
     model = model.pulled
     analysis static {{ structural static {{}} }}
-    output joint_stress = interpolate(analysis.static.field.element.von_mises_stress, at = [10 mm, 10 mm, 10 mm])
+    output joint_stress = interpolate(analysis.static.{field}.von_mises_stress, at = [10 mm, 10 mm, {height}])
     {limit}
 }}
 "#
         )
     };
     let path = "docs/simulation/examples/pulled.fea";
-    let run = |limit: &str| {
-        fs::write(examples.join("pulled.fea"), study(limit)).unwrap();
+    let run = |field: &str, height: &str, limit: &str| {
+        fs::write(examples.join("pulled.fea"), study(field, height, limit)).unwrap();
         runmat_from_repository(&temp, &["run", path, "--json"])
     };
-    let without = run("");
+    let without = run("field.element", "10 mm", "");
     let stderr = String::from_utf8_lossy(&without.stderr).into_owned();
     assert!(without.status.success(), "{stderr}");
-    let with = run("assessment joint { value = output.joint_stress; maximum = 900 MPa; evidence = authored_samples }");
-    let stderr = String::from_utf8_lossy(&with.stderr).into_owned();
-    assert!(!with.status.success(), "{stderr}");
-    for part in ["`joint` judges `joint_stress`", "`copper`", "`steel`"] {
-        assert!(stderr.contains(part), "{part} in {stderr}");
+    let limit = "assessment joint { value = output.joint_stress; maximum = 900 MPa; evidence = authored_samples }";
+    for field in ["field.element", "field.node"] {
+        let stopped = run(field, "10 mm", limit);
+        let stderr = String::from_utf8_lossy(&stopped.stderr).into_owned();
+        assert!(!stopped.status.success(), "{stderr}");
+        for part in ["`joint` judges `joint_stress`", "`copper`", "`steel`"] {
+            assert!(stderr.contains(part), "{part} in {stderr}");
+        }
+        assert!(
+            stderr.contains("point just inside the part to judge"),
+            "{stderr}"
+        );
+        // A field the message names replaces the one the study read.
+        let advised = quoted(&stderr)
+            .map(|(_, code)| code)
+            .find(|code| code.starts_with("field."))
+            .unwrap_or(field);
+        assert_eq!(advised, "field.element", "{stderr}");
+        let [below, above] = ["9.99 mm", "10.01 mm"].map(|height| {
+            let judged = run(advised, height, limit);
+            let stderr = String::from_utf8_lossy(&judged.stderr).into_owned();
+            assert!(judged.status.success(), "{stderr}");
+            assert_fea_checks(&temp, path);
+            passed_assessment(&serde_json::from_slice(&judged.stdout).unwrap(), "joint")
+        });
+        assert_ne!(below, above, "each part has its own stress");
+    }
+}
+
+/// The backquoted pieces of a message, each with the text before it.
+fn quoted(message: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut pieces = message.split('`');
+    std::iter::from_fn(move || Some((pieces.next()?, pieces.next()?)))
+}
+
+/// Where a step gives several values at a point, `check` refuses a limit on it and says what to
+/// write. This test copies those lines out of the message, fills in the sample places, moves the
+/// limit to the outputs the message names, and gets a verdict from the run.
+#[test]
+fn the_advice_for_a_limit_on_a_point_gives_a_verdict() {
+    let tip = "interpolate(magnitude(analysis.response.field.node.displacement), at = [1 m, 0.5 m, 0.5 m])";
+    let mode = "interpolate(magnitude(analysis.modes.field.node.displacement), at = [1 m, 0.05 m, 0.05 m])";
+    let pressure = "interpolate(magnitude(analysis.harmonic.field.node.acoustic_pressure), at = [0.4 m, 0.4 m, 0.4 m])";
+    let temperature =
+        "interpolate(analysis.heat.field.node.temperature, at = [10 mm, 10 mm, 5 mm])";
+    let warming = Some((
+        "thermal steady {}",
+        "thermal transient { start_time = 0 s; end_time = 100 s; time_step = 10 s }",
+    ));
+    let times = "0.01 s, 0.05 s, 0.1 s";
+    for (example, change, value, samples, lower, upper) in [
+        ("structural-transient", None, tip, times, None, Some("1 m")),
+        ("structural-transient", None, tip, times, Some("0 m"), None),
+        (
+            "structural-transient",
+            None,
+            tip,
+            times,
+            Some("0 m"),
+            Some("1 m"),
+        ),
+        (
+            "two-material-conduction",
+            warming,
+            temperature,
+            "50 s, 100 s",
+            Some("200 K"),
+            Some("400 K"),
+        ),
+        ("cantilever-modal", None, mode, "1, 2", None, Some("1 m")),
+        (
+            "acoustic-cavity-harmonic",
+            None,
+            pressure,
+            "100 Hz, 200 Hz",
+            None,
+            Some("1 MPa"),
+        ),
+    ] {
+        let temp = TempDir::new().unwrap();
+        let examples = repository_fixture(&temp).join("docs/simulation/examples");
+        let mut source = fs::read_to_string(examples.join(format!("{example}.fea"))).unwrap();
+        if let Some((old, new)) = change {
+            assert!(source.contains(old), "{example}");
+            source = source.replace(old, new);
+            fs::write(examples.join(format!("{example}.fea")), &source).unwrap();
+        }
+        let body = source.trim_end().strip_suffix('}').unwrap();
+        let plain = format!("    output tip = {value}\n");
+        let bounds = [("minimum", lower), ("maximum", upper)];
+        let limits = bounds
+            .iter()
+            .filter_map(|(kind, bound)| Some(format!("{kind} = {}; ", (*bound)?)))
+            .collect::<String>();
+        let refused = format!(
+            "{body}{plain}    assessment tip_limit {{ value = output.tip; {limits}evidence = authored_samples }}\n}}\n"
+        );
+        let report = check_variant(&temp, "refused.fea", &refused);
+        assert_eq!(report["status"], "invalid", "{report}");
+        let message = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|diagnostic| diagnostic["message"].as_str())
+            .find(|message| message.contains("Sample it"))
+            .unwrap_or_else(|| panic!("no advice in {report}"));
+
+        let mut extra = if message.contains("in place of `tip`") {
+            String::new()
+        } else {
+            plain
+        };
+        let mut limited = Vec::new();
+        for (before, line) in quoted(message).filter(|(_, code)| code.starts_with("output ")) {
+            let line = line
+                .replace("interpolate(...)", value)
+                .replace("[...]", &format!("[{samples}]"));
+            assert!(!line.contains("..."), "{line}");
+            extra += &format!("    {line}\n");
+            let kind = if before.contains("smallest") {
+                "minimum"
+            } else if before.contains("largest") {
+                "maximum"
+            } else {
+                continue;
+            };
+            let name = line.split_whitespace().nth(1).unwrap();
+            let bound = bounds.iter().find(|(k, _)| *k == kind).unwrap().1;
+            let bound = bound.unwrap_or_else(|| panic!("no {kind} was asked for: {message}"));
+            extra += &format!(
+                "    assessment {name}_limit {{ value = output.{name}; {kind} = {bound}; evidence = authored_samples }}\n"
+            );
+            limited.push(format!("{name}_limit"));
+        }
+        let asked = bounds.iter().filter(|(_, bound)| bound.is_some()).count();
+        assert_eq!(limited.len(), asked, "every limit has a place: {message}");
+        let payload = run_example_witness(&temp, example, &extra);
+        assert_fea_checks(
+            &temp,
+            &format!("docs/simulation/examples/{example}.witness.fea"),
+        );
+        for limit in &limited {
+            let value = passed_assessment(&payload, limit);
+            eprintln!("{example} {limit} = {value}");
+        }
     }
 }
 
