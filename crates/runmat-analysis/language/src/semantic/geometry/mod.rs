@@ -153,6 +153,7 @@ fn definition(
             diagnostics,
         )?)
     } else if let Some(statements) = derive {
+        authored_names::refuse_in_derived(declaration, &regions, diagnostics);
         let source = derived_source(bound, declaration, diagnostics)?;
         GeometryDefinitionSource::Derived(DerivedGeometryDefinition {
             source,

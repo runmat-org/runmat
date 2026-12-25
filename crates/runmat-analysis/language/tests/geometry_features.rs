@@ -577,3 +577,85 @@ geometry channel {
                     == Some(runmat_geometry_core::LengthUnit::Millimeter)
     ));
 }
+
+/// The source of a derived geometry is read back as a bare shape, so a name or a layer tag from
+/// the CAD file finds nothing there when the study runs.
+#[test]
+fn a_derived_geometry_refuses_names_and_layer_tags_and_keeps_the_other_selectors() {
+    let id = face_selection_id("face:1");
+    let errors = |imported: &str, derived: &str| {
+        let source = format!(
+            r#"geometry puck {{ file = "./puck.step"; units = m
+    {imported}
+}}
+geometry cut from geometry.puck {{
+    derive {{
+        feature hole = cylinder(radius = 1 mm, height = 10 mm, axis = global([0, 0, 1]), origin = [0, 0, -5] mm)
+        result = subtract(source.result, feature.hole)
+    }}
+    {derived}
+}}
+"#
+        );
+        let host = TestHost::default().with_geometry_inspection(
+            "project/puck.step",
+            named_face_inspection(vec![
+                GeometryInspectionCapability::AuthoredNames,
+                GeometryInspectionCapability::Topology,
+                GeometryInspectionCapability::PersistentIds,
+            ]),
+        );
+        let checked = FeaCompiler::new(&host).check(CheckRequest {
+            modules: ModuleGraphRequest {
+                source_root: LogicalSourcePath::new("project").unwrap(),
+                root: source_module("project/main.fea", &source, 1),
+            },
+        });
+        checked
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.severity == FeaDiagnosticSeverity::Error)
+            .map(|diagnostic| {
+                let span = diagnostic.location.as_ref().unwrap().span;
+                (diagnostic.message.clone(), source[span.start..].to_string())
+            })
+            .collect::<Vec<_>>()
+    };
+    for (role, thing) in [("face", "face"), ("solid", "body")] {
+        for (kind, selected, lost) in [
+            ("name", "a name", "the names"),
+            ("tag", "a layer tag", "the layer tags"),
+        ] {
+            let region =
+                format!("region seat : {role} {{ select {kind} \"mount\"; expect exactly_one }}");
+            let found = errors("", &region);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(
+                found[0].0,
+                format!(
+                    "region `seat` selects {selected}, but a derived geometry doesn't keep {lost} \
+                     from the CAD file. Make the change in the CAD program and name the {thing} \
+                     there, or select it with `select result` or `select boundary_introduced_by \
+                     feature.<id>`"
+                )
+            );
+            assert!(found[0].1.starts_with("region seat"), "{found:?}");
+        }
+    }
+    for region in [
+        "region seat : solid { select result; expect exactly_one }".to_string(),
+        "region seat : face { select boundary_introduced_by feature.hole; expect one_or_more }"
+            .to_string(),
+        "region seat : solid { select feature.hole; expect exactly_one }".to_string(),
+        format!("region seat : face {{ select persistent_id \"{id}\"; expect exactly_one }}"),
+    ] {
+        assert_eq!(errors("", &region), [], "{region}");
+    }
+    assert_eq!(
+        errors(
+            "region seat : face { select name \"mount\"; expect exactly_one }",
+            "region body : solid { select result; expect exactly_one }"
+        ),
+        []
+    );
+}

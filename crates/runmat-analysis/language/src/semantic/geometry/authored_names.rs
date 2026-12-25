@@ -1,4 +1,5 @@
-//! `select name` regions on imported geometry, checked against the names the CAD file carries.
+//! `select name` regions on imported geometry, checked against the names the CAD file carries, and
+//! `select name` and `select tag` regions on derived geometry, which keeps neither.
 
 use super::error;
 use crate::semantic::CheckedFeaStatementKind;
@@ -26,6 +27,39 @@ fn region_span(declaration: &CheckedFeaDeclaration, region_id: &str) -> runmat_t
             _ => false,
         })
         .map_or(declaration.span, |statement| statement.span)
+}
+
+/// Refuses `select name` and `select tag` in a derived geometry. Its source is read back as a bare
+/// shape before the first operation, so neither can match anything when the study runs.
+pub(super) fn refuse_in_derived(
+    declaration: &CheckedFeaDeclaration,
+    regions: &[GeometryRegionDefinition],
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) {
+    for region in regions {
+        let (selected, lost) = match &region.selector {
+            GeometryRegionSelector::Name(_) => ("a name", "the names"),
+            GeometryRegionSelector::Tag(_) => ("a layer tag", "the layer tags"),
+            _ => continue,
+        };
+        let role = match region.role {
+            GeometryRegionRole::Vertex => "vertex",
+            GeometryRegionRole::Edge => "edge",
+            GeometryRegionRole::Face => "face",
+            GeometryRegionRole::Solid | GeometryRegionRole::Cell => "body",
+        };
+        error(
+            declaration,
+            region_span(declaration, &region.region_id),
+            format!(
+                "region `{}` selects {selected}, but a derived geometry doesn't keep {lost} from \
+                 the CAD file. Make the change in the CAD program and name the {role} there, or \
+                 select it with `select result` or `select boundary_introduced_by feature.<id>`",
+                region.region_id
+            ),
+            diagnostics,
+        );
+    }
 }
 
 /// Names a refusal lists: the names the author wrote in the design or CAD file. Generated
