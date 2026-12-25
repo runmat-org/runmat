@@ -288,7 +288,10 @@ impl AuthoredOutputExpression {
                         Ok(AuthoredOutputType::Reduced { value, shape })
                     }
                     AuthoredSpatialReduction::EuclideanNorm => Ok(AuthoredOutputType::Reduced {
-                        value,
+                        value: AuthoredOutputValue::RegionNorm {
+                            source: output_dimension(value)?,
+                            measure: region_measure(target)?,
+                        },
                         shape: ObservationValueShape::Scalar,
                     }),
                     AuthoredSpatialReduction::NormalFlux => {
@@ -527,8 +530,8 @@ impl AuthoredOutputExpression {
                     }
                     AuthoredSeriesReduction::Variance { .. } => Ok(AuthoredOutputType::Reduced {
                         value: AuthoredOutputValue::Derived(
-                            output_dimension(value)?
-                                .power(2)
+                            value
+                                .squared_descriptor()
                                 .ok_or(AuthoredOutputError::DimensionOverflow)?,
                         ),
                         shape,
@@ -589,13 +592,9 @@ fn validate_authored_sampling(
 fn output_dimension(
     value: AuthoredOutputValue,
 ) -> Result<runmat_types::physical::DynamicDimension, AuthoredOutputError> {
-    Ok(match value {
-        AuthoredOutputValue::Physical(quantity) => quantity
-            .quantity_descriptor()
-            .ok_or(AuthoredOutputError::UnresolvedQuantityDescriptor)?,
-        AuthoredOutputValue::Derived(dimension) => dimension,
-        AuthoredOutputValue::Dimensionless => PhysicalDimension::DIMENSIONLESS.into(),
-    })
+    value
+        .descriptor()
+        .ok_or(AuthoredOutputError::UnresolvedQuantityDescriptor)
 }
 
 fn region_measure(target: &AuthoredRegionSource) -> Result<PhysicalDimension, AuthoredOutputError> {

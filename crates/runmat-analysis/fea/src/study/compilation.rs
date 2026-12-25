@@ -65,13 +65,21 @@ impl CompiledAnalysisStudy {
         validate_study_inputs(&self.study_inputs)?;
         validate_authored_outputs(&self.outputs, &self.model.sequence.steps)
             .map_err(|error| AnalysisStudyCompilationError::InvalidOutputs(error.to_string()))?;
-        runmat_analysis_core::validate_assessments(
-            &self.assessments,
-            &runmat_analysis_core::authored_output_types(&self.outputs, &self.model.sequence.steps)
-                .map_err(|e| AnalysisStudyCompilationError::InvalidOutputs(e.to_string()))?,
-        )
-        .map_err(AnalysisStudyCompilationError::InvalidOutputs)?;
+        // Form alone: the digest of a study saved by an earlier version, which accepted limits
+        // in a unit that does not fit, still identifies its result.
+        runmat_analysis_core::validate_assessment_form(&self.assessments, &self.output_types()?)
+            .map_err(AnalysisStudyCompilationError::InvalidOutputs)?;
         Ok(())
+    }
+
+    fn output_types(
+        &self,
+    ) -> Result<
+        std::collections::BTreeMap<String, runmat_analysis_core::AuthoredOutputType>,
+        AnalysisStudyCompilationError,
+    > {
+        runmat_analysis_core::authored_output_types(&self.outputs, &self.model.sequence.steps)
+            .map_err(|error| AnalysisStudyCompilationError::InvalidOutputs(error.to_string()))
     }
 
     pub fn validate_against(
@@ -81,6 +89,8 @@ impl CompiledAnalysisStudy {
         mesh.validate_canonical()
             .map_err(|error| AnalysisStudyCompilationError::InvalidMesh(error.to_string()))?;
         self.validate_contract()?;
+        runmat_analysis_core::validate_assessments(&self.assessments, &self.output_types()?)
+            .map_err(AnalysisStudyCompilationError::InvalidOutputs)?;
         if self.solver_mesh_digest != mesh.canonical_digest
             || self.properties.identity.mesh_digest != Some(mesh.canonical_digest)
             || self.properties.identity.geometry_id != self.model.geometry_id

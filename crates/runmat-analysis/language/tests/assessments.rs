@@ -210,6 +210,177 @@ fn a_reduction_over_a_beam_or_shell_is_refused_where_it_is_written() {
     }
 }
 
+/// `BASE` with a face, an edge, the output `reduced` and `rule` for the assessment that reads it.
+fn reduced_study(output: &str, rule: &str) -> String {
+    BASE.replace(
+        "    region body : solid { select result; expect exactly_one }",
+        "    region body : solid { select result; expect exactly_one }\n    \
+         region side : face { select result; expect one_or_more }\n    \
+         region rim : edge { select result; expect one_or_more }",
+    )
+    .replace(
+        "    assessment deflection",
+        &format!("    {output}\n    assessment deflection"),
+    )
+    .replace("value = output.peak", "value = output.reduced")
+    .replace("maximum = 1 mm", rule)
+}
+
+const DISPLACEMENT: &str = "magnitude(analysis.response.field.node.displacement)";
+
+/// `norm` is the square root of an integral, so it is in m^2.5 over a body and in m^2 over a face
+/// for a displacement in m. A limit in another unit is refused where it is written.
+#[test]
+fn a_limit_on_a_norm_has_the_unit_of_the_norm() {
+    let norm = |region: &str, limit: &str| {
+        errors(&reduced_study(
+            &format!("output reduced = norm({DISPLACEMENT}, over = geometry.part.region.{region})"),
+            &format!("maximum = {limit}"),
+        ))
+    };
+    let advice = "`norm` adds up over the region, so its value grows with the region's size. Use \
+                  `rms` for a typical value, or `max` for the largest. If an earlier version \
+                  reported passed or failed for this limit, that verdict doesn't mean anything";
+    for (limit, named) in [
+        ("1 mm", "in m (length)"),
+        ("1 m^2", "in m^2 (area)"),
+        ("1 m^3", "in m^3 (volume)"),
+        ("1", "without a unit"),
+    ] {
+        assert_eq!(
+            norm("body", limit),
+            [(
+                "fea.semantic.procedure".to_string(),
+                format!(
+                    "assessment `deflection`: output `reduced` is in m^2.5, so it can't be \
+                     compared with a limit {named}. {advice}"
+                )
+            )]
+        );
+    }
+    assert_eq!(norm("side", "1 m^2"), []);
+    let refused = norm("side", "1 mm");
+    assert!(
+        refused[0]
+            .1
+            .contains("output `reduced` is in m^2, so it can't be compared with a limit in m"),
+        "{refused:?}"
+    );
+    let program = check(&reduced_study(
+        &format!("output reduced = norm({DISPLACEMENT}, over = geometry.part.region.body)"),
+        "maximum = 1 mm",
+    ));
+    let refusal = program
+        .diagnostics
+        .iter()
+        .find(|d| d.message.contains("m^2.5"))
+        .unwrap();
+    let source = reduced_study(
+        &format!("output reduced = norm({DISPLACEMENT}, over = geometry.part.region.body)"),
+        "maximum = 1 mm",
+    );
+    let start = refusal.location.as_ref().unwrap().span.start;
+    assert!(source[start..].starts_with("assessment deflection"));
+}
+
+/// The peak of a norm over time keeps the unit of the norm.
+#[test]
+fn a_reduction_of_a_norm_over_time_keeps_its_unit() {
+    let series = |reduction: &str| {
+        errors(&reduced_study(
+            &format!(
+                "output sum = norm({DISPLACEMENT}, over = geometry.part.region.body)\n    \
+                 output sums = sample(output.sum, over = time, at = [0 s, 0.05 s, 0.1 s])\n    \
+                 output reduced = {reduction}(output.sums, over = time)"
+            ),
+            "maximum = 1 mm",
+        ))
+    };
+    for reduction in ["max", "min", "absmax"] {
+        let refused = series(reduction);
+        assert_eq!(refused.len(), 1, "{reduction}: {refused:?}");
+        assert!(refused[0].1.contains("is in m^2.5"), "{refused:?}");
+    }
+}
+
+#[test]
+fn a_limit_on_an_integral_names_the_unit_of_the_integral() {
+    let integral = |limit: &str| {
+        errors(&reduced_study(
+            &format!("output reduced = integral({DISPLACEMENT}, over = geometry.part.region.body)"),
+            &format!("maximum = {limit}"),
+        ))
+    };
+    assert_eq!(integral("1 m^4"), []);
+    let refused = integral("1 mm");
+    assert_eq!(
+        refused.iter().map(|(_, m)| m.as_str()).collect::<Vec<_>>(),
+        [
+            "assessment `deflection`: output `reduced` is in m^4, so it can't be compared with a \
+          limit in m (length). `integral` adds up over the region and isn't an average. Use \
+          `mean` for the average"
+        ]
+    );
+}
+
+/// The solver has no integration rule for an edge and would stop only after meshing. `min` and
+/// `max` need none.
+#[test]
+fn a_weighted_reduction_over_an_edge_or_vertex_is_refused_where_it_is_written() {
+    let found = |reduction: &str, role: &str| {
+        let about = if reduction == "moment" {
+            "about = [0, 0, 0] m, "
+        } else {
+            ""
+        };
+        let field = if matches!(reduction, "min" | "max") {
+            DISPLACEMENT
+        } else {
+            "analysis.response.field.node.displacement"
+        };
+        errors(
+            &BASE
+                .replace(
+                    "    region body : solid { select result; expect exactly_one }",
+                    &format!(
+                        "    region body : solid {{ select result; expect exactly_one }}\n    \
+                         region rim : {role} {{ select result; expect one_or_more }}"
+                    ),
+                )
+                .replace(
+                    "    assessment deflection",
+                    &format!(
+                        "    output reduced = {reduction}({field}, {about}over = \
+                         geometry.part.region.rim)\n    assessment deflection"
+                    ),
+                ),
+        )
+    };
+    for (role, place, reductions) in [
+        (
+            "edge",
+            "an edge",
+            &["norm", "rms", "mean", "integral", "resultant", "moment"][..],
+        ),
+        ("vertex", "a vertex", &["norm", "rms", "mean"][..]),
+    ] {
+        for reduction in reductions {
+            let refusal = format!(
+                "`{reduction}` over {place} isn't available; reduce the field over a face or a \
+                 body, or read it at points with `interpolate`"
+            );
+            let messages = found(reduction, role);
+            assert!(
+                messages.contains(&("fea.semantic.output_operation".to_string(), refusal)),
+                "{messages:?}"
+            );
+        }
+        for reduction in ["min", "max"] {
+            assert_eq!(found(reduction, role), [], "{reduction} over {place}");
+        }
+    }
+}
+
 #[test]
 fn imported_assessment_requires_a_complete_logical_record() {
     use runmat_types::{OperationParameter, OperationParameterArity, OperationTypePattern};
@@ -253,6 +424,16 @@ fn imported_assessment_requires_a_complete_logical_record() {
             },
         });
         assert_eq!(checked.is_valid(), valid, "{:#?}", checked.diagnostics);
+        // A function decides itself what the number of a norm over a body means.
+        let norm = source.replace("= max(magnitude", "= norm(magnitude");
+        assert_ne!(norm, source);
+        let of_norm = FeaCompiler::new(&host).check(CheckRequest {
+            modules: ModuleGraphRequest {
+                source_root: LogicalSourcePath::new("project").unwrap(),
+                root: source_module("project/main.fea", &norm, 1),
+            },
+        });
+        assert_eq!(of_norm.is_valid(), valid, "{:#?}", of_norm.diagnostics);
         if valid {
             let definition = &checked.studies.values().next().unwrap().assessments[0];
             let runmat_analysis_core::AssessmentRule::Function {

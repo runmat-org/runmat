@@ -29,13 +29,12 @@ impl AssessmentExecutionReceipt for NativeAssessmentReceipt {
         report: &PublishedStudyAssessment,
     ) -> Result<runmat_analysis_core::AssessmentFunctionEvaluation, String> {
         let measurement = report
-            .result
-            .measured
+            .assessed_value()
             .ok_or_else(|| "assessment has no measured value".to_owned())?;
         self.0
             .validate_binding(
                 &report.definition,
-                measurement.canonical_value(),
+                measurement,
                 report.study_definition,
                 assessment_evidence_identity(report)?,
             )
@@ -157,13 +156,12 @@ pub(super) async fn complete_frozen_in(
             .find(|function| function.assessment().assessment_id == report.definition.assessment_id)
             .ok_or_else(|| "detached solve omitted a frozen assessment callable".to_string())?;
         let measured = report
-            .result
-            .measured
+            .assessed_value()
             .ok_or_else(|| "assessment has no admitted measurement".to_string())?;
         let program = frozen
             .prepare(
                 &report.definition,
-                measured.canonical_value(),
+                measured,
                 report.study_definition,
                 assessment_evidence_identity(report)?,
             )
@@ -259,12 +257,11 @@ async fn execute_functions<'a, P: AnalysisTaskPool>(
         )
         .await?;
         let measured = report
-            .result
-            .measured
+            .assessed_value()
             .ok_or_else(|| "assessment has no admitted measurement".to_owned())?;
         let program = prepare_assessment_program(
             &report.definition,
-            measured.canonical_value(),
+            measured,
             report.study_definition,
             assessment_evidence_identity(report)?,
             runmat_analysis_execution::named_callable::NamedCallableSourceRef {

@@ -1,6 +1,7 @@
 //! Engineering acceptance over explicit scalar outputs and per-mode lists (one real value per
 //! mode of a modal step, every mode held to the bounds). Independent of solver placement.
 use super::{AuthoredOutputType, AuthoredOutputValue};
+use runmat_types::physical::{unit_kind, unit_times_half_length_powers, DynamicDimension};
 use runmat_types::PhysicalDimension;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -111,11 +112,21 @@ pub struct AssessmentResult {
 
 #[derive(Debug, Clone, Copy)]
 pub struct AssessmentMeasurement {
-    pub quantity: AssessmentQuantity,
+    /// The value in canonical SI units.
+    pub value: f64,
+    /// Its dimension. `None` for a value no unit of whole powers measures, such as a norm over a
+    /// volume; only a function can assess that.
+    pub dimension: Option<DynamicDimension>,
     pub complete: bool,
     pub numerically_acceptable: bool,
     /// Absolute error bound in the same canonical units; absence is not zero error.
     pub absolute_error_bound: Option<f64>,
+}
+
+impl AssessmentMeasurement {
+    fn quantity(&self) -> Option<AssessmentQuantity> {
+        AssessmentQuantity::try_from_descriptor(self.dimension?, self.value).ok()
+    }
 }
 
 impl AssessmentRule {
@@ -129,7 +140,124 @@ impl AssessmentRule {
     }
 }
 
+/// Check the assessments of a study that is about to be checked, solved or assessed: their form
+/// ([`validate_assessment_form`]) and that every bound has the unit of the output it limits.
 pub fn validate_assessments(
+    assessments: &[AuthoredAssessment],
+    outputs: &BTreeMap<String, AuthoredOutputType>,
+) -> Result<(), String> {
+    validate_assessment_form(assessments, outputs)?;
+    for assessment in assessments {
+        let Some(value) = assessed_value(outputs.get(&assessment.output_id)) else {
+            continue;
+        };
+        let (minimum, maximum) = assessment.rule.bounds();
+        for bound in [minimum, maximum].into_iter().flatten() {
+            if !value
+                .descriptor()
+                .is_some_and(|dimension| bound.descriptor().is_compatible_with(dimension))
+            {
+                return Err(unfit_bound(assessment, value, bound.descriptor()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Why a bound does not fit its output, with the unit the output is in.
+fn unfit_bound(
+    assessment: &AuthoredAssessment,
+    value: AuthoredOutputValue,
+    bound: DynamicDimension,
+) -> String {
+    let si_unit = |dimension: DynamicDimension| {
+        unit_kind(dimension.dimension(), dimension.angle_power()).map(|row| row.si_example)
+    };
+    let unit = match value {
+        AuthoredOutputValue::RegionNorm { source, measure } => {
+            si_unit(source).map(|unit| unit_times_half_length_powers(unit, measure.length))
+        }
+        value => value
+            .descriptor()
+            .map(|dimension| match si_unit(dimension) {
+                Some(unit) => unit.to_string(),
+                None => base_units(dimension),
+            }),
+    };
+    let output = &assessment.output_id;
+    let limit = if bound.is_dimensionless() {
+        "without a unit".to_string()
+    } else {
+        match unit_kind(bound.dimension(), bound.angle_power()) {
+            // The same unit for another quantity, such as an energy and a moment.
+            Some(row) if value.descriptor().map(|own| own.dimension()) == Some(row.dimension) => {
+                "that measures another quantity".to_string()
+            }
+            Some(row) => format!("in {} ({})", row.si_example, row.kind),
+            None => format!("in {}", base_units(bound)),
+        }
+    };
+    let mut message = match unit.as_deref() {
+        Some("1") => format!(
+            "assessment `{}`: output `{output}` has no unit, so it can't be compared with a limit \
+             {limit}",
+            assessment.assessment_id
+        ),
+        Some(unit) => format!(
+            "assessment `{}`: output `{output}` is in {unit}, so it can't be compared with a \
+             limit {limit}",
+            assessment.assessment_id
+        ),
+        None => format!(
+            "assessment `{}`: output `{output}` can't be compared with a limit {limit}",
+            assessment.assessment_id
+        ),
+    };
+    if matches!(value, AuthoredOutputValue::RegionNorm { .. }) {
+        message.push_str(
+            ". `norm` adds up over the region, so its value grows with the region's size. Use \
+             `rms` for a typical value, or `max` for the largest. If an earlier version reported \
+             passed or failed for this limit, that verdict doesn't mean anything",
+        );
+    }
+    message
+}
+
+/// A dimension the kind table does not name, in SI base units (`kg*m^3/s^2`).
+fn base_units(dimension: DynamicDimension) -> String {
+    let base = dimension.dimension();
+    let powers = [
+        ("kg", base.mass),
+        ("m", base.length),
+        ("A", base.current),
+        ("K", base.temperature),
+        ("mol", base.amount),
+        ("cd", base.luminous_intensity),
+        ("bit", base.information),
+        ("rad", dimension.angle_power()),
+        ("s", base.time),
+    ];
+    let factor = |(unit, power): (&str, i8)| match power.unsigned_abs() {
+        1 => unit.to_string(),
+        power => format!("{unit}^{power}"),
+    };
+    let above = powers.iter().filter(|(_, power)| *power > 0);
+    let below = powers.iter().filter(|(_, power)| *power < 0);
+    let mut text = above.map(|p| factor(*p)).collect::<Vec<_>>().join("*");
+    if text.is_empty() {
+        text.push('1');
+    }
+    for power in below {
+        text.push('/');
+        text.push_str(&factor(*power));
+    }
+    text
+}
+
+/// Check the form of a study's assessments without comparing units. A saved study is read with
+/// this check alone: earlier versions accepted a limit on `norm` in the unit of its field, and
+/// such a result still opens.
+pub fn validate_assessment_form(
     assessments: &[AuthoredAssessment],
     outputs: &BTreeMap<String, AuthoredOutputType>,
 ) -> Result<(), String> {
@@ -139,7 +267,7 @@ pub fn validate_assessments(
             return Err("assessment ids must be nonempty and unique".into());
         }
         let output = outputs.get(&assessment.output_id);
-        let dimension = assessment_output_descriptor(output).ok_or_else(|| {
+        assessed_value(output).ok_or_else(|| {
             let mut message = format!(
                 "assessment `{}` requires a declared real scalar output",
                 assessment.assessment_id
@@ -174,11 +302,9 @@ pub fn validate_assessments(
         }
         let (minimum, maximum) = assessment.rule.bounds();
         for bound in [minimum, maximum].into_iter().flatten() {
-            if !bound.canonical_value().is_finite()
-                || !bound.descriptor().is_compatible_with(dimension)
-            {
+            if !bound.canonical_value().is_finite() {
                 return Err(format!(
-                    "assessment `{}` has an invalid or dimensionally incompatible bound",
+                    "assessment `{}` has a bound that is not finite",
                     assessment.assessment_id
                 ));
             }
@@ -260,12 +386,18 @@ fn not_one_real_number(
     })
 }
 
-/// The dimension of an output an assessment can hold to bounds: one real number per run (a peak,
-/// a reduction, a value sampled at one point), or one per mode.
+/// The dimension of an output an assessment can hold to bounds. `None` for an output an
+/// assessment cannot read, and for one whose unit is not a product of whole powers.
 pub fn assessment_output_descriptor(
     output: Option<&AuthoredOutputType>,
-) -> Option<runmat_types::physical::DynamicDimension> {
-    let value = match output? {
+) -> Option<DynamicDimension> {
+    assessed_value(output)?.descriptor()
+}
+
+/// What an assessment reads: one real number per run (a peak, a reduction, a value sampled at
+/// one point), or one per mode.
+fn assessed_value(output: Option<&AuthoredOutputType>) -> Option<AuthoredOutputValue> {
+    Some(match output? {
         AuthoredOutputType::SpatialExtremum { value }
         | AuthoredOutputType::SeriesExtremum { value }
         | AuthoredOutputType::Reduced {
@@ -285,11 +417,6 @@ pub fn assessment_output_descriptor(
             ..
         } => *value,
         _ => return None,
-    };
-    Some(match value {
-        AuthoredOutputValue::Physical(quantity) => quantity.quantity_descriptor()?,
-        AuthoredOutputValue::Derived(dimension) => dimension,
-        AuthoredOutputValue::Dimensionless => PhysicalDimension::DIMENSIONLESS.into(),
     })
 }
 
@@ -313,9 +440,7 @@ fn evaluate_with_outcome(
         assessment_id: assessment.assessment_id.clone(),
         output_id: assessment.output_id.clone(),
         status: AssessmentStatus::Indeterminate,
-        measured: measurement
-            .filter(|value| value.quantity.canonical_value().is_finite())
-            .map(|value| value.quantity),
+        measured: measurement.and_then(|value| value.quantity()),
         issue: None,
     };
     let Some(measurement) = measurement else {
@@ -332,7 +457,7 @@ fn evaluate_with_outcome(
     }
     let issue = if !measurement.complete {
         Some(AssessmentIssue::IncompleteOutput)
-    } else if !measurement.quantity.canonical_value().is_finite()
+    } else if !measurement.value.is_finite()
         || [minimum, maximum]
             .into_iter()
             .flatten()
@@ -340,8 +465,9 @@ fn evaluate_with_outcome(
     {
         Some(AssessmentIssue::NonfiniteValue)
     } else if [minimum, maximum].into_iter().flatten().any(|b| {
-        !b.descriptor()
-            .is_compatible_with(measurement.quantity.descriptor())
+        !measurement
+            .dimension
+            .is_some_and(|dimension| b.descriptor().is_compatible_with(dimension))
     }) {
         Some(AssessmentIssue::DimensionMismatch)
     } else if !measurement.numerically_acceptable {
@@ -390,8 +516,8 @@ fn evaluate_with_outcome(
             }
         },
     };
-    let low = measurement.quantity.canonical_value() - error;
-    let high = measurement.quantity.canonical_value() + error;
+    let low = measurement.value - error;
+    let high = measurement.value + error;
     if !low.is_finite() || !high.is_finite() {
         result.issue = Some(AssessmentIssue::ComparisonUncertain);
         return result;
@@ -432,7 +558,7 @@ pub fn evaluate_per_mode_assessment(
     let (minimum, maximum) = assessment.rule.bounds();
     // Signed distance inside the bounds, in canonical units; negative outside.
     let margin = |measurement: &AssessmentMeasurement| {
-        let value = measurement.quantity.canonical_value();
+        let value = measurement.value;
         [
             minimum.map(|bound| value - bound.canonical_value()),
             maximum.map(|bound| bound.canonical_value() - value),

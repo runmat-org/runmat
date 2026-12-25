@@ -24,6 +24,38 @@ impl OutputOperation {
         let FeaType::Field(field) = &source.value_type else {
             return None;
         };
+        // The solver has no integration rule for an edge, and a vertex has no size.
+        let place = match argument_type(arguments, 1, "over") {
+            Some(FeaType::Region(crate::FeaTopologyRole::Edge)) => Some("an edge"),
+            Some(FeaType::Region(crate::FeaTopologyRole::Vertex))
+                if matches!(self, Self::Mean | Self::RootMeanSquare | Self::Norm) =>
+            {
+                Some("a vertex")
+            }
+            _ => None,
+        };
+        if let Some(place) = place.filter(|_| !matches!(self, Self::Minimum | Self::Maximum)) {
+            return Some(format!(
+                "`{reduction}` over {place} isn't available; reduce the field over a face or a \
+                 body, or read it at points with `interpolate`"
+            ));
+        }
+        // A cell field has one value per control volume and none on the faces that bound it.
+        if !matches!(self, Self::Minimum | Self::Maximum)
+            && field.location == Some(runmat_analysis_core::FieldLocation::Cell)
+            && argument_type(arguments, 1, "over")
+                == Some(&FeaType::Region(crate::FeaTopologyRole::Face))
+        {
+            let pressure_loss = if field.quantity == Some(ObservationQuantity::FluidPressure) {
+                ", or use `pressure_drop` for a pressure loss"
+            } else {
+                ""
+            };
+            return Some(format!(
+                "`{reduction}` of a cell field over a face isn't available; reduce it over a \
+                 body{pressure_loss}"
+            ));
+        }
         let quantity = field.quantity?;
         let element = quantity.line_or_surface_element()?.name();
         // The largest value of each element over its section, never signed.
@@ -128,7 +160,17 @@ impl OutputOperation {
             {
                 Ok(field.value.as_ref().clone())
             }
+            // The square root of an integral: over a volume it has half a power of a length, which
+            // no unit measures, so its type states none.
+            (Self::Norm, Some(FeaType::Field(field)))
+                if region_measure(argument_type(arguments, 1, "over"))
+                    == Some(crate::PhysicalDimension::VOLUME)
+                    && numeric_shape(&field.value) =>
+            {
+                Ok(FeaType::Real)
+            }
             (Self::Norm, Some(FeaType::Field(field))) => scalar_dimension(&field.value)
+                .and_then(|dimension| dimension.multiply(crate::PhysicalDimension::LENGTH.into()))
                 .map(FeaType::Quantity)
                 .ok_or("norm requires a numeric field"),
             (Self::Minimum | Self::Maximum, Some(FeaType::Field(field)))

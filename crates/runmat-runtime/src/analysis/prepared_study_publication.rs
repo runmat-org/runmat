@@ -177,9 +177,8 @@ pub(super) fn complete_assessment_reports<R: AssessmentExecutionReceipt>(
             .ok_or_else(|| {
                 "assessment completion is missing a required function receipt".to_owned()
             })?;
-        let quantity = report
-            .result
-            .measured
+        let value = report
+            .assessed_value()
             .ok_or_else(|| "assessment has no admitted measurement".to_owned())?;
         let outcome = execution.validate(report)?;
         report.function_execution_identity = Some(execution.program_identity());
@@ -189,7 +188,8 @@ pub(super) fn complete_assessment_reports<R: AssessmentExecutionReceipt>(
         report.result = evaluate_function_assessment(
             &report.definition,
             Some(AssessmentMeasurement {
-                quantity,
+                value,
+                dimension: report.result.measured.map(|measured| measured.descriptor()),
                 complete: true,
                 numerically_acceptable: true,
                 absolute_error_bound: None,

@@ -160,8 +160,7 @@ fn field_dimensions<'a>(
                 output.output_id.as_str(),
                 match value {
                     AuthoredOutputValue::Physical(quantity) => described(*quantity),
-                    AuthoredOutputValue::Derived(dimension) => *dimension,
-                    AuthoredOutputValue::Dimensionless => PhysicalDimension::DIMENSIONLESS.into(),
+                    value => value.descriptor()?,
                 },
             )),
             _ => None,

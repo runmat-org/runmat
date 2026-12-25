@@ -15,11 +15,8 @@ fn assessment(evidence: AssessmentEvidenceRequirement) -> AuthoredAssessment {
 }
 fn measure(value_si: f64) -> AssessmentMeasurement {
     AssessmentMeasurement {
-        quantity: AssessmentQuantity::try_from_descriptor(
-            (PhysicalDimension::LENGTH).into(),
-            value_si,
-        )
-        .expect("checked finite assessment quantity"),
+        value: value_si,
+        dimension: Some(PhysicalDimension::LENGTH.into()),
         complete: true,
         numerically_acceptable: true,
         absolute_error_bound: None,
@@ -171,7 +168,59 @@ fn incompatible_threshold_is_rejected() {
         )
         .expect("checked finite assessment quantity"),
     };
-    assert!(validate_assessments(&[definition], &outputs).is_err());
+    assert_eq!(
+        validate_assessments(&[definition], &outputs).unwrap_err(),
+        "assessment `displacement_limit`: output `peak` is in m, so it can't be compared with a \
+         limit without a unit"
+    );
+}
+
+/// The square root of an integral over a volume has half a power of a length. No limit fits it,
+/// and a comparison that is made all the same gives no verdict.
+#[test]
+fn a_norm_over_a_volume_is_compared_with_no_limit() {
+    let displacement = crate::ObservationQuantity::Displacement
+        .quantity_descriptor()
+        .unwrap();
+    let norm = |measure| {
+        BTreeMap::from([(
+            "peak".to_string(),
+            AuthoredOutputType::Reduced {
+                value: AuthoredOutputValue::RegionNorm {
+                    source: displacement,
+                    measure,
+                },
+                shape: crate::ObservationValueShape::Scalar,
+            },
+        )])
+    };
+    let mut definition = assessment(AssessmentEvidenceRequirement::AuthoredSamples);
+    let volume = norm(PhysicalDimension::VOLUME);
+    assert_eq!(
+        validate_assessments(&[definition.clone()], &volume).unwrap_err(),
+        "assessment `displacement_limit`: output `peak` is in m^2.5, so it can't be compared with \
+         a limit in m (length). `norm` adds up over the region, so its value grows with the \
+         region's size. Use `rms` for a typical value, or `max` for the largest. If an earlier \
+         version reported passed or failed for this limit, that verdict doesn't mean anything"
+    );
+    // A study saved with such a limit is still read.
+    validate_assessment_form(&[definition.clone()], &volume).unwrap();
+    let mut measurement = measure(0.0005);
+    measurement.dimension = assessment_output_descriptor(volume.get("peak"));
+    assert_eq!(measurement.dimension, None);
+    let result = evaluate_assessment(&definition, Some(measurement));
+    assert_eq!(result.status, AssessmentStatus::Indeterminate);
+    assert_eq!(result.issue, Some(AssessmentIssue::DimensionMismatch));
+    assert_eq!(result.measured, None);
+
+    let face = norm(PhysicalDimension::AREA);
+    assert!(validate_assessments(&[definition.clone()], &face).is_err());
+    definition.rule = AssessmentRule::Maximum {
+        bound: AssessmentQuantity::try_from_descriptor(PhysicalDimension::AREA.into(), 1.0)
+            .unwrap(),
+    };
+    validate_assessments(&[definition.clone()], &face).unwrap();
+    assert!(validate_assessments(&[definition], &volume).is_err());
 }
 
 /// One value sampled at a point is assessed like a peak; a path, a vector or a complex sample is
@@ -245,13 +294,8 @@ fn samples_name_their_series_and_the_reduction_over_it() {
 #[test]
 fn a_per_mode_output_holds_every_mode_to_the_bounds() {
     let frequency = |hz: f64| AssessmentMeasurement {
-        quantity: AssessmentQuantity::try_from_descriptor(
-            crate::ObservationQuantity::ModalFrequency
-                .quantity_descriptor()
-                .expect("frequency descriptor"),
-            hz,
-        )
-        .expect("checked finite assessment quantity"),
+        value: hz,
+        dimension: crate::ObservationQuantity::ModalFrequency.quantity_descriptor(),
         complete: true,
         numerically_acceptable: true,
         absolute_error_bound: None,
@@ -259,7 +303,7 @@ fn a_per_mode_output_holds_every_mode_to_the_bounds() {
     let mut definition = assessment(AssessmentEvidenceRequirement::AuthoredSamples);
     definition.output_id = "frequencies".into();
     definition.rule = AssessmentRule::Minimum {
-        bound: frequency(442.0).quantity,
+        bound: frequency(442.0).quantity().expect("finite frequency"),
     };
     let outputs = BTreeMap::from([(
         "frequencies".into(),
@@ -278,7 +322,8 @@ fn a_per_mode_output_holds_every_mode_to_the_bounds() {
         (result.status, governing),
         (AssessmentStatus::Passed, Some(0))
     );
-    assert_eq!(result.measured, Some(modes[0].quantity));
+    assert_eq!(result.measured, modes[0].quantity());
+    assert!(result.measured.is_some());
     // One mode below the bound fails the assessment and governs.
     let modes = [frequency(433.0), frequency(612.0)];
     let (result, governing) = evaluate_per_mode_assessment(&definition, &modes);
@@ -335,13 +380,8 @@ fn a_shell_von_mises_stress_is_compared_with_a_limit_in_pascals() {
             .expect("checked finite assessment quantity")
     };
     let measured = AssessmentMeasurement {
-        quantity: quantity(
-            crate::ObservationQuantity::ShellVonMises
-                .quantity_descriptor()
-                .unwrap(),
-            stress,
-        ),
-        ..measure(0.0)
+        dimension: crate::ObservationQuantity::ShellVonMises.quantity_descriptor(),
+        ..measure(stress)
     };
     let mut definition = assessment(AssessmentEvidenceRequirement::AuthoredSamples);
     let mut evaluate = |dimension: PhysicalDimension, bound| {

@@ -94,6 +94,46 @@ fn pressure_drop_lowers_to_a_paired_face_pressure_mean_difference() {
     assert!(first.region_id.contains("inlet") && second.region_id.contains("outlet"));
 }
 
+/// A cell field has no values on a face, so the solver would stop after the flow is solved.
+#[test]
+fn a_cell_field_is_averaged_over_a_body_and_not_over_a_face() {
+    let messages = |reduction: &str, quantity: &str, region: &str| {
+        check(
+            "",
+            "",
+            "fluid steady {}",
+            &format!(
+                "output reduced = {reduction}(analysis.run.field.cell.{quantity}, over = \
+                 geometry.part.region.{region})"
+            ),
+        )
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.message.clone())
+        .collect::<Vec<_>>()
+    };
+    for reduction in ["mean", "rms", "integral", "norm"] {
+        assert_eq!(
+            messages(reduction, "fluid_pressure", "inlet"),
+            [format!(
+                "`{reduction}` of a cell field over a face isn't available; reduce it over a \
+                 body, or use `pressure_drop` for a pressure loss"
+            )]
+        );
+        assert_eq!(
+            messages(reduction, "fluid_velocity", "inlet"),
+            [format!(
+                "`{reduction}` of a cell field over a face isn't available; reduce it over a body"
+            )]
+        );
+        assert!(messages(reduction, "fluid_pressure", "body").is_empty());
+    }
+    // The largest and smallest value are read in the cells at the face.
+    for reduction in ["min", "max"] {
+        assert!(messages(reduction, "fluid_pressure", "inlet").is_empty());
+    }
+}
+
 // witness: FEA-PUBLIC-LANGUAGE-001/output_expression_forms @
 //   shared_infrastructure/mesh_independent/source_check; coverage: partial;
 //   boundary: transmission_loss checks on an acoustic harmonic analysis and lowers to the paired

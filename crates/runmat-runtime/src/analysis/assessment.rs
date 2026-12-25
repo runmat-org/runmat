@@ -51,6 +51,14 @@ pub struct PublishedStudyAssessment {
     pub movement_warnings: Vec<MovementWarning>,
 }
 
+impl PublishedStudyAssessment {
+    /// The value the assessment reads, in canonical SI units. `result.measured` states it with
+    /// its dimension and is absent for a norm over a volume, which no unit measures.
+    pub fn assessed_value(&self) -> Option<f64> {
+        self.evidence.as_ref().map(|evidence| evidence.value)
+    }
+}
+
 /// Sweep case attribution is retained outside the immutable per-study report.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -442,20 +450,17 @@ pub(in crate::analysis) fn evaluate_with_source(
                             "output has ambiguous scalar evidence".into(),
                         ));
                     }
-                    let dimension = runmat_analysis_core::assessment_output_descriptor(
-                        output_types.get(&definition.output_id),
-                    )
-                    .ok_or_else(|| {
-                        Error::InvalidCriteria("output has no scalar physical dimension".into())
-                    })?;
+                    if !candidate.value.is_finite() {
+                        return Err(Error::InvalidEvidence(
+                            "an assessed value is not finite".into(),
+                        ));
+                    }
                     measurement = Some(AssessmentMeasurement {
-                        quantity: AssessmentQuantity::try_from_descriptor(
-                            (dimension).into(),
-                            candidate.value,
-                        )
-                        .map_err(|error| {
-                            Error::InvalidEvidence(format!("invalid assessment quantity: {error}"))
-                        })?,
+                        value: candidate.value,
+                        // No dimension for a norm over a volume, which only a function assesses.
+                        dimension: runmat_analysis_core::assessment_output_descriptor(
+                            output_types.get(&definition.output_id),
+                        ),
                         complete: true,
                         numerically_acceptable: step.numerically_acceptable
                             && metadata.numerically_acceptable,
@@ -619,10 +624,13 @@ fn assess_per_mode(
         .values
         .iter()
         .map(|value| {
+            // The store authenticates finite values, so a value that is not finite is corrupt.
+            if !value.is_finite() {
+                return Err(Error::InvalidEvidence("a mode value is not finite".into()));
+            }
             Ok(AssessmentMeasurement {
-                quantity: AssessmentQuantity::try_from_descriptor(dimension, *value).map_err(
-                    |error| Error::InvalidEvidence(format!("invalid assessment quantity: {error}")),
-                )?,
+                value: *value,
+                dimension: Some(dimension),
                 complete: true,
                 numerically_acceptable,
                 absolute_error_bound: None,

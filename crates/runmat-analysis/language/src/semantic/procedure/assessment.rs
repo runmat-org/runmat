@@ -5,6 +5,7 @@ use crate::{
 };
 use runmat_analysis_core::{
     AssessmentFunctionReference, AssessmentQuantity, AssessmentRule, AuthoredAssessment,
+    AuthoredOutputExpression, AuthoredSpatialReduction,
 };
 use std::collections::BTreeMap;
 
@@ -151,6 +152,56 @@ pub(super) fn lower_assessments(
         }
     }
     result
+}
+
+/// Report every assessment that does not fit its output where it is written, such as a limit in a
+/// unit the output does not have. Returns whether there is one.
+pub(super) fn report_unfit_bounds(
+    declaration: &CheckedFeaDeclaration,
+    study: &runmat_analysis_core::AuthoredStudy,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) -> bool {
+    let Ok(outputs) =
+        runmat_analysis_core::authored_output_types(&study.outputs, &study.sequence.steps)
+    else {
+        // The study's own validation reports the output.
+        return false;
+    };
+    let mut found = false;
+    for assessment in &study.assessments {
+        let Err(mut message) =
+            runmat_analysis_core::validate_assessments(std::slice::from_ref(assessment), &outputs)
+        else {
+            continue;
+        };
+        let integrates = study.outputs.iter().any(|output| {
+            output.output_id == assessment.output_id
+                && matches!(
+                    output.expression,
+                    AuthoredOutputExpression::SpatialReduction {
+                        reduction: AuthoredSpatialReduction::Integral,
+                        ..
+                    }
+                )
+        });
+        if integrates {
+            message.push_str(
+                ". `integral` adds up over the region and isn't an average. Use `mean` for the \
+                 average",
+            );
+        }
+        let span = declaration
+            .statements
+            .iter()
+            .find(|statement| {
+                matches!(&statement.kind, CheckedFeaStatementKind::AssessmentDefinition { name, .. }
+                    if *name == assessment.assessment_id)
+            })
+            .map_or(declaration.span, |statement| statement.span);
+        lower::error(declaration, span, message, diagnostics);
+        found = true;
+    }
+    found
 }
 
 fn lower_function_rule(

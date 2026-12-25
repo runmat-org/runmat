@@ -123,6 +123,28 @@ fn checked_reassessment_rejects_changed_output_meaning_under_the_same_name() {
     assert!(validate(&changed, &compiled.study_id).is_err());
 }
 
+/// Earlier versions accepted a limit on `norm` in the unit of its field. A study saved with one
+/// keeps its identity, so its result opens, but the limit is refused in a solve and an assessment.
+#[test]
+fn a_saved_study_with_a_limit_on_a_norm_is_read_but_not_assessed() {
+    let (mut compiled, mut published, criterion) = fixture();
+    let AuthoredOutputExpression::SpatialReduction { reduction, .. } =
+        &mut compiled.outputs[0].expression
+    else {
+        unreachable!()
+    };
+    *reduction = AuthoredSpatialReduction::EuclideanNorm;
+    published.study_fingerprint = compiled.definition_digest().unwrap().to_string();
+    let refusal = "output `peak` is in m^2.5, so it can't be compared with a limit in m (length)";
+    let refused = reassess_study_results(&compiled, &published, &[criterion]).unwrap_err();
+    assert!(refused.contains(refusal), "{refused}");
+    let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+        runmat_meshing_core::ElementOrder::Tet4,
+    );
+    let solve = compiled.validate_against(&mesh).unwrap_err().to_string();
+    assert!(solve.contains(refusal), "{solve}");
+}
+
 #[test]
 fn reassessment_retains_new_criteria_and_original_identity_without_inventing_evidence() {
     let (compiled, published, mut criterion) = fixture();

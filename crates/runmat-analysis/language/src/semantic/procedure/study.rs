@@ -186,6 +186,9 @@ pub(super) fn lower(
         displays,
         sequence,
     };
+    if super::assessment::report_unfit_bounds(declaration, &study, diagnostics) {
+        return None;
+    }
     if let Err(error) = study.validate(model, geometry_definition) {
         lower::error(
             declaration,

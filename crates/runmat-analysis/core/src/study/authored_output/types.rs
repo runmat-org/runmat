@@ -228,7 +228,37 @@ pub enum AuthoredOutputType {
 pub enum AuthoredOutputValue {
     Physical(ObservationQuantity),
     Derived(runmat_types::physical::DynamicDimension),
+    /// `norm` over a region, the square root of ∫ |f|² over it: `source` times the square root
+    /// of `measure`, the region's length, area or volume.
+    RegionNorm {
+        source: runmat_types::physical::DynamicDimension,
+        measure: runmat_types::PhysicalDimension,
+    },
     Dimensionless,
+}
+
+impl AuthoredOutputValue {
+    /// The dimension of the value. `None` when it is not a product of whole powers of the base
+    /// dimensions, as for a norm over a volume, or when the quantity has none.
+    pub fn descriptor(self) -> Option<runmat_types::physical::DynamicDimension> {
+        match self {
+            Self::Physical(quantity) => quantity.quantity_descriptor(),
+            Self::Derived(dimension) => Some(dimension),
+            Self::RegionNorm { source, measure } => (measure.length % 2 == 0)
+                .then(|| runmat_types::PhysicalDimension::LENGTH.power(measure.length / 2))
+                .flatten()
+                .and_then(|root| source.multiply(root.into())),
+            Self::Dimensionless => Some(runmat_types::PhysicalDimension::DIMENSIONLESS.into()),
+        }
+    }
+
+    /// The dimension of the value's square, which is whole for every value.
+    pub(super) fn squared_descriptor(self) -> Option<runmat_types::physical::DynamicDimension> {
+        match self {
+            Self::RegionNorm { source, measure } => source.power(2)?.multiply(measure.into()),
+            value => value.descriptor()?.power(2),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,4 +267,27 @@ pub enum AuthoredFieldDomain {
     Real,
     Complex,
     Statistical,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_types::PhysicalDimension;
+
+    #[test]
+    fn a_norm_over_a_volume_has_no_whole_dimension_and_its_square_has_one() {
+        let norm = |measure| AuthoredOutputValue::RegionNorm {
+            source: PhysicalDimension::LENGTH.into(),
+            measure,
+        };
+        assert_eq!(norm(PhysicalDimension::VOLUME).descriptor(), None);
+        assert_eq!(
+            norm(PhysicalDimension::VOLUME).squared_descriptor(),
+            Some(PhysicalDimension::LENGTH.power(5).unwrap().into())
+        );
+        assert_eq!(
+            norm(PhysicalDimension::AREA).descriptor(),
+            Some(PhysicalDimension::AREA.into())
+        );
+    }
 }

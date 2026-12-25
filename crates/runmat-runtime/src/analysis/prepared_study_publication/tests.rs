@@ -43,6 +43,7 @@ fn fixture() -> (
         },
         parameters: Vec::new(),
     };
+    let definition_output = definition.output_id.clone();
     published.assessments = vec![PublishedStudyAssessment {
         result: AssessmentResult {
             assessment_id: definition.assessment_id.clone(),
@@ -61,7 +62,17 @@ fn fixture() -> (
         definition,
         study_definition: compiled.definition_digest().unwrap(),
         run_id: Some("immutable-run".into()),
-        evidence: None,
+        evidence: Some(
+            runmat_analysis_fea::results::assessment::ScalarObservationEvidence {
+                observation_id: runmat_analysis_core::ObservationId(definition_output),
+                value: 0.002,
+                source_identity: runmat_execution::Digest::sha256(b"source"),
+                sample: None,
+                entity: None,
+                source_field_id: None,
+                recovery_difference: None,
+            },
+        ),
         function_execution_identity: None,
         function_execution_diagnostic: None,
         summary_line: None,

@@ -298,6 +298,49 @@ pub fn dimension_requirement(dimension: PhysicalDimension) -> Option<(&'static s
     unit_kind(dimension, 0).map(|row| (row.kind, row.si_example))
 }
 
+/// `unit` (an SI unit such as `Pa` or `V/m`) times the square root of a length, area or volume,
+/// whose dimension is `length_power` powers of a length: `Pa*m^1.5` for a volume. For text only:
+/// a half power is not a unit an author can write.
+pub fn unit_times_half_length_powers(unit: &str, length_power: i8) -> String {
+    let mut halves = i32::from(length_power);
+    let (mut above, mut below) = (Vec::new(), Vec::new());
+    for (index, part) in unit.split('/').enumerate() {
+        for factor in part.split('*').filter(|factor| *factor != "1") {
+            let length = match factor.strip_prefix("m^") {
+                Some(power) => power.parse::<i32>().ok(),
+                None => (factor == "m").then_some(1),
+            };
+            match (length, index) {
+                (Some(power), 0) => halves += 2 * power,
+                (Some(power), _) => halves -= 2 * power,
+                (None, 0) => above.push(factor.to_string()),
+                (None, _) => below.push(factor.to_string()),
+            }
+        }
+    }
+    let magnitude = halves.unsigned_abs();
+    let length = match (magnitude / 2, magnitude % 2) {
+        (1, 0) => "m".to_string(),
+        (whole, 0) => format!("m^{whole}"),
+        (whole, _) => format!("m^{whole}.5"),
+    };
+    match halves {
+        0 => {}
+        1.. => above.push(length),
+        _ => below.push(length),
+    }
+    let mut text = if above.is_empty() {
+        "1".to_string()
+    } else {
+        above.join("*")
+    };
+    for factor in below {
+        text.push('/');
+        text.push_str(&factor);
+    }
+    text
+}
+
 /// What an authored value carries where a unit of one kind is required.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FoundUnit<'a> {
@@ -477,6 +520,26 @@ pub fn display_quantity(si: f64, dimension: DynamicDimension) -> String {
 mod tests {
     use super::*;
     use crate::physical::parse_unit_expression;
+
+    #[test]
+    fn a_square_root_of_a_measure_adds_half_powers_of_a_length() {
+        for (unit, power, text) in [
+            ("m", 3, "m^2.5"),
+            ("m", 2, "m^2"),
+            ("m", 1, "m^1.5"),
+            ("Pa", 3, "Pa*m^1.5"),
+            ("Pa", 2, "Pa*m"),
+            ("V/m", 3, "V*m^0.5"),
+            ("V/m", 2, "V"),
+            ("W/m^2", 3, "W/m^0.5"),
+            ("m/s^2", 3, "m^2.5/s^2"),
+            ("N*m", 3, "N*m^2.5"),
+            ("1", 3, "m^1.5"),
+            ("1/m", 2, "1"),
+        ] {
+            assert_eq!(unit_times_half_length_powers(unit, power), text, "{unit}");
+        }
+    }
 
     fn of(unit: &str) -> DynamicDimension {
         DynamicDimension::from_unit(parse_unit_expression(unit).unwrap())
