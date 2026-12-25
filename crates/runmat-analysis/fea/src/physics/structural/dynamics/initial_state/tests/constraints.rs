@@ -5,7 +5,7 @@ use crate::constraints::ResolvedConstraintMatrix;
 use super::*;
 
 #[test]
-fn nonzero_direct_constraint_supplies_default_and_rejects_authored_conflicts() {
+fn a_prescribed_displacement_starts_at_its_value_whatever_the_initial_condition_says() {
     let mut model = beam_model();
     let layout = beam_layout();
     let mut constrained = vec![false; layout.total_dof_count()];
@@ -67,31 +67,36 @@ fn nonzero_direct_constraint_supplies_default_and_rejects_authored_conflicts() {
     )
     .expect("authored values may agree with direct constraints");
 
-    model.initial_conditions = vec![displacement(
-        "conflicting-u",
-        InitialConditionTarget::WholeModel,
-        [0.5, 0.0, 0.0],
-    )];
-    assert!(matches!(
-        realize_with_constraints(
-            &model,
-            None,
-            &layout,
-            StructuralInitialStateRealizationBasis::CanonicalTopology,
-            view,
-            STEP_ID,
+    model.initial_conditions = vec![
+        displacement(
+            "other-u",
+            InitialConditionTarget::WholeModel,
+            [0.5, 0.0, 0.0],
         ),
-        Err(StructuralInitialStateError::PrescribedDisplacementConflict {
-            initial_condition_id,
-            row: 0,
-        }) if initial_condition_id == "conflicting-u"
-    ));
+        velocity(
+            "other-v",
+            InitialConditionTarget::WholeModel,
+            [0.75, 0.0, 0.0],
+        ),
+    ];
+    let state = realize_with_constraints(
+        &model,
+        None,
+        &layout,
+        StructuralInitialStateRealizationBasis::CanonicalTopology,
+        view,
+        STEP_ID,
+    )
+    .expect("the prescribed DOF starts at its prescribed value");
+    assert_eq!((state.displacement[0], state.velocity[0]), (0.25, 0.0));
+    assert_eq!((state.displacement[6], state.velocity[6]), (0.5, 0.75));
+    assert_eq!(state.evidence.constraint_derived_displacement_dof_count, 1);
+    assert_eq!(state.evidence.constraint_derived_velocity_dof_count, 1);
 
-    model.initial_conditions = vec![velocity(
-        "conflicting-v",
-        InitialConditionTarget::WholeModel,
-        [0.5, 0.0, 0.0],
-    )];
+    model.initial_conditions = vec![
+        displacement("one", InitialConditionTarget::WholeModel, [0.5, 0.0, 0.0]),
+        displacement("two", InitialConditionTarget::WholeModel, [0.0, 0.0, 0.0]),
+    ];
     assert!(matches!(
         realize_with_constraints(
             &model,
@@ -101,11 +106,65 @@ fn nonzero_direct_constraint_supplies_default_and_rejects_authored_conflicts() {
             view,
             STEP_ID,
         ),
-        Err(StructuralInitialStateError::PrescribedVelocityConflict {
-            initial_condition_id,
-            row: 0,
-        }) if initial_condition_id == "conflicting-v"
+        Err(StructuralInitialStateError::ConflictingValue { row: 0, .. })
     ));
+}
+
+/// A support whose displacement follows a signal starts with the displacement and the velocity
+/// of that signal, and a relation carries both to the DOF it ties to the support.
+#[test]
+fn a_moving_support_starts_with_its_own_displacement_and_velocity() {
+    let mut model = beam_model();
+    let layout = beam_layout();
+    let displacement_rows = ResolvedConstraintMatrix {
+        full_dof_count: layout.total_dof_count(),
+        row_offsets: vec![0, 1, 3],
+        column_indices: vec![0, 0, 6],
+        coefficients: vec![1.0, 1.0, -1.0],
+        right_hand_side: vec![0.25, 0.0],
+        row_identities: vec![Digest::sha256(b"moving-x"), Digest::sha256(b"tied-x")],
+        constraint_ids: vec!["moving-x".into(), "tied-x".into()],
+    };
+    let mut velocity_rows = displacement_rows.clone();
+    velocity_rows.right_hand_side[0] = -0.5;
+    let reduction = displacement_rows.affine_reduction().unwrap();
+    let realize = |model: &runmat_analysis_core::AnalysisModel| {
+        realize_with_constraints(
+            model,
+            None,
+            &layout,
+            StructuralInitialStateRealizationBasis::CanonicalTopology,
+            StructuralInitialConstraintView {
+                displacement_constraints: Some(&displacement_rows),
+                velocity_constraints: Some(&velocity_rows),
+                affine_reduction: Some(&reduction),
+                direct_constrained_dofs: &[],
+                direct_prescribed_displacement: &[],
+            },
+            STEP_ID,
+        )
+        .expect("moving support")
+    };
+    let undeclared = realize(&model);
+    model.initial_conditions = vec![
+        displacement(
+            "rest-u",
+            InitialConditionTarget::WholeModel,
+            [0.0, 0.0, 0.0],
+        ),
+        velocity(
+            "rest-v",
+            InitialConditionTarget::WholeModel,
+            [0.0, 0.0, 0.0],
+        ),
+    ];
+    let at_rest = realize(&model);
+    for state in [&undeclared, &at_rest] {
+        assert_eq!((state.displacement[0], state.displacement[6]), (0.25, 0.25));
+        assert_eq!((state.velocity[0], state.velocity[6]), (-0.5, -0.5));
+    }
+    assert_eq!(undeclared.displacement, at_rest.displacement);
+    assert_eq!(undeclared.velocity, at_rest.velocity);
 }
 
 #[test]

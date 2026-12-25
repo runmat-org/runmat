@@ -905,6 +905,37 @@ fn a_sudden_pull_on_a_resting_bar_peaks_at_twice_the_static_stretch() {
     assert_close(time, 2.0 / (200.0e9_f64 / 7850.0).sqrt(), 4.0e-5);
 }
 
+#[test]
+fn a_bar_declared_at_rest_with_an_end_moved_from_the_start_runs_as_one_without_a_start() {
+    // The moved end sends its displacement through the bar at c = sqrt(E/ρ), so until the wave
+    // reaches the clamp the mean displacement is c·t/L of what the end moved.
+    let moved_end = 1.0e-3;
+    let model = "
+    constraint clamp { structural.fixed { target = geometry.bar.region.end_a } }
+    constraint pull { structural.prescribed { target = geometry.bar.region.end_b; frame = global; ux = 1 mm } }";
+    let rest = "
+    initial rest { structural.displacement { target = whole_model; uniform = [0 mm, 0 mm, 0 mm]; frame = global } }";
+    let time = 1.0e-4;
+    let run = |model: &str, inside: &str, beside: &str| {
+        let study = push(inside, beside)
+            .replace("end_time = 2 ms", "end_time = 0.1 ms")
+            .replace("time_step = 0.2 ms", "time_step = 0.01 ms");
+        displacements(&bar(model, &study), &[0.0, time])
+    };
+    let undeclared = run(model, "", "");
+    let largest = |nodes: &[[f64; 3]]| nodes.iter().map(|node| node[0]).fold(0.0, f64::max);
+    assert_close(largest(&undeclared[0]), moved_end, 1.0e-12);
+    let mean = undeclared[1].iter().map(|node| node[0]).sum::<f64>() / undeclared[1].len() as f64;
+    let travelled = (200.0e9_f64 / 7850.0).sqrt() * time;
+    assert_close(mean, travelled * moved_end, 0.05 * moved_end);
+
+    let declared = format!("{model}{rest}");
+    let select = "initial_conditions = [model.initial.rest]";
+    for (inside, beside) in [("", ""), (select, ""), ("", select)] {
+        assert_eq!(run(&declared, inside, beside), undeclared);
+    }
+}
+
 /// Copper on steel, heated by nothing: `initial` declares the starts and `select` picks from them.
 fn stacked(initial: &str, select: &str) -> Vec<f64> {
     let example = repository().join("docs/simulation/examples/two-material-conduction.fea");

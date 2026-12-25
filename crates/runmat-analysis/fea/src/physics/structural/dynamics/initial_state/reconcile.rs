@@ -34,10 +34,10 @@ pub(super) fn reconcile_constraints(
     };
     let velocity_reduction = velocity_reduction(constraints, reduction)?;
     if let Some(reduction) = reduction {
-        apply_affine_defaults(displacement, reduction, false)?;
+        apply_affine_defaults(displacement, reduction)?;
     }
     if let Some(reduction) = velocity_reduction.as_ref() {
-        apply_affine_defaults(velocity, reduction, false)?;
+        apply_affine_defaults(velocity, reduction)?;
     }
 
     let displacement_values = values(displacement);
@@ -145,48 +145,36 @@ fn apply_direct_defaults(
                 "direct prescribed displacement is non-finite",
             ));
         }
-        if let Some(authored) = &displacement[row] {
-            if authored.value != prescribed {
-                return Err(
-                    StructuralInitialStateError::PrescribedDisplacementConflict {
-                        initial_condition_id: authored.initial_condition_id().to_string(),
-                        row,
-                    },
-                );
-            }
-        } else {
-            displacement[row] = Some(Assignment::constraint_default(prescribed));
-        }
-        if let Some(authored) = &velocity[row] {
-            if authored.value != 0.0 {
-                return Err(StructuralInitialStateError::PrescribedVelocityConflict {
-                    initial_condition_id: authored.initial_condition_id().to_string(),
-                    row,
-                });
-            }
-        } else {
-            velocity[row] = Some(Assignment::constraint_default(0.0));
-        }
+        prescribe(&mut displacement[row], prescribed);
+        prescribe(&mut velocity[row], 0.0);
     }
     Ok(())
+}
+
+/// The boundary acts from the start of the step: a DOF it prescribes starts at the prescribed
+/// value, and the initial condition applies to the DOFs that are free.
+fn prescribe(assignment: &mut Option<Assignment>, value: f64) {
+    if assignment.as_ref().is_none_or(|start| start.value != value) {
+        *assignment = Some(Assignment::constraint_default(value));
+    }
 }
 
 fn apply_affine_defaults(
     assignments: &mut [Option<Assignment>],
     reduction: &AffineConstraintReduction,
-    homogeneous: bool,
 ) -> Result<(), StructuralInitialStateError> {
+    for &pivot in &reduction.pivot_dof_indices {
+        // No free DOF enters this value: the constraints alone prescribe it.
+        if reduction.recovery_row_offsets[pivot] == reduction.recovery_row_offsets[pivot + 1] {
+            prescribe(&mut assignments[pivot], reduction.offset[pivot]);
+        }
+    }
     let reduced = reduction
         .free_dof_indices
         .iter()
         .map(|&row| assignments[row].as_ref().map_or(0.0, |value| value.value))
         .collect::<Vec<_>>();
-    let default = if homogeneous {
-        reduction.expand_linear(&reduced)
-    } else {
-        reduction.expand(&reduced)
-    }
-    .map_err(invalid_constraints)?;
+    let default = reduction.expand(&reduced).map_err(invalid_constraints)?;
     for &pivot in &reduction.pivot_dof_indices {
         if assignments[pivot].is_none() {
             assignments[pivot] = Some(Assignment::constraint_default(default[pivot]));

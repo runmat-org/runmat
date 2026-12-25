@@ -135,16 +135,6 @@ pub(crate) enum StructuralInitialStateError {
     },
     #[error("structural initial constraint inputs are invalid: {detail}")]
     InvalidConstraintInputs { detail: String },
-    #[error("structural initial condition `{initial_condition_id}` conflicts with prescribed displacement at DOF row {row}")]
-    PrescribedDisplacementConflict {
-        initial_condition_id: String,
-        row: usize,
-    },
-    #[error("structural initial condition `{initial_condition_id}` conflicts with prescribed velocity at DOF row {row}")]
-    PrescribedVelocityConflict {
-        initial_condition_id: String,
-        row: usize,
-    },
     #[error("structural initial displacement violates constraint `{constraint_id}` at equation row {equation_row}")]
     DisplacementConstraintViolation {
         constraint_id: String,
