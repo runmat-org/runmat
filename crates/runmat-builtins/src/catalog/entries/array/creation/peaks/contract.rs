@@ -77,7 +77,7 @@ const PEAKS_SIG_XY_INPUTS: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const PEAKS_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
+const PEAKS_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
     BuiltinSignatureDescriptor {
         label: "Z = peaks()",
         inputs: &PEAKS_SIG_EMPTY_INPUTS,
@@ -92,6 +92,16 @@ const PEAKS_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
         label: "Z = peaks(X, Y)",
         inputs: &PEAKS_SIG_XY_INPUTS,
         outputs: &PEAKS_OUTPUT_Z,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[X,Y] = peaks()",
+        inputs: &PEAKS_SIG_EMPTY_INPUTS,
+        outputs: &PEAKS_OUTPUT_XY,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[X,Y,Z] = peaks()",
+        inputs: &PEAKS_SIG_EMPTY_INPUTS,
+        outputs: &PEAKS_OUTPUT_XYZ,
     },
     BuiltinSignatureDescriptor {
         label: "[X,Y] = peaks(n)",

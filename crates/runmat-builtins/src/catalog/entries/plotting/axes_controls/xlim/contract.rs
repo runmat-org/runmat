@@ -76,7 +76,7 @@ const XLIM_INPUTS_TARGET: [BuiltinParamDescriptor; 1] = [XLIM_AXES_TARGET];
 const XLIM_INPUTS_TARGET_LIMITS: [BuiltinParamDescriptor; 2] = [XLIM_AXES_TARGET, XLIM_LIMIT_PARAM];
 const XLIM_INPUTS_TARGET_MODE: [BuiltinParamDescriptor; 2] = [XLIM_AXES_TARGET, XLIM_MODE_PARAM];
 
-const XLIM_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
+const XLIM_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
     BuiltinSignatureDescriptor {
         label: "limits = xlim()",
         inputs: &XLIM_INPUTS_NONE,
@@ -116,6 +116,16 @@ const XLIM_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
         label: "xlim(axes,[xmin xmax])",
         inputs: &XLIM_INPUTS_TARGET_LIMITS,
         outputs: &XLIM_OUTPUTS_NONE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "mode = xlim(axes,'mode')",
+        inputs: &XLIM_INPUTS_TARGET_MODE,
+        outputs: &XLIM_OUTPUT_MODE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "method = xlim(axes,'method')",
+        inputs: &XLIM_INPUTS_TARGET_MODE,
+        outputs: &XLIM_OUTPUT_METHOD,
     },
     BuiltinSignatureDescriptor {
         label: "xlim(axes,mode)",

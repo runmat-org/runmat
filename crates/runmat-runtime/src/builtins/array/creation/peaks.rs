@@ -21,7 +21,7 @@
 //! When a GPU provider is active the `peaks(n)` and `peaks(X_gpu, Y_gpu)` forms
 //! dispatch to dedicated WGSL compute shaders that evaluate the formula directly
 //! on the device.  The `[X, Y, Z] = peaks(n)` multi-output form constructs X and
-//! Y via the existing meshgrid GPU path and obtains Z from the peaks shader.
+//! Y on the host and uploads them alongside the shader result.
 
 #[cfg(test)]
 use runmat_builtins::shape_rules::element_count_if_known;
@@ -249,41 +249,40 @@ async fn peaks_from_n(n: usize, out_count: Option<usize>) -> crate::BuiltinResul
     // Host computation (also used for multi-output [X, Y, Z]).
     let (x_flat, y_flat) = make_axis(n);
     let (x_mat, y_mat) = make_grids(&x_flat, &y_flat, n, n);
-    let z_mat = compute_z(&x_mat, &y_mat, n, n);
-
-    // For multi-output, try to upload all three matrices to the GPU.
     if wants_multi {
         if let Some(provider) = runmat_accelerate_api::provider() {
             let shape = [n, n];
-            let x_view = runmat_accelerate_api::HostTensorView {
-                data: &x_mat,
-                shape: &shape,
+            let upload = |data: &[f64]| {
+                provider.upload(&runmat_accelerate_api::HostTensorView {
+                    data,
+                    shape: &shape,
+                })
             };
-            let y_view = runmat_accelerate_api::HostTensorView {
-                data: &y_mat,
-                shape: &shape,
-            };
-            let z_view = runmat_accelerate_api::HostTensorView {
-                data: &z_mat,
-                shape: &shape,
-            };
-            if let (Ok(xh), Ok(yh), Ok(zh)) = (
-                provider.upload(&x_view),
-                provider.upload(&y_view),
-                provider.upload(&z_view),
-            ) {
-                return Ok(match out_count {
-                    Some(3) => Value::output_list(vec![
-                        Value::GpuTensor(xh),
-                        Value::GpuTensor(yh),
-                        Value::GpuTensor(zh),
-                    ]),
-                    _ => Value::output_list(vec![Value::GpuTensor(xh), Value::GpuTensor(yh)]),
-                });
+            if let (Ok(x), Ok(y)) = (upload(&x_mat), upload(&y_mat)) {
+                let mut outputs = vec![Value::GpuTensor(x), Value::GpuTensor(y)];
+                if out_count == Some(2) {
+                    return Ok(Value::output_list(outputs));
+                }
+                // Request the same surface as the one-output form. Providers
+                // without a peaks kernel can still accept a host result.
+                if let Ok(z) = provider.peaks(n) {
+                    outputs.push(Value::GpuTensor(z));
+                    return Ok(Value::output_list(outputs));
+                }
+                let z_mat = compute_z(&x_mat, &y_mat, n, n);
+                if let Ok(z) = upload(&z_mat) {
+                    outputs.push(Value::GpuTensor(z));
+                    return Ok(Value::output_list(outputs));
+                }
+                return build_output(x_mat, y_mat, z_mat, n, n, out_count);
             }
         }
     }
-
+    let z_mat = if out_count == Some(2) {
+        Vec::new()
+    } else {
+        compute_z(&x_mat, &y_mat, n, n)
+    };
     build_output(x_mat, y_mat, z_mat, n, n, out_count)
 }
 
@@ -1054,9 +1053,20 @@ mod tests {
         fn peaks_builtin_returns_gpu_tensor() {
             register_wgpu_provider(WgpuProviderOptions::default()).expect("wgpu provider");
             let value = peaks_builtin(vec![Value::Num(10.0)]).expect("peaks");
-            assert!(
-                matches!(value, Value::GpuTensor(_)),
-                "expected GpuTensor from peaks(10), got {value:?}"
+            let Value::GpuTensor(z) = value else {
+                panic!("expected GPU surface");
+            };
+            let _outputs = crate::output_count::push_output_count(Some(3)).unwrap();
+            let Value::OutputList(xyz) = peaks_builtin(vec![Value::Num(10.0)]).expect("peaks")
+            else {
+                panic!("expected coordinate grids and a surface");
+            };
+            let Value::GpuTensor(surface) = &xyz[2] else {
+                panic!("expected GPU surface with coordinates");
+            };
+            assert_eq!(
+                gather_handle(z).materialize_f64(),
+                gather_handle(surface.clone()).materialize_f64()
             );
         }
 

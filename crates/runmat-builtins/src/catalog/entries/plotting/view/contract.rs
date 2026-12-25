@@ -140,10 +140,35 @@ const VIEW_INPUTS_AX_AZ_EL: [BuiltinParamDescriptor; 3] = [
     },
 ];
 
-const VIEW_SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
+const VIEW_SIGNATURES: [BuiltinSignatureDescriptor; 12] = [
     BuiltinSignatureDescriptor {
-        label: "[az, el] = view(...)",
+        label: "[az, el] = view()",
+        inputs: &VIEW_INPUTS_NONE,
+        outputs: &VIEW_OUTPUT_PAIR,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[az, el] = view(ax)",
+        inputs: &VIEW_INPUTS_AX,
+        outputs: &VIEW_OUTPUT_PAIR,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[az, el] = view([az el] | preset)",
         inputs: &VIEW_INPUTS_VECTOR,
+        outputs: &VIEW_OUTPUT_PAIR,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[az, el] = view(az, el)",
+        inputs: &VIEW_INPUTS_AZ_EL,
+        outputs: &VIEW_OUTPUT_PAIR,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[az, el] = view(ax, [az el] | preset)",
+        inputs: &VIEW_INPUTS_AX_VECTOR,
+        outputs: &VIEW_OUTPUT_PAIR,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[az, el] = view(ax, az, el)",
+        inputs: &VIEW_INPUTS_AX_AZ_EL,
         outputs: &VIEW_OUTPUT_PAIR,
     },
     BuiltinSignatureDescriptor {

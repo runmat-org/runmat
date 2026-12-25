@@ -81,7 +81,7 @@ const YLIM_INPUTS_TARGET_MODE: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const YLIM_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
+const YLIM_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
     BuiltinSignatureDescriptor {
         label: "limits = ylim()",
         inputs: &YLIM_INPUTS_NONE,
@@ -121,6 +121,16 @@ const YLIM_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
         label: "ylim(axes,[ymin ymax])",
         inputs: &YLIM_INPUTS_TARGET_LIMITS,
         outputs: &YLIM_OUTPUTS_NONE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "mode = ylim(axes,'mode')",
+        inputs: &YLIM_INPUTS_TARGET_MODE,
+        outputs: &YLIM_OUTPUT_MODE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "method = ylim(axes,'method')",
+        inputs: &YLIM_INPUTS_TARGET_MODE,
+        outputs: &YLIM_OUTPUT_METHOD,
     },
     BuiltinSignatureDescriptor {
         label: "ylim(axes,mode)",

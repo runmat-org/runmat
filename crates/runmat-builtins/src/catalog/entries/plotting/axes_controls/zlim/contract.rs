@@ -81,7 +81,7 @@ const ZLIM_INPUTS_TARGET_MODE: [BuiltinParamDescriptor; 2] = [
     },
 ];
 
-const ZLIM_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
+const ZLIM_SIGNATURES: [BuiltinSignatureDescriptor; 11] = [
     BuiltinSignatureDescriptor {
         label: "limits = zlim()",
         inputs: &ZLIM_INPUTS_NONE,
@@ -121,6 +121,16 @@ const ZLIM_SIGNATURES: [BuiltinSignatureDescriptor; 9] = [
         label: "zlim(axes,[zmin zmax])",
         inputs: &ZLIM_INPUTS_TARGET_LIMITS,
         outputs: &ZLIM_OUTPUTS_NONE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "mode = zlim(axes,'mode')",
+        inputs: &ZLIM_INPUTS_TARGET_MODE,
+        outputs: &ZLIM_OUTPUT_MODE,
+    },
+    BuiltinSignatureDescriptor {
+        label: "method = zlim(axes,'method')",
+        inputs: &ZLIM_INPUTS_TARGET_MODE,
+        outputs: &ZLIM_OUTPUT_METHOD,
     },
     BuiltinSignatureDescriptor {
         label: "zlim(axes,mode)",

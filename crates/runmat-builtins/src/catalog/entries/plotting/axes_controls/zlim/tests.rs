@@ -7,7 +7,8 @@ fn contract_is_identity_owned_and_output_bounded() {
         ZLIM_CATALOG_ENTRY.contract.maturity,
         BuiltinContractMaturity::Incomplete
     ));
-    assert_eq!(ZLIM_DESCRIPTOR.signatures.len(), 9);
+    assert_eq!(ZLIM_DESCRIPTOR.signatures.len(), 11);
+    assert!(ZLIM_DESCRIPTOR.accepts_counts(2, 1));
     assert!(ZLIM_DESCRIPTOR
         .signatures
         .iter()

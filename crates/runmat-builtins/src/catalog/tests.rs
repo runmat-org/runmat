@@ -1216,6 +1216,8 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         ("harmmean", 1, 3, 1),
         ("rms", 1, 3, 1),
         ("rmse", 2, 6, 1),
+        ("view", 0, 3, 2),
+        ("peaks", 0, 2, 3),
         ("range", 1, 3, 1),
         ("nonzeros", 1, 1, 1),
         ("spones", 1, 1, 1),

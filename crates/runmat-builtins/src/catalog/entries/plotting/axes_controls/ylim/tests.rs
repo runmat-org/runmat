@@ -7,7 +7,8 @@ fn contract_is_identity_owned_and_output_bounded() {
         YLIM_CATALOG_ENTRY.contract.maturity,
         BuiltinContractMaturity::Incomplete
     ));
-    assert_eq!(YLIM_DESCRIPTOR.signatures.len(), 9);
+    assert_eq!(YLIM_DESCRIPTOR.signatures.len(), 11);
+    assert!(YLIM_DESCRIPTOR.accepts_counts(2, 1));
     assert!(YLIM_DESCRIPTOR
         .signatures
         .iter()
