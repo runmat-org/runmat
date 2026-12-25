@@ -5,6 +5,7 @@
 use runmat_design_tools::inspect::m_values::call_with_m_values;
 use runmat_design_tools::Files;
 use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn files() -> Files {
     [
@@ -306,4 +307,102 @@ fn the_value_script_holds_function_files_only_each_closed_once() {
     // f.m's two functions each gain an `end`; h.m keeps its own.
     assert_eq!(script.matches("\nend").count(), 4, "{script}");
     assert!(script.contains("z = x;\nend"), "{script}");
+}
+
+/// The error of a part's value `size`, computed by a function with `body`, if there is one.
+fn size_error(how: &str, body: &str) -> Option<String> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let temp = std::env::temp_dir();
+    // On Windows `canonicalize` gives a path that starts with `\\?\` and takes no `/`.
+    #[cfg(not(windows))]
+    let temp = temp.canonicalize().unwrap();
+    let root = temp.join(format!(
+        "runmat-size-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let part = format!("part p {{\n    let size = {how}size() as mm\n}}\n");
+    let function = format!("function v = size()\n{body}\nend\n");
+    let files: Files = [
+        ("runmat.toml", String::new()),
+        ("wind.txt", "3\n".into()),
+        ("p.part", part),
+        ("size.m", function),
+    ]
+    .into_iter()
+    .map(|(name, text)| {
+        let path = root.join(name);
+        std::fs::write(&path, &text).unwrap();
+        (path.display().to_string(), text)
+    })
+    .collect();
+    let path = root.join("p.part").display().to_string();
+    let check = call_with_m_values("design.check", json!({ "path": path }), &files).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let errors = check["diagnostics"].as_array().unwrap();
+    errors.iter().find(|e| e["subject"] == "let.size").map(|e| {
+        let message = e["message"].as_str().unwrap();
+        message.replace(&root.display().to_string(), "")
+    })
+}
+
+#[test]
+fn what_a_value_can_never_use_is_refused_the_same_marked_volatile_or_not() {
+    for (body, says) in [
+        (
+            "v = numel(getenv('HOME'));",
+            "'getenv' depends on the computer",
+        ),
+        ("v = 3; save('out.mat', 'v');", "'save' can change files"),
+        ("v = fwrite(1, 3);", "'fwrite' can change files"),
+        (
+            "v = webread('http://127.0.0.1:9/');",
+            "'webread' uses the network",
+        ),
+        ("websave('a', 'http://127.0.0.1:9/'); v = 1;", "'websave'"),
+        ("v = input('');", "'input' uses a window or asks a person"),
+    ] {
+        let plain = size_error("", body).expect(body);
+        assert!(plain.contains(says), "{body} -> {plain}");
+        assert!(plain.contains("size.m:2: "), "{body} -> {plain}");
+        assert!(!plain.contains("volatile"), "{body} -> {plain}");
+        assert_eq!(size_error("volatile ", body).as_ref(), Some(&plain));
+    }
+}
+
+#[test]
+fn what_a_value_can_use_only_when_marked_volatile_says_so() {
+    for (body, builtin) in [
+        (
+            "f = fopen('wind.txt', 'r'); v = str2double(fgetl(f)); fclose(f);",
+            "`fopen` (file access)",
+        ),
+        (
+            "v = sum(readmatrix('wind.txt'));",
+            "`readmatrix` (file access)",
+        ),
+        ("v = 1 + rand;", "`rand` (unseeded randomness)"),
+    ] {
+        let plain = size_error("", body).expect(body);
+        assert!(plain.contains(builtin), "{body} -> {plain}");
+        assert!(plain.contains("mark the use `volatile`"), "{plain}");
+        assert_eq!(size_error("volatile ", body), None, "{body}");
+    }
+    // A person can allow programs for the project.
+    let plain = size_error("", "v = system('true');").unwrap();
+    assert!(plain.contains("mark the use `volatile`"), "{plain}");
+}
+
+/// The list a compile without the runtime goes by, against the session that runs the values.
+#[test]
+fn the_effects_no_value_can_have_are_the_ones_the_session_refuses() {
+    use runmat_language::m_calls::{EFFECTFUL, NEVER_IN_A_DESIGN_VALUE};
+    use runmat_runtime::context::computation_only::{admits_builtin, outside_code_kind};
+    let refused: Vec<&str> = EFFECTFUL
+        .iter()
+        .map(|(builtin, _)| *builtin)
+        .filter(|builtin| !admits_builtin(builtin) && outside_code_kind(builtin).is_none())
+        .collect();
+    assert_eq!(refused, NEVER_IN_A_DESIGN_VALUE);
 }

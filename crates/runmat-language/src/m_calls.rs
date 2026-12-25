@@ -74,7 +74,7 @@ pub fn parameters_of(text: &str, name: &str) -> Option<Vec<String>> {
 }
 
 /// Builtins whose use makes a value function effectful (report 12 §2.6).
-const EFFECTFUL: &[(&str, &str)] = &[
+pub const EFFECTFUL: &[(&str, &str)] = &[
     ("rand", "unseeded randomness"),
     ("randn", "unseeded randomness"),
     ("randi", "unseeded randomness"),
@@ -98,14 +98,33 @@ const EFFECTFUL: &[(&str, &str)] = &[
     ("getenv", "the environment"),
 ];
 
+/// The builtins of [`EFFECTFUL`] that a design value can't use, marked `volatile` or not. The
+/// runtime's computation-only session refuses them and says why. `system` isn't one: a person
+/// can allow programs for a project.
+pub const NEVER_IN_A_DESIGN_VALUE: &[&str] =
+    &["fwrite", "save", "webread", "websave", "input", "getenv"];
+
 /// The first effect a function's text uses, ignoring comments and strings.
 pub fn effect_of(text: &str) -> Option<String> {
+    first_effect(text, |_| true)
+}
+
+/// The first effect a function's text uses that a design value marked `volatile` can have.
+pub fn volatile_effect_of(text: &str) -> Option<String> {
+    first_effect(text, |builtin| !NEVER_IN_A_DESIGN_VALUE.contains(&builtin))
+}
+
+fn first_effect(text: &str, counts: impl Fn(&str) -> bool) -> Option<String> {
     for line in text.lines() {
         let code = strip_comment_and_strings(line);
         let mut word = String::new();
         let flush = |w: &mut String, next: Option<char>| -> Option<String> {
             let found = (!w.is_empty() && next != Some('.'))
-                .then(|| EFFECTFUL.iter().find(|(b, _)| *b == w.as_str()))
+                .then(|| {
+                    EFFECTFUL
+                        .iter()
+                        .find(|(b, _)| *b == w.as_str() && counts(b))
+                })
                 .flatten()
                 .map(|(b, why)| format!("`{b}` ({why})"));
             w.clear();

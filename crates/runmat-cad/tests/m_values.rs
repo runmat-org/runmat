@@ -67,7 +67,7 @@ fn files() -> BTreeMap<String, String> {
         ("cam/helper.m", "function y = helper(x)\ny = x;\nend\n"),
         ("+cams/lift.m", "function s = lift(x)\ns = 2 * x;\nend\n"),
         ("cam/profile.m", "function p = profile()\np = [1 2];\nend\n"),
-        ("cam/liveWind.m", "function v = liveWind()\nv = webread('https://example.invalid/wind');\nend\n"),
+        ("cam/liveWind.m", "function v = liveWind()\nv = readmatrix('wind.csv');\nend\n"),
     ]
     .into_iter()
     .map(|(p, t)| (p.to_string(), t.to_string()))
@@ -171,7 +171,12 @@ fn effects_need_volatile_and_wrong_calls_say_what_the_function_takes() {
             .map(|(_, e)| e.to_string())
             .unwrap_or_default()
     };
-    assert!(failed("wind").contains("webread"), "{}", failed("wind"));
+    assert!(
+        failed("wind").contains("`readmatrix` (file access)")
+            && failed("wind").contains("mark the use `volatile`"),
+        "{}",
+        failed("wind")
+    );
     assert_eq!(env.lets[&LetName::new("live")].si, 7.0);
     assert!(
         failed("bad").contains("takes (lift, rise, max_pressure), not `pitch`"),
@@ -406,4 +411,36 @@ fn allowing_python_and_taking_it_back_recompute_the_value() {
     assert_eq!(runner.calls.get(), ran);
     runner.allowed.set(false);
     assert_eq!(pitch(), None);
+}
+
+/// The app and the browser compile without the runtime beside them: a call that is never allowed
+/// goes to the runtime, which says why.
+#[test]
+fn a_compile_without_the_runtime_asks_it_about_what_is_never_allowed() {
+    let mut files = files();
+    files.insert(
+        "cam/home.m".into(),
+        "function v = home()\nv = numel(getenv('HOME'));\nend\n".into(),
+    );
+    files.insert(
+        "cam/cam.part".into(),
+        "part cam {\n    let home = home() as m\n    let wind = liveWind() as m\n}\n".into(),
+    );
+    let scope = scope(&files);
+    let (runner, pending) = runmat_cad::value::m_table::TableRunner::new(BTreeMap::new(), "test");
+    let m = MFunctions::new(&scope, &files, "cam/cam.part", &runner);
+    let doc = parse_part("cam/cam.part", &files["cam/cam.part"])
+        .document
+        .unwrap();
+    Evaluator {
+        units: &Units,
+        dynamic: &m,
+    }
+    .evaluate_env(&doc.inputs, &doc.lets, &BTreeMap::new());
+    let asked: Vec<_> = pending
+        .borrow()
+        .iter()
+        .map(|p| p.function.clone())
+        .collect();
+    assert_eq!(asked, ["home"]);
 }

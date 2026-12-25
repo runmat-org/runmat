@@ -12,7 +12,8 @@
 //! - **The result** is a plain number, so a dimensioned target writes its unit at the call
 //!   (`as mm`); a bare result meets only a dimensionless target.
 //! - **Determinism:** a function whose text calls an effectful builtin (the clock, files,
-//!   network, unseeded randomness) must be marked `volatile` at the use site. A deterministic
+//!   unseeded randomness) must be marked `volatile` at the use site. One that no design value
+//!   can use (the network, writing files) runs, so the runner's refusal says why. A deterministic
 //!   call is also evaluated twice on first use, and two results that differ bit for bit fail
 //!   as `design.value.nondeterministic`.
 //! - **Cache:** results are kept by the cache key ([`dynamic_cache_key`]): the function file's
@@ -35,7 +36,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_language::m_calls::strip_comment_and_strings;
-pub use runmat_language::m_calls::{effect_of, parameters_of};
+pub use runmat_language::m_calls::{effect_of, parameters_of, volatile_effect_of};
 
 /// Runs one `.m` function on SI double arguments.
 pub trait MRunner {
@@ -260,7 +261,7 @@ impl DynamicValueEvaluator for MFunctions<'_> {
                 let callees = sources[1..].iter().map(|(p, t)| digest(p, t)).collect();
                 let effect = sources
                     .iter()
-                    .find_map(|(p, t)| effect_of(t).map(|e| format!("{e} in `{p}`")));
+                    .find_map(|(p, t)| volatile_effect_of(t).map(|e| format!("{e} in `{p}`")));
                 (
                     digest(&f.file, &sources[0].1),
                     callees,
