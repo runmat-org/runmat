@@ -4,7 +4,7 @@ use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    pairs(request, 0, &mut diagnostics, "pyargs");
+    pairs(entry, request, 0, &mut diagnostics, "pyargs");
     infer_with(
         request,
         entry,

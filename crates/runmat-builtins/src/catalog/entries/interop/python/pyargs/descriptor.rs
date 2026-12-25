@@ -1,23 +1,6 @@
 use super::super::descriptor::LOCAL_ERRORS;
 use crate::*;
 
-const KEYWORD_INPUTS: &[BuiltinParamDescriptor] = &[
-    BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Nonempty keyword name.",
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Value retained in the keyword bundle.",
-    },
-];
-
 const BUNDLE: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "bundle",
     ty: BuiltinParamType::Any,
@@ -28,7 +11,7 @@ const BUNDLE: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
 
 const PYARGS_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "bundle = pyargs(name, value, ...)",
-    inputs: KEYWORD_INPUTS,
+    inputs: &[super::super::descriptor::PAIRS],
     outputs: BUNDLE,
 }];
 

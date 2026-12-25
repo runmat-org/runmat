@@ -11,7 +11,7 @@ const FILE_INPUT: &[BuiltinParamDescriptor] = &[
     },
     BuiltinParamDescriptor {
         name: "inputs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Named inputs and optional Arguments cell of script arguments.",
@@ -35,7 +35,7 @@ const RUNFILE_INPUTS: &[BuiltinParamDescriptor] = &[
     },
     BuiltinParamDescriptor {
         name: "inputs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Named inputs and optional Arguments cell of script arguments.",
@@ -57,7 +57,7 @@ const PYRUNFILE_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
 
 pub const PYRUNFILE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: PYRUNFILE_SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::NamedOutputs,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: FOREIGN_ERRORS,
 };

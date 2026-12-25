@@ -11,7 +11,7 @@ const CODE_INPUT: &[BuiltinParamDescriptor] = &[
     },
     BuiltinParamDescriptor {
         name: "inputs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Named Python input pairs.",
@@ -35,7 +35,7 @@ const RUN_INPUTS: &[BuiltinParamDescriptor] = &[
     },
     BuiltinParamDescriptor {
         name: "inputs",
-        ty: BuiltinParamType::Any,
+        ty: BuiltinParamType::NameValuePairs,
         arity: BuiltinParamArity::Variadic,
         default: None,
         description: "Named Python input pairs.",
@@ -57,7 +57,7 @@ const PYRUN_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
 
 pub const PYRUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: PYRUN_SIGNATURES,
-    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
+    output_mode: BuiltinOutputMode::NamedOutputs,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: FOREIGN_ERRORS,
 };

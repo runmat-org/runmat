@@ -129,20 +129,24 @@ pub(super) fn text_at(
 }
 
 pub(super) fn pairs(
+    entry: &BuiltinCatalogEntry,
     request: &CallRequest,
     start: usize,
     diagnostics: &mut Vec<InferenceDiagnostic>,
     label: &str,
 ) {
-    if request.arguments.len() < start || !(request.arguments.len() - start).is_multiple_of(2) {
+    let Some(names) = entry
+        .descriptor
+        .option_names(start, request.arguments.len())
+    else {
         diagnostics.push(argument_error(
             "RM-PYTHON-PAIRS",
             format!("{label} requires name-value pairs"),
             start,
         ));
         return;
-    }
-    for index in (start..request.arguments.len()).step_by(2) {
+    };
+    for index in names {
         text_at(request, index, diagnostics, "Python name");
     }
 }
@@ -198,7 +202,7 @@ pub(super) fn run(
         if request.arguments.len() >= first_input {
             // The file adapter removes an optional Arguments pair before
             // named-input admission, so tail parity still applies to both.
-            pairs(request, first_input, &mut diagnostics, name);
+            pairs(entry, request, first_input, &mut diagnostics, name);
         }
         if count > 1
             && request.arguments.get(1).is_some_and(|fact| {

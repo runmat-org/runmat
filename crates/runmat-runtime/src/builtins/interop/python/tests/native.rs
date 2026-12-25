@@ -87,6 +87,23 @@ fn run_and_runfile_preserve_named_input_and_output_order_at_foreign_boundary() {
     let outputs = Value::String("answer".into());
     let name = Value::String("input_value".into());
     let input = Value::Int(runmat_value::IntValue::I64(40));
+    for requested in [0, 1, 2] {
+        let _scope = crate::output_count::push_output_count(Some(requested)).unwrap();
+        let mut incomplete = vec![code.clone()];
+        if requested > 0 {
+            incomplete.push(outputs.clone());
+        }
+        incomplete.push(name.clone());
+        let result = futures::executor::block_on(pyrun_builtin(
+            Some(runtime.clone()),
+            crate::builtins::common::test_support::builtin_arguments(incomplete),
+        ));
+        assert_eq!(
+            result.err().unwrap().identifier(),
+            Some("RunMat:Foreign:InvalidCall")
+        );
+        assert!(recorder.calls.borrow().is_empty());
+    }
     let run = futures::executor::block_on(pyrun_builtin(
         Some(runtime.clone()),
         crate::builtins::common::test_support::builtin_arguments(vec![

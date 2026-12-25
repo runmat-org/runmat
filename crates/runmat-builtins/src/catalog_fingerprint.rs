@@ -122,6 +122,7 @@ fn compute_builtin_catalog_fingerprint() -> [u8; 32] {
                     match descriptor.output_mode {
                         BuiltinOutputMode::Fixed => b"fixed",
                         BuiltinOutputMode::MatchInputsOrDiscard => b"match-inputs-or-discard",
+                        BuiltinOutputMode::NamedOutputs => b"named-outputs",
                         BuiltinOutputMode::UpToInputsOrReplicate => b"up-to-inputs-or-replicate",
                         BuiltinOutputMode::MatchInputsOrReplicate => b"match-inputs-or-replicate",
                         BuiltinOutputMode::ByRequestedOutputCount => b"requested-output-count",

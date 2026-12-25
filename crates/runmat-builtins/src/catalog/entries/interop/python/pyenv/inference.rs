@@ -4,7 +4,7 @@ use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    pairs(request, 0, &mut diagnostics, "pyenv");
+    pairs(entry, request, 0, &mut diagnostics, "pyenv");
     for index in (0..request.arguments.len()).step_by(2) {
         if let Some(name) = request.literals.literal_string_at(index) {
             if !name.eq_ignore_ascii_case("Version") && !name.eq_ignore_ascii_case("ExecutionMode")

@@ -68,10 +68,18 @@ pub(super) const ENVIRONMENT: &[BuiltinParamDescriptor] = &[BuiltinParamDescript
     description: "py.PythonEnvironment status object.",
 }];
 
+pub(super) const PAIRS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "inputs",
+    ty: BuiltinParamType::NameValuePairs,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Zero or more pairs of a nonempty name and its value.",
+};
+
 pub(super) const RESULT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "result",
     ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
+    arity: BuiltinParamArity::Variadic,
     default: None,
     description: "Python result converted through the session foreign boundary.",
 }];

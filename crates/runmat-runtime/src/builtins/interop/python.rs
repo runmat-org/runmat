@@ -95,6 +95,9 @@ async fn pyenv_builtin(
     context: Option<crate::context::RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
+    if !PYENV_DESCRIPTOR.accepts_input_count(arguments.len()) {
+        return Err(invalid_call("pyenv requires name-value pairs"));
+    }
     if arguments.is_empty() {
         invoke_python(context, PythonBuiltinOperation::Status, arguments).await
     } else {
@@ -112,7 +115,7 @@ fn pyargs_builtin(
     context: Option<crate::context::RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
-    if !arguments.len().is_multiple_of(2) {
+    if !PYARGS_DESCRIPTOR.accepts_input_count(arguments.len()) {
         return Err(invalid_call("pyargs requires name-value pairs"));
     }
     for name in arguments.iter().step_by(2) {
@@ -266,6 +269,18 @@ fn run_arguments(
     builtin: &str,
 ) -> BuiltinResult<crate::call::BuiltinArguments> {
     let requested = crate::current_requested_outputs();
+    let descriptor = if builtin == "pyrun" {
+        &PYRUN_DESCRIPTOR
+    } else {
+        &PYRUNFILE_DESCRIPTOR
+    };
+    if !descriptor.accepts_counts(arguments.len(), requested) {
+        return Err(invalid_call(if requested > 0 && arguments.len() < 2 {
+            format!("{builtin} requires Python output names when outputs are requested")
+        } else {
+            format!("{builtin} requires name-value pairs after the source and any output names")
+        }));
+    }
     if requested == 0 {
         let runtime = context.ok_or_else(|| {
             #[cfg(not(target_arch = "wasm32"))]
@@ -282,11 +297,6 @@ fn run_arguments(
         })?;
         let outputs = crate::execution::structure::cell::from_values(Some(runtime), &[0, 0], &[])?;
         return arguments.try_insert_in_context(1, outputs, runtime);
-    }
-    if arguments.len() < 2 {
-        return Err(invalid_call(format!(
-            "{builtin} requires Python output names when outputs are requested"
-        )));
     }
     // Source, requested names, and remaining keyword pairs already have the
     // adapter's exact order. Preserve their original segmented owner.

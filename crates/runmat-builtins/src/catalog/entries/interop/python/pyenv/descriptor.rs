@@ -1,32 +1,15 @@
-use super::super::descriptor::{ENVIRONMENT, FOREIGN_ERRORS, NONE};
+use super::super::descriptor::{ENVIRONMENT, FOREIGN_ERRORS};
 use crate::*;
-
-const ENV_INPUTS: &[BuiltinParamDescriptor] = &[
-    BuiltinParamDescriptor {
-        name: "name",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Version or ExecutionMode option.",
-    },
-    BuiltinParamDescriptor {
-        name: "value",
-        ty: BuiltinParamType::StringScalar,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Configuration value.",
-    },
-];
 
 const PYENV_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {
         label: "environment = pyenv()",
-        inputs: NONE,
+        inputs: &[],
         outputs: ENVIRONMENT,
     },
     BuiltinSignatureDescriptor {
         label: "environment = pyenv(name, value, ...)",
-        inputs: ENV_INPUTS,
+        inputs: &[super::super::descriptor::PAIRS],
         outputs: ENVIRONMENT,
     },
 ];

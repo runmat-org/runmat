@@ -1087,6 +1087,10 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
         "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
         "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
         "matlab.unittest.TestCase.onFailure",
+        "pyenv",
+        "pyargs",
+        "pyrun",
+        "pyrunfile",
         "polyfit",
         "polyval",
         "polyder",
@@ -1189,6 +1193,10 @@ fn positional_forms_check_input_and_output_counts_with_unknown_values() {
                         matches!(inputs, 0 | 2 | 4 | 6) && outputs <= 1
                     }
                     "matlab.unittest.TestCase.onFailure" => matches!(inputs, 2 | 4) && outputs == 0,
+                    "pyargs" | "pyenv" => inputs.is_multiple_of(2) && outputs <= 1,
+                    "pyrun" | "pyrunfile" => {
+                        inputs > 0 && inputs.is_multiple_of(2) == (outputs > 0)
+                    }
                     "polyfit" => (3..=4).contains(&inputs) && outputs <= 3,
                     "polyval" => {
                         (2..=4).contains(&inputs) && outputs <= if inputs == 2 { 1 } else { 2 }

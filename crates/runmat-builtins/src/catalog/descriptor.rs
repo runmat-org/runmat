@@ -10,6 +10,8 @@ pub enum BuiltinOutputMode {
     MatchInputsOrReplicate,
     /// Request any prefix of the coordinate grids, or replicate a single axis.
     UpToInputsOrReplicate,
+    /// Statement and value forms differ by an explicit output-name argument.
+    NamedOutputs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -175,6 +177,8 @@ impl BuiltinDescriptor {
         }
         self.signatures.iter().any(|form| {
             form.accepts_input_count(inputs)
+                && (self.output_mode != BuiltinOutputMode::NamedOutputs
+                    || form.outputs.is_empty() == (outputs == 0))
                 && (outputs <= form.outputs.len()
                     || form
                         .outputs
