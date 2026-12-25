@@ -183,14 +183,15 @@ impl Presentation {
         by_width.max(by_legend) * self.text_scale
     }
 
-    /// Text lines under `legend`'s range on a poster: its overflow lines and its note, wrapped
+    /// Text lines `legend` takes on a poster beyond its title, bar and range: a second title line,
+    /// a range end on its own line, its overflow lines and its note, wrapped
     /// to the panel's width at the poster's text density.
     pub fn legend_lines(
         &self,
         legend: &runmat_plot::geometry_scene::GeometrySceneScalarLegend,
     ) -> usize {
         let pixels_per_point = self.pixels_per_point().max(0.5);
-        legend.lines_under_range(
+        legend.extra_lines(
             self.poster_width as f32 / pixels_per_point,
             runmat_plot::scalar_legend::EXPORT_FONT_SCALE,
             &|text, points| {

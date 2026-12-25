@@ -99,6 +99,79 @@ impl GeometrySceneScalarLegend {
             + usize::from(self.below.is_some())
             + self.note_rows(plot_width, font_scale).len()
     }
+
+    /// The label as the legend draws it on a plot `plot_width` points wide at `font_scale`: one
+    /// line when it fits between the plot's edges, else two, broken before its "amplitude" or at
+    /// a " · ". A line that is still too wide loses its middle, so the quantity's name keeps its
+    /// end and a frequency stays whole. `text_width` is as for [`Self::stacks_range_ends`].
+    pub fn title_rows(
+        &self,
+        plot_width: f32,
+        font_scale: f32,
+        text_width: &dyn Fn(&str, f32) -> f32,
+    ) -> Vec<String> {
+        let panel = ScalarLegendPanel::for_plot(plot_width, font_scale, 0);
+        let width = (plot_width - panel.pad).max(0.0);
+        let fits = |text: &str| text_width(text, panel.label_points) <= width;
+        if fits(&self.label) {
+            return vec![self.label.clone()];
+        }
+        let breaks: Vec<(&str, &str)> = self
+            .label
+            .match_indices(" amplitude")
+            .map(|(at, _)| (&self.label[..at], &self.label[at + 1..]))
+            .chain(
+                self.label
+                    .match_indices(TITLE_SEPARATOR)
+                    .map(|(at, _)| (&self.label[..at], &self.label[at + TITLE_SEPARATOR.len()..])),
+            )
+            .collect();
+        let chosen = breaks
+            .iter()
+            .find(|(first, second)| fits(first) && fits(second))
+            .or(breaks.first());
+        match chosen {
+            Some((first, second)) => vec![
+                shorten_in_the_middle(first, &fits),
+                shorten_in_the_middle(second, &fits),
+            ],
+            None => vec![shorten_in_the_middle(&self.label, &fits)],
+        }
+    }
+
+    /// Lines the legend takes beyond its smallest layout (one title line, the bar and the range):
+    /// a second title line and the lines under the range.
+    pub fn extra_lines(
+        &self,
+        plot_width: f32,
+        font_scale: f32,
+        text_width: &dyn Fn(&str, f32) -> f32,
+    ) -> usize {
+        self.title_rows(plot_width, font_scale, text_width).len() - 1
+            + self.lines_under_range(plot_width, font_scale, text_width)
+    }
+}
+
+/// Separates the parts of a legend's title: the quantity, the frequency or the time.
+const TITLE_SEPARATOR: &str = " · ";
+
+/// `text`, or its start and end around "…" when it doesn't fit.
+fn shorten_in_the_middle(text: &str, fits: &dyn Fn(&str) -> bool) -> String {
+    if fits(text) {
+        return text.to_owned();
+    }
+    let characters: Vec<char> = text.chars().collect();
+    (0..characters.len())
+        .rev()
+        .map(|kept| {
+            let start: String = characters[..kept / 2].iter().collect();
+            let end: String = characters[characters.len() - (kept - kept / 2)..]
+                .iter()
+                .collect();
+            format!("{start}…{end}")
+        })
+        .find(|shortened| fits(shortened))
+        .unwrap_or_else(|| "…".to_owned())
 }
 
 /// Drawn width of a line of legend text, `points` high, in an image exported at
@@ -275,6 +348,70 @@ mod note_wrap_tests {
             );
         }
         assert!(legend.note_rows(960.0, 1.6).len() > legend.note_rows(960.0, 1.0).len());
+    }
+}
+
+#[cfg(all(test, feature = "egui-overlay"))]
+mod title_tests {
+    use super::*;
+
+    fn rows(label: &str, plot_width: f32) -> Vec<String> {
+        let width = |text: &str, points: f32| exported_text_width(text, points, 2.0);
+        let legend = GeometrySceneScalarLegend::of_data(label.into(), "m".into(), 0.0, 4.4e-4);
+        let rows = legend.title_rows(plot_width, 1.0, &width);
+        let panel = ScalarLegendPanel::for_plot(plot_width, 1.0, 0);
+        for row in &rows {
+            assert!(
+                width(row, panel.label_points) <= plot_width - panel.pad,
+                "{row}"
+            );
+        }
+        assert_eq!(
+            legend.extra_lines(plot_width, 1.0, &width),
+            rows.len() - 1,
+            "{label}"
+        );
+        rows
+    }
+
+    #[test]
+    fn a_title_that_fits_keeps_its_line() {
+        let title = "structural.displacement amplitude · 80.00 Hz";
+        assert_eq!(rows(title, 480.0), [title]);
+        assert_eq!(
+            rows("Displacement magnitude", 212.0),
+            ["Displacement magnitude"]
+        );
+    }
+
+    #[test]
+    fn a_wide_title_breaks_between_its_parts() {
+        assert_eq!(
+            rows("structural.displacement amplitude · 80.00 Hz", 212.0),
+            ["structural.displacement", "amplitude · 80.00 Hz"]
+        );
+        assert_eq!(
+            rows("structural.velocity magnitude · 0.006000 s", 212.0),
+            ["structural.velocity magnitude", "0.006000 s"]
+        );
+    }
+
+    #[test]
+    fn a_part_wider_than_the_plot_loses_its_middle_and_the_frequency_stays() {
+        let shown = rows(
+            "structural.integration_point_displacement_of_the_support amplitude · 80.00 Hz",
+            212.0,
+        );
+        assert_eq!(shown.len(), 2);
+        assert!(shown[0].starts_with("structural.") && shown[0].ends_with("_support"));
+        assert!(shown[0].contains('…'));
+        assert_eq!(shown[1], "amplitude · 80.00 Hz");
+        let single = rows(
+            "structural.integration_point_displacement_of_the_support",
+            212.0,
+        );
+        assert_eq!(single.len(), 1);
+        assert!(single[0].contains('…'));
     }
 }
 

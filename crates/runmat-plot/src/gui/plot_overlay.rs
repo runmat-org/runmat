@@ -4108,11 +4108,12 @@ impl PlotOverlay {
                     .x
             })
         };
+        let title_rows = legend.title_rows(plot_rect.width(), scale, &text_width);
         let stacks_range_ends = legend.stacks_range_ends(plot_rect.width(), scale, &text_width);
         let panel = crate::scalar_legend::ScalarLegendPanel::for_plot(
             plot_rect.width(),
             scale,
-            legend.lines_under_range(plot_rect.width(), scale, &text_width),
+            legend.extra_lines(plot_rect.width(), scale, &text_width),
         );
         let scale = scale.max(0.75);
         let bar_height = panel.bar_height;
@@ -4142,15 +4143,19 @@ impl PlotOverlay {
         // The range values are the data the legend exists for: as large as its label, so they
         // stay readable when a poster is shown small.
         let detail_font = FontId::proportional(panel.label_points);
-        ui.painter().text(
-            rect.right_top(),
-            Align2::RIGHT_TOP,
-            &legend.label,
-            label_font,
-            text_color,
-        );
+        let line = crate::scalar_legend::ScalarLegendPanel::LINE_POINTS * scale;
+        for (index, row) in title_rows.iter().enumerate() {
+            ui.painter().text(
+                rect.right_top() + egui::vec2(0.0, line * index as f32),
+                Align2::RIGHT_TOP,
+                row,
+                label_font.clone(),
+                text_color,
+            );
+        }
+        let title_drop = line * title_rows.len().saturating_sub(1) as f32;
         let bar_rect = Rect::from_min_size(
-            egui::pos2(rect.min.x, rect.min.y + panel.bar_offset),
+            egui::pos2(rect.min.x, rect.min.y + panel.bar_offset + title_drop),
             egui::vec2(rect.width(), bar_height),
         );
         let stops = [
@@ -4189,7 +4194,6 @@ impl PlotOverlay {
             );
         }
         let precision = legend.number_precision();
-        let line = crate::scalar_legend::ScalarLegendPanel::LINE_POINTS * scale;
         let [lowest, highest] = legend.range_ends();
         ui.painter().text(
             bar_rect.left_bottom() + egui::vec2(0.0, 3.0 * scale),
