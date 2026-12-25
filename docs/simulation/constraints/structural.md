@@ -240,6 +240,49 @@ reject extrapolation. Initial displacement/velocity determine the integration co
 response-spectrum or random-vibration base input, use the corresponding typed spectrum contract
 rather than converting it to an arbitrary force history.
 
+## How do I move a support to a new position during a transient step?
+
+Give the movement as an acceleration that starts at zero and returns to zero, so that the displacement
+builds up over time. This support moves by 1 mm in x during the first millisecond and then stays
+there until the step ends at 2 ms:
+
+```fea
+signal shift : acceleration over time {
+    samples = [
+        { at = 0 ms, value = [0 m/s^2, 0 m/s^2, 0 m/s^2] },
+        { at = 0.25 ms, value = [8000 m/s^2, 0 m/s^2, 0 m/s^2] },
+        { at = 0.75 ms, value = [-8000 m/s^2, 0 m/s^2, 0 m/s^2] },
+        { at = 1 ms, value = [0 m/s^2, 0 m/s^2, 0 m/s^2] },
+        { at = 2 ms, value = [0 m/s^2, 0 m/s^2, 0 m/s^2] },
+    ]
+    interpolation = linear
+    extrapolation = reject
+    frame = global
+}
+
+constraint moving_support {
+    structural.prescribed_motion {
+        target = geometry.fixture.region.mount
+        translations = [{
+            dof = ux,
+            acceleration = signal.shift,
+            initial_displacement = 0 mm,
+            initial_velocity = 0 m/s,
+            reconstruction = piecewise_linear_acceleration_exact,
+        }]
+    }
+}
+```
+
+The acceleration rises to $a$ and falls back to zero in the first half, then does the same in the other
+direction. A movement of duration $T$ then ends at the displacement $aT^2/8$. For 1 mm in 1 ms, $a$ is
+$8000\ \mathrm{m/s^2}$. The samples must cover the step exactly, from its start time to its end time.
+
+A constant value in `structural.prescribed` applies from the first instant of a transient step. In the
+first instant, the face is at its new position while the body beside it is still at the old one, so the
+first layer of elements takes up the whole displacement. The stress and the reaction force there grow
+with every finer mesh. If you need either of them, use a movement that builds up over time.
+
 ## How do I prescribe displacement normal to a curved surface?
 
 Use `structural.normal_displacement` to constrain only $\mathbf u\cdot\mathbf n$:
