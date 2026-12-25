@@ -658,6 +658,10 @@ impl RemotePoolDriver {
     ) {
         let mut by_worker = BTreeMap::<WorkerId, Vec<super::super::CheckpointedAttempt>>::new();
         for (worker_id, attempt) in attempts {
+            // The worker still needs this entry to prove the attempt's end.
+            if self.holds_attempt(*worker_id, attempt.attempt_id) {
+                continue;
+            }
             by_worker.entry(*worker_id).or_default().push(*attempt);
         }
         let routes = self.channels.read().await;

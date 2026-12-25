@@ -13,6 +13,7 @@ impl RemotePoolDriver {
                 "remote worker belongs to a different pool".into(),
             ));
         }
+        let awaits_retirement = self.awaits_retirement(worker.id);
         {
             let driver = self.driver.lock().expect("remote driver poisoned");
             let snapshot = driver.snapshot_ref();
@@ -24,6 +25,7 @@ impl RemotePoolDriver {
                 existing.lifecycle == runmat_execution_runner::pool::WorkerLifecycle::Lost
                     && existing.active_attempts == 0
                     && existing.spec == worker
+                    && !awaits_retirement
             });
             if pool.workers.contains_key(&worker.id) && !recoverable_lost_worker {
                 return Err(NativeExecutionError::Configuration(format!(
@@ -241,7 +243,7 @@ impl RemotePoolDriver {
                 .await
                 .get(&worker_id)
                 .map(|route| Arc::clone(&route.channel));
-            let actions = self.worker_transition(DriverCommand::DrainWorker(worker_id))?;
+            let actions = self.drain_leaving_worker(worker_id)?;
             (channel, actions)
         };
         self.dispatch(actions);
@@ -285,6 +287,7 @@ impl RemotePoolDriver {
                     Ok(Some(evidence)) => {
                         if self.apply_authenticated_retirement(request, evidence, None) {
                             let _ = channel.acknowledge_physical_retirement(request).await;
+                            self.forget_hold(request);
                         }
                         break;
                     }
@@ -296,7 +299,7 @@ impl RemotePoolDriver {
     }
 
     /// Apply a membership transition and re-derive the pool's admitted capabilities.
-    fn worker_transition(
+    pub(super) fn worker_transition(
         &self,
         command: DriverCommand,
     ) -> NativeExecutionResult<Vec<DriverAction>> {

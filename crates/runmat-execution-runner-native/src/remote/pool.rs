@@ -48,6 +48,7 @@ mod completion;
 mod console;
 mod input_inventory;
 mod inspection;
+mod late_retirement;
 mod membership;
 mod object_registration;
 mod recovery;
@@ -110,6 +111,14 @@ pub struct RemotePoolDriver {
     admitted_workers: Mutex<HashSet<runmat_execution::identity::WorkerId>>,
     /// The last fault of each worker that hasn't joined; the newest is at the end.
     admission_faults: Mutex<Vec<(runmat_execution::identity::WorkerId, String)>>,
+    /// Answered attempts whose end isn't proven yet. Their worker gets no new work.
+    /// Lock order: channels, this registry, driver.
+    awaiting_retirement: Mutex<
+        HashMap<
+            runmat_execution::identity::WorkerId,
+            BTreeSet<runmat_execution::identity::AttemptId>,
+        >,
+    >,
     next_route_generation: AtomicU64,
     installed_nodes: AsyncMutex<BTreeSet<String>>,
     value_scope: String,
@@ -279,6 +288,7 @@ impl RemotePoolDriver {
             applied_software_readiness: Mutex::new(HashSet::new()),
             admitted_workers: Mutex::new(HashSet::new()),
             admission_faults: Mutex::new(Vec::new()),
+            awaiting_retirement: Mutex::new(HashMap::new()),
             next_route_generation: AtomicU64::new(1),
             installed_nodes: AsyncMutex::new(BTreeSet::new()),
             value_scope: value_scope.into(),

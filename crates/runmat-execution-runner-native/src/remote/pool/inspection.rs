@@ -300,4 +300,14 @@ impl RemotePoolDriver {
             .last()
             .map(|(_, fault)| fault.clone())
     }
+
+    /// Ready for work, or answered and only waiting for the proof that its attempt is over.
+    pub(in crate::remote) async fn keeps_worker(
+        &self,
+        worker_id: runmat_execution::identity::WorkerId,
+    ) -> bool {
+        self.worker_is_ready_and_routed(worker_id).await
+            || (self.awaits_retirement(worker_id)
+                && self.channels.read().await.contains_key(&worker_id))
+    }
 }

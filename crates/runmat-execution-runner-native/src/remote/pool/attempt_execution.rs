@@ -1,4 +1,5 @@
 //! Adapt the original remote provider report and preserve consumption across delivery failure.
+use super::late_retirement::is_answer;
 use super::{FailedRoute, RemotePoolDriver, WorkerRouteIdentity};
 use crate::remote::{pool_progress, RemoteAttempt, RemoteAttemptProgram, RemoteWorkerChannel};
 use crate::{NativeExecutionError, NativeExecutionResult};
@@ -54,6 +55,8 @@ impl RemotePoolDriver {
             let mut delegated_console_root = None;
             let mut retirement_ack_route: Option<Arc<dyn RemoteWorkerChannel>> = None;
             let mut retirement_evidence: Option<crate::remote::AuthenticatedPhysicalRetirement> =
+                None;
+            let mut late_retirement: Option<(Arc<dyn RemoteWorkerChannel>, WorkerRouteIdentity)> =
                 None;
             let (mut report, failed_route) = match (route, program) {
                 (Some(route), Some(program)) => {
@@ -140,33 +143,49 @@ impl RemotePoolDriver {
                                     Ok(AttemptReport::RetirementUnverified { message })
                                 }
                                 Ok(report) => {
-                                    let mut certified = false;
+                                    let mut unverified = None;
                                     for _ in 0..100 {
                                         match channel
                                             .authenticated_physical_retirement(&request)
                                             .await
                                         {
                                             Ok(Some(evidence)) if evidence.matches(&request) => {
-                                                certified = true;
                                                 retirement_evidence = Some(evidence);
                                                 break;
                                             }
-                                            Ok(Some(_)) => break,
+                                            Ok(Some(_)) => {
+                                                unverified = Some("remote retirement proof belongs to another attempt".to_owned());
+                                                break;
+                                            }
                                             Ok(None) => {
                                                 tokio::time::sleep(
                                                     std::time::Duration::from_millis(10),
                                                 )
                                                 .await
                                             }
-                                            Err(_) => break,
+                                            Err(error) => {
+                                                unverified = Some(format!(
+                                                    "remote retirement query failed: {error}"
+                                                ));
+                                                break;
+                                            }
                                         }
                                     }
-                                    if certified {
+                                    if retirement_evidence.is_some() {
                                         retirement_ack_route = Some(Arc::clone(&channel));
+                                        Ok(report)
+                                    } else if unverified.is_none()
+                                        && is_answer(&report)
+                                        && this.hold_worker_for_retirement(&request)
+                                    {
+                                        // Only the proof is late: the answer stands, and the
+                                        // worker gets no new work until the proof arrives.
+                                        late_retirement =
+                                            Some((Arc::clone(&channel), route_identity));
                                         Ok(report)
                                     } else {
                                         Ok(AttemptReport::RetirementUnverified {
-                                            message: "remote owner completion lacks exact authenticated physical retirement".into(),
+                                            message: unverified.unwrap_or_else(|| "remote owner completion lacks exact authenticated physical retirement".into()),
                                         })
                                     }
                                 }
@@ -188,6 +207,11 @@ impl RemotePoolDriver {
                                             (AttemptReport::Succeeded { result }, None)
                                         }
                                         Err(error) => {
+                                            // Without its data the run isn't finished: the worker
+                                            // is lost, as after any failed delivery.
+                                            if late_retirement.take().is_some() {
+                                                this.forget_hold(&request);
+                                            }
                                             // Delivery failure does not erase the original
                                             // worker's validated terminal consumption.
                                             // Invalid provider claims remain unknown.
@@ -289,6 +313,9 @@ impl RemotePoolDriver {
                 if let Some(channel) = retirement_ack_route.as_ref() {
                     let _ = channel.acknowledge_physical_retirement(&request).await;
                 }
+            }
+            if let Some((channel, route)) = late_retirement {
+                this.release_worker_after_retirement(channel, route, request);
             }
             drop(pending_results);
         });

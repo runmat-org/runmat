@@ -40,7 +40,7 @@ pub(super) async fn reconcile_workers(
         .map(|(allocation, worker)| (allocation.clone(), *worker))
         .collect::<Vec<_>>();
     for (allocation, worker) in recorded {
-        if !pool.worker_is_ready_and_routed(worker).await {
+        if !pool.keeps_worker(worker).await {
             registered.remove(&allocation);
             pool.remove_worker(worker, true).await?;
         }
@@ -100,8 +100,12 @@ pub(super) async fn reconcile_workers(
         // Reconciliation may be cancelled immediately after add_worker atomically admits the
         // worker but before this local allocation index is updated. Recover only a ready worker
         // with a live route; that includes a route restoring its connection.
-        if pool.worker_is_ready_and_routed(worker_id).await {
+        if pool.keeps_worker(worker_id).await {
             registered.insert(worker.allocation_lease_id.clone(), worker_id);
+            continue;
+        }
+        // A lost worker joins again only after the end of its answered attempt is proven.
+        if pool.awaits_retirement(worker_id) {
             continue;
         }
         // A fault of one allocation leaves the other workers alone. The next
