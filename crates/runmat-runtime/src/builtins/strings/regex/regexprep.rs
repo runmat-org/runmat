@@ -593,46 +593,125 @@ async fn collect_replacement_cell(
 }
 
 #[derive(Clone)]
-struct ReplacementTemplate {
-    template: Arc<String>,
-    case_capture: Option<(bool, usize)>,
+struct ReplacementTemplate(Arc<[ReplacementPart]>);
+
+enum ReplacementPart {
+    Text(String),
+    Index(usize),
+    Name(String),
+    Before,
+    After,
+    Case { upper: bool, index: usize },
 }
 
 impl ReplacementTemplate {
-    fn new(raw: &str) -> Self {
-        Self {
-            template: Arc::new(matlab_template_to_rust(raw)),
-            case_capture: [("${upper($", true), ("${lower($", false)]
-                .into_iter()
-                .find_map(|(prefix, upper)| {
-                    raw.strip_prefix(prefix)?
-                        .strip_suffix(")}")?
-                        .parse()
-                        .ok()
-                        .map(|index| (upper, index))
-                }),
+    fn new(mut raw: &str) -> Self {
+        use ReplacementPart::*;
+        // Compile the MATLAB replacement grammar once. The regex engine's
+        // expander treats two dollar signs as one and consumes identifiers
+        // immediately following a numbered capture.
+        let mut parts = Vec::new();
+        let mut text = String::new();
+        while let Some(ch) = raw.chars().next() {
+            raw = &raw[ch.len_utf8()..];
+            let mut consumed = 1;
+            let part = match (ch, raw.as_bytes().first().copied()) {
+                ('$', Some(b'&')) => Index(0),
+                ('$', Some(b'`')) => Before,
+                ('$', Some(b'\'')) => After,
+                ('\\', Some(b'\\')) => {
+                    text.push('\\');
+                    raw = &raw[1..];
+                    continue;
+                }
+                ('$' | '\\', Some(b'0'..=b'9')) => {
+                    let n = raw.bytes().take_while(u8::is_ascii_digit).count();
+                    let Ok(index) = raw[..n].parse() else {
+                        text.push(ch);
+                        continue;
+                    };
+                    consumed = n;
+                    Index(index)
+                }
+                ('$', Some(open @ (b'<' | b'{'))) => {
+                    let close = if open == b'<' { '>' } else { '}' };
+                    let Some(end) = raw.find(close) else {
+                        text.push(ch);
+                        continue;
+                    };
+                    let name = &raw[1..end];
+                    consumed = end + 1;
+                    match [("upper($", true), ("lower($", false)]
+                        .into_iter()
+                        .find_map(|(prefix, upper)| {
+                            let index =
+                                name.strip_prefix(prefix)?.strip_suffix(')')?.parse().ok()?;
+                            Some(Case { upper, index })
+                        }) {
+                        Some(case) if open == b'{' => case,
+                        _ => name
+                            .parse()
+                            .map(Index)
+                            .unwrap_or_else(|_| Name(name.to_string())),
+                    }
+                }
+                _ => {
+                    text.push(ch);
+                    continue;
+                }
+            };
+            raw = &raw[consumed..];
+            if !text.is_empty() {
+                parts.push(Text(std::mem::take(&mut text)));
+            }
+            parts.push(part);
         }
+        if !text.is_empty() {
+            parts.push(Text(text));
+        }
+        Self(parts.into())
     }
 
-    fn expand(&self, caps: &Captures<'_>, preserve_case: bool) -> String {
+    fn expand(
+        &self,
+        caps: &Captures<'_>,
+        subject: &str,
+        span: std::ops::Range<usize>,
+        preserve_case: bool,
+    ) -> String {
+        use ReplacementPart::*;
         let mut out = String::new();
-        if let Some((upper, index)) = self.case_capture {
-            if let Some(value) = caps.get(index) {
-                out = if upper {
-                    value.as_str().to_uppercase()
-                } else {
-                    value.as_str().to_lowercase()
-                };
+        for part in self.0.iter() {
+            match part {
+                Text(s) => out.push_str(s),
+                Before => out.push_str(&subject[..span.start]),
+                After => out.push_str(&subject[span.end..]),
+                Index(index) => {
+                    if let Some(group) = (*index < caps.len()).then(|| caps.get(*index)).flatten() {
+                        out.push_str(group.as_str());
+                    }
+                }
+                Name(name) => {
+                    if let Some(group) = caps.name(name) {
+                        out.push_str(group.as_str());
+                    }
+                }
+                Case { upper, index } => {
+                    if let Some(group) = (*index < caps.len()).then(|| caps.get(*index)).flatten() {
+                        if *upper {
+                            out.push_str(&group.as_str().to_uppercase());
+                        } else {
+                            out.push_str(&group.as_str().to_lowercase());
+                        }
+                    }
+                }
             }
-        } else {
-            caps.expand(self.template.as_str(), &mut out);
         }
         if preserve_case {
-            if let Some(mat) = caps.get(0) {
-                return apply_preserve_case(mat.as_str(), &out);
-            }
+            apply_preserve_case(&subject[span], &out)
+        } else {
+            out
         }
-        out
     }
 }
 
@@ -817,7 +896,8 @@ fn replace_with_policy(
             continue;
         }
         output.push_str(&text[last..mat.start()]);
-        let replacement = template.expand(&caps, options.preserve_case);
+        let replacement =
+            template.expand(&caps, text, mat.start()..mat.end(), options.preserve_case);
         output.push_str(&replacement);
         last = mat.end();
         replaced += 1;
@@ -916,49 +996,6 @@ fn strings_to_char_array(
     }
     CharArray::from_code_units(data, rows, max_cols)
         .map_err(|e| runtime_error_for(format!("{builtin}: {e}")))
-}
-
-fn matlab_template_to_rust(raw: &str) -> String {
-    let chars: Vec<char> = raw.chars().collect();
-    let mut out = String::with_capacity(raw.len());
-    let mut idx = 0usize;
-    while idx < chars.len() {
-        let ch = chars[idx];
-        if ch == '\\' {
-            if idx + 1 < chars.len() {
-                let next = chars[idx + 1];
-                if next.is_ascii_digit() {
-                    out.push('$');
-                    out.push(next);
-                    idx += 2;
-                    continue;
-                } else if next == '\\' {
-                    out.push('\\');
-                    idx += 2;
-                    continue;
-                }
-            }
-            out.push('\\');
-            idx += 1;
-            continue;
-        }
-        if ch == '$' && idx + 1 < chars.len() && chars[idx + 1] == '{' {
-            let mut end = idx + 2;
-            while end < chars.len() && chars[end] != '}' {
-                end += 1;
-            }
-            if end < chars.len() {
-                let name: String = chars[idx + 2..end].iter().collect();
-                out.push('$');
-                out.push_str(&name);
-                idx = end + 1;
-                continue;
-            }
-        }
-        out.push(ch);
-        idx += 1;
-    }
-    out
 }
 
 fn apply_preserve_case(source: &str, replacement: &str) -> String {
@@ -1120,6 +1157,22 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn regexprep_basic_replacement() {
+        for (replacement, expected) in [
+            ("$$", "a$$c"),
+            ("$1x", "abxc"),
+            ("$<letter>x", "abxc"),
+            ("[$`][$&][$']", "a[a][b][c]c"),
+            ("$0-${upper($1)}", "ab-Bc"),
+        ] {
+            let result = run_regexprep(
+                Value::string("abc"),
+                Value::string("(?<letter>b)"),
+                Value::string(replacement),
+                vec![],
+            )
+            .unwrap();
+            assert_eq!(result, Value::string(expected), "{replacement}");
+        }
         assert_eq!(
             run_regexprep(
                 Value::string("a1 b2"),
