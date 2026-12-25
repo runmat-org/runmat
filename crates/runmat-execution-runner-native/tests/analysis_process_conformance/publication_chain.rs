@@ -757,9 +757,12 @@ impl PublicationChainDriver for DurableDriver {
                     supervisor.reconcile().await.unwrap();
                     let attachment = supervisor.attach(record.handle.id, 0, 0).await.unwrap();
                     if attachment.record.state.is_terminal() {
-                        let resources = attachment.resources.as_ref().expect(
-                            "durable analysis task must retain generic resource accounting",
-                        );
+                        let resources = attachment.resources.as_ref().unwrap_or_else(|| {
+                            panic!(
+                                "durable analysis task must retain generic resource accounting; it ended as {:?}: {:?}",
+                                attachment.record.state, attachment.record.message
+                            )
+                        });
                         resources.validate().unwrap();
                         assert_eq!(resources.resources.allocation, allocation);
                         let response = attachment.response.unwrap_or_else(|| {

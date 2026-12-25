@@ -488,9 +488,42 @@ impl LocalSupervisorClient {
     async fn connect(&self) -> NativeExecutionResult<impl AsyncRead + AsyncWrite + Unpin> {
         use tokio::net::windows::named_pipe::ClientOptions;
 
-        ClientOptions::new()
-            .open(&self.config.paths.pipe)
-            .map_err(|source| NativeExecutionError::SupervisorTransport { source })
+        when_free(PIPE_FREE_WAIT, || {
+            ClientOptions::new().open(&self.config.paths.pipe)
+        })
+        .await
+        .map_err(|source| NativeExecutionError::SupervisorTransport { source })
+    }
+}
+
+/// Longest wait for the supervisor's named pipe to take another client.
+#[cfg(any(windows, test))]
+const PIPE_FREE_WAIT: Duration = Duration::from_secs(5);
+
+/// Windows' ERROR_PIPE_BUSY: the pipe exists and every instance has a client. The supervisor
+/// opens the next instance right after it accepts one, so a second client that arrives in
+/// between waits instead of failing.
+#[cfg(any(windows, test))]
+const PIPE_BUSY: i32 = 231;
+
+/// Calls `open` until the pipe takes this client or `wait` has passed. Any other error,
+/// an absent pipe included, returns at once.
+#[cfg(any(windows, test))]
+async fn when_free<T>(
+    wait: Duration,
+    mut open: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        match open() {
+            Err(error)
+                if error.raw_os_error() == Some(PIPE_BUSY)
+                    && tokio::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            result => return result,
+        }
     }
 }
 

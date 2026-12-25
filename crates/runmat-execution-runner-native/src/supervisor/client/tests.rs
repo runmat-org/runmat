@@ -217,3 +217,32 @@ async fn original_failed_startup_retains_exit_and_bounded_raw_stderr() {
         runmat_process_host::ProcessOutputCompletion::EndOfStream
     );
 }
+
+#[tokio::test]
+async fn a_busy_pipe_is_tried_again_until_it_takes_the_client() {
+    let busy = || std::io::Error::from_raw_os_error(PIPE_BUSY);
+    let mut calls = 0;
+    let opened = when_free(Duration::from_secs(5), || {
+        calls += 1;
+        if calls < 3 {
+            Err(busy())
+        } else {
+            Ok(calls)
+        }
+    })
+    .await;
+    assert_eq!(opened.unwrap(), 3);
+
+    // A pipe that stays busy ends with its own error, and an absent one isn't waited for:
+    // that error is what starts a supervisor.
+    let stuck = when_free(Duration::from_millis(50), || Err::<(), _>(busy())).await;
+    assert_eq!(stuck.unwrap_err().raw_os_error(), Some(PIPE_BUSY));
+    let mut calls = 0;
+    let absent = when_free(Duration::from_secs(5), || {
+        calls += 1;
+        Err::<(), _>(std::io::Error::from(std::io::ErrorKind::NotFound))
+    })
+    .await;
+    assert_eq!(absent.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(calls, 1);
+}
